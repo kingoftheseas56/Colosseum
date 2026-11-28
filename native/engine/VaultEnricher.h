@@ -37,9 +37,11 @@ public:
         bool ok = false;   // false for a corrupt/unreadable archive (honest error, never a wedge)
         int pages = 0;
         QString coverEntry;
+        QString errorState;
         QString errorDetail;
     };
-    static ComicFacts readComicFacts(const QString& cbzPath);
+    static ComicFacts readComicFacts(const QString& archivePath);
+    static void applyComicFacts(VaultIndex::FileRow& row, const ComicFacts& facts);
 
     // â”€â”€ EPUB book facts (pure/static; miniz + OPF XML) â”€â”€
     struct BookFacts {

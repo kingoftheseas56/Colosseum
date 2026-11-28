@@ -45,7 +45,7 @@ QImage ComicCoverProvider::requestImage(const QString& id, QSize* size, const QS
     // readEntry() returns an empty QByteArray on any failure -- missing
     // archive, missing entry, or a read error -- which folds cleanly into
     // this provider's own "resolve null" contract for anything unreadable.
-    const QByteArray bytes = MangaTankoban::CbzArchive::readEntry(archivePath, entryName);
+    const QByteArray bytes = MangaTankoban::ComicArchive::readEntry(archivePath, entryName);
     if (bytes.isEmpty()) return QImage();
 
     QBuffer buffer;

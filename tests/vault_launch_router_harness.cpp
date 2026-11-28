@@ -63,8 +63,7 @@ int main(int argc, char** argv)
           "corrupt CBZ must be REJECTED as corrupt");
     check(corrupt.vaultId.isEmpty(), "rejected file must carry NO vault id (no session)");
 
-    // Arc 14: CBR remains a comic-classified shelf format, but the current page store has no
-    // CBR backend. Never create a reader session merely because the extension says CBR.
+    // Extension alone must not turn malformed CBR data into a reader session.
     QTemporaryDir unsupportedComicDir;
     check(unsupportedComicDir.isValid(), "CBR temporary directory must be valid");
     if (unsupportedComicDir.isValid()) {
@@ -77,9 +76,28 @@ int main(int argc, char** argv)
         }
         const auto cbrRoute = LocalLaunch::route(cbrPath);
         check(cbrRoute.family == Family::Comic && !cbrRoute.accepted
-                  && cbrRoute.reject == Reject::Unsupported,
-              "CBR must fail closed as unsupported until a real CBR reader exists");
-        check(cbrRoute.vaultId.isEmpty(), "unsupported CBR must create NO vault session");
+                  && cbrRoute.reject == Reject::Corrupt && !cbrRoute.detail.isEmpty(),
+              "malformed CBR must report an unreadable archive and fail closed");
+        check(cbrRoute.vaultId.isEmpty(), "unreadable CBR must create NO vault session");
+    }
+    const QString syntheticRar = vx + QStringLiteral("/media/rar-pages.cbr");
+    const auto rarRoute = LocalLaunch::route(syntheticRar);
+    if (rarRoute.reject != Reject::Unsupported) {
+        check(rarRoute.family == Family::Comic && rarRoute.accepted && !rarRoute.vaultId.isEmpty(),
+              "readable RAR comic must use the normal local comic route");
+        const auto rarPages = VaultPageStore().localPages(syntheticRar);
+        check(rarPages.size() == 5, "RAR local page store must retain each listed page");
+        check(!rarPages.isEmpty() && rarPages.first().toMap().value(QStringLiteral("entry")).toString() == QLatin1String("01.png"),
+              "RAR page order must be natural and deterministic");
+    }
+
+    const QString qualificationRar = qEnvironmentVariable("COLOSSEUM_VAULT_TEST_CBR");
+    if (!qualificationRar.isEmpty()) {
+        const auto realRoute = LocalLaunch::route(qualificationRar);
+        check(realRoute.family == Family::Comic && realRoute.accepted && !realRoute.vaultId.isEmpty(),
+              "read-only CBR qualification file must route through Vault");
+        check(VaultPageStore().localPages(qualificationRar).size() >= 2,
+              "read-only CBR qualification file must expose a second page to the reader");
     }
 
     const auto video = LocalLaunch::route(vx + QStringLiteral("/media/tiny.mp4"));
