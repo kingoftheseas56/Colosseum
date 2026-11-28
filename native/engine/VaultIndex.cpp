@@ -803,14 +803,18 @@ QList<VaultIndex::ScanLocation> VaultIndex::scanLocations() const
     QList<ScanLocation> out;
     if (!isOpen()) return out;
     QSqlQuery query(m_db);
-    if (!query.exec(QStringLiteral("SELECT id,path,rootPath,size,mtimeMs,groupKey,groupTitle,kind,metadataSource,away FROM files")))
+    if (!query.exec(QStringLiteral(
+            "SELECT id,path,rootPath,size,mtimeMs,groupKey,groupTitle,kind,metadataSource,"
+            "sortKey,subtreePath,subfolder,parsedYear,away FROM files")))
         return out;
     while (query.next())
         out.append({query.value(0).toString(), query.value(1).toString(),
                     query.value(2).toString(), query.value(3).toLongLong(),
                     query.value(4).toLongLong(), query.value(5).toString(),
                     query.value(6).toString(), query.value(7).toString(),
-                    query.value(8).toString(), query.value(9).toBool()});
+                    query.value(8).toString(), query.value(9).toString(),
+                    query.value(10).toString(), query.value(11).toString(),
+                    query.value(12).toInt(), query.value(13).toBool()});
     return out;
 }
 
@@ -909,13 +913,15 @@ bool VaultIndex::bindScanVolume(const QString& rootPath, const QString& volume)
     if (!isOpen()) return false;
     QSqlQuery query(m_db);
     if (!volume.isEmpty()) {
-        query.prepare(QStringLiteral("INSERT OR IGNORE INTO scanVolumes(rootPath, volume) VALUES (?, ?)"));
+        if (!query.prepare(QStringLiteral("INSERT OR IGNORE INTO scanVolumes(rootPath, volume) VALUES (?, ?)")))
+            return false;
         query.addBindValue(rootPath);
         query.addBindValue(volume);
         if (!query.exec()) return false;
         query.finish();
     }
-    query.prepare(QStringLiteral("SELECT volume FROM scanVolumes WHERE rootPath = ?"));
+    if (!query.prepare(QStringLiteral("SELECT volume FROM scanVolumes WHERE rootPath = ?")))
+        return false;
     query.addBindValue(rootPath);
     if (!query.exec()) return false;
     return query.next() ? query.value(0).toString() == volume : volume.isEmpty();

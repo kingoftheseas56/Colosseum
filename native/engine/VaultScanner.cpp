@@ -1,6 +1,7 @@
 #include "VaultScanner.h"
 #include "VaultBookStateMigrator.h"
 #include "VaultLocation.h"
+#include "VaultInterpretation.h"
 
 #include <QDir>
 #include <atomic>
@@ -405,6 +406,7 @@ VaultScanner::RawResult VaultScanner::buildRows(
         groups = scoped;
     }
 
+    QSet<QString> preserveComicPaths;
     for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
         if (c && c->isCancelled()) {
             r.cancelled = true;
@@ -542,6 +544,8 @@ VaultScanner::RawResult VaultScanner::buildRows(
             row.format = fi.suffix().toLower();
             assignVideoGroup(row, loose, mixedByParent.value(fi.absolutePath()), videosByParent.value(fi.absolutePath()));
             assignBookGroup(row);
+            if (row.kind == QLatin1String("comic") && (fileOverride || !comicScope.isEmpty() || !ov.isEmpty()))
+                preserveComicPaths.insert(row.path);
             r.rows.append(row);
             if (onWork) onWork(true, r.rows.size());
         }
@@ -564,6 +568,8 @@ VaultScanner::RawResult VaultScanner::buildRows(
         sm[QStringLiteral("sizeBytes")] = static_cast<double>(sizeBytes);
         r.sliceModel.append(sm);
     }
+    VaultInterpretation::applyGroups(r.rows, c, preserveComicPaths);
+    r.cancelled = c && c->isCancelled();
     return r;
 }
 
@@ -777,8 +783,13 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             auto& row = rows[i];
             const auto prior = priorPaths.constFind(VaultLocation::normalize(row.path));
             if (prior != priorPaths.cend() && prior->size == row.size && prior->mtimeMs == row.mtimeMs) {
-                const bool sameGroup = (prior->groupKey == row.groupKey && prior->groupTitle == row.groupTitle)
-                    || (row.kind == QLatin1String("audio") && prior->metadataSource == QLatin1String("Audio tags"));
+                const QString sortKey = row.sortKey.isEmpty() ? VaultIndex::naturalSortKey(row.realName) : row.sortKey;
+                const bool taggedAudio = row.kind == QLatin1String("audio")
+                    && prior->metadataSource == QLatin1String("Audio tags");
+                const bool sameGroup = taggedAudio || (prior->groupKey == row.groupKey
+                    && prior->groupTitle == row.groupTitle && prior->subtreePath == row.subtreePath
+                    && prior->subfolder == row.subfolder && prior->sortKey == sortKey
+                    && prior->parsedYear == row.parsedYear);
                 const bool unchanged = sameGroup && !prior->away && prior->path == row.path
                     && prior->rootPath == row.rootPath && prior->kind == row.kind;
                 row.id = unchanged ? QString() : prior->id;
@@ -881,7 +892,13 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 }
                 const bool contentUri = VaultLocation::isContentUri(root);
                 const auto info = QFileInfo(root);
-                if (scopePolicy.excludes(root, true) || VaultKit::pathHitsNeedle(root, needles)) continue;
+                if (scopePolicy.excludes(root, true) || VaultKit::pathHitsNeedle(root, needles)) {
+                    QList<VaultIndex::ScanLocation> hidden;
+                    for (const auto& old : previous)
+                        if (old.rootPath == root) hidden.append(old);
+                    if (!finishLocations(hidden, true)) return outcome;
+                    continue;
+                }
                 if ((!contentUri && storageAccessDenied()) || !info.isDir() || !info.isReadable()) {
                     send([this, root] { m_index->markRootAway(root, true); return true; });
                     continue;

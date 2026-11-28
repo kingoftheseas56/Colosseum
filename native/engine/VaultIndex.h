@@ -135,6 +135,10 @@ public:
         QString groupTitle;
         QString kind;
         QString metadataSource;
+        QString sortKey;
+        QString subtreePath;
+        QString subfolder;
+        int parsedYear = 0;
         bool away = false;
     };
     QList<ScanLocation> scanLocations() const;

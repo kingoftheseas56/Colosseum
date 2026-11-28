@@ -759,6 +759,23 @@ set_tests_properties(colosseum.qttest.vault_kit PROPERTIES
     ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1"
     TIMEOUT 120)
 
+add_executable(tst_vault_interpretation
+    auto/vault/tst_vault_interpretation.cpp
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultKit.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp")
+target_include_directories(tst_vault_interpretation PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(tst_vault_interpretation PRIVATE Qt6::Core Qt6::Sql Qt6::Test)
+set_target_properties(tst_vault_interpretation PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+add_custom_command(TARGET tst_vault_interpretation POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Qt6::Test>"
+            "${CMAKE_CURRENT_BINARY_DIR}/..")
+add_test(NAME colosseum.qttest.vault_interpretation COMMAND tst_vault_interpretation)
+set_tests_properties(colosseum.qttest.vault_interpretation PROPERTIES
+    LABELS "unit;qttest;vault" TIMEOUT 120)
+
 # ── Vault stores (execution plan Slice 2, 2026-08-08) ────────────────────────
 # VaultConfig (user-intent JSON: roots/kinds/scanIgnore/hidden, atomic write with
 # last-known-good .bak recovery) and VaultIdentity (content-addressed ids +
@@ -1021,6 +1038,7 @@ set_tests_properties(colosseum.qttest.tankoban_chapter_migration PROPERTIES
 add_executable(tst_vault_scanner
     auto/vault/tst_vault_scanner.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
@@ -1069,6 +1087,7 @@ set_tests_properties(colosseum.qttest.vault_scanner PROPERTIES
 add_executable(tst_vault_integrity
     auto/vault/tst_vault_integrity.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
@@ -1195,6 +1214,7 @@ set_tests_properties(colosseum.qttest.vault_browse_detail PROPERTIES
 add_executable(tst_vault_enricher
     auto/vault/tst_vault_enricher.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultEnricher.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultEnricher.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
@@ -1567,6 +1587,7 @@ add_executable(tst_vault_forensics
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"
@@ -1763,6 +1784,7 @@ add_executable(tst_window_set_state
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"
@@ -1851,6 +1873,7 @@ add_executable(tst_player1_selftest_bridge
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"

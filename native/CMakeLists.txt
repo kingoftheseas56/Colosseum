@@ -981,6 +981,8 @@ target_sources(colosseum PRIVATE
         engine/VaultConfig.h
         engine/VaultScanner.cpp        # cancellable off-thread census + aggregate publish (Slice 4/11)
         engine/VaultScanner.h
+        engine/VaultInterpretation.cpp
+        engine/VaultInterpretation.h
         engine/VaultLibrary.cpp        # thin QML read-model over VaultIndex — the Vault presentation seam (Slice 10)
         engine/VaultLibrary.h
         engine/VaultBrowseAway.cpp     # browse-projection away propagation + offline fallback (browse-face execution plan Slice 6)
@@ -2841,6 +2843,8 @@ add_executable(lanista_harness
     engine/VaultIndex.h
     engine/VaultScanner.cpp
     engine/VaultScanner.h
+    engine/VaultInterpretation.cpp
+    engine/VaultInterpretation.h
     engine/VaultConfig.cpp
     engine/VaultConfig.h
     engine/VaultIdentity.cpp
