@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QString>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QTimer>
 #include <QVariantMap>
 
@@ -90,6 +91,24 @@ int main(int argc, char** argv)
 
     const auto book = LocalLaunch::route(vx + QStringLiteral("/mixed-root/Dune/Dune.epub"));
     check(book.family == Family::Book && book.accepted, "epub must route book + accepted");
+
+    QTemporaryDir audioDir;
+    check(audioDir.isValid(), "audio temporary directory must be valid");
+    if (audioDir.isValid()) {
+        const QString path = audioDir.filePath(QStringLiteral("Track #1.mp3"));
+        QFile audio(path);
+        check(audio.open(QIODevice::WriteOnly), "must create audio route fixture");
+        audio.close();
+        LocalLaunch launcher;
+        const auto route = launcher.routeInfo(path);
+        check(route.value(QStringLiteral("family")).toString() == QLatin1String("audio")
+                  && route.value(QStringLiteral("accepted")).toBool(),
+              "a local audio file may open via its platform audio handler without video admission");
+        check(route.value(QStringLiteral("openUrl")).toUrl().toLocalFile() == path,
+              "the platform handler URL must round-trip the original local path");
+        check(route.value(QStringLiteral("vaultId")).toString().startsWith(QLatin1String("vault:")),
+              "generic audio opens must preserve their Vault identity");
+    }
 
     // Arc 14 D6: AZW3 is KF8 in a PalmDB container — the vendored Reader 2 engine's mobi.js
     // opens it by content (PalmDB magic), the exact same path as .mobi. It must route + accept,

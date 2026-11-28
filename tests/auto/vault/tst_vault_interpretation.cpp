@@ -1,0 +1,182 @@
+#include <QtTest>
+
+#include "engine/VaultInterpretation.h"
+#include "engine/VaultKit.h"
+
+namespace {
+VaultIndex::FileRow file(const QString& relative, const QString& kind)
+{
+    VaultIndex::FileRow row;
+    row.id = QStringLiteral("id:") + relative;
+    row.rootPath = QStringLiteral("/vault");
+    row.path = row.rootPath + '/' + relative;
+    row.realName = QFileInfo(row.path).fileName();
+    row.displayTitle = QFileInfo(row.path).completeBaseName();
+    row.kind = kind;
+    return row;
+}
+}
+
+class VaultInterpretationTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void readingUnitsAreIndependent();
+    void storiesAndEditionsStaySeparate();
+    void comicRunKeepsSpecialsAndDuplicates();
+    void videoSeasonsPreserveTitleAndConflicts();
+    void mixedFilesRemainOpenableGroups();
+    void audioTagsGroupWithinDiscNeighborhood();
+    void audioTagsAbstainOnWeakOrConflictingEvidence();
+};
+
+void VaultInterpretationTest::readingUnitsAreIndependent()
+{
+    using VaultInterpretation::readingUnits;
+    const auto chapter = readingUnits("One Piece Chapter 102.50.cbz");
+    QCOMPARE(chapter.title, "One Piece");
+    QCOMPARE(chapter.chapter, "102.50");
+    QVERIFY(chapter.volume.isEmpty());
+    const auto both = readingUnits("One Piece v003 ch019-021.cbz");
+    QCOMPARE(both.volume, "003");
+    QCOMPARE(both.chapter, "019");
+    QCOMPARE(both.chapterEnd, "021");
+    QVERIFY(readingUnits("2024.cbz").chapter.isEmpty());
+    QVERIFY(readingUnits("Part 1.cbz").title.isEmpty());
+    QCOMPARE(readingUnits("Atlas #001-003.cbz").issueEnd, "003");
+    const auto nested = readingUnits("/vault/One Piece/Volume 3/Chapter 20.cbz");
+    QCOMPARE(nested.volume, "3");
+    QCOMPARE(nested.chapter, "20");
+}
+
+void VaultInterpretationTest::storiesAndEditionsStaySeparate()
+{
+    QList rows{file("Avatar/Avatar - The Promise - Part 2.cbz", "comic"),
+               file("Avatar/Avatar - The Search - Part 1.cbz", "comic"),
+               file("Avatar/Avatar - The Promise - Part 1.cbz", "comic"),
+               file("Avatar/Part 1.cbz", "comic"),
+               file("Avatar/The Promise/Part 3.cbz", "comic"),
+               file("One Piece Color/One Piece v001.cbz", "comic"),
+               file("One Piece (Digital) (1r0n)/One Piece v001.cbz", "comic")};
+    const auto original = rows;
+    VaultInterpretation::applyGroups(rows);
+    QCOMPARE(rows[0].groupKey, rows[2].groupKey);
+    QVERIFY(rows[0].groupKey != rows[1].groupKey);
+    QCOMPARE(rows[0].groupTitle, "Avatar - The Promise");
+    QVERIFY(rows[3].groupKey != rows[0].groupKey);
+    QCOMPARE(rows[4].groupTitle, "The Promise");
+    QCOMPARE(rows[5].groupTitle, "One Piece Color");
+    QCOMPARE(rows[6].groupTitle, "One Piece (Digital) (1r0n)");
+    QVERIFY(rows[5].groupKey != rows[6].groupKey);
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        QCOMPARE(rows[i].id, original[i].id);
+        QCOMPARE(rows[i].realName, original[i].realName);
+        QCOMPARE(rows[i].path, original[i].path);
+    }
+}
+
+void VaultInterpretationTest::comicRunKeepsSpecialsAndDuplicates()
+{
+    QList<VaultIndex::FileRow> rows;
+    const QString prefix = "The Walking Dead Comics 1-134 Specials/";
+    for (int i = 1; i <= 134; ++i)
+        rows.append(file(prefix + QStringLiteral("Issues/The Walking Dead #%1.cbz").arg(i, 3, 10, QChar('0')), "comic"));
+    rows.append(file(prefix + "Specials/The Walking Dead #001 (Color).cbz", "comic"));
+    for (int i = 1; i <= 5; ++i)
+        rows.append(file(prefix + QStringLiteral("Specials/The Walking Dead Special %1.cbz").arg(i), "comic"));
+    VaultInterpretation::applyGroups(rows);
+    QCOMPARE(rows.size(), 140);
+    QSet<QString> ids;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        ids.insert(rows[i].id);
+        QCOMPARE(rows[i].groupKey, rows.first().groupKey);
+        QCOMPARE(rows[i].subfolder, i < 134 ? "Issues" : "Specials");
+    }
+    QCOMPARE(ids.size(), 140);
+    QVERIFY(rows[0].sortKey < rows[1].sortKey);
+    QVERIFY(rows[133].sortKey < rows[134].sortKey);
+}
+
+void VaultInterpretationTest::videoSeasonsPreserveTitleAndConflicts()
+{
+    const QString wire = "/vault/Movies/Drama/The Wire/";
+    const auto first = VaultKit::videoEpisodeContext(wire + "Season 01/The Wire S01E01.mkv");
+    const auto second = VaultKit::videoEpisodeContext(wire + "Season 01/S01E02.mkv");
+    const auto third = VaultKit::videoEpisodeContext(wire + "Season 02/The Wire S02E01.mkv");
+    QVERIFY(first.number.matched);
+    QCOMPARE(first.title, "The Wire");
+    QCOMPARE(first.root, second.root);
+    QCOMPARE(first.root, third.root);
+    QCOMPARE(second.number.episode, 2);
+    QCOMPARE(third.number.season, 2);
+    const auto conflict = VaultKit::videoEpisodeContext(wire + "Season 02/The Wire S01E01.mkv");
+    QVERIFY(conflict.conflict);
+    QVERIFY(!conflict.number.matched);
+    QVERIFY(!VaultKit::videoEpisodeContext("/vault/Movies/Drama/Heat (1995).mkv").number.matched);
+    QVERIFY(!VaultKit::videoEpisodeContext("/vault/Dump/S01E02.mkv").number.matched);
+    QVERIFY(!VaultKit::videoEpisodeContext("/vault/Dump/1920x1080.mkv").number.matched);
+}
+
+void VaultInterpretationTest::mixedFilesRemainOpenableGroups()
+{
+    QList rows{file("Dump/Watchmen.cbz", "comic"), file("Dump/Batman #001.cbz", "comic"),
+               file("Dump/001.cbz", "comic"), file("Dump/01.mp3", "audio"),
+               file("Dump/Narration.m4b", "audio"), file("Dump/Project Hail Mary.epub", "book")};
+    VaultInterpretation::applyGroups(rows);
+    QSet<QString> groups;
+    for (const auto& row : rows) {
+        if (row.kind == "book") continue; // existing book grouper owns this
+        QVERIFY(!row.groupKey.isEmpty());
+        QVERIFY(row.groupTitle != "Dump");
+        groups.insert(row.groupKey);
+    }
+    QCOMPARE(groups.size(), 5);
+    QCOMPARE(VaultKit::kindName(VaultKit::kindForFile("/vault/Dump/01.MP3")), "audio");
+    QVERIFY(VaultKit::allMediaFilters().contains("*.m4b"));
+}
+
+void VaultInterpretationTest::audioTagsGroupWithinDiscNeighborhood()
+{
+    QList rows{file("Record/CD2/01 First.flac", "audio"), file("Record/CD1/02 Second.flac", "audio"),
+               file("Record/CD1/01 First.flac", "audio"), file("Other/CD1/01 First.flac", "audio")};
+    QHash<QString, VaultInterpretation::AudioTags> tags;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        auto& tag = tags[rows[i].path];
+        tag.album = "Record";
+        tag.albumArtist = "Various Artists";
+        tag.artist = QString::number(i);
+        tag.genre = "Rock";
+        tag.track = i == 1 ? "2/2" : "1/2";
+        tag.disc = i == 0 ? "2/2" : "1/2";
+    }
+    VaultInterpretation::applyAudioTags(rows, tags);
+    QCOMPARE(rows[0].groupKey, rows[1].groupKey);
+    QCOMPARE(rows[1].groupKey, rows[2].groupKey);
+    QVERIFY(rows[2].groupKey != rows[3].groupKey);
+    QVERIFY(rows[2].sortKey < rows[1].sortKey);
+    QVERIFY(rows[1].sortKey < rows[0].sortKey);
+}
+
+void VaultInterpretationTest::audioTagsAbstainOnWeakOrConflictingEvidence()
+{
+    QList rows{file("Mixed/01.mp3", "audio"), file("Mixed/02.mp3", "audio"),
+               file("Mixed/03.m4b", "audio"), file("Mixed/04.mp3", "audio")};
+    QHash<QString, VaultInterpretation::AudioTags> tags;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        auto& tag = tags[rows[i].path];
+        tag.album = "Novel";
+        tag.artist = "Writer";
+        tag.narrator = i == 1 ? "Reader B" : "Reader A";
+        tag.genre = i == 2 ? "" : "Audiobook";
+        tag.track = QString::number(i + 1);
+    }
+    VaultInterpretation::applyGroups(rows);
+    const QString unclassified = rows[2].groupKey;
+    VaultInterpretation::applyAudioTags(rows, tags);
+    QCOMPARE(rows[0].groupKey, rows[3].groupKey);
+    QVERIFY(rows[0].groupKey != rows[1].groupKey);
+    QCOMPARE(rows[2].groupKey, unclassified);
+}
+
+QTEST_GUILESS_MAIN(VaultInterpretationTest)
+#include "tst_vault_interpretation.moc"

@@ -19,7 +19,7 @@ const genreSeries = data.normalize({key:'genre-show',kind:'video',identityId:'im
 assert.equal(genreSeries.genres,'Crime · Drama');
 assert.equal(genreSeries.kind,'show');
 assert.equal(row('a', '').identified, false);
-assert.equal(row('a', '').title, 'Unmatched');
+assert.equal(row('a', '').title, 'raw.1080p.mkv');
 const merged = data.deduplicate([row('a', 'imdb:tt1', 'video', true), row('b', 'imdb:tt1')]);
 assert.equal(merged.length, 1);
 assert.equal(merged[0].copies.length, 2);
@@ -44,7 +44,23 @@ console.log('Vault library projection tests passed');
 // Native series.title is filename fallback, NEVER title provenance.
 const orphan = data.normalize({key:'bad',kind:'video',identityId:'imdb:tt8',title:'Raw.1080p.mkv'},
     [{id:'vault:bad',identityId:'imdb:tt8',identityTitle:'',displayTitle:'Raw.1080p.mkv'}],{},false);
-assert.equal(orphan.identified,false); assert.equal(orphan.title,'Unmatched');
+assert.equal(orphan.identified,false); assert.equal(orphan.title,'Raw.1080p.mkv');
+const localShow = data.normalize({key:'wire',kind:'video',localTitle:'The Wire',localVideoSeries:true},
+    [{id:'vault:wire',kind:'video',path:'/Season 01/The Wire S01E01.mkv'}],{},false);
+assert.equal(localShow.kind,'show');
+assert.equal(localShow.title,'The Wire');
+assert.equal(localShow.identified,false);
+const editions = ['One Piece Color','One Piece (Digital) (1r0n)'].map((localTitle, i) =>
+    data.normalize({key:'edition' + i,kind:'comic',identityId:'mal:13',identityTitle:'One Piece',localTitle},
+        [{id:'vault:edition' + i,kind:'comic',path:'/edition' + i + '/One Piece v001.cbz'}],{},false));
+assert.deepEqual(Array.from(data.deduplicate(editions), item => item.title), ['One Piece Color','One Piece (Digital) (1r0n)']);
+assert.notEqual(editions[0].id, editions[1].id);
+assert.equal(editions[1].identity.title,'One Piece');
+const localAudio = data.normalize({key:'disc',kind:'audio',localTitle:'Record'},
+    [{id:'vault:track',kind:'audio',path:'/Record/track.flac'}],{},false);
+assert.equal(localAudio.kind,'audio');
+assert.equal(localAudio.title,'Record');
+assert.equal(localAudio.path,'/Record/track.flac');
 const suppressed = data.normalize({key:'bad',kind:'video',title:'Raw'},
     [{id:'vault:bad',identityId:'imdb:tt8',identityTitle:'Curated',identitySuppressed:true}],{},false);
 assert.equal(suppressed.identified,false);

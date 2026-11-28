@@ -38,7 +38,7 @@ public:
     explicit LocalLaunch(QString vaultDir = QString(), QObject* parent = nullptr)
         : QObject(parent), m_recent(vaultDir) {}
 
-    enum class Family { Unknown, Comic, Book, Video };
+    enum class Family { Unknown, Comic, Book, Video, Audio };
     enum class Reject { None, NotFound, Unsupported, Corrupt, NoDecoder };
 
     struct Route {

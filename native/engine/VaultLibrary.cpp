@@ -482,6 +482,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
             continue;
         QVariantMap s;
         s.insert(QStringLiteral("key"), groupKey);
+        s.insert(QStringLiteral("localTitle"), m.value(QStringLiteral("groupTitle")));
         const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
         s.insert(QStringLiteral("title"), identityTitle.isEmpty()
                  ? m.value(QStringLiteral("groupTitle")) : identityTitle);
@@ -490,6 +491,14 @@ QVariantList VaultLibrary::series(const QString& kind) const
         s.insert(QStringLiteral("awayCount"), m.value(QStringLiteral("awayCount")));
         s.insert(QStringLiteral("errorCount"), m.value(QStringLiteral("errorCount")));
         s.insert(QStringLiteral("subtreePath"), m.value(QStringLiteral("subtreePath")));
+        if (kind == QLatin1String("video")) {
+            const bool localSeries = std::any_of(groupRows.cbegin(), groupRows.cend(), [](const auto& row) {
+                return row.groupKey != row.path && (!VaultKit::episodeSeriesTitle(row.realName).isEmpty()
+                    || (!row.subfolder.isEmpty()
+                        && VaultKit::isSeasonLikeDirName(row.subfolder.section(QLatin1Char('/'), 0, 0))));
+            });
+            s.insert(QStringLiteral("localVideoSeries"), localSeries);
+        }
         // Cover projection through the resolver ladder (browse-artwork execution plan, Slice 3
         // part 2) — mirrors browseAt()'s Film-branch decoration exactly: walk the group's OWN
         // rows (already fetched above for the allHidden check, so no extra query) for a local ref
@@ -739,7 +748,7 @@ QVariantList VaultLibrary::hiddenSeries() const
     QVariantList out;
     if (!m_index || !m_config)
         return out;
-    for (const QString& kind : {QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("video")}) {
+    for (const QString& kind : {QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("video"), QStringLiteral("audio")}) {
         const QVariantList groups = m_index->groupsForKind(kind);
         QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
         for (const auto& row : m_index->rowsForKind(kind))

@@ -1385,7 +1385,7 @@ QVariantList VaultIndex::projectFiles(const QString& key, const QString& kind, b
         " identitySynopsis, identityCoverUrl, identityWorld, identityYear, identitySuppressed,"
         " identityState, identityCandidateCount, embeddedTitle, identityType, identityRating, identityGenres"
         " FROM files WHERE %1"
-        " ORDER BY subfolder COLLATE NOCASE, sortKey").arg(exactGroup
+        " ORDER BY CASE WHEN kind = 'audio' THEN '' ELSE subfolder END COLLATE NOCASE, sortKey").arg(exactGroup
             ? QStringLiteral("groupKey = ? AND kind = ?") : QStringLiteral("subtreePath = ?")));
     q.addBindValue(key);
     if (exactGroup) q.addBindValue(kind);

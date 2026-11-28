@@ -98,10 +98,11 @@ Item {
         phoneWorldTabs.visible ? phoneWorldTabs.height : host.desktopDockInset
 
     readonly property var openMediaNameFilters: Qt.platform.os === "android" ? ["All files (*)"] : [
-        "Media files (*.cbz *.cbr *.epub *.mp4 *.mkv *.avi *.mov *.webm *.m4v)",
+        "Media files (*.cbz *.cbr *.epub *.mp4 *.mkv *.avi *.mov *.webm *.m4v *.mp3 *.m4a *.m4b *.aac *.flac *.wav *.ogg *.oga *.opus *.wma *.aiff *.aif *.alac)",
         "Comics (*.cbz *.cbr)",
         "Books (*.epub)",
         "Video (*.mp4 *.mkv *.avi *.mov *.webm *.m4v)",
+        "Audio (*.mp3 *.m4a *.m4b *.aac *.flac *.wav *.ogg *.oga *.opus *.wma *.aiff *.aif *.alac)",
         "All files (*)"
     ]
 

@@ -12,6 +12,7 @@ QtObject {
     property var shows: []
     property var books: []
     property var comics: []
+    property var audio: []
     property var continueItems: []
     property var heroItems: []
     property var unmatchedItems: []
@@ -22,7 +23,7 @@ QtObject {
     property var serverGroups: ({})
     readonly property var providers: providerProjection()
     property var allItems: []
-    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length, comics: comics.length,
+    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length, comics: comics.length, audio: audio.length,
                               unmatched: unmatchedItems.length, hidden: hiddenItems.length })
     readonly property bool indexing: !!(library && library.scanning)
     readonly property bool firstFolderIndexing: indexing && !!library.firstFolderIndexing
@@ -137,7 +138,7 @@ QtObject {
         })
         var projectedAdmission = call("admissionById", [], {})
         var groups = []
-        ;["video", "book", "comic"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
+        ;["video", "book", "comic", "audio"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
         var hidden = call("hiddenSeries", [], [])
         if (!sourceIsCurrent(source, revision, generation)) { metadataTimer.start(); return }
         roots = projectedRoots; admission = projectedAdmission
@@ -167,8 +168,10 @@ QtObject {
             var row = Data.normalize(group, files, structure, hidden, detail, useShelfItems)
             row.supplementalCount = Number(group.supplementalCount) || 0
             if (hidden) build.hiddenRows.push(row)
-            else if (row.identified && row.kind !== "unknown") build.local.push(row)
-            else build.unmatched.push(row)
+            else {
+                build.local.push(row)
+                if (!row.identified && row.kind !== "audio") build.unmatched.push(row)
+            }
             if (Date.now() >= deadline) { ++build.cursor; break }
         }
         if (build.cursor < total) { buildTimer.start(); return }
@@ -193,6 +196,7 @@ QtObject {
         publishShelf("shows", rows.filter(function(r) { return r.kind === "show" }))
         publishShelf("books", rows.filter(function(r) { return r.kind === "book" }))
         publishShelf("comics", rows.filter(function(r) { return r.kind === "comic" }))
+        publishShelf("audio", rows.filter(function(r) { return r.kind === "audio" }))
         updateHighlights()
     }
     function publishShelf(name, rows) {
@@ -308,6 +312,7 @@ QtObject {
         if (kind === "show" || kind === "shows" || kind === "series") return shows
         if (kind === "book" || kind === "books") return books
         if (kind === "comic" || kind === "comics") return comics
+        if (kind === "audio") return audio
         if (kind === "hidden") return hiddenItems
         if (kind === "unmatched" || kind === "needs-match") return unmatchedItems
         return allItems
