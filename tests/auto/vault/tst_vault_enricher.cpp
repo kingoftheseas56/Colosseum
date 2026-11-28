@@ -147,6 +147,7 @@ private slots:
     void read_comic_facts_from_real_cbz();
     void corrupt_cbz_is_error_not_wedge();
     void rar_pages_survive_bad_cover_and_literal_entry_names();
+    void rar_page_preserves_utf8_and_at_prefix();
     void read_book_facts_and_provider();
     void coverless_epub_is_valid_gradient_fallback();
     void corrupt_epub_is_error_not_wedge();
@@ -230,6 +231,25 @@ void tst_vault_enricher::rar_pages_survive_bad_cover_and_literal_entry_names()
     QCOMPARE(rarRow.pages, 5);
     QCOMPARE(rarRow.errorState, QStringLiteral("cover-unreadable"));
     QVERIFY(VaultEnricher::readComicFacts(tinyCbz()).ok);
+}
+
+void tst_vault_enricher::rar_page_preserves_utf8_and_at_prefix()
+{
+#ifdef Q_OS_WIN
+    if (!QFileInfo::exists(QStringLiteral("C:/Program Files/7-Zip/7z.exe")))
+        QSKIP("The Windows UTF-8 fallback is unavailable on this host");
+#endif
+    const QString rar = mediaFixture(QStringLiteral("rar-utf8-page.cbr"));
+    MangaTankoban::ComicArchive::Error error;
+    const auto pages = MangaTankoban::ComicArchive::imageEntries(rar, &error);
+    if (error.state == QLatin1String("archive-unavailable"))
+        QSKIP("No supported RAR helper on this host");
+    QVERIFY2(!pages.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(pages.size(), 1);
+    QCOMPARE(pages.first().name, QString::fromUtf8("@\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x9a\x80.png"));
+    const auto data = MangaTankoban::ComicArchive::readEntry(rar, pages.first().name, &error);
+    QVERIFY2(!data.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(QImage::fromData(data).size(), QSize(2, 3));
 }
 
 void tst_vault_enricher::read_book_facts_and_provider()
