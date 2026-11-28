@@ -1342,10 +1342,17 @@ int main(int argc, char *argv[]) {
             return out;
         }));
     };
-    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultCoverRetry,
-                     [&vaultCoverCancel, &vaultVideoEnrichCancel]() {
+    const auto cancelVaultEnrichment = [&vaultCoverCancel, &vaultVideoEnrichCancel]() {
         if (vaultCoverCancel) vaultCoverCancel->cancel();
         if (vaultVideoEnrichCancel) vaultVideoEnrichCancel->cancel();
+    };
+    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultCoverRetry,
+                     cancelVaultEnrichment);
+    // Leave at most the current file probe in flight during normal shutdown.
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, vaultCoverRetry,
+                     [vaultCoverRetry, cancelVaultEnrichment]() {
+        vaultCoverRetry->stop();
+        cancelVaultEnrichment();
     });
     QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanged, vaultCoverRetry,
                      [vaultCoverRetry]() { vaultCoverRetry->start(); });
