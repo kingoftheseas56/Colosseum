@@ -34,6 +34,7 @@ public:
     // Explicit retry ONLY for this failed key; respects in-flight dedupe and request cap.
     bool retry(const QString& method, const QVariantList& args, const QVariant& empty);
     bool pending() const { return !m_pending.isEmpty(); }
+    bool pending(const QString& key) const { return m_pending.contains(key); }
     bool waiting() const;
     bool cacheWritePending() const { return m_saveDirty || m_saveTask.valid(); }
 signals:
