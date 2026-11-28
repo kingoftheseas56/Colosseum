@@ -33,6 +33,8 @@ eq(action({ accountFlyoutVisible: true, taskbarOpen: true }), 'accountFlyout', '
 eq(action({ accountCenterVisible: true, taskbarOpen: true }), 'accountCenter', 'account centre beats taskbar');
 eq(action({ openRecentOpen: true, taskbarOpen: true }), 'openRecent', 'Open Recent beats taskbar');
 eq(action({ taskbarOpen: true, worldOpen: true }), 'taskbar', 'expanded taskbar beats page navigation');
+eq(action({ taskbarOpen: true, vinylHudOpen: true }), 'taskbar', 'expanded taskbar beats the Vinyl HUD');
+eq(action({ vinylHudOpen: true, worldOpen: true }), 'vinylHud', 'Vinyl HUD closes before leaving the current world');
 
 // Session-owned immersive surfaces beat full-page and browsing layers.
 eq(action({ activeSessionKind: 'movie', playerOpen: false }), 'player', 'hidden active movie session is healed through player authority');

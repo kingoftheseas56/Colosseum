@@ -60,6 +60,10 @@ Item {
     property real shellDockRight: 0
     property real shellDockBottomExtent: 0
     property Item shellHudButton: null
+    property Item shellHudHost: null
+    property bool shellHudOutsideWorld: false
+    readonly property bool hudAtShell: shellHudHost !== null && shellHudOutsideWorld
+    signal shellHudSongRequested()
     property bool searchOpen: false
     property bool artistSearchOpen: false
     property string homeListeningError: ""
@@ -76,9 +80,38 @@ Item {
     readonly property var hudPendingSong: pendingDiscoverItem && pendingDiscoverItem.fromExplore
         && pendingDiscoverItem.action === "play" && pendingDiscoverItem.item.kind === "songs" ? pendingDiscoverItem.item : null
     readonly property bool hudHasMedia: canEnterVinyl && (session.playingIndex >= 0 || !!hudPendingSong)
+    readonly property bool hudHasLoadedMedia: hudHasMedia && session.loaded
     onHudHasMediaChanged: if (!hudHasMedia) hudOpen = false
-    function toggleHud() {
-        if (hudHasMedia) hudOpen = !hudOpen
+    onHudOpenChanged: if (!hudOpen) hudKeyboardFocusRequested = false
+    onHudAtShellChanged: {
+        if (hudAtShell) hudOpen = false;
+        else hudKeyboardFocusRequested = false;
+    }
+    property Item hudReturnFocus: null
+    property bool hudKeyboardFocusRequested: false
+    function toggleHud(viaPointer) {
+        if (!hudHasMedia) return;
+        if (hudOpen) {
+            minimiseHud(viaPointer);
+            return;
+        }
+        hudReturnFocus = Window.window ? Window.window.activeFocusItem : null;
+        hudKeyboardFocusRequested = !viaPointer && hudAtShell;
+        hudOpen = true;
+        bar.applyKeyboardFocus();
+    }
+    function minimiseHud(viaPointer) {
+        hudOpen = false;
+        bar.cancelScrub();
+        const button = shellHudButton;
+        if (!viaPointer && button && button.visible && button.enabled) {
+            button.forceActiveFocus(Qt.TabFocusReason);
+        } else if (!hudAtShell) {
+            parkFocus();
+        } else if (hudReturnFocus && hudReturnFocus.visible && hudReturnFocus.enabled) {
+            hudReturnFocus.forceActiveFocus(Qt.OtherFocusReason);
+        }
+        hudReturnFocus = null;
     }
     property real contentBottomInset: 0
     // The song/video viewport and status row still reserve space above the player.
@@ -86,7 +119,7 @@ Item {
         || retry.visible || catalogueRetry.visible || radioRetry.visible
     readonly property real playerBottomMargin: 18
     readonly property real playerContentGap: videoDisplayed || !statusRowShown ? 14 : 54
-    readonly property real contentBottom: bar.visible
+    readonly property real contentBottom: !hudAtShell && bar.visible
         ? bar.y - playerContentGap
         : height - Math.max(62, shellDockBottomExtent)
     readonly property bool worldVisible: canEnterVinyl
@@ -651,7 +684,7 @@ Item {
         }
         if(item.kind==="resume") {
             if(item.unavailable){session.browseError="This song is no longer available.";return;}
-            if(item.resumeCurrent){if(session.playingIndex<0)return;session.paused=false;root.showSong();}
+            if(item.resumeCurrent){if(session.playingIndex<0)return;if (session.paused) session.togglePause();root.showSong();}
             else if(session.resumeSavedCheckpoint(item.resumeEntry))root.showSong();
             return;
         }
@@ -1247,23 +1280,36 @@ Item {
     Connections {target:session;function onProfileGenerationChanged(){playlistPicker.close();}}
     VinylQueuePanel {id:queuePanel;pageData:session;actionData:root.page==="song" ? song.pageData : session;backdrop:root.chromeBackdrop;onSongRequested:root.showSong()}
     VinylPlayerBar {
-        id:bar;x:root.footerLeft;y:root.height-height-root.playerBottomMargin;width:root.width-x-theme.margin
+        id: bar
+        parent: root.hudAtShell ? root.shellHudHost : root
+        x: root.footerLeft
+        y: parent.height - height - root.playerBottomMargin
+        width: Math.max(0, parent.width - x - theme.margin)
         readonly property int transitionDuration: 140
         property real dockProgress: root.hudOpen ? 0 : 1
         property point dockTarget: Qt.point(0, 0)
         // Snapshot the current icon center once per transition instead of tying
         // the scroll inset or hit geometry to every animation frame.
+        function snapshotDockTarget() {
+            if (!parent) return;
+            const button = root.shellHudButton;
+            dockTarget = button && button.visible
+                ? parent.mapFromItem(button, button.width / 2, button.height / 2)
+                : Qt.point(Math.max(0, x - 12), parent.height - root.playerBottomMargin);
+        }
+        function applyKeyboardFocus() {
+            if (!enabled || !root.hudKeyboardFocusRequested) return;
+            root.hudKeyboardFocusRequested = false;
+            focusPlayback();
+        }
+        onParentChanged: snapshotDockTarget()
+        onEnabledChanged: applyKeyboardFocus()
         Connections {
             target: root
-            function onHudOpenChanged() {
-                const button = root.shellHudButton;
-                bar.dockTarget = button && button.visible
-                    ? root.mapFromItem(button, button.width / 2, button.height / 2)
-                    : Qt.point(Math.max(0, root.footerLeft - 12), root.height - root.playerBottomMargin);
-            }
+            function onHudOpenChanged() { bar.snapshotDockTarget(); }
         }
         Behavior on dockProgress {
-            enabled: bar.slim && root.hudHasMedia && root.lifecycleActive
+            enabled: bar.slim && root.hudHasMedia && (root.lifecycleActive || root.hudAtShell)
             NumberAnimation { duration: bar.transitionDuration; easing.type: Easing.OutCubic }
         }
         transform: Scale {
@@ -1272,22 +1318,21 @@ Item {
             xScale: bar.slim ? 1 - bar.dockProgress * (1 - Math.min(1, 46 / Math.max(1, bar.width))) : 1
             yScale: xScale
         }
-        visible: root.canEnterVinyl && (!slim || root.hudHasMedia) && opacity > 0.01
+        visible: root.canEnterVinyl && (!slim || (root.hudAtShell ? root.hudHasLoadedMedia : root.hudHasMedia))
+            && opacity > 0.01
         opacity: slim ? 1 - dockProgress : root.videoFullscreen && root.videoDisplayed && !root.videoHudVisible ? 0 : 1
         enabled: visible && (!slim || root.hudOpen)
         Behavior on opacity {
             enabled: !bar.slim
             NumberAnimation { duration: bar.transitionDuration }
         }
-        pageData:session;backdrop:root.chromeBackdrop;page:root.page==="song" ? "song" : "album";queueEnabled:true;trackNavigationEnabled:true
-        pendingSong: root.hudPendingSong
-        videoFullscreen: root.videoFullscreen
-        onMinimiseRequested: viaPointer => {
-            root.hudOpen = false;
-            const button = root.shellHudButton;
-            if (!viaPointer && button && button.visible && button.enabled) button.forceActiveFocus(Qt.TabFocusReason);
-            else root.parkFocus();
-        }
+        pageData: session
+        backdrop: root.hudAtShell ? root.backdrop : root.chromeBackdrop
+        page: !root.hudAtShell && root.page === "song" ? "song" : "album"
+        shellControls: root.hudAtShell
+        pendingSong: root.hudAtShell ? null : root.hudPendingSong
+        videoFullscreen: !root.hudAtShell && root.videoFullscreen
+        onMinimiseRequested: viaPointer => root.minimiseHud(viaPointer)
         onVideoRequested: {root.requestHudVideo();}
         onVideoFullscreenRequested: root.toggleVideoFullscreen()
         HoverHandler {
@@ -1297,7 +1342,10 @@ Item {
         songPageData:root.page==="song" ? song.pageData : session
         showSongPlay:root.page==="song" && root.browsingSong && !browseSong.isCurrent
         onSelectedSongPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
-        onSongRequested:root.showSong()
+        onSongRequested: {
+            if (root.hudAtShell) root.shellHudSongRequested();
+            else root.showSong();
+        }
     }
     Component.onCompleted:{root.componentReady=true;session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
 }

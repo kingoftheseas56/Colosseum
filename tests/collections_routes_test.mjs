@@ -99,7 +99,7 @@ function shell() {
     context._openWesternReady = () => { throw new Error('Collection routes must never use title fallback'); };
     context.win = context;
     vm.createContext(context);
-    for (const name of ['guardNamedCollectionsNavigation','cancelNamedCollectionsOpen','clearNamedCollectionsUnderlyingPages',
+    for (const name of ['guardNamedCollectionsNavigation','cancelNamedCollectionsOpen','clearBrowsingPages',
         'acceptNamedCollectionsRoute','restoreNamedCollectionsReturn','openNamedCollectionReference'])
         vm.runInContext(method(mainSource,name),context);
     context.collectionsPanel.requestClose = () => {
@@ -145,7 +145,7 @@ function resolveTheatrePage(source,item,metadataById) {
     const {context:c,calls} = shell();
     c.universeLayer.active = true;
     c.onePieceArcLayer.active = true;
-    c.clearNamedCollectionsUnderlyingPages();
+    c.clearBrowsingPages();
     assert.equal(c.universeLayer.active, false);
     assert.equal(c.onePieceArcLayer.active, false);
     assert.equal(calls.filter(([name]) => name === 'clearAudiobookFlow').length, 1);

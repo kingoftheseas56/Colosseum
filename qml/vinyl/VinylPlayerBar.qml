@@ -20,6 +20,7 @@ Item {
     property string page: "album"
     property bool queueEnabled: true
     property bool trackNavigationEnabled: true
+    property bool shellControls: false
     readonly property bool slim: page !== "song"
     readonly property bool narrow: width < 700
     readonly property bool slimTight: slim && width < 440
@@ -29,7 +30,7 @@ Item {
     readonly property real identitySize: 44
     readonly property real toolsStep: slimTight ? 34 : 45
     readonly property real toolWidth: slimTight ? 32 : 40
-    readonly property bool showVideoTool: !slim || pageData.hasVideo === true || videoShown || videoBusy
+    readonly property bool showVideoTool: !shellControls && (!slim || pageData.hasVideo === true || videoShown || videoBusy)
     readonly property real slimIdentityWidth: Math.max(0,
         Math.min(260, volumeLeft - transport.width - nowPlaying.x - (slimTight ? 8 : 24)))
     readonly property real transportCenter: slim
@@ -41,7 +42,7 @@ Item {
     readonly property bool videoBusy: !pendingSong && pageData.videoBusy === true
     readonly property bool videoShown: pageData.videoShown === true
     readonly property real minimiseLeft: width - identityLeft - toolWidth
-    readonly property real toolsLeft: slim ? minimiseLeft - toolsStep * (showVideoTool ? 2 : 1) : width - 281
+    readonly property real toolsLeft: slim ? minimiseLeft - toolsStep * (shellControls ? 0 : showVideoTool ? 2 : 1) : width - 281
     // A phone-narrow slim bar has no room for it (phones have hardware volume keys).
     readonly property bool showVolumeTool: !slim || width >= 340
     readonly property real volumeLeft: slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + 95
@@ -77,6 +78,9 @@ Item {
         radius: root.narrow ? 18 : 21
         tint: 0.10
         scrim: 0.08
+    }
+    function focusPlayback() {
+        if (play.enabled) play.forceActiveFocus(Qt.TabFocusReason);
     }
     function iconSvg(key, selected) {
         var paths = {
@@ -200,6 +204,10 @@ Item {
         width: root.slim ? root.slimIdentityWidth
             : Math.max(0, root.transportCenter - transport.width / 2 - 16 - x)
         height: root.identitySize
+        TapHandler {
+            enabled: root.shellControls && root.hasPlayingSong
+            onTapped: root.songRequested()
+        }
         Column {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
@@ -244,6 +252,7 @@ Item {
             VinylControlIcon { anchors.centerIn: parent; width: 21; height: 21; symbol: "previous"; color: theme.ink }
         }
         KeyboardAction {
+            id: play
             objectName: "vinylBarPlay"
             focusOnPointer: false
             focusRadius: 18
@@ -253,7 +262,10 @@ Item {
             y: (transport.height - height) / 2
             accessibleName: root.busy ? "Waiting for source" : "Play or pause"
             enabled: !root.busy && root.hasPlayingSong
-            onTriggered: root.pageData.paused = !root.pageData.paused
+            onTriggered: {
+                if (typeof root.pageData.togglePause === "function") root.pageData.togglePause();
+                else root.pageData.paused = !root.pageData.paused;
+            }
             Rectangle {
                 anchors.fill: parent
                 radius: width / 2
@@ -400,6 +412,7 @@ Item {
     }
     Tool {
         objectName: "vinylBarQueue"
+        visible: !root.shellControls
         x: root.slim ? root.minimiseLeft - root.toolsStep : root.toolsLeft + 45
         y: root.toolsTop
         enabled: !root.pendingSong && root.queueEnabled

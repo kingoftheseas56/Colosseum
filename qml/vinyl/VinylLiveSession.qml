@@ -518,6 +518,7 @@ Item {
     signal artistRequested(string name)
     signal queueRequested()
     signal playbackRequested()
+    signal audioResumeRequested()
     function artwork(url) { return url || ""; }
     function formatTime(seconds) {
         seconds = Math.max(0, Math.floor(seconds || 0));
@@ -1022,7 +1023,11 @@ Item {
         if(waiting){backend.continueRadio();snapshot();}
         return true;
     }
-    function togglePause() {if(playingIndex>=0) paused=!paused;}
+    function togglePause() {
+        if (playingIndex < 0 || !profileActive || shuttingDown) return;
+        if (paused && loaded) audioResumeRequested();
+        paused = !paused;
+    }
     function shuffle() { startQueue(0,true); }
     function startQueue(index,shuffleOrder) {
         if(shuttingDown || !profileActive) return;
@@ -1215,6 +1220,11 @@ Item {
         shownEdition=emptyEdition;results=[];onlineArtists=[];onlineAlbums=[];searchingOnline=false;catalogueNotice="";library=[];saved=false;browsing=false;browseError="";personalError="";
         resetting=false;
         if(source && source.setAlbums) source.setAlbums([]);
+    }
+    function pauseForAudioHandoff() {
+        if (shuttingDown || !profileActive) return;
+        cancelQueueRequest();
+        paused = true;
     }
     function suspendPlayback(reason) {if(shuttingDown || !profileActive) return;snapshot();backend.suspend();cancelQueueRequest();}
     function shutdown() {
