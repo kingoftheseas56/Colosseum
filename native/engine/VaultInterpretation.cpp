@@ -1,6 +1,7 @@
 #include "VaultInterpretation.h"
 
 #include "VaultKit.h"
+#include "VaultLocation.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -46,15 +47,24 @@ bool titlePrefix(const QString& title, const QString& prefix)
 bool readingSection(const QString& label)
 {
     static const QRegularExpression expression(QStringLiteral(
-        R"(^(?:issues|chapters|specials|extras|(?:volume|vol)[ ._-]*[0-9]{1,8})$)"),
+        R"(^(?:issues|chapters|specials?|extras|(?:volume|vol)[ ._-]*[0-9]{1,8})$)"),
         QRegularExpression::CaseInsensitiveOption);
     return expression.match(label).hasMatch();
 }
 
 bool specialSection(const QString& label)
 {
-    return label.compare(QLatin1String("Specials"), Qt::CaseInsensitive) == 0
+    return label.compare(QLatin1String("Special"), Qt::CaseInsensitive) == 0
+        || label.compare(QLatin1String("Specials"), Qt::CaseInsensitive) == 0
         || label.compare(QLatin1String("Extras"), Qt::CaseInsensitive) == 0;
+}
+
+QString comicFolderTitle(QString folderName)
+{
+    static const QRegularExpression rangePack(QStringLiteral(
+        R"(\s+(?:comics?\s+)?[0-9]{1,8}\s*[-–]\s*[0-9]{1,8}(?:\s*\+?\s+specials?)?$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return folderName.remove(rangePack).trimmed();
 }
 
 QString orderNumber(const QString& raw)
@@ -105,7 +115,23 @@ QString comicScope(const VaultIndex::FileRow& row, const ReadingUnits& units)
     const QFileInfo parent(file.path());
     const QString parentLabel = parent.fileName();
     const QString title = folded(units.title);
-    if (readingSection(parentLabel) && parent.path() != row.rootPath) {
+    const bool inSection = readingSection(parentLabel) && parent.filePath() != row.rootPath;
+    const QString candidate = inSection ? parent.path() : parent.filePath();
+    const QString candidateFolder = QFileInfo(candidate).fileName();
+    const QString folderTitle = comicFolderTitle(candidateFolder);
+    const QString candidateTitle = folded(folderTitle);
+    if (!candidateTitle.isEmpty() && !readingSection(candidateFolder)) {
+        if ((units.inferredIssue || !units.issue.isEmpty()) && title == candidateTitle)
+            return candidate;
+        if (units.special && titlePrefix(title, candidateTitle)
+            && (inSection || candidateFolder != folderTitle
+                || title.startsWith(candidateTitle + QStringLiteral(" - "))))
+            return candidate;
+    }
+    // Inferred issue numbers need exact folder-title agreement. In a loose
+    // directory, distinct issue numbers with the same stem supply the evidence.
+    if (units.inferredIssue) return {};
+    if (inSection && parent.path() != row.rootPath) {
         const QString above = folded(QFileInfo(parent.path()).fileName());
         if (title.isEmpty() || titlePrefix(above, title) || titlePrefix(title, above))
             return parent.path();
@@ -134,8 +160,14 @@ ReadingUnits readingUnits(const QString& fileName)
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression trailingSeparators(QStringLiteral(R"([\s_.(–—-]+$)"));
     static const QRegularExpression leadingRelease(QStringLiteral(R"(^(?:\[[^\]]+\]\s*)+)"));
+    static const QRegularExpression bareIssue(QStringLiteral(
+        R"(^(.+?)[\s_.–—-]+([0-9]{1,4}(?:\.[0-9]{1,8})?)\s*((?:\([^()]*\)\s*|\[[^\[\]]*\]\s*)*)$)"));
+    static const QRegularExpression namedSpecial(QStringLiteral(
+        R"(\bspecials?\b(?:\s+(?:[\p{L}]+\s+)?issue)?\s*(?:\([^()]*\)\s*|\[[^\[\]]*\]\s*)*$)"),
+        QRegularExpression::CaseInsensitiveOption);
     QString stem = QFileInfo(fileName).completeBaseName();
     stem.remove(leadingRelease);
+    stem = stem.trimmed();
     ReadingUnits units;
     auto matches = expression.globalMatch(stem);
     qsizetype firstUnit = stem.size();
@@ -162,12 +194,23 @@ ReadingUnits readingUnits(const QString& fileName)
         }
     }
     units.title = stem.left(firstUnit).remove(trailingSeparators).trimmed();
+    if (firstUnit == stem.size()) {
+        const auto match = bareIssue.match(stem);
+        const QString number = match.captured(2);
+        const int integer = number.toInt();
+        if (match.hasMatch() && (number.size() != 4 || integer < 1900 || integer > 2099)) {
+            units.title = match.captured(1).trimmed();
+            units.issue = number;
+            units.inferredIssue = true;
+            units.looseIssueQualifier = folded(match.captured(3));
+        }
+    }
     const QString parent = QFileInfo(QFileInfo(fileName).path()).fileName();
     const auto parentUnit = expression.match(parent);
     if (units.volume.isEmpty() && parentUnit.hasMatch() && parentUnit.capturedStart() == 0
         && parentUnit.capturedEnd() == parent.size() && parentUnit.captured(1).startsWith(QLatin1Char('v'), Qt::CaseInsensitive))
         units.volume = parentUnit.captured(2);
-    units.special = units.special || specialSection(parent);
+    units.special = units.special || specialSection(parent) || namedSpecial.match(stem).hasMatch();
     return units;
 }
 
@@ -177,14 +220,21 @@ void applyGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationT
     // Counts are keyed by literal parent and conservatively folded stem. Never
     // use catalogue normalization to decide membership or update file IDs.
     QHash<QString, QHash<QString, int>> numberedSiblings;
+    QHash<QString, QHash<QPair<QString, QString>, QSet<QString>>> issueSiblings;
     QList<ReadingUnits> parsed;
     parsed.reserve(rows.size());
     for (const auto& row : std::as_const(rows)) {
         if (cancel && cancel->isCancelled()) return;
         auto units = row.kind == QLatin1String("comic") ? readingUnits(row.path) : ReadingUnits{};
-        if ((!units.part.isEmpty() || !units.issue.isEmpty() || !units.chapter.isEmpty()
-             || !units.volume.isEmpty()) && !units.title.isEmpty())
-            ++numberedSiblings[QFileInfo(row.path).path()][folded(units.title)];
+        if (!units.title.isEmpty()) {
+            const QString parent = QFileInfo(row.path).path();
+            const QString title = folded(units.title);
+            if (!units.special && !units.issue.isEmpty())
+                issueSiblings[parent][{title, units.looseIssueQualifier}].insert(orderNumber(units.issue));
+            if ((!units.part.isEmpty() || !units.issue.isEmpty() || !units.chapter.isEmpty()
+                || !units.volume.isEmpty()) && !units.inferredIssue)
+                ++numberedSiblings[parent][title];
+        }
         parsed.append(std::move(units));
     }
 
@@ -207,11 +257,20 @@ void applyGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationT
         const QString prefix = QStringLiteral("comic::");
         if (!preserveComicPaths.contains(row.path)) {
             if (!scope.isEmpty()) {
-                assignGroup(row, prefix + scope, scope, QFileInfo(scope).fileName());
-            } else if (!units.title.isEmpty() && numberedSiblings.value(parent).value(folded(units.title)) > 1) {
-                assignGroup(row, derivedKey(prefix, parent, {folded(units.title)}), parent, units.title);
+                assignGroup(row, prefix + scope, scope, comicFolderTitle(QFileInfo(scope).fileName()));
             } else {
-                assignGroup(row, prefix + row.path, row.path, row.displayTitle);
+                const QString title = folded(units.title);
+                const auto issueKey = qMakePair(title, units.looseIssueQualifier);
+                const bool looseIssues = !units.issue.isEmpty()
+                    && issueSiblings.value(parent).value(issueKey).size() > 1;
+                if (!title.isEmpty() && (looseIssues
+                    || (!units.inferredIssue && numberedSiblings.value(parent).value(title) > 1))) {
+                    QStringList fields{title};
+                    if (!units.looseIssueQualifier.isEmpty()) fields.append(units.looseIssueQualifier);
+                    assignGroup(row, derivedKey(prefix, parent, fields), parent, units.title);
+                } else {
+                    assignGroup(row, prefix + row.path, row.path, row.displayTitle);
+                }
             }
         }
         // Exact decimal tokens and ranges are kept separate in ReadingUnits.
@@ -223,6 +282,37 @@ void applyGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationT
             + orderNumber(units.issue) + QLatin1Char('/')
             + orderNumber(units.part) + QLatin1Char('/') + fileOrder(row);
     }
+}
+
+bool refreshIndexedComicGroups(VaultIndex& index, const QVariantMap& kindOverrides,
+                               const QSet<QString>& syntheticRoots)
+{
+    constexpr QLatin1StringView comicPrefix("comic::");
+    QStringList declaredScopes;
+    for (const QString& key : kindOverrides.keys()) {
+        const QString scope = key.startsWith(comicPrefix) ? key.mid(comicPrefix.size()) : key;
+        if (!scope.contains(QStringLiteral("::"))) declaredScopes.append(scope);
+    }
+
+    auto rows = index.rowsForKind(QStringLiteral("comic"));
+    rows.removeIf([&](const VaultIndex::FileRow& row) {
+        return VaultKit::kindForFile(row.path) != VaultKit::MediaKind::Comic
+            || syntheticRoots.contains(VaultLocation::normalize(row.rootPath))
+            || kindOverrides.contains(VaultLocation::normalize(row.groupKey))
+            || !VaultKit::ownerRootForPath(declaredScopes, row.path).isEmpty();
+    });
+    const auto priorRows = rows;
+    applyGroups(rows);
+    QList<VaultIndex::FileRow> changed;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        const auto& row = rows.at(i);
+        const auto& prior = priorRows.at(i);
+        if (row.groupKey != prior.groupKey || row.groupTitle != prior.groupTitle
+            || row.subtreePath != prior.subtreePath || row.subfolder != prior.subfolder
+            || row.sortKey != prior.sortKey)
+            changed.append(row);
+    }
+    return changed.isEmpty() || index.upsertMany(changed);
 }
 
 void applyAudioTags(QList<VaultIndex::FileRow>& rows, const QHash<QString, AudioTags>& tags)

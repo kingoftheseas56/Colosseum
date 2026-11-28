@@ -621,6 +621,32 @@ TestCase {
         compare(playback.count,1)
         compare(playback.signalArguments[0][0],"/fixture/extra-0.mkv")
     }
+    function test_comicSeriesOpensChosenFile() {
+        const row = { id: "comic-series", nativeKind: "comic", kind: "comic", title: "Night Signal",
+            items: [
+                { id: "issue-2", path: "/fixture/Night Signal 002.cbr", realName: "Night Signal 002.cbr", comicIssue: true },
+                { id: "issue-47", path: "/fixture/Night Signal 047.cbr", realName: "Night Signal 047.cbr", comicIssue: true },
+                { id: "special", path: "/fixture/Special/Guest.cbr", realName: "Guest.cbr", comicSpecial: true }
+            ] }
+        model.comics = [row]
+        compare(model.counts.comics, 1)
+        page.showView("comics", "")
+        const grid = findChild(page, "vaultKindGrid")
+        tryVerify(() => !!findChild(grid, "vaultKindPoster_0"))
+        mouseClick(findChild(grid, "vaultKindPoster_0"))
+        const dialog = findChild(page, "vaultExtrasDialog")
+        tryCompare(dialog, "opened", true)
+        const issues = findChild(dialog.contentItem, "vaultComicIssuesSection")
+        const specials = findChild(dialog.contentItem, "vaultComicSpecialsSection")
+        verify(!!issues)
+        verify(!!specials)
+        const issue = findButton(dialog.contentItem, "Night Signal 047.cbr")
+        verify(!!issue)
+        mouseClick(issue)
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/Night Signal 047.cbr")
+        tryCompare(dialog, "opened", false)
+    }
     function test_hoverFocusAndPress() {
         const nav=findChild(page,"vaultNav_books")
         mouseMove(nav,nav.width/2,nav.height/2)

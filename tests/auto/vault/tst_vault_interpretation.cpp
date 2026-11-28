@@ -24,6 +24,8 @@ private slots:
     void readingUnitsAreIndependent();
     void storiesAndEditionsStaySeparate();
     void comicRunKeepsSpecialsAndDuplicates();
+    void comicRunInfersBareIssuesFromLocalNames();
+    void existingComicIndexKeepsFileFactsWhenGrouped();
     void videoSeasonsPreserveTitleAndConflicts();
     void mixedFilesRemainOpenableGroups();
     void audioTagsGroupWithinDiscNeighborhood();
@@ -95,6 +97,96 @@ void VaultInterpretationTest::comicRunKeepsSpecialsAndDuplicates()
     QCOMPARE(ids.size(), 140);
     QVERIFY(rows[0].sortKey < rows[1].sortKey);
     QVERIFY(rows[133].sortKey < rows[134].sortKey);
+}
+
+void VaultInterpretationTest::comicRunInfersBareIssuesFromLocalNames()
+{
+    const QString folder = "Night Signal Comics 1-134 + Specials/";
+    QList rows{file(folder + "Night Signal  047.cbr", "comic"),
+               file(folder + "Night Signal 2.cbr", "comic"),
+               file(folder + "Night Signal 133 (2014) (Digital).cbr", "comic"),
+               file(folder + "Special/Night Signal - Guest Story Special.cbr", "comic"),
+               file(folder + "Night Signal Guest Story Special.cbr", "comic"),
+               file(folder + "Night Signal Beyond 001.cbr", "comic"),
+               file(folder + "Another Story (2014).cbr", "comic"),
+               file("Night Signal Deluxe/Night Signal 047.cbr", "comic"),
+               file("Loose/Night Signal 10.cbr", "comic"),
+               file("Loose/Night Signal 2.cbr", "comic"),
+               file("Loose/Another Story 2024.cbr", "comic"),
+               file("Loose/Night Signal 001 (1940).cbr", "comic"),
+               file("Loose/Night Signal 002 (2016).cbr", "comic")};
+    const auto originals = rows;
+    VaultInterpretation::applyGroups(rows);
+    QCOMPARE(rows[0].groupTitle, "Night Signal");
+    for (int i = 1; i <= 4; ++i)
+        QCOMPARE(rows[i].groupKey, rows[0].groupKey);
+    for (qsizetype i = 5; i < rows.size(); ++i)
+        QVERIFY(rows[i].groupKey != rows[0].groupKey);
+    QCOMPARE(rows[8].groupKey, rows[9].groupKey);
+    QVERIFY(rows[9].sortKey < rows[8].sortKey);
+    QVERIFY(rows[10].groupKey != rows[9].groupKey);
+    QVERIFY(rows[11].groupKey != rows[12].groupKey);
+    QVERIFY(rows[11].groupKey != rows[9].groupKey);
+    QVERIFY(rows[12].groupKey != rows[9].groupKey);
+    QVERIFY(rows[1].sortKey < rows[0].sortKey);
+    QVERIFY(rows[0].sortKey < rows[2].sortKey);
+    QVERIFY(rows[2].sortKey < rows[3].sortKey);
+    QVERIFY(rows[2].sortKey < rows[4].sortKey);
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        QCOMPARE(rows[i].id, originals[i].id);
+        QCOMPARE(rows[i].path, originals[i].path);
+    }
+
+    // The progressive scanner classifies each directory separately.
+    QList specialDirectory{originals[3]};
+    VaultInterpretation::applyGroups(specialDirectory);
+    QCOMPARE(specialDirectory[0].groupKey, rows[0].groupKey);
+}
+
+void VaultInterpretationTest::existingComicIndexKeepsFileFactsWhenGrouped()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    VaultIndex index(dir.filePath("index.sqlite"));
+    QVERIFY(index.isOpen());
+    QList rows{file("Night Signal/Night Signal 47.cbr", "comic"),
+               file("Night Signal/Issues/Night Signal 2.cbr", "comic"),
+               file("Night Signal/Special/Night Signal - Guest Story Special.cbr", "comic"),
+               file("Night Signal/Night Signal 2014.cbr", "comic"),
+               file("loose/Declared 1.cbr", "comic"), file("loose/Declared 2.cbr", "comic")};
+    for (auto& row : rows) {
+        row.groupKey = "comic::" + row.path;
+        row.subtreePath = row.path;
+        row.groupTitle = row.displayTitle;
+    }
+    rows[0].coverRef = "01.png";
+    rows[0].pages = 22;
+    rows[0].progressed = true;
+    rows[0].identityId = "manual:issue-47";
+    rows[0].identityState = "manual";
+    rows[0].identitySource = "fixture";
+    QVERIFY(index.publish(rows));
+    const QVariantMap overrides{{"/vault/loose", "comic"}};
+    QVERIFY(VaultInterpretation::refreshIndexedComicGroups(index, overrides, {}));
+    QCOMPARE(index.itemCount(), 6);
+    QCOMPARE(index.groupsForKind("comic").size(), 4);
+    const auto group = index.filesForGroup("comic", "comic::/vault/Night Signal");
+    QCOMPARE(group.size(), 3);
+    QCOMPARE(group[0].toMap().value("path").toString(), rows[1].path);
+    const auto issue47 = group[1].toMap();
+    QCOMPARE(issue47.value("path").toString(), rows[0].path);
+    QCOMPARE(issue47.value("id").toString(), rows[0].id);
+    QCOMPARE(issue47.value("identityId").toString(), rows[0].identityId);
+    QCOMPARE(issue47.value("coverRef").toString(), rows[0].coverRef);
+    QCOMPARE(issue47.value("pages").toInt(), rows[0].pages);
+    QVERIFY(issue47.value("progressed").toBool());
+    QCOMPARE(group[2].toMap().value("path").toString(), rows[2].path);
+    QCOMPARE(index.filesForGroup("comic", rows[4].groupKey).size(), 1);
+    QCOMPARE(index.filesForGroup("comic", rows[5].groupKey).size(), 1);
+
+    QSignalSpy changes(&index, &VaultIndex::changed);
+    QVERIFY(VaultInterpretation::refreshIndexedComicGroups(index, overrides, {}));
+    QCOMPARE(changes.size(), 0);
 }
 
 void VaultInterpretationTest::videoSeasonsPreserveTitleAndConflicts()

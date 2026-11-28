@@ -13,8 +13,10 @@ struct ReadingUnits {
     QString chapterEnd;
     QString issue;
     QString issueEnd;
+    QString looseIssueQualifier;
     QString part;
     bool special = false;
+    bool inferredIssue = false;
 };
 
 ReadingUnits readingUnits(const QString& fileName);
@@ -24,6 +26,9 @@ ReadingUnits readingUnits(const QString& fileName);
 void applyGroups(QList<VaultIndex::FileRow>& rows,
                  const VaultKit::CancellationToken* cancel = nullptr,
                  const QSet<QString>& preserveComicPaths = {});
+
+bool refreshIndexedComicGroups(VaultIndex& index, const QVariantMap& kindOverrides,
+                               const QSet<QString>& syntheticRoots);
 
 struct AudioTags {
     QString title;

@@ -428,15 +428,55 @@ FocusScope {
         property var sourceRow: null
         property var show: null
         property var localGroup: null
+        readonly property bool comicGroup: !!localGroup && localGroup.nativeKind === "comic"
         readonly property var listRows: localGroup ? localGroup.items.filter(file => !!file.path)
             : sourceRow ? root.adapter.shows : show ? root.adapter.extrasForShow(show) : []
+        readonly property bool hasIssues: comicGroup && listRows.some(file => file.comicIssue)
         anchors.centerIn: parent; width: Math.min(560, root.width - 48); height: Math.min(440, root.height - 48)
         modal: true; title: localGroup ? localGroup.title
             : sourceRow ? qsTr("File as extras under a show") : qsTr("Supplemental files · %1").arg(show ? show.title : "")
         standardButtons: Dialog.Close
+        onOpened: if (comicGroup) comicFiles.positionViewAtBeginning()
         onClosed: localGroup = null
+        ListView {
+            id: comicFiles
+            anchors.fill: parent
+            visible: extrasDialog.comicGroup
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: extrasDialog.comicGroup ? extrasDialog.listRows : []
+            spacing: 8
+            ScrollBar.vertical: HouseScrollBar { flick: comicFiles }
+            delegate: Column {
+                id: comicFile
+                required property var modelData
+                required property int index
+                readonly property bool special: modelData.comicSpecial === true
+                readonly property bool sectionStart: special
+                    ? index === 0 || (!extrasDialog.listRows[index - 1]?.comicSpecial)
+                    : index === 0 && extrasDialog.hasIssues
+                width: ListView.view.width
+                spacing: 6
+                Text {
+                    objectName: !visible ? "" : comicFile.special ? "vaultComicSpecialsSection" : "vaultComicIssuesSection"
+                    visible: comicFile.sectionStart
+                    text: comicFile.special ? qsTr("Specials") : qsTr("Issues")
+                    color: theme.inkDim
+                    font.family: theme.ui
+                    font.pixelSize: theme.vaultBody
+                }
+                VaultLibraryButton {
+                    width: parent.width
+                    text: (comicFile.modelData.realName || comicFile.modelData.title || comicFile.modelData.path)
+                        + (comicFile.modelData.away ? qsTr(" · Drive not connected") : "")
+                    enabled: !comicFile.modelData.away
+                    onClicked: root.activateExtras(comicFile.modelData)
+                }
+            }
+        }
         ScrollView {
             anchors.fill: parent; contentWidth: availableWidth
+            visible: !extrasDialog.comicGroup
             Column {
                 width: parent.width; spacing: 10
                 Text { width: parent.width; visible: extrasDialog.sourceRow && !root.adapter.shows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
@@ -451,7 +491,7 @@ FocusScope {
                     }
                 }
                 Repeater {
-                    model: extrasDialog.listRows
+                    model: extrasDialog.comicGroup ? [] : extrasDialog.listRows
                     delegate: VaultLibraryButton {
                         required property var modelData
                         width: parent.width

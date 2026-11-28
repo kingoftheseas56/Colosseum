@@ -8,6 +8,7 @@
 #include "VaultDownloadsRoot.h"
 #include "ComicCoverId.h"
 #include "VaultIdentifier.h"
+#include "VaultInterpretation.h"
 #include "VaultKit.h"
 #include "VaultBrowseAway.h"
 #include "VaultBrowseDetail.h"
@@ -19,6 +20,7 @@
 #include "DownloadMediaPaths.h"
 
 #include <QCollator>
+#include <QDebug>
 #include <QDir>
 #include <QDirIterator>
 #include <QFuture>
@@ -149,6 +151,19 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                            VaultIdentity* identity, QString cacheDir, QObject* parent)
     : QObject(parent), m_index(index), m_scanner(scanner), m_config(config), m_identity(identity)
 {
+    // Upgrade derived groups from the available index before the first shelf reads it.
+    // The archive contents, catalogue matches and exact file IDs remain intact.
+    if (m_index && m_config) {
+        QSet<QString> syntheticRoots;
+        for (const auto& value : m_config->roots()) {
+            const auto root = value.toMap();
+            if (root.value(QStringLiteral("synthetic")).toBool())
+                syntheticRoots.insert(normPath(root.value(QStringLiteral("path")).toString()));
+        }
+        if (!VaultInterpretation::refreshIndexedComicGroups(*m_index, m_config->kindOverrides(), syntheticRoots))
+            qWarning() << "Vault could not refresh indexed comic groups";
+    }
+
     // Browse-artwork execution plan, Slice 3 part 2 — owned, parented to `this` (same lifetime
     // discipline as m_watcher below). artResolved(rowKey) re-fires as the narrow
     // browseArtResolved(rowKey) signal (see its own doc in VaultLibrary.h) rather than touching
@@ -722,6 +737,11 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
             const QString topFolder = m.value(QStringLiteral("subfolder")).toString().section(QLatin1Char('/'), 0, 0);
             m.insert(QStringLiteral("extra"), VaultKit::isExtrasDirName(topFolder));
             m.insert(QStringLiteral("seriesKey"), seriesKey);
+        }
+        if (rowKind == QLatin1String("comic")) {
+            const auto units = VaultInterpretation::readingUnits(path);
+            m.insert(QStringLiteral("comicIssue"), !units.issue.isEmpty());
+            m.insert(QStringLiteral("comicSpecial"), units.special);
         }
         const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
         if (kind == QLatin1String("book") && m_bookIdentityDisplay && !identityId.isEmpty()) {
