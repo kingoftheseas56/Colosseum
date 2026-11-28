@@ -125,6 +125,26 @@ public:
     // rows back without N read-model repaints. Rolls back on any row error.
     bool upsertMany(const QList<FileRow>& rows);
 
+    struct ScanLocation {
+        QString id;
+        QString path;
+        QString rootPath;
+        qint64 size = 0;
+        qint64 mtimeMs = 0;
+        QString groupKey;
+        QString groupTitle;
+        QString kind;
+        QString metadataSource;
+        bool away = false;
+    };
+    QList<ScanLocation> scanLocations() const;
+    bool commitScanRows(const QList<FileRow>& rows, const QList<ScanLocation>& replaced = {});
+    // Ownership and filesystem absence are distinct. Only the discovery
+    // owner calls this after verifying coverage of the supplied locations.
+    bool updateScanLocations(const QList<ScanLocation>& locations, bool detach);
+    bool bindScanVolume(const QString& rootPath, const QString& volume);
+    bool forgetScanVolume(const QString& rootPath);
+
     // Optimistic async-write guard. Every successful authoritative mutation advances revision().
     // Async enrichment captures the revision it read from and may write back only if no scanner,
     // watcher, away-state or other index mutation superseded that snapshot.
@@ -136,7 +156,8 @@ public:
     // physical rows are deleted in the SAME transaction as arrivals are inserted, while unchanged
     // rows are left byte-for-byte intact so enrichment/progress/identity facts survive.
     bool reconcileRoot(const QString& rootPath, const QSet<QString>& currentIds,
-                       const QList<FileRow>& arrivals, int* removedCount = nullptr);
+                       const QList<FileRow>& arrivals, int* removedCount = nullptr,
+                       bool retainMissing = false);
 
     // Full rows for a kind, in natural order — the enrichment pass reads these on the GUI
     // thread, does its file I/O off-thread, then upsertMany()s the enriched rows back.

@@ -224,8 +224,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     setScanning(false);
                     setFirstFolderIndexing(false);
                     m_revivalRescanInFlight = false;
-                    if (published)
+                    if (published) {
                         m_pendingReviveRoots.clear();
+                        scheduleAutoIdentify();
+                    }
                     if (cancelled)
                         emit indexingCancelled();
                     else if (!published || !completionSaved || (first && !scannedUserRoot))
@@ -285,9 +287,10 @@ void VaultLibrary::setIdentifier(VaultIdentifier* identifier)
 
 void VaultLibrary::scheduleAutoIdentify()
 {
-    if (!m_identifier) {
+    // Once the active local pass settles, catalogue work sees the committed
+    // membership without racing each provisional insert during a long import.
+    if (!m_identifier || m_scanning)
         return;
-    }
     if (m_autoIdentifyScheduled) {
         m_autoIdentifyDirty = true;
         return;
@@ -309,7 +312,7 @@ void VaultLibrary::refreshBookCatalog()
 
 void VaultLibrary::runAutoIdentifySlice()
 {
-    if (!m_identifier) {
+    if (!m_identifier || m_scanning) {
         m_autoIdentifyScheduled = false;
         return;
     }
@@ -2073,9 +2076,10 @@ bool VaultLibrary::confirmFolderSelection()
         emit folderSelectionChanged();
         return false;
     }
-    m_offeredThisRun.insert(m_selectionRoot);
+    const QString confirmed = m_selectionRoot;
+    m_offeredThisRun.insert(confirmed);
     cancelFolderSelection();
-    publishAllConfirmed();
+    publishAllConfirmed({confirmed});
     return true;
 }
 
@@ -2186,7 +2190,7 @@ void VaultLibrary::confirmRoot(const QString& root, const QVariantMap& kindOverr
     m_candidateRoot.clear();
     emit candidateChanged();
 
-    publishAllConfirmed();
+    publishAllConfirmed({root});
 }
 
 void VaultLibrary::republishAtBoot()
@@ -2212,13 +2216,13 @@ void VaultLibrary::republishAtBoot()
         publishAllConfirmed();
 }
 
-void VaultLibrary::publishAllConfirmed()
+void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots)
 {
     if (!m_scanner || !m_config)
         return;
 
-    // Publish the UNION of ALL confirmed roots — never one root alone (whole-index replace).
-    // A hidden root (the removed synthetic downloads root) is excluded from the census list.
+    // Plan against all confirmed owners, even for a targeted scan. A parent
+    // cannot claim a descendant root just because the latter is not on this run.
     QStringList confirmed;
     const QVariantList roots = m_config->roots();
     for (const QVariant& r : roots) {
@@ -2272,7 +2276,8 @@ void VaultLibrary::publishAllConfirmed()
     if (m_watcher)
         m_watcher->refresh();
     const auto personal = m_index ? m_index->personalPaths() : m_config->personalPaths();
-    m_scanner->publishConfirmed(confirmed, m_config->scanIgnore(), overrides, extraRows, personal);
+    m_scanner->publishConfirmed(confirmed, m_config->scanIgnore(), overrides, extraRows, personal,
+                                requestedRoots, m_downloadsRootPath);
 }
 
 void VaultLibrary::ensureDownloadsRoot()
@@ -2463,11 +2468,8 @@ void VaultLibrary::rescanRoot(const QString& path)
         || !(m_config->isRootConfirmed(n) || m_config->isSyntheticRoot(n))) {
         return;
     }
-    // Silent union republish (no card — a confirmed root's rescan never re-ceremonies).
-    // publishAllConfirmed() re-censuses EVERY confirmed root: the whole-index replace
-    // means publishing one root alone would wipe its siblings, so "rescan this root"
-    // rides the same union path confirm/boot/watcher already use.
-    publishAllConfirmed();
+    // A rail rescan visits only the requested owner; its siblings stay published.
+    publishAllConfirmed({n});
 }
 
 void VaultLibrary::forgetRoot(const QString& path)
@@ -2490,6 +2492,7 @@ void VaultLibrary::forgetRoot(const QString& path)
     // while every surviving root's rows + identity state come through untouched. Files
     // on disk are never touched by either half.
     m_config->removeRootCompletely(n);
+    if (m_index) m_index->forgetScanVolume(n);
     m_offeredThisRun.remove(n);
     m_pendingReviveRoots.remove(n);
     publishAllConfirmed();

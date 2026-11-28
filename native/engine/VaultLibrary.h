@@ -372,7 +372,7 @@ private:
     // downloads root (when present + not hidden). Shared by confirmRoot,
     // offerUnconfirmedRoots, and removeDownloadsRoot so every publish path folds
     // the synthetic rows in consistently.
-    void publishAllConfirmed();
+    void publishAllConfirmed(const QStringList& requestedRoots = {});
     // Slice 18 — add the synthetic downloads root to config (idempotent) when
     // downloads exist and it isn't already present.
     void ensureDownloadsRoot();

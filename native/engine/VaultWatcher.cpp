@@ -520,7 +520,9 @@ void VaultWatcher::flushPending()
                 || m_index->isPreparingPersonalPaths()
                 || m_config->revision() != configRevision || m_index->revision() != indexRevision) {
                 m_dirty.insert(root);
-            } else if (scan.scanned && QDir(root).exists()) {
+            } else if (scan.scanned && scan.complete && !scan.volume.isEmpty()
+                       && VaultScanner::volumeIdentity(root) == scan.volume
+                       && m_index->bindScanVolume(VaultLocation::normalize(root), scan.volume)) {
                 emit scanActivity(root, scan.rows.size(), scan.rows.size(), QStringLiteral("publishing"));
                 const Landing landing = applyRoot(root, kinds, scan.rows);
                 if (landing.landedCount > 0)
@@ -567,7 +569,11 @@ VaultWatcher::Landing VaultWatcher::processRoot(const QString& root,
     // One census implementation owns grouping, actual-kind admission and overrides.
     const auto personal = m_config ? m_config->personalPaths() : VaultLocation::PersonalPaths{};
     const auto scan = VaultScanner::buildScan(root, scanIgnore, 0, {}, overrides, {}, personal);
-    return scan.scanned ? applyRoot(root, kindOverrides, scan.rows) : Landing{};
+    if (!scan.scanned || !scan.complete || scan.volume.isEmpty()
+        || VaultScanner::volumeIdentity(root) != scan.volume
+        || !m_index->bindScanVolume(VaultLocation::normalize(root), scan.volume))
+        return {};
+    return applyRoot(root, kindOverrides, scan.rows);
 }
 
 VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVariantMap& kindOverrides,
@@ -629,7 +635,7 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
     }
 
     int removed = 0;
-    if (!m_index->reconcileRoot(root, currentIds, toUpsert, &removed))
+    if (!m_index->reconcileRoot(root, currentIds, toUpsert, &removed, true))
         return landing; // atomic failure: previous root truth remains intact
     landing.landedCount = toUpsert.size();
     landing.removedCount = removed;

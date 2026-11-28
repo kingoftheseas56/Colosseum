@@ -55,22 +55,16 @@ public:
     void setApplySuspended(bool on);
     bool applySuspended() const { return m_applySuspended; }
 
-    // Publication (Slice 11): a confirm re-censuses EVERY confirmed root off-thread
-    // and publishes their UNION in one atomic VaultIndex::publish — never a single
-    // root's rows alone, which the whole-index replace would use to wipe sibling
-    // roots. scanRoot/applyResult only DELIVER a candidate census for the card;
-    // publication is this separate, confirm-triggered step.
-    // extraRows (Slice 18): pre-built rows NOT scanned from the filesystem — the
-    // synthetic downloads root's derived rows. Folded into the UNION publish so
-    // they shelf alongside scanned user roots in the same atomic transaction.
-    // NOTE: not Q_INVOKABLE — the QList<FileRow> parameter carries a nested struct
-    // the moc can't resolve, and this method is C++-only (called by VaultLibrary).
-    // No default args for the same reason (the moc parses them and fails on QList<FileRow>={}).
+    // Commit from one folder at a time, keeping coverage of all confirmed
+    // owners for nested roots. Empty requestedRoots means all confirmed roots.
+    // Synthetic downloads are supplied by their owner and never walked here.
     void publishConfirmed(const QStringList& confirmedRoots,
                           const QStringList& scanIgnore,
                           const QMap<QString, QString>& kindOverrides,
                           const QList<VaultIndex::FileRow>& extraRows,
-                          const VaultLocation::PersonalPaths& personal = {});
+                          const VaultLocation::PersonalPaths& personal = {},
+                          const QStringList& requestedRoots = {},
+                          const QString& syntheticRoot = {});
 
     // ── Testable seams (also the internal scan lifecycle) ──
     struct RawResult {
@@ -81,6 +75,8 @@ public:
         // The root exists but cannot be read (permission off, locked card). Its last rows
         // stay in place and read as away; an unreadable root is never an empty census.
         bool unreadable = false;
+        QString volume;
+        bool complete = false;
         QVariantList sliceModel;                 // confirmation-card rows
         QList<VaultIndex::FileRow> rows;         // index rows (ids filled in applyResult)
         QList<VaultIdentity::FileFacts> facts;   // for identity reconcile
@@ -126,6 +122,7 @@ public:
                                  const QStringList& siblings = {});
     // Books are individual titles even when their physical folder is shared.
     static void assignBookGroup(VaultIndex::FileRow& row);
+    static QString volumeIdentity(const QString& path);
 
 signals:
     void progress(const QString& root, int done, int total, const QString& currentName);
@@ -135,10 +132,10 @@ signals:
     void indexPublished(const QString& root, int itemCount);
 
 private:
-    struct Publication {
-        QList<RawResult> roots;
-        QList<VaultIndex::FileRow> extraRows;
-    };
+    static RawResult buildRows(RawResult result, QMap<QString, QStringList> groups,
+                               const VaultKit::CancellationToken* cancel,
+                               const QMap<QString, QString>& kindOverrides,
+                               const std::function<void(bool, int)>& onWork);
     struct Activity {
         std::atomic<int> rootIndex{0};
         std::atomic<int> discovered{0};
@@ -156,6 +153,8 @@ private:
     enum class DeferredApplyKind { None, Result, Publish };
     bool m_scanning = false;
     bool m_applySuspended = false;
+    std::function<void()> m_progressiveApply;
+    QStringList m_progressiveRoots;
     DeferredApplyKind m_deferredApplyKind = DeferredApplyKind::None;
     RawResult m_deferredResult;
     QList<RawResult> m_deferredPublishResults;

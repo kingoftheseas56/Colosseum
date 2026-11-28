@@ -70,6 +70,7 @@ struct DurableFacts
     QString synopsis;
     QString metadataSource;
     QString embeddedTitle;
+    QString groupKey, subtreePath, groupTitle, subfolder, sortKey;
     QString identityType;
     QString identityId;
     QString identityTitle;
@@ -87,22 +88,31 @@ struct DurableFacts
     double durationSec = -1;
 };
 
-bool loadDurableFacts(QSqlDatabase& db, QHash<QString, DurableFacts>* out)
+bool loadDurableFacts(QSqlDatabase& db, QHash<QString, DurableFacts>* out,
+                      const QStringList& ids = {})
 {
     out->clear();
     QSqlQuery q(db);
-    if (!q.exec(QStringLiteral(
+    QString sql = QStringLiteral(
             "SELECT id, size, mtimeMs, progressed, admissionVerdict, admissionDetail, "
             "       errorState, errorDetail, displayTitle, author, format, coverRef, "
             "       synopsis, metadataSource, identityId, identityTitle, identitySource, "
             "       identitySynopsis, identityCoverUrl, identityWorld, identityYear, identitySuppressed, embeddedTitle, identityType, "
-            "       identityState, identityCandidateCount, identityRating, identityGenres, pages, durationSec "
+            "       identityState, identityCandidateCount, identityRating, identityGenres, pages, durationSec, "
+            "       groupKey, subtreePath, groupTitle, subfolder, sortKey "
             "FROM files "
-            "WHERE progressed <> 0 OR admissionVerdict <> '' OR errorState <> '' "
+            "WHERE (progressed <> 0 OR admissionVerdict <> '' OR errorState <> '' "
             "   OR coverRef <> '' OR author <> '' OR synopsis <> '' OR metadataSource <> '' "
             "   OR identityId <> '' OR identityTitle <> '' OR identitySource <> '' OR identitySuppressed <> 0 OR embeddedTitle <> '' OR identityType <> '' "
-            "   OR identityState <> '' OR identityCandidateCount <> 0 OR identityRating <> 0 OR identityGenres <> '' OR pages >= 0 OR durationSec >= 0")))
-        return false;
+            "   OR identityState <> '' OR identityCandidateCount <> 0 OR identityRating <> 0 OR identityGenres <> '' OR pages >= 0 OR durationSec >= 0)");
+    if (!ids.isEmpty()) {
+        const QStringList placeholders(ids.size(), QStringLiteral("?"));
+        sql += QStringLiteral(" AND id IN (") + placeholders.join(QLatin1Char(',')) + QLatin1Char(')');
+    }
+    if (!q.prepare(sql)) return false;
+    for (const QString& id : ids)
+        q.addBindValue(id);
+    if (!q.exec()) return false;
 
     while (q.next()) {
         DurableFacts a;
@@ -135,6 +145,11 @@ bool loadDurableFacts(QSqlDatabase& db, QHash<QString, DurableFacts>* out)
         a.identityGenres = q.value(27).toString();
         a.pages = q.value(28).toInt();
         a.durationSec = q.value(29).toDouble();
+        a.groupKey = q.value(30).toString();
+        a.subtreePath = q.value(31).toString();
+        a.groupTitle = q.value(32).toString();
+        a.subfolder = q.value(33).toString();
+        a.sortKey = q.value(34).toString();
         out->insert(q.value(0).toString(), a);
     }
     return true;
@@ -159,6 +174,13 @@ void carryUnchangedFacts(VaultIndex::FileRow& row, const QHash<QString, DurableF
     if (it == durable.constEnd() || it->size != row.size || it->mtimeMs != row.mtimeMs)
         return;
     const DurableFacts& prior = it.value();
+    if (row.kind == QLatin1String("audio") && prior.metadataSource == QLatin1String("Audio tags")) {
+        row.groupKey = prior.groupKey;
+        row.subtreePath = prior.subtreePath;
+        row.groupTitle = prior.groupTitle;
+        row.subfolder = prior.subfolder;
+        row.sortKey = prior.sortKey;
+    }
     if (row.pages < 0) row.pages = prior.pages;
     if (row.durationSec < 0) row.durationSec = prior.durationSec;
     if (!row.progressed) {
@@ -460,6 +482,10 @@ bool VaultIndex::ensureSchema()
 
     if (!execSchemaSql(m_db, QStringLiteral(
             "CREATE INDEX IF NOT EXISTS idx_files_group_sort ON files(groupKey, sortKey)")))
+        return rollback();
+
+    if (!execSchemaSql(m_db, QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS scanVolumes (rootPath TEXT PRIMARY KEY, volume TEXT NOT NULL)")))
         return rollback();
 
     QSqlQuery stamp(m_db);
@@ -772,6 +798,138 @@ bool VaultIndex::upsertMany(const QList<FileRow>& rows)
     return true;
 }
 
+QList<VaultIndex::ScanLocation> VaultIndex::scanLocations() const
+{
+    QList<ScanLocation> out;
+    if (!isOpen()) return out;
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT id,path,rootPath,size,mtimeMs,groupKey,groupTitle,kind,metadataSource,away FROM files")))
+        return out;
+    while (query.next())
+        out.append({query.value(0).toString(), query.value(1).toString(),
+                    query.value(2).toString(), query.value(3).toLongLong(),
+                    query.value(4).toLongLong(), query.value(5).toString(),
+                    query.value(6).toString(), query.value(7).toString(),
+                    query.value(8).toString(), query.value(9).toBool()});
+    return out;
+}
+
+bool VaultIndex::commitScanRows(const QList<FileRow>& rows, const QList<ScanLocation>& replaced)
+{
+    if (!isOpen()) return false;
+    if (rows.isEmpty()) return true;
+
+    QStringList ids;
+    ids.reserve(rows.size());
+    for (const FileRow& row : rows)
+        ids.append(row.id);
+    QHash<QString, DurableFacts> durable;
+    if (!loadDurableFacts(m_db, &durable, ids))
+        return false;
+
+    QList<FileRow> merged = rows;
+    for (FileRow& row : merged)
+        carryUnchangedFacts(row, durable);
+    if (replaced.isEmpty())
+        return upsertMany(merged);
+
+    // A present replacement at the same path is positive evidence. Replace its
+    // old file-index row atomically, while VaultIdentity keeps the previous ID.
+    if (!m_db.transaction()) return false;
+    QSqlQuery remove(m_db);
+    remove.prepare(QStringLiteral("DELETE FROM files WHERE id = ? AND path = ? AND rootPath = ?"));
+    for (const auto& old : replaced) {
+        remove.bindValue(0, old.id);
+        remove.bindValue(1, old.path);
+        remove.bindValue(2, old.rootPath);
+        if (!remove.exec()) {
+            m_db.rollback();
+            return false;
+        }
+        remove.finish();
+    }
+    for (const FileRow& row : merged) {
+        if (!insertRow(row)) {
+            m_db.rollback();
+            return false;
+        }
+    }
+    if (!m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    ++m_revision;
+    emit changed();
+    return true;
+}
+
+bool VaultIndex::updateScanLocations(const QList<ScanLocation>& locations, bool detach)
+{
+    if (!isOpen()) return false;
+    if (locations.isEmpty()) return true;
+    if (!m_db.transaction()) return false;
+    QSqlQuery query(m_db);
+    const QString prefix = detach ? QStringLiteral("DELETE FROM files")
+        : QStringLiteral("UPDATE files SET away = 1");
+    const bool prepared = query.prepare(prefix + QStringLiteral(
+        " WHERE id = ? AND path = ? AND rootPath = ? AND size = ? AND mtimeMs = ?")
+        + (detach ? QString() : QStringLiteral(" AND away = 0")));
+    if (!prepared) {
+        m_db.rollback();
+        return false;
+    }
+    bool changedRows = false;
+    for (const ScanLocation& location : locations) {
+        query.bindValue(0, location.id);
+        query.bindValue(1, location.path);
+        query.bindValue(2, location.rootPath);
+        query.bindValue(3, location.size);
+        query.bindValue(4, location.mtimeMs);
+        if (!query.exec()) {
+            query.finish();
+            m_db.rollback();
+            return false;
+        }
+        changedRows = changedRows || query.numRowsAffected() > 0;
+        query.finish();
+    }
+    if (!m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    if (changedRows) {
+        ++m_revision;
+        emit changed();
+    }
+    return true;
+}
+
+bool VaultIndex::bindScanVolume(const QString& rootPath, const QString& volume)
+{
+    if (!isOpen()) return false;
+    QSqlQuery query(m_db);
+    if (!volume.isEmpty()) {
+        query.prepare(QStringLiteral("INSERT OR IGNORE INTO scanVolumes(rootPath, volume) VALUES (?, ?)"));
+        query.addBindValue(rootPath);
+        query.addBindValue(volume);
+        if (!query.exec()) return false;
+        query.finish();
+    }
+    query.prepare(QStringLiteral("SELECT volume FROM scanVolumes WHERE rootPath = ?"));
+    query.addBindValue(rootPath);
+    if (!query.exec()) return false;
+    return query.next() ? query.value(0).toString() == volume : volume.isEmpty();
+}
+
+bool VaultIndex::forgetScanVolume(const QString& rootPath)
+{
+    if (!isOpen()) return false;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("DELETE FROM scanVolumes WHERE rootPath = ?"));
+    query.addBindValue(rootPath);
+    return query.exec();
+}
+
 bool VaultIndex::upsertManyIfRevision(const QList<FileRow>& rows, quint64 expectedRevision)
 {
     if (expectedRevision != m_revision)
@@ -780,7 +938,7 @@ bool VaultIndex::upsertManyIfRevision(const QList<FileRow>& rows, quint64 expect
 }
 
 bool VaultIndex::reconcileRoot(const QString& rootPath, const QSet<QString>& currentIds,
-                               const QList<FileRow>& arrivals, int* removedCount)
+                               const QList<FileRow>& arrivals, int* removedCount, bool retainMissing)
 {
     if (removedCount)
         *removedCount = 0;
@@ -797,27 +955,40 @@ bool VaultIndex::reconcileRoot(const QString& rootPath, const QSet<QString>& cur
         return rollback();
 
     QSqlQuery existing(m_db);
-    existing.prepare(QStringLiteral("SELECT id FROM files WHERE rootPath = ?"));
+    existing.prepare(QStringLiteral("SELECT id,path,away FROM files WHERE rootPath = ?"));
     existing.addBindValue(rootPath);
     if (!existing.exec())
         return rollback();
 
-    QStringList obsolete;
+    QSet<QString> arrivalPaths;
+    for (const FileRow& row : arrivals)
+        arrivalPaths.insert(VaultLocation::normalize(row.path));
+    QStringList obsolete, replaced;
     while (existing.next()) {
         const QString id = existing.value(0).toString();
-        if (!currentIds.contains(id))
+        if (currentIds.contains(id)) continue;
+        if (!retainMissing || arrivalPaths.contains(VaultLocation::normalize(existing.value(1).toString())))
+            replaced.append(id);
+        else if (!existing.value(2).toBool())
             obsolete.append(id);
     }
+    existing.finish();
 
-    QSqlQuery remove(m_db);
-    remove.prepare(QStringLiteral("DELETE FROM files WHERE id = ? AND rootPath = ?"));
-    for (const QString& id : obsolete) {
-        remove.bindValue(0, id);
-        remove.bindValue(1, rootPath);
-        if (!remove.exec())
-            return rollback();
-        remove.finish();
-    }
+    auto update = [&](const QStringList& ids, const QString& statement) {
+        if (ids.isEmpty()) return true;
+        QSqlQuery query(m_db);
+        if (!query.prepare(statement)) return false;
+        for (const QString& id : ids) {
+            query.bindValue(0, id);
+            query.bindValue(1, rootPath);
+            if (!query.exec()) return false;
+            query.finish();
+        }
+        return true;
+    };
+    if (!update(replaced, QStringLiteral("DELETE FROM files WHERE id = ? AND rootPath = ?"))
+        || !update(obsolete, QStringLiteral("UPDATE files SET away = 1 WHERE id = ? AND rootPath = ?")))
+        return rollback();
 
     for (FileRow row : arrivals) {
         carryUnchangedFacts(row, durable);
@@ -829,8 +1000,8 @@ bool VaultIndex::reconcileRoot(const QString& rootPath, const QSet<QString>& cur
         return false;
 
     if (removedCount)
-        *removedCount = obsolete.size();
-    if (!obsolete.isEmpty() || !arrivals.isEmpty()) {
+        *removedCount = obsolete.size() + replaced.size();
+    if (!obsolete.isEmpty() || !replaced.isEmpty() || !arrivals.isEmpty()) {
         ++m_revision;
         emit changed();
     }
