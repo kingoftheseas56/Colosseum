@@ -26,6 +26,10 @@ Item {
             return "<circle cx=\"9\" cy=\"7\" r=\"3\"/><path d=\"M3 20v-2a6 6 0 0 1 12 0v2M16 11h6\"/>";
         case "artistAllow":
             return "<circle cx=\"9\" cy=\"7\" r=\"3\"/><path d=\"M3 20v-2a6 6 0 0 1 12 0v2M16 11l2 2 4-5\"/>";
+        case "volume":
+            return "<path d=\"M4 10v4h4l5 4V6l-5 4ZM17 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12\"/>";
+        case "mute":
+            return "<path d=\"M4 10v4h4l5 4V6l-5 4ZM17 9l5 6M22 9l-5 6\"/>";
         case "video":
             return "<rect x=\"3\" y=\"5\" width=\"13\" height=\"14\" rx=\"3\"/><path d=\"m16 9 5-3v12l-5-3z\"/>";
         case "previous":

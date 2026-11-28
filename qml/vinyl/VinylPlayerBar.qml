@@ -31,24 +31,21 @@ Item {
     readonly property real toolWidth: slimTight ? 32 : 40
     readonly property bool showVideoTool: !slim || pageData.hasVideo === true || videoShown || videoBusy
     readonly property real slimIdentityWidth: Math.max(0,
-        Math.min(260, toolsLeft - transport.width - nowPlaying.x - (slimTight ? 8 : 24)))
+        Math.min(260, volumeLeft - transport.width - nowPlaying.x - (slimTight ? 8 : 24)))
     readonly property real transportCenter: slim
         ? nowPlaying.x + slimIdentityWidth + (slimTight ? 4 : 12) + transport.width / 2
         : narrow ? width - 18 - transport.width / 2
         : Math.min(width / 2, toolsLeft - transport.width / 2 - 5)
     readonly property bool busy: !!pendingSong || pageData.sourceState === "finding" || pageData.sourceState === "retrying"
         || pageData.sourceState === "resolving" || (slim && pageData.sourceState === "buffering")
-    readonly property bool torrentBusy: pageData.torrentBusy === true
     readonly property bool videoBusy: !pendingSong && pageData.videoBusy === true
     readonly property bool videoShown: pageData.videoShown === true
-    readonly property bool localSong: pageData.sourceKind === "local"
-        || pageData.playingEdition.origin === "local" || !!pageData.playingTrack.localPath
-    readonly property bool defaultYouTubeChoice: hasPlayingSong && !localSong && !videoShown
-        && !videoBusy && !pageData.sourceKind
-    readonly property bool sourceReady: pageData.sourceState === "playing" && pageData.loaded !== false && !videoShown && !videoBusy
-    readonly property bool sourceSelectionEnabled: hasPlayingSong && !localSong && !videoShown && !videoBusy && (sourceReady || torrentBusy)
     readonly property real minimiseLeft: width - identityLeft - toolWidth
     readonly property real toolsLeft: slim ? minimiseLeft - toolsStep * (showVideoTool ? 2 : 1) : width - 281
+    // A phone-narrow slim bar has no room for it (phones have hardware volume keys).
+    readonly property bool showVolumeTool: !slim || width >= 340
+    readonly property real volumeLeft: slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + 95
+    readonly property bool volumeMuted: pageData.mute === true || Number(pageData.volume) <= 0
     readonly property real toolsTop: slim ? (height - 40) / 2 : narrow ? 74 : 14
     property bool scrubbing: false
     property real previewPosition: 0
@@ -385,7 +382,7 @@ Item {
         visible: root.showVideoTool
         x: root.toolsLeft
         y: root.toolsTop
-        enabled: !root.pendingSong && !root.torrentBusy && (root.videoBusy ? root.pageData.videoSwitchCancellable === true
+        enabled: !root.pendingSong && (root.videoBusy ? root.pageData.videoSwitchCancellable === true
             : root.pageData.hasVideo === true || root.videoShown)
         selected: root.videoShown
         loading: root.videoBusy && root.pageData.videoSwitchCancellable !== true
@@ -410,103 +407,81 @@ Item {
         accessibleName: qsTr("Open queue")
         onTriggered: root.pageData.queueRequested()
     }
-    Loader {
-        x: root.toolsLeft + 95
+    component VolumeSlider: Slider {
+        id: volumeSlider
+        objectName: "vinylBarVolumeSlider"
+        Accessible.name: qsTr("Volume")
+        from: 0; to: 100; stepSize: 5
+        value: Number(root.pageData.volume)
+        onMoved: { root.pageData.volume = value; root.pageData.mute = false }
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                root.pageData.volume = event.key === Qt.Key_Home ? 0 : 100
+                root.pageData.mute = false
+                event.accepted = true
+            }
+        }
+        background: Rectangle {
+            y: (volumeSlider.height - height) / 2
+            x: 4
+            width: volumeSlider.width - 8
+            height: 3
+            radius: 2
+            color: theme.edge
+            Rectangle { width: parent.width * volumeSlider.position; height: 3; radius: 2; color: theme.gold }
+        }
+        handle: Rectangle {
+            x: volumeSlider.visualPosition * (volumeSlider.width - width)
+            y: (volumeSlider.height - height) / 2
+            width: 9; height: 9; radius: 4.5
+            color: theme.gold
+            border.width: volumeSlider.activeFocus ? 2 : 0
+            border.color: theme.ink
+        }
+    }
+    Tool {
+        id: muteTool
+        objectName: "vinylBarMute"
+        visible: root.showVolumeTool
+        x: root.volumeLeft
+        y: root.toolsTop
+        enabled: !root.pendingSong
+        symbol: root.volumeMuted ? "mute" : "volume"
+        accessibleName: root.pageData.mute === true ? qsTr("Unmute") : qsTr("Mute")
+        onTriggered: root.pageData.mute = !(root.pageData.mute === true)
+        Keys.onUpPressed: if (root.slim) { volumePopup.open(); slimVolume.forceActiveFocus(Qt.TabFocusReason) }
+        onActiveFocusChanged: if (root.slim) { if (activeFocus) { volumeClose.stop(); volumePopup.open() } else volumeClose.restart() }
+        HoverHandler {
+            id: muteHover
+            enabled: root.slim
+            onHoveredChanged: { if (hovered) { volumeClose.stop(); volumePopup.open() } else volumeClose.restart() }
+        }
+    }
+    VolumeSlider {
+        objectName: "vinylBarVolumeInline"
+        visible: !root.slim
+        x: root.volumeLeft + root.toolWidth + 5
         y: root.toolsTop + 3
-        active: !root.slim
-        sourceComponent: sourcePillComponent
+        width: 123; height: 34
+        enabled: !root.pendingSong
     }
-    component Source: KeyboardAction {
-        id: sourceControl
-        required property string kind
-        required property string label
-        required property url logo
-        readonly property bool selected: (root.sourceReady && root.pageData.sourceKind === kind)
-            || (kind === "youtube" && root.defaultYouTubeChoice)
-        readonly property bool pending: kind === "torrent" ? root.torrentBusy || (root.busy && root.pageData.sourceKind === "torrent")
-            : root.busy && !root.torrentBusy && root.pageData.sourceKind !== "torrent"
-        x: kind === "youtube" ? 0 : width
-        width: 84; height: 34
-        focusOnPointer: false
-        enabled: root.sourceSelectionEnabled && (kind === "torrent"
-            ? !root.torrentBusy && root.pageData.torrentAvailable === true && typeof root.pageData.findTorrent === "function"
-            : typeof root.pageData.selectYouTube === "function")
-        accessibleName: kind === "torrent" ? qsTr("Use Tankorent audio") : qsTr("Use YouTube audio")
-        accessibleDescription: root.localSong ? qsTr("Local audio is playing")
-            : root.videoShown || root.videoBusy ? qsTr("Audio source selection is unavailable during video")
-            : root.defaultYouTubeChoice && kind === "youtube" ? qsTr("YouTube is the default choice; current playback source is not confirmed")
-            : pending ? qsTr("Finding this source; selection changes only when audio is ready")
-            : selected ? qsTr("Current audio source") : qsTr("Audio source is not selected")
-        Accessible.checkable: true
-        Accessible.checked: selected
-        opacity: enabled || selected || pending ? 1 : 0.4
-        Rectangle {
-            objectName: sourceControl.objectName + "Selection"
-            anchors.fill: parent
-            radius: 17
-            color: theme.gold
-            border.width: 0
-            visible: sourceControl.selected
-        }
-        Rectangle {
-            x: sourceControl.kind === "youtube" ? parent.width / 2 : 0
-            width: parent.width / 2
-            height: parent.height
-            color: theme.gold
-            visible: sourceControl.selected
-        }
-        Image {
-            x: 8; anchors.verticalCenter: parent.verticalCenter
-            width: sourceControl.kind === "youtube" ? 18 : 16
-            height: 16
-            sourceSize: Qt.size(36, 32)
-            source: sourceControl.logo
-            visible: !sourceControl.pending
-            fillMode: Image.PreserveAspectFit
-        }
-        BusyIndicator {
-            x: 6; anchors.verticalCenter: parent.verticalCenter
-            width: 24; height: 24
-            running: sourceControl.pending
-            visible: running
-        }
-        Text {
-            objectName: sourceControl.objectName + "Label"
-            x: 29; anchors.verticalCenter: parent.verticalCenter
-            text: sourceControl.label
-            color: sourceControl.selected ? theme.biblioWashBottom : theme.inkDim
-            font.family: theme.ui
-            font.pixelSize: 10
-        }
-        onTriggered: {
-            if (kind === "youtube") root.pageData.selectYouTube()
-            else root.pageData.findTorrent()
-        }
+    Popup {
+        id: volumePopup
+        objectName: "vinylBarVolumePopup"
+        parent: muteTool
+        x: muteTool.width - width + 4
+        y: -height - 4
+        width: 117; height: 34
+        padding: 8
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius: 12; color: "#f011151e"; border.width: 1; border.color: "#33ffffff" }
+        HoverHandler { id: popupHover; onHoveredChanged: { if (hovered) volumeClose.stop(); else volumeClose.restart() } }
+        VolumeSlider { id: slimVolume; objectName: "vinylBarVolumeSlider"; anchors.fill: parent }
     }
-    Component {
-        id: sourcePillComponent
-        Item {
-            objectName: "vinylBarSources"
-            width: 168
-            height: 34
-            Rectangle {
-                objectName: "vinylBarSourceCapsule"
-                anchors.fill: parent
-                radius: 17
-                color: "transparent"
-                border.color: theme.edge
-            }
-            Source {
-                objectName: "vinylBarYouTube"
-                kind: "youtube"; label: "YouTube"
-                logo: "../../assets/icons/providers/youtube.svg"
-            }
-            Source {
-                objectName: "vinylBarTankorent"
-                kind: "torrent"; label: "Tankorent"
-                logo: "../../assets/addon-logos/tankorent.png"
-            }
-        }
+    Timer {
+        id: volumeClose
+        interval: 180
+        onTriggered: if (!muteHover.hovered && !popupHover.hovered && !slimVolume.activeFocus && !muteTool.activeFocus) volumePopup.close()
     }
     Loader {
         x: root.minimiseLeft
@@ -525,12 +500,12 @@ Item {
         }
     }
     Text {
-        objectName: "vinylBarSourceError"
+        objectName: "vinylBarNotice"
         x: root.toolsLeft
         visible: !root.slim
         y: root.toolsTop + 42
         width: 263; height: 12
-        text: root.pageData.torrentError || root.pageData.videoError || root.pageData.skippedNotice || ""
+        text: root.pageData.notice || ""
         color: theme.inkDim
         font.family: theme.ui
         font.pixelSize: 10

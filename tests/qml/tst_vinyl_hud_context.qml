@@ -30,16 +30,9 @@ TestCase {
                 frozen: true
                 property string sourceKind: "youtube"
                 property bool loaded: true
-                property bool torrentAvailable: true
-                property bool torrentBusy: false
-                property string torrentError: ""
                 property bool videoBusy: false
                 property bool videoSwitchCancellable: false
                 property string videoError: ""
-                property int youtubeRequests: 0
-                property int torrentRequests: 0
-                function findTorrent() { torrentRequests++; torrentBusy = true }
-                function selectYouTube() { youtubeRequests++; torrentBusy = false; sourceKind = "youtube"; sourceState = "playing" }
             }
             Item { id: backdrop; anchors.fill: parent }
             Vinyl.VinylSongPage {
@@ -264,14 +257,15 @@ TestCase {
             tryVerify(() => findChild(bar, name) === null, 1000, name + " must not exist on a browsing page");
         verify(item("vinylBarMinimise").visible);
         compare(item("vinylBarMinimise").accessibleName, "Minimise");
+        verify(item("vinylBarMute").visible);
+        verify(!item("vinylBarVolumeInline").visible, "the inline slider is a song-page control; the slim bar uses a hover popup");
 
         host.page = "song";
         const wide = data.width >= 700;
         compare(bar.height, wide ? 104 : 164);
         compare(item("vinylBarSeek").y, wide ? 69 : 128);
-        verify(item("vinylBarSources").visible);
-        verify(item("vinylBarYouTube").visible);
-        verify(item("vinylBarTankorent").visible);
+        verify(item("vinylBarMute").visible);
+        verify(item("vinylBarVolumeInline").visible);
         tryVerify(() => findChild(bar, "vinylBarMinimise") === null);
         compare(findChild(bar,"vinylSongSave"),null);
         verify(findChild(bar,"vinylBarVideo")!==null);
@@ -352,14 +346,14 @@ TestCase {
     function test_controlsDoNotOverlap(data) {
         bar.width=data.width;
         host.page=data.page;
-        host.pageData.torrentError=data.notice || "";
+        host.pageData.notice=data.notice || "";
         waitForRendering(host.contentItem);
         compare(bar.height,data.height);
         var names=["vinylBarOpenSong","vinylBarNowPlaying","vinylBarPrev","vinylBarPlay",
             "vinylBarNext","vinylBarVideo","vinylBarQueue","vinylBarSeek"];
-        if (data.page === "song") names.push("vinylBarSources", "vinylBarElapsed", "vinylBarDuration");
-        else names.push("vinylBarMinimise");
-        if(data.notice) names.push("vinylBarSourceError");
+        if (data.page === "song") names.push("vinylBarMute", "vinylBarVolumeInline", "vinylBarElapsed", "vinylBarDuration");
+        else { names.push("vinylBarMinimise"); if (data.width >= 340) names.push("vinylBarMute"); }
+        if(data.notice) names.push("vinylBarNotice");
         var bounds=[];
         for (const name of names) {
             var control=findChild(bar,name),pos=control.mapToItem(bar,0,0);
@@ -385,16 +379,8 @@ TestCase {
             verify(title.y + title.height <= artist.y);
             verify(!artist.truncated, "Artist fixture fits without elision");
             if (data.page !== "song") return;
-            const yt = item("vinylBarYouTube"), tankorent = item("vinylBarTankorent");
-            compare(yt.x + yt.width, tankorent.x);
-            compare(tankorent.x + tankorent.width, item("vinylBarSources").width);
-            for (const control of [yt, tankorent]) {
-                const label = item(control.objectName + "Label");
-                verify(control.visible && label.visible && label.text.length > 0);
-                verify(label.x + label.implicitWidth <= control.width);
-            }
             if (data.notice)
-                verify(!item("vinylBarSourceError").truncated);
+                verify(!item("vinylBarNotice").truncated);
             console.info("BAR_GEOMETRY " + data.tag + " " + JSON.stringify(bounds));
         }
     }
@@ -408,27 +394,13 @@ TestCase {
         verify(seek.x<=64,"Timeline begins near the left inner edge");
         verify(seek.x+seek.width>=bar.width-64,"Timeline reaches the right inner edge");
         verify(seek.width>bar.width*0.65,"Timeline spans most of the capsule");
-        for(var name of ["vinylBarOpenSong","vinylBarNowPlaying","vinylBarTransport","vinylBarVideo","vinylBarQueue","vinylBarSources","vinylBarSourceError"]) {
+        for(var name of ["vinylBarOpenSong","vinylBarNowPlaying","vinylBarTransport","vinylBarVideo","vinylBarQueue","vinylBarMute","vinylBarVolumeInline","vinylBarNotice"]) {
             var control=item(name),point=control.mapToItem(bar,0,0);
             verify(point.y+control.height<=seek.y,name+" stays above the timeline");
         }
         verify(elapsed.mapToItem(bar,0,0).x>=17);
         verify(duration.mapToItem(bar,duration.width,0).x<=bar.width-17);
         compare(item("vinylBarPlay").mapToItem(bar,item("vinylBarPlay").width/2,0).x,bar.transportCenter);
-    }
-    function test_sourceUsesOneContiguousCapsuleAndSolidSelectedHalf() {
-        var pill=item("vinylBarSources"),yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        var capsule=item("vinylBarSourceCapsule");
-        compare(capsule.parent,pill);compare(capsule.width,pill.width);compare(capsule.radius,17);
-        compare(yt.x,0);compare(yt.x+yt.width,torrent.x);compare(torrent.x+torrent.width,pill.width);
-        compare(yt.height,pill.height);compare(torrent.height,pill.height);
-        var selected=item("vinylBarYouTubeSelection"),label=item("vinylBarYouTubeLabel");
-        verify(selected.visible);compare(selected.color.a,1);compare(selected.border.width,0);
-        verify(!item("vinylBarTankorentSelection").visible);
-        verify(label.color.r<selected.color.r && label.color.g<selected.color.g,"Selected source uses a dark label on gold");
-        var width=pill.width;
-        bar.pageData.torrentBusy=true;
-        compare(pill.width,width);verify(yt.selected);verify(torrent.pending);verify(!torrent.selected);
     }
     function test_currentSongHasNoDuplicatePlay() {
         bar.showSongPlay=false;
@@ -472,53 +444,47 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(host.videoFullscreen,false);
     }
-    function test_sourcesUsePlayingSessionAndOnlyHighlightAppliedReadyAudio() {
-        var owner=bar.pageData,yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        verify(yt.selected);verify(!torrent.selected);
-        var pillWidth=item("vinylBarSources").width;
-        mouseClick(torrent);
-        compare(owner.torrentRequests,1);verify(owner.torrentBusy);
-        verify(yt.selected);verify(!torrent.selected);verify(torrent.pending);
-        compare(item("vinylBarSources").width,pillWidth);
-        owner.torrentBusy=false;owner.sourceKind="torrent";owner.sourceState="resolving";
-        verify(!yt.selected);verify(!torrent.selected);
-        owner.sourceState="playing";
-        verify(torrent.selected);verify(!yt.selected);
-        mouseClick(yt);
-        compare(owner.youtubeRequests,1);verify(yt.selected);verify(!torrent.selected);
-        mouseClick(torrent);verify(owner.torrentBusy);
-        mouseClick(yt);verify(!owner.torrentBusy);verify(yt.selected);
-        owner.torrentBusy=true;owner.torrentError="No torrent found";owner.torrentBusy=false;
-        verify(yt.selected);verify(!torrent.selected);
-        compare(item("vinylBarSourceError").text,"No torrent found");
-        owner.videoShown=true;verify(!yt.enabled);verify(!torrent.enabled);
-        owner.videoShown=false;owner.videoBusy=true;verify(!yt.enabled);verify(!torrent.enabled);
-        owner.videoBusy=false;owner.sourceKind="local";verify(!yt.enabled);verify(!torrent.enabled);
-        compare(bar.songData,viewed);
+    function test_noSourceSwitchAnywhereOnTheBar() {
+        for (const name of ["vinylBarSources","vinylBarYouTube","vinylBarTankorent","vinylBarSourceCapsule","vinylBarSourceError"])
+            compare(countNamed(bar,name),0,name+" is gone");
+        host.page="home";waitForRendering(host.contentItem);
+        for (const name of ["vinylBarSources","vinylBarYouTube","vinylBarTankorent"])
+            compare(countNamed(bar,name),0,name+" is gone on the slim bar");
     }
-    function test_initialUnresolvedAudioCannotSelectSourcesButPendingCanCancel() {
-        var owner=bar.pageData,yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        owner.loaded=false;owner.sourceState="resolving";
-        verify(!bar.sourceReady);verify(!yt.selected);verify(!torrent.selected);
-        verify(!yt.enabled);verify(!torrent.enabled);verify(yt.pending);
-        yt.activate();torrent.activate();compare(owner.youtubeRequests,0);compare(owner.torrentRequests,0);
-        owner.sourceState="playing";verify(!bar.sourceReady);verify(!yt.enabled);verify(!torrent.enabled);
-        owner.loaded=true;verify(yt.enabled);verify(torrent.enabled);
-        torrent.activate();verify(owner.torrentBusy);verify(yt.enabled);verify(!torrent.enabled);
-        yt.activate();compare(owner.youtubeRequests,1);verify(!owner.torrentBusy);verify(yt.selected);
+    function test_fullBarVolumeSliderAndMuteDriveTheSession() {
+        var owner=bar.pageData,slider=item("vinylBarVolumeInline"),mute=item("vinylBarMute");
+        verify(slider.visible);verify(mute.visible);compare(slider.value,owner.volume);
+        verify(!bar.volumeMuted);compare(mute.accessibleName,"Mute");
+        mouseClick(slider,slider.width*0.25,slider.height/2);
+        verify(owner.volume<50,"clicking the left quarter lowers the volume");
+        compare(slider.value,owner.volume);
+        mouseClick(mute);
+        compare(owner.mute,true);verify(bar.volumeMuted);compare(mute.accessibleName,"Unmute");
+        mouseClick(slider,slider.width*0.75,slider.height/2);
+        compare(owner.mute,false,"moving the slider unmutes");verify(owner.volume>50);
+        mouseClick(mute);mouseClick(mute);compare(owner.mute,false);
+        owner.volume=0;verify(bar.volumeMuted,"zero volume reads as muted");
     }
-    function test_restoredRemoteDefaultsToYouTubeUntilPlaybackIsConfirmed() {
-        var owner=bar.pageData,yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        owner.sourceKind="";owner.sourceState="paused";owner.loaded=false;
-        verify(bar.defaultYouTubeChoice);verify(yt.selected);verify(!yt.enabled);
-        verify(!torrent.selected);verify(!torrent.enabled);
-        compare(yt.accessibleDescription,"YouTube is the default choice; current playback source is not confirmed");
-        owner.sourceKind="youtube";owner.sourceState="playing";owner.loaded=true;
-        verify(!bar.defaultYouTubeChoice);verify(yt.selected);
-        compare(yt.accessibleDescription,"Current audio source");
-        owner.sourceKind="";owner.sourceState="paused";owner.loaded=false;
-        owner.playingEdition=Object.assign({},owner.playingEdition,{origin:"local"});
-        verify(bar.localSong);verify(!bar.defaultYouTubeChoice);verify(!yt.selected);
+    function test_slimBarVolumeRevealsSliderOnHoverAndFitsNextToVideo() {
+        host.page="home";bar.width=1280;waitForRendering(host.contentItem);
+        var owner=bar.pageData,mute=item("vinylBarMute");
+        verify(mute.visible);compare(bar.height,72);
+        verify(!item("vinylBarVolumeInline").visible);
+        mouseMove(mute,mute.width/2,mute.height/2);
+        var popup=item("vinylBarVolumePopup");
+        tryCompare(popup,"opened",true);
+        var slider=item("vinylBarVolumeSlider");
+        verify(slider!==null);
+        mouseClick(slider,slider.width*0.2,slider.height/2);
+        verify(owner.volume<50);
+        mouseClick(mute);compare(owner.mute,true);
+    }
+    function test_transientNoticeIsShownOnTheFullBar() {
+        bar.pageData.notice="Skipped one track";
+        waitForRendering(host.contentItem);
+        compare(item("vinylBarNotice").text,"Skipped one track");
+        bar.pageData.notice="";
+        compare(item("vinylBarNotice").text,"");
     }
     function test_oneActualVideoActionAndReadablePageTools() {
         compare(countNamed(host.contentItem,"vinylBarVideo"),1);

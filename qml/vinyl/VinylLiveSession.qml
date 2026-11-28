@@ -49,6 +49,8 @@ Item {
     readonly property real measuredDuration: backend.duration
     readonly property real duration: backend.duration
     property alias paused: backend.paused
+    property alias volume: backend.volume       // 0..100 linear, like the other house players
+    property alias mute: backend.mute
     readonly property string sourceState: backend.sourceState
     function tracePlaybackPhase(phase) {
         if(typeof CatalogueTraceEnabled==="undefined" || !CatalogueTraceEnabled)return;
@@ -72,6 +74,26 @@ Item {
         : backend.qualityLabel
     readonly property string error: backend.error
     readonly property string skippedNotice: backend.skippedNotice
+    // One-time notices (skipped track, video trouble) show for a few seconds and go;
+    // a notice is an event, never a standing caption.
+    property string notice: ""
+    property int noticeDuration: 4000
+    property string lastVideoNotice: ""
+    function showNotice(text) {
+        if(!text) return;
+        notice=text;
+        noticeTimer.interval=noticeDuration;
+        noticeTimer.restart();
+    }
+    Timer { id: noticeTimer; objectName: "vinylNoticeTimer"; onTriggered: root.notice="" }
+    Connections {
+        target: backend
+        function onSkippedNoticeChanged() { root.showNotice(backend.skippedNotice); }
+        function onStateChanged() {
+            var video=backend.videoError;
+            if(video!==root.lastVideoNotice) { root.lastVideoNotice=video;root.showNotice(video); }
+        }
+    }
     property string browseError: ""
     property bool browsing: false
     property var results: []
@@ -525,6 +547,7 @@ Item {
     function resumeLyrics() { reading.resumeLyrics(); }
     function retryLyrics() { lyricService.retry(); }
     function toggleVideo() { backend.toggleVideo(); }
+    // Not reachable from the player bar any more (Tankorent is per album); kept for the explicit-torrent tests.
     function findTorrent() { backend.findTorrent(); }
     function cancelTorrent() { backend.cancelTorrent(); }
     function selectYouTube() { backend.selectYouTube(); }

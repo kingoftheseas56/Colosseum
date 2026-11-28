@@ -1223,7 +1223,7 @@ Item {
             text: session.persistenceError || session.personalError || personalData.error || artistData.persistenceError
                 || worldData.persistenceError || root.discoverStatus || session.error || session.browseError
                 || root.homeListeningError || root.homeRadioStatus
-                || (bar.slim && root.hudOpen ? session.torrentError || session.videoError || session.skippedNotice : "")
+                || (bar.slim && root.hudOpen ? session.notice : "")
                 || (root.page === "artist" ? artistData.catalogueStatus : catalogueNotice || session.downloadNotice || (root.importing ? "" : root.importStatus))
             color:session.error || session.browseError || catalogueNotice ? theme.gold : theme.inkDim
             font.family:theme.ui;font.pixelSize:12;wrapMode:Text.WordWrap

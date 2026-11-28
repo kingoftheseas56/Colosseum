@@ -1000,6 +1000,19 @@ void VinylBackendSession::observeSeekRestart(const PlaybackWorkToken &token,qint
     publishState();
 }
 void VinylBackendSession::stop(const PlaybackWorkToken &) { retirePlayer(true); }
+void VinylBackendSession::setVolume(int value) {
+    value=qBound(0,value,100);
+    if(m_playerVolume==value)return;
+    m_playerVolume=value;
+    if(m_player)m_player->setVolume(value);
+    emit volumeChanged();
+}
+void VinylBackendSession::setMute(bool value) {
+    if(m_playerMute==value)return;
+    m_playerMute=value;
+    if(m_player)m_player->setMute(value);
+    emit volumeChanged();
+}
 void VinylBackendSession::setPaused(bool paused) {
     if(m_shutdown||!m_profileActive||activeIndex()<0)return;
     if(!paused&&!m_loaded&&m_state!="finding"){beginActive(m_state=="ended"?0:position());return;}

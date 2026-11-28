@@ -42,6 +42,8 @@ class VinylBackendSession : public QObject {
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY queueChanged)
     Q_PROPERTY(QObject *player READ player NOTIFY stateChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
+    Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(bool mute READ mute WRITE setMute NOTIFY volumeChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY stateChanged)
     Q_PROPERTY(bool seekPending READ seekPending NOTIFY stateChanged)
     Q_PROPERTY(bool shuffled READ shuffled NOTIFY stateChanged)
@@ -88,6 +90,10 @@ public:
     int activeIndex() const;
     QObject *player() const;
     bool paused() const { return m_paused; }
+    int volume() const { return m_playerVolume; }
+    void setVolume(int value);
+    bool mute() const { return m_playerMute; }
+    void setMute(bool value);
     bool loaded() const { return m_loaded; }
     bool seekPending() const;
     bool shuffled() const { return m_shuffleEnabled; }
@@ -152,6 +158,7 @@ signals:
     void positionChanged();
     void durationChanged();
     void pausedChanged();
+    void volumeChanged();
     void queueChanged();
     void sourceChanged();
     void surfaceChanged();
