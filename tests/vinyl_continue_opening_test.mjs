@@ -91,14 +91,20 @@ for(const play of [false,true]) {
 {
     const {win}=fixture();let initial;
     const thatObject={kind:'fixture-backdrop'};
+    const hudHost={kind:'shell-hud'};
+    win.vinylWorldFront=true;
     win.worldSourceFor=()=> 'VinylLiveWorld.qml';
     const setup=main.match(/                    var initialProperties = \{([\s\S]*?)                    active = true/);
     assert.ok(setup);
     vm.runInNewContext('(function(){var initialProperties = {'+setup[1]+'})',{
         win,worldStack:{current:'Vinyl'},mode:'Vinyl',wall:thatObject,vinylWall:thatObject,vinylWallImage:thatObject,
-        worldLoader:{continuousVinylLoading:true},Qt:{binding:f=>f},
+        worldLoader:{continuousVinylLoading:true},shellVinylHud:hudHost,Qt:{binding:f=>f},
         setSource:(_url,props)=>initial=props,active:false
     })();
+    assert.equal(initial.shellHudHost,hudHost);
+    assert.equal(initial.shellHudOutsideWorld(),false);
+    win.vinylWorldFront=false;
+    assert.equal(initial.shellHudOutsideWorld(),true);
     assert.strictEqual(initial.backdrop,thatObject);
     assert.equal(initial.homeLanding,true);assert.equal(initial.deferInitialRestore(),false);
     assert.equal(initial.resumePresentationPending(),false);

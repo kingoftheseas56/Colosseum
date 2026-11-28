@@ -430,6 +430,19 @@ TestCase {
         mouseClick(item("vinylBarQueue"));compare(opens,0);compare(queueSpy.count,1);
         mouseClick(item("vinylBarOpenSong"));compare(opens,1);
     }
+    function test_shellTitleAndCoverBothOpenThePlayingSong() {
+        host.page = "album";
+        bar.shellControls = true;
+        var opens = 0;
+        bar.songRequested.connect(function() { opens++; });
+        var title = item("vinylBarTitle");
+        mouseClick(title, title.width / 2, title.height / 2);
+        compare(opens, 1);
+        mouseClick(item("vinylBarOpenSong"));
+        compare(opens, 2);
+        verify(!item("vinylBarQueue").visible);
+        verify(!item("vinylBarVideo").visible);
+    }
     function test_pageVideoToolsFollowAutoHideIncludingFullscreen() {
         var page=item("vinylSongPage");
         viewed.videoShown=true;host.videoFullscreen=true;

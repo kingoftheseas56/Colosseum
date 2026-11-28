@@ -3299,6 +3299,12 @@ The shared Activity/History prerequisite remains
   or qualify a live provider. Provider smoke remains opt-in with
   `COLOSSEUM_VINYL_LIVE_SMOKE=1`; the 20/20 transport result is specific to
   `test_video_transport.py`.
+- `tests/vinyl-live/MusicEverywhereFlow.qml` is a Windows app journey. Launch the production
+  executable with the driver QML, two distinct tagged audio tracks from the same album, and a
+  local movie as arguments. Use a disposable `COLOSSEUM_APPDATA_TAG`. The journey checks the dock
+  slot across worlds, the shared HUD, focus and Escape, the song route, and both real audio
+  handoffs. A successful run emits `MUSIC_EVERYWHERE_PASS`. Restoring
+  `vinylHudAvailable: win.vinylWorldFront` must fail at `dock visible in Theatre`.
 - `colosseum.qml.vinyl_world_visual` is capture-only. The
   `colosseum.qttest.vinyl_native_mpv_events` test needs a real exposed GPU. The tagged
   import CTest `colosseum.vinyl_tagged_import` uses an ffmpeg fixture and has no `unit`

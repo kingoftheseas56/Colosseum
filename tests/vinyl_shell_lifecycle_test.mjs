@@ -9,7 +9,7 @@ function load(source,name,context){
  return vm.runInNewContext('(function('+match[1]+'){'+match[2]+'\n})',context);
 }
 let pauses=0,videoPauses=0;
-const session={queue:[1,2],position:42,suspendPlayback(){pauses++;this.paused=true;}};
+const session={queue:[1,2],position:42,loaded:true,pauseForAudioHandoff(){pauses++;this.paused=true;},suspendPlayback(){this.loaded=false;}};
 const audio={paused:false,suspendForAudioHandoff(){this.paused=true;}};
 const video={suspendForAudioHandoff(){videoPauses++;}};
 const win={vinylWorld:{session},pendingPlayerOpen:{kind:'direct'},audioHandoffBusy:false,audioOwner:''};
@@ -20,6 +20,7 @@ assert.equal(audio.paused,true);assert.equal(videoPauses,1);assert.equal(pauses,
 assert.equal(win.pendingPlayerOpen,null);
 audio.paused=false;win.claimAudio('audiobook');assert.equal(pauses,1);assert.equal(videoPauses,2);
 win.claimAudio('theatre');assert.equal(audio.paused,true);assert.equal(pauses,2);
+assert.equal(session.loaded,true);assert.equal(session.paused,true);
 assert.deepEqual(session.queue,[1,2]);assert.equal(session.position,42);
 win.vinylWorld=null;context.playerLayer.item=null;win.claimAudio('vinyl');
 const mpv={pause:false};

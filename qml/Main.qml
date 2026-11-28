@@ -142,7 +142,7 @@ Window {
         try {
             win.audioOwner = owner
             if (owner !== "vinyl" && win.vinylWorld)
-                win.vinylWorld.session.suspendPlayback("audio-handoff")
+                win.vinylWorld.session.pauseForAudioHandoff()
             if (owner !== "audiobook") audioSession.suspendForAudioHandoff()
             if (owner !== "theatre") {
                 win.pendingPlayerOpen = null
@@ -159,6 +159,20 @@ Window {
         win.claimAudio("theatre")
         if (playerLayer.item && playerLayer.item.requestAudioPlayback)
             playerLayer.item.requestAudioPlayback()
+    }
+
+    function openVinylNowPlaying() {
+        if (!win.vinylWorld || !win.vinylWorld.hudHasLoadedMedia) return
+        if (win.guardNamedCollectionsNavigation(win.openVinylNowPlaying)) return
+        win.clearBrowsingPages()
+        downloadsLayer.active = false
+        vaultLayer.active = false
+        extensionsLayer.active = false
+        updateLayer.active = false
+        historyStatsLayer.active = false
+        syncCenterLayer.active = false
+        win.openWorld("Vinyl")
+        win.vinylWorld.showSong()
     }
     function registerVinylSession() {
         if (!win.vinylEnabled || !win.vinylProfileActive) return
@@ -1038,7 +1052,7 @@ Window {
         }
         vaultLayer.item.openDetailSheet({key:detail.key, state:detail.identityState, kind:"video", nodeType:"film"})
     }
-    function clearNamedCollectionsUnderlyingPages() {
+    function clearBrowsingPages() {
         // Clear detail covers only. This does not close, resume, or create a
         // playback/reader session and never writes Library or Progress.
         seriesLayer.active = false
@@ -1070,7 +1084,7 @@ Window {
         namedCollectionsNavigation = function() {
             namedCollectionsRouteBypass = true
             try {
-                clearNamedCollectionsUnderlyingPages()
+                clearBrowsingPages()
                 namedCollectionsReturn = target
                 continuation()
             } finally { namedCollectionsRouteBypass = false }
@@ -1280,6 +1294,8 @@ Window {
             accountCenterVisible: accountCenter.visible,
             openRecentOpen: openRecentPanel.open,
             taskbarOpen: taskbar.open,
+            vinylHudOpen: shellVinylHud.visible && !!win.vinylWorld
+                && win.vinylWorld.hudAtShell && win.vinylWorld.hudOpen,
             collectionsModalOpen: collectionsPanel.pickerActive || collectionsPanel.deleteActive,
             collectionsActive: collectionsPanel.showing,
             stremioSyncOpen: stremioPanel.shown,
@@ -1418,6 +1434,7 @@ Window {
         case "openRecent": openRecentPanel.open = false; return
         case "collections": collectionsPanel.requestEscape(); return
         case "taskbar": taskbar.open = false; return
+        case "vinylHud": win.vinylWorld.minimiseHud(false); return
         case "stremioSync": win.closeStremioSyncPanel(); return
         case "player": win.requestPlayerEscape(); return
         case "bookReader": win.requestBookReaderEscape(); return
@@ -4255,7 +4272,7 @@ Window {
         }
         // the store removes the record BEFORE the switch glue can look it up, so the live
         // surface must come down here when closing the active one (else it lingers on screen).
-        if (id === Sessions.activeId) win.teardownSession(rec)
+        if (id === Sessions.activeId || (rec && rec.contentKind === "music")) win.teardownSession(rec)
         // a real close ends the stream for good — minimize keeps the movie warm, close does not.
         if (rec && rec.contentKind === "movie" && win.warmPlayerSessionId === id) {
             if (playerLayer.item) playerLayer.item.stop()
@@ -5333,6 +5350,7 @@ Window {
     ListModel { id: openModes }
     Item {
         id: worldStack
+        objectName: "shellWorldStack"
         parent: dockScene
         visible: !collectionsPanel.showing && !win.androidUniverseDetailReady
         anchors.fill: parent
@@ -5464,6 +5482,10 @@ Window {
                         })
                         // Give the player bar the taskbar's footprint from construction, so it
                         // never lays out under the taskbar pill while the world is still loading.
+                        initialProperties.shellHudHost = shellVinylHud
+                        initialProperties.shellHudOutsideWorld = Qt.binding(function() {
+                            return !win.vinylWorldFront
+                        })
                         initialProperties.shellDockRight = Qt.binding(function() {
                             return taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
                         })
@@ -5490,6 +5512,7 @@ Window {
                         })
                         win.vinylWorld = item
                         item.shellHudButton = taskbar["vinylHudButton"] || null
+                        item.shellHudSongRequested.connect(win.openVinylNowPlaying)
                         item.shellDockRight = Qt.binding(function() {
                             return taskbar.visible ? taskbar.leftEdge + taskbar.closedWidth : 0
                         })
@@ -5502,7 +5525,7 @@ Window {
                         item.playbackRequested.connect(function() {
                             if (!win.vinylProfileActive) return
                             win.claimAudio("vinyl")
-                            win.registerVinylSession()
+                            if (worldStack.current === "Vinyl") win.registerVinylSession()
                         })
                         item.homeLanding = true
                         if (win.hasPendingVinylResume()) win.applyVinylResume()
@@ -6311,6 +6334,7 @@ Window {
 
     Connections {
         target: win.vinylWorld ? win.vinylWorld.session : null
+        function onAudioResumeRequested() { win.claimAudio("vinyl") }
         function onIdentityDecisionRequested(ceremony) {
             if (!win.vinylProfileActive) return
             win.pendingIdentityRoute = Object.assign({}, ceremony, {vinylImport:true})
@@ -6457,7 +6481,8 @@ Window {
             var prev = Sessions.get(prevId)
             if (prev && prev.id) {
                 Sessions.saveState(prevId, win.captureSession(prev))
-                win.teardownSession(prev)
+                // Vinyl playback belongs to the kept-alive world, even while another session has focus.
+                if (prev.contentKind !== "music") win.teardownSession(prev)
             }
             var next = Sessions.get(nextId)
             if (next && next.id) win.activateSession(next)
@@ -7121,6 +7146,15 @@ Window {
 
     readonly property bool desktopPickerUtilities: !win.androidHost && taskbar.visible && !!taskbar.pickerScene
 
+    Item {
+        id: shellVinylHud
+        objectName: "shellVinylHud"
+        parent: dockScene
+        anchors.fill: parent
+        z: 70
+        visible: taskbar.visible
+    }
+
     DockPickerCatalog {
         id: dockCatalog
         active: taskbar.pickerShown
@@ -7225,16 +7259,16 @@ Window {
                 win.openVaultPage()
             }
         }
-        vinylHudAvailable: win.vinylWorldFront
+        vinylHudAvailable: !!win.vinylWorld && win.vinylWorld.hudHasLoadedMedia
         vinylHudOpen: !!win.vinylWorld && win.vinylWorld.hudOpen
         vinylPlaying: !!win.vinylWorld && !win.vinylWorld.session.paused
             && win.vinylWorld.session.sourceState === "playing"
-        vinylHasMedia: !!win.vinylWorld && win.vinylWorld.hudHasMedia
-        onVinylHudClicked: {
+        vinylHasMedia: vinylHudAvailable
+        onVinylHudClicked: viaPointer => {
             const item = win.vinylWorld // The keep-alive Vinyl worldLoader's item.
             if (!item || typeof item.toggleHud !== "function") return
             taskbar.open = false
-            item.toggleHud()
+            item.toggleHud(viaPointer)
         }
         extensionsActive: extensionsLayer.active
         onExtensionsClicked: !extensionsLayer.active ? win.openExtensionsPage() : win.closeExtensionsPage()
