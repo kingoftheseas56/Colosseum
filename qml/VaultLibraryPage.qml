@@ -155,13 +155,16 @@ FocusScope {
             if (row.identity && row.identity.identityId) viewWorldRequested(row.identity)
             return
         }
-        if (row.kind === "book" || row.kind === "comic") {
-            if (row.resumePath && row.resumeOffline) { flash("Drive not connected. Reconnect it to open this title."); return }
-            var path = row.resumePath || row.path
-            if (path) openMediaRequested(path)
-            else flash("No readable copy is available. Reconnect its source.")
-        } else if (row.identity && row.identity.identityId) viewWorldRequested(row.identity)
-        else matchRow(row)
+        const files = (row.items || []).filter(file => !!file.path)
+        const theatre = row.nativeKind === "video" && row.identity && row.identity.identityId
+        if (files.length > 1 || (theatre && files.length)) {
+            extrasDialog.sourceRow = null
+            extrasDialog.show = null
+            extrasDialog.localGroup = row
+            extrasDialog.open()
+        } else if (files.length && !files[0].away) openMediaRequested(files[0].path)
+        else if (!files.length && row.path) openMediaRequested(row.path)
+        else flash(qsTr("No local copy is available. Reconnect its source."))
     }
     function resumeRow(row) {
         if (!row || row.offline) { openRow(row); return }
@@ -211,8 +214,8 @@ FocusScope {
         identifyDialog.open()
     }
     function flash(text) { notice = text; noticeTimer.restart() }
-    function fileExtras(row) { extrasDialog.sourceRow = row; extrasDialog.show = null; extrasDialog.open() }
-    function showExtras(show) { extrasDialog.sourceRow = null; extrasDialog.show = show; extrasDialog.open() }
+    function fileExtras(row) { extrasDialog.localGroup = null; extrasDialog.sourceRow = row; extrasDialog.show = null; extrasDialog.open() }
+    function showExtras(show) { extrasDialog.localGroup = null; extrasDialog.sourceRow = null; extrasDialog.show = show; extrasDialog.open() }
     function showsWithSupplementalFiles() {
         const result = []
         const shows = root.adapter.shows || []
@@ -229,7 +232,10 @@ FocusScope {
                 extrasDialog.sourceRow = null
                 extrasDialog.show = item
             } else root.flash("These files could not be filed as extras.")
-        } else if (item.path) root.openMediaRequested(item.path)
+        } else if (item.path) {
+            if (extrasDialog.localGroup) extrasDialog.close()
+            root.openMediaRequested(item.path)
+        }
     }
     Keys.onEscapePressed: event => { handleBack(); event.accepted = true }
     Component.onCompleted: { forceActiveFocus(); Qt.callLater(root.openRoutine) }
@@ -384,6 +390,7 @@ FocusScope {
             extrasDialog.close()
             extrasDialog.show = null
             extrasDialog.sourceRow = null
+            extrasDialog.localGroup = null
         }
     }
     VaultFolderAdmission { id: admission; anchors.fill: parent; z: 25; library: root.adapter.library || null }
@@ -431,26 +438,43 @@ FocusScope {
         id: extrasDialog; objectName: "vaultExtrasDialog"
         property var sourceRow: null
         property var show: null
-        readonly property var supplemental: show ? root.adapter.extrasForShow(show) : []
+        property var localGroup: null
+        readonly property var listRows: localGroup ? localGroup.items.filter(file => !!file.path)
+            : sourceRow ? root.adapter.shows : show ? root.adapter.extrasForShow(show) : []
         anchors.centerIn: parent; width: Math.min(560, root.width - 48); height: Math.min(440, root.height - 48)
-        modal: true; title: sourceRow ? "File as extras under a show" : "Supplemental files · " + (show ? show.title : "")
+        modal: true; title: localGroup ? localGroup.title
+            : sourceRow ? qsTr("File as extras under a show") : qsTr("Supplemental files · %1").arg(show ? show.title : "")
         standardButtons: Dialog.Close
+        onClosed: localGroup = null
         ScrollView {
             anchors.fill: parent; contentWidth: availableWidth
             Column {
                 width: parent.width; spacing: 10
                 Text { width: parent.width; visible: extrasDialog.sourceRow && !root.adapter.shows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
+                VaultLibraryButton {
+                    readonly property var group: extrasDialog.localGroup
+                    visible: !!group && group.nativeKind === "video" && !!group.identity.identityId
+                    text: qsTr("View in Theatre")
+                    onClicked: {
+                        const identity = group.identity
+                        extrasDialog.close()
+                        root.viewWorldRequested(identity)
+                    }
+                }
                 Repeater {
-                    model: extrasDialog.sourceRow ? root.adapter.shows : extrasDialog.supplemental
+                    model: extrasDialog.listRows
                     delegate: VaultLibraryButton {
                         required property var modelData
                         width: parent.width
-                        text: extrasDialog.sourceRow ? modelData.title : (modelData.title || modelData.path) + (modelData.away ? " · Drive not connected" : "")
+                        text: extrasDialog.sourceRow ? modelData.title
+                            : (extrasDialog.localGroup && modelData.subfolder ? modelData.subfolder + " / " : "")
+                            + (extrasDialog.localGroup ? modelData.realName || modelData.title || modelData.path : modelData.title || modelData.path)
+                            + (modelData.away ? qsTr(" · Drive not connected") : "")
                         enabled: !!extrasDialog.sourceRow || !modelData.away
                         onClicked: root.activateExtras(modelData)
                     }
                 }
-                Text { visible: !!extrasDialog.show && !extrasDialog.supplemental.length; text: "No supplemental files filed here."; color: theme.inkDim }
+                Text { visible: !!extrasDialog.show && !extrasDialog.listRows.length; text: "No supplemental files filed here."; color: theme.inkDim }
             }
         }
     }
@@ -521,7 +545,8 @@ FocusScope {
         id: homeComponent
         VaultHomeView {
             heroRows: root.adapter.heroItems; continueRows: root.adapter.continueItems
-            kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books, comic: root.adapter.comics })
+            kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books,
+                comic: root.adapter.comics, audio: root.adapter.audio })
             onActivated: row => root.openRow(row)
             onDetailsRequested: row => root.openRow(row)
             onResumeRequested: row => root.resumeRow(row)
@@ -531,7 +556,7 @@ FocusScope {
                 Column {
                     visible: root.adapter.unmatchedItems.length > 0; spacing: 12
                     Text { text: "Unmatched"; color: theme.ink; font.family: theme.display; font.pixelSize: theme.vaultSectionTitle }
-                    Text { width: parent.width; text: "Files Vault couldn't name. Search once and they join the shelves."; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; wrapMode: Text.Wrap }
+                    Text { width: parent.width; text: qsTr("Add a catalogue match to a local title."); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; wrapMode: Text.Wrap }
                     VaultMatchList { width: parent.width; rows: root.adapter.unmatchedItems; compact: true; onMatchRequested: row => root.matchRow(row); onExtrasRequested: row => root.fileExtras(row) }
                     VaultLibraryButton { visible: root.adapter.unmatchedItems.length > 3; text: "See all unmatched files ›"; quiet: true; onClicked: root.showView("match", "") }
                 }
@@ -541,8 +566,8 @@ FocusScope {
     Component {
         id: kindComponent
         VaultKindView {
-            kind: ({ movies: "movie", shows: "show", books: "book", comics: "comic" })[root.currentView] || "movie"
-            title: ({ movies: "Movies", shows: "Shows", books: "Books", comics: "Comics" })[root.currentView] || "Library"
+            kind: ({ movies: "movie", shows: "show", books: "book", comics: "comic", audio: "audio" })[root.currentView] || "movie"
+            title: ({ movies: "Movies", shows: "Shows", books: "Books", comics: "Comics", audio: qsTr("Audio") })[root.currentView] || "Library"
             rows: root.adapter.rowsForKind(kind)
             onActivated: row => root.openRow(row)
             onHideRequested: row => root.adapter.hide(row)
@@ -577,7 +602,7 @@ FocusScope {
             header: Column {
                 width: listScroll.width - 12; spacing: 18; bottomPadding: 18
                 Text { text: listScroll.hiddenMode ? "Hidden" : "Unmatched"; color: theme.ink; font.family: theme.display; font.pixelSize: theme.vaultPageTitle }
-                Text { width: parent.width; text: listScroll.hiddenMode ? "Titles you have hidden. Restore one to return it to your library." : "Choose the title these files belong to. Unmatched files stay off the shelves."; wrapMode: Text.Wrap; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: theme.vaultBody }
+                Text { width: parent.width; text: listScroll.hiddenMode ? "Titles you have hidden. Restore one to return it to your library." : qsTr("Choose a catalogue match for these local titles."); wrapMode: Text.Wrap; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: theme.vaultBody }
                 Text {
                     visible: listScroll.count === 0; width: parent.width
                     text: listScroll.hiddenMode ? "Nothing hidden. Restored titles return to their shelves." : "Everything has a match."

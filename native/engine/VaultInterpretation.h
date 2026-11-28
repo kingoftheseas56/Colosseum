@@ -1,0 +1,47 @@
+#pragma once
+
+#include "VaultIndex.h"
+
+#include <QHash>
+
+namespace VaultInterpretation {
+
+struct ReadingUnits {
+    QString title;
+    QString volume;
+    QString chapter;
+    QString chapterEnd;
+    QString issue;
+    QString issueEnd;
+    QString part;
+    bool special = false;
+};
+
+ReadingUnits readingUnits(const QString& fileName);
+
+// The census supplies already listed siblings. The parser does no media I/O
+// and only changes the derived grouping, preserving canonical file identity.
+void applyGroups(QList<VaultIndex::FileRow>& rows,
+                 const VaultKit::CancellationToken* cancel = nullptr,
+                 const QSet<QString>& preserveComicPaths = {});
+
+struct AudioTags {
+    QString title;
+    QString album;
+    QString albumArtist;
+    QString artist;
+    QString narrator;
+    QString genre;
+    QString date;
+    QString language;
+    QString edition;
+    QString track;
+    QString disc;
+};
+
+// A later enrichment pass can supply tags for only the files it read. A
+// single file, failed read, or missing tag must not hide a discovered item.
+void applyAudioTags(QList<VaultIndex::FileRow>& rows,
+                    const QHash<QString, AudioTags>& tags);
+
+} // namespace VaultInterpretation

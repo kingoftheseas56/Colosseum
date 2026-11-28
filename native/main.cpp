@@ -1160,6 +1160,12 @@ int main(int argc, char *argv[]) {
                 && (r.durationSec <= 0.0 || r.coverRef.isEmpty()))
                 todo.append(r);
         }
+#ifndef Q_OS_ANDROID
+        for (const VaultIndex::FileRow& row : vaultIndex->rowsForKind(QStringLiteral("audio"))) {
+            if (!row.away && row.metadataSource.isEmpty())
+                todo.append(row);
+        }
+#endif
         if (todo.isEmpty())
             return;
         vaultVideoEnrichInFlight = true;

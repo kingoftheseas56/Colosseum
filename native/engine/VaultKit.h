@@ -106,13 +106,14 @@ int parsedTitleYear(const QString& rawName);
 QString normalizedTitle(const QString& rawTitle);
 
 // ── Media kinds + census classifier ───────────────────────────────────
-enum class MediaKind { Unknown, Comic, Book, Video };
+enum class MediaKind { Unknown, Comic, Book, Video, Audio };
 QString kindName(MediaKind kind);           // "comic" / "book" / "video" / "unknown"
 MediaKind kindFromName(const QString& name); // inverse of kindName; Unknown for anything else
 
 const QStringList& comicFilters();          // *.cbz *.cbr
 const QStringList& bookFilters();           // *.epub *.pdf *.mobi *.fb2 *.azw3 *.djvu (NOT .txt — release junk)
 const QStringList& videoFilters();          // mp4 mkv avi webm mov wmv flv m4v ts mpg mpeg ogv
+const QStringList& audioFilters();          // local audio formats, medium inferred separately from tags
 // Deterministic physical ownership among configured user roots; never follows links.
 QString ownerRootForPath(const QStringList& roots, const QString& path);
 QString standaloneVideoTitle(const QString& fileName);
@@ -165,6 +166,7 @@ struct VideoEpisodeContext {
     SeasonEpisode number;
     QString title;
     QString root;
+    bool conflict = false;
 };
 VideoEpisodeContext videoEpisodeContext(const QString& filePath,
                                        const QStringList& siblingFiles = {});

@@ -4063,6 +4063,10 @@ Window {
         localLaunchState.lastRouteKind = r.family || "unknown"
         localLaunchState.lastRejectCategory = r.accepted ? "" : (r.reject || "unsupported")
         if (!r.accepted) { win.showLocalRejection(r); return }
+        if (r.family === "audio" && !Qt.openUrlExternally(r.openUrl)) {
+            localLaunchToast.flash(qsTr("No app could open this audio file."), false)
+            return
+        }
         localLaunchState.openCount = localLaunchState.openCount + 1
         if (r.family === "comic")      win.openVaultComic(r.path, r.vaultId, r.title)
         else if (r.family === "book")  win.openBookSession(r.path, { "id": r.vaultId, "title": r.title })

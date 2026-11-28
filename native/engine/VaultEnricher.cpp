@@ -2,6 +2,7 @@
 
 #include "CbzArchive.h"
 #include "VaultCacheKey.h" // shared (normalizedPath,size,mtimeMs) -> key, also used by VaultThumbnailer
+#include "VaultInterpretation.h"
 #include "VaultKit.h"      // CancellationToken
 #include "VaultStoreIo.h"
 #include "third_party/miniz/miniz.h"
@@ -12,6 +13,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
@@ -537,6 +540,51 @@ double VaultEnricher::probeDurationSec(const QString& path)
     return (ok && sec > 0.0) ? sec : -1.0;
 }
 
+namespace {
+bool probeAudioTags(const QString& ffprobe, const QString& path, VaultInterpretation::AudioTags& facts)
+{
+    QProcess proc;
+    proc.setStandardErrorFile(QProcess::nullDevice());
+    proc.start(ffprobe, {QStringLiteral("-v"), QStringLiteral("error"),
+                         QStringLiteral("-protocol_whitelist"), QStringLiteral("file"),
+                         QStringLiteral("-probesize"), QStringLiteral("524288"),
+                         QStringLiteral("-analyzeduration"), QStringLiteral("1000000"),
+                         QStringLiteral("-select_streams"), QStringLiteral("a:0"),
+                         QStringLiteral("-show_entries"),
+                         QStringLiteral("stream=codec_type:format_tags=title,album,album_artist,albumartist,artist,author,narrator,composer,genre,date,year,language,edition,track,disc"),
+                         QStringLiteral("-of"), QStringLiteral("json"), path});
+    if (!proc.waitForFinished(1500)) {
+        proc.kill();
+        proc.waitForFinished(500);
+        return false;
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return false;
+    const QByteArray output = proc.readAllStandardOutput();
+    if (output.size() > 64 * 1024) return false;
+    const auto json = QJsonDocument::fromJson(output).object();
+    if (json.value(QStringLiteral("streams")).toArray().isEmpty()) return false;
+    const auto tags = json.value(QStringLiteral("format")).toObject().value(QStringLiteral("tags")).toObject();
+    QHash<QString, QString> values;
+    for (auto it = tags.constBegin(); it != tags.constEnd(); ++it) {
+        const QString value = it.value().toString().trimmed();
+        if (!value.isEmpty()) values.insert(it.key().toLower(), value.left(1024));
+    }
+    facts.title = values.value(QStringLiteral("title"));
+    facts.album = values.value(QStringLiteral("album"));
+    facts.albumArtist = values.value(QStringLiteral("album_artist"), values.value(QStringLiteral("albumartist")));
+    facts.artist = values.value(QStringLiteral("author"), values.value(QStringLiteral("artist")));
+    facts.narrator = values.value(QStringLiteral("narrator"), values.value(QStringLiteral("composer")));
+    facts.genre = values.value(QStringLiteral("genre"));
+    facts.date = values.value(QStringLiteral("date"), values.value(QStringLiteral("year")));
+    facts.language = values.value(QStringLiteral("language"));
+    facts.edition = values.value(QStringLiteral("edition"));
+    facts.track = values.value(QStringLiteral("track"));
+    facts.disc = values.value(QStringLiteral("disc"));
+    return true;
+}
+}
+
 // ── Orchestration ─────────────────────────────────────────────────────
 void VaultEnricher::applyBookFacts(VaultIndex::FileRow& row, const BookFacts& facts)
 {
@@ -587,6 +635,16 @@ void VaultEnricher::enrichSnapshot(const QList<VaultIndex::FileRow>& rows, quint
     // of an owner-thread DB write per file from this (possibly worker) thread.
     QList<VaultIndex::FileRow> enrichedRows;
     enrichedRows.reserve(rows.size());
+    QHash<QString, VaultInterpretation::AudioTags> audioTags;
+    QString ffprobe;
+#ifndef Q_OS_ANDROID
+    if (std::any_of(rows.cbegin(), rows.cend(), [](const auto& row) {
+            return row.kind == QLatin1String("audio") && row.metadataSource.isEmpty();
+        })) {
+        const QString candidate = findFfprobe();
+        if (QFileInfo(candidate).isAbsolute()) ffprobe = candidate;
+    }
+#endif
 
     int done = 0;
     const int total = rows.size();
@@ -652,6 +710,12 @@ void VaultEnricher::enrichSnapshot(const QList<VaultIndex::FileRow>& rows, quint
             row.embeddedTitle.clear();
             if (row.format == QLatin1String("epub"))
                 applyBookFacts(row, readBookFacts(row.path));
+        } else if (row.kind == QLatin1String("audio")) {
+            VaultInterpretation::AudioTags tags;
+            if (ffprobe.isEmpty() || !probeAudioTags(ffprobe, row.path, tags))
+                continue; // The generic file row is already usable.
+            row.metadataSource = QStringLiteral("Audio tags");
+            audioTags.insert(row.path, std::move(tags));
         }
         enrichedRows.push_back(row);
         ++done;
@@ -661,6 +725,7 @@ void VaultEnricher::enrichSnapshot(const QList<VaultIndex::FileRow>& rows, quint
     }
     if (done > 0)
         saveDurationCache();
+    VaultInterpretation::applyAudioTags(enrichedRows, audioTags);
     commitRowsOnIndexThread(std::move(enrichedRows), baseRevision);
 }
 

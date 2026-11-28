@@ -41,7 +41,7 @@ Flickable {
         }
         Repeater {
             id: shelves
-            model: [{kind: "movie", title: "Movies"}, {kind: "show", title: "Shows"}, {kind: "book", title: "Books"}, {kind: "comic", title: "Comics"}]
+            model: [{kind: "movie", title: "Movies"}, {kind: "show", title: "Shows"}, {kind: "book", title: "Books"}, {kind: "comic", title: "Comics"}, {kind: "audio", title: qsTr("Audio")}]
             delegate: VaultLibraryShelf {
                 required property var modelData
                 required property int index

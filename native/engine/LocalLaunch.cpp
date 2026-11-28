@@ -42,6 +42,7 @@ LocalLaunch::Family LocalLaunch::classify(const QString& path)
     case VaultKit::MediaKind::Comic: return Family::Comic;
     case VaultKit::MediaKind::Book:  return Family::Book;
     case VaultKit::MediaKind::Video: return Family::Video;
+    case VaultKit::MediaKind::Audio: return Family::Audio;
     case VaultKit::MediaKind::Unknown: break;
     }
     return Family::Unknown;
@@ -53,6 +54,7 @@ QString LocalLaunch::familyName(Family f)
     case Family::Comic: return QStringLiteral("comic");
     case Family::Book:  return QStringLiteral("book");
     case Family::Video: return QStringLiteral("video");
+    case Family::Audio: return QStringLiteral("audio");
     case Family::Unknown: break;
     }
     return QStringLiteral("unknown");
@@ -169,6 +171,11 @@ LocalLaunch::Route LocalLaunch::route(const QString& path)
         r.accepted = validateVideo(path);
         r.reject = r.accepted ? Reject::None : Reject::NoDecoder;
         break;
+    case Family::Audio:
+        // The OS audio handler owns decoding. Build a route only for a readable file.
+        r.accepted = fi.isFile() && fi.isReadable();
+        r.reject = r.accepted ? Reject::None : Reject::NotFound;
+        break;
     case Family::Unknown:
         r.accepted = false;
         r.reject = Reject::Unsupported;
@@ -226,6 +233,9 @@ QVariantMap LocalLaunch::routeMap(const QString& path, const Route& r) const
     m[QStringLiteral("vaultId")]  = r.vaultId;
     m[QStringLiteral("detail")]   = r.detail;
     m[QStringLiteral("title")]    = cleanFileTitle(path);
+    if (r.family == Family::Audio && r.accepted)
+        m[QStringLiteral("openUrl")] = path.startsWith(QLatin1String("content://"))
+            ? QUrl(path) : QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath());
     // Identity is a GUI-owned state machine: observeFile() may create aliases,
     // remember a ceremony, and persist identity.json. Keep this small stateful
     // step on the owner thread; only backend admission runs in the worker.

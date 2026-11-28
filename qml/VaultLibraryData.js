@@ -40,13 +40,14 @@ function normalize(group, items, structure, hidden, detail, shelf) {
         ? JSON.stringify([String(first.embeddedTitle).trim().replace(/\s+/g, " ").toLowerCase(), String(first.author).trim().replace(/\s+/g, " ").toLowerCase()]) : ""
     var addedAt = 0
     for (var m = 0; m < items.length; ++m) addedAt = Math.max(addedAt, Number(items[m].mtimeMs) || 0)
-    var seasons = (structure || {}).seasons || [], show = false
+    var seasons = (structure || {}).seasons || [], show = group.localVideoSeries === true
     for (var s = 0; s < seasons.length; ++s)
         if (seasons[s].key && !seasons[s].supplemental) show = true
     var identityType = String(group.identityType || "")
     if (identityType) show = identityType === "series" || identityType === "mini"
-    var kind = group.kind === "video" ? (show ? "show" : identityType === "movie" ? "movie" : "unknown") : group.kind
-    var title = identified ? adoptedTitle : "Unmatched"
+    var localTitle = String(group.localTitle || group.title || first.displayTitle || first.realName || "").trim()
+    var kind = group.kind === "video" ? (show ? "show" : identityType === "movie" || first.path ? "movie" : "unknown") : group.kind
+    var title = identified && kind !== "comic" ? adoptedTitle : localTitle || adoptedTitle
     var cover = group.coverUrl || first.coverUrl || ""
     var path = first.path || "", key = String(group.key || group.subtreePath || first.id || "")
     var offline = items.length > 0
@@ -61,11 +62,11 @@ function normalize(group, items, structure, hidden, detail, shelf) {
         var mainFiles = items.filter(function(file) { return !file.extra })
         if (mainFiles.length) progressItems = mainFiles
     }
-    var identity = { world: group.identityWorld || (group.kind === "video" ? "Theatre" : group.kind === "book" ? "Biblio" : "Tankoban"),
-        identityId: identityId, source: group.identSource || first.identitySource || "", title: title,
+    var identity = { world: group.identityWorld || (group.kind === "video" ? "Theatre" : group.kind === "book" ? "Biblio" : group.kind === "comic" ? "Tankoban" : ""),
+        identityId: identityId, source: group.identSource || first.identitySource || "", title: adoptedTitle || title,
         coverUrl: cover, type: show ? "series" : "movie", synopsis: group.synopsis || first.synopsis || "" }
-    return { id: identityId || first.id || key, seriesKey: key, key: key, kind: kind, nativeKind: group.kind,
-        title: title, matchTitle: group.title || first.displayTitle || "", author: first.author || "", epubCopyKey: epubCopyKey,
+    return { id: kind === "comic" || kind === "audio" ? key : identityId || first.id || key, seriesKey: key, key: key, kind: kind, nativeKind: group.kind,
+        title: title || "Unmatched", matchTitle: localTitle, author: first.author || "", epubCopyKey: epubCopyKey,
         year: group.identityYear || first.identityYear || detail.year || 0, subtitle: first.author || "",
         poster: cover, cover: cover, coverUrl: cover, backdrop: group.backdropUrl || "", logo: group.logoUrl || "", synopsis: identity.synopsis,
         blurb: identity.synopsis, runtimeText: detail.runtimeText || runtime(first.durationSec),
@@ -120,7 +121,8 @@ function progressLabel(row, file, record, episodeLookup) {
 function deduplicate(rows) {
     var out = [], byId = {}, byEpub = {}
     for (var i = 0; i < rows.length; ++i) {
-        var r = rows[i], key = r.kind + ":" + (r.identity.identityId || r.seriesKey)
+        var r = rows[i], key = r.kind + ":" + (r.kind === "comic" || r.kind === "audio"
+            ? r.seriesKey : r.identity.identityId || r.seriesKey)
         var previous = byId[key] || (r.epubCopyKey ? byEpub[r.epubCopyKey] : null)
         byId[key] = previous || r
         if (r.epubCopyKey) byEpub[r.epubCopyKey] = previous || r

@@ -101,7 +101,7 @@ FocusScope {
             width: navArea.width - (navArea.interactive ? 8 : 0); spacing: root.compactFooter ? 1 : 2
             Repeater {
                 id: kinds
-                model: [{ key: "home", title: qsTr("Home"), icon: "vault-door" }, { key: "movies", title: qsTr("Movies"), icon: "movies" }, { key: "shows", title: qsTr("Shows"), icon: "feria-tv" }, { key: "books", title: qsTr("Books"), icon: "books" }, { key: "comics", title: qsTr("Comics"), icon: "comics" }]
+                model: [{ key: "home", title: qsTr("Home"), icon: "vault-door" }, { key: "movies", title: qsTr("Movies"), icon: "movies" }, { key: "shows", title: qsTr("Shows"), icon: "feria-tv" }, { key: "books", title: qsTr("Books"), icon: "books" }, { key: "comics", title: qsTr("Comics"), icon: "comics" }, { key: "audio", title: qsTr("Audio"), icon: "music" }]
                 delegate: VaultLibraryNavItem {
                     required property var modelData
                     required property int index
