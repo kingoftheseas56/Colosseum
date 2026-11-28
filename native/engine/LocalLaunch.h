@@ -2,10 +2,9 @@
 // LocalLaunch — the launch router (Slice 7). Given one OS-readable file, decide
 // which surface opens it and whether it can be opened AT ALL, before any taskbar
 // session is created (Preflight §6/§18): classify by extension, then let the
-// destination backend validate — CBZ comics via CbzArchive, video via the decoded-
+// destination backend validate — local comics via ComicArchive, video via the decoded-
 // frame admission probe, books by extension (Reader 2's backend stays
-// authoritative at open). CBR stays classifiable for shelving but fails closed at launch until
-// the comic reader has a real CBR page backend. An invalid file is rejected with a category and NO
+// authoritative at open). An invalid file is rejected with a category and NO
 // session; a valid one carries the vault content id its progress keys to.
 //
 // This is the pure decision layer. Wiring the doors themselves (ComicReader 2 /
@@ -53,8 +52,7 @@ public:
     static QString familyName(Family f);
     static QString rejectName(Reject r);
 
-    // Backend validation. Comic: CBZ via CbzArchive; CBR deliberately fails closed until
-    // Colosseum has a real in-place CBR reader. Video: the decoded-frame admission probe.
+    // Backend validation. Comic: the local archive reader. Video: the decoded-frame admission probe.
     // Book: ground-truthed against the vendored Reader 2 engine (Arc 14 D6) — epub/pdf/fb2/
     // mobi/azw3 all dispatch into a real engine handler (AZW3 is KF8-in-PalmDB, opened by the
     // same content-sniffed MOBI path as MOBI6); DJVU has no engine path anywhere and fails

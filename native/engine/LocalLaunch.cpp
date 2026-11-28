@@ -34,6 +34,20 @@ QString sourceFileName(const QString& path)
 #endif
     return QFileInfo(path).fileName();
 }
+
+bool canReadComic(const QString& path, MangaTankoban::ComicArchive::Error* error)
+{
+    const auto pages = MangaTankoban::ComicArchive::imageEntries(path, error);
+    if (pages.isEmpty()) return false;
+    if (!MangaTankoban::ComicArchive::isRar(path)) return true;
+    const auto data = MangaTankoban::ComicArchive::readEntry(path, pages.first().name, error);
+    if (!data.isEmpty()) return true;
+    if (error && error->state.isEmpty()) {
+        error->state = QStringLiteral("archive-unreadable");
+        error->detail = QStringLiteral("The first RAR comic page could not be read");
+    }
+    return false;
+}
 }
 
 LocalLaunch::Family LocalLaunch::classify(const QString& path)
@@ -75,13 +89,7 @@ QString LocalLaunch::rejectName(Reject r)
 bool LocalLaunch::validateComic(const QString& path)
 {
     const QString ext = QFileInfo(sourceFileName(path)).suffix().toLower();
-    // VaultPageStore and the current comic reader can enumerate CBZ pages only. A CBR is still
-    // classified as comic by VaultKit for shelving, but launch must fail closed until a real CBR
-    // backend exists. Extension-only admission creates a session that cannot render a single page.
-    if (ext != QLatin1String("cbz"))
-        return false;
-    QString err;
-    return !MangaTankoban::CbzArchive::imageEntries(path, &err).isEmpty();
+    return (ext == QLatin1String("cbz") || ext == QLatin1String("cbr")) && canReadComic(path, nullptr);
 }
 
 bool LocalLaunch::validateVideo(const QString& path)
@@ -141,16 +149,16 @@ LocalLaunch::Route LocalLaunch::route(const QString& path)
     r.family = classify(path);
     switch (r.family) {
     case Family::Comic: {
-        const QString ext = QFileInfo(sourceFileName(path)).suffix().toLower();
-        r.accepted = validateComic(path);
+        MangaTankoban::ComicArchive::Error error;
+        r.accepted = canReadComic(path, &error);
         if (r.accepted) {
             r.reject = Reject::None;
-        } else if (ext == QLatin1String("cbr")) {
+        } else if (error.state == QLatin1String("archive-unavailable")) {
             r.reject = Reject::Unsupported;
-            r.detail = QStringLiteral("CBR reading is not available in the current comic reader");
         } else {
             r.reject = Reject::Corrupt;
         }
+        if (error.state.startsWith(QLatin1String("archive-"))) r.detail = error.detail;
         break;
     }
     case Family::Book: {

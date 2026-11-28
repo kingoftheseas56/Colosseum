@@ -4232,7 +4232,8 @@ Window {
     function showLocalRejection(r) {
         var msg = "Can't open this file."
         var c = r ? r.reject : ""
-        if (c === "corrupt") msg = "This comic looks damaged — there's nothing to read."
+        if (r && r.family === "comic" && r.detail) msg = r.detail
+        else if (c === "corrupt") msg = "This comic looks damaged — there's nothing to read."
         else if (c === "no-decoder") msg = "This video can't be played."
         else if (c === "not-found") msg = "That file no longer exists."
         else msg = "That file type isn't supported."

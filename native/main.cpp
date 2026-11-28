@@ -1305,16 +1305,7 @@ int main(int argc, char *argv[]) {
                 if (cancel->isCancelled())
                     break;
                 if (r.kind == QLatin1String("comic")) {
-                    const VaultEnricher::ComicFacts cf = VaultEnricher::readComicFacts(r.path);
-                    if (cf.ok) {
-                        r.pages = cf.pages;
-                        r.coverRef = cf.coverEntry;
-                        r.errorState.clear();
-                        r.errorDetail.clear();
-                    } else {
-                        r.errorState = QStringLiteral("corrupt");
-                        r.errorDetail = cf.errorDetail;
-                    }
+                    VaultEnricher::applyComicFacts(r, VaultEnricher::readComicFacts(r.path));
                 }
                 else if (r.kind == QLatin1String("video")) {
                     const MediaAdmissionProbe::Result admission =

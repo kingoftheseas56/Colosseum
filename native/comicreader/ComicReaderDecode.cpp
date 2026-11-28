@@ -54,7 +54,7 @@ bool looksLikeKnownImageContainer(const QByteArray& bytes) {
 }
 
 // The pool worker is pure over its captured generation, page, and source. It
-// reads either a local file or one named CBZ member, decodes it, and posts the
+// reads either a local file or one named archive member, decodes it, and posts the
 // result back to the coordinator's thread via a
 // queued invocation. It never touches the cache, the inflight set, or any
 // coordinator state — the only thing it does with the coordinator pointer is use
@@ -82,16 +82,16 @@ public:
 
         QByteArray bytes;
         if (m_meta.sourceKind == PageSourceKind::CbzEntry) {
-            QString archiveError;
-            bytes = MangaTankoban::CbzArchive::readEntry(
+            MangaTankoban::ComicArchive::Error archiveError;
+            bytes = MangaTankoban::ComicArchive::readEntry(
                 m_meta.archivePath, m_meta.archiveEntry, &archiveError);
             if (bytes.isEmpty()) {
                 error = PageError::MissingFile;
-                qWarning() << "ComicReaderDecode: CBZ read failed"
+                qWarning() << "ComicReaderDecode: archive read failed"
                            << "generation" << m_gen << "page" << m_page
                            << "archive" << m_meta.archivePath
                            << "entry" << m_meta.archiveEntry
-                           << "reason" << archiveError;
+                           << "reason" << archiveError.detail;
             }
         } else if (m_meta.localPath.isEmpty()
                    || !QFileInfo::exists(m_meta.localPath)) {

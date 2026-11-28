@@ -18,6 +18,7 @@
 // "www.YTS.MX.jpg" from the Slice 1 Spider-Man fixture is the guard's proof.
 
 #include "engine/VaultEnricher.h"
+#include "engine/CbzArchive.h"
 #include "engine/ComicCoverId.h"
 #include "engine/VaultBookCoverProvider.h"
 #include "engine/VaultIndex.h"
@@ -145,6 +146,7 @@ private slots:
     void pick_cover_entry_prefers_cover_then_first();
     void read_comic_facts_from_real_cbz();
     void corrupt_cbz_is_error_not_wedge();
+    void rar_pages_survive_bad_cover_and_literal_entry_names();
     void read_book_facts_and_provider();
     void coverless_epub_is_valid_gradient_fallback();
     void corrupt_epub_is_error_not_wedge();
@@ -198,6 +200,36 @@ void tst_vault_enricher::corrupt_cbz_is_error_not_wedge()
     QVERIFY(!f.ok); // honest error state, no crash, no hang
     QCOMPARE(f.pages, 0);
     QVERIFY(!f.errorDetail.isEmpty());
+}
+
+void tst_vault_enricher::rar_pages_survive_bad_cover_and_literal_entry_names()
+{
+    const QString rar = mediaFixture(QStringLiteral("rar-pages.cbr"));
+    const auto facts = VaultEnricher::readComicFacts(rar);
+    if (facts.errorState == QLatin1String("archive-unavailable"))
+        QSKIP("No supported RAR helper on this host");
+    QVERIFY2(facts.ok, qPrintable(facts.errorDetail));
+    QCOMPARE(facts.pages, 5);
+    QCOMPARE(facts.errorState, QStringLiteral("cover-unreadable"));
+    QVERIFY(facts.coverEntry.isEmpty());
+
+    MangaTankoban::ComicArchive::Error error;
+    const auto literal = MangaTankoban::ComicArchive::readEntry(rar, QStringLiteral("nested/page[2].png"), &error);
+    QVERIFY2(!literal.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(QImage::fromData(literal).size(), QSize(4, 6));
+    const auto other = MangaTankoban::ComicArchive::readEntry(rar, QStringLiteral("nested/page2.png"), &error);
+    QVERIFY2(!other.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(QImage::fromData(other).size(), QSize(8, 9));
+
+    VaultIndex::FileRow rarRow;
+    rarRow.id = "rar-id";
+    rarRow.groupKey = "comic-group";
+    VaultEnricher::applyComicFacts(rarRow, facts);
+    QCOMPARE(rarRow.id, "rar-id");
+    QCOMPARE(rarRow.groupKey, "comic-group");
+    QCOMPARE(rarRow.pages, 5);
+    QCOMPARE(rarRow.errorState, QStringLiteral("cover-unreadable"));
+    QVERIFY(VaultEnricher::readComicFacts(tinyCbz()).ok);
 }
 
 void tst_vault_enricher::read_book_facts_and_provider()

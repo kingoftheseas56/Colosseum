@@ -9,6 +9,7 @@
 #include "player/MediaAdmissionProbe.h"
 
 #include <QByteArray>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -253,14 +254,15 @@ QString VaultEnricher::pickCoverEntry(const QStringList& imageEntryNames)
     return sorted.first();
 }
 
-VaultEnricher::ComicFacts VaultEnricher::readComicFacts(const QString& cbzPath)
+VaultEnricher::ComicFacts VaultEnricher::readComicFacts(const QString& archivePath)
 {
     ComicFacts f;
-    QString err;
-    const auto entries = MangaTankoban::CbzArchive::imageEntries(cbzPath, &err);
+    MangaTankoban::ComicArchive::Error error;
+    const auto entries = MangaTankoban::ComicArchive::imageEntries(archivePath, &error);
     if (entries.isEmpty()) {
-        f.errorDetail = err.isEmpty() ? QStringLiteral("archive contains no readable pages") : err;
-        return f; // ok stays false — corrupt / unreadable / not a comic archive
+        f.errorState = error.state;
+        f.errorDetail = error.detail;
+        return f;
     }
     QStringList names;
     names.reserve(entries.size());
@@ -269,7 +271,29 @@ VaultEnricher::ComicFacts VaultEnricher::readComicFacts(const QString& cbzPath)
     f.pages = names.size();
     f.coverEntry = pickCoverEntry(names);
     f.ok = true;
+    if (MangaTankoban::ComicArchive::isRar(archivePath)) {
+        QBuffer buffer;
+        buffer.setData(MangaTankoban::ComicArchive::readEntry(archivePath, f.coverEntry, &error));
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader image(&buffer);
+        image.setDecideFormatFromContent(true);
+        if (!image.canRead()) {
+            f.coverEntry.clear();
+            f.errorState = QStringLiteral("cover-unreadable");
+            f.errorDetail = error.detail.isEmpty() ? QStringLiteral("The RAR cover could not be read") : error.detail;
+        }
+    }
     return f;
+}
+
+void VaultEnricher::applyComicFacts(VaultIndex::FileRow& row, const ComicFacts& facts)
+{
+    if (facts.ok) {
+        row.pages = facts.pages;
+        row.coverRef = facts.coverEntry;
+    }
+    row.errorState = facts.errorState;
+    row.errorDetail = facts.errorDetail;
 }
 
 // ── Video duration cache ──────────────────────────────────────────────
@@ -665,16 +689,7 @@ void VaultEnricher::enrichSnapshot(const QList<VaultIndex::FileRow>& rows, quint
         if (cancel && cancel->isCancelled())
             break;
         if (row.kind == QLatin1String("comic")) {
-            const ComicFacts cf = readComicFacts(row.path);
-            if (cf.ok) {
-                row.pages = cf.pages;
-                row.coverRef = cf.coverEntry;
-                row.errorState.clear();
-                row.errorDetail.clear();
-            } else {
-                row.errorState = QStringLiteral("corrupt");
-                row.errorDetail = cf.errorDetail;
-            }
+            applyComicFacts(row, readComicFacts(row.path));
         } else if (row.kind == QLatin1String("video")) {
             if (row.durationSec < 0.0)
                 row.durationSec = durationForVideo(row.path, row.size, row.mtimeMs);
