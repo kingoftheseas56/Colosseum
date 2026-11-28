@@ -87,8 +87,65 @@ def _measure(field):
         timings[field] = timings.get(field, 0.0) + time.monotonic() - start
 
 
-def _youtube_dl(kind):
-    from yt_dlp import YoutubeDL
+def _resolver_runtime(archive_path):
+    import platform
+    from zipfile import BadZipFile, ZipFile
+    arch = platform.machine().lower()
+    x64 = arch in {"x86_64", "amd64"}
+    arm64 = arch in {"aarch64", "arm64"}
+    if sys.platform == "win32" and x64:
+        binary = "qjs-windows-x86_64.exe"
+    elif sys.platform == "darwin" and (x64 or arm64):
+        binary = "qjs-darwin-x86_64" if x64 else "qjs-darwin-arm64"
+    elif sys.platform.startswith("linux") and (x64 or arm64):
+        binary = "qjs-linux-x86_64" if x64 else "qjs-linux-aarch64"
+    else:
+        raise ProviderError("yt-dlp is unavailable on this platform.", "yt_dlp_unsupported")
+
+    directory = archive_path.with_suffix(".runtime")
+    executable = directory / binary
+    try:
+        with ZipFile(archive_path) as archive:
+            expected = archive.read(f"runtime/{binary}")
+        if not executable.is_file() or executable.read_bytes() != expected:
+            directory.mkdir(exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
+                temporary = Path(output.name)
+                output.write(expected)
+            try:
+                temporary.chmod(0o700)
+                try:
+                    temporary.replace(executable)
+                except OSError:
+                    # Another helper may have installed and started the same runtime.
+                    if not executable.is_file() or executable.read_bytes() != expected:
+                        raise
+            finally:
+                temporary.unlink(missing_ok=True)
+    except (BadZipFile, OSError, KeyError, ValueError) as exc:
+        raise ProviderError("The yt-dlp runtime could not be opened. Reinstall the add-on.", "yt_dlp_runtime") from exc
+    return str(executable)
+
+
+def _youtube_dl(kind, *, javascript_fallback=False):
+    global _SERVER_AUDIO_DL, _SERVER_VIDEO_DL
+    reuse = _SERVER_MODE and not javascript_fallback
+    if reuse:
+        cached = _SERVER_AUDIO_DL if kind == "audio" else _SERVER_VIDEO_DL
+        if cached is not None:
+            return contextlib.nullcontext(cached)
+    archive = os.environ.get("COLOSSEUM_VINYL_RESOLVER_ARCHIVE")
+    if not archive:
+        raise ProviderError("Install yt-dlp to play music", "yt_dlp_required")
+    runtimes = {}
+    if kind == "video" or javascript_fallback:
+        runtimes["quickjs"] = {"path": _resolver_runtime(Path(archive))}
+    if archive not in sys.path:
+        sys.path.insert(0, archive)
+    try:
+        from yt_dlp import YoutubeDL
+    except ImportError as exc:
+        raise ProviderError("The yt-dlp package could not be opened. Reinstall the add-on.", "yt_dlp_runtime") from exc
 
     class QuietLogger:
         def debug(self, message): pass
@@ -98,19 +155,18 @@ def _youtube_dl(kind):
     options = {"quiet": True, "no_warnings": True, "logger": QuietLogger(),
                "format": "bestaudio" if kind == "audio" else VIDEO_FORMAT_SELECTOR,
                "skip_download": True, "noplaylist": True, "socket_timeout": 20,
-               "retries": 1, "extractor_retries": 1}
+               "retries": 1, "extractor_retries": 1,
+               "js_runtimes": runtimes}
     if "COLOSSEUM_APPDATA_TAG" in os.environ:
         options["cachedir"] = False
-    if not _SERVER_MODE:
+    if not reuse:
         return YoutubeDL(options)
-    global _SERVER_AUDIO_DL, _SERVER_VIDEO_DL
+    resolver = YoutubeDL(options)
     if kind == "audio":
-        if _SERVER_AUDIO_DL is None:
-            _SERVER_AUDIO_DL = YoutubeDL(options)
-        return contextlib.nullcontext(_SERVER_AUDIO_DL)
-    if _SERVER_VIDEO_DL is None:
-        _SERVER_VIDEO_DL = YoutubeDL(options)
-    return contextlib.nullcontext(_SERVER_VIDEO_DL)
+        _SERVER_AUDIO_DL = resolver
+    else:
+        _SERVER_VIDEO_DL = resolver
+    return contextlib.nullcontext(resolver)
 
 
 def _ytmusic_client(region, *, bounded=False, user_agent=None, reuse=True):
@@ -920,8 +976,20 @@ def resolve_audio_request(video, request, region, client=None):
 def resolve(video):
     if not youtube_video_id(video):
         raise ValueError("Invalid YouTube video ID")
-    with _youtube_dl("audio") as client, _measure("providerCallMs"):
-        data = client.extract_info("https://music.youtube.com/watch?v=" + video, download=False)
+    watch_url = "https://music.youtube.com/watch?v=" + video
+    with _measure("providerCallMs"):
+        with _youtube_dl("audio") as client:
+            try:
+                data = client.extract_info(watch_url, download=False)
+            except Exception as failure:
+                from yt_dlp.utils import DownloadError
+
+                if not isinstance(failure, DownloadError):
+                    raise
+                # A public audio format often resolves without a player-script
+                # solver. Retry the same recording with QuickJS when it needs one.
+                with _youtube_dl("audio", javascript_fallback=True) as fallback:
+                    data = fallback.extract_info(watch_url, download=False)
     url = data.get("url", "")
     parsed = urlparse(url)
     if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".googlevideo.com"):

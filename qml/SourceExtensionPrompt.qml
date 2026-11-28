@@ -6,6 +6,7 @@ Column {
     property bool actionVisible: true
     property bool androidHost: Qt.platform.os === "android"
     property bool phoneLayout: false
+    property string actionLabel: ""
     property string namePrefix: "sourcePrompt"
     property color messageColor: theme.inkDim
     signal openExtensionsRequested()
@@ -39,7 +40,7 @@ Column {
             id: label
             objectName: prompt.namePrefix + "ExtensionsLabel"
             anchors.centerIn: parent
-            text: prompt.androidHost ? qsTr("Extensions") : qsTr("Find sources by adding extensions")
+            text: prompt.actionLabel || (prompt.androidHost ? qsTr("Extensions") : qsTr("Find sources by adding extensions"))
             color: theme.gold
             font.family: theme.ui
             font.pixelSize: 13

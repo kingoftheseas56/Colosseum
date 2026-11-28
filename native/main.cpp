@@ -193,6 +193,7 @@
 #include "feria/FeriaBrowserRuntime.h"
 #include "feria/FeriaAccountStore.h"
 #include "vinyl/VinylProvider.h"
+#include "vinyl/VinylResolverAddon.h"
 #include "vinyl/VinylCatalogueSource.h"
 #include "vinyl/VinylLocalSource.h"
 #include "vinyl/VinylBackendSession.h"
@@ -2125,6 +2126,26 @@ int main(int argc, char *argv[]) {
                     .absoluteFilePath("scripts/vinyl/provider.py")), &backendServices);
     QObject::connect(&app, &QCoreApplication::aboutToQuit,
                      vinylProvider, &VinylProvider::shuttingDown);
+    VinylResolverAddon *vinylResolver = nullptr;
+    if (Colosseum::vinylLiveEnabled() && VinylResolverAddon::supported()) {
+        vinylResolver = new VinylResolverAddon(
+            dlNam, QDir(instanceAppData).filePath(QStringLiteral("extensions/yt-dlp")),
+            VinylResolverAddon::manifestUrl(), VinylResolverAddon::publicKey(), &backendServices);
+        extensions->registerVinylPackages(VinylResolverAddon::manifestUrl().toString(),
+            [vinylResolver] { return vinylResolver->version(); },
+            [vinylResolver] { vinylResolver->install(); },
+            [vinylResolver] { vinylResolver->uninstall(); });
+        QObject::connect(vinylResolver, &VinylResolverAddon::changed,
+                         extensions, &ExtensionsStore::vinylPackageChanged);
+        QObject::connect(vinylResolver, &VinylResolverAddon::installationFinished,
+                         extensions, &ExtensionsStore::vinylInstallationFinished);
+        if (!vinylV1OfflineBoot) vinylResolver->startAutoUpdates();
+    }
+    if (!vinylV1OfflineBoot) {
+        vinylProvider->setResolverArchive([vinylResolver] {
+            return vinylResolver ? vinylResolver->archivePath() : QString();
+        });
+    }
     auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
 #endif
     auto *accountRuntime = new AccountRuntime(&backendServices);
@@ -2543,6 +2564,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesChanged,
                      &engine, bindVinylScope);
     engine.rootContext()->setContextProperty(QStringLiteral("VinylProvider"), vinylProvider);
+    engine.rootContext()->setContextProperty(QStringLiteral("VinylResolverAddon"), vinylResolver);
     engine.rootContext()->setContextProperty(QStringLiteral("VinylLiveEnabled"),
         Colosseum::vinylLiveEnabled());
     engine.rootContext()->setContextProperty(QStringLiteral("FeriaLiveEnabled"),

@@ -166,6 +166,7 @@ signals:
     void collectionStoreChanged();
     void profileScopeChanged();
     void playbackRequested();
+    void resolverInstallationRequired();
     void playbackEnding(bool natural);
     void discontinuity(double seconds);
 private slots:

@@ -16,11 +16,10 @@ $pythonUrl = "https://www.python.org/ftp/python/$pythonVersion/$pythonArchive"
 $pythonSha256 = 'a93abe456ab01bd96d7a085b3cdb6566b3063f4241360d114142fbdb07f0a310'
 $pythonVersionCode = '314'
 $requiredPackageNames = @(
-    'certifi', 'charset-normalizer', 'idna', 'requests', 'urllib3', 'yt-dlp', 'ytmusicapi'
+    'certifi', 'charset-normalizer', 'idna', 'requests', 'urllib3', 'ytmusicapi'
 )
 $requiredDirectPins = @{
     'ytmusicapi' = '1.12.3'
-    'yt-dlp' = '2026.8.19'
 }
 
 function Invoke-CheckedNative {
@@ -113,7 +112,7 @@ $expectedNames = @($requiredPackageNames | Sort-Object)
 $actualNames = @($lockByName.Keys | Sort-Object)
 $packageNameDrift = @(Compare-Object -ReferenceObject $expectedNames -DifferenceObject $actualNames).Count
 if ($lockEntries.Count -ne $expectedNames.Count -or $packageNameDrift -ne 0) {
-    throw 'The Vinyl runtime lock package set drifted; update the reviewed seven-wheel closure deliberately.'
+    throw 'The Vinyl runtime lock package set drifted; update the reviewed six-wheel closure deliberately.'
 }
 foreach ($name in $requiredDirectPins.Keys) {
     if (-not $lockByName.ContainsKey($name) -or $lockByName[$name].version -ne $requiredDirectPins[$name]) {
@@ -225,10 +224,10 @@ try {
     $smoke = @'
 import importlib.metadata as metadata
 import ytmusicapi
-import yt_dlp
+import importlib.util
 assert metadata.version("ytmusicapi") == "1.12.3"
-assert metadata.version("yt-dlp") == "2026.8.19"
-print("VINYL_RUNTIME_OK", metadata.version("ytmusicapi"), metadata.version("yt-dlp"))
+assert importlib.util.find_spec("yt_dlp") is None
+print("VINYL_RUNTIME_OK", metadata.version("ytmusicapi"))
 '@
     Push-Location ([System.IO.Path]::GetTempPath())
     try {
@@ -236,7 +235,7 @@ print("VINYL_RUNTIME_OK", metadata.version("ytmusicapi"), metadata.version("yt-d
         if ($LASTEXITCODE -ne 0) {
             throw "The isolated runtime import smoke failed: $($smokeOutput -join [Environment]::NewLine)"
         }
-        if (($smokeOutput -join "`n") -notmatch 'VINYL_RUNTIME_OK 1\.12\.3 2026\.8\.19') {
+        if (($smokeOutput -join "`n") -notmatch 'VINYL_RUNTIME_OK 1\.12\.3') {
             throw "The runtime smoke did not report the expected package pins: $($smokeOutput -join [Environment]::NewLine)"
         }
     }

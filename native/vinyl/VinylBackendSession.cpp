@@ -457,6 +457,11 @@ void VinylBackendSession::acceptSourceCompleted(const QString &lane,int request,
 void VinylBackendSession::acceptAudioResource(const QVariantMap &result,const QString &error) {
     const auto *active=m_backend->queue.activeOccurrence();
     if(!active||active->occurrenceId().value()!=m_resolvingId)return;
+    if (result.value("errorCode") == "yt_dlp_required") {
+        fail(error);
+        emit resolverInstallationRequired();
+        return;
+    }
     if(!error.isEmpty()||result.value("trackId")!=activeRow().value("trackId")) {
         // The provider interface carries text, not typed failure codes. Known
         // infrastructure/transport failures are global; other resolve failures
@@ -683,6 +688,14 @@ void VinylBackendSession::videoCompleted(const QString &lane,int request,const Q
     }
     if(request!=m_videoRequest)return;
     m_videoRequest=-1;
+    if (data.value("errorCode") == "yt_dlp_required") {
+        m_videoBusy = false;
+        m_videoError = error;
+        if (m_startingExactVideo) fail(error);
+        else publishState();
+        emit resolverInstallationRequired();
+        return;
+    }
     if(!error.isEmpty()||data.value("trackId")!=activeRow().value("trackId")||!commitVideoMode(m_targetVideo,data)) {
         if(m_startingExactVideo){fail({});return;}
         if(m_state=="error")return;

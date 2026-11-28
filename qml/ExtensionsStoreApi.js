@@ -165,6 +165,17 @@ function essentialsPreview(all) {
     ]
 }
 
+function vinylResolver(url) {
+    return Object.assign(bundled("colosseum.vinyl.ytdlp", "yt-dlp", "yt-dlp", "", url,
+        qsTr("YouTube playback for Vinyl")), { localPackage: true })
+}
+
+function turntable() {
+    return Object.assign(bundled("colosseum.catalogue.turntable", "turntable", "Turntable", "",
+        "colosseum://catalogue/turntable", qsTr("Vinyl catalogue, lyrics and music metadata")),
+        { builtIn: true, required: true })
+}
+
 function bundled(id, slug, name, art, url, description, configurable) {
     return {
         id: id, slug: slug, name: name, title: name, manifestUrl: url,

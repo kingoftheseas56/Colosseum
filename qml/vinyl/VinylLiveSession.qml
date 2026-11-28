@@ -10,6 +10,7 @@ Item {
     objectName: "vinylLiveSession"
     property bool deferInitialRestore: false
     signal playbackDiscontinuity(real seconds)
+    signal resolverInstallationRequired()
     property var emptyEdition: ({id:"", name:"", title:"", artist:"", artists:[], artistIds:[], year:"", cover:"", about:"", discs:[[]], credits:[]})
     property var shownEdition: emptyEdition
     readonly property var activeQueueRow: queueIndex>=0 && queueIndex<queue.length ? queue[queueIndex] : null
@@ -312,6 +313,7 @@ Item {
         preferences: root.activityPreferences
         profileScope: typeof VinylProfileScope !== "undefined" ? VinylProfileScope : "local-test"
         onPlaybackRequested: root.playbackRequested()
+        onResolverInstallationRequired: root.resolverInstallationRequired()
         onPlaybackEnding: natural => root.activityEnd(natural)
         onDiscontinuity: seconds => {
             root.activityDiscontinuity(seconds);

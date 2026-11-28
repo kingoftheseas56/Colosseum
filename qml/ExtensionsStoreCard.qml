@@ -1,5 +1,6 @@
 // One add-on in the Store shelves and results grid. The card opens the add-on.
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Effects
 import "ExtensionsStoreApi.js" as StoreApi
 
@@ -16,6 +17,9 @@ Item {
     property bool artworkActive: true
     property bool essentialsLayout: false
     property bool builtIn: false
+    readonly property var packageOwner: addon.localPackage && typeof VinylResolverAddon !== "undefined"
+                                        ? VinylResolverAddon : null
+    readonly property bool actionBusy: busy || !!(packageOwner && packageOwner.busy)
     signal activated()
     signal configureRequested()
     signal removeRequested()
@@ -261,8 +265,10 @@ Item {
             width: Math.max(0, (configuration.visible ? configuration.x
                        : installAction.visible ? installAction.x : parent.width) - 4)
             elide: Text.ElideRight
-            visible: card.builtIn || card.busy
-            text: card.builtIn ? qsTr("Built in") : qsTr("Installing…")
+            visible: card.builtIn || card.actionBusy
+            text: card.addon.required ? qsTr("Built in · Required")
+                : card.builtIn ? qsTr("Built in")
+                : card.packageOwner ? qsTr("Checking…") : qsTr("Installing…")
             color: theme.inkDim
             font.family: theme.ui
             font.pixelSize: theme.fontSize(12)
@@ -270,16 +276,17 @@ Item {
         ExtensionsActionButton {
             id: enableAction
             objectName: "essentialsEnable_" + (card.addon.slug || "")
-            visible: card.essentialsLayout && card.installed && card.disabled && !card.builtIn && !card.browsable
-            enabled: visible && !card.busy
+            visible: card.essentialsLayout && card.installed && (card.disabled || !!card.packageOwner)
+                     && !card.builtIn && !card.browsable
+            enabled: visible && !card.actionBusy
             anchors.right: configuration.visible && !essentialsActions.configurationAbove ? configuration.left : installAction.left
             anchors.rightMargin: 4
             height: parent.height
             width: Math.min(implicitWidth, Math.max(0, (essentialsActions.buttonWidth - 4) / 2,
                                                   essentialsActions.buttonWidth - installAction.implicitWidth - 4))
             padding: 4
-            text: qsTr("Enable")
-            readonly property string accessibleName: qsTr("Enable %1").arg(title.text)
+            text: card.packageOwner ? qsTr("Update") : qsTr("Enable")
+            readonly property string accessibleName: qsTr("%1 %2").arg(text).arg(title.text)
             Accessible.name: accessibleName
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
@@ -288,12 +295,15 @@ Item {
                 installAction.forceActiveFocus()
                 card.activated()
             }
+            ToolTip.visible: hovered && !!card.packageOwner
+            ToolTip.text: card.packageOwner && card.packageOwner.updateAvailable
+                          ? qsTr("An update is available") : qsTr("Check for an update")
         }
         ExtensionsActionButton {
             id: installAction
             objectName: "essentialsAction_" + (card.addon.slug || "")
             visible: card.essentialsLayout && (!card.builtIn || card.browsable)
-            enabled: visible && !card.busy
+            enabled: visible && !card.actionBusy
             anchors.right: parent.right
             height: parent.height
             width: enableAction.visible

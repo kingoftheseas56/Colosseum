@@ -172,7 +172,8 @@ void ExtensionsStore::loadIndex()
     m_items.clear();
     for (const QJsonValue& v : arr) {
         const QVariantMap e = v.toObject().toVariantMap();
-        if (!e.value(QStringLiteral("id")).toString().isEmpty())
+        const QString id = e.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty() && id != QLatin1String(VinylResolverId) && id != QLatin1String(TurntableId))
             m_items.append(e);
     }
     const QJsonObject migration = root.value(QStringLiteral("theatreProfileMigration")).toObject();
@@ -279,6 +280,9 @@ bool ExtensionsStore::loadProfileIndex(const QString& path,
 
 bool ExtensionsStore::isTheatreCompatible(const QVariantMap& item)
 {
+    const QString id = item.value(QStringLiteral("id")).toString();
+    if (id == QLatin1String(VinylResolverId) || id == QLatin1String(TurntableId))
+        return false;
     const QString url = item.value(QStringLiteral("transportUrl")).toString();
     if (transportIdentity(url).isEmpty()) {
         return false;
@@ -910,11 +914,50 @@ void ExtensionsStore::migrateDefaults()
 
 // ---------------------------------------------------------------------- reads
 
+void ExtensionsStore::registerVinylPackages(QString resolverUrl, std::function<QString()> resolverVersion,
+                                             std::function<void()> install, std::function<void()> uninstall)
+{
+    m_vinylResolverUrl = std::move(resolverUrl);
+    m_vinylResolverVersion = std::move(resolverVersion);
+    m_installVinylResolver = std::move(install);
+    m_uninstallVinylResolver = std::move(uninstall);
+    bump();
+}
+
+void ExtensionsStore::vinylInstallationFinished(bool success, const QString &error)
+{
+    if (success)
+        emit installFinished(QString::fromLatin1(VinylResolverId), QStringLiteral("yt-dlp"));
+    else
+        emit installFailed(m_vinylResolverUrl, error);
+}
+
+QList<QVariantMap> ExtensionsStore::vinylPackages() const
+{
+    if (!m_vinylResolverVersion) return {};
+    auto makeRow = [](const QString &id, const QString &url, const QString &name,
+                      const QString &description, const QString &version, bool core) -> QVariantMap {
+        return {{"id", id}, {"transportUrl", url}, {"enabled", true}, {"core", core},
+                {"manifest", QVariantMap{{"id", id}, {"name", name}, {"description", description},
+                                         {"types", QStringList{"music"}}, {"version", version}}}};
+    };
+    QList<QVariantMap> rows{
+        makeRow(QString::fromLatin1(TurntableId), QStringLiteral("colosseum://catalogue/turntable"),
+                QStringLiteral("Turntable"), tr("Vinyl catalogue, lyrics and music metadata."), {}, true)};
+    const QString version = m_vinylResolverVersion();
+    if (!version.isEmpty())
+        rows.append(makeRow(QString::fromLatin1(VinylResolverId), m_vinylResolverUrl,
+                            QStringLiteral("yt-dlp"), tr("YouTube playback for Vinyl."), version, false));
+    return rows;
+}
+
 QVariantList ExtensionsStore::installed() const
 {
     QVariantList out;
     for (const QVariantMap& e : m_items)
         out.append(e);
+    for (const auto &entry : vinylPackages())
+        out.append(entry);
     return out;
 }
 
@@ -950,6 +993,11 @@ int ExtensionsStore::indexOfTransportUrl(const QString& transportUrl) const
 bool ExtensionsStore::isInstalled(const QString& urlOrId) const
 {
     const QString url = normalizeUrl(urlOrId);
+    if (urlOrId == QLatin1String(TurntableId) || url == QLatin1String("colosseum://catalogue/turntable"))
+        return bool(m_vinylResolverVersion);
+    if (urlOrId == QLatin1String(VinylResolverId)
+        || (!m_vinylResolverUrl.isEmpty() && url == m_vinylResolverUrl))
+        return m_vinylResolverVersion && !m_vinylResolverVersion().isEmpty();
     for (const QVariantMap& e : m_items) {
         if (e.value(QStringLiteral("id")).toString() == urlOrId)
             return true;
@@ -990,6 +1038,10 @@ QString ExtensionsStore::universePayload(const QString& file) const
 
 void ExtensionsStore::remove(const QString& id)
 {
+    if (id == QLatin1String(VinylResolverId) && m_uninstallVinylResolver) {
+        m_uninstallVinylResolver();
+        return;
+    }
     const int i = indexOfId(id);
     if (i < 0 || m_items.at(i).value(QStringLiteral("core")).toBool())
         return;                                  // core rows cannot leave
@@ -1003,6 +1055,10 @@ void ExtensionsStore::remove(const QString& id)
 
 void ExtensionsStore::removeInstance(const QString& transportUrl)
 {
+    if (transportUrl == m_vinylResolverUrl && m_uninstallVinylResolver) {
+        m_uninstallVinylResolver();
+        return;
+    }
     const int i = indexOfTransportUrl(transportUrl);
     if (i < 0 || m_items.at(i).value(QStringLiteral("core")).toBool())
         return;
@@ -1312,6 +1368,11 @@ void ExtensionsStore::fetchManifest(const QString& transportUrl, bool thenInstal
 void ExtensionsStore::preview(const QString& rawUrl)
 {
     const QString url = normalizeUrl(rawUrl);
+    if (url == m_vinylResolverUrl && m_installVinylResolver) {
+        emit previewReady(url, {{"id", QString::fromLatin1(VinylResolverId)}, {"name", QStringLiteral("yt-dlp")},
+                                {"description", tr("YouTube playback for Vinyl.")}, {"types", QStringList{"music"}}});
+        return;
+    }
     if (url.compare(QLatin1String(kRetiredLibriVoxUrl), Qt::CaseInsensitive) == 0) {
         emit previewFailed(url, tr("This extension is no longer available."));
         return;
@@ -1331,6 +1392,10 @@ void ExtensionsStore::preview(const QString& rawUrl)
 void ExtensionsStore::install(const QString& rawUrl)
 {
     const QString url = normalizeUrl(rawUrl);
+    if (url == m_vinylResolverUrl && m_installVinylResolver) {
+        m_installVinylResolver();
+        return;
+    }
     if (url.compare(QLatin1String(kRetiredLibriVoxUrl), Qt::CaseInsensitive) == 0) {
         emit installFailed(url, tr("This extension is no longer available."));
         return;
@@ -1354,6 +1419,10 @@ void ExtensionsStore::install(const QString& rawUrl)
 void ExtensionsStore::finishInstall(const QString& transportUrl, const QVariantMap& slim)
 {
     const QString id = slim.value(QStringLiteral("id")).toString();
+    if (id == QLatin1String(VinylResolverId) || id == QLatin1String(TurntableId)) {
+        emit installFailed(transportUrl, tr("This extension ID is reserved for Vinyl."));
+        return;
+    }
     const QList<QVariantMap> previousItems = m_items;
 
     QVariantMap entry;
