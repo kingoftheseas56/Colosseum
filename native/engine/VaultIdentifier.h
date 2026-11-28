@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QDeadlineTimer>
 #include <QSet>
 #include <QString>
 #include <QVariantMap>
@@ -24,6 +25,8 @@ class VaultIdentifier final : public QObject
     Q_OBJECT
 
 public:
+    enum class QueryOutcome { Unavailable, Pending, Failed, Empty, Candidates };
+
     struct Match {
         bool adopted = false;
         bool manualChoice = false;
@@ -46,6 +49,8 @@ public:
         // certainty gate correctly declined adoption for AMBIGUITY, not absence — the fact
         // recordAmbiguous() makes durable.
         int candidateCount = 0;
+        QueryOutcome queryOutcome = QueryOutcome::Unavailable;
+        QStringList candidateIds;
         BiblioIdentityLookup::Status bookLookupStatus = BiblioIdentityLookup::Status::Unavailable;
         QString bookLookupWarning;
         bool bookLibraryMatch = false;
@@ -57,6 +62,10 @@ public:
         QString bookEvidenceFingerprint;
         quint64 bookLookupGeneration = 0;
         quint64 bookCatalogRevision = 0;
+        QByteArray evidenceFingerprint;
+        quint64 catalogueGeneration = 0;
+        quint64 correctionRevision = 0;
+        bool explicitRetry = false;
     };
 
     explicit VaultIdentifier(VaultIndex* index, ComicsCatalog* comics,
@@ -71,7 +80,7 @@ public:
         std::function<bool(const BiblioIdentityCandidate&)> retain = {});
     void retryBookCatalog();
 
-    Match matchGroup(const QString& groupKey) const;
+    Match matchGroup(const QString& groupKey, bool explicitRetry = false) const;
     // Apply the same certainty gate to every existing group. The caller owns scheduling;
     // this method is a synchronous, testable pass over the current index snapshot.
     int autoIdentifyExisting();
@@ -107,8 +116,13 @@ public:
 
 private:
     // A film whose own file name matched nothing, retried with its folder title (see matchGroup).
-    QVariantList folderTitleHits(const QList<VaultIndex::FileRow>& rows, const VaultIndex::FileRow& row) const;
+    QVariantList folderTitleHits(const QList<VaultIndex::FileRow>& rows,
+                                 const VaultIndex::FileRow& row, QVariantList* queryStates) const;
+    void queueReadyRetry();
+    void catalogueQueryChanged(const QString& provider, const QString& key);
+    void catalogueSourceChanged();
     void retryPending();
+    void recordCorrection(const QString& groupKey);
     void retryNextBookCatalog(quint64 generation);
     bool automaticOnlineBook(const VaultIndex::FileRow& row) const;
     bool snapshotBook(const VaultIndex::FileRow& row) const;
@@ -126,7 +140,16 @@ private:
     std::function<bool(const BiblioIdentityCandidate&)> m_bookRetain;
     quint64 m_bookLookupGeneration = 0;
     quint64 m_bookCatalogRevision = 0;
-    mutable QSet<QString> m_pendingGroups;
+    struct PendingGroup {
+        QByteArray evidence;
+        QSet<QString> keys;
+        QDeadlineTimer retryAfter = QDeadlineTimer(QDeadlineTimer::Forever);
+    };
+    mutable QHash<QString, PendingGroup> m_pendingGroups;
+    mutable QHash<QString, QByteArray> m_settledGroups;
+    QSet<QString> m_readyGroups;
+    QHash<QString, quint64> m_correctionRevisions;
+    quint64 m_catalogueGeneration = 0;
     bool m_retryScheduled = false;
     VideoGenreLookup m_videoGenreLookup;
     QSet<QString> m_videoGenreAttempts;

@@ -36,6 +36,7 @@ public:
     bool remoteEnabled() const { return m_remote->enabled(); }
     int revision() const { return m_remote->revision(); }
     Q_INVOKABLE bool remotePending() const { return m_remote->pending(); }
+    bool remoteQueryPending(const QString& key) const { return m_remote->pending(key); }
     Q_INVOKABLE QString remoteQueryKey(const QString& method, const QVariantList& args) const { return m_remote->queryKey(method, args); }
     Q_INVOKABLE QVariantMap landing(const QString& tab) const { return m_ok ? QVariantMap{} : m_remote->read(QStringLiteral("landing"), {tab}, QVariantMap{}).toMap(); }
     Q_INVOKABLE bool retryLanding(const QString& tab) { return !m_ok && m_remote->retry(QStringLiteral("landing"), {tab}, QVariantMap{}); }
@@ -86,6 +87,7 @@ public:
     // medium is "anime", "manga", or empty for both tables; year==0 is unset.
     Q_INVOKABLE QVariantList matchByTitle(const QString& title, int year = 0,
                                           const QString& medium = {}) const;
+    QVariantMap matchByTitleState(const QString& title, int year, const QString& medium) const;
     // Offline single-row lookup by MAL id (catalogue-independence Slice 2, 2026-08-20) —
     // the series masthead's identity-first path. One bound SELECT on the manga table,
     // mapped to the SAME Jikan-shaped row genreEntries() emits for manga (title,
@@ -140,6 +142,7 @@ public:
 
 signals:
     void readyChanged();
+    void catalogueSourceChanged();
     void revisionChanged();
     void requestFailed(QString method, QString reason);
     // All native MAL query keys; subscribers compare against the exact page state key.
