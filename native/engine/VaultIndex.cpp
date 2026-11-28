@@ -485,7 +485,10 @@ bool VaultIndex::ensureSchema()
         return rollback();
 
     if (!execSchemaSql(m_db, QStringLiteral(
-            "CREATE TABLE IF NOT EXISTS scanVolumes (rootPath TEXT PRIMARY KEY, volume TEXT NOT NULL)")))
+            "CREATE TABLE IF NOT EXISTS scanVolumes (rootPath TEXT PRIMARY KEY, volume TEXT NOT NULL)"))
+        || !execSchemaSql(m_db, QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS scanUnverifiedAdditions (rootPath TEXT NOT NULL, "
+            "id TEXT NOT NULL, PRIMARY KEY(rootPath,id))")))
         return rollback();
 
     QSqlQuery stamp(m_db);
@@ -805,7 +808,9 @@ QList<VaultIndex::ScanLocation> VaultIndex::scanLocations() const
     QSqlQuery query(m_db);
     if (!query.exec(QStringLiteral(
             "SELECT id,path,rootPath,size,mtimeMs,groupKey,groupTitle,kind,metadataSource,"
-            "sortKey,subtreePath,subfolder,parsedYear,away FROM files")))
+            "sortKey,subtreePath,subfolder,parsedYear,away,"
+            "EXISTS(SELECT 1 FROM scanUnverifiedAdditions added "
+            "WHERE added.rootPath = files.rootPath AND added.id = files.id) FROM files")))
         return out;
     while (query.next())
         out.append({query.value(0).toString(), query.value(1).toString(),
@@ -814,11 +819,12 @@ QList<VaultIndex::ScanLocation> VaultIndex::scanLocations() const
                     query.value(6).toString(), query.value(7).toString(),
                     query.value(8).toString(), query.value(9).toString(),
                     query.value(10).toString(), query.value(11).toString(),
-                    query.value(12).toInt(), query.value(13).toBool()});
+                    query.value(12).toInt(), query.value(13).toBool(), query.value(14).toBool()});
     return out;
 }
 
-bool VaultIndex::commitScanRows(const QList<FileRow>& rows, const QList<ScanLocation>& replaced)
+bool VaultIndex::commitScanRows(const QList<FileRow>& rows, const QList<ScanLocation>& replaced,
+                               const QString& unverifiedRoot)
 {
     if (!isOpen()) return false;
     if (rows.isEmpty()) return true;
@@ -834,7 +840,7 @@ bool VaultIndex::commitScanRows(const QList<FileRow>& rows, const QList<ScanLoca
     QList<FileRow> merged = rows;
     for (FileRow& row : merged)
         carryUnchangedFacts(row, durable);
-    if (replaced.isEmpty())
+    if (replaced.isEmpty() && unverifiedRoot.isEmpty())
         return upsertMany(merged);
 
     // A present replacement at the same path is positive evidence. Replace its
@@ -852,11 +858,26 @@ bool VaultIndex::commitScanRows(const QList<FileRow>& rows, const QList<ScanLoca
         }
         remove.finish();
     }
+    QSqlQuery record(m_db);
+    if (!unverifiedRoot.isEmpty() && !record.prepare(QStringLiteral(
+            "INSERT OR IGNORE INTO scanUnverifiedAdditions(rootPath,id) VALUES (?, ?)"))) {
+        m_db.rollback();
+        return false;
+    }
     for (const FileRow& row : merged) {
         if (!insertRow(row)) {
             m_db.rollback();
             return false;
         }
+        if (unverifiedRoot.isEmpty()) continue;
+        record.bindValue(0, unverifiedRoot);
+        record.bindValue(1, row.id);
+        if (!record.exec()) {
+            record.finish();
+            m_db.rollback();
+            return false;
+        }
+        record.finish();
     }
     if (!m_db.commit()) {
         m_db.rollback();
@@ -908,32 +929,54 @@ bool VaultIndex::updateScanLocations(const QList<ScanLocation>& locations, bool 
     return true;
 }
 
-bool VaultIndex::bindScanVolume(const QString& rootPath, const QString& volume)
+bool VaultIndex::bindScanVolume(const QString& rootPath, const QString& volume,
+                                bool allowFirstBind, bool* trusted)
 {
+    if (trusted) *trusted = false;
     if (!isOpen()) return false;
     QSqlQuery query(m_db);
-    if (!volume.isEmpty()) {
-        if (!query.prepare(QStringLiteral("INSERT OR IGNORE INTO scanVolumes(rootPath, volume) VALUES (?, ?)")))
-            return false;
-        query.addBindValue(rootPath);
-        query.addBindValue(volume);
-        if (!query.exec()) return false;
-        query.finish();
-    }
     if (!query.prepare(QStringLiteral("SELECT volume FROM scanVolumes WHERE rootPath = ?")))
         return false;
     query.addBindValue(rootPath);
     if (!query.exec()) return false;
-    return query.next() ? query.value(0).toString() == volume : volume.isEmpty();
+    if (query.next()) {
+        const bool matches = !volume.isEmpty() && query.value(0).toString() == volume;
+        if (trusted) *trusted = matches;
+        return matches;
+    }
+    query.finish();
+    if (!allowFirstBind || volume.isEmpty()) return true;
+    if (!query.prepare(QStringLiteral("INSERT INTO scanVolumes(rootPath, volume) VALUES (?, ?)")))
+        return false;
+    query.addBindValue(rootPath);
+    query.addBindValue(volume);
+    const bool registered = query.exec();
+    if (trusted) *trusted = registered;
+    return registered;
 }
 
 bool VaultIndex::forgetScanVolume(const QString& rootPath)
 {
-    if (!isOpen()) return false;
+    if (!isOpen() || !m_db.transaction()) return false;
     QSqlQuery query(m_db);
-    query.prepare(QStringLiteral("DELETE FROM scanVolumes WHERE rootPath = ?"));
-    query.addBindValue(rootPath);
-    return query.exec();
+    for (const QString& statement : {QStringLiteral("DELETE FROM scanVolumes WHERE rootPath = ?"),
+                                    QStringLiteral("DELETE FROM scanUnverifiedAdditions WHERE rootPath = ?")}) {
+        if (!query.prepare(statement)) {
+            m_db.rollback();
+            return false;
+        }
+        query.addBindValue(rootPath);
+        if (!query.exec()) {
+            m_db.rollback();
+            return false;
+        }
+        query.finish();
+    }
+    if (!m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    return true;
 }
 
 bool VaultIndex::upsertManyIfRevision(const QList<FileRow>& rows, quint64 expectedRevision)

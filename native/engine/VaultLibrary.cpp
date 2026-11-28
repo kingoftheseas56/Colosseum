@@ -2501,6 +2501,7 @@ void VaultLibrary::forgetRoot(const QString& path)
     // while every surviving root's rows + identity state come through untouched. Files
     // on disk are never touched by either half.
     m_config->removeRootCompletely(n);
+    if (m_config->hasRoot(n)) return;
     if (m_index) m_index->forgetScanVolume(n);
     m_offeredThisRun.remove(n);
     m_pendingReviveRoots.remove(n);

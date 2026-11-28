@@ -140,13 +140,18 @@ public:
         QString subfolder;
         int parsedYear = 0;
         bool away = false;
+        bool unverifiedAddition = false;
     };
     QList<ScanLocation> scanLocations() const;
-    bool commitScanRows(const QList<FileRow>& rows, const QList<ScanLocation>& replaced = {});
+    bool commitScanRows(const QList<FileRow>& rows, const QList<ScanLocation>& replaced = {},
+                        const QString& unverifiedRoot = {});
     // Ownership and filesystem absence are distinct. Only the discovery
     // owner calls this after verifying coverage of the supplied locations.
     bool updateScanLocations(const QList<ScanLocation>& locations, bool detach);
-    bool bindScanVolume(const QString& rootPath, const QString& volume);
+    // An unknown legacy volume can receive new rows without gaining negative
+    // coverage. New rows cannot themselves corroborate a legacy association.
+    bool bindScanVolume(const QString& rootPath, const QString& volume,
+                        bool allowFirstBind = true, bool* trusted = nullptr);
     bool forgetScanVolume(const QString& rootPath);
 
     // Optimistic async-write guard. Every successful authoritative mutation advances revision().

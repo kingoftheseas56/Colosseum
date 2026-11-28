@@ -106,6 +106,7 @@ private slots:
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
     void progressiveRescanDoesNotAdoptAnotherVolume();
+    void unboundLegacyRootKeepsOldRowsUntilARealAnchor();
     void progressiveRescanTransfersUniqueSameRootRename();
     void activeDirectoryCommitsInBoundedBatches();
     void targetedParentRescanLeavesNestedOwnerAlone();
@@ -757,6 +758,47 @@ void tst_vault_scanner::progressiveRescanDoesNotAdoptAnotherVolume()
     QVERIFY(index.rowsForPath(unexpected).isEmpty());
 }
 
+void tst_vault_scanner::unboundLegacyRootKeepsOldRowsUntilARealAnchor()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QVERIFY(QDir().mkpath(root));
+    const auto anchor = writeMediaFile(root, QStringLiteral("Anchor.cbz"));
+    const auto lost = writeMediaFile(root, QStringLiteral("Lost.cbz"));
+    QVERIFY(!anchor.isEmpty() && !lost.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    const auto legacyGeneration = scanner.nextGeneration();
+    scanner.applyPublish({VaultScanner::buildScan(root, {}, legacyGeneration, {})}, legacyGeneration);
+    QCOMPARE(index.itemCount(), 2);
+    const QString hiddenAnchor = tmp.filePath(QStringLiteral("Detached.cbz"));
+    QVERIFY(QFile::rename(anchor, hiddenAnchor));
+    QVERIFY(QFile::remove(lost));
+    const auto newcomer = writeMediaFile(root, QStringLiteral("Different.cbz"));
+    QVERIFY(!newcomer.isEmpty());
+
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    for (int i = 1; i <= 2; ++i) {
+        scanner.publishConfirmed({root}, {}, {}, {});
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), i, 10000);
+        QCOMPARE(index.itemCount(), 3);
+        QCOMPARE(index.rowsForPath(newcomer).size(), 1);
+        const auto old = index.rowsForPath(lost);
+        QCOMPARE(old.size(), 1);
+        QVERIFY(!old.constFirst().away);
+    }
+
+    QVERIFY(QFile::rename(hiddenAnchor, anchor));
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 3, 10000);
+    QVERIFY(completed.last().at(0).toBool());
+    const auto old = index.rowsForPath(lost);
+    QCOMPARE(old.size(), 1);
+    QVERIFY(old.constFirst().away);
+}
+
 void tst_vault_scanner::progressiveRescanTransfersUniqueSameRootRename()
 {
     QTemporaryDir tmp;
@@ -1242,6 +1284,7 @@ void tst_vault_scanner::watcher_same_path_material_replacement_keeps_one_physica
 
     const quint64 g = sc.nextGeneration();
     sc.applyPublish({VaultScanner::buildScan(root.path(), {}, g, {})}, g);
+    QVERIFY(idx.bindScanVolume(normForTest(root.path()), VaultScanner::volumeIdentity(root.path())));
     const auto before = idx.rowsForPath(path);
     QCOMPARE(before.size(), 1);
     const QString oldId = before.first().id;

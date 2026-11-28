@@ -108,7 +108,7 @@ private slots:
 
 private:
     Landing applyRoot(const QString& root, const QVariantMap& kindOverrides,
-                      const QList<VaultIndex::FileRow>& rows);
+                      const QList<VaultIndex::FileRow>& rows, const QString& volume);
     void refreshInternal(bool retryDegradedTree);
     void watchRoot(const QString& root);
     void startNextTreeWatch();

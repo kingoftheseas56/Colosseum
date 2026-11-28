@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <QtConcurrent>
+#include <algorithm>
 
 namespace {
 constexpr int kMaxWatchedDirectoriesPerRoot = 512;
@@ -520,11 +521,10 @@ void VaultWatcher::flushPending()
                 || m_index->isPreparingPersonalPaths()
                 || m_config->revision() != configRevision || m_index->revision() != indexRevision) {
                 m_dirty.insert(root);
-            } else if (scan.scanned && scan.complete && !scan.volume.isEmpty()
-                       && VaultScanner::volumeIdentity(root) == scan.volume
-                       && m_index->bindScanVolume(VaultLocation::normalize(root), scan.volume)) {
+            } else if (scan.scanned && scan.complete
+                       && VaultScanner::volumeIdentity(root) == scan.volume) {
                 emit scanActivity(root, scan.rows.size(), scan.rows.size(), QStringLiteral("publishing"));
-                const Landing landing = applyRoot(root, kinds, scan.rows);
+                const Landing landing = applyRoot(root, kinds, scan.rows, scan.volume);
                 if (landing.landedCount > 0)
                     emit landed(landing.landedCount);
                 if (!landing.newKindSlices.isEmpty())
@@ -569,17 +569,32 @@ VaultWatcher::Landing VaultWatcher::processRoot(const QString& root,
     // One census implementation owns grouping, actual-kind admission and overrides.
     const auto personal = m_config ? m_config->personalPaths() : VaultLocation::PersonalPaths{};
     const auto scan = VaultScanner::buildScan(root, scanIgnore, 0, {}, overrides, {}, personal);
-    if (!scan.scanned || !scan.complete || scan.volume.isEmpty()
-        || VaultScanner::volumeIdentity(root) != scan.volume
-        || !m_index->bindScanVolume(VaultLocation::normalize(root), scan.volume))
+    if (!scan.scanned || !scan.complete || VaultScanner::volumeIdentity(root) != scan.volume)
         return {};
-    return applyRoot(root, kindOverrides, scan.rows);
+    return applyRoot(root, kindOverrides, scan.rows, scan.volume);
 }
 
 VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVariantMap& kindOverrides,
-                                               const QList<VaultIndex::FileRow>& rows)
+                                               const QList<VaultIndex::FileRow>& rows, const QString& volume)
 {
     Landing landing;
+    const QString normalizedRoot = normPath(root);
+    QHash<QString, VaultIndex::ScanLocation> previousPaths;
+    QSet<QString> legacyIds;
+    for (const auto& location : m_index->scanLocations()) {
+        if (normPath(location.rootPath) != normalizedRoot) continue;
+        previousPaths.insert(normPath(location.path), location);
+        if (!location.unverifiedAddition) legacyIds.insert(location.id);
+    }
+    const bool anchor = std::any_of(rows.cbegin(), rows.cend(), [&](const auto& row) {
+        const auto old = previousPaths.constFind(normPath(row.path));
+        return old != previousPaths.cend() && !old->unverifiedAddition
+            && old->size == row.size && old->mtimeMs == row.mtimeMs;
+    });
+    bool trusted = false;
+    if (VaultScanner::volumeIdentity(root) != volume
+        || !m_index->bindScanVolume(normalizedRoot, volume, legacyIds.isEmpty() || anchor, &trusted))
+        return landing;
     QStringList userRoots;
     QSet<QString> syntheticIds;
     QSet<QString> syntheticRoots;
@@ -605,12 +620,17 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
     if (!userRoots.contains(root)) userRoots.append(root);
     QSet<QString> currentIds;
     QList<VaultIndex::FileRow> toUpsert;
+    QList<VaultIndex::ScanLocation> replaced;
     QMap<QString, QMap<QString, QPair<int, QStringList>>> newKind;
     QMap<QString, QString> subtreeByNorm;
     QMap<QString, bool> looseByNorm;
     for (VaultIndex::FileRow row : rows) {
-        if (normPath(VaultKit::ownerRootForPath(userRoots, row.path)) != normPath(root)) continue;
+        if (normPath(VaultKit::ownerRootForPath(userRoots, row.path)) != normalizedRoot) continue;
+        const auto previousPath = previousPaths.constFind(normPath(row.path));
+        if (!trusted && previousPath != previousPaths.cend() && !previousPath->unverifiedAddition)
+            continue;
         row.id = m_identity->idForFile(row.path, row.size, row.mtimeMs);
+        if (row.id.isEmpty() || (!trusted && legacyIds.contains(row.id))) continue;
         currentIds.insert(row.id);
         if (syntheticIds.contains(row.id)) continue;
         const auto old = previous.constFind(row.id);
@@ -619,6 +639,8 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
             && old->groupTitle == row.groupTitle && !old->away)
             continue; // leave all unchanged durable facts byte-for-byte intact
         toUpsert.append(row);
+        if (!trusted && previousPath != previousPaths.cend() && previousPath->id != row.id)
+            replaced.append(previousPath.value());
         const QString relative = QDir(root).relativeFilePath(row.path);
         const int slash = relative.indexOf(QLatin1Char('/'));
         const QString subtree = slash < 0 ? root : QDir(root).filePath(relative.left(slash));
@@ -635,7 +657,9 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
     }
 
     int removed = 0;
-    if (!m_index->reconcileRoot(root, currentIds, toUpsert, &removed, true))
+    const bool saved = trusted ? m_index->reconcileRoot(root, currentIds, toUpsert, &removed, true)
+                               : m_index->commitScanRows(toUpsert, replaced, root);
+    if (!saved)
         return landing; // atomic failure: previous root truth remains intact
     landing.landedCount = toUpsert.size();
     landing.removedCount = removed;

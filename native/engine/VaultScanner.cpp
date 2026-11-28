@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include <QVariantMap>
 #include <QtConcurrent>
+#include <algorithm>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -739,8 +740,11 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
     const auto activity = beginActivity(targets);
     const auto previous = m_index->scanLocations();
     QHash<QString, VaultIndex::ScanLocation> priorPaths;
-    for (const auto& location : previous)
+    QHash<QString, VaultIndex::ScanLocation> priorIds;
+    for (const auto& location : previous) {
         priorPaths.insert(VaultLocation::normalize(location.path), location);
+        if (!location.unverifiedAddition) priorIds.insert(location.id, location);
+    }
 
     struct Publication {
         QSemaphore consumed;
@@ -772,8 +776,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         }
         return false;
     };
-    auto publishRows = [this, generation, cancel, priorPaths](
-                           QList<VaultIndex::FileRow> rows, const QHash<QString, QString>& verifiedMissing) {
+    auto publishRows = [this, generation, cancel, priorPaths, priorIds](
+                           QList<VaultIndex::FileRow> rows, const QHash<QString, QString>& verifiedMissing,
+                           const QString& unverifiedRoot) {
         reportActivity(true);
         // User actions in a progress signal are allowed to invalidate this batch.
         if (generation != m_generation || cancel->isCancelled()) return true;
@@ -782,7 +787,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         for (qsizetype i = 0; i < rows.size(); ++i) {
             auto& row = rows[i];
             const auto prior = priorPaths.constFind(VaultLocation::normalize(row.path));
-            if (prior != priorPaths.cend() && prior->size == row.size && prior->mtimeMs == row.mtimeMs) {
+            if (!unverifiedRoot.isEmpty() && prior != priorPaths.cend() && !prior->unverifiedAddition) {
+                row.id.clear(); // pre-existing legacy rows stay intact until a verified bind
+            } else if (prior != priorPaths.cend() && prior->size == row.size && prior->mtimeMs == row.mtimeMs) {
                 const QString sortKey = row.sortKey.isEmpty() ? VaultIndex::naturalSortKey(row.realName) : row.sortKey;
                 const bool taggedAudio = row.kind == QLatin1String("audio")
                     && prior->metadataSource == QLatin1String("Audio tags");
@@ -824,13 +831,18 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         for (qsizetype i = 0; i < unseenIndexes.size(); ++i) {
             auto& row = rows[unseenIndexes.at(i)];
             row.id = observed.at(i).value(QStringLiteral("id")).toString();
-            const auto prior = priorPaths.constFind(VaultLocation::normalize(row.path));
+            const QString path = VaultLocation::normalize(row.path);
+            const auto linked = priorIds.constFind(row.id);
+            if (!unverifiedRoot.isEmpty() && linked != priorIds.cend()
+                && VaultLocation::normalize(linked->path) != path)
+                row.id.clear();
+            const auto prior = priorPaths.constFind(path);
             if (!row.id.isEmpty() && prior != priorPaths.cend() && row.id != prior->id)
                 replaced.append(prior.value());
         }
         rows.removeIf([](const VaultIndex::FileRow& row) { return row.id.isEmpty(); });
         if (generation != m_generation || cancel->isCancelled()) return true;
-        return m_index->commitScanRows(rows, replaced);
+        return m_index->commitScanRows(rows, replaced, unverifiedRoot);
     };
 
     struct Outcome { bool scanned = false; bool incomplete = false; };
@@ -858,19 +870,25 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             for (const auto& row : extraRows)
                 syntheticPaths.insert(VaultLocation::normalize(row.path));
 
-            auto commit = [&](const QList<VaultIndex::FileRow>& rows, const QHash<QString, QString>& verifiedMissing = {}) {
+            auto commit = [&](const QList<VaultIndex::FileRow>& rows,
+                              const QHash<QString, QString>& verifiedMissing = {},
+                              const QString& unverifiedRoot = {}) {
                 for (qsizetype first = 0; first < rows.size(); first += scanBatchSize) {
                     activity->processed += qMin(scanBatchSize, rows.size() - first);
-                    if (!send([publishRows, verifiedMissing,
+                    if (!send([publishRows, verifiedMissing, unverifiedRoot,
                                batch = rows.sliced(first, qMin(scanBatchSize, rows.size() - first))] {
-                        return publishRows(batch, verifiedMissing);
+                        return publishRows(batch, verifiedMissing, unverifiedRoot);
                     })) return false;
                 }
                 return true;
             };
-            auto finishLocations = [&](const QList<VaultIndex::ScanLocation>& locations, bool detach) {
+            auto finishLocations = [&](const QList<VaultIndex::ScanLocation>& locations, bool detach,
+                                       const QString& checkedRoot = {}, const QString& checkedVolume = {}) {
                 for (qsizetype first = 0; first < locations.size(); first += scanBatchSize) {
-                    if (!send([this, detach, batch = locations.sliced(first, qMin(scanBatchSize, locations.size()-first))] {
+                    if (!send([this, detach, checkedRoot, checkedVolume,
+                               batch = locations.sliced(first, qMin(scanBatchSize, locations.size()-first))] {
+                        if (!checkedRoot.isEmpty() && volumeIdentity(checkedRoot) != checkedVolume)
+                            return false;
                         return m_index->updateScanLocations(batch, detach);
                     })) return false;
                 }
@@ -905,9 +923,16 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 }
 
                 const QString volume = volumeIdentity(root);
-                if (!send([this, root, volume] {
-                    return m_index->bindScanVolume(VaultLocation::normalize(root), volume);
-                })) {
+                const bool legacy = std::any_of(previous.cbegin(), previous.cend(), [&](const auto& old) {
+                    return old.rootPath == root && !old.unverifiedAddition;
+                });
+                const auto trusted = std::make_shared<bool>(false);
+                auto checkVolume = [&](bool allowFirstBind) {
+                    return send([this, normalized, volume, allowFirstBind, trusted] {
+                        return m_index->bindScanVolume(normalized, volume, allowFirstBind, trusted.get());
+                    });
+                };
+                if (!checkVolume(!legacy)) {
                     // A different disk at the same mount must not publish or
                     // reconcile the previous disk's imported locations.
                     send([this, root] { m_index->markRootAway(root, true); return true; });
@@ -950,14 +975,22 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         return false;
                     });
                     if (!volume.isEmpty() && volumeIdentity(root) != volume) return false;
-                    return commit(classified.rows);
+                    if (!*trusted && !volume.isEmpty()) {
+                        const bool knownFile = std::any_of(classified.rows.cbegin(), classified.rows.cend(), [&](const auto& row) {
+                            const auto old = priorPaths.constFind(VaultLocation::normalize(row.path));
+                            return old != priorPaths.cend() && old->rootPath == root && !old->unverifiedAddition
+                                && old->size == row.size && old->mtimeMs == row.mtimeMs;
+                        });
+                        if (knownFile && !checkVolume(true)) return false;
+                    }
+                    return commit(classified.rows, {}, *trusted ? QString() : root);
                 };
                 if (contentUri) {
                     const auto result = buildScan(root, scanIgnore, generation, cancel, kindOverrides, {}, scopePolicy);
                     if (!result.cancelled && result.scanned) {
                         activity->discovered += result.rows.size();
                         activity->processing = true;
-                        if (!commit(result.rows)) return outcome;
+                        if (!commit(result.rows, {}, root)) return outcome;
                         outcome.scanned = true;
                     }
                     continue; // a document provider cannot prove a same-volume absence
@@ -970,7 +1003,10 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     continue;
                 }
                 outcome.scanned = true;
-                if (volume.isEmpty()) continue;
+                if (!*trusted) {
+                    if (!commit(deferredMoves, {}, root)) return outcome;
+                    continue;
+                }
 
                 QList<VaultIndex::ScanLocation> missing, excluded;
                 for (const auto& old : previous) {
@@ -1008,7 +1044,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         if (!commit(batch, verified)) return outcome;
                     }
                 }
-                if (!finishLocations(missing, false) || !finishLocations(excluded, true)) return outcome;
+                if (!finishLocations(missing, false, root, volume)
+                    || !finishLocations(excluded, true)) return outcome;
             }
 
             if (requestedRoots.isEmpty() || requestedRoots.contains(syntheticRoot)) {
