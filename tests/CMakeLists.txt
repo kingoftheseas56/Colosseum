@@ -1215,6 +1215,7 @@ add_executable(tst_vault_enricher
     auto/vault/tst_vault_enricher.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultEnricher.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultKit.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultEnricher.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
