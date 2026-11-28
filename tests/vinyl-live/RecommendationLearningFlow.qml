@@ -34,7 +34,7 @@ Main {
             playingIndex:w.session.playingIndex,generation:w.session.profileGeneration};
         if(key!=="saved-artists") {
             card(w,key).forceActiveFocus(Qt.TabFocusReason);
-            return check(w.page==="home","Direct badges must stay on Home");
+            return check(w.page==="home","Card feedback must stay on Home");
         }
         return check(w.worldData.requestRecommendationPreferences() && w.page==="feedback",
             "Global recommendation preferences did not open");
@@ -50,12 +50,15 @@ Main {
     function action(w,key,option) {
         if(option==="like" || option==="hide") {
             var target=card(w,key);
-            if(!check(!!target,"Direct feedback card missing"))return false;
-            target.forceActiveFocus(Qt.TabFocusReason);
+            if(!check(!!target,"Feedback card missing"))return false;
             if(!check(["identity","kind","providerId","itemId"].every(field=>target.item.ref[field]===root.ref[field]),
-                "Direct badge changed typed target identity"))return false;
-            var badge=find(target,(option==="like" ? "vinylRecommendationLike_" : "vinylRecommendationHide_")+target.item.id);
-            if(!check(badge && badge.activate(Qt.MouseFocusReason),"Direct feedback badge missing: "+option))return false;
+                "Card context changed typed target identity"))return false;
+            if(!check(target.requestContext(Qt.ShortcutFocusReason),"Card context menu did not open"))return false;
+            var loader=find(target,"vinylCardContext"), menu=loader && loader.item;
+            var menuEntry=menu && menu.itemAt(option==="like" ? 0 : 1);
+            if(!check(menuEntry && menuEntry.objectName==="vinylCardContext_"+(option==="like" ? "keep" : "hide"),
+                "Context action missing: "+option))return false;
+            menuEntry.click();
             feedbackReturnPending=true;
             return true;
         }

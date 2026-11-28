@@ -71,7 +71,7 @@ TestCase {
 
     function test_creationBudget() {
         // Reuse the Thriller tracks from the HUD/album tests. Give each card
-        // active Like, Hide and Pin badges, as on a Home recommendations shelf.
+        // the Keep, Not for me and Pin actions of a Home recommendations shelf.
         const cards = [], rows = [];
         const recommendation = {recommendation: true, profileGeneration: 0};
         const cover = Qt.resolvedUrl("../../assets/icons/play.svg");
@@ -91,9 +91,8 @@ TestCase {
         const card = cardFactory.createObject(warm, cards[0]);
         const row = rowFactory.createObject(warm, rows[0]);
         verify(card && row);
-        verify(findChild(card, "vinylRecommendationLike_benchmark-0").visible);
-        verify(findChild(card, "vinylRecommendationHide_benchmark-0").visible);
-        verify(findChild(card, "vinylPin_benchmark-0").visible);
+        verify(card.quickFeedbackAvailable && card.pinAvailable && card.contextEnabled);
+        compare(findChild(card, "vinylCardContextMenu"), null, "The menu must not be built at rest");
         wait(0);
         warm.destroy();
         wait(0);

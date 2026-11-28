@@ -105,6 +105,7 @@ Item {
             delegate:Loader {
                 id:entry
                 readonly property var modelData: root.items[itemIndex]
+                onModelDataChanged: if (root.view === "songs" && item && item.dismissContextMenu) item.dismissContextMenu()
                 required property int index
                 readonly property int itemIndex:root.page*root.pageSize+index
                 width: root.view === "songs"
@@ -120,6 +121,14 @@ Item {
                         enabled:entry.modelData.available!==false && entry.modelData.unavailable!==true
                         accessibleName:entry.modelData.title
                         onTriggered:root.activateRequested(entry.modelData)
+                        contextEnabled: true
+                        onContextRequested: songMenu.popup(!hovered)
+                        function dismissContextMenu() { songMenu.dismiss(); }
+                        VinylCardContextMenu {
+                            id: songMenu
+                            feedbackAction: action => root.feedbackRequested(entry.modelData, action)
+                            openAction: () => root.openRequested(entry.modelData)
+                        }
                         Loader {
                             anchors.fill: parent
                             active: song.hovered || song.activeFocus
@@ -133,15 +142,24 @@ Item {
                         }
                         RoundedPosterImage { x:5; y:5; width:60; height:60; radius:8; sources:[root.artwork(entry.modelData.cover)] }
                         Column {
-                            x:78; y:(parent.height-height)/2; width:Math.max(0,parent.width-x-94); spacing:5
+                            x:78; y:(parent.height-height)/2; width:Math.max(0,parent.width-x-10); spacing:5
                             Text { width:parent.width; text:entry.modelData.title; textFormat:Text.PlainText; color:theme.ink; font.family:theme.ui; font.pixelSize:16; font.weight:Font.Bold; elide:Text.ElideRight }
                             Text { width:parent.width; text:Presentation.artist(entry.modelData)+(entry.modelData.albumTitle ? " · "+entry.modelData.albumTitle : ""); textFormat:Text.PlainText; color:theme.inkDimmer; font.family:theme.ui; font.pixelSize:13; elide:Text.ElideRight }
                         }
-                        Row {
-                            anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter; spacing:1
-                            VinylFeedbackBadge { objectName:"vinylSpinOpen_"+entry.itemIndex; revealed:song.hovered || song.activeFocus || activeFocus; symbol:"show"; accessibleName:qsTr("Open %1").arg(entry.modelData.title); onTriggered:root.openRequested(entry.modelData) }
-                            VinylFeedbackBadge { objectName:"vinylSpinLike_"+entry.itemIndex; revealed:song.hovered || song.activeFocus || activeFocus; symbol:"check"; accessibleName:qsTr("More like %1").arg(entry.modelData.title); onTriggered:root.feedbackRequested(entry.modelData,"like") }
-                            VinylFeedbackBadge { objectName:"vinylSpinHide_"+entry.itemIndex; revealed:song.hovered || song.activeFocus || activeFocus; symbol:"hide"; accessibleName:qsTr("Hide %1").arg(entry.modelData.title); onTriggered:root.feedbackRequested(entry.modelData,"hide") }
+                        Loader {
+                            objectName: "vinylTileHint"
+                            x: 20; y: 20; width: 30; height: 30
+                            active: song.enabled && (song.hovered || song.activeFocus)
+                            sourceComponent: Rectangle {
+                                radius: width / 2
+                                color: Qt.rgba(0.025, 0.025, 0.035, 0.58)
+                                VinylControlIcon {
+                                    anchors.centerIn: parent
+                                    width: 14; height: 14
+                                    symbol: "play"
+                                    color: theme.ink
+                                }
+                            }
                         }
                     }
                 }
@@ -149,7 +167,6 @@ Item {
                     id:widget
                     Item {
                         implicitHeight:card.implicitHeight
-                        HoverHandler { id:tileHover }
                         QtObject {
                             id: actions
                             property var session: root.worldData && root.worldData.session ? root.worldData.session : null
@@ -167,9 +184,8 @@ Item {
                             backdrop: root.backdrop; pageFlick: root.pageFlick
                             artistRadioAction: function(item) { root.radioRequested(item); }
                             albumPlayAction: function(item) { root.activateRequested(item); }
+                            feedbackAction: action => root.feedbackRequested(entry.modelData, action)
                         }
-                        VinylFeedbackBadge { objectName:"vinylSpinLike_"+entry.itemIndex; x:7; y:7; visible:card.enabled; revealed:tileHover.hovered || card.activeFocus || activeFocus; symbol:"check"; accessibleName:qsTr("More like %1").arg(entry.modelData.title); onTriggered:root.feedbackRequested(entry.modelData,"like") }
-                        VinylFeedbackBadge { objectName:"vinylSpinHide_"+entry.itemIndex; x:parent.width-width-7; y:7; visible:card.enabled; revealed:tileHover.hovered || card.activeFocus || activeFocus; symbol:"hide"; accessibleName:qsTr("Hide %1").arg(entry.modelData.title); onTriggered:root.feedbackRequested(entry.modelData,"hide") }
                     }
                 }
             }

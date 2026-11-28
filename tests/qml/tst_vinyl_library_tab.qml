@@ -206,10 +206,12 @@ TestCase {
                       recommendation:true, profileGeneration:7}];
         var card=findChild(library,"vinylCard_followed-artists_0");
         verify(card !== null && card.feedbackAvailable);
-        reveal(card); mouseMove(card,50,50);
-        var like=findChild(card,"vinylRecommendationLike_feedback-artist");
-        tryCompare(like,"revealed",true);
-        mouseClick(like);
+        reveal(card); mouseClick(card,50,50,Qt.RightButton);
+        var menu=findChild(card,"vinylCardContextMenu");
+        verify(menu); tryCompare(menu,"opened",true);
+        compare(menu.itemAt(0).text,"Keep");
+        mouseClick(menu.itemAt(0));
+        tryCompare(menu,"opened",false);
         compare(ownerData.feedbackCalls,1);
         compare(ownerData.lastFeedback.action,"like");
         compare(ownerData.lastFeedback.generation,7);

@@ -26,6 +26,15 @@ TestCase {
             property int artistSearchSubmitCalls: 0
             property int refreshCalls: 0
             property var activatedItem: null
+            property var radioItem: null
+            property var feedbackCall: null
+            property bool pinned: false
+            function radioHomeItem(item) { radioItem=item; }
+            function recommendationProfileGeneration() { return 4; }
+            function recommendationArtistRef(item) { return item.ref; }
+            function setRecommendationFeedback(ref,action,generation) { feedbackCall={ref:ref,action:action,generation:generation}; return true; }
+            function pinCrateItem(item,value) { pinned=value; }
+            function isCratePinned(item) { return pinned; }
             function artistOptions(query) { return []; }
             function setArtistSearchQuery(value) { pickerQuery=value; }
             function submitArtistSearch() { artistSearchSubmitCalls++; }
@@ -236,6 +245,32 @@ TestCase {
         host.worldData.setCatalogueReachable(false);compare(JSON.stringify(page.rowKeys),rows)
         host.worldData.openList(page.rowKeys[1],true)
         compare(item("vinylListPage").itemCount,host.worldData.row(page.rowKeys[1],true).items.length)
+    }
+    function test_artistShelfPlayAndContextKeepNavigationSeparate() {
+        var artist={id:"cepia",kind:"artists",title:"Cepia",ref:{itemId:"cepia"}};
+        var probe=createHomeProbe([{key:"adjacent-artists",kind:"artists",title:"Artists like the ones you love",
+            recommendation:true,profileGeneration:4,items:[artist]}]);
+        var card=findChild(probe.home,"vinylCard_adjacent-artists_0");
+        verify(card);
+        mouseMove(card,30,40);
+        var play=findChild(card,card.objectName+"_artistRadio");
+        verify(play);
+        tryCompare(play,"opacity",1);
+        compare(findChild(card,"vinylTileHint").item,null,"No second opening hint beside radio");
+        mouseClick(play);
+        compare(probe.data.radioItem,artist);
+        compare(probe.data.activatedItem,null);
+        card.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_F10,Qt.ShiftModifier);
+        var menu=findChild(card,"vinylCardContextMenu");
+        verify(menu); tryCompare(menu,"opened",true);
+        compare(Array.from({length:menu.count}, (_, index) => menu.itemAt(index).text),["Keep","Not for me","Pin"]);
+        keyClick(Qt.Key_Down); keyClick(Qt.Key_Return);
+        tryCompare(menu,"opened",false);
+        compare(probe.data.feedbackCall,{ref:artist.ref,action:"like",generation:4});
+        compare(probe.data.activatedItem,null);
+        mouseClick(card,30,40);
+        compare(probe.data.activatedItem,artist);
     }
     function test_dataFedHomeRowsRenderAndActivateGenerically() {
         var mix={id:"mix-a",kind:"mixes",title:"Supplied mix",subtitle:"Made for you",cover:""}

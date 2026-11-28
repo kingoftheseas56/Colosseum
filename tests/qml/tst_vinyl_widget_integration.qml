@@ -17,6 +17,12 @@ TestCase {
         property int activationCount: 0
         property var requested: null
         property var feedbackCalls: []
+        property int radioCalls: 0
+        property int albumCalls: 0
+        property bool pinned: false
+        property var pinTarget: null
+        function isCratePinned(item) { return pinned; }
+        function pinCrateItem(item, newPinned) { pinTarget = item; pinned = newPinned; }
         function requestRecommendationActions(item,row) {
             if(Number(row.profileGeneration)!==0) return false;
             requested={item:item,row:row};return true;
@@ -67,42 +73,82 @@ TestCase {
         mouseClick(card, card.width / 2, card.height / 2);
         compare(libraryStub.activated, libraryStub.artists[0]);
     }
-    function test_hoverFeedbackBadgesAreDirectAndDoNotNavigate() {
-        var source={id:"feedback",kind:"songs",title:"Track",artist:"Singer",ref:{itemId:"track"}};
+    function visibleActions(node) {
+        if (!node.visible || node.opacity === 0) return [];
+        if (node instanceof Vinyl.VinylFeedbackBadge) return [node.symbol];
+        if (node.objectName === "vinylTileHint" && node.item) return ["hint"];
+        return node.children.reduce((actions, child) => actions.concat(visibleActions(child)), []);
+    }
+    function test_hoverAndContextActions_data() {
+        return [{tag:"artist", kind:"artists"}, {tag:"album", kind:"albums"}];
+    }
+    function test_hoverAndContextActions(data) {
+        var source={id:"feedback",kind:data.kind,title:"Fixture",ref:{itemId:"feedback"}};
         var card=createTemporaryObject(factory,test,{x:30,y:20,item:source,
-            recommendationRow:{recommendation:true,key:"quick-picks",profileGeneration:0}});
-        var like=findChild(card,"vinylRecommendationLike_feedback");
-        var hide=findChild(card,"vinylRecommendationHide_feedback");
-        verify(like!==null && hide!==null);
-        mouseMove(test,590,650); test.forceActiveFocus(Qt.OtherFocusReason);
-        tryCompare(like,"opacity",0); compare(hide.opacity,0);
-        verify(!card.contextEnabled && !like.contextEnabled && !hide.contextEnabled);
+            recommendationRow:{recommendation:true,key:"quick-picks",profileGeneration:0},
+            artistRadioAction: () => worldStub.radioCalls++, albumPlayAction: () => worldStub.albumCalls++});
+        verify(card);
         worldStub.feedbackCalls=[]; worldStub.activationCount=0; worldStub.requested=null;
-        mouseClick(card,60,60,Qt.RightButton);
-        compare(worldStub.feedbackCalls.length,0); compare(worldStub.requested,null);
-        compare(findChild(card,"vinylRecommendationFeedbackMenu_feedback"),null);
-        mouseMove(card,card.width/2,40);
-        tryCompare(like,"opacity",1); compare(hide.opacity,1);
-        mouseClick(like,15,15);
-        compare(worldStub.feedbackCalls.length,1);
-        compare(worldStub.feedbackCalls[0].action,"like");
-        compare(worldStub.feedbackCalls[0].ref,source.ref);
-        mouseClick(hide,15,15);
-        compare(worldStub.feedbackCalls.length,2);
-        compare(worldStub.feedbackCalls[1].action,"hide");
-        compare(worldStub.activationCount,0,"Feedback never activates the underlying card");
-        compare(worldStub.requested,null,"Feedback does not navigate to preferences");
+        worldStub.radioCalls=0; worldStub.albumCalls=0; worldStub.pinned=false;
         mouseMove(test,590,650); test.forceActiveFocus(Qt.OtherFocusReason);
-        tryCompare(like,"opacity",0);
-        like.forceActiveFocus(Qt.TabFocusReason);
-        tryCompare(like,"opacity",1);
-        keyClick(Qt.Key_Return);
-        compare(worldStub.feedbackCalls.length,3);
+        compare(visibleActions(card),[]);
+        compare(findChild(card,"vinylCardContextMenu"),null,"The menu is lazy");
+        var play=findChild(card,"fixtureCard"+(data.kind==="artists" ? "_artistRadio" : "_albumPlay"));
+        verify(play);
+        mouseMove(card,60,40);
+        tryCompare(play,"opacity",1);
+        compare(visibleActions(card),["play"],"Exactly one action is visible on hover");
+        mouseClick(play);
+        compare(worldStub.radioCalls,data.kind==="artists" ? 1 : 0);
+        compare(worldStub.albumCalls,data.kind==="albums" ? 1 : 0);
+        compare(worldStub.activationCount,0,"Centre play must not also open the card");
+        mouseClick(card,60,40,Qt.RightButton);
+        var menu=findChild(card,"vinylCardContextMenu");
+        verify(menu);
+        tryCompare(menu,"opened",true);
+        compare(menu.count,3);
+        compare([menu.itemAt(0).text,menu.itemAt(1).text,menu.itemAt(2).text],["Keep","Not for me","Pin"]);
+        compare(worldStub.feedbackCalls.length,0);
+        mouseClick(menu.itemAt(0));
+        tryCompare(menu,"opened",false);
+        compare(worldStub.feedbackCalls.length,1);
+        compare(worldStub.feedbackCalls[0],{ref:source.ref,action:"like",generation:0});
+        mouseMove(test,590,650); card.forceActiveFocus(Qt.TabFocusReason);
+        compare(visibleActions(card),["play"],"Exactly one action is visible on keyboard focus");
+        keyClick(Qt.Key_Menu);
+        tryCompare(menu,"opened",true);
+        keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); keyClick(Qt.Key_Return);
+        tryCompare(menu,"opened",false);
+        compare(worldStub.feedbackCalls.length,2);
+        compare(worldStub.feedbackCalls[1],{ref:source.ref,action:"hide",generation:0});
+        tryCompare(card,"activeFocus",true);
+        keyClick(Qt.Key_F10,Qt.ShiftModifier);
+        tryCompare(menu,"opened",true);
+        mouseClick(menu.itemAt(2));
+        tryCompare(menu,"opened",false);
+        verify(worldStub.pinned);
+        compare(worldStub.pinTarget,source);
+        compare(worldStub.activationCount,0,"Feedback and pin never activate the underlying card");
+        compare(worldStub.requested,null,"Feedback does not navigate to preferences");
+        tryCompare(card,"activeFocus",true);
+        keyClick(Qt.Key_F10,Qt.ShiftModifier);
+        tryCompare(menu,"opened",true);
+        compare(menu.itemAt(2).text,"Unpin");
+        keyClick(Qt.Key_Escape);
+        tryCompare(menu,"opened",false);
+        verify(worldStub.pinned,"Dismissing the menu must not trigger Unpin");
         card.recommendationRow={recommendation:true,key:"quick-picks",profileGeneration:1};
-        verify(!card.submitFeedback("hide")); compare(worldStub.feedbackCalls.length,3);
+        mouseClick(card,60,40,Qt.RightButton); tryCompare(menu,"opened",true);
+        mouseClick(menu.itemAt(1)); tryCompare(menu,"opened",false);
+        compare(worldStub.feedbackCalls.length,2,"Stale feedback must not reach the owner");
         card.recommendationRow={key:"taste-artists",kind:"artists",profileGeneration:0};
-        tryVerify(() => !findChild(card,"vinylRecommendationLike_feedback"));
-        tryVerify(() => !findChild(card,"vinylRecommendationHide_feedback"));
+        mouseClick(card,60,40,Qt.RightButton); tryCompare(menu,"opened",true);
+        compare(menu.count,1,"An ordinary shelf has only the applicable pin action");
+        keyClick(Qt.Key_Escape); tryCompare(menu,"opened",false);
+        mouseClick(card,60,40);
+        compare(worldStub.activationCount,1);
+        compare(worldStub.activated,source);
+        worldStub.pinned=false;
     }
     function test_catalogueMetadataAndSizing() {
         var song = {track:{artists:[null, "Singer"],title:"Track"},album:{artists:["Album artist"]}};

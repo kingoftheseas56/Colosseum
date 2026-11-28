@@ -119,6 +119,8 @@ Item {
                         if (tile.kind === "artists" || tile.kind === "albums") root.openRequested(tile.modelData);
                         else root.activateRequested(tile.modelData);
                     }
+                    function isCratePinned(item) { return tile.pinned; }
+                    function pinCrateItem(item, pinned) { root.pinRequested(tile.modelData, pinned); }
                 }
                 VinylItemCard {
                     id: card
@@ -131,17 +133,6 @@ Item {
                     compactCaption: true
                     backdrop: root.backdrop; pageFlick:root.pageFlick
                     opacity: tile.available ? 1 : 0.38
-                }
-                VinylFeedbackBadge {
-                    id: pin
-                    objectName: "vinylCrateTilePin_"+tile.itemIndex
-                    x: card.x + card.width - width - 7; y: card.y + 7; z:2
-                    symbol: tile.pinned ? "saved" : "playlistAdd" // no tick marks (Hemanth 2026-11-28)
-                    enabled: tile.available || tile.pinned
-                    pointerEnabled: revealed || tile.pinned
-                    revealed: tileHover.hovered || card.activeFocus || activeFocus
-                    accessibleName: (tile.pinned ? qsTr("Unpin %1") : qsTr("Pin %1")).arg(tile.modelData.title)
-                    onTriggered: root.pinRequested(tile.modelData,!tile.pinned)
                 }
             }
         }
