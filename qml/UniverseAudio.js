@@ -19,19 +19,20 @@ function englishTitle(row) {
     return typeof row.englishTitle === "string" ? row.englishTitle.trim() : "";
 }
 
-function sourceConfirmed(row, provider, id) {
+function musicSourceConfirmed(row, id) {
     const check = row.availability;
-    if (!id || !check || check.provider !== provider || check.identity !== id
-            || !/^\d{4}-\d{2}-\d{2}$/.test(check.checkedOn || "")) return false;
-    if (provider === "youtube-music") return check.sourceId === id;
-    return !!validId(check.sourceId, /^[a-zA-Z0-9:_-]{1,200}$/)
-        || /^https:\/\/audiobookbay\.lu\/abss\/[a-z0-9][a-z0-9_%.-]*\/?$/i.test(check.sourceId || "");
+    return !!id && !!check && check.provider === "youtube-music"
+        && check.identity === id && check.sourceId === id
+        && /^\d{4}-\d{2}-\d{2}$/.test(check.checkedOn || "");
 }
 
 function isEnglishRecording(row) {
-    return !!englishTitle(row) && /^(?:en(?:[-_][a-z]{2})?|english)$/i.test(row.language || "")
-        && !!validId(row.workId, /^[a-zA-Z0-9:_-]{1,200}$/)
-        && sourceConfirmed(row, "audiobookbay", validId(row.recordingId, /^[a-zA-Z0-9:_-]{1,200}$/));
+    if (!row || !englishTitle(row) || !/^(?:en(?:[-_][a-z]{2})?|english)$/i.test(row.language || "")) return false;
+    const workId = validId(row.workId, /^[a-zA-Z0-9:_-]{1,200}$/);
+    const recordingId = validId(row.recordingId, /^[a-zA-Z0-9:_-]{1,200}$/);
+    const url = /^https:\/\/meta\.audiosilo\.app\/(?:api\/v1\/)?works\/([a-zA-Z0-9:_-]+)\/?(?:#recording-([a-zA-Z0-9:_-]+))?$/
+        .exec(row.audioSiloUrl || "");
+    return !!workId && !!recordingId && !!url && url[1] === workId && (!url[2] || url[2] === recordingId);
 }
 
 function isScreenRecording(row) {
@@ -39,7 +40,7 @@ function isScreenRecording(row) {
 }
 
 function hasAlbumIdentity(row) {
-    return sourceConfirmed(row, "youtube-music", validId(row.youtubeMusicBrowseId, /^MPREb_[a-zA-Z0-9_-]+$/));
+    return musicSourceConfirmed(row, validId(row.youtubeMusicBrowseId, /^MPREb_[a-zA-Z0-9_-]+$/));
 }
 
 function isUnavailable(row) {
@@ -53,7 +54,7 @@ function hasAlbum(row) {
 
 function hasVideo(row) {
     return !isUnavailable(row)
-        && sourceConfirmed(row, "youtube-music", validId(row.youtubeVideoId, /^[a-zA-Z0-9_-]{11}$/));
+        && musicSourceConfirmed(row, validId(row.youtubeVideoId, /^[a-zA-Z0-9_-]{11}$/));
 }
 
 function song(row, parent, id, title, subtitle) {

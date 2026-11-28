@@ -32,7 +32,7 @@ try {
     const fixture = path.join(audioDirectory, 'dune.json');
     const audiobook = { id: 'dune-edition', title: 'Dune', englishTitle: 'Dune', language: 'en',
       workId: 'exact-work', recordingId: 'exact-recording',
-      availability: { provider: 'audiobookbay', identity: 'exact-recording', sourceId: 'posting-1', checkedOn: '2026-11-28' } };
+      audioSiloUrl: 'https://meta.audiosilo.app/works/exact-work#recording-exact-recording' };
     const restrictedAlbum = { title: 'Dune Soundtrack', englishTitle: 'Dune Soundtrack', screenWorkId: 'tt1160419',
       youtubeMusicBrowseId: 'MPREb_dune', tracks: [{ title: 'Track credit', availableIn: false }],
       availability: { provider: 'youtube-music', identity: 'MPREb_dune', sourceId: 'MPREb_dune',
@@ -40,6 +40,7 @@ try {
     const input = { schemaVersion: 1, universeSlug: 'dune',
       audiobooks: [
         { ...audiobook, sources: [{ url: 'https://example.com/research' }] },
+        { ...audiobook, id: 'wrong-work', audioSiloUrl: 'https://meta.audiosilo.app/works/other-work' },
         { id: 'unmatched', title: 'Unknown recording', listenUrl: 'https://example.com/recording' }
       ],
       soundtrackReleases: [{ ...restrictedAlbum, releaseId: 'dune-score' }, {

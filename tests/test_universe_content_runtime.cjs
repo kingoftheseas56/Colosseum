@@ -58,16 +58,19 @@ const source = (provider, identity) => ({ provider, identity, sourceId: identity
 content['audio-dune'] = {
   audiobooks: [
     { id: 'first', englishTitle: 'Dune', language: 'en', workId: 'audio-work', recordingId: 'edition-a',
-      narrators: ['Narrator A'], availability: source('audiobookbay', 'edition-a') },
+      narrators: ['Narrator A'], audioSiloUrl: 'https://meta.audiosilo.app/works/audio-work#recording-edition-a' },
     { id: 'second', englishTitle: 'Dune', language: 'English', workId: 'audio-work', recordingId: 'edition-b',
-      narrators: ['Narrator B'], availability: { ...source('audiobookbay', 'edition-b'),
+      narrators: ['Narrator B'], audioSiloUrl: 'https://meta.audiosilo.app/api/v1/works/audio-work',
+      availability: { ...source('audiobookbay', 'edition-b'),
         sourceId: 'https://audiobookbay.lu/abss/dune-edition-b/' } },
     { id: 'wrong-edition', englishTitle: 'Dune', language: 'en', workId: 'audio-work', recordingId: 'edition-c',
-      availability: source('audiobookbay', 'edition-a') },
+      audioSiloUrl: 'https://meta.audiosilo.app/works/audio-work#recording-edition-a' },
     { id: 'japanese', englishTitle: 'Dune', language: 'ja', workId: 'audio-work', recordingId: 'edition-ja',
-      availability: source('audiobookbay', 'edition-ja') },
+      audioSiloUrl: 'https://meta.audiosilo.app/works/audio-work#recording-edition-ja' },
     { id: 'unverified-domain', englishTitle: 'Dune', language: 'en', workId: 'audio-work', recordingId: 'edition-c',
-      availability: { ...source('audiobookbay', 'edition-c'), sourceId: 'https://audiobookbay.lu.example/abss/dune/' } },
+      audioSiloUrl: 'https://meta.audiosilo.app.example/works/audio-work' },
+    { id: 'posting-only', englishTitle: 'Dune', language: 'en', workId: 'audio-work', recordingId: 'edition-c',
+      availability: source('audiobookbay', 'edition-c') },
     { id: 'unmatched', title: 'Dune', listenUrl: 'https://example.com/catalogue' }
   ],
   soundtrackReleases: [{
