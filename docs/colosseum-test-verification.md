@@ -50,6 +50,7 @@ bad signatures and package hashes, update ordering, recovery from a damaged acti
 package, uninstall and the missing-resolver playback gate. Set
 `COLOSSEUM_TEST_LIVE_YTDLP=1` to test installation from the production Worker. Also set `COLOSSEUM_VINYL_PYTHON`
 to the isolated runtime to verify resolution using that installed package.
+The Python resolver tests cover the audio fast path and its QuickJS fallback.
 `colosseum.qml.vinyl_resolver_card` exercises the reusable card and prompt offscreen.
 Neither check substitutes for playing a song on the assembled app.
 

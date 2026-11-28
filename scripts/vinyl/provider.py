@@ -87,15 +87,9 @@ def _measure(field):
         timings[field] = timings.get(field, 0.0) + time.monotonic() - start
 
 
-def _resolver_runtime():
-    archive_name = os.environ.get("COLOSSEUM_VINYL_RESOLVER_ARCHIVE")
-    if not archive_name:
-        raise ProviderError("Install yt-dlp to play music", "yt_dlp_required")
-
+def _resolver_runtime(archive_path):
     import platform
     from zipfile import BadZipFile, ZipFile
-
-    archive_path = Path(archive_name)
     arch = platform.machine().lower()
     x64 = arch in {"x86_64", "amd64"}
     arm64 = arch in {"aarch64", "arm64"}
@@ -133,14 +127,19 @@ def _resolver_runtime():
     return str(executable)
 
 
-def _youtube_dl(kind):
+def _youtube_dl(kind, *, javascript_fallback=False):
     global _SERVER_AUDIO_DL, _SERVER_VIDEO_DL
-    if _SERVER_MODE:
+    reuse = _SERVER_MODE and not javascript_fallback
+    if reuse:
         cached = _SERVER_AUDIO_DL if kind == "audio" else _SERVER_VIDEO_DL
         if cached is not None:
             return contextlib.nullcontext(cached)
-    quickjs = _resolver_runtime()
-    archive = os.environ["COLOSSEUM_VINYL_RESOLVER_ARCHIVE"]
+    archive = os.environ.get("COLOSSEUM_VINYL_RESOLVER_ARCHIVE")
+    if not archive:
+        raise ProviderError("Install yt-dlp to play music", "yt_dlp_required")
+    runtimes = {}
+    if kind == "video" or javascript_fallback:
+        runtimes["quickjs"] = {"path": _resolver_runtime(Path(archive))}
     if archive not in sys.path:
         sys.path.insert(0, archive)
     try:
@@ -157,10 +156,10 @@ def _youtube_dl(kind):
                "format": "bestaudio" if kind == "audio" else VIDEO_FORMAT_SELECTOR,
                "skip_download": True, "noplaylist": True, "socket_timeout": 20,
                "retries": 1, "extractor_retries": 1,
-               "js_runtimes": {"quickjs": {"path": quickjs}}}
+               "js_runtimes": runtimes}
     if "COLOSSEUM_APPDATA_TAG" in os.environ:
         options["cachedir"] = False
-    if not _SERVER_MODE:
+    if not reuse:
         return YoutubeDL(options)
     resolver = YoutubeDL(options)
     if kind == "audio":
@@ -974,8 +973,20 @@ def resolve_audio_request(video, request, region, client=None):
 def resolve(video):
     if not youtube_video_id(video):
         raise ValueError("Invalid YouTube video ID")
-    with _youtube_dl("audio") as client, _measure("providerCallMs"):
-        data = client.extract_info("https://music.youtube.com/watch?v=" + video, download=False)
+    watch_url = "https://music.youtube.com/watch?v=" + video
+    with _measure("providerCallMs"):
+        with _youtube_dl("audio") as client:
+            try:
+                data = client.extract_info(watch_url, download=False)
+            except Exception as failure:
+                from yt_dlp.utils import DownloadError
+
+                if not isinstance(failure, DownloadError):
+                    raise
+                # A public audio format often resolves without a player-script
+                # solver. Retry the same recording with QuickJS when it needs one.
+                with _youtube_dl("audio", javascript_fallback=True) as fallback:
+                    data = fallback.extract_info(watch_url, download=False)
     url = data.get("url", "")
     parsed = urlparse(url)
     if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".googlevideo.com"):
