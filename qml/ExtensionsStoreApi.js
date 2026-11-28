@@ -166,7 +166,7 @@ function essentialsPreview(all) {
 }
 
 function vinylResolver(url) {
-    return Object.assign(bundled("colosseum.vinyl.ytdlp", "yt-dlp", "yt-dlp", "", url,
+    return Object.assign(bundled("colosseum.vinyl.ytdlp", "yt-dlp", "yt-dlp", "yt-dlp.svg", url,
         qsTr("YouTube playback for Vinyl")), { localPackage: true })
 }
 

@@ -67,6 +67,22 @@ Flickable {
         if (albumPlaylistAvailable) actions.push("Playlist");
         return actions;
     }
+    component AlbumIconAction: KeyboardAction {
+        property bool primary: false
+        focusOnPointer: false
+        width: albumActionsRow.buttonSize
+        height: albumActionsRow.buttonSize
+        focusPrimary: primary
+        ToolTip.text: accessibleName
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        Rectangle {
+            anchors.fill: parent
+            radius: 10
+            color: parent.primary ? theme.gold : theme.glassTint
+            border.color: theme.edge
+        }
+    }
     signal videoRequested(int track)
     signal songRequested(int track)
     property bool songNavigationEnabled: false
@@ -194,85 +210,100 @@ Flickable {
                 font.family: theme.ui
                 font.pixelSize: 12
             }
-            Flow {
+            Item {
                 id: albumActionsRow
+                objectName: "vinylAlbumActions"
                 width: parent.width
-                height: implicitHeight
-                spacing: 10
+                height: iconGrid.y + iconGrid.height
+                readonly property int buttonSize: 42
+                readonly property int spacing: 10
+                readonly property int iconCount: root.albumActionModel.length + (root.tankorentAvailable ? 1 : 0)
+                readonly property int step: buttonSize + spacing
+                readonly property bool wrapped: collectionsAction.implicitWidth + iconCount * step > width
+                readonly property int capacity: Math.max(1, Math.floor((width + spacing) / step))
+
                 CollectionsUi.AddToCollectionsButton {
+                    id: collectionsAction
                     objectName: "vinylAlbumAddToCollections"
+                    width: Math.max(implicitWidth, albumActionsRow.wrapped ? iconGrid.width : 0)
+                    height: albumActionsRow.buttonSize
                     reference: CollectionsReferences.album(root.pageData)
                 }
-                Repeater {
-                    id: albumActions
-                    model: root.albumActionModel
-                    delegate: KeyboardAction {
-                        focusOnPointer: false
-                        required property string modelData
-                        objectName: "vinylAlbum" + modelData
-                        width: 40
-                        height: 36
-                        ToolTip.text: accessibleName
-                        ToolTip.visible: hovered && (modelData === "Playlist" || modelData === "Queue")
-                        ToolTip.delay: 500
-                        accessibleName: modelData === "Save" && root.pageData.saved ? "Saved"
-                            : modelData === "Playlist" ? "Add album to playlist"
-                            : modelData === "Next" ? "Play album next"
-                            : modelData === "Queue" ? "Add album to queue" : modelData
-                        enabled: modelData === "Play" ? root.trackCount > 0
-                            : modelData === "Shuffle" ? root.shuffleEnabled
-                            : (modelData === "Next" || modelData === "Queue")
-                                ? root.trackCount > 0 && typeof root.pageData.enqueueAlbum === "function"
-                            : modelData === "Playlist" ? root.pageData.personalEnabled
-                                && !root.partialPlaylist && root.albumRowsForPlaylist().length > 0
-                            : root.saveEnabled
-                        opacity: enabled ? 1 : 0.35
-                        onTriggered: {
-                            if (modelData === "Play") {
-                                if (typeof root.pageData.playShownAlbum === "function")
-                                    root.pageData.playShownAlbum();
-                                else
-                                    root.pageData.playTrack(0);
-                            } else if (modelData === "Shuffle") {
-                                root.pageData.shuffle();
-                            } else if (modelData === "Next") {
-                                root.pageData.enqueueAlbum(root.pageData.shownAlbumId, true);
-                            } else if (modelData === "Queue") {
-                                root.pageData.enqueueAlbum(root.pageData.shownAlbumId,false);
-                            } else if (modelData === "Playlist") {
-                                root.pageData.addRowsToPlaylist(root.albumRowsForPlaylist(), true);
-                            } else {
-                                root.pageData.toggleSaved();
+                Grid {
+                    id: iconGrid
+                    // Keep the wide pill intact. When it can't sit beside the icons,
+                    // let it span the grid instead of pushing a few icons onto a tail row.
+                    x: albumActionsRow.wrapped ? 0 : collectionsAction.width + spacing
+                    y: albumActionsRow.wrapped ? collectionsAction.height + spacing : 0
+                    spacing: albumActionsRow.spacing
+                    columns: Math.ceil(albumActionsRow.iconCount
+                                       / Math.ceil(albumActionsRow.iconCount / albumActionsRow.capacity))
+                    Repeater {
+                        id: albumActions
+                        model: root.albumActionModel
+                        delegate: AlbumIconAction {
+                            required property string modelData
+                            objectName: "vinylAlbum" + modelData
+                            primary: modelData === "Play"
+                            accessibleName: modelData === "Save" ? (root.pageData.saved ? qsTr("Unlike album") : qsTr("Like album"))
+                                : modelData === "Playlist" ? qsTr("Add album to playlist")
+                                : modelData === "Next" ? qsTr("Play album next")
+                                : modelData === "Queue" ? qsTr("Add album to queue")
+                                : primary ? qsTr("Play album") : qsTr("Shuffle album")
+                            enabled: modelData === "Play" ? root.trackCount > 0
+                                : modelData === "Shuffle" ? root.shuffleEnabled
+                                : (modelData === "Next" || modelData === "Queue")
+                                    ? root.trackCount > 0 && typeof root.pageData.enqueueAlbum === "function"
+                                : modelData === "Playlist" ? root.pageData.personalEnabled
+                                    && !root.partialPlaylist && root.albumRowsForPlaylist().length > 0
+                                : root.saveEnabled
+                            opacity: enabled ? 1 : 0.35
+                            onTriggered: {
+                                if (modelData === "Play") {
+                                    if (typeof root.pageData.playShownAlbum === "function")
+                                        root.pageData.playShownAlbum();
+                                    else
+                                        root.pageData.playTrack(0);
+                                } else if (modelData === "Shuffle") {
+                                    root.pageData.shuffle();
+                                } else if (modelData === "Next") {
+                                    root.pageData.enqueueAlbum(root.pageData.shownAlbumId, true);
+                                } else if (modelData === "Queue") {
+                                    root.pageData.enqueueAlbum(root.pageData.shownAlbumId,false);
+                                } else if (modelData === "Playlist") {
+                                    root.pageData.addRowsToPlaylist(root.albumRowsForPlaylist(), true);
+                                } else {
+                                    root.pageData.toggleSaved();
+                                }
+                            }
+                            VinylControlIcon {
+                                objectName: parent.objectName + "Icon"
+                                anchors.centerIn: parent
+                                symbol: parent.modelData === "Play" ? "play"
+                                    : parent.modelData === "Shuffle" ? "shuffle"
+                                    : parent.modelData === "Save" ? (root.pageData.saved ? "saved" : "save")
+                                    : parent.modelData === "Next" ? "playNext"
+                                    : parent.modelData === "Playlist" ? "playlistAdd" : "queue"
+                                color: parent.primary ? theme.biblioWashBottom
+                                    : parent.modelData === "Save" && root.pageData.saved ? theme.gold
+                                    : theme.inkDim
                             }
                         }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 10
-                            color: parent.modelData === "Play" ? theme.gold : theme.glassTint
-                            border.color: theme.edge
-                        }
-                        VinylControlIcon {
-                            objectName: parent.objectName + "Icon"
+                    }
+                    AlbumIconAction {
+                        id: tankorentAction
+                        objectName: "vinylAlbumTankorent"
+                        accessibleName: qsTr("Find on Tankorent")
+                        visible: root.tankorentAvailable
+                        onTriggered: root.tankorentRequested(tankorentAction)
+                        Image {
+                            objectName: "vinylAlbumTankorentIcon"
                             anchors.centerIn: parent
-                            symbol: parent.modelData === "Play" ? "play"
-                                : parent.modelData === "Shuffle" ? "shuffle"
-                                : parent.modelData === "Save" ? (root.pageData.saved ? "saved" : "save")
-                                : parent.modelData === "Next" ? "playNext"
-                                : parent.modelData === "Playlist" ? "playlistAdd" : "queue"
-                            color: parent.modelData === "Play" ? theme.biblioWashBottom
-                                : parent.modelData === "Save" && root.pageData.saved ? theme.gold
-                                : theme.inkDim
+                            width: 24; height: 24
+                            fillMode: Image.PreserveAspectFit
+                            source: "../../assets/addon-logos/tankorent.png"
                         }
                     }
-                }
-                VinylWorldButton {
-                    id: tankorentAction
-                    objectName: "vinylAlbumTankorent"
-                    label: qsTr("Tankorent")
-                    backdrop: root.backdrop
-                    height: 36
-                    visible: root.tankorentAvailable
-                    onTriggered: root.tankorentRequested(tankorentAction)
                 }
             }
         }

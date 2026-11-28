@@ -90,6 +90,7 @@ var TABLE = [
     // logo is a 73x29 wordmark); they keep letters inside the Settings sheet.
 
     // ---- local / built-in ----
+    { file: "yt-dlp.svg",       m: function (id) { return id === "colosseum.vinyl.ytdlp"; } },
     { file: "local-files.png", m: function (id, n) { return id === "org.stremio.local" || /local.?files/i.test(id) || /^local files\b/i.test(n); } }
 ];
 
