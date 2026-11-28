@@ -29,10 +29,14 @@ TestCase {
             items: entries, complete: true
         }, "")
     }
-    function openDiscoverFilter() {
-        click("vinylDiscoverFilterPickerPill")
-        var list = findChild(host, "vinylDiscoverFilterPickerList")
-        verify(list !== null)
+    function openDiscoverFilter(group) {
+        var stem = "vinylDiscoverFilterPicker_" + group
+        click(stem + "Pill")
+        var picker = item("discoverFilterPicker_" + group)
+        verify(picker !== null)
+        tryCompare(picker, "open", true)
+        var list = findChild(picker, stem + "List")
+        verify(list !== null, group + " options exist")
         tryCompare(list, "activeFocus", true)
         return list
     }
@@ -85,18 +89,17 @@ TestCase {
         tryCompare(browser, "currentType", "albums")
         replyToCatalogue("chartWeek", "all", [])
 
-        var filter = openDiscoverFilter()
-        keyClick(Qt.Key_Home) // All filters
-        keyClick(Qt.Key_Down) // This week (skips the List heading)
+        var filter = openDiscoverFilter("List")
+        keyClick(Qt.Key_Home) // This week
         keyClick(Qt.Key_Down) // Popular
         compare(filter.currentItem.modelData.text, "Popular")
         keyClick(Qt.Key_Return)
         replyToCatalogue("popular", "all", [])
 
-        filter = openDiscoverFilter()
-        keyClick(Qt.Key_Home)
-        for(var step=0;step<12 && filter.currentItem.modelData.text!=="Rock";step++)
-            keyClick(Qt.Key_Down)
+        filter = openDiscoverFilter("Genre")
+        keyClick(Qt.Key_Home) // All
+        keyClick(Qt.Key_Down) // Pop
+        keyClick(Qt.Key_Down) // Rock
         compare(filter.currentItem.modelData.text, "Rock")
         keyClick(Qt.Key_Return)
         var chosen = host.worldData.catalogue.albums.find(function(album) { return album.tracks.length > 1 })
@@ -129,6 +132,8 @@ TestCase {
         compare(browser.currentSource, "Vinyl")
         compare(browser.filters.Genre, "rock")
         compare(browser.filters.List, "popular")
+        compare(item("discoverFilterPicker_List").current.text, "Popular")
+        compare(item("discoverFilterPicker_Genre").current.text, "Rock")
         verify(item("discoverCard_journey-album") !== null)
         tryVerify(function(){return Math.abs(host.worldScroll.contentY-origin)<4})
         shot("discover-return")

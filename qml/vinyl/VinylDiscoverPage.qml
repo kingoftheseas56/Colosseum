@@ -76,6 +76,7 @@ Item {
         anchors.fill: parent
         automationPrefix: "vinyl"
         modalFilterPopup: false
+        separateFilterPickers: true
         adapter: music
         active: root.active && root.profileReady
         pageFlick: root.pageFlick
@@ -116,14 +117,5 @@ Item {
         onActiveChanged: if(active) Qt.callLater(music.resumeWeekArt); else music.cancelArt()
 
         textPageRetry: music.catalogueKeyMissing ? qsTr("Try again.") : qsTr("Couldn't reach the catalogue. Click to try again.")
-
-        function _applyFilterKey(encoded) {
-            if(!encoded.length) { clearFilter(); return; }
-            var split=encoded.indexOf(_filterSep);
-            var group=encoded.substring(0,split);
-            var key=encoded.substring(split+_filterSep.length);
-            if(group===music.genreGroup && key==="all") { clearFilter(group); return; }
-            setFilter(group,key);
-        }
     }
 }

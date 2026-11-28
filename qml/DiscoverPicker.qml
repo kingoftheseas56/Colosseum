@@ -11,7 +11,8 @@ import QtQml.Models
 
 Item {
     id: picker
-    property string label: ""                 // dim placeholder ("Genre") — shown when no real value
+    property string label: ""                 // placeholder ("Genre") when no real value
+    property bool showLabelWithValue: false    // keep the group name beside its current value
     property var options: []                  // [{key,text,sub} | {header:"…"}]
     property string currentKey: ""
     property bool open: false
@@ -145,7 +146,7 @@ Item {
             anchors.left: parent.left; anchors.leftMargin: 15
             spacing: 8
             Text {
-                visible: picker.label.length > 0 && !picker.hasValue
+                visible: picker.label.length > 0 && (!picker.hasValue || picker.showLabelWithValue)
                 text: picker.label
                 color: theme.ink; font.family: theme.ui; font.pixelSize: 14
                 anchors.verticalCenter: parent.verticalCenter
@@ -186,7 +187,8 @@ Item {
             anchors.fill: parent
             pointerEnabled: false
             accessibleName: picker.actionAccessibleName.length ? picker.actionAccessibleName
-                : (picker.hasValue ? picker.current.text : picker.label)
+                : !picker.hasValue ? picker.label
+                : picker.showLabelWithValue ? picker.label + ": " + picker.current.text : picker.current.text
             accessibleDescription: "Open filter options"
             focusRadius: pill.radius
             onTriggered: picker.togglePopup(pillAction)

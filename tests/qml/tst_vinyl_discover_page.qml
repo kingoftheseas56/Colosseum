@@ -64,9 +64,14 @@ TestCase {
         return {id:id,kind:"songs",catalogueCard:true,title:"Catalogue song",artist:"Artist",
             source:provider || "kworb",cover:cover===undefined ? "fixture.svg" : cover};
     }
+    function filterPicker(group) {
+        return findChild(browser,"discoverFilterPicker_"+group);
+    }
     function pick(group,key) {
-        var picker=findChild(browser,"discoverFilterPicker");verify(picker!==null);
-        picker.picked(group+"|"+key);
+        var picker=filterPicker(group);verify(picker!==null);
+        var index=picker.options.findIndex(option=>option.key===key);
+        verify(index>=0,key+" must be offered by "+group);
+        picker.choose(index);
     }
     function test_one_source_and_raw_activation() {
         compare(browser.posterVisualProfile,"gallery");compare(browser.currentType,"songs");
@@ -230,14 +235,27 @@ TestCase {
         verify(!findChild(returning,"vinylArtistInitials").visible);
         compare(source.calls.length,count);
     }
-    function test_list_and_genre_picker_without_language() {
+    function test_list_and_genre_are_separate_pickers() {
+        var row=findChild(browser,"discoverFilterLabel").parent;
+        var pickers=row.children.filter(child=>typeof child.choose==="function");
+        compare(pickers.length,2,"Discover must have two separate filter pickers");
+        var list=filterPicker("List"), genre=filterPicker("Genre");
+        verify(list!==null && genre!==null && list!==genre);
+        verify(list.visible && genre.visible);
+        tryVerify(()=>list.y===genre.y && list.x+list.width<=genre.x,
+            2000,"List and Genre must sit side by side");
+        compare(list.label,"List");compare(genre.label,"Genre");
+        verify(list.showLabelWithValue && genre.showLabelWithValue);
+        compare(list.options.map(choice=>choice.text),["This week","Popular","New"]);
+        compare(genre.options.map(choice=>choice.text),["All","Pop","Rock","Hip-hop","R&B","Indie",
+            "Electronic","Dance","Metal","Jazz","Classical","Soul","Folk","Punk","Alternative",
+            "K-pop","J-pop","Latin","Reggae","Blues","Country","Soundtrack","Lo-fi","Ambient"]);
+        compare(list.current.text,"This week");compare(genre.current.text,"All");
+        verify(!list.clearable && !genre.clearable);
+    }
+    function test_list_and_genre_keep_and_reset_each_other_independently() {
         var byline=findChild(browser,"vinylDiscoverHeadingProvider");
         compare(byline.text,"This week");
-        compare(browser.filterGroups.map(group=>group.group),["List","Genre"]);
-        compare(browser.filterGroups[0].options.map(choice=>choice.label),["This week","Popular","New"]);
-        compare(browser.filterGroups[1].options.length,24);
-        verify(browser.filterMenuModel.some(row=>row.key==="Genre|all" && row.text==="All"));
-        verify(!browser.filterMenuModel.some(row=>row.header==="Language"));
         pick("Genre","metal");compare(last().options.list,"chartWeek");compare(last().options.genre,"metal");
         compare(browser.filters.Genre,"metal");
         pick("List","popular");compare(last().options.list,"popular");compare(last().options.genre,"metal");
@@ -246,9 +264,24 @@ TestCase {
         compare(byline.text,"New");
         pick("Genre","rock");compare(last().options.list,"new");compare(last().options.genre,"rock");
         compare(browser.filters.List,"new");compare(browser.filters.Genre,"rock");
-        browser.selectType("albums");compare(last().options.list,"chartWeek");
+        browser.selectType("albums");compare(last().options.list,"chartWeek");compare(last().options.genre,"all");
+        pick("List","popular");pick("Genre","jazz");
         browser.selectType("songs");compare(last().options.list,"new");compare(last().options.genre,"rock");
-        pick("Genre","all");compare(last().options.list,"new");compare(last().options.genre,"all");
+        compare(filterPicker("List").current.text,"New");compare(filterPicker("Genre").current.text,"Rock");
+        verify(filterPicker("List").clearable && filterPicker("Genre").clearable);
+        filterPicker("List").clearSelection();
+        compare(last().options.list,"chartWeek");compare(last().options.genre,"rock");
+        compare(filterPicker("List").current.text,"This week");
+        pick("List","new");
+        filterPicker("Genre").clearSelection();
+        compare(last().options.list,"new");compare(last().options.genre,"all");
+        compare(filterPicker("Genre").current.text,"All");
+        browser.selectType("albums");compare(last().options.list,"popular");compare(last().options.genre,"jazz");
+        pick("List","chartWeek");compare(last().options.list,"chartWeek");compare(last().options.genre,"jazz");
+        verify(!filterPicker("List").clearable && filterPicker("Genre").clearable);
+        pick("List","popular");
+        pick("Genre","all");compare(last().options.list,"popular");compare(last().options.genre,"all");
+        verify(filterPicker("List").clearable && !filterPicker("Genre").clearable);
     }
     function test_missing_key_is_plain_retry_and_does_not_block_other_lists() {
         for (var list of ["chartWeek", "new", "popular"]) {

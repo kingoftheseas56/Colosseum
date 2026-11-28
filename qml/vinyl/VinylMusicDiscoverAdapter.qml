@@ -48,8 +48,11 @@ QtObject {
     }
 
     function filters(type, catalogKey) {
-        return [{group:listGroup,options:lists},
-                {group:genreGroup,options:[{key:"all",label:qsTr("All")}].concat(genres)}];
+        return [
+            {group:listGroup, automationKey:"List", defaultKey:"chartWeek", options:lists},
+            {group:genreGroup, automationKey:"Genre", defaultKey:"all",
+                options:[{key:"all",label:qsTr("All")}].concat(genres)}
+        ];
     }
 
     function resolvePin(pin) {
