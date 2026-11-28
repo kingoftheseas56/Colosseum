@@ -76,7 +76,8 @@ Item {
         anchors.fill: parent
         automationPrefix: "vinyl"
         modalFilterPopup: false
-        separateFilterPickers: true
+        catalogTitleInByline: true
+        preserveFiltersOnCatalogChange: true
         adapter: music
         active: root.active && root.profileReady
         pageFlick: root.pageFlick
@@ -108,7 +109,7 @@ Item {
         }
         textNoCatalogue: qsTr("No music charts are available.")
         textCatalogueEmpty: qsTr("This chart returned no music.")
-        textFilterEmpty: filters[music.genreGroup] ? qsTr("No music matches this genre.") : textCatalogueEmpty
+        textFilterEmpty: qsTr("No music matches this genre.")
         onItemOpenRequested: item => root.worldData.activate(item.raw)
         onFetchGenChanged: {
             music.cancelArt();

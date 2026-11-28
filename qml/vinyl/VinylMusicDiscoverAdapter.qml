@@ -9,7 +9,8 @@ QtObject {
     property var pendingArt: null
     property bool catalogueKeyMissing: false
     readonly property string genreGroup: qsTr("Genre")
-    readonly property string listGroup: qsTr("List")
+    readonly property string catalogueSource: "vinyl"
+    readonly property string weeklyList: "chartWeek"
     readonly property var genres: [
         {key:"pop",label:qsTr("Pop")}, {key:"rock",label:qsTr("Rock")},
         {key:"hip-hop",label:qsTr("Hip-hop")}, {key:"rnb",label:qsTr("R&B")},
@@ -25,7 +26,7 @@ QtObject {
         {key:"ambient",label:qsTr("Ambient")}
     ]
     readonly property var lists: [
-        {key:"chartWeek",label:qsTr("This week")}, {key:"popular",label:qsTr("Popular")},
+        {key:weeklyList,label:qsTr("This week")}, {key:"popular",label:qsTr("Popular")},
         {key:"new",label:qsTr("New")}
     ]
     signal resetRequested()
@@ -34,25 +35,15 @@ QtObject {
         return [{key:"songs",label:qsTr("Songs")},{key:"albums",label:qsTr("Albums")},{key:"artists",label:qsTr("Artists")}];
     }
 
-    function defaultCatalog(type) { return "vinyl"; }
+    function defaultCatalog(type) { return weeklyList; }
 
+    // The house title picker treats each list as a catalogue under one Vinyl source.
     function catalogs(type) {
-        return [{key:"vinyl",title:"Vinyl",sourceName:"Vinyl",sourceKind:"builtin"}];
-    }
-
-    function combinesFilters(type, catalogKey) { return true; }
-
-    function headingByline(filters) {
-        var list = lists.find(choice => choice.key === filters[listGroup]);
-        return (list || lists[0]).label;
+        return lists.map(choice => ({key:choice.key,title:choice.label,sourceName:"Vinyl",sourceKind:"builtin"}));
     }
 
     function filters(type, catalogKey) {
-        return [
-            {group:listGroup, automationKey:"List", defaultKey:"chartWeek", options:lists},
-            {group:genreGroup, automationKey:"Genre", defaultKey:"all",
-                options:[{key:"all",label:qsTr("All")}].concat(genres)}
-        ];
+        return [{group:genreGroup, options:genres}];
     }
 
     function resolvePin(pin) {
@@ -88,8 +79,8 @@ QtObject {
         if(!source) {done(generation,{failed:true,retryable:true});return;}
         var kind=state.type;
         var selected=state.filters || {};
-        var catalog=state.catalogKey;
-        var list=selected[listGroup] || "chartWeek";
+        var catalog=catalogueSource;
+        var list=state.catalogKey;
         var genre=selected[genreGroup] || "all";
         if(!cursor) browser.noticeText="";
         var lane="catalogue-"+kind;
@@ -142,7 +133,7 @@ QtObject {
         if(request.genre!=="all" && data.genresPending===true)
             notices.push(qsTr("Genre results may be incomplete. Select the genre again to check for more."));
         browser.noticeText=notices.join(" · ");
-        if(request.list==="chartWeek") {
+        if(request.list===weeklyList) {
             Qt.callLater(root.resumeWeekArt);
         } else if(request.list==="popular" && request.kind!=="albums") {
             var missing=items.filter(item=>!item.cover && item.raw.source==="lastfm").map(item=>item.raw);
@@ -155,7 +146,7 @@ QtObject {
     // re-request missing work if the original helper did not finish it.
     function resumeWeekArt() {
         if(!source || !browser.active || browser.loading || pendingArt || artPoll.running
-            || (browser.filters[listGroup] || "chartWeek")!=="chartWeek") return;
+            || browser.currentCatalogKey!==weeklyList) return;
         var missing=browser.items.filter(item=>item.raw.artPending===true).map(item=>item.raw);
         // A cold 50-card page of iTunes requests takes ~155s at Apple's search limit.
         if(missing.length)

@@ -10,12 +10,10 @@
 //   types()                 -> [{ key, label }]
 //   catalogs(type)          -> [{ key, title, sourceKind, section, attribution }]
 //   filters(type, catalog)  -> [{ group, options: [{ key, label }] }]
-//                              (separate pickers also accept defaultKey and automationKey per group)
 //   defaultCatalog(type)    -> string key
 //   resolvePin(pin)         -> { missing, type, catalogKey, filterGroup, filterKey, missingName }
 //                              (optionally `filters: { group: key }` instead of the single pair)
 //   combinesFilters(type, catalog) -> bool (optional; default false = one filter at a time)
-//   headingByline(filters) -> string (optional; defaults to the source name)
 //   fetchPage(state, cursor, generation, done)   // done(generation, page)
 //     state = { type, catalogKey, filters: { group: key }, filterGroup, filterKey }
 //     (filterGroup/filterKey = the first active pair, for single-filter sources)
@@ -57,10 +55,11 @@ Item {
         return out.join(";");
     }
     readonly property int automationItemCount: items.length
-    // The legacy controls are the category menu and the combined filter picker.
+    // Check the two named pickers directly so changes to grid delegates never
+    // invalidate this diagnostic.
     readonly property int automationLegacyPickerCount:
         Number(catalogMenu.objectName === "discoverCatalogMenu")
-        + Number(filterRow.children.some(child => child.objectName === "discoverFilterPicker"))
+        + Number(filterPicker.objectName === "discoverFilterPicker")
 
     // ── injected world seam ──
     property var adapter: null
@@ -166,8 +165,10 @@ Item {
     property var pinValue: null
 
     property bool keyboardMode: false        // true once arrows are used -> shows the focus ring
-    property bool modalFilterPopup: true
-    property bool separateFilterPickers: false  // opt in to one pill per adapter group
+    property alias modalFilterPopup: filterPicker.modalPopup
+    // Opt in when the catalogues are lists from one source with the same filters.
+    property bool preserveFiltersOnCatalogChange: false
+    property bool catalogTitleInByline: false  // use the source as title and the selected list below it
     property bool catalogMenuOpen: false     // the Fraunces catalogue name opens the category picker
     property Item catalogFocusReturn: null   // invoker restored when the picker closes
 
@@ -268,8 +269,9 @@ Item {
             if (srcs[i].name === name && srcs[i].catalogs.length) { selectCatalog(srcs[i].catalogs[0].key); return }
     }
 
-    // The legacy picker concatenates the catalogue's groups into one menu: a leading
-    // "All" (clears), then each group's options, with headers when there is more than one group.
+    // the filter groups for the current catalogue, concatenated into ONE picker menu:
+    // a leading "All" (clears), then each group's options — with a section header only when
+    // more than one group exists (a single group reads exactly like the old genre picker).
     readonly property var filterGroups: {
         var _ = adapterRev;
         return (adapter && currentCatalogKey.length) ? adapter.filters(currentType, currentCatalogKey) : [];
@@ -315,16 +317,9 @@ Item {
         itemOpenRequested(items[i])
     }
 
-    function closeFilterPickers(except) {
-        for (var i = 0; i < filterPickers.count; ++i) {
-            var picker = filterPickers.itemAt(i)
-            if (picker && picker !== except && picker.open) picker.closePopup(false)
-        }
-    }
-
     function openCatalogMenu(invoker) {
         if (!categoryPickable) return
-        closeFilterPickers()
+        filterPicker.open = false
         catalogFocusReturn = invoker || null
         catalogMenuOpen = true
         var at = 0
@@ -413,7 +408,8 @@ Item {
         cancelPageRequest()
         fetchGen++
         currentCatalogKey = key
-        filters = ({}); noticeText = ""
+        if (!preserveFiltersOnCatalogChange) filters = ({})
+        noticeText = ""
         catalogMenuOpen = false
         reloadForCatalog()
     }
@@ -675,8 +671,8 @@ Item {
     }
 
 
-    // Only one category or filter menu is open at a time.
-    onCatalogMenuOpenChanged: if (catalogMenuOpen) closeFilterPickers()
+    // opening the category picker closes the filter picker (one drop-down family)
+    onCatalogMenuOpenChanged: if (catalogMenuOpen) filterPicker.open = false
 
     // ═══ the rail — the sources (addons), pinned beside the wall ═══
     // phone: the floor an open sidebar stands on while it covers the wall
@@ -843,7 +839,8 @@ Item {
                     id: catName
                     objectName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverHeadingTitle" : ""
                     anchors.verticalCenter: parent.verticalCenter
-                    text: browser.currentCatalog ? browser.currentCatalog.title : "—"
+                    text: !browser.currentCatalog ? "—"
+                          : browser.catalogTitleInByline ? browser.currentSource : browser.currentCatalog.title
                     color: (catMa.containsMouse || browser.catalogMenuOpen) ? "#ffffff" : theme.ink
                     font.family: theme.display; font.pixelSize: browser.phoneNarrow ? 22 : 30; font.weight: Font.DemiBold; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.6)
                     // phone width: the catalogue name gives way to the type tabs instead of printing over them
@@ -880,8 +877,8 @@ Item {
                 objectName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverHeadingProvider" : ""
                 anchors.right: parent.right
                 anchors.top: summary.bottom; anchors.topMargin: 7
-                text: browser.adapter && typeof browser.adapter.headingByline === "function"
-                      ? browser.adapter.headingByline(browser.filters) : browser.currentSource
+                text: browser.catalogTitleInByline && browser.currentCatalog
+                      ? browser.currentCatalog.title : browser.currentSource
                 color: theme.inkDim
                 font.family: theme.ui; font.pixelSize: 13; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.6)
             }
@@ -969,7 +966,7 @@ Item {
         onClicked: browser.closeCatalogMenu(true)
     }
 
-    // ═══ filter chips — shared DiscoverPicker pills ═══
+    // ═══ filter chips — the genuine filters collapsed to ONE active selection ═══
     Row {
         id: filterRow
         z: 90
@@ -980,7 +977,7 @@ Item {
             if (event.key === Qt.Key_Down && event.modifiers === Qt.NoModifier && browser.enterWall())
                 event.accepted = true
         }
-        visible: browser.separateFilterPickers ? filterPickers.count > 0 : browser.filterHasOptions
+        visible: browser.filterHasOptions
         anchors.top: masthead.bottom
         anchors.topMargin: 16
         anchors.left: parent.left
@@ -996,38 +993,17 @@ Item {
             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.85)
             font.capitalization: Font.AllUppercase
         }
-        Repeater {
-            id: filterPickers
-            model: browser.separateFilterPickers ? browser.filterGroups.length : 1
-            delegate: DiscoverPicker {
-                id: picker
-                required property int index
-                readonly property var groupSpec: browser.separateFilterPickers ? browser.filterGroups[index] : null
-                readonly property string defaultKey: groupSpec ? (groupSpec.defaultKey || "") : ""
-                readonly property string groupSuffix: groupSpec ? "_" + (groupSpec.automationKey || index) : ""
-                objectName: groupSpec ? "discoverFilterPicker" + groupSuffix : "discoverFilterPicker"
-                automationName: browser.automationPrefix.length
-                    ? browser.automationPrefix + "DiscoverFilterPicker" + groupSuffix : ""
-                modalPopup: browser.modalFilterPopup
-                label: groupSpec ? groupSpec.group : browser.filterPickerLabel
-                showLabelWithValue: !!groupSpec
-                clearable: !groupSpec || currentKey !== defaultKey
-                options: groupSpec ? groupSpec.options.map(option => ({key: option.key, text: option.label}))
-                                   : browser.filterMenuModel
-                currentKey: groupSpec ? (browser.filters[groupSpec.group] || defaultKey)
-                    : (browser.filterKey.length ? browser.filterGroup + browser._filterSep + browser.filterKey : "")
-                onPicked: (key) => {
-                    if (!groupSpec) browser._applyFilterKey(key)
-                    else if (key === defaultKey) browser.clearFilter(groupSpec.group)
-                    else browser.setFilter(groupSpec.group, key)
-                }
-                onCleared: browser.clearFilter(groupSpec ? groupSpec.group : undefined)
-                onOpenChanged: {
-                    if (!open) return
-                    browser.closeFilterPickers(picker)
-                    if (browser.catalogMenuOpen) browser.closeCatalogMenu(!groupSpec)
-                }
-            }
+        DiscoverPicker {
+            id: filterPicker
+            objectName: "discoverFilterPicker"
+            automationName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverFilterPicker" : ""
+            label: browser.filterPickerLabel
+            clearable: true
+            options: browser.filterMenuModel
+            currentKey: browser.filterKey.length ? (browser.filterGroup + browser._filterSep + browser.filterKey) : ""
+            onPicked: (key) => browser._applyFilterKey(key)
+            onCleared: browser.clearFilter()
+            onOpenChanged: if (open && browser.catalogMenuOpen) browser.closeCatalogMenu(true)
         }
     }
 
