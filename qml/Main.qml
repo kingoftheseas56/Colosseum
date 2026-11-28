@@ -3057,6 +3057,7 @@ Window {
     property string pendingExtensionConfiguration: ""
     property bool pendingStreamExtensionSetup: false
     property bool pendingPlaySourcesBrowse: false
+    property bool pendingVinylResolver: false
     function openStreamExtensionSetup() {
         win.openExtensionsPage("theatre", "", true)
     }
@@ -3079,6 +3080,7 @@ Window {
         pendingExtensionConfiguration = String(configurationId || "")
         pendingStreamExtensionSetup = suggestedStreamSource === true
         pendingPlaySourcesBrowse = suggestedStreamSource === "playSources"
+        pendingVinylResolver = suggestedStreamSource === "vinylResolver"
         win.parkFeria(true)
         win.bookRouteGeneration += 1
         downloadsLayer.active = false
@@ -3091,9 +3093,15 @@ Window {
         win.openPendingExtensionConfiguration()
         win.openPendingStreamExtensionSetup()
         win.openPendingPlaySourcesBrowse()
+        win.openPendingVinylResolver()
         taskbar.open = false
         if (extensionsLayer.item && extensionsLayer.item.takeKeyboardFocus)
             Qt.callLater(extensionsLayer.item.takeKeyboardFocus)
+    }
+    function openPendingVinylResolver() {
+        if (!pendingVinylResolver || !extensionsLayer.item) return
+        pendingVinylResolver = false
+        extensionsLayer.item.openVinylResolver()
     }
     function openPendingExtensionConfiguration() {
         if (!pendingExtensionConfiguration.length || !extensionsLayer.item) return
@@ -3104,6 +3112,7 @@ Window {
         pendingExtensionConfiguration = ""
         pendingStreamExtensionSetup = false
         pendingPlaySourcesBrowse = false
+        pendingVinylResolver = false
         extensionsLayer.active = false
     }
 
@@ -6309,8 +6318,39 @@ Window {
         onPlaybackRequested: win.claimAudio("audiobook")
     }
 
+    Popup {
+        id: vinylResolverPrompt
+        objectName: "vinylResolverPrompt"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        focus: true
+        width: Math.min(360, parent.width - 32)
+        padding: 24
+        background: Rectangle {
+            radius: 16
+            color: theme.vaultSurface
+            border.color: theme.edge
+        }
+        contentItem: SourceExtensionPrompt {
+            namePrefix: "vinylResolver"
+            message: qsTr("Install yt-dlp to play music")
+            actionLabel: qsTr("Open yt-dlp in Extensions")
+            onOpenExtensionsRequested: {
+                vinylResolverPrompt.close()
+                win.openExtensionsPage("", "", "vinylResolver")
+            }
+        }
+    }
+
     Connections {
         target: win.vinylWorld ? win.vinylWorld.session : null
+        ignoreUnknownSignals: true
+        function onResolverInstallationRequired() {
+            if (win.vinylProfileActive && typeof VinylResolverAddon !== "undefined" && VinylResolverAddon
+                    && !VinylResolverAddon.version.length)
+                vinylResolverPrompt.open()
+        }
         function onIdentityDecisionRequested(ceremony) {
             if (!win.vinylProfileActive) return
             win.pendingIdentityRoute = Object.assign({}, ceremony, {vinylImport:true})
@@ -6321,6 +6361,7 @@ Window {
     Connections {
         target: typeof VinylLocalSource !== "undefined" ? VinylLocalSource : null
         function onProfileLeaving() {
+            vinylResolverPrompt.close()
             if (win.pendingIdentityRoute && win.pendingIdentityRoute.vinylImport) win.cancelPendingIdentityCeremony()
             win.leaveVinylProfile()
         }
@@ -6945,6 +6986,7 @@ Window {
             win.openPendingExtensionConfiguration()
             win.openPendingStreamExtensionSetup()
             win.openPendingPlaySourcesBrowse()
+            win.openPendingVinylResolver()
             item.backRequested.connect(win.closeExtensionsPage)
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)

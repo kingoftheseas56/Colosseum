@@ -3398,6 +3398,7 @@ target_sources(colosseum PRIVATE
     vinyl/VinylMusicMetadata.h vinyl/VinylMusicMetadata.cpp
     vinyl/VinylCatalogueSource.h vinyl/VinylCatalogueSource.cpp
     vinyl/VinylProvider.h
+    vinyl/VinylResolverAddon.h vinyl/VinylResolverAddon.cpp
     vinyl/VinylTorrentProvider.h vinyl/VinylTorrentProvider.cpp
     torrent/MusicTorrentMatcher.h torrent/MusicTorrentMatcher.cpp
     torrent/MusicTorrentQueryPlanner.h torrent/MusicTorrentQueryPlanner.cpp)

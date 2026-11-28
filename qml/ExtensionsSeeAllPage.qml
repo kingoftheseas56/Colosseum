@@ -158,6 +158,7 @@ Item {
 
     component ResultCard: ExtensionsStoreCard {
         essentialsLayout: true
+        builtIn: addon.builtIn === true
         installed: { page.revision; return page.installedFn(addon) }
         disabled: { page.revision; return page.disabledFn(addon) }
         busy: page.busy[addon.slug] === true

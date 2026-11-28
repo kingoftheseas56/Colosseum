@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "colosseum-ytdlp",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-28",
+  "account_id": "69049ce787cd73028c878bf0953946f6",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/manifest.json"]
+  }
+}

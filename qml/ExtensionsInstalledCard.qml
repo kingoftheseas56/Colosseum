@@ -69,7 +69,8 @@ Rectangle {
                 }
                 Text {
                     width: parent.width
-                    text: (card.core ? qsTr("Built in") : card.isEnabled ? qsTr("Enabled") : qsTr("Disabled"))
+                    text: card.entry.id === "colosseum.catalogue.turntable" ? qsTr("Built in · Required")
+                        : card.core ? qsTr("Built in") : card.isEnabled ? qsTr("Enabled") : qsTr("Disabled")
                           + (card.instanceLabel.length ? " · " + card.instanceLabel : "")
                     elide: Text.ElideRight
                     color: card.isEnabled ? theme.gold : theme.inkDimmer
@@ -92,7 +93,9 @@ Rectangle {
             ExtensionsActionButton {
                 id: toggleAction
                 text: card.isEnabled ? qsTr("Disable") : qsTr("Enable")
-                enabled: !card.core
+                visible: card.entry.id !== "colosseum.catalogue.turntable"
+                         && card.entry.id !== "colosseum.vinyl.ytdlp"
+                enabled: visible && !card.core
                 onClicked: card.toggleRequested()
                 onKeyboardFocusReceived: card.keyboardFocusReceived()
                 onTabNavigationRequested: card.tabForwardRequested()
