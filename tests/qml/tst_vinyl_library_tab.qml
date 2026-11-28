@@ -11,7 +11,7 @@ TestCase {
     height: 700
     property var library: null
     property var ownerData: null
-    readonly property var expected: ["playlists", "saved-albums", "liked-songs", "followed-artists", "recently-played"]
+    readonly property var expected: ["playlists", "recently-played", "saved-albums", "liked-songs", "followed-artists"]
     Rectangle { id: wallpaper; anchors.fill: parent; color: "#11131a" }
     Flickable {
         id: hostScroll
@@ -27,6 +27,7 @@ TestCase {
             property QtObject personalLibrary: QtObject { signal importFolderRequested() }
             property var session: null
             property string persistenceError: ""
+            property var downloadJobs: []
             property int activationCalls: 0
             property int feedbackCalls: 0
             property int contextCalls: 0
@@ -94,7 +95,7 @@ TestCase {
         var source=rows();
         source[1]={key:"downloads",title:"Downloads",items:[item("songs","download-1")]};
         library.rows=source;
-        tryCompare(library,"rowKeys","playlists,saved-albums,liked-songs,followed-artists,downloads,recently-played");
+        tryCompare(library,"rowKeys","playlists,recently-played,saved-albums,liked-songs,followed-artists,downloads");
         var row=findChild(library,"vinylLibraryRow_downloads");
         verify(row !== null && row.visible);
         compare(row.itemCount,1);
@@ -156,12 +157,24 @@ TestCase {
         var next=library.rows.slice();
         next.push({key:"recently-played",title:"Recently played",items:[item("songs","owner-listen-2")]});
         library.rows=next;
-        tryCompare(library,"rowKeys","saved-albums,recently-played");
+        tryCompare(library,"rowKeys","recently-played,saved-albums");
         var card=findChild(library,"vinylCard_recently-played_0");
         verify(card !== null);
         compare(card.item.id,"owner-listen-2");
         compare(findChild(library,"vinylLibraryRow_liked-songs"),null);
         compare(findChild(library,"vinylLibraryRow_downloads"),null);
+    }
+    function test_emptyHintRequiresAllRowsIncludingHistoryAndJobsToBeEmpty() {
+        var hint="Albums from your library will appear here.";
+        library.rows=[rows()[0]];
+        compare(library.rowKeys,"recently-played");
+        verify(!hasVisibleText(library,hint));
+        library.rows=[];
+        verify(hasVisibleText(library,hint));
+        ownerData.downloadJobs=[{id:"fixture",title:"Song",state:"downloading",ratio:0.25}];
+        verify(!hasVisibleText(library,hint));
+        ownerData.downloadJobs=[];
+        verify(hasVisibleText(library,hint));
     }
     function test_ownerObjectsAreNotMutatedAndUnknownRowsAreIgnored() {
         var source=rows();source.push({key:"imported-files",title:"Imported files",items:[item("songs","local") ]});

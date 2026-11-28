@@ -38,6 +38,7 @@ TestCase {
         property int revision:0
         property bool healthy:true
         property string persistenceError:""
+        signal changed()
         function items(world){return entries;}
         function has(world,id){return entries.some(function(entry){return entry.id===id;});}
     }
@@ -59,7 +60,8 @@ TestCase {
         property var homeCarouselItems:[]
         property var homeListeningCards:[]
         property var homeQuickPicks:[]
-        property var historySnapshot:({})
+        property var libraryHistorySnapshot:({})
+        property bool libraryHistoryActive:false
         property var visibleCalls:[]
         function beginHomeVisit(){}
         function recordVisibleItems(section,snapshot,refs,generation){
@@ -247,6 +249,49 @@ TestCase {
         compare(browse[0].value,record.id,"The personal owner's original item must select the album, not wrapper fields");
         compare(world.session.queue.length,0);compare(requests("resolve","play").length,0);
         reply(browse[0],record);tryCompare(world,"page","album");compare(world.session.shownAlbumId,record.id);
+    }
+    function test_onlineHistoryShelfSeeAllAndReplayWithoutAnOwnedAlbum(){
+        function played(index,older) {
+            var id=(older ? "older-album-" : "listened-album-")+index;
+            return {kind:"music",id:JSON.stringify([id,id,0,3,"listened-track-"+index]),
+                lastActivityAt:older ? 1 : 100-index,title:(older ? "Older " : "Listened ")+index,
+                albumTitle:"History release",artist:"History artist",origin:"youtube-music",
+                videoId:"LISTEN0000"+index,seconds:150};
+        }
+        temporaryCollection.entries=[];temporaryCollection.revision++;temporaryCollection.changed();
+        world.personalLibrary.refreshModels();
+        var entries=Array.from({length:10},(_,i)=>played(i,false));
+        entries.push(played(0,true));
+        world.worldData.recommendationService=projectionRecommendations;
+        world.worldView.setTab("library");
+        tryCompare(projectionRecommendations,"libraryHistoryActive",true);
+        projectionRecommendations.libraryHistorySnapshot={ok:true,enabled:true,chronology:entries};
+        var shelf=findChild(world,"vinylLibraryRow_recently-played");
+        verify(shelf && shelf.visible);compare(shelf.itemCount,10);
+        var library=findChild(world,"vinylLibrary");
+        compare(library.rowKeys,"recently-played");
+        var more=findChild(shelf,"vinylShelfSeeAll_recently-played");
+        verify(more && waitForRendering(more));
+        mouseClick(more);
+        var list=findChild(world,"vinylListPage");
+        tryCompare(list,"listKey","recently-played");
+        compare(list.title,"Recently played");compare(list.itemCount,10);
+        compare(list.row.items.map(item=>item.title).join(","),entries.slice(0,10).map(entry=>entry.title).join(","));
+        var first=findChild(list,"vinylListCard_0");
+        verify(first && waitForRendering(first));
+        mouseClick(first,20,60);
+        compare(world.page,"song");verify(world.browsingSong);
+        var song=findChild(world,"vinylSongPage");
+        compare(song.pageData.rawTrack.id,"listened-track-0");
+        compare(song.pageData.playingEdition.name,"History release");
+        song.pageData.play();
+        tryVerify(()=>requests("resolve","play").length>0);
+        compare(requests("resolve","play")[0].value,"listened-track-0");
+        world.goBack();
+        tryCompare(list,"listKey","recently-played");
+        projectionRecommendations.libraryHistorySnapshot={ok:true,enabled:false,chronology:entries};
+        tryCompare(list,"itemCount",0);
+        projectionRecommendations.libraryHistorySnapshot={};
     }
     function test_downloadPinReadAndUnpinUseTheExistingOwnedSongIdentity(){
         var entries=[{id:"fixture-download",kind:"music",available:true,addedAt:1,

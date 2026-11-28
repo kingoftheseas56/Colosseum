@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../../qml/vinyl/VinylLibraryProjection.js" as LibraryProjection
 
 TestCase {
     id: test
@@ -118,9 +119,9 @@ TestCase {
         world = component.createObject(host.contentItem, {width:960, height:720});
         verify(world !== null);
         world.worldData.preferencesStore = createTemporaryObject(preferencesFactory,test);
+        world.session.source = NativeSource;
         tryCompare(world,"canEnterVinyl",true);
         world.showLibrary();
-        world.session.source = NativeSource;
         world.session.collectionStore = collection;
         world.session.refreshLibrary();
         world.personalLibrary.refreshModels();
@@ -310,6 +311,23 @@ TestCase {
         compare(songPage.pageData.personalRow.trackId, exact.trackId);
         compare(songPage.pageData.personalRow.discIndex, exact.discIndex);
         compare(songPage.pageData.personalRow.trackIndex, exact.trackIndex);
+    }
+
+    function test_recentLocalSongOpensAndUsesItsOriginalFile() {
+        var row=rowAt(1);
+        var id=JSON.stringify([row.albumId,row.editionId,row.discIndex,row.trackIndex,row.trackId]);
+        var rows=LibraryProjection.project(world.personalLibrary,{ok:false},{ok:true,enabled:true,
+            chronology:[{kind:"music",id:id,lastActivityAt:100}]});
+        var recent=rows.find(r=>r.key==="recently-played");
+        verify(recent);compare(recent.items.length,1);
+        world.worldData.openHomeItem(recent.items[0]);
+        tryCompare(world,"page","song");
+        var song=findChild(world,"vinylSongPage");
+        compare(song.pageData.rawTrack.id,row.trackId);
+        compare(song.pageData.rawTrack.localPath,audioPath);
+        song.pageData.play();
+        tryCompare(world.session,"queueIndex",1);
+        compare(world.session.queue[1].trackId,row.trackId);
     }
 
     function test_appendRowsRejectsRowsBeyondRemainingQueueCapacity() {

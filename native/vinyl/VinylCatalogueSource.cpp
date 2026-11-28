@@ -100,6 +100,15 @@ QVariantMap VinylCatalogueSource::remember(QVariantMap album){
     const auto id=album.value("id").toString();if(id.isEmpty())return album;
     auto prior=m_albums.value(id);
     if(prior.isEmpty())prior=m_albums.value(album.value("browseId").toString());
+    const bool historyPreview=album.value("historyPreview").toBool();
+    if(historyPreview && !prior.value("historyPreview").toBool() && !prior.value("tracks").toList().isEmpty()) {
+        // A history card is just one track; don't replace known release data.
+        for(const auto &value:album.value("tracks").toList()) {
+            const auto track=value.toMap();const auto key=track.value("id").toString();
+            if(!m_playbackTracks.contains(key))m_playbackTracks.insert(key,track);
+        }
+        return album;
+    }
     // Search summaries must not erase the release context of queued tracks.
     if(album.value("tracks").toList().isEmpty()&&!prior.value("tracks").toList().isEmpty()){
         auto complete=prior;

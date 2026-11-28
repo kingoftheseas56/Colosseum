@@ -338,9 +338,23 @@ Item {
             var row=queue[queueIndex];if(!row) return;
             activitySessionId=activitySink.newSessionId();
             activityMusicIdentity=backend.listeningIdentity();activityMusicOrigin=backend.listeningOrigin;
+            var album=playingEdition.sourceAlbum || {}, track=playingTrack;
+            var rawEdition=albumEdition(album,playingEdition.id);
+            var rawTrack=rawEdition && (rawEdition.tracks || []).find(t=>t.id===row.trackId) || {};
+            // This compact, local-only payload travels with the qualified delta,
+            // not with a click or a song that merely started loading.
+            var videoIdPattern=/^[A-Za-z0-9_-]{11}$/;
+            var localPath=String(track.localPath || ""), browseId=String(album.browseId || ""), cover=String(playingEdition.cover || "");
+            var musicTrack={origin:playingEdition.origin === "youtube-music" ? "youtube-music" : "local",
+                artist:String(track.artist || (track.artists || []).join(" · ")).slice(0,1024),
+                browseId:browseId.length<=512 ? browseId : "",
+                videoId:videoIdPattern.test(track.videoId || "") ? track.videoId : "",
+                audioVideoId:videoIdPattern.test(rawTrack.audioVideoId || "") ? rawTrack.audioVideoId : "",
+                localPath:localPath.length<=4096 ? localPath : "", seconds:Math.max(0,Number(track.seconds) || 0)};
             activityRecorder.begin({world:"vinyl",kind:"music",titleKey:row.albumId,
                 itemKey:JSON.stringify([row.albumId,row.editionId,row.discIndex,row.trackIndex,row.trackId]),
-                title:playingTrack.title,itemLabel:playingEdition.name,cover:"",syncable:false,source:"vinyl_session"},activitySessionId);
+                title:track.title,itemLabel:playingEdition.name,cover:cover.length<=4096 ? cover : "",
+                musicTrack:musicTrack,syncable:false,source:"vinyl_session"},activitySessionId);
             backend.beginListeningFacts();activityActive=true;activityDiscontinuity(position);
             recordMusicAction("start");
             activityRecorder.playbackStateChanged(!paused,Math.round(position*1000),Math.round(duration*1000));

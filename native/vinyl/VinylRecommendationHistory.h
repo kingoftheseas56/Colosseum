@@ -18,6 +18,7 @@ public:
         qint64 resetAt=0;
     };
     static Inputs capture(ActivityStore *,HistoryStore *);
+    static QVariantMap projectLibrary(const Inputs &);
     static QVariantMap project(const Inputs &,const QVariantList &catalogueRows,qint64 nowMs);
     static QVariantMap project(ActivityStore *,HistoryStore *,const QVariantList &catalogueRows,qint64 nowMs);
     static vinyl::recommendation::DerivationResult<vinyl::recommendation::RecommendationDerivationOutput>

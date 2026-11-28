@@ -60,6 +60,13 @@ WorldPage {
     tabBarSource: contentVisible && navigationEnabled ? flowBar : null
     dockTabPrefix: tabsDocked ? "vinylTab" : "vinylHiddenDockTab"
     dockContentLeft: discover.visible ? discover.contentLeft : explore.visible && explore.item ? explore.item.contentLeft : 0
+    Binding {
+        target: root.worldData.recommendationService
+            && root.worldData.recommendationService.libraryHistoryActive !== undefined
+            ? root.worldData.recommendationService : null
+        property: "libraryHistoryActive"
+        value: root.visible && root.lifecycleActive && root.contentVisible && root.ready && root.currentTab === "library"
+    }
 
     function validTab(tab) { return tabModel.some(entry => entry.key === tab); }
     function finishPageLayout() {
@@ -537,7 +544,10 @@ WorldPage {
                 rows: root.worldData.libraryRows || []
                 worldData: root.worldData; backdrop: root.backdrop; pageFlick: root.pageFlickable
                 onItemActivated: item => root.worldData.openHomeItem(item)
-                onListRequested: row => {root.worldData.homeListSnapshot=row;root.showList(row.key,true);}
+                onListRequested: row => {
+                    if (row.key !== "recently-played") root.worldData.homeListSnapshot = row;
+                    root.showList(row.key, true);
+                }
             }
             Loader {
                 id: playlistDetail

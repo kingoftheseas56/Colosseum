@@ -172,7 +172,7 @@ Item {
         if(!session || session.profileActive===false || session.shuttingDown)return [];
         return LibraryProjection.project(personalLibrary,
             typeof session.feedbackState==="function" ? session.feedbackState() : ({}),
-            usesRecommendationService ? recommendationService.historySnapshot : ({}),
+            recommendationService ? recommendationService.libraryHistorySnapshot : null,
             session.downloadStore && typeof session.downloadStore.downloadedMusic==="function"
                 ? session.downloadStore.downloadedMusic(session.profileScope) : []);
     }
@@ -808,6 +808,9 @@ Item {
         });
     }
     function row(key,home) {
+        // History stays live in See all, including after a privacy reset.
+        if(home && key==="recently-played")
+            return libraryRows.find(r=>r.key===key) || {key:key,title:qsTr("Recently played"),items:[]};
         if(home) {
             if(homeListSnapshot && homeListSnapshot.key===key) return homeListSnapshot;
             return v1HomeRows.concat(homeRows).find(function(r){return r.key===key}) || {key:key,title:"Collection",items:[]};
@@ -915,7 +918,10 @@ Item {
     function resetPicker() {
         return beginTasteEdit();
     }
-    function activate(item) {itemRequested(openItemData(item));}
+    function activate(item) {
+        if(item && item.recentlyPlayed)openHomeItem(item);
+        else itemRequested(openItemData(item));
+    }
     function openList(key,home) {
         var sections={"saved-songs":"songs","saved-albums":"albums","saved-artists":"artists","playlists":"playlists"};
         homeListSnapshot=null;

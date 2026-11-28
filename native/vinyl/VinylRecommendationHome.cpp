@@ -473,28 +473,72 @@ struct VinylRecommendationService::HomeComposition {
 };
 
 QVariantMap VinylRecommendationService::historySnapshot()const{return m_home->history;}
+void VinylRecommendationService::setLibraryHistoryActive(bool active) {
+    if(m_libraryHistoryActive==active)return;
+    m_libraryHistoryActive=active;
+    emit libraryHistoryActiveChanged();
+    if(active && m_libraryHistoryDirty)scheduleLibraryHistory();
+}
+void VinylRecommendationService::invalidateLibraryHistory() {
+    ++m_libraryHistoryEpoch;
+    if(!m_libraryHistorySnapshot.isEmpty()) {
+        m_libraryHistorySnapshot.clear();
+        emit libraryHistoryChanged();
+    }
+    scheduleLibraryHistory();
+}
+void VinylRecommendationService::scheduleLibraryHistory() {
+    m_libraryHistoryDirty=true;
+    if(!m_libraryHistoryActive || m_libraryHistoryQueued || m_libraryHistoryLoading)return;
+    m_libraryHistoryQueued=true;
+    QTimer::singleShot(0,this,[this]{m_libraryHistoryQueued=false;refreshLibraryHistory();});
+}
+void VinylRecommendationService::refreshLibraryHistory() {
+    auto *activity=qobject_cast<ActivityStore*>(m_activityStore.data());
+    auto *history=qobject_cast<HistoryStore*>(m_historyStore.data());
+    if(!canEnterVinyl() || !m_libraryHistoryActive || !m_libraryHistoryDirty || !m_keepHistory
+        || !activity || !activity->retentionEnabled() || !history)return;
+    m_libraryHistoryDirty=false;
+    m_libraryHistoryLoading=true;
+    auto inputs=VinylRecommendationHistory::capture(activity,history);
+    auto publish=[this,epoch=m_libraryHistoryEpoch](QVariantMap result) {
+        m_libraryHistoryLoading=false;
+        if(epoch==m_libraryHistoryEpoch && !m_libraryHistoryDirty && result!=m_libraryHistorySnapshot) {
+            m_libraryHistorySnapshot=std::move(result);
+            emit libraryHistoryChanged();
+        }
+        if(m_libraryHistoryDirty)scheduleLibraryHistory();
+    };
+    if(inputs.activityDatabase.isEmpty())publish(VinylRecommendationHistory::projectLibrary(inputs));
+    else vinyl::backgroundRead(this,[inputs=std::move(inputs)]{return VinylRecommendationHistory::projectLibrary(inputs);},std::move(publish));
+}
 void VinylRecommendationService::setActivityStore(QObject *value) {
     if(m_activityStore==value)return;
     if(m_activityStore)disconnect(m_activityStore,nullptr,this,nullptr);m_activityStore=value;
+    invalidateLibraryHistory();
     if(auto store=qobject_cast<ActivityStore*>(value)) {
         // Binding an already-reset owner is not a new privacy reset.
         m_home->activityReset=store->resetGeneration();
+        connect(store,&QObject::destroyed,this,&VinylRecommendationService::invalidateLibraryHistory);
         connect(store,&ActivityStore::changed,this,&VinylRecommendationService::historyInputsChanged);
-        connect(store,&ActivityStore::retentionEnabledChanged,this,[this]{historyInputsChanged();});
+        connect(store,&ActivityStore::retentionEnabledChanged,this,[this]{invalidateLibraryHistory();historyInputsChanged();});
     }
     historyInputsChanged();emit stateChanged();
 }
 void VinylRecommendationService::setHistoryStore(QObject *value) {
     if(m_historyStore==value)return;
     if(m_historyStore)disconnect(m_historyStore,nullptr,this,nullptr);m_historyStore=value;
+    invalidateLibraryHistory();
     if(auto store=qobject_cast<HistoryStore*>(value)){
         m_home->historyReset=store->syncResetGeneration();
+        connect(store,&QObject::destroyed,this,&VinylRecommendationService::invalidateLibraryHistory);
+        connect(store,&HistoryStore::changed,this,&VinylRecommendationService::scheduleLibraryHistory);
         connect(store,&HistoryStore::changed,this,&VinylRecommendationService::historyInputsChanged);
     }
     historyInputsChanged();emit stateChanged();
 }
 void VinylRecommendationService::setKeepHistory(bool value) {
-    if(m_keepHistory==value)return;m_keepHistory=value;historyInputsChanged();emit stateChanged();
+    if(m_keepHistory==value)return;m_keepHistory=value;invalidateLibraryHistory();historyInputsChanged();emit stateChanged();
 }
 bool VinylRecommendationService::storeExposure(const QString &snapshot) {
     if(!m_active || !m_preferences)return false;
@@ -511,6 +555,7 @@ void VinylRecommendationService::historyInputsChanged() {
     const auto historyReset=history?history->syncResetGeneration():0;
     if(!m_keepHistory || (activity && !activity->retentionEnabled())
         || activityReset!=m_home->activityReset || historyReset!=m_home->historyReset){
+        if(activityReset!=m_home->activityReset || historyReset!=m_home->historyReset)invalidateLibraryHistory();
         storeExposure({});
         m_home->selectionKey.clear();m_home->selectionKeys.clear();m_home->previousKeys.clear();m_home->carousel.clear();
         // Do not retain a published history-derived model during the deferred window.

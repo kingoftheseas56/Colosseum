@@ -28,14 +28,14 @@ TestCase {
         var lib=library(), source=JSON.stringify(lib);
         var recent={ok:true,enabled:true,chronology:[history(lib.availableSongs[1],200)]};
         var rows=Projection.project(lib,feedback([positive("VID00000000")]),recent);
-        compare(rows.map(function(item){return item.key;}).join(","),"playlists,saved-albums,liked-songs,followed-artists,recently-played");
+        compare(rows.map(function(item){return item.key;}).join(","),"playlists,recently-played,saved-albums,liked-songs,followed-artists");
         compare(row(rows,"downloads"),undefined);
         for(var action of [["playlists","openPlaylist"],["saved-albums","activateAlbum"],["followed-artists","activateArtist"],["liked-songs","openSong"],["recently-played","openSong"]])
             compare(row(rows,action[0]).items[0].libraryAction,action[1]);
         verify(row(rows,"playlists").items[0].libraryItem===lib.homeCollections.playlists[0]);
         verify(row(rows,"liked-songs").items[0].libraryItem===lib.availableSongs[0]);
         compare(JSON.stringify(lib),source);
-        compare(Projection.project({homeCollections:{},availableSongs:[]},feedback([]),recent).length,0);
+        compare(Projection.project({homeCollections:{},availableSongs:[]},feedback([]),{}).length,0);
     }
     function test_savedDoesNotMeanLikedAndFeedbackMustBindExactRecording() {
         var lib=library();
@@ -56,17 +56,39 @@ TestCase {
         var rows=Projection.project(lib,feedback([canonical,local,positive("VID00000000")]),{});
         compare(row(rows,"liked-songs").items.map(function(item){return item.id;}).join(","),"song-0,song-3");
     }
-    function test_recentChronologyRetainsOwnerOrderAndExactOccurrence() {
-        var lib=library(), a=lib.availableSongs[0], b=lib.availableSongs[1];
-        var chronology=[history(b,300),{kind:"video",id:Projection.occurrence(a),lastActivityAt:250},
-            {kind:"music",id:JSON.stringify(["wrong","edition",0,0,"track-0"]),lastActivityAt:220},history(a,100)];
+    function test_recentChronologyRetainsOwnerRoutesAndPrivacy() {
+        var lib=library(), a=lib.availableSongs[0], local=lib.availableSongs[3];
+        var chronology=[history(local,300),{kind:"video",id:Projection.occurrence(a),lastActivityAt:250},
+            {kind:"music",id:"bad-identity",lastActivityAt:220},history(a,100)];
         var state={ok:true,enabled:true,chronology:chronology};
         var rows=Projection.project(lib,feedback([]),state),recent=row(rows,"recently-played").items;
-        compare(recent.map(function(item){return item.id;}).join(","),"song-1,song-0");
-        verify(recent[0].historyRecord===chronology[0]);
-        compare(recent[0].libraryItem.index,1);compare(recent[0].libraryItem.editionId,"edition");
+        compare(recent.map(function(item){return item.id;}).join(","),"song-3,song-0");
+        verify(recent[0].libraryItem===local);
+        compare(recent[0].libraryItem.index,3);compare(recent[0].libraryItem.editionId,"edition");
         state.enabled=false;compare(row(Projection.project(lib,feedback([]),state),"recently-played"),undefined);
         state.enabled=true;state.ok=false;compare(row(Projection.project(lib,feedback([]),state),"recently-played"),undefined);
+    }
+    function test_onlineOnlyPlaysUseHistoryMetadataAndLatestRecordingWins() {
+        function play(album, track, video, title, at) {
+            return {kind:"music",id:JSON.stringify([album,album,0,1,track]),lastActivityAt:at,
+                title:title,albumTitle:"History album "+album,artist:"History artist",cover:"history-cover.jpg",
+                origin:"youtube-music",videoId:video,browseId:"MPRE_fixture",seconds:172};
+        }
+        var newest=play("newest","recording-a","VID00000009","Newest version",300);
+        var second=play("second","recording-b","VID00000008","Second song",200);
+        var older=play("older","old-recording-a","VID00000009","Old version",100);
+        var lib={homeCollections:{},availableSongs:[]};
+        var snapshot={ok:true,enabled:true,chronology:[newest,second,older]};
+        var projected=Projection.project(lib,feedback([]),snapshot);
+        compare(projected.length,1,"Online listening alone must populate the Library");
+        var recent=row(projected,"recently-played").items;
+        compare(recent.map(item=>item.title).join(","),"Newest version,Second song");
+        compare(recent[0].artist,newest.artist);compare(recent[0].cover,newest.cover);
+        compare(recent[0].record.title,newest.albumTitle);compare(recent[0].record.browseId,newest.browseId);
+        compare(recent[0].record.tracks[0].videoId,newest.videoId);
+        compare(recent[0].destination.kind,"song");verify(!recent[0].unavailable);
+        // Listening history does not depend on the Collection's health/availability.
+        compare(Projection.project({personalEnabled:false},feedback([]),snapshot),projected);
     }
     function test_libraryFilteringAndImportsCannotInventDownloadsOrLikes() {
         var lib=library();lib.albums=[];lib.savedSongs=[];lib.artists=[];lib.playlists=[];
@@ -91,7 +113,7 @@ TestCase {
         var recent={ok:true,enabled:true,chronology:[history(lib.availableSongs[0],400)]};
         var rows=Projection.project(lib,feedback([positive("VID00000000")]),recent,input);
         compare(rows.map(function(item){return item.key;}).join(","),
-            "playlists,saved-albums,liked-songs,followed-artists,downloads,recently-played");
+            "playlists,recently-played,saved-albums,liked-songs,followed-artists,downloads");
         var songs=row(rows,"downloads").items;
         compare(songs.map(function(item){return item.id;}).join(","),"original-track-1,original-track-2,original-track-0");
         var item=songs[0];

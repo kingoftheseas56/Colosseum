@@ -57,17 +57,53 @@ function downloadCards(downloadedMusic) {
     return entries.map(function(entry){return entry.item;});
 }
 
+function historyCards(snapshot,songsByOccurrence) {
+    if(!snapshot || snapshot.ok!==true || snapshot.enabled!==true)return [];
+    var seen=new Set(), recent=[];
+    // The native snapshot orders qualified deltas newest first, even after a
+    // shorter unqualified replay. Same recording on multiple releases is one card.
+    values(snapshot.chronology).forEach(function(entry) {
+        if(!entry || entry.kind!=="music")return;
+        var key;
+        try { key=JSON.parse(entry.id); } catch(error) { return; }
+        if(!Array.isArray(key) || key.length!==5 || !key[0] || !key[1] || !key[4])return;
+        var song=songsByOccurrence.get(entry.id);
+        var video=/^[A-Za-z0-9_-]{11}$/.test(entry.videoId || "") ? entry.videoId : "";
+        var identity=video ? JSON.stringify(["youtube-music",video])
+            : (providerRecording(song) || JSON.stringify(["local",key[4]]));
+        if(seen.has(identity))return;
+        seen.add(identity);
+        if(song && !song.unavailable) {
+            recent.push(card(song,"songs","openSong",{recentlyPlayed:true}));
+            return;
+        }
+        var online=entry.origin==="youtube-music" || !!video;
+        var artist=entry.artist || "", artists=artist ? [artist] : [];
+        var title=entry.title || qsTr("Untitled track"), cover=entry.cover || "";
+        var track={id:key[4],title:title,artist:artist,artists:artists,videoId:video,
+            audioVideoId:entry.audioVideoId || "",localPath:entry.localPath || "",seconds:Number(entry.seconds) || 0};
+        var record={id:key[0],origin:online ? "youtube-music" : "local",browseId:entry.browseId || "",
+            title:entry.albumTitle || title,artists:artists,cover:cover,tracks:[track],historyPreview:true};
+        if(key[1]!==key[0])record.editions=[{id:key[1],tracks:[track]}];
+        recent.push({id:entry.id,kind:"songs",title:title,artist:artist,cover:cover,record:record,
+            trackIndex:0,albumId:key[0],editionId:key[1],trackId:key[4],recentlyPlayed:true,
+            unavailable:online ? !video && !track.localPath : !track.localPath,
+            destination:{kind:"song"}});
+    });
+    return recent;
+}
+
 // Inputs are existing owner projections, already bound to the current profile:
 // personalLibrary.homeCollections/availableSongs, session.feedbackState(), and
-// recommendationService.historySnapshot (HistoryStore's newest-first chronology),
+// recommendationService.libraryHistorySnapshot (newest-first qualified plays),
 // and DownloadStore.downloadedMusic(currentProfileScope).
 // Dispatch stays with the caller: openPlaylist takes libraryItem.id; the other
 // named PersonalLibraryData methods take libraryItem itself.
 function project(personalLibrary,feedbackState,historySnapshot,downloadedMusic) {
-    if(!personalLibrary || personalLibrary.personalEnabled===false) return [];
-    var owned=personalLibrary.homeCollections || {};
-    var songs=values(personalLibrary.availableSongs).concat(values(owned.songs));
-    var positive=new Set(positiveRecordings(feedbackState)), seen={}, liked=[];
+    var personalEnabled=personalLibrary && personalLibrary.personalEnabled!==false;
+    var owned=personalEnabled && personalLibrary.homeCollections || {};
+    var songs=personalEnabled ? values(personalLibrary.availableSongs).concat(values(owned.songs)) : [];
+    var positive=new Set(personalEnabled ? positiveRecordings(feedbackState) : []), seen={}, liked=[];
     var songsByOccurrence=new Map();
     songs.forEach(function(song) {
         var id=occurrence(song);
@@ -78,21 +114,13 @@ function project(personalLibrary,feedbackState,historySnapshot,downloadedMusic) 
             seen[key]=true;liked.push(card(song,"songs","openSong"));
         }
     });
-    var recent=[];
-    if(historySnapshot && historySnapshot.ok===true && historySnapshot.enabled===true) {
-        values(historySnapshot.chronology).forEach(function(entry) {
-            if(entry.kind!=="music") return;
-            var song=songsByOccurrence.get(entry.id);
-            if(song) recent.push(card(song,"songs","openSong",{historyRecord:entry}));
-        });
-    }
     var rows=[
         {key:"playlists",title:qsTr("Playlists"),items:values(owned.playlists).map(function(item){return card(item,"playlists","openPlaylist");})},
+        {key:"recently-played",title:qsTr("Recently played"),items:historyCards(historySnapshot,songsByOccurrence)},
         {key:"saved-albums",title:qsTr("Saved albums"),items:values(owned.albums).map(function(item){return card(item,"albums","activateAlbum");})},
         {key:"liked-songs",title:qsTr("Liked songs"),items:liked},
         {key:"followed-artists",title:qsTr("Followed artists"),items:values(owned.artists).map(function(item){return card(item,"artists","activateArtist");})},
-        {key:"downloads",title:qsTr("Downloads"),items:downloadCards(downloadedMusic)},
-        {key:"recently-played",title:qsTr("Recently played"),items:recent}
+        {key:"downloads",title:qsTr("Downloads"),items:personalEnabled ? downloadCards(downloadedMusic) : []}
     ];
     return rows.filter(function(row){return row.items.length>0;});
 }

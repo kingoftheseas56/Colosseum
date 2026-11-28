@@ -92,6 +92,7 @@ void VinylRecommendationService::cancelSearch() {
     if(m_results.value("status")=="loading"){m_results["status"]=m_results.value("items").toList().isEmpty()?"idle":"ready";emit resultsChanged();}
 }
 void VinylRecommendationService::invalidate() {
+    invalidateLibraryHistory();
     clearHomeProfile();
     cancelSearch();m_query.clear();m_cursor.clear();m_draft.clear();m_saved.clear();m_state="unanswered";m_error.clear();
     m_results={{"items",QVariantList()},{"nextCursor",QVariantMap()},{"query",""},{"status","idle"},{"error",""}};
