@@ -73,6 +73,10 @@ TestCase {
             property bool saved: false
             property int playlists: 0
             property int enqueues: 0
+            property bool canDownloadPlayingSong: true
+            property bool downloadedPlayingSong: false
+            property int downloads: 0
+            function downloadPlayingSong() { downloads++; }
             property bool videoBusy: false
             property bool videoSwitchCancellable: false
             function songIsSaved() { return saved; }
@@ -166,8 +170,11 @@ TestCase {
     function test_collectionActionsUseViewedSongAndQueueUsesPlayback() {
         var owner=bar.pageData, key=bar.currentSeekTrackKey;
         waitForRendering(host.contentItem);
-        mouseClick(item("vinylSongSave"));
+        mouseClick(item("vinylBarLike"));
         verify(viewed.saved);
+        verify(item("vinylBarLike").selected);
+        mouseClick(item("vinylBarDownload"));
+        compare(viewed.downloads,1);
         mouseClick(item("vinylSongPlaylist"));
         compare(viewed.playlists,1);
         compare(findChild(item("vinylSongPage"),"vinylSongNext"),null);
@@ -238,6 +245,8 @@ TestCase {
         compare(play.mapToItem(bar,play.width/2,0).x,bar.transportCenter);
         verify(item("vinylBarQueue").visible);
         compare(findChild(bar,"vinylSongSave"),null);
+        compare(findChild(bar,"vinylBarDownload").visible,false,"the slim bar has no Download");
+        compare(findChild(bar,"vinylBarLike").visible,false,"the slim bar has no Like");
         verify(findChild(bar,"vinylBarVideo")!==null);
         mouseClick(item("vinylBarQueue"));
         compare(queueSpy.count,1);
@@ -268,12 +277,18 @@ TestCase {
         verify(item("vinylBarVolumeInline").visible);
         tryVerify(() => findChild(bar, "vinylBarMinimise") === null);
         compare(findChild(bar,"vinylSongSave"),null);
+        verify(item("vinylBarDownload").visible&&item("vinylBarLike").visible,"the full bar carries Download and Like");
+        verify(item("vinylBarDownload").x+item("vinylBarDownload").width<=item("vinylBarLike").x);
+        verify(item("vinylBarLike").x+item("vinylBarLike").width<=item("vinylBarVideo").x);
         verify(findChild(bar,"vinylBarVideo")!==null);
         compare(findChild(bar,"vinylBarLyrics"),null);
         compare(findChild(bar,"vinylSongPlay"),null);
         verify(item("vinylSongPageActions").visible);
-        compare(item("vinylSongSave").accessibleDescription,"For "+viewed.playingTrack.title);
-        compare(countNamed(host.contentItem,"vinylSongSave"),1);
+        compare(item("vinylSongPlaylist").accessibleDescription,"For "+viewed.playingTrack.title);
+        compare(countNamed(host.contentItem,"vinylSongPlaylist"),1);
+        compare(countNamed(host.contentItem,"vinylBarLike"),1);
+        compare(countNamed(host.contentItem,"vinylBarDownload"),1);
+        verify(!item("vinylSongSave").visible,"Like moved to the player bar");
     }
     function test_resolvingRetainsIdentityAndDisablesTransportUntilReady() {
         var owner=bar.pageData,track=owner.playingTrack,key=bar.currentSeekTrackKey;
@@ -503,9 +518,11 @@ TestCase {
         compare(countNamed(host.contentItem,"vinylBarVideo"),1);
         compare(findChild(item("vinylSongPage"),"vinylBarVideo"),null);
         verify(item("vinylBarNotes").iconSource.toString().endsWith("genius.png"));
-        var collection=item("vinylSongAddToCollections");
-        compare(collection.labelText,"Add to Collection");
-        verify(!collection.ToolTip.visible);
-        compare(collection.objectName,"vinylSongAddToCollections");
+        verify(!item("vinylSongAddToCollections").visible,"the song header no longer carries a collections button");
+        var playlist=item("vinylSongPlaylist");
+        verify(playlist.visible);
+        compare(playlist.accessibleName,"Add to playlist");
+        compare(playlist.ToolTip.text,"Add to playlist");
+        compare(item("vinylBarLike").ToolTip.text,"Like");
     }
 }

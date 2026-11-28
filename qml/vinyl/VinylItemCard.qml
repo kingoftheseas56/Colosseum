@@ -59,7 +59,7 @@ KeyboardAction {
     onContextRequested: cardMenu.popup(!hovered)
     showFocusFrame: false
     spaceActivates: albumPlayAvailable || artistRadioAvailable
-    readonly property string reason: item.reason || ""
+    readonly property string reason: Presentation.reason(item)
     readonly property string presentationKind: Presentation.kind(item)
     readonly property bool centerArtistCaption: presentationKind === "artists" && !wide && !songLine && !compactCaption
     readonly property string artistText: Presentation.artist(item)
@@ -82,7 +82,7 @@ KeyboardAction {
         : resumeCaption ? reason
         : presentationKind === "artists" ? (compactCaption && reason ? reason : showArtistKindLabel ? qsTr("Artist") : "")
         : presentationKind === "mixes" ? String(item.subtitle || qsTr("Made for you"))
-        : presentationKind === "radio" ? (item.subtitle && item.subtitle !== "Radio" ? String(item.subtitle) : qsTr("Keeps going"))
+        : presentationKind === "radio" ? (item.subtitle && item.subtitle !== "Radio" ? String(item.subtitle) : "")
         : presentationKind === "albums" ? Presentation.albumDetail(item, artistText)
         : compactCaption ? songCredit : artistText || (presentationKind === "songs" ? "" : String(item.subtitle || ""))
     readonly property real captionTop: copy.y

@@ -338,7 +338,7 @@ TestCase {
         var stationCard=findChild(page,"vinylCard_mixes-radio_2")
         verify(mixCard!==null && stationCard!==null)
         verify(!stationCard.wide, "Stations are square, self-contained cards")
-        compare(stationCard.captionDetail,"Keeps going")
+        compare(stationCard.captionDetail,"")
         var stationFace=findChild(stationCard,stationCard.objectName+"_cover")
         compare(String(stationFace.source).split("/").pop(),"vinyl-radio-face.png")
         // Self-contained: the face fills the card width and the caption sits under it.

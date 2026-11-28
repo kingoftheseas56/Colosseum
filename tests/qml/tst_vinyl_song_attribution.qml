@@ -122,33 +122,16 @@ TestCase {
     }
     function rail() { return findChild(page, "vinylSongSources"); }
 
-    function test_creditsUseDisplayedNotesAndDeduplicateAuthors() {
+    function test_noCreditsAreShownOnTheSongPage() {
+        compare(rail(), null, "no Sources/credits button");
+        compare(findChild(page, "vinylSourceAttributionSourcesAction"), null);
+        compare(findChild(page, "vinylSourceAttributionLrclibAction"), null);
+        compare(findChild(page, "vinylLyricsSourceCredit").visible, false, "no LRCLIB credit");
+        compare(findChild(page, "vinylGeniusAttribution").visible, false, "no annotation contributor credit");
         data.notes = {0: [note("101", [{id: "1", name: "First"}], 20),
-            note("102", [{id: "1", name: "First"}, {id: "2", name: "Second"}], 30)],
-            1: [note("103", [{id: "3", name: "Other passage"}], 40)]};
-        compare(rail().contributors.length, 2);
-        compare(rail().contributors[0].name, "First");
-        compare(rail().contributors[1].name, "Second");
-        compare(rail().annotationSourceUrl, "https://genius.com/101");
-        compare(rail().annotationSources.length, 2);
-        compare(rail().annotationSources[1], "https://genius.com/102");
-        compare(rail().lyricsSourceUrl, "https://lrclib.net");
-        compare(findChild(page, "vinylLyricsSourceCredit").visible, false);
+            note("102", [{id: "2", name: "Second"}], 30)]};
+        compare(findChild(page, "vinylSongSources"), null);
         compare(findChild(page, "vinylGeniusAttribution").visible, false);
-        data.activeNoteLine = 1;
-        compare(rail().contributors.length, 1);
-        compare(rail().contributors[0].name, "Other passage");
-        compare(rail().annotationSourceUrl, "https://genius.com/103");
-    }
-    function test_autoCreditsExcludeNotesThatAreNotShown() {
-        data.notes = {0: [note("101", [{id: "1", name: "Visible author"}], 20),
-            note("102", [{id: "2", name: "Filtered author"}], 1)]};
-        data.manualNoteLine = -1;
-        data.autoNotes = true;
-        tryCompare(findChild(page,"vinylNotesColumn"),"noteCount",1);
-        compare(rail().contributors.length, 1);
-        compare(rail().contributors[0].name, "Visible author");
-        compare(rail().annotationSourceUrl, "https://genius.com/101");
     }
     function test_underlinedLyricsOfferFullReadingWhenAutoCannotShowAnExcerpt() {
         data.timedLyrics = true;
@@ -186,52 +169,13 @@ TestCase {
         compare(body.text, ending.text);
         verify(!open.visible);
     }
-    function test_unqualifiedSongMatchDoesNotProduceSourceLink() {
-        data.activeNoteLine = -1;
-        compare(rail().contributors.length, 0);
-        compare(rail().annotationSourceUrl, "https://genius.com/songs/42");
-        data.annotationsStatus = "ambiguous";
-        compare(rail().annotationSourceUrl, "");
-        data.annotationsStatus = "loading";
-        compare(rail().annotationSourceUrl, "");
-        data.annotationsStatus = "ready";
-        data.geniusSongId = "42?other=1";
-        compare(rail().annotationSourceUrl, "");
-        data.geniusSongId = "42";
-        data.annotationCount = 0;
-        compare(rail().annotationSourceUrl, "");
-    }
-    function test_hiddenLyricsKeepPinAndClearDisplayedContributors() {
-        compare(rail().contributors.length, 1);
-        data.lyricsShown = false;
-        compare(rail().visible, true);
-        compare(rail().contributors.length, 0);
-        compare(data.manualNoteLine, 0);
-        data.lyricsShown = true;
-        compare(rail().contributors.length, 1);
-        data.videoShown = true;
-        compare(rail().visible, false);
-        compare(rail().contributors.length, 0);
-    }
     function test_desktopLayout_data() {
         return [
-            { tag: "1280x720", width: 1280, height: 720, coverSize: 416, overlay: true,
+            { tag: "1280x720", width: 1280, height: 720, coverSize: 416,
                 lyricsX: 290.08, notesX: 913.92 },
-            { tag: "1688x1008", width: 1688, height: 1008, coverSize: 540, overlay: false,
+            { tag: "1688x1008", width: 1688, height: 1008, coverSize: 540,
                 lyricsX: 440.608, notesX: 1171.392 }
         ];
-    }
-    function visibleActions(container) {
-        var names = [];
-        for (var child of container.children) {
-            if (!child.visible)
-                continue;
-            if (typeof child.triggered === "function")
-                names.push(child.objectName);
-            else
-                names = names.concat(visibleActions(child));
-        }
-        return names;
     }
     function test_desktopLayout(size) {
         desktopWindow = desktopFactory.createObject(null,
@@ -244,100 +188,42 @@ TestCase {
         waitForRendering(desktop.contentItem);
         var song = desktop.song;
         var cover = findChild(song, "vinylSongPoster");
-        var title = findChild(song, "vinylSongTitle");
         var metadata = findChild(song, "vinylSongMetadata");
-        var band = findChild(song, "vinylSongMetadataBand");
-        var row = findChild(song, "vinylSongTrackActions");
         var lyrics = findChild(song, "vinylBarLyrics");
         var notes = findChild(song, "vinylBarNotes");
-        var sources = findChild(row, "vinylSongSources");
-        var info = findChild(sources, "vinylSourceAttributionSourcesAction");
         var coverAt = cover.mapToItem(song, 0, 0);
-        var rowTop = row.mapToItem(song, 0, 0).y;
-        var metadataAt = metadata.mapToItem(song, 0, 0);
+        var coverBottom = coverAt.y + cover.height;
         var lyricsAt = lyrics.mapToItem(song, 0, 0);
         var notesAt = notes.mapToItem(song, 0, 0);
         var barTop = desktop.hud.mapToItem(song, 0, 0).y;
-        var gap = barTop - rowTop - row.height;
-        var center = coverAt.y + cover.height / 2;
-        var stageCenter = (song.titleBarHeight + rowTop) / 2;
-        console.log("NOW_PLAYING", size.tag, "cover", coverAt.x, coverAt.y, cover.height,
-            "title/byline", metadataAt.y, findChild(song, "vinylSongArtist").mapToItem(song, 0, 0).y,
-            "row/bar", rowTop, barTop, "gap", gap, "center", center, stageCenter,
-            "pills", lyricsAt.x, lyricsAt.y, notesAt.x, notesAt.y);
         compare(cover.width, size.coverSize);
         compare(cover.height, size.coverSize);
-        verify(Math.abs(center - stageCenter) <= 4, "Cover must be centred between top bar and actions");
-        verify(gap >= 24 && gap <= 40, "Gap above full player: " + gap);
         compare(lyricsAt.y, 76);
         compare(notesAt.y, 76);
-        verify(Math.abs(lyricsAt.x - size.lyricsX) < 0.5);
+        verify(Math.abs(lyricsAt.x - size.lyricsX) < 0.5, "lyricsX " + lyricsAt.x);
         verify(Math.abs(notesAt.x - size.notesX) < 0.5);
-        var strayAttributionActions = visibleActions(metadata).filter(name => name.startsWith("vinylSourceAttribution"));
-        compare(visibleActions(row).concat(strayAttributionActions),
-            ["vinylSongDownload", "vinylSongSave", "vinylSongPlaylist", "vinylSourceAttributionSourcesAction"],
-            "Exactly four icons in the track action row, with no separate attribution row");
-        compare(findChild(song, "vinylSourceAttributionLrclibAction"), null);
-        compare(band.visible, size.overlay);
-        var coverBottom = coverAt.y + cover.height;
-        if (size.overlay) {
-            compare(band.width, cover.width);
-            verify(title.mapToItem(song, 0, 0).y < coverBottom);
-            verify(metadataAt.y + metadata.height <= coverBottom);
-        } else {
-            verify(metadataAt.y > coverBottom);
+        // The old look: song, then artist and album, all below the artwork.
+        var names = ["vinylSongTitle", "vinylSongArtist", "vinylSongAlbum"];
+        for (var i = 0; i < names.length; ++i) {
+            var it = findChild(song, names[i]);
+            verify(it.visible && it.width > 0, names[i] + " is shown");
+            verify(it.mapToItem(song, 0, 0).y >= coverBottom, names[i] + " starts below the cover");
         }
-        verify(metadataAt.y + metadata.height < rowTop);
+        compare(findChild(song, "vinylSongMetadataBand"), null, "nothing is laid over the artwork");
+        var metadataBottom = metadata.mapToItem(song, 0, metadata.height).y;
+        verify(metadataBottom <= barTop, "Title block clears the player bar");
+        var above = coverAt.y - song.titleBarHeight, below = song.stageBottom - metadataBottom;
+        verify(Math.abs(above - below) <= 4, "Cover and title block are balanced: " + above + " vs " + below);
+        compare(findChild(song, "vinylSongTrackActions"), null, "the 4-icon row is gone");
+        compare(findChild(song, "vinylSongSources"), null);
+        verify(!findChild(song, "vinylSongAddToCollections").visible);
+        verify(findChild(desktop.hud, "vinylBarDownload").visible);
+        verify(findChild(desktop.hud, "vinylBarLike").visible);
 
         var coverAction = findChild(cover, "vinylSongOpenAlbumFromCover");
         var artist = findChild(metadata, "vinylArtistLink_0");
         compare(coverAction.nextItemInFocusChain(true), artist);
         var album = findChild(metadata, "vinylSongAlbum");
         compare(artist.nextItemInFocusChain(true), album);
-        compare(album.nextItemInFocusChain(true), findChild(row, "vinylSongDownload"));
-
-        mouseClick(info);
-        var popup = sources.sourcesPopupControl;
-        tryCompare(popup, "opened", true);
-        var popupAt = popup.parent.mapToItem(song, popup.x, popup.y);
-        verify(popupAt.x >= coverAt.x + cover.width || popupAt.x + popup.width <= coverAt.x,
-            "Sources popup must clear the artwork");
-        verify(popupAt.y + popup.height <= rowTop, "Sources popup opens upwards from the button");
-        compare(sources.sourceEntries[0].label, "LRCLIB lyrics");
-        var contributors = findChild(popup.contentItem, "vinylSourceAttributionContributorsLink");
-        verify(contributors.visible);
-        verify(contributors.enabled);
-        waitForRendering(contributors);
-        mouseClick(contributors);
-        tryCompare(sources.contributorsPopupControl, "opened", true);
-        verify(!popup.opened);
-        keyClick(Qt.Key_Escape);
-        tryCompare(sources.contributorsPopupControl, "opened", false);
-        tryCompare(info, "activeFocus", true);
-    }
-    function test_sourceRailFitsBelowArtworkAndAbovePageBottom() {
-        var poster = findChild(page, "vinylSongPoster");
-        var heights = [620, 500, 400, 320];
-        data.playingTrack = {title: "An original song title spanning several lines", artists: ["Original artist"]};
-        for (var i = 0; i < heights.length; ++i) {
-            page.height = heights[i];
-            wait(0);
-            var top = rail().mapToItem(page, 0, 0).y;
-            verify(top > poster.mapToItem(page, 0, poster.height).y);
-            verify(top + rail().height <= page.height, "Source icons must stay above the player at " + heights[i]);
-        }
-    }
-    function test_autoHoldKeepsItsOwnAttributionAcrossAnUnannotatedLine() {
-        var column=findChild(page,"vinylNotesColumn");
-        data.position=10;data.autoNotes=true;data.manualNoteLine=-1;
-        tryCompare(column,"noteCount",1);
-        compare(rail().contributors[0].name,"First");
-        data.activeNoteLine=-1;data.position=11;
-        verify(column.visible,"The reading interval must survive a gap in annotated lyrics");
-        compare(column.shownLineIndex,0);
-        compare(rail().contributors[0].name,"First");
-        data.position=column.automaticUntilMs/1000+0.1;
-        tryCompare(column,"visible",false);
-        compare(rail().contributors.length,0);
     }
 }

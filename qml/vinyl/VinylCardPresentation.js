@@ -21,8 +21,12 @@ function artist(item) {
     return names(track.artists) || names(item.artistRefs) || names(album.artists)
         || String(item.row && item.row.artist || "");
 }
+// "Listeners of X also play Y" is evidence copy, never shown on a card.
+function reason(item) {
+    var value = String(item.reason || "");
+    return /^Listeners of /.test(value) ? "" : value;
+}
 function albumDetail(item, artistText) {
-    if (item.anchorReason && item.reason) return String(item.reason);
     var record = item.record || item.album || {};
     var hints = item.hints || {};
     var year = String(item.year || record.year || hints.year || "");
@@ -42,9 +46,10 @@ function isCurrentSong(item, session) {
 function secondary(item, artistText) {
     var values = [];
     if (item.unavailable) values.push("Unavailable");
-    if (item.reason) values.push(String(item.reason));
+    var reasonText = reason(item);
+    if (reasonText) values.push(reasonText);
     var subtitle = String(item.subtitle || "");
-    if (subtitle && subtitle !== item.reason
+    if (subtitle && subtitle !== reasonText
         && !(kind(item) === "songs" && subtitle === artistText)) values.push(subtitle);
     return values.join("\n");
 }

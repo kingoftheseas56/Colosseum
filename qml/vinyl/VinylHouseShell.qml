@@ -474,8 +474,7 @@ WorldPage {
                         {key: "albums-for-you", iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/>'},
                         {key: "because-you-played", iconPaths: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>'},
                         {key: "deep-cuts", iconPaths: '<path d="m12 2 8 10-8 10-8-10Z"/>'},
-                        {key: "rediscover", iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'},
-                        {key: "artists-like-yours", iconPaths: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2Z"/>'}
+                        {key: "rediscover", iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'}
                     ]
                     delegate: VinylShelf {
                         required property var modelData

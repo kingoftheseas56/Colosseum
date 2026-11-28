@@ -1,4 +1,5 @@
 #include "VinylBackendSession.h"
+#include <QDebug>
 #include "QueueSessionCoordinator.h"
 #include "ColosseumMpvBridge.h"
 #include "MpvSidecarReference.h"
@@ -711,6 +712,10 @@ bool VinylBackendSession::videoSwitchCancellable() const {
         &&!resourceExpired(m_audioResource.value("url").toString());
 }
 void VinylBackendSession::toggleVideo() {
+    // Diagnostic (R3-4): one line per click so a silent no-op names its guard.
+    qInfo().noquote()<<QString("[vinyl-video] toggle shutdown=%1 profile=%2 torrentBusy=%3 busy=%4 request=%5 cancellable=%6 loaded=%7 active=%8 hasVideo=%9")
+        .arg(m_shutdown).arg(m_profileActive).arg(torrentBusy()).arg(m_videoBusy).arg(m_videoRequest)
+        .arg(videoSwitchCancellable()).arg(m_loaded).arg(m_videoActive).arg(hasVideo());
     if(m_shutdown||!m_profileActive||torrentBusy())return;
     if(m_videoBusy&&m_videoRequest>=0) {
         if(!videoSwitchCancellable())return;

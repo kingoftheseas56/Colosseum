@@ -1966,7 +1966,9 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
         if(discoveryShelf){work.similarArtistCards=preferred;continue;}
         if(section=="from-your-artists")crateAlbums=preferred;else if(section=="quick-picks")crateSongs=preferred;
         if(section!="related-discoveries")work.rowCandidates[section]=preferred;
-        if(preferred.size()>12)preferred=preferred.mid(0,12);if(preferred.isEmpty())continue;
+        // The Spin pages through its three lists, so they keep twice what one page shows.
+        const int keep=(section=="quick-picks"||section=="from-your-artists"||section=="related-discoveries")?24:12;
+        if(preferred.size()>keep)preferred=preferred.mid(0,keep);if(preferred.isEmpty())continue;
         if(section=="quick-picks"){work.quickPicks=preferred;continue;}
         prior.clear();for(const auto &card:preferred)prior.insert(card.toMap().value("key").toString());
         bool stale=false;QString fetched;

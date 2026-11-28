@@ -25,13 +25,33 @@ Item {
     readonly property int pageCount: Math.ceil((items ? items.length : 0)/pageSize)
     readonly property var pageItems: items ? items.slice(page*pageSize,(page+1)*pageSize) : []
     readonly property int currentPage:page
+    // Albums and artists scroll as one continuous row; songs page in a grid of 12.
+    readonly property bool scrolling: view !== "songs"
+    readonly property int firstIndex: scrolling ? 0 : page*pageSize
+    readonly property real railPad: scrolling ? 3 : 0
+    readonly property real stride: tileSize + grid.columnSpacing
+    readonly property real maxScroll: Math.max(0, rail.contentWidth - rail.width)
+    readonly property real settledX: scrollAnim.running ? scrollAnim.to : rail.contentX
+    readonly property bool canGoBack: scrolling ? settledX > 0.5 : page > 0
+    readonly property bool canGoNext: scrolling ? settledX < maxScroll - 0.5 : page + 1 < pageCount
     implicitHeight: header.height + (grid.height > 0
         ? 20 + grid.height + (hasSongPanel ? 2 * songInsetY : 0) : 0)
     signal activateRequested(var item)
     signal openRequested(var item)
     signal radioRequested(var item)
     signal feedbackRequested(var item,string action)
-    onViewChanged: { if(["songs","albums","artists"].indexOf(view)<0) view="songs"; page=0; }
+    onViewChanged: { if(["songs","albums","artists"].indexOf(view)<0) view="songs"; page=0; scrollAnim.stop(); rail.contentX=0; }
+    onMaxScrollChanged: if (!scrollAnim.running && rail.contentX > maxScroll) rail.contentX = maxScroll
+    function step(direction) {
+        if (!scrolling) { page += direction; return; }
+        var base = scrollAnim.running ? scrollAnim.to : rail.contentX;
+        var target = Math.max(0, Math.min(maxScroll, (Math.round(base / stride) + direction * columns) * stride));
+        scrollAnim.stop();
+        scrollAnim.from = rail.contentX;
+        scrollAnim.to = target;
+        scrollAnim.duration = Window.window && Window.window["reducedMotion"] === true ? 0 : 260;
+        scrollAnim.start();
+    }
     onPageCountChanged:clampPage()
     onPageChanged:clampPage()
     function clampPage() { var bounded=Math.max(0,Math.min(page,pageCount-1)); if(page!==bounded) page=bounded; }
@@ -78,8 +98,8 @@ Item {
         }
         Row {
             anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter; spacing:6
-            PageArrow { objectName:"vinylSpinPrevious"; glyph:"\u2039"; accessibleName:qsTr("Previous"); enabled:root.page>0; onTriggered:root.page-- }
-            PageArrow { objectName:"vinylSpinNext"; glyph:"\u203a"; accessibleName:qsTr("Next"); enabled:root.page+1<root.pageCount; onTriggered:root.page++ }
+            PageArrow { objectName:"vinylSpinPrevious"; glyph:"\u2039"; accessibleName:qsTr("Previous"); enabled:root.canGoBack; onTriggered:root.step(-1) }
+            PageArrow { objectName:"vinylSpinNext"; glyph:"\u203a"; accessibleName:qsTr("Next"); enabled:root.canGoNext; onTriggered:root.step(1) }
         }
     }
     Loader {
@@ -93,21 +113,35 @@ Item {
             radius: 15
         }
     }
+    Flickable {
+        id:rail
+        objectName:"vinylSpinRail"
+        x:-root.railPad; y:header.height + 20 - root.railPad
+        width:root.width + 2*root.railPad
+        height:grid.y + grid.height + (root.hasSongPanel ? root.songInsetY : root.railPad)
+        contentWidth:grid.x + grid.width + root.railPad
+        contentHeight:height
+        clip:root.scrolling
+        interactive:root.scrolling
+        flickableDirection:Flickable.HorizontalFlick
+        boundsBehavior:Flickable.StopAtBounds
+        NumberAnimation { id:scrollAnim; target:rail; property:"contentX"; easing.type:Easing.OutCubic }
     Grid {
         id:grid
-        x: root.hasSongPanel ? root.songInsetX : 0
-        y: header.height + 20 + (root.hasSongPanel ? root.songInsetY : 0)
-        columns:root.columns
+        x: root.hasSongPanel ? root.songInsetX : root.railPad
+        y: (root.hasSongPanel ? root.songInsetY : 0) + root.railPad
+        columns:root.scrolling ? Math.max(1, (root.items || []).length) : root.columns
         columnSpacing:root.view==="songs" ? 20 : 18
         rowSpacing:8
         Repeater {
-            model:Math.max(0,Math.min(root.pageSize,(root.items || []).length-root.page*root.pageSize))
+            model:root.scrolling ? (root.items || []).length
+                : Math.max(0,Math.min(root.pageSize,(root.items || []).length-root.page*root.pageSize))
             delegate:Loader {
                 id:entry
                 readonly property var modelData: root.items[itemIndex]
                 onModelDataChanged: if (root.view === "songs" && item && item.dismissContextMenu) item.dismissContextMenu()
                 required property int index
-                readonly property int itemIndex:root.page*root.pageSize+index
+                readonly property int itemIndex:root.firstIndex+index
                 width: root.view === "songs"
                     ? Math.max(0, (root.width - 2 * root.songInsetX - 2 * grid.columnSpacing) / 3) : root.tileSize
                 height:item ? item.implicitHeight : 0
@@ -191,9 +225,10 @@ Item {
             }
         }
     }
+    }
     Rectangle {
-        visible:root.view!=="songs" && root.pageItems.length>0
-        x:root.width*0.92; y:grid.y; width:root.width*0.08; height:grid.height
+        visible:root.view!=="songs" && root.pageItems.length>0 && root.canGoNext
+        x:root.width*0.92; y:rail.y+grid.y; width:root.width*0.08; height:grid.height
         gradient:Gradient { orientation:Gradient.Horizontal; GradientStop { position:0; color:"transparent" } GradientStop { position:1; color:"#06070b" } }
     }
 }

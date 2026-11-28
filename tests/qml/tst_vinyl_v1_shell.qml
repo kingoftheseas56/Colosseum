@@ -356,7 +356,28 @@ TestCase {
         gateData.tastePickerOpen=false;tryCompare(shelf,"homePageVisible",true);
         gateData.v1HomeRows=original;
     }
-    function test_becauseYouPlayedUsesExistingAlbumCaptionForReason() {
+    function test_homeHasNoArtistsLikeTheOnesYouLoveRow() {
+        const original = gateData.v1HomeRows;
+        try {
+            gateData.v1HomeRows = original.concat([{key:"v1:artists-like-yours", homeKey:"artists-like-yours",
+                title:"Artists like the ones you love", items:cards("artists", 8)}]);
+            wait(50);
+            compare(findChild(view, "vinylHomeRow_artists-like-yours"), null);
+            const sidebar = findChild(view, "vinylHomeRowIndexSidebar");
+            verify(sidebar.visibleRows.every(row => row.key !== "artists-like-yours"));
+            for (const text of collectText(view))
+                verify(text.indexOf("Artists like the ones you love") < 0);
+        } finally {
+            gateData.v1HomeRows = original;
+        }
+    }
+    function collectText(node) {
+        let texts = [];
+        if (node.visible && typeof node.text === "string") texts.push(node.text);
+        for (const child of (node.children || [])) texts = texts.concat(collectText(child));
+        return texts;
+    }
+    function test_becauseYouPlayedAlbumCaptionIsTheArtistNotTheReason() {
         const original = gateData.v1HomeRows;
         const title = "More like 50 Cent";
         const reason = "Listeners of 50 Cent also play Lloyd Banks";
@@ -366,7 +387,10 @@ TestCase {
                 title:title, items:[album]}]);
             const card = findChild(view, "vinylCard_v1:because-you-played_0");
             verify(card !== null);
-            compare(card.captionDetail, reason);
+            verify(card.captionDetail.indexOf("Listeners of") < 0);
+            verify(card.accessibleName.indexOf("Listeners of") < 0);
+            verify(card.accessibleDescription.indexOf("Listeners of") < 0);
+            compare(card.captionDetail, card.artistText);
         } finally {
             gateData.v1HomeRows = original;
         }
@@ -438,7 +462,7 @@ TestCase {
             {tag:"spin", cardId:"vinylSpinTile_0", primary:"open"},
             {tag:"because-you-played", cardId:"vinylCard_v1:because-you-played_0", primary:"activate"},
             {tag:"rediscover", cardId:"vinylCard_v1:rediscover_0", primary:"activate"},
-            {tag:"artists-like-yours", cardId:"vinylCard_v1:artists-like-yours_0", primary:"activate"},
+            {tag:"deep-cuts", cardId:"vinylCard_v1:deep-cuts_0", primary:"activate"},
             {tag:"see-all", cardId:"vinylListCard_0", primary:"activate"}
         ];
     }
@@ -541,7 +565,7 @@ TestCase {
             var tile=findChild(view,"vinylCard_v1:mixes-radio_0");
             scrollToCard(tile);
             verify(!tile.wide);
-            compare(tile.captionDetail,"Keeps going");
+            compare(tile.captionDetail,"");
             compare(findChild(tile,tile.objectName+"_artistRadio"),null);
             mouseClick(tile,20,80);
             compare(gateData.actions.length,1);

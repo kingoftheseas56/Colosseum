@@ -36,7 +36,7 @@ Item {
     readonly property real transportCenter: slim
         ? nowPlaying.x + slimIdentityWidth + (slimTight ? 4 : 12) + transport.width / 2
         : narrow ? width - 18 - transport.width / 2
-        : Math.min(width / 2, toolsLeft - transport.width / 2 - 5)
+        : Math.min(width / 2, songToolsLeft - transport.width / 2 - 5)
     readonly property bool busy: !!pendingSong || pageData.sourceState === "finding" || pageData.sourceState === "retrying"
         || pageData.sourceState === "resolving" || (slim && pageData.sourceState === "buffering")
     readonly property bool videoBusy: !pendingSong && pageData.videoBusy === true
@@ -45,6 +45,19 @@ Item {
     readonly property real toolsLeft: slim ? minimiseLeft - toolsStep * (shellControls ? 0 : showVideoTool ? 2 : 1) : width - 281
     // A phone-narrow slim bar has no room for it (phones have hardware volume keys).
     readonly property bool showVolumeTool: !slim || width >= 340
+    // Download and Like sit just left of the video tool on the full song bar only.
+    readonly property real songToolsLeft: slim ? toolsLeft : toolsLeft - 2 * toolsStep
+    readonly property bool downloadSupported: !!songData && songData.canDownloadPlayingSong === true
+        && typeof songData.downloadPlayingSong === "function"
+        && !!songData.playingTrack && songData.playingTrack.available !== false
+    readonly property bool songDownloaded: !!songData && songData.downloadedPlayingSong === true
+    readonly property bool canToggleSaved: !!songData && songData.personalEnabled === true
+        && typeof songData.togglePlayingSongSaved === "function"
+    readonly property bool songSaved: {
+        if (!songData) return false
+        var state = songData.songIsSaved
+        return typeof state === "function" ? !!state.call(songData) : state === true
+    }
     readonly property real volumeLeft: slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + 95
     readonly property bool volumeMuted: pageData.mute === true || Number(pageData.volume) <= 0
     readonly property real toolsTop: slim ? (height - 40) / 2 : narrow ? 74 : 14
@@ -93,6 +106,8 @@ Item {
             "youtube": "<rect x=\"2\" y=\"4\" width=\"16\" height=\"12\" rx=\"3\"/><path d=\"m8 7 5 3-5 3z\"/>",
             "down": "<path d=\"m5 8 5 5 5-5\"/>",
             "local": "<circle cx=\"10\" cy=\"10\" r=\"7\"/><circle cx=\"10\" cy=\"10\" r=\"1.7\"/><path d=\"M5 10a5 5 0 0 1 5-5\"/>",
+            "download": "<path d=\"M10 3.500v9M6.200 9l3.800 3.800L13.800 9M4 16.200h12\"/>",
+            "downloaded": "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"m6.800 10.200 2.300 2.300 4.200-4.600\"/>",
             "unknown": "<path d=\"M8 14V4l8-1v9M8 7l8-1\"/><ellipse cx=\"5.5\" cy=\"14\" rx=\"2.5\" ry=\"2\"/><ellipse cx=\"13.5\" cy=\"12\" rx=\"2.5\" ry=\"2\"/>"
         };
         return "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="' + (selected ? theme.gold : theme.inkDim) + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + paths[key] + '</svg>');
@@ -388,6 +403,34 @@ Item {
             font.pixelSize: 10
             color: theme.inkDimmer
         }
+    }
+    Tool {
+        objectName: "vinylBarDownload"
+        visible: !root.slim
+        x: root.songToolsLeft
+        y: root.toolsTop
+        enabled: root.downloadSupported && !root.songDownloaded && !root.pendingSong
+        glyph: root.songDownloaded ? "downloaded" : "download"
+        selected: root.songDownloaded
+        accessibleName: root.songDownloaded ? qsTr("Downloaded") : qsTr("Download")
+        ToolTip.text: accessibleName
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        onTriggered: if (typeof root.songData.downloadPlayingSong === "function") root.songData.downloadPlayingSong()
+    }
+    Tool {
+        objectName: "vinylBarLike"
+        visible: !root.slim
+        x: root.songToolsLeft + root.toolsStep
+        y: root.toolsTop
+        enabled: root.canToggleSaved && !root.pendingSong
+        symbol: root.songSaved ? "saved" : "save"
+        selected: root.songSaved
+        accessibleName: root.songSaved ? qsTr("Unsave") : qsTr("Save")
+        ToolTip.text: root.songSaved ? qsTr("Unlike") : qsTr("Like")
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        onTriggered: if (typeof root.songData.togglePlayingSongSaved === "function") root.songData.togglePlayingSongSaved()
     }
     Tool {
         objectName: "vinylBarVideo"

@@ -446,7 +446,9 @@ Item {
     }
     readonly property bool hasLyrics: lyrics.length > 0
     readonly property bool hasNotes: Object.keys(notes).length > 0
-    readonly property bool hasVideo: backend.hasVideo
+    // The related-video lookup can finish before the audio opens. The HUD
+    // must not offer a switch until the backend can preserve the current audio.
+    readonly property bool hasVideo: backend.hasVideo && backend.loaded
     readonly property bool torrentAvailable: backend.torrentAvailable
     readonly property bool torrentBusy: backend.torrentBusy
     readonly property string torrentError: backend.torrentError

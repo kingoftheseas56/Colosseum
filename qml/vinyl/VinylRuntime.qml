@@ -285,6 +285,7 @@ Item {
         if(!session.videoBusy)cancelPendingVideoOpen(false);
     }
     function requestHudVideo() {
+        console.info("[vinyl-video] request page="+page+" canEnter="+canEnterVinyl+" visible="+visible+" lifecycle="+lifecycleActive+" search="+(searchOpen||artistSearchOpen)+" pending="+!!pendingVideoOpen+" hasVideo="+session.hasVideo+" loaded="+session.loaded)
         if(!canEnterVinyl || !visible || !lifecycleActive || searchOpen || artistSearchOpen)return;
         if(pendingVideoOpen){cancelPendingVideoOpen(true);return;}
         if(session.videoBusy || session.videoShown || (page==="song" && (!browsingSong || browseSong.isCurrent))){

@@ -46,8 +46,12 @@ YTM_VIDEO_TYPES = frozenset({
     "MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC",
 })
 LRCLIB_ENDPOINT = "https://lrclib.net/api/get"
+LRCLIB_SEARCH_ENDPOINT = "https://lrclib.net/api/search"
 LRCLIB_USER_AGENT = "Colosseum Vinyl/2.0 (first-party lyrics lookup)"
 LRCLIB_TIMEOUT_SECONDS = 8
+# Leave headroom under the native provider's 12-second lyrics deadline.
+LRCLIB_LOOKUP_SECONDS = 10
+LRCLIB_MAX_SEARCH_RECORDS = 20
 LRCLIB_MAX_RESPONSE_BYTES = 512 * 1024
 LRCLIB_MAX_METADATA_CHARS = 300
 LRCLIB_MAX_LYRICS_CHARS = 256 * 1024
@@ -3119,8 +3123,102 @@ def _validated_lrclib_record(value):
     return {key: ("" if key == "albumName" and value[key] is None else value[key]) for key in required}
 
 
+# Keep matching in sync with VinylLyricsService's native validation. Only strip
+# presentation tags, not identity-changing tags such as Live, Remix or Acoustic.
+_LYRICS_SUFFIX_BODY = r"(?:(?!\s+[-–—]\s+)[^\[\]()])+"
+_LYRICS_SUFFIX = re.compile(
+    r"\s*(?:[\[(](?P<bracket>[^\[\]()]+)[\])]|\s+[-–—]\s+(?P<dash>" + _LYRICS_SUFFIX_BODY + r")"
+    r"|(?:,\s*|\s+)(?P<feature>(?:feat(?:uring)?|ft)\.?\s+" + _LYRICS_SUFFIX_BODY + r"))\s*$", re.I
+)
+_LYRICS_TAG = re.compile(
+    r"(?:(?:feat(?:uring)?|ft)\.?\s+.+|(?:\d{4} )?remaster(?:ed)?(?: \d{4})?"
+    r"|(?:explicit|clean)(?: version)?|(?:(?:original|album|single) )?version)", re.I
+)
+_LYRICS_FEATURE_CREDIT = re.compile(r"\s+[\[(]?(?:feat(?:uring)?|ft)\.?\s+", re.I)
+_LYRICS_ARTIST_SEPARATOR = re.compile(r",\s*|" + _LYRICS_FEATURE_CREDIT.pattern, re.I)
+
+
+def _lyrics_base_title(text):
+    while match := _LYRICS_SUFFIX.search(text):
+        label = (match["bracket"] or match["dash"] or match["feature"]).strip()
+        if not _LYRICS_TAG.fullmatch(label):
+            break
+        text = text[:match.start()].rstrip()
+    return text
+
+
+def _lyrics_key(text):
+    text = unicodedata.normalize("NFKD", text).casefold()
+    return " ".join("".join(
+        c if c.isalnum() else " " for c in text
+        if unicodedata.category(c)[0] != "M" and c not in "'’‘"
+    ).split())
+
+
+def _lyrics_primary_artist(text):
+    return _LYRICS_ARTIST_SEPARATOR.split(text, maxsplit=1)[0].strip()
+
+
+def _lrclib_match(record, title_key, artist_name, duration):
+    artist = record["artistName"]
+    artist_key = _lyrics_key(artist_name)
+    primary_key = _lyrics_key(_LYRICS_FEATURE_CREDIT.split(artist_name, maxsplit=1)[0])
+    return (bool(title_key) and _lyrics_key(_lyrics_base_title(record["trackName"])) == title_key
+            and bool(artist_key) and (_lyrics_key(artist) == artist_key
+                 or (bool(primary_key) and _lyrics_key(_lyrics_primary_artist(artist)) == primary_key))
+            and abs(record["duration"] - duration) <= 5)
+
+
+_LRCLIB_MISSING = object()
+
+
+def _lrclib_json(endpoint, params, open_url, deadline):
+    timeout = min(LRCLIB_TIMEOUT_SECONDS, deadline - time.monotonic())
+    if timeout <= 0:
+        raise ProviderTimeoutError("LRCLIB request timed out.")
+    url = endpoint + "?" + urllib.parse.urlencode(params)
+    request_object = urllib.request.Request(
+        url,
+        headers={"User-Agent": LRCLIB_USER_AGENT, "Accept": "application/json"},
+    )
+    try:
+        with _measure("httpMs"), open_url(request_object, timeout=timeout) as response:
+            status = getattr(response, "status", None)
+            if status is None and hasattr(response, "getcode"):
+                status = response.getcode()
+            headers = getattr(response, "headers", None)
+            if status == 404:
+                return _LRCLIB_MISSING
+            if status in (429, 503):
+                raise RateLimitError(retry_after=_lrclib_retry_after(headers))
+            if status != 200:
+                raise ProviderUnavailableError("LRCLIB request failed.")
+            content_type = headers.get("Content-Type", "") if headers is not None else ""
+            if not isinstance(content_type, str) or content_type.split(";", 1)[0].strip().lower() != "application/json":
+                raise ProviderUnavailableError("LRCLIB returned an invalid response.")
+            body = response.read(LRCLIB_MAX_RESPONSE_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return _LRCLIB_MISSING
+        if exc.code in (429, 503):
+            raise RateLimitError(retry_after=_lrclib_retry_after(exc.headers)) from None
+        raise ProviderUnavailableError("LRCLIB request failed.") from None
+    except ProviderError:
+        raise
+    except Exception as exc:
+        if _is_timeout_exception(exc):
+            raise ProviderTimeoutError("LRCLIB request timed out.") from None
+        raise ProviderUnavailableError("LRCLIB is unavailable.") from None
+    if not isinstance(body, bytes) or len(body) > LRCLIB_MAX_RESPONSE_BYTES:
+        raise ProviderUnavailableError("LRCLIB returned an invalid response.")
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        raise ProviderUnavailableError("LRCLIB returned an invalid response.") from None
+
+
 def fetch_lyrics(request, opener=None):
-    """Fetch one bounded LRCLIB record for caller-supplied track metadata."""
+    """Try the release signature first, then search for the same recording."""
     if not isinstance(request, dict):
         raise InvalidArgumentError("Invalid lyrics request.")
     opaque_value = request.get("value")
@@ -3134,53 +3232,56 @@ def fetch_lyrics(request, opener=None):
     if (not isinstance(duration, (int, float)) or isinstance(duration, bool)
             or not 1 <= duration <= 3600 or not math.isfinite(duration)):
         raise InvalidArgumentError("Invalid lyrics request duration.")
-    params = {"track_name": track_name, "artist_name": artist_name, "duration": str(duration)}
-    if album_name:
-        params["album_name"] = album_name
-    url = LRCLIB_ENDPOINT + "?" + urllib.parse.urlencode(params)
-    request_object = urllib.request.Request(
-        url,
-        headers={"User-Agent": LRCLIB_USER_AGENT, "Accept": "application/json"},
-    )
     open_url = urllib.request.urlopen if opener is None else opener
-    try:
-        with _measure("httpMs"), open_url(request_object, timeout=LRCLIB_TIMEOUT_SECONDS) as response:
-            status = getattr(response, "status", None)
-            if status is None and hasattr(response, "getcode"):
-                status = response.getcode()
-            headers = getattr(response, "headers", None)
-            if status == 404:
-                return _lrclib_not_found()
-            if status in (429, 503):
-                raise RateLimitError(retry_after=_lrclib_retry_after(headers))
-            if status != 200:
-                raise ProviderUnavailableError("LRCLIB request failed.")
-            content_type = headers.get("Content-Type", "") if headers is not None else ""
-            if not isinstance(content_type, str) or content_type.split(";", 1)[0].strip().lower() != "application/json":
-                raise ProviderUnavailableError("LRCLIB returned an invalid response.")
-            body = response.read(LRCLIB_MAX_RESPONSE_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return _lrclib_not_found()
-        if exc.code in (429, 503):
-            raise RateLimitError(retry_after=_lrclib_retry_after(exc.headers)) from None
-        raise ProviderUnavailableError("LRCLIB request failed.") from None
-    except ProviderError:
-        raise
-    except Exception as exc:
-        if _is_timeout_exception(exc):
-            raise ProviderTimeoutError("LRCLIB request timed out.") from None
-        raise ProviderUnavailableError("LRCLIB is unavailable.") from None
-    if not isinstance(body, bytes) or len(body) > LRCLIB_MAX_RESPONSE_BYTES:
-        raise ProviderUnavailableError("LRCLIB returned an invalid response.")
-    try:
-        payload = json.loads(body)
-        record = _validated_lrclib_record(payload)
-    except ProviderError:
-        raise
-    except Exception:
-        raise ProviderUnavailableError("LRCLIB returned an invalid response.") from None
-    return {"source": "lrclib", "status": "found", "fetchedAt": now_iso(), "record": record}
+    deadline = time.monotonic() + LRCLIB_LOOKUP_SECONDS
+    title = _lyrics_base_title(track_name)
+    title_key = _lyrics_key(title)
+    params = {"track_name": track_name, "artist_name": artist_name, "duration": str(duration)}
+    exact = _lrclib_json(LRCLIB_ENDPOINT, dict(params, album_name=album_name) if album_name else params,
+                         open_url, deadline)
+
+    def eligible(record):
+        return _lrclib_match(record, title_key, artist_name, duration)
+
+    def has_text(record):
+        return any((record[key] or "").strip() for key in ("syncedLyrics", "plainLyrics"))
+
+    def found(record):
+        return {"source": "lrclib", "status": "found", "fetchedAt": now_iso(), "record": record}
+
+    if exact is not _LRCLIB_MISSING:
+        record = _validated_lrclib_record(exact)
+        # Retain the definitive instrumental status of an exact lookup, but
+        # never select an instrumental search result for a vocal recording.
+        if eligible(record) and (record["instrumental"] or has_text(record)):
+            return found(record)
+    if album_name and (exact is _LRCLIB_MISSING or _lyrics_key(_lyrics_base_title(album_name)) == title_key):
+        retry = _lrclib_json(LRCLIB_ENDPOINT, params, open_url, deadline)
+        if retry is not _LRCLIB_MISSING:
+            record = _validated_lrclib_record(retry)
+            if eligible(record) and not record["instrumental"] and has_text(record):
+                return found(record)
+
+    primary_artist = _LYRICS_FEATURE_CREDIT.split(artist_name, maxsplit=1)[0]
+    payload = _lrclib_json(LRCLIB_SEARCH_ENDPOINT,
+                           {"track_name": title or track_name, "artist_name": primary_artist}, open_url, deadline)
+    if payload is _LRCLIB_MISSING:
+        return _lrclib_not_found()
+    if not isinstance(payload, list):
+        raise ProviderUnavailableError("LRCLIB returned invalid search results.")
+    matches = []
+    for entry in payload[:LRCLIB_MAX_SEARCH_RECORDS]:
+        try:
+            record = _validated_lrclib_record(entry)
+        except ProviderUnavailableError:
+            continue
+        if eligible(record) and not record["instrumental"] and has_text(record):
+            matches.append(record)
+    if not matches:
+        return _lrclib_not_found()
+    return found(min(matches, key=lambda row: (
+        abs(row["duration"] - duration), not (row["syncedLyrics"] or "").strip(), row["id"])))
+
 
 def _video_title_key(text):
     if not isinstance(text, str):
