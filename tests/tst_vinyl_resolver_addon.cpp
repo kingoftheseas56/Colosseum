@@ -162,6 +162,12 @@ private slots:
         damaged.close();
         VinylResolverAddon recovered(&network, dir.path(), feed.url(), fixtureKey());
         QCOMPARE(recovered.archivePath(), firstArchive);
+
+        feed.publish("2026.11.23.2", "second fixture");
+        registry.install(feed.url().toString());
+        QTRY_COMPARE(installed.size(), 4);
+        VinylResolverAddon repaired(&network, dir.path(), feed.url(), fixtureKey());
+        QCOMPARE(repaired.archivePath(), secondArchive);
         registry.removeInstance(feed.url().toString());
         QVERIFY(!registry.isInstalled(resolverId));
         QVERIFY(!QFile::exists(firstArchive));
@@ -209,6 +215,20 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 65000);
         QVERIFY2(completed[0][0].toBool(), qPrintable(completed[0][1].toString()));
         QVERIFY(QFile::exists(resolver.archivePath()));
+
+        if (!qEnvironmentVariableIsSet("COLOSSEUM_VINYL_PYTHON")) return;
+        const QString helper = QFINDTESTDATA("../scripts/vinyl/provider.py");
+        QVERIFY(!helper.isEmpty());
+        VinylProvider provider(helper, nullptr, 1024 * 1024, {}, dir.filePath("cache"));
+        provider.setResolverArchive([&] { return resolver.archivePath(); });
+        QSignalSpy streams(&provider, &VinylProvider::completed);
+        const int play = provider.request("play", "resolve", "dQw4w9WgXcQ");
+        QVERIFY(play >= 0);
+        QTRY_COMPARE_WITH_TIMEOUT(streams.size(), 1, 90000);
+        QCOMPARE(streams[0][1].toInt(), play);
+        const auto failure = streams[0][3].toString();
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        QVERIFY(QUrl(streams[0][2].toMap().value("url").toString()).scheme() == "https");
     }
 };
 

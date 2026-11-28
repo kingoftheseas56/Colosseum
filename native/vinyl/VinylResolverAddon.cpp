@@ -198,6 +198,13 @@ void VinylResolverAddon::refresh(bool installing, bool installedOnly)
         if (installing) emit installationFinished(false, tr("yt-dlp is already being checked. Try again shortly."));
         return;
     }
+    // Reopen the verified index before comparing versions. A deleted or damaged
+    // active archive must be repairable even when the feed still has that version.
+    load();
+    if (installedOnly && m_current.isEmpty()) {
+        emit changed();
+        return;
+    }
     m_busy = true;
     m_error.clear();
     emit changed();

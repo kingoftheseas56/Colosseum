@@ -48,7 +48,8 @@ actual no-backup UUID across a fresh app process and writes a sanitized receipt.
 a signed loopback feed. It covers required Turntable, explicit yt-dlp installation,
 bad signatures and package hashes, update ordering, recovery from a damaged active
 package, uninstall and the missing-resolver playback gate. Set
-`COLOSSEUM_TEST_LIVE_YTDLP=1` to test installation from the production Worker.
+`COLOSSEUM_TEST_LIVE_YTDLP=1` to test installation from the production Worker. Also set `COLOSSEUM_VINYL_PYTHON`
+to the isolated runtime to verify resolution using that installed package.
 `colosseum.qml.vinyl_resolver_card` exercises the reusable card and prompt offscreen.
 Neither check substitutes for playing a song on the assembled app.
 
