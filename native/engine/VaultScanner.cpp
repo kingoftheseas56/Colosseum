@@ -882,11 +882,15 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
 
             auto commit = [&](const QList<VaultIndex::FileRow>& rows,
                               const QHash<QString, QString>& verifiedMissing = {},
-                              const QString& unverifiedRoot = {}) {
+                              const QString& unverifiedRoot = {},
+                              const QString& checkedRoot = {}, const QString& checkedVolume = {}) {
                 for (qsizetype first = 0; first < rows.size(); first += scanBatchSize) {
                     activity->processed += qMin(scanBatchSize, rows.size() - first);
-                    if (!send([publishRows, verifiedMissing, unverifiedRoot,
+                    if (!send([publishRows, verifiedMissing, unverifiedRoot, checkedRoot, checkedVolume,
                                batch = rows.sliced(first, qMin(scanBatchSize, rows.size() - first))] {
+                        // The batch may have waited through an immersive session.
+                        if (!checkedVolume.isEmpty() && volumeIdentity(checkedRoot) != checkedVolume)
+                            return false;
                         return publishRows(batch, verifiedMissing, unverifiedRoot);
                     })) return false;
                 }
@@ -993,7 +997,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         });
                         if (knownFile && !checkVolume(true)) return false;
                     }
-                    return commit(classified.rows, {}, *trusted ? QString() : root);
+                    return commit(classified.rows, {}, *trusted ? QString() : root, root, volume);
                 };
                 if (contentUri) {
                     const auto result = buildScan(root, scanIgnore, generation, cancel, kindOverrides, {}, scopePolicy);
@@ -1014,7 +1018,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 }
                 outcome.scanned = true;
                 if (!*trusted) {
-                    if (!commit(deferredMoves, {}, root)) return outcome;
+                    if (!commit(deferredMoves, {}, root, root, volume)) return outcome;
                     continue;
                 }
 
@@ -1051,7 +1055,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                                 && possibleMoves.value(key).size() == 1)
                                 verified.insert(key, ids.first());
                         }
-                        if (!commit(batch, verified)) return outcome;
+                        if (!commit(batch, verified, {}, root, volume)) return outcome;
                     }
                 }
                 if (!finishLocations(missing, false, root, volume)
