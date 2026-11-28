@@ -349,7 +349,55 @@ Item {
         if (restore!==false) Qt.callLater(function(){ if(list.visible) list.forceActiveFocus(Qt.PopupFocusReason) })
     }
 
-    function show(type, id, lbl, context, pickMode) {
+    // An explicit query uses a native search adapter instead of the ID-based
+    // stream providers. The same table, focus and row actions still apply.
+    property var querySource: null
+    property string sourceQuery: ""
+    property string fallbackQuery: ""
+    property string queryHandle: ""
+    property string queryError: ""
+    function cancelQuery() {
+        const handle = sheet.queryHandle;
+        sheet.queryHandle = "";
+        if (handle && sheet.querySource) sheet.querySource.cancelSearch(handle);
+    }
+    function startQuery(query) {
+        sheet.sourceQuery = query;
+        sheet.queryHandle = sheet.querySource.startSearch(sheet.subType, query);
+        if (!sheet.queryHandle) {
+            sheet.queryError = qsTr("No search source is enabled. Check Tankorent in Extensions.");
+            sheet.loading = false;
+        }
+    }
+    Connections {
+        target: sheet.querySource
+        function onRowsReady(handle, rows) {
+            if (handle !== sheet.queryHandle || !sheet.open) return;
+            const byHash = new Map(sheet.rows.map(row => [row.infoHash, row]));
+            for (const row of rows) {
+                const prior = byHash.get(row.infoHash);
+                if (!prior || row.seeders > prior.seeders) byHash.set(row.infoHash, row);
+            }
+            sheet.rows = Array.from(byHash.values()).sort((a, b) => b.seeders - a.seeders);
+        }
+        function onSearchFinished(handle, error) {
+            if (handle !== sheet.queryHandle || !sheet.open) return;
+            sheet.queryHandle = "";
+            if (!sheet.rows.length && sheet.fallbackQuery && !error) {
+                const fallback = sheet.fallbackQuery;
+                sheet.fallbackQuery = "";
+                sheet.startQuery(fallback);
+                return;
+            }
+            sheet.queryError = error;
+            sheet.loading = false;
+        }
+    }
+    function show(type, id, lbl, context, pickMode, query) {
+        sheet.cancelQuery();
+        sheet.sourceQuery = "";
+        sheet.fallbackQuery = "";
+        sheet.queryError = "";
         sheet.vaultLocalRows = [];
         sheet.homeServerProfileGeneration = -1;
         sheet.homeServerRows = [];
@@ -386,6 +434,16 @@ Item {
         sheet.smartPickInPlayer = sheet.smartPlayEnabled;
         sheet.open = true;
         sheet.gen += 1;
+        if (query && sheet.querySource) {
+            timeout.stop();
+            smartGraceTimer.stop();
+            smartCapTimer.stop();
+            sheet.askedNames = [query.provider];
+            sheet.fallbackQuery = query.fallback || "";
+            Qt.callLater(function(){ if (sheet.open) sourcesBack.forceActiveFocus(Qt.PopupFocusReason) });
+            sheet.startQuery(query.text);
+            return;
+        }
         sheet.homeServerProfileGeneration = sheet.homeServerSourceService ? sheet.homeServerSourceService.profileGeneration : -1;
         sheet.refreshHomeServerRows();
         sheet.refreshVaultLocalRows();
@@ -531,7 +589,10 @@ Item {
         sheet.homeServerRows = [];
         sheet.homeServerProfileGeneration = -1;
     }
-    Component.onDestruction: sheet.cancelNuvio()
+    Component.onDestruction: {
+        sheet.cancelNuvio()
+        sheet.cancelQuery()
+    }
 
     // Torrent warm-up (2026-07-31). The 2026-07-30 server warm-up starts the ENGINE
     // early but not the TORRENT: /create — join the DHT for THIS infohash, announce to
@@ -585,6 +646,7 @@ Item {
     }
 
     function hide() {
+        sheet.cancelQuery();
         sheet.gen += 1;
         if (sheet.smartPickInPlayer) sheet.cancelNuvio();
         sheet.closeSourceContext(false);
@@ -1018,7 +1080,7 @@ Item {
             namePrefix: "sourcesSheet"
             androidHost: sheet.androidHost
             phoneLayout: sheet.phoneLayout
-            message: sheet.smartPlayStatus || (sheet.loading ? "Finding sources…"
+            message: sheet.smartPlayStatus || sheet.queryError || (sheet.loading ? "Finding sources…"
                   : sheet.nuvioPending ? qsTr("Finding Nuvio sources…")
                   : (sheet.timedOut ? "Sources timed out. Try again."
                      : (sheet.askedCount === 0 && !sheet.nuvioAsked
@@ -1160,7 +1222,7 @@ Item {
                         width: parent.width
                         text: row.modelData.release
                         objectName: "sourceReleaseWide_" + row.index
-                        textFormat: (row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
+                        textFormat: (sheet.sourceQuery.length || row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
                         color: theme.ink; font.family: theme.ui; font.pixelSize: 14; elide: Text.ElideRight
                     }
                     Text {
@@ -1372,7 +1434,7 @@ Item {
                         width: parent.width
                         text: row.modelData.release || ""
                         objectName: "sourceReleasePhone_" + row.index
-                        textFormat: (row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
+                        textFormat: (sheet.sourceQuery.length || row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
                         color: theme.ink; font.family: theme.ui; font.pixelSize: 14
                         wrapMode: Text.WrapAnywhere
                         maximumLineCount: 2; elide: Text.ElideRight

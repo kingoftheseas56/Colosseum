@@ -33,6 +33,7 @@ Popup {
         returnFocus = window ? window.activeFocusItem : null;
     }
     onOpened: {
+        nameField.clear();
         if (playlistList.count > 0) {
             playlistList.currentIndex = 0;
             playlistList.forceActiveFocus(Qt.PopupFocusReason);
@@ -85,7 +86,7 @@ Popup {
                 width: Math.max(0, parent.width - 48)
                 height: parent.height
                 maximumLength: 80
-                placeholderText: "Create a new playlist"
+                placeholderText: qsTr("New playlist")
                 color: theme.ink
                 placeholderTextColor: theme.inkDimmer
                 font.family: theme.ui

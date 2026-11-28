@@ -179,6 +179,7 @@
 #include "player/streamserver.h"
 #include "torrent/TankorentSearchService.h"
 #include "vinyl/VinylTorrentProvider.h"
+#include "vinyl/VinylAlbumTorrents.h"
 #include "torrent/BookTorrentDownloader.h"
 #include "torrent/BookTorrents.h"
 #include "torrent/AudiobookTorrents.h"
@@ -1903,6 +1904,10 @@ int main(int argc, char *argv[]) {
     audiobooks->setTankorentEnabledCheck([sourceEnabled] {
         return sourceEnabled(QStringLiteral("colosseum.well.indexers"));
     });
+    auto *vinylAlbumTorrents = new VinylAlbumTorrents(new TankorentSearchService(searchNam, &backendServices),
+        torrentEngine, download, [sourceEnabled] { return sourceEnabled(QStringLiteral("colosseum.well.indexers")); },
+        &backendServices);
+    engine.rootContext()->setContextProperty(QStringLiteral("VinylAlbumTorrents"), vinylAlbumTorrents);
 #ifdef COLOSSEUM_NUVIO_PLUGINS
     const QString nuvioDirectory = instanceAppData + QStringLiteral("/extensions/nuvio");
     auto *nuvioRepos = new NuvioRepositoryStore(nuvioDirectory, NuvioNetwork::getRepositoryAsset,

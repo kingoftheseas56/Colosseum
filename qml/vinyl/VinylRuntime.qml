@@ -43,7 +43,38 @@ Item {
     readonly property bool canEnterVinyl: componentReady && session.profileActive && !session.shuttingDown
         && session.profileScope !== "" && !!session.source
     property string importStatus: ""
+    property var albumTorrentService: typeof VinylAlbumTorrents !== "undefined" ? VinylAlbumTorrents : null
+    property var pendingAlbumImports: []
+    readonly property bool albumSourcesOpen: !!albumSources.item && albumSources.item.open
+    readonly property bool albumSourcesAllowed: root.lifecycleActive && root.canEnterVinyl
+        && root.page === "album" && !root.openingAlbum && !root.searchOpen
+    onAlbumSourcesAllowedChanged: if (!albumSourcesAllowed && albumSourcesOpen) albumSources.item.hide()
+    function openAlbumSources(invoker) {
+        if (!albumSourcesAllowed || !albumTorrentService) return;
+        const release = session.shownEdition;
+        const artist = String((release.artists || []).join(" ") || release.artist || "").trim();
+        const title = String(release.name || "").trim();
+        if (!artist || !title) return;
+        const base = title.replace(/\s*(?:\(([^()]*)\)|\[([^\[\]]*)\]|\s+[–—-]\s+(.+))\s*$/, function (suffix) {
+            return /\b(deluxe|remaster(?:ed)?|anniversary|expanded|special edition)\b/i.test(suffix) ? "" : suffix;
+        }).trim();
+        albumSources.active = true;
+        if (!albumSources.item) return;
+        albumSources.item.show("music", "", title, {title: title, metaLine: artist}, "download", {
+            provider: "Tankorent", text: artist + " " + title,
+            fallback: base && base !== title ? artist + " " + base : ""
+        });
+        albumSources.item.focusReturnItem = invoker;
+    }
+    function importNextDownloadedAlbum() {
+        if (!canEnterVinyl || importing || session.pendingImportCeremony || !pendingAlbumImports.length) return;
+        const paths = pendingAlbumImports[0];
+        pendingAlbumImports = pendingAlbumImports.slice(1);
+        session.downloadNotice = "";
+        if (session.importFilesAsync(paths) < 0) session.downloadNotice = qsTr("Open the downloaded album from Downloads to import it.");
+    }
     readonly property bool importing: session.importing
+    onImportingChanged: if (!importing) Qt.callLater(root.importNextDownloadedAlbum)
     property var routeStack: []
     onRouteStackChanged: root.cancelPendingVideoOpen(true)
     property var feedbackRequest: null
@@ -795,6 +826,7 @@ Item {
             recommendations.refillHomeRadio(root.queuedAudioIds());
     }
     function goBack() {
+        if (albumSourcesOpen) return albumSources.item.requestEscape();
         if(pendingDiscoverItem) {root.cancelDiscoverItem();return true;}
         root.cancelPendingVideoOpen(true);
         if(videoFullscreen){exitVideoFullscreen();return true;}
@@ -1042,6 +1074,11 @@ Item {
         target:session
         function onPlaylistAddRequested(rows){if(root.canEnterVinyl)personalData.openAddPicker(rows);}
         function onProfileActiveChanged(){if(!root.canEnterVinyl)Qt.callLater(root.resetUnavailableSession);}
+        function onPendingImportCeremonyChanged() { Qt.callLater(root.importNextDownloadedAlbum); }
+        function onProfileGenerationChanged() {
+            root.pendingAlbumImports = [];
+            if (root.albumSourcesOpen) albumSources.item.hide();
+        }
     }
     VinylLiveArtistData {id:artistData;session:session}
     VinylBrowseSongData {id:browseSong;session:session}
@@ -1165,6 +1202,9 @@ Item {
         titleBarHeight: root.fullWindowDetails ? albumTitle.height : 0
         contentEndPadding:scrollInsets.endPadding
         opening: root.openingAlbum
+        enabled: !root.albumSourcesOpen
+        tankorentEnabled: !!root.albumTorrentService
+        onTankorentRequested: invoker => root.openAlbumSources(invoker)
         visible:root.canEnterVinyl && root.detailView===album;pageData:session;backdrop:root.chromeBackdrop;artistNavigationEnabled:true;shuffleEnabled:true;saveEnabled:true;scrollbarVisible:false;songNavigationEnabled:true;queueActionsEnabled:true
         onSongRequested: index => {var record=session.shownEdition.sourceAlbum;var flat=index;for(var d=0;d<session.shownDisc;d++)flat+=session.shownEdition.discs[d].length;if(flat>=0)root.showBrowseSong(record,flat,session.shownEditionId);}
         DetailBar {
@@ -1275,6 +1315,32 @@ Item {
         VinylWorldButton {id:catalogueRetry;objectName:"vinylCatalogueRetry";label:"Retry catalogue";symbol:"retry";backdrop:root.chromeBackdrop;visible:root.page==="artist" && artistData.online && !artistData.loading && !!artistData.catalogueError;onTriggered:if(artistData.catalogueService)artistData.catalogueService.retryArtist()}
         VinylWorldButton {id:retry;objectName:"vinylRetryTrack";label:"Retry track";symbol:"retry";backdrop:root.chromeBackdrop;visible:session.error!=="";onTriggered:session.retry()}
         VinylWorldButton {id:radioRetry;objectName:"vinylRadioRetry";label:"Retry radio";symbol:"retry";backdrop:root.chromeBackdrop;visible:root.canEnterVinyl && recommendations.homeRadioActive && recommendations.homeRadioState==="error";onTriggered:{session.browseError="";recommendations.refillHomeRadio(root.queuedAudioIds());}}
+    }
+    Loader {
+        id: albumSources
+        anchors.fill: parent
+        z: 60
+        active: false
+        sourceComponent: SourcesSheet {
+            anchors.bottomMargin: 0
+            backdrop: root.chromeBackdrop
+            querySource: root.albumTorrentService
+            onDownloadRequested: row => {
+                const started = root.albumSourcesAllowed && querySource.downloadAlbum(row, session.profileScope);
+                session.downloadNotice = started ? qsTr("Album download started.") : qsTr("Could not start the album download.");
+            }
+        }
+    }
+    Connections {
+        target: root.albumTorrentService
+        function onAlbumReady(profileScope, paths) {
+            if (!root.canEnterVinyl || profileScope !== session.profileScope) return;
+            root.pendingAlbumImports = root.pendingAlbumImports.concat([Array.from(paths)]);
+            root.importNextDownloadedAlbum();
+        }
+        function onAlbumFailed(profileScope, error) {
+            if (root.canEnterVinyl && profileScope === session.profileScope) session.downloadNotice = error;
+        }
     }
     VinylPlaylistPicker {id:playlistPicker;libraryData:personalData;backdrop:root.chromeBackdrop}
     Connections {target:session;function onProfileGenerationChanged(){playlistPicker.close();}}

@@ -53,6 +53,11 @@ Flickable {
         && typeof pageData.personalEnabled === "boolean"
         && typeof pageData.shownAlbumRows === "function"
         && typeof pageData.addRowsToPlaylist === "function"
+    property bool tankorentEnabled: false
+    readonly property bool tankorentAvailable: tankorentEnabled && !!sourceAlbum
+        && ["song", "playlist"].indexOf(String(sourceAlbum.type || "").toLowerCase()) < 0
+        && !!pageData.shownEdition.artist && !!pageData.shownEdition.name
+    signal tankorentRequested(Item invoker)
     readonly property bool personalTrackActionsVisible: trackSaveAvailable || trackPlaylistAvailable
     readonly property real personalTrackActionsWidth: personalTrackActionsVisible ? 80 : 0
     readonly property var albumActionModel: {
@@ -207,6 +212,9 @@ Flickable {
                         objectName: "vinylAlbum" + modelData
                         width: 40
                         height: 36
+                        ToolTip.text: accessibleName
+                        ToolTip.visible: hovered && (modelData === "Playlist" || modelData === "Queue")
+                        ToolTip.delay: 500
                         accessibleName: modelData === "Save" && root.pageData.saved ? "Saved"
                             : modelData === "Playlist" ? "Add album to playlist"
                             : modelData === "Next" ? "Play album next"
@@ -232,7 +240,7 @@ Flickable {
                             } else if (modelData === "Queue") {
                                 root.pageData.enqueueAlbum(root.pageData.shownAlbumId,false);
                             } else if (modelData === "Playlist") {
-                                root.pageData.addRowsToPlaylist(root.albumRowsForPlaylist());
+                                root.pageData.addRowsToPlaylist(root.albumRowsForPlaylist(), true);
                             } else {
                                 root.pageData.toggleSaved();
                             }
@@ -244,16 +252,27 @@ Flickable {
                             border.color: theme.edge
                         }
                         VinylControlIcon {
+                            objectName: parent.objectName + "Icon"
                             anchors.centerIn: parent
                             symbol: parent.modelData === "Play" ? "play"
                                 : parent.modelData === "Shuffle" ? "shuffle"
                                 : parent.modelData === "Save" ? (root.pageData.saved ? "saved" : "save")
-                                : parent.modelData === "Next" ? "playNext" : "queue"
+                                : parent.modelData === "Next" ? "playNext"
+                                : parent.modelData === "Playlist" ? "playlistAdd" : "queue"
                             color: parent.modelData === "Play" ? theme.biblioWashBottom
                                 : parent.modelData === "Save" && root.pageData.saved ? theme.gold
                                 : theme.inkDim
                         }
                     }
+                }
+                VinylWorldButton {
+                    id: tankorentAction
+                    objectName: "vinylAlbumTankorent"
+                    label: qsTr("Tankorent")
+                    backdrop: root.backdrop
+                    height: 36
+                    visible: root.tankorentAvailable
+                    onTriggered: root.tankorentRequested(tankorentAction)
                 }
             }
         }
@@ -337,7 +356,7 @@ Flickable {
                         }
                         VinylControlIcon {
                             anchors.centerIn: parent
-                            symbol: "queue"
+                            symbol: "playlistAdd"
                             color: theme.inkDim
                         }
                     }

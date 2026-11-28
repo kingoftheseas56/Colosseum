@@ -117,16 +117,10 @@ TestCase {
         host.pageData.setFixture("mounamela");
         verify(!item("vinylBarVideo").enabled);
         host.pageData.setSourceState("finding");
-        var youtube = item("vinylBarYouTube");
-        verify(youtube.pending);
-        verify(youtube.selected, "The fixture retains YouTube as its default source choice");
-        compare(youtube.accessibleName, "Use YouTube audio");
-        compare(youtube.accessibleDescription,
-                "YouTube is the default choice; current playback source is not confirmed");
+        compare(item("vinylBarYouTube"), null, "The song bar no longer has a source switch");
+        compare(item("vinylBarTankorent"), null, "Tankorent is an album action, not a song source");
         verify(bar.busy);
         host.pageData.setSourceState("playing");
-        verify(!youtube.pending);
-        verify(youtube.selected);
         verify(!bar.busy);
         host.pageData.position = host.pageData.duration / 2;
         compare(bar.seekFraction, 0.5);

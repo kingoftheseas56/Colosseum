@@ -790,6 +790,8 @@ qt_add_executable(colosseum
     torrent/BookTorrents.h
     torrent/AudiobookTorrents.cpp
     torrent/AudiobookTorrents.h
+    vinyl/VinylAlbumTorrents.cpp
+    vinyl/VinylAlbumTorrents.h
     torrent/ComicTorrentRanker.cpp
     torrent/ComicTorrentRanker.h
     torrent/ComicEditionIdentity.cpp

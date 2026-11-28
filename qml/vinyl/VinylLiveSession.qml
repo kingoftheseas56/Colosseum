@@ -277,10 +277,15 @@ Item {
     function toggleSongSaved(row) {return personalCommand("saveSong",{row:row,saved:!songSaved(row)}).ok;}
     function togglePlayingSongSaved() {return toggleSongSaved(playingPersonalRow);}
     function addPlayingSongToPlaylist() {addRowsToPlaylist([playingPersonalRow]);}
-    function addRowsToPlaylist(rows) {
-        if(!personalEnabled || !rows || !rows.length)return;
-        if(rows.some(row=>!personalRowAvailable(row))) {personalError="Some selected songs are unavailable. Add the available songs individually.";return;}
-        personalError="";playlistAddRequested(rows);
+    function addRowsToPlaylist(rows, allowUnavailable) {
+        if (!personalEnabled || !rows || !rows.length) return;
+        const available = rows.filter(row => personalRowAvailable(row));
+        if (!available.length || (!allowUnavailable && available.length !== rows.length)) {
+            personalError = qsTr("The selected songs are unavailable.");
+            return;
+        }
+        personalError = available.length === rows.length ? "" : qsTr("Unavailable tracks were left out of the playlist selection.");
+        playlistAddRequested(available);
     }
     function shownTrackRow(index) {return index>=0 && index<tracks.length ? rowFor(shownEdition,shownDisc,index) : null;}
     function shownAlbumRows() {return editionRows(shownEdition);}

@@ -16,6 +16,7 @@ public:
     // Internal construction seam for isolated native timing qualification; ordinary default is zero.
     explicit VinylLocalSource(VaultIdentity *identity, QObject *parent = nullptr, int resolutionDelayMs = 0);
     ~VinylLocalSource() override;
+    static bool isAudioSuffix(const QString &suffix);
     Q_INVOKABLE QVariantMap importFiles(const QStringList &pathsOrUrls);
     Q_INVOKABLE int startImport(const QStringList &pathsOrUrls);
     Q_INVOKABLE void cancelImport();
