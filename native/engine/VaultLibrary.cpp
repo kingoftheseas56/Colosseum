@@ -1606,7 +1606,7 @@ bool VaultLibrary::identifyGroup(const QString& groupKey)
 {
     if (!m_identifier)
         return false;
-    const VaultIdentifier::Match match = m_identifier->matchGroup(groupKey);
+    const VaultIdentifier::Match match = m_identifier->matchGroup(groupKey, true);
     if (match.adopted)
         return m_identifier->applyGroup(groupKey, match);
     if (match.candidateCount > 1)
