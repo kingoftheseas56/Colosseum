@@ -54,20 +54,24 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
 {
     struct Scope { QString path; int depth; };
     QList<Scope> pending{{root, 0}};
+    bool complete = true;
     while (!pending.isEmpty()) {
         if (cancel && cancel->isCancelled()) return false;
         const Scope scope = pending.takeLast();
         if (personal.excludes(scope.path, true) || VaultKit::pathHitsNeedle(scope.path, needles))
             continue;
-        if (scope.depth > VaultKit::kMaxWalkDepth) return false;
         const QFileInfo info(scope.path);
-        if (!info.isDir() || !info.isReadable() || !VaultKit::isDirectDirectory(info)
-            || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume))
-            return false;
+        if (scope.depth > VaultKit::kMaxWalkDepth || !info.isDir() || !info.isReadable()
+            || !VaultKit::isDirectDirectory(info)
+            || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume)) {
+            complete = false;
+            continue;
+        }
 
         QStringList media;
         QStringList children;
         std::error_code error;
+        bool directoryComplete = true;
         fs::directory_iterator it(filesystemPath(scope.path), error), end;
         for (; !error && it != end; it.increment(error)) {
             if (cancel && cancel->isCancelled()) return false;
@@ -79,21 +83,27 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                 if (onEntry) onEntry(false);
                 continue;
             }
-            if (!entry.exists()) return false;
+            if (!entry.exists()) {
+                directoryComplete = false;
+                continue;
+            }
             if (dir && !VaultKit::isIgnoredDir(entry.fileName()))
                 children.append(path);
             const bool recognized = entry.isFile() && VaultKit::kindForFile(path) != VaultKit::MediaKind::Unknown;
             if (recognized) media.append(path);
             if (onEntry) onEntry(recognized);
         }
-        if (error || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume))
-            return false;
+        if (error || !directoryComplete
+            || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume)) {
+            complete = false;
+            continue;
+        }
         if (!directoryReady(scope.path, media)) return false;
         children.sort(Qt::CaseInsensitive);
         for (auto child = children.crbegin(); child != children.crend(); ++child)
             pending.append({*child, scope.depth + 1});
     }
-    return !cancel || !cancel->isCancelled();
+    return complete && (!cancel || !cancel->isCancelled());
 }
 
 QString signature(qint64 size, qint64 mtimeMs)

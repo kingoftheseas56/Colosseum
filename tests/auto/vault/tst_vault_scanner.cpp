@@ -110,6 +110,7 @@ private slots:
     void progressiveRescanTransfersUniqueSameRootRename();
     void activeDirectoryCommitsInBoundedBatches();
     void targetedParentRescanLeavesNestedOwnerAlone();
+    void incompleteBranchAllowsReadableSiblingPublication();
 
     void large_publish_keeps_owner_event_loop_active();
     void newer_personal_choices_supersede_a_ready_publication();
@@ -904,6 +905,29 @@ void tst_vault_scanner::targetedParentRescanLeavesNestedOwnerAlone()
     QCOMPARE(afterNested.size(), 1);
     QCOMPARE(afterNested.constFirst().id, initial.constFirst().id);
     QVERIFY(afterNested.constFirst().away);
+}
+
+void tst_vault_scanner::incompleteBranchAllowsReadableSiblingPublication()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QString deep = root + QStringLiteral("/01 incomplete");
+    for (int i = 0; i < VaultKit::kMaxWalkDepth; ++i)
+        deep += QStringLiteral("/n");
+    QVERIFY(QDir().mkpath(deep));
+    const QString readable = root + QStringLiteral("/02 readable");
+    QVERIFY(QDir().mkpath(readable));
+    const auto siblingFile = writeMediaFile(readable, QStringLiteral("Sibling.cbz"));
+    QVERIFY(!siblingFile.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+    QVERIFY(!completed.first().at(0).toBool());
+    QCOMPARE(index.rowsForPath(siblingFile).size(), 1);
 }
 
 void tst_vault_scanner::large_publish_keeps_owner_event_loop_active()
