@@ -266,15 +266,7 @@ FocusScope {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 7
-                Text {
-                    Layout.fillWidth: true
-                    text: root.localScanStatus
-                    color: theme.ink
-                    font.family: theme.ui
-                    font.pixelSize: theme.vaultBody
-                    wrapMode: Text.Wrap
-                    Accessible.ignored: true
-                }
+                ScanStatusText {}
                 VaultScanProgress {
                     objectName: "vaultScanStripProgress"
                     Layout.fillWidth: true
@@ -282,11 +274,8 @@ FocusScope {
                     Accessible.name: root.localScanStatus
                 }
             }
-            VaultLibraryButton {
-                objectName: "vaultScanStripStop"
-                text: qsTr("Stop scan")
-                visible: root.adapter.indexingCancellable
-                onClicked: root.adapter.cancelScan()
+            ScanStopSlot {
+                buttonName: "vaultScanStripStop"
             }
         }
     }
@@ -515,30 +504,46 @@ FocusScope {
                         font.pixelSize: theme.vaultPageTitle
                         wrapMode: Text.Wrap
                     }
-                    Text {
+                    ScanStatusText {
                         objectName: "vaultFirstScanStage"
-                        Layout.fillWidth: true
-                        text: root.localScanStatus
-                        color: theme.ink
-                        font.family: theme.ui
-                        font.pixelSize: theme.vaultBody
-                        wrapMode: Text.Wrap
-                        Accessible.ignored: true
                     }
                     VaultScanProgress {
                         objectName: "vaultFirstScanProgress"
                         Layout.fillWidth: true
                         Accessible.name: root.localScanStatus
                     }
-                    VaultLibraryButton {
-                        objectName: "vaultCancelIndexing"
-                        text: qsTr("Stop scan")
-                        visible: root.adapter.indexingCancellable
-                        enabled: root.adapter.indexingCancellable
-                        onClicked: root.adapter.cancelScan()
+                    ScanStopSlot {
+                        buttonName: "vaultCancelIndexing"
                     }
                 }
             }
+        }
+    }
+    component ScanStatusText: Text {
+        id: status
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.ceil(metrics.height + (maximumLineCount - 1) * metrics.lineSpacing)
+        text: root.localScanStatus
+        color: theme.ink
+        font.family: theme.ui
+        font.pixelSize: theme.vaultBody
+        wrapMode: Text.Wrap
+        maximumLineCount: width < 180 ? 3 : width < 360 ? 2 : 1
+        elide: Text.ElideRight
+        Accessible.ignored: true
+        FontMetrics { id: metrics; font: status.font }
+    }
+    component ScanStopSlot: Item {
+        property alias buttonName: button.objectName
+        implicitWidth: button.implicitWidth
+        implicitHeight: button.implicitHeight
+        VaultLibraryButton {
+            id: button
+            anchors.fill: parent
+            text: qsTr("Stop scan")
+            visible: root.adapter.indexingCancellable
+            enabled: visible
+            onClicked: root.adapter.cancelScan()
         }
     }
     Component {

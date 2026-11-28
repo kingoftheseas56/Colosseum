@@ -338,6 +338,51 @@ TestCase {
         verify(!findChild(content(), "vaultFirstScanProgress"))
         verify(!findChild(page, "vaultScanStrip").visible)
     }
+    function test_scanGeometryStaysStable_data() {
+        return [
+            { tag: "first-scan", first: true, width: 1280 },
+            { tag: "populated-scan", first: false, width: 1280 },
+            { tag: "first-scan-narrow", first: true, width: 580 },
+            { tag: "populated-scan-narrow", first: false, width: 580 }
+        ]
+    }
+    function test_scanGeometryStaysStable(data) {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        model.books = [book]
+        model.allItems = [book]
+        page.width = data.width
+        library.startIndexing(data.first)
+        library.scanPhase = "processing"
+        library.scanDone = 13269
+        const loader = findChild(page, "vaultLibraryContent")
+        const progress = findChild(page, data.first ? "vaultFirstScanProgress" : "vaultScanStripProgress")
+        const stop = findChild(page, data.first ? "vaultCancelIndexing" : "vaultScanStripStop")
+        wait(0)
+        verify(progress.visible)
+        verify(stop.visible && stop.enabled)
+        const progressPosition = progress.mapToItem(page, 0, 0)
+        const progressWidth = progress.width
+        const stopPosition = stop.mapToItem(page, 0, 0)
+        const contentY = loader.y
+        const phases = ["publishing", "processing", "publishing", "processing"]
+        for (const phase of phases) {
+            library.scanPhase = phase
+            library.scanCanCancel = phase === "processing"
+            wait(0)
+            compare(progress.Accessible.name, phase === "publishing" ? "Updating shelves"
+                : "Preparing files · %L1 files prepared".arg(13269))
+            compare(stop.visible, phase === "processing")
+            compare(stop.enabled, phase === "processing")
+            compare(stop.mapToItem(page, 0, 0), stopPosition)
+            compare(progress.mapToItem(page, 0, 0), progressPosition)
+            compare(progress.width, progressWidth)
+            compare(loader.y, contentY)
+        }
+        stop.forceActiveFocus()
+        keyClick(Qt.Key_Space)
+        compare(library.stops, 1)
+    }
     function test_rescanWithNoShelvesUsesHomeUntilProjectionFinishes() {
         clearLibrary()
         const library = createTemporaryObject(scanLibraryComponent, suite)
