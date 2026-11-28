@@ -32,14 +32,23 @@ Item {
     readonly property real readerToolsTop: Math.max(0, titleBarHeight - artworkTop)
     readonly property real centerColumnWidth: Math.max(96, Math.min(540,
         stackedReaders ? width - 2 * sideInset : width * 0.36))
+    // Keep the full desktop room's existing cover budget. Compact hosts without
+    // track actions previously reserved 38 px less, and keep that larger cover.
+    readonly property real coverReserve: titleBarHeight > 0 || browseMode || songActions.downloadSupported
+        || songActions.canToggleSaved || songActions.canAddToPlaylist ? 168 : 130
     readonly property real centerWidth: Math.max(96, Math.min(centerColumnWidth,
-        stackedReaders ? viewportHeight * 0.38
-            : viewportHeight - artworkTop - 18 - songMetadata.implicitHeight))
+        stackedReaders ? viewportHeight * 0.38 : viewportHeight - coverReserve))
     readonly property real cardHeight: centerWidth
+    // The desktop viewport already ends 14 px above the player in its quiet state.
+    // Keep the viewport's extra clearance if status controls are present.
+    readonly property real actionInset: Math.max(24, Math.min(40, width * 28 / 1280)) - 14
+    readonly property real stageBottom: viewportHeight - actionInset - trackActions.height
+    readonly property real coverTop: stackedReaders ? artworkTop
+        : (headerBottom + stageBottom - cardHeight) / 2
     readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - titleBarHeight, width * 9 / 16))
     readonly property real readingTop: stackedReaders
         ? room.y + room.height + 46
-        : room.y + readerToolsTop + 42
+        : artworkTop + readerToolsTop + 42
     readonly property real readingHeight: Math.max(0, viewportHeight - readingTop - 8)
     readonly property real notesAreaX: stackedReaders ? width / 2 + sideGap / 2
         : (width + centerColumnWidth) / 2 + sideGap
@@ -147,8 +156,10 @@ Item {
         enabled: visible
         Behavior on opacity { NumberAnimation { duration: 140 } }
         collectionHost: songCollectionHost
+        playHost: browsePlayHost
         personalHost: songPersonalHost
         playlistHost: songPlaylistHost
+        keepTrackActionSlots: true
         lyricsHost: lyricsHeading
         notesHost: notesHeading
         songData: root.pageData
@@ -174,13 +185,15 @@ Item {
         id: room
         width: parent.width
         visible: !(root.videoFullscreen && root.videoShown)
-        height: root.videoShown ? root.videoFrameHeight : root.cardHeight + 18 + songMetadata.implicitHeight
+        height: root.videoShown ? root.videoFrameHeight
+            : root.stackedReaders ? trackActions.y + trackActions.height + 44 : root.viewportHeight
         y: root.videoShown ? root.titleBarHeight + (root.viewportHeight - root.titleBarHeight - height) / 2
-            : root.artworkTop
+            : 0
         Item {
             id: poster
             objectName: "vinylSongPoster"
             x: (root.width - width) / 2
+            y: root.videoShown ? 0 : root.coverTop
             width: root.videoShown ? root.videoFrameHeight * 16 / 9
                 : root.cardHeight * (root.pageData.playingEdition.id === "mounamela" ? 0.667 : 1)
             height: root.videoShown ? root.videoFrameHeight : root.cardHeight
@@ -206,6 +219,7 @@ Item {
                 visible: !root.videoShown
             }
             KeyboardAction {
+                objectName: "vinylSongOpenAlbumFromCover"
                 focusOnPointer: false
                 anchors.fill: parent
                 accessibleName: "Open album"
@@ -237,13 +251,29 @@ Item {
                     }
                 }
             }
+            Rectangle {
+                objectName: "vinylSongMetadataBand"
+                visible: songMetadata.visible && songMetadata.overArtwork
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: songMetadata.height + 24
+                bottomLeftRadius: 18
+                bottomRightRadius: 18
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "transparent" }
+                    GradientStop { position: 0.16; color: "#b3000000" }
+                    GradientStop { position: 1; color: "#cc000000" }
+                }
+            }
             Column {
                 id: songMetadata
+                readonly property bool overArtwork: !root.stackedReaders
+                    && poster.y + poster.height + 10 + implicitHeight + 8 > root.stageBottom
                 visible: !root.videoShown
                 objectName: "vinylSongMetadata"
                 x: (parent.width - width) / 2
-                y: parent.height + 10
-                width: root.centerColumnWidth
+                y: overArtwork ? parent.height - height - 6 : parent.height + 10
+                width: root.stackedReaders ? root.centerColumnWidth : parent.width - 16
                 spacing: 4
                 Text {
                     objectName: "vinylSongTitle"
@@ -310,52 +340,56 @@ Item {
                         }
                     }
                 }
-                Flow {
-                    objectName: "vinylSongTrackActions"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width,
-                        songPersonalHost.width + songPlaylistHost.width
-                        + (songPersonalHost.width > 0 && songPlaylistHost.width > 0 ? spacing : 0))
-                    height: implicitHeight
-                    spacing: songActions.spacing
-                    Item {
-                        id: songPersonalHost
-                        objectName: "vinylSongPersonalActions"
-                        width: songActions.personalWidth
-                        height: 34
-                    }
-                    Item {
-                        id: songPlaylistHost
-                        objectName: "vinylSongPlaylistActions"
-                        width: songActions.playlistWidth
-                        height: 34
-                    }
-                }
-                // Keep this space reserved so showing sources does not shift the cover.
-                Item {
-                    width: parent.width
-                    height: 32
-                    VinylSourceAttribution {
-                        objectName: "vinylSongSources"
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: root.lyricsShown && !root.videoShown
-                        lyricsSourceUrl: root.pageData.lyricsSource === "lrclib" ? "https://lrclib.net" : ""
-                        annotationSourceUrl: root.annotationSourceUrl
-                        annotationSources: root.annotationSources
-                        contributors: root.annotationContributors
-                        contextKey: JSON.stringify([root.pageData.readingContextKey,
-                            root.pageData.lyricsDocumentId, notesColumn.shownLineIndex])
-                    }
-                }
             }
+        }
+        Row {
+            id: trackActions
+            objectName: "vinylSongTrackActions"
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: implicitWidth
+            height: 34
+            y: root.stackedReaders ? poster.y + songMetadata.y + songMetadata.height + 4 : root.stageBottom
+            visible: !root.videoShown
+            spacing: songActions.spacing
+            Item {
+                id: songPersonalHost
+                objectName: "vinylSongPersonalActions"
+                width: songActions.personalWidth
+                height: trackActions.height
+            }
+            Item {
+                id: songPlaylistHost
+                objectName: "vinylSongPlaylistActions"
+                width: songActions.playlistWidth
+                height: trackActions.height
+            }
+            VinylSourceAttribution {
+                objectName: "vinylSongSources"
+                compact: true
+                popupAvoidItem: poster
+                lyricsSourceUrl: root.pageData.lyricsSource === "lrclib" ? "https://lrclib.net" : ""
+                annotationSourceUrl: root.annotationSourceUrl
+                annotationSources: root.annotationSources
+                contributors: root.annotationContributors
+                contextKey: JSON.stringify([root.pageData.readingContextKey,
+                    root.pageData.lyricsDocumentId, notesColumn.shownLineIndex])
+            }
+        }
+        Item {
+            id: browsePlayHost
+            anchors.right: trackActions.left
+            anchors.rightMargin: songActions.spacing
+            y: trackActions.y
+            width: trackActions.height
+            height: trackActions.height
+            visible: root.browseMode && !root.videoShown
         }
         Item {
             id: lyricsHeading
             objectName: "vinylSongLyricsHeading"
             x: root.stackedReaders ? root.sideInset
                 : (root.width - root.centerColumnWidth) / 2 - root.sideGap - width
-            y: root.stackedReaders ? root.readingTop - room.y - 42 : root.readerToolsTop
+            y: root.stackedReaders ? root.readingTop - 42 : root.artworkTop + root.readerToolsTop
             width: songActions.lyricsWidth
             height: 34
             visible: !root.videoShown

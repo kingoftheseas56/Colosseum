@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtTest
 import "../../qml/vinyl" as Vinyl
 
@@ -11,12 +12,19 @@ TestCase {
     height: 620
     property var data
     property var page
+    property var desktopWindow
 
     Component {
         id: dataFactory
         QtObject {
             property var playingTrack: ({title: "An original song", artists: ["Original artist"]})
-            property var playingEdition: ({id: "original", artist: "Original artist", cover: "", origin: "stream"})
+            property var playingEdition: ({id: "original", title: "Original album", artist: "Original artist", cover: "", origin: "stream"})
+            property bool personalEnabled: true
+            property bool canDownloadPlayingSong: true
+            property bool songIsSaved: false
+            function downloadPlayingSong() {}
+            function togglePlayingSongSaved() {}
+            function addPlayingSongToPlaylist() {}
             property var playingCredits: []
             property bool lyricsShown: true
             property bool autoNotes: false
@@ -60,6 +68,34 @@ TestCase {
         }
     }
     Component { id: pageFactory; Vinyl.VinylSongPage {} }
+    Component {
+        id: desktopFactory
+        Window {
+            id: desktop
+            required property var songData
+            visible: true
+            property alias song: song
+            property alias hud: hud
+            Item { id: backdrop; anchors.fill: parent }
+            Vinyl.VinylSongPage {
+                id: song
+                anchors.fill: parent
+                pageData: desktop.songData
+                contentBottomInset: desktop.height - hud.y + 14
+                titleBarHeight: 76
+                artistNavigationEnabled: true
+            }
+            Vinyl.VinylPageData { id: playback; frozen: true }
+            Vinyl.VinylPlayerBar {
+                id: hud
+                width: parent.width
+                y: parent.height - height - 18
+                page: "song"
+                pageData: playback
+                backdrop: backdrop
+            }
+        }
+    }
 
     function note(id, authors, votes) {
         return {source: "genius", sourceUrl: "https://genius.com/" + id,
@@ -73,6 +109,12 @@ TestCase {
         wait(0);
     }
     function cleanup() {
+        if (desktopWindow) {
+            desktopWindow.close();
+            desktopWindow.destroy();
+            desktopWindow = null;
+            wait(0);
+        }
         page.destroy();
         wait(0);
         data.destroy();
@@ -162,7 +204,7 @@ TestCase {
     function test_hiddenLyricsKeepPinAndClearDisplayedContributors() {
         compare(rail().contributors.length, 1);
         data.lyricsShown = false;
-        compare(rail().visible, false);
+        compare(rail().visible, true);
         compare(rail().contributors.length, 0);
         compare(data.manualNoteLine, 0);
         data.lyricsShown = true;
@@ -170,6 +212,108 @@ TestCase {
         data.videoShown = true;
         compare(rail().visible, false);
         compare(rail().contributors.length, 0);
+    }
+    function test_desktopLayout_data() {
+        return [
+            { tag: "1280x720", width: 1280, height: 720, coverSize: 416, overlay: true,
+                lyricsX: 290.08, notesX: 913.92 },
+            { tag: "1688x1008", width: 1688, height: 1008, coverSize: 540, overlay: false,
+                lyricsX: 440.608, notesX: 1171.392 }
+        ];
+    }
+    function visibleActions(container) {
+        var names = [];
+        for (var child of container.children) {
+            if (!child.visible)
+                continue;
+            if (typeof child.triggered === "function")
+                names.push(child.objectName);
+            else
+                names = names.concat(visibleActions(child));
+        }
+        return names;
+    }
+    function test_desktopLayout(size) {
+        desktopWindow = desktopFactory.createObject(null,
+            {width: size.width, height: size.height, songData: data});
+        var desktop = desktopWindow;
+        verify(desktop);
+        desktop.requestActivate();
+        wait(0);
+        desktop.requestUpdate();
+        waitForRendering(desktop.contentItem);
+        var song = desktop.song;
+        var cover = findChild(song, "vinylSongPoster");
+        var title = findChild(song, "vinylSongTitle");
+        var metadata = findChild(song, "vinylSongMetadata");
+        var band = findChild(song, "vinylSongMetadataBand");
+        var row = findChild(song, "vinylSongTrackActions");
+        var lyrics = findChild(song, "vinylBarLyrics");
+        var notes = findChild(song, "vinylBarNotes");
+        var sources = findChild(row, "vinylSongSources");
+        var info = findChild(sources, "vinylSourceAttributionSourcesAction");
+        var coverAt = cover.mapToItem(song, 0, 0);
+        var rowTop = row.mapToItem(song, 0, 0).y;
+        var metadataAt = metadata.mapToItem(song, 0, 0);
+        var lyricsAt = lyrics.mapToItem(song, 0, 0);
+        var notesAt = notes.mapToItem(song, 0, 0);
+        var barTop = desktop.hud.mapToItem(song, 0, 0).y;
+        var gap = barTop - rowTop - row.height;
+        var center = coverAt.y + cover.height / 2;
+        var stageCenter = (song.titleBarHeight + rowTop) / 2;
+        console.log("NOW_PLAYING", size.tag, "cover", coverAt.x, coverAt.y, cover.height,
+            "title/byline", metadataAt.y, findChild(song, "vinylSongArtist").mapToItem(song, 0, 0).y,
+            "row/bar", rowTop, barTop, "gap", gap, "center", center, stageCenter,
+            "pills", lyricsAt.x, lyricsAt.y, notesAt.x, notesAt.y);
+        compare(cover.width, size.coverSize);
+        compare(cover.height, size.coverSize);
+        verify(Math.abs(center - stageCenter) <= 4, "Cover must be centred between top bar and actions");
+        verify(gap >= 24 && gap <= 40, "Gap above full player: " + gap);
+        compare(lyricsAt.y, 76);
+        compare(notesAt.y, 76);
+        verify(Math.abs(lyricsAt.x - size.lyricsX) < 0.5);
+        verify(Math.abs(notesAt.x - size.notesX) < 0.5);
+        var strayAttributionActions = visibleActions(metadata).filter(name => name.startsWith("vinylSourceAttribution"));
+        compare(visibleActions(row).concat(strayAttributionActions),
+            ["vinylSongDownload", "vinylSongSave", "vinylSongPlaylist", "vinylSourceAttributionSourcesAction"],
+            "Exactly four icons in the track action row, with no separate attribution row");
+        compare(findChild(song, "vinylSourceAttributionLrclibAction"), null);
+        compare(band.visible, size.overlay);
+        var coverBottom = coverAt.y + cover.height;
+        if (size.overlay) {
+            compare(band.width, cover.width);
+            verify(title.mapToItem(song, 0, 0).y < coverBottom);
+            verify(metadataAt.y + metadata.height <= coverBottom);
+        } else {
+            verify(metadataAt.y > coverBottom);
+        }
+        verify(metadataAt.y + metadata.height < rowTop);
+
+        var coverAction = findChild(cover, "vinylSongOpenAlbumFromCover");
+        var artist = findChild(metadata, "vinylArtistLink_0");
+        compare(coverAction.nextItemInFocusChain(true), artist);
+        var album = findChild(metadata, "vinylSongAlbum");
+        compare(artist.nextItemInFocusChain(true), album);
+        compare(album.nextItemInFocusChain(true), findChild(row, "vinylSongDownload"));
+
+        mouseClick(info);
+        var popup = sources.sourcesPopupControl;
+        tryCompare(popup, "opened", true);
+        var popupAt = popup.parent.mapToItem(song, popup.x, popup.y);
+        verify(popupAt.x >= coverAt.x + cover.width || popupAt.x + popup.width <= coverAt.x,
+            "Sources popup must clear the artwork");
+        verify(popupAt.y + popup.height <= rowTop, "Sources popup opens upwards from the button");
+        compare(sources.sourceEntries[0].label, "LRCLIB lyrics");
+        var contributors = findChild(popup.contentItem, "vinylSourceAttributionContributorsLink");
+        verify(contributors.visible);
+        verify(contributors.enabled);
+        waitForRendering(contributors);
+        mouseClick(contributors);
+        tryCompare(sources.contributorsPopupControl, "opened", true);
+        verify(!popup.opened);
+        keyClick(Qt.Key_Escape);
+        tryCompare(sources.contributorsPopupControl, "opened", false);
+        tryCompare(info, "activeFocus", true);
     }
     function test_sourceRailFitsBelowArtworkAndAbovePageBottom() {
         var poster = findChild(page, "vinylSongPoster");

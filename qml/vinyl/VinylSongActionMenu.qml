@@ -12,6 +12,8 @@ Item {
     property real spacing: 7
     property Item collectionHost: null
     property Item personalHost: null
+    property Item playHost: null
+    property bool keepTrackActionSlots: false
     property Item playlistHost: null
     property Item lyricsHost: null
     property Item notesHost: null
@@ -192,8 +194,9 @@ Item {
             visible: root.visible
             spacing: root.spacing
             Action {
+                parent: root.playHost || personalActions
                 objectName: "vinylSongPlay"
-                visible: root.showPlay
+                visible: root.showPlay && root.visible
                 enabled: root.playEnabled
                 symbol: "playViewed"
                 accessibleName: qsTr("Play viewed song")
@@ -201,7 +204,7 @@ Item {
             }
             Action {
                 objectName: "vinylSongDownload"
-                visible: root.downloadSupported
+                visible: root.keepTrackActionSlots || root.downloadSupported
                 enabled: root.downloadSupported && !root.currentSongDownloaded
                 iconSource: root.currentSongDownloaded ? "../../assets/icons/lucide/circle-check.svg"
                                                        : "../../assets/icons/download.svg"
@@ -210,7 +213,8 @@ Item {
             }
             Action {
                 objectName: "vinylSongSave"
-                visible: root.canToggleSaved
+                visible: root.keepTrackActionSlots || root.canToggleSaved
+                enabled: root.canToggleSaved
                 symbol: root.currentSongSaved ? "saved" : "save"
                 selected: root.currentSongSaved
                 accessibleName: root.currentSongSaved ? qsTr("Unsave") : qsTr("Save")
@@ -223,7 +227,8 @@ Item {
             visible: root.visible
             Action {
                 objectName: "vinylSongPlaylist"
-                visible: root.canAddToPlaylist
+                visible: root.keepTrackActionSlots || root.canAddToPlaylist
+                enabled: root.canAddToPlaylist
                 iconSource: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#c7c0b4" stroke-width="1.7" stroke-linecap="round"><path d="M3 5h13M3 10h9M3 15h6M17 12v9M12.5 16.5h9"/></svg>')
                 accessibleName: qsTr("Add to playlist")
                 onTriggered: root.invokeCurrentSong("addPlayingSongToPlaylist")
