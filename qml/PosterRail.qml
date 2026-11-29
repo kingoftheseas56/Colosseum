@@ -27,6 +27,7 @@ Column {
     property string sourceKind: "house"
     // the See-all descriptor for this shelf; a null pin means the rail is not navigable.
     property var seeAllPin: null
+    property string seeAllAutomationId: ""
     // "classic" | "gallery" — gallery is Theatre's approved polish profile.
     property string visualProfile: "classic"
 
@@ -100,6 +101,7 @@ Column {
         // source attribution is metadata, never promotional copy — shown only for extensions.
         sub: (rail.sourceKind !== "house" && rail.sourceLabel.length > 0) ? ("via " + rail.sourceLabel) : ""
         moreLabel: "See all"
+        automationId: rail.seeAllAutomationId
         navigable: rail.seeAllPin !== null
         onMoreClicked: rail.seeAllRequested(rail.seeAllPin)
     }
