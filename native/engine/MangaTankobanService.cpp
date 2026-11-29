@@ -27,6 +27,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QVariant>
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -395,11 +396,7 @@ void MangaTankobanService::wireSignals()
                     // identity — stale verified cards simply stay as they are.
                     m_indexRefreshPending.remove(volId);
                     m_tindex->recordSearchError(volId, QDateTime::currentMSecsSinceEpoch());
-                    const QList<VolumeMapping> rows = m_tindex->mappingsForVolume(volId);
-                    bool hasVerified = false;
-                    for (const VolumeMapping& m : rows)
-                        hasVerified = hasVerified || m.status == MappingStatus::Verified;
-                    if (!hasVerified) {
+                    if (verifiedMappingsForVolume(volId).isEmpty()) {
                         onSourcesFound(volId, {}); // nothing durable → WeebCentral card as before
                         emit sourcesFailed(volId, reason); // discovery errors are not acquisitions
                     }
@@ -533,13 +530,10 @@ void MangaTankobanService::searchSources(QString volumeId)
     // ── Index-first (Arc 18 M5): identity answers before any network ─────────
     if (indexPipelineActive()) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        QList<VolumeMapping> verified;
-        for (const VolumeMapping& m : m_tindex->mappingsForVolume(volumeId)) {
-            if (m.status == MappingStatus::Verified)
-                verified.append(m);
-        }
+        const QList<VolumeMapping> verified = verifiedMappingsForVolume(volumeId);
         if (!verified.isEmpty()) {
             // Instant Torrentio-style answer: STRONG cards now, zero network.
+            m_candidates[volumeId].clear();
             cacheIndexedCandidates(volumeId, verified);
             QVariantList cards;
             cards.reserve(verified.size() + 1);
@@ -555,10 +549,15 @@ void MangaTankobanService::searchSources(QString volumeId)
             // own search key was never probed.
             const IndexedSearchState st = m_tindex->searchState(volumeId);
             qint64 identityAt = st.lastSuccessAt;
-            for (const VolumeMapping& m : verified)
+            bool needsWorkIdentityRefresh = false;
+            for (const VolumeMapping& m : verified) {
                 identityAt = qMax<qint64>(identityAt, m.verifiedAt);
+                if (m.parserVersion != QLatin1String(MangaTorrentIndex::kParserVersion)
+                    && st.lastAttemptAt <= m.verifiedAt)
+                    needsWorkIdentityRefresh = true;
+            }
             const bool fresh = identityAt > 0 && now - identityAt < kIdentityTtlMs;
-            if (!fresh && !m_indexRefreshPending.contains(volumeId)) {
+            if ((!fresh || needsWorkIdentityRefresh) && !m_indexRefreshPending.contains(volumeId)) {
                 m_indexRefreshPending.insert(volumeId);
                 m_search->search(series, vol.number);
             }
@@ -580,13 +579,14 @@ void MangaTankobanService::searchSources(QString volumeId)
     m_search->search(series, vol.number);
 }
 
-void MangaTankobanService::searchSeriesSources(QString key, QString seriesTitle)
+void MangaTankobanService::searchSeriesSources(QString key, QString seriesTitle, QStringList aliases)
 {
     if (key.isEmpty() || seriesTitle.trimmed().isEmpty())
         return;
     MangaTankoban::SeriesSnapshot snap;
     snap.seriesId = key;              // the opaque grouping key, not a real series id
     snap.title = seriesTitle;
+    snap.aliases = aliases;
     m_search->searchSeries(snap);
 }
 
@@ -1013,8 +1013,17 @@ void MangaTankobanService::onSourcesFound(const QString& volumeId,
         // storm. Cap-first keeps the pending count stable under synchronous
         // fetcher emission.
         QList<MangaNyaaCandidate> fetchable;
+        // Reserve a slot for a pack that needs metainfo to establish coverage,
+        // even if several title-numbered releases ranked higher.
+        const auto unnumbered = std::find_if(rows.cbegin(), rows.cend(),
+            [](const MangaNyaaCandidate& row) {
+                return row.requiresMetainfo && !row.torrentUrl.isEmpty();
+            });
+        if (unnumbered != rows.cend())
+            fetchable.append(*unnumbered);
         for (const MangaNyaaCandidate& c : rows) {
-            if (c.torrentUrl.isEmpty())
+            if (c.torrentUrl.isEmpty()
+                || (unnumbered != rows.cend() && c.infoHash == unnumbered->infoHash))
                 continue;
             fetchable.append(c);
             if (fetchable.size() >= 4)
@@ -1040,11 +1049,15 @@ void MangaTankobanService::onSourcesFound(const QString& volumeId,
         return;
     }
 
-    m_candidates[volumeId] = rows;
+    m_candidates[volumeId].clear();
     QVariantList maps;
     maps.reserve(rows.size() + 1);
-    for (const MangaNyaaCandidate& c : rows)
+    for (const MangaNyaaCandidate& c : rows) {
+        if (c.requiresMetainfo)
+            continue;
+        m_candidates[volumeId].append(c);
         maps.append(sourceCard(c));
+    }
     // The WeebCentral fallback card is ALWAYS present and ALWAYS last, even when
     // Nyaa returned nothing.
     maps.append(weebCardFor(volumeId));
@@ -1234,14 +1247,30 @@ bool MangaTankobanService::indexPipelineActive() const
     return m_indexer && m_tindex && m_tindex->isOpen() && m_metaFetcher && m_metaResolver;
 }
 
+QList<VolumeMapping> MangaTankobanService::verifiedMappingsForVolume(const QString& volumeId) const
+{
+    if (!m_tindex || !m_tindex->isOpen() || !m_volumes.contains(volumeId))
+        return {};
+    const SeriesSnapshot& series = m_series.value(m_volumes.value(volumeId).seriesId);
+    QList<VolumeMapping> verified;
+    for (const VolumeMapping& mapping : m_tindex->mappingsForVolume(volumeId)) {
+        if (mapping.status != MappingStatus::Verified)
+            continue;
+        const IndexedTorrent torrent = m_tindex->torrentRow(mapping.infoHash);
+        if (MangaNyaaSource::matchesSeriesTitle(torrent.releaseTitle, series))
+            verified.append(mapping);
+    }
+    return verified;
+}
+
 MangaVolumeExpectation MangaTankobanService::expectationFor(const QString& volumeId,
                                                             const QString& normalizedHash) const
 {
     MangaVolumeExpectation e;
     if (!m_tindex || !m_tindex->isOpen())
         return e;
-    for (const VolumeMapping& m : m_tindex->mappingsForVolume(volumeId)) {
-        if (m.status != MappingStatus::Verified || m.infoHash.toLower() != normalizedHash)
+    for (const VolumeMapping& m : verifiedMappingsForVolume(volumeId)) {
+        if (m.infoHash.toLower() != normalizedHash)
             continue;
         e.fileIndex = m.fileIndex;
         for (const IndexedFile& f : m_tindex->filesForTorrent(m.infoHash)) {
@@ -1262,6 +1291,13 @@ QVariantMap MangaTankobanService::indexedSourceCard(const VolumeMapping& mapping
     // never a trusted-uploader or release-title claim, which stay ordinary
     // discovery cards.
     const IndexedTorrent t = m_tindex->torrentRow(mapping.infoHash);
+    QStringList verifiedVolumeIds;
+    const QString seriesId = m_volumes.value(mapping.volumeId).seriesId;
+    for (const VolumeMapping& related : m_tindex->mappingsForTorrent(mapping.infoHash)) {
+        if (related.status == MappingStatus::Verified
+            && m_volumes.value(related.volumeId).seriesId == seriesId)
+            verifiedVolumeIds.append(related.volumeId);
+    }
     QString filePath;
     for (const IndexedFile& f : m_tindex->filesForTorrent(mapping.infoHash)) {
         if (f.fileIndex == mapping.fileIndex) {
@@ -1291,6 +1327,7 @@ QVariantMap MangaTankobanService::indexedSourceCard(const VolumeMapping& mapping
         {QStringLiteral("enabled"), true},
         // ── index card extras (QML renders these as the verified row) ──
         {QStringLiteral("indexed"), true},
+        {QStringLiteral("verifiedVolumeIds"), verifiedVolumeIds},
         {QStringLiteral("confidence"), QStringLiteral("STRONG")},
         {QStringLiteral("fileIndex"), mapping.fileIndex},
         {QStringLiteral("filePath"), filePath},
@@ -1339,11 +1376,7 @@ void MangaTankobanService::emitMergedSources(const QString& volumeId,
     // keep their ordinary tier labels — never STRONG), then the WeebCentral
     // fallback, always last.
     QVariantList cards;
-    QList<VolumeMapping> verified;
-    for (const VolumeMapping& m : m_tindex->mappingsForVolume(volumeId)) {
-        if (m.status == MappingStatus::Verified)
-            verified.append(m);
-    }
+    const QList<VolumeMapping> verified = verifiedMappingsForVolume(volumeId);
     QSet<QString> indexedHashes;
     for (const VolumeMapping& m : verified) {
         cards.append(indexedSourceCard(m));
@@ -1352,11 +1385,12 @@ void MangaTankobanService::emitMergedSources(const QString& volumeId,
     // Discovery rows replace the cache, THEN verified mappings' synthesized
     // candidates merge back in (append-only, hash-deduped) so downloadNyaa's
     // arbitrary-infoHash guard validates an indexed hash post-refresh too.
-    m_candidates[volumeId] = rows;
+    m_candidates[volumeId].clear();
     cacheIndexedCandidates(volumeId, verified);
     for (const MangaNyaaCandidate& c : rows) {
-        if (indexedHashes.contains(c.infoHash.toLower()))
+        if (c.requiresMetainfo || indexedHashes.contains(c.infoHash.toLower()))
             continue;
+        m_candidates[volumeId].append(c);
         QVariantMap card = sourceCard(c);
         card[QStringLiteral("indexed")] = false;
         cards.append(card);

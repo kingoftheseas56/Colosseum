@@ -178,7 +178,7 @@ public:
     // results are grouped under — this series is never prepared into m_series/
     // m_volumes, so there is no volumeId to reuse. `sourcesReady`/`failed` land
     // on that same key.
-    Q_INVOKABLE void searchSeriesSources(QString key, QString seriesTitle);
+    Q_INVOKABLE void searchSeriesSources(QString key, QString seriesTitle, QStringList aliases = {});
     Q_INVOKABLE void downloadNyaa(QString volumeId, QString infoHash);
     // Acquire a whole batch of volumes from ONE chosen torrent (design 2026-07-30).
     // Measured 2026-07-30 (tests/manga_volume_pack_probe.md): on-target SINGLE-volume
@@ -260,6 +260,7 @@ private:
 
     // True when the full trio (resolver + fetcher + open store) is live.
     bool indexPipelineActive() const;
+    QList<MangaTankoban::VolumeMapping> verifiedMappingsForVolume(const QString& volumeId) const;
     // The persisted file identity (fileIndex + path) of this volume's Verified
     // mapping under `normalizedHash` — the M6 transport expectation. Default
     // (fileIndex -1) when no verified row matches.

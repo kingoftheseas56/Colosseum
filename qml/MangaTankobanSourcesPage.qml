@@ -131,6 +131,10 @@ Item {
     // not a re-parse. A row that cannot cover the whole ask is not offered —
     // picking it would leave tiles stuck with nothing behind them.
     function coversBatch(row) {
+        if (row.indexed !== undefined) {
+            var ids = row.verifiedVolumeIds || []
+            return sheet.batchIds.every(function(id) { return ids.indexOf(id) >= 0 })
+        }
         var lo = Number(row.coverageLo), hi = Number(row.coverageHi)
         if (!isFinite(lo) || !isFinite(hi)) return false
         var ns = sheet.batchNumbers
@@ -154,8 +158,8 @@ Item {
             if (String(r.kind) === "nyaa" && sheet.coversBatch(r)) nyaa.push(r)
         }
         nyaa.sort(function (a, b) {
-            var sa = Number(a.coverageHi) - Number(a.coverageLo)
-            var sb = Number(b.coverageHi) - Number(b.coverageLo)
+            var sa = a.indexed ? a.verifiedVolumeIds.length : Number(a.coverageHi) - Number(a.coverageLo)
+            var sb = b.indexed ? b.verifiedVolumeIds.length : Number(b.coverageHi) - Number(b.coverageLo)
             if (sa !== sb) return sa - sb                              // tightest first
             return (Number(b.seeders) || 0) - (Number(a.seeders) || 0) // then best seeded
         })
@@ -235,7 +239,8 @@ Item {
         // the caller's own opaque id (context.volumeId doubles as that key so the
         // stale-handle guards in applySources/applyFailure need no new branch).
         if (context.seriesMode === true) {
-            if (context.volumeId && context.seriesTitle) s.searchSeriesSources(context.volumeId, context.seriesTitle)
+            if (context.volumeId && context.seriesTitle)
+                s.searchSeriesSources(context.volumeId, context.seriesTitle, context.seriesAliases || [])
         } else if (context.volumeId) {
             s.searchSources(context.volumeId)
         }
@@ -423,7 +428,7 @@ Item {
     // anything else is a batch that still COVERS the target volume -- a solid POSSIBLE, never
     // WEAK. Uploader trust is a bonus (the TRUSTED evidence chip), never a demotion.
     function isTightMatch(row) {
-        return row && (row.standalone === true || Number(row.tier) === 1)
+        return row && (row.indexed === true || row.standalone === true || Number(row.tier) === 1)
     }
     function confidenceColor(row) {
         return sheet.isTightMatch(row) ? theme.gold : "#8ea3c0"   // gold = tight match; blue-grey = covering batch
@@ -436,9 +441,14 @@ Item {
         var out = []
         if (!modelData) return out
         if (modelData.digital) out.push("DIGITAL")
-        out.push(modelData.standalone
-                 ? "SINGLE VOLUME"
-                 : ("VOLS " + (modelData.coverageLo || "?") + "–" + (modelData.coverageHi || "?")))
+        if (modelData.indexed) {
+            var count = (modelData.verifiedVolumeIds || []).length
+            out.push(count > 1 ? qsTr("%1 VERIFIED VOLUMES").arg(count) : qsTr("VERIFIED VOLUME"))
+        } else if (modelData.standalone) {
+            out.push("SINGLE VOLUME")
+        } else if (modelData.coverageLo && modelData.coverageHi) {
+            out.push("VOLS " + modelData.coverageLo + "–" + modelData.coverageHi)
+        }
         if (Number(modelData.tier) < 99) out.push("TRUSTED")
         return out
     }

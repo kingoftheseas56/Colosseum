@@ -32,7 +32,11 @@ QStringList queryFamily(const SeriesSnapshot& series, const QString& volumeNumbe
     for (const QString& alias : discoveryAliases) {
         if (alias.trimmed().isEmpty())
             continue;
-        const QStringList aliasVariants = queryVariants(alias, volumeNumber);
+        QStringList aliasVariants = queryVariants(alias, volumeNumber);
+        // Keep the bare alias in the first few requests. Only it can find
+        // year-labelled packs under that alias when the volume queries miss.
+        if (aliasVariants.size() > 2)
+            aliasVariants.move(aliasVariants.size() - 1, 1);
         for (const QString& q : aliasVariants)
             add(q);
         if (out.size() >= cap)

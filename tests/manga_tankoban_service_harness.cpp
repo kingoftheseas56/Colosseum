@@ -983,16 +983,39 @@ int main(int argc, char** argv)
         const QString s6v2 = volumeId(QStringLiteral("s6"), QStringLiteral("2"));
         const QString s6v3 = volumeId(QStringLiteral("s6"), QStringLiteral("3"));
 
+        // A persisted pre-fix match must never win the index-first lookup.
+        MangaTankoban::IndexedTorrent oldSpinoff;
+        oldSpinoff.infoHash = QString(40, QLatin1Char('a'));
+        oldSpinoff.releaseTitle = QStringLiteral("Indexed Series: Side Story v01");
+        require(m5Tindex.upsertTorrent(oldSpinoff), "old spinoff torrent is persisted");
+        MangaTankoban::IndexedFile oldFile;
+        oldFile.fileIndex = 0;
+        oldFile.path = QStringLiteral("Indexed Series: Side Story v01.cbz");
+        require(m5Tindex.replaceFiles(oldSpinoff.infoHash, {oldFile}), "old spinoff file is persisted");
+        MangaTankoban::VolumeMapping oldMapping;
+        oldMapping.volumeId = s6v1;
+        oldMapping.infoHash = oldSpinoff.infoHash;
+        oldMapping.fileIndex = oldFile.fileIndex;
+        oldMapping.status = MangaTankoban::MappingStatus::Verified;
+        oldMapping.parserVersion = QStringLiteral("arc18.1");
+        oldMapping.verifiedAt = QDateTime::currentMSecsSinceEpoch();
+        require(m5Tindex.insertMapping(oldMapping), "old spinoff mapping is persisted");
+
         // 1) Cold volume: the first lookup refreshes THROUGH the index —
         //    discovery → metainfo fetch → verified mapping → merged cards.
         const QString packHash(40, QLatin1Char('b'));
         const QString packUrl = QStringLiteral("https://nyaa.fake/download/pack.torrent");
         MangaNyaaCandidate packCand = makeCandidate(packHash);
+        packCand.title = QStringLiteral("Indexed Series (2012-2021) (Digital)");
+        packCand.coverageLo.clear();
+        packCand.coverageHi.clear();
+        packCand.requiresMetainfo = true;
         packCand.torrentUrl = packUrl;
         m5Search.next = {packCand};
         m5Resolver.metas.insert(packUrl,
             makeMeta(packHash, {QStringLiteral("Indexed Series v01.cbz"),
-                                QStringLiteral("Indexed Series v02.cbz")}));
+                                QStringLiteral("Indexed Series v02.cbz"),
+                                QStringLiteral("Indexed Series: Side Story v03.cbz")}));
         m5Service.searchSources(s6v1);
         {
             const QVariantList cards = m5Sources.value(s6v1);
@@ -1009,6 +1032,11 @@ int main(int argc, char** argv)
             require(strong.value(QStringLiteral("filePath")).toString()
                         == QStringLiteral("Indexed Series v01.cbz"),
                     "the STRONG card carries the verified filePath");
+            const QStringList verified = strong.value(QStringLiteral("verifiedVolumeIds")).toStringList();
+            require(verified.size() == 2 && verified.contains(s6v1) && verified.contains(s6v2),
+                    "unnumbered pack exposes only separate files from the requested work");
+            require(m5Tindex.mappingsForVolume(s6v3).isEmpty(),
+                    "a same-franchise derivative inside an unnumbered pack does not map");
             require(cards.last().toMap().value(QStringLiteral("kind")).toString()
                         == QStringLiteral("weebcentral"),
                     "the fallback stays last after a merged refresh");
@@ -1105,6 +1133,7 @@ int main(int argc, char** argv)
             const QString s7Hash(40, QLatin1Char('e'));
             const QString s7Url = QStringLiteral("https://nyaa.fake/download/s7.torrent");
             MangaNyaaCandidate s7Cand = makeCandidate(s7Hash);   // title claims v01-03
+            s7Cand.title = QStringLiteral("Series Seven (Digital) (v01-03)");
             s7Cand.torrentUrl = s7Url;
             m5Search.next = {s7Cand};
             m5Resolver.metas.insert(s7Url,
@@ -1180,6 +1209,7 @@ int main(int argc, char** argv)
         const QString s8Hash(40, QLatin1Char('f'));
         const QString s8Url = QStringLiteral("https://nyaa.fake/download/s8.torrent");
         MangaNyaaCandidate s8Cand = makeCandidate(s8Hash);
+        s8Cand.title = QStringLiteral("Series Eight v01");
         s8Cand.torrentUrl = s8Url;
         m5Search.next = {s8Cand};
         m5Resolver.metas.insert(s8Url,
@@ -1236,6 +1266,7 @@ int main(int argc, char** argv)
         const QString s9Hash(40, QLatin1Char('1'));
         const QString s9Url = QStringLiteral("https://nyaa.fake/download/s9.torrent");
         MangaNyaaCandidate s9Cand = makeCandidate(s9Hash);   // title: "(v01-03)"
+        s9Cand.title = QStringLiteral("Series Nine (Digital) (v01-03)");
         s9Cand.torrentUrl = s9Url;
         m5Search.next = {s9Cand};
         m5Resolver.metas.insert(s9Url,

@@ -633,7 +633,7 @@ Item {
                         title: rows[i].name || "" })
         page.tankobanVolumesRef.prepareSeries({
             seriesId: page.seriesId, title: page.seriesTitle,
-            author: page.author, aliases: [],
+            author: page.author, aliases: page.nyaaCatalogueAliases,
             discoveryTitle: page.sourceSearchTitle,
             discoveryAliases: page.sourceSearchAliases,
             requiredTitleMarkers: page.sourceRequiredMarkers
@@ -684,11 +684,15 @@ Item {
     // Slice 4, 2026-08-20): the SAME picker chrome as _openSources() below, but
     // in series mode — a volume-agnostic query from the series title, since a
     // shelf-less series has no volume 1 to target. One acquisition path only.
+    readonly property var nyaaCatalogueAliases: [
+        String(catalogRow.title || ""), String(catalogRow.title_english || "")
+    ].filter(function(name) { return name.length && name !== page.seriesTitle })
     function _openSeriesSearch() {
         sourcesPage.show({
             seriesMode: true,
             seriesId: page.seriesId,
             seriesTitle: page.seriesTitle,
+            seriesAliases: page.nyaaCatalogueAliases,
             volumeId: "series:" + (page.seriesId.length ? page.seriesId : page.seriesTitle),
             volumeNumber: "", volumeTitle: "", cover: page.cover, synopsis: page.synopsis
         })

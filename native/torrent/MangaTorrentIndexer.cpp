@@ -6,6 +6,7 @@
 
 #include <QFileInfo>
 #include <QSet>
+#include <algorithm>
 
 namespace MangaTankoban {
 namespace {
@@ -63,6 +64,10 @@ bool MangaTorrentIndexer::indexCandidate(const SeriesSnapshot& series,
 
     if (!m_resolver || !m_index || !m_index->isOpen()) {
         o.diagnostics << QStringLiteral("indexer not wired to a resolver + open store");
+        return false;
+    }
+    if (!MangaNyaaSource::matchesSeriesTitle(candidate.title, series)) {
+        o.diagnostics << QStringLiteral("release does not identify the requested work");
         return false;
     }
 
@@ -156,6 +161,24 @@ bool MangaTorrentIndexer::indexCandidate(const SeriesSnapshot& series,
         }
         if (cover.kind != MangaVolumeIdentity::CoverageKind::Single)
             continue; // no explicit volume evidence in this path — unmapped
+        if (candidate.requiresMetainfo) {
+            // An unnumbered pack needs a volume-labelled file or directory
+            // that also identifies the work. Its torrent title cannot prove
+            // that every file belongs to the same series.
+            QString path = mf.path;
+            path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+            const QFileInfo file(path);
+            const auto names = cover.source == MangaVolumeIdentity::EvidenceSource::Filename
+                ? QStringList{file.completeBaseName()}
+                : file.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+            const bool match = std::any_of(names.cbegin(), names.cend(), [&](const QString& name) {
+                const auto component = MangaVolumeIdentity::detectCoverage(name, cover.source);
+                return component.isSingle() && component.lo.canonical == cover.lo.canonical
+                    && MangaNyaaSource::matchesSeriesTitle(name, series);
+            });
+            if (!match)
+                continue;
+        }
         QString volumeKey = cover.lo.canonical;
         if (cover.lo.isNamed()) {
             const auto known = namedVolumeRecords.constFind(cover.lo.canonical);

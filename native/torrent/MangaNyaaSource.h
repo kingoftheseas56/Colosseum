@@ -59,6 +59,7 @@ struct MangaNyaaCandidate {
     int     leechers    = 0;
     int     tier        = 99;    // 1 / 2 / 99 (untrusted); set in filterAndRank
     bool    standalone  = false; // coverageLo == coverageHi (a single volume)
+    bool    requiresMetainfo = false; // pack title carries no volume evidence
     bool    digitalHint = false; // title advertises a digital/official edition
     // ── Arc 18 M2 discovery provenance (identity/indexing inputs) ──
     QString torrentUrl;   // validated Nyaa .torrent URL used by native metainfo fetch
@@ -99,6 +100,7 @@ public:
 
     // Pure RSS parse with locally derived volume coverage and digital hints.
     static QList<MangaNyaaCandidate> parseRss(const QByteArray& payload);
+    static bool matchesSeriesTitle(const QString& title, const SeriesSnapshot& series);
 
     // Pure filter + rank. Rejects chapter packs, wrong-target / no-coverage rows,
     // blocked uploaders, raw/untranslated releases, weak series-title matches and
