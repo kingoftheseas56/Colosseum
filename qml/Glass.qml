@@ -49,6 +49,13 @@ Item {
     // this panel's top-left expressed in backdrop coordinates (reactive to x/y AND scroll)
     readonly property point _origin: {
         root.track;   // dependency: re-evaluate when the bound scroll offset changes
+        // mapToItem() is not tracked by the binding engine. A Glass built while its host is
+        // parked (off-screen, zero height) kept that stale origin, so its grab pointed outside
+        // the backdrop and the surface stayed clear until something unrelated rebound it
+        // (the Vinyl player bar on first play). Re-map whenever it is shown or its own or its
+        // parent's placement changes.
+        root.visible; root.x; root.y; root.width; root.height;
+        if (root.parent) { root.parent.x; root.parent.y; }
         return root.backdrop ? root.mapToItem(root.backdrop, 0, 0) : Qt.point(0, 0);
     }
 

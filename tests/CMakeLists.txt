@@ -2102,6 +2102,14 @@ foreach(vinyl_suite IN ITEMS
     endif()
 endforeach()
 
+# Vinyl slim player bar first show: needs the real renderer (grabs the frosted surface), not software.
+add_test(NAME colosseum.qml.vinyl_bar_first_show
+    COMMAND colosseum_qml_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_vinyl_bar_first_show.qml")
+set_tests_properties(colosseum.qml.vinyl_bar_first_show PROPERTIES
+    LABELS "qml;vinyl;regression"
+    ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic"
+    TIMEOUT 120)
+
 # Audiobook player Task 2: both bar sizes against the shared session contract.
 add_test(NAME colosseum.qml.audiobook_control_bar
     COMMAND colosseum_qml_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_audiobook_control_bar.qml")
