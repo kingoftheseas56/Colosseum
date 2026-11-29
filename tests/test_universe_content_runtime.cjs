@@ -53,6 +53,21 @@ extension.load('com.colosseum.universe.onepiece', value => payload = value);
 assert.equal(payload.title, 'API revision', 'process lifetime extension cache must invalidate');
 
 const audio = load('UniverseAudio.js', { ContentApi: bridge });
+const biblio = load('BiblioApi.js');
+let bookDetails;
+biblio.requestJson = (url, done) => {
+  assert.match(url, /\/lookup\?country=us&entity=ebook&id=486493534$/);
+  done({results: [
+    {trackId: 486493534, kind: 'audiobook', trackName: 'Wrong format'},
+    {trackId: 486493535, kind: 'ebook', trackName: 'Wrong edition'},
+    {trackId: 486493534, kind: 'ebook', trackName: 'Slow Horses', artistName: 'Mick Herron', description: 'Catalogue description.'}
+  ]});
+};
+biblio.lookupBookById('486493534', value => { bookDetails = value; });
+assert.equal(bookDetails.id, 486493534);
+assert.equal(bookDetails.author, 'Mick Herron');
+assert.equal(bookDetails.synopsis, 'Catalogue description.');
+
 assert.equal(audio.shelvesFor('Dune').length, 0);
 const source = (provider, identity) => ({ provider, identity, sourceId: identity, checkedOn: '2026-11-28' });
 content['audio-dune'] = {

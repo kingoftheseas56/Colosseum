@@ -10,7 +10,7 @@ FocusScope {
     objectName: "wizardingWorldPage"
 
     property Item backdrop
-    property string universeName: "Harry Potter"
+    required property string universeName
     property bool musicAvailable: true
     property bool reducedMotion: false
     property int narrator: 0
@@ -643,7 +643,6 @@ FocusScope {
                 SectionHeading { text: qsTr("Gallery") }
                 WizardingGallery {
                     width: parent.width
-                    textFamily: root.textFamily
                     pictures: root.gallery
                     viewportWidth: root.width
                     onPictureRequested: index => root.showGallery(index)

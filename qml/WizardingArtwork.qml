@@ -13,6 +13,7 @@ Item {
     property bool reducedMotion: false
     property bool available: true
     property bool fitArtwork: false
+    property int artworkDecodeWidth: 720
     property bool selected: false
     property bool tabStop: true
     readonly property bool hovered: action.hovered
@@ -144,7 +145,7 @@ Item {
                 anchors.margins: root.framed ? root.frameWidth : 0
                 source: root.artwork
                 fillMode: root.framed || root.fitArtwork ? Image.PreserveAspectFit : Image.PreserveAspectCrop
-                sourceSize.width: 720
+                sourceSize.width: root.artworkDecodeWidth
                 mipmap: true
             }
             Rectangle {

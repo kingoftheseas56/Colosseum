@@ -10,7 +10,14 @@ Item {
     Colosseum.WizardingWorldPage {
         id: world
         anchors.fill: parent
+        universeName: "Harry Potter"
         reducedMotion: true
+    }
+
+    Loader {
+        id: routedWorld
+        active: false
+        asynchronous: true
     }
 
     SignalSpy { id: books; target: world; signalName: "bookRequested" }
@@ -39,21 +46,50 @@ Item {
             verify(works.every(work => String(work.cover).startsWith("file:")))
         }
 
-        function test_percyFeaturedRoutesExactTrailerWithoutBackdropGallery() {
+        function test_percyFeaturedRoutesExactTrailer() {
             const previousWorld = world.universeName
             try {
                 world.universeName = "Percy Jackson"
                 const featured = findChild(world, "wizardingFeaturedSection")
-                const gallery = findChild(world, "wizardingGallerySection")
                 const action = findChild(featured, "wizardingLatestTeaser")
                 verify(featured.available)
-                verify(!gallery.available)
                 verify(action.enabled)
                 trailer.clear()
                 action.triggered()
                 compare(trailer.count, 1)
                 compare(trailer.signalArguments[0][0].videoId, "UrJmNU1GeMg")
                 compare(trailer.signalArguments[0][0].title, world.feature.title)
+            } finally {
+                world.universeName = previousWorld
+            }
+        }
+
+        function test_loaderStartsWithSelectedFranchise() {
+            try {
+                routedWorld.setSource("../../qml/WizardingWorldPage.qml", { universeName: "Dune" })
+                routedWorld.active = true
+                tryCompare(routedWorld, "status", Loader.Ready)
+                compare(routedWorld.item.universeName, "Dune")
+                compare(routedWorld.item.heading, "Dune")
+                routedWorld.active = false
+                routedWorld.setSource("../../qml/WizardingWorldPage.qml", { universeName: "Slow Horses" })
+                routedWorld.active = true
+                tryCompare(routedWorld, "status", Loader.Ready)
+                compare(routedWorld.item.universeName, "Slow Horses")
+            } finally {
+                routedWorld.active = false
+            }
+        }
+
+        function test_galleryUsesAvailableWidth() {
+            const previousWorld = world.universeName
+            try {
+                world.universeName = "Slow Horses"
+                const gallery = findChild(world, "wizardingGallerySection")
+                const photo = findChild(gallery, "wizardingGallery_0")
+                verify(gallery.available)
+                compare(photo.width, gallery.width)
+                compare(photo.height, photo.width * 9 / 16)
             } finally {
                 world.universeName = previousWorld
             }

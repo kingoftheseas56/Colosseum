@@ -629,10 +629,8 @@ function loadShelves(name, push) {
 // never a title search; on any failure the pinned tile itself opens (it is already a book).
 function resolveBook(item, done) {
     if (!item || !item.apple) { done(item); return; }
-    requestJson("https://itunes.apple.com/lookup?id=" + encodeURIComponent(item.apple), function(json) {
-        var r = json && json.results && json.results[0];
-        if (!r || String(r.trackId) !== String(item.apple)) { done(item); return; }
-        var full = Biblio.fullBook(r);
+    Biblio.lookupBookById(item.apple, function(full) {
+        if (!full) { done(item); return; }
         full.title = item.title || full.title;     // the curated title: store names run long
         full.cover = full.cover || item.cover;
         done(full);

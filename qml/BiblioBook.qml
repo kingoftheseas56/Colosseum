@@ -149,7 +149,23 @@ Item {
     }
 
     // ── editions: live LibGen search for this book (recreates TB2's scraper) ──
+    property var appleDetails: null
+    property var cancelAppleLookup: null
+    readonly property var bookDetails: appleDetails || book || ({})
+
+    function loadPinnedAppleDetails() {
+        if (cancelAppleLookup) cancelAppleLookup()
+        cancelAppleLookup = null
+        appleDetails = null
+        const pin = book
+        if (pin?.medium !== "book" || pin.ratingSource !== "Apple Books") return
+        cancelAppleLookup = BiblioApi.lookupBookById(pin.id, function(match) {
+            if (detail.book === pin && match) detail.appleDetails = match
+        })
+    }
+
     onBookChanged: {
+        detail.loadPinnedAppleDetails()
         detail.abLookupRequested = false
         detail.explicitEditionMd5 = ""
         detail.explicitEditionBookIdentity = ""
@@ -170,7 +186,10 @@ Item {
         detail.refreshLocal()
     }
 
-    Component.onDestruction: if (detail.abRequest) detail.abRequest.cancel()
+    Component.onDestruction: {
+        if (detail.abRequest) detail.abRequest.cancel()
+        if (detail.cancelAppleLookup) detail.cancelAppleLookup()
+    }
 
     function startAudiobookLookup() {
         detail.abLookupRequested = true
@@ -1011,7 +1030,8 @@ Item {
                 spacing: 0
 
                 Text {                                // eyebrow
-                    text: (detail.book && detail.book.genreLine ? detail.book.genreLine : "").toUpperCase()
+                    text: (detail.bookDetails.genreLine || BiblioApi.genreLine(detail.book?.genres,
+                               detail.book?.author, detail.book?.year)).toUpperCase()
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.8
                 }
@@ -1057,7 +1077,7 @@ Item {
                 Item { width: 1; height: 20 }
                 Text {                                // tagline — the hero
                     visible: text.length > 0
-                    text: detail.book && detail.book.tagline ? "“" + detail.book.tagline + "”" : ""
+                    text: detail.bookDetails.tagline ? "“" + detail.bookDetails.tagline + "”" : ""
                     color: theme.ink; opacity: 0.92
                     font.family: theme.display; font.italic: true; font.pixelSize: layout.bookTaglineSize
                     width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.3
@@ -1080,7 +1100,7 @@ Item {
                 Text {                                // synopsis with a raised initial
                     width: Math.min(parent.width, 640)
                     textFormat: Text.RichText
-                    text: detail.dropCapHtml(detail.book ? detail.book.synopsis : "")
+                    text: detail.dropCapHtml(detail.bookDetails.synopsis || detail.book?.synopsis)
                     color: theme.inkDim; font.family: theme.display; font.pixelSize: 17
                     wrapMode: Text.WordWrap; lineHeight: 1.7
                 }

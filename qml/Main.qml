@@ -3063,7 +3063,8 @@ Window {
         universeLayer.extensionId = "archive." + page
         universeLayer.universeName = name
         universeLayer.templatePage = page
-        if (universeLayer.item && universeLayer.status === Loader.Ready && universeLayer.item.universeName !== undefined)
+        if (page !== "wizarding" && universeLayer.item && universeLayer.status === Loader.Ready
+                && universeLayer.item.universeName !== undefined)
             universeLayer.item.universeName = name
         universeLayer.active = true
         win.attachDockPickDetail(universeLayer, pickerReturn)
@@ -6788,7 +6789,7 @@ Window {
         anchors.fill: parent
         z: 52
         active: false
-        visible: active && !parkedForVinyl
+        visible: active && !parkedForVinyl && (templatePage !== "wizarding" || status === Loader.Ready)
         property var dockPickReturn: null
         readonly property string dockPickAction: "universe"
         readonly property var dockPickFields: ["extensionId", "universeName", "templatePage", "plain"]
@@ -6814,7 +6815,7 @@ Window {
         readonly property string bespokeId: plain ? "" : extensionId
         readonly property var templateSources: ({ "saga": "SagaUniversePage.qml", "shelves": "ShelvesUniversePage.qml",
                                                   "wizarding": "WizardingWorldPage.qml" })
-        source: templatePage.length ? (templateSources[templatePage] || "SagaUniversePage.qml")
+        readonly property url routeSource: templatePage.length ? (templateSources[templatePage] || "SagaUniversePage.qml")
               : bespokeId === "com.colosseum.universe.dexter"
                 ? "DexterTributePage.qml"
               : bespokeId === "com.colosseum.universe.marvel"
@@ -6828,13 +6829,24 @@ Window {
                       : (bespokeId === "com.colosseum.universe.cosmere"
                          ? "CosmereUniversePage.qml"
                          : "UniverseExtensionPage.qml")))
+        function loadRoute() {
+            if (templatePage === "wizarding") setSource(routeSource, { universeName: universeName })
+            else source = routeSource
+        }
+        Component.onCompleted: loadRoute()
+        onRouteSourceChanged: loadRoute()
+        onUniverseNameChanged: {
+            if (templatePage !== "wizarding") return
+            if (status === Loader.Ready && item) item.universeName = universeName
+            else loadRoute()
+        }
         onLoaded: {
             if (win.androidHost)
                 phoneShell.attachHostedItem(item)
             if (universeLayer.templatePage.length) {
                 // Template pages share one contract; a page simply lacks the signals it has no use for.
                 item.backdrop = wall
-                item.universeName = universeLayer.universeName
+                if (universeLayer.templatePage !== "wizarding") item.universeName = universeLayer.universeName
                 item.backRequested.connect(win.closeUniverse)
                 item.minimizeRequested.connect(win.minimizeShell)
                 item.fullscreenRequested.connect(win.toggleFullscreenShell)

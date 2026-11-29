@@ -260,6 +260,17 @@ function lookupBook(title, done) {
     });
 }
 
+function lookupBookById(id, done) {
+    var identity = String(id || "");
+    if (!/^\d+$/.test(identity)) { done(null, ""); return noopCancel; }
+    var url = "https://itunes.apple.com/lookup?country=" + COUNTRY + "&entity=ebook&id=" + identity;
+    return requestJson(url, function(json, error) {
+        var results = (json && json.results) || [];
+        var exact = results.find(function(row) { return String(row.trackId) === identity && row.kind === "ebook"; });
+        done(exact ? fullBook(exact) : null, error || "");
+    });
+}
+
 // ───────────────────────────────────────────────────────────────────────────
 // AUDIOBOOKS — same Apple brain, media=audiobook. A book and its audiobook are
 // DIFFERENT iTunes entities (different trackId/collectionId), so pairing is by
