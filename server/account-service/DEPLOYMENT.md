@@ -74,6 +74,14 @@ container, secret, database, TLS, job, and monitoring setup.
    journey against that exact URL. The source fallback above remains a separate
    fact until then.
 
+## Render public ingress
+
+Set `TRUST_RENDER_PUBLIC_INGRESS=true` on a Render Free web service to
+apply account rate limits to the client address supplied by Render's public
+Cloudflare ingress. Free web services receive public ingress only. Disable
+this setting before a move to a plan or topology that allows traffic to reach
+the service directly or over a private network.
+
 ## Schema and readiness contract
 
 `/healthz` reports process health and does not query PostgreSQL. `/readyz` uses a
