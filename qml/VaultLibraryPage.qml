@@ -260,7 +260,8 @@ FocusScope {
         y: Math.max(theme.vaultSidebarTop, root.height - height - Math.max(24, root.desktopDockInset + 8))
         z: 1
         width: Math.min(content.width, 460)
-        height: scanStripRow.implicitHeight + 16
+        height: Math.max(scanStopSlot.implicitHeight,
+            scanStripStatus.reservedHeight + scanStripProgress.implicitHeight + scanStripStatusColumn.spacing) + 16
         visible: root.scanStripVisible
         backdrop: root.backdrop
         radius: theme.vaultRadius
@@ -273,10 +274,16 @@ FocusScope {
             anchors.bottomMargin: 8
             spacing: 16
             ColumnLayout {
+                id: scanStripStatusColumn
                 Layout.fillWidth: true
                 spacing: 7
-                ScanStatusText {}
+                ScanStatusText {
+                    id: scanStripStatus
+                    readonly property real availableWidth: scanStripRow.width - scanStopSlot.implicitWidth - scanStripRow.spacing
+                    maximumLineCount: availableWidth < 180 ? 3 : availableWidth < 360 ? 2 : 1
+                }
                 VaultScanProgress {
+                    id: scanStripProgress
                     objectName: "vaultScanStripProgress"
                     Layout.fillWidth: true
                     Layout.maximumWidth: 360
@@ -284,6 +291,7 @@ FocusScope {
                 }
             }
             ScanStopSlot {
+                id: scanStopSlot
                 buttonName: "vaultScanStripStop"
             }
         }
@@ -524,14 +532,14 @@ FocusScope {
     Timer { id: noticeTimer; interval: 5000; onTriggered: root.notice = "" }
     component ScanStatusText: Text {
         id: status
+        readonly property real reservedHeight: Math.ceil(metrics.height + (maximumLineCount - 1) * metrics.lineSpacing)
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.ceil(metrics.height + (maximumLineCount - 1) * metrics.lineSpacing)
+        Layout.preferredHeight: reservedHeight
         text: root.localScanStatus
         color: theme.ink
         font.family: theme.ui
         font.pixelSize: theme.vaultBody
         wrapMode: Text.Wrap
-        maximumLineCount: width < 180 ? 3 : width < 360 ? 2 : 1
         elide: Text.ElideRight
         Accessible.ignored: true
         FontMetrics { id: metrics; font: status.font }
