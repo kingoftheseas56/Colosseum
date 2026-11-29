@@ -748,38 +748,49 @@ Item {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
         }
 
-        Column {
+        Loader {
+            readonly property bool setupRequired: !sheet.sourcesEnabled || sheet.installingTankorent
             anchors.centerIn: parent
-            width: parent.width - 80
-            spacing: 8
-            visible: sheet.rows.length === 0
+            width: setupRequired ? Math.min(452, Math.max(0, parent.width - 24))
+                                 : Math.max(0, parent.width - 80)
+            active: sheet.rows.length === 0
+            sourceComponent: setupRequired ? setupOffer : searchStatus
+        }
 
+        Component {
+            id: setupOffer
+            EssentialInstallCard {
+                objectName: "tankobanSourcesInstallCard"
+                showSurface: false
+                addonId: sheet.tankorentId
+                addonName: "Tankorent"
+                description: qsTr("Find manga volumes from Nyaa.")
+                errorText: sheet.failureText
+                primaryText: sheet.installingTankorent ? qsTr("Installing…")
+                           : !sheet.tankorentEntry ? qsTr("Install")
+                           : !sheet.tankorentEntry.enabled ? qsTr("Enable")
+                           : qsTr("Enable Nyaa")
+                primaryEnabled: !sheet.installingTankorent
+                primaryObjectName: "tankobanSourcesExtensionsAction"
+                primaryLabelObjectName: "tankobanSourcesExtensionsLabel"
+                secondaryObjectName: "tankobanSourcesCancel"
+                onAccepted: sheet.activateTankorent()
+                onDismissed: sheet.hide(true)
+            }
+        }
+
+        Component {
+            id: searchStatus
             SourceExtensionPrompt {
-                width: parent.width
                 namePrefix: "tankobanSources"
                 message: sheet.failureText.length ? sheet.failureText
-                       : sheet.installingTankorent ? qsTr("Installing Tankorent…")
-                       : !sheet.tankorentEntry ? qsTr("Install Tankorent to find manga volumes from Nyaa.")
-                       : !sheet.tankorentEntry.enabled ? qsTr("Enable Tankorent to find manga volumes.")
-                       : !sheet.sourcesEnabled ? qsTr("Enable Nyaa in Tankorent to find manga volumes.")
                        : sheet.waitingForExplicitSearch ? qsTr("Tankorent is ready.")
                        : sheet.loading ? qsTr("Searching Nyaa releases…")
                        : qsTr("No releases matched this volume yet.")
                 messageColor: sheet.failureText.length > 0 ? "#e6a3a3" : theme.inkDim
-                actionVisible: !sheet.installingTankorent
-                               && (!sheet.sourcesEnabled || sheet.waitingForExplicitSearch)
-                actionLabel: !sheet.tankorentEntry ? qsTr("Install Tankorent")
-                           : !sheet.tankorentEntry.enabled ? qsTr("Enable Tankorent")
-                           : !sheet.sourcesEnabled ? qsTr("Enable Nyaa")
-                           : qsTr("Search Nyaa")
+                actionVisible: sheet.waitingForExplicitSearch
+                actionLabel: qsTr("Search Nyaa")
                 onOpenExtensionsRequested: sheet.activateTankorent()
-            }
-            Button {
-                objectName: "tankobanSourcesCancel"
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: !sheet.sourcesEnabled || sheet.installingTankorent
-                text: qsTr("Cancel")
-                onClicked: sheet.hide(true)
             }
         }
 
