@@ -83,6 +83,29 @@ Item {
                 reducedMotion: root.reducedMotion
                 onTriggered: if (slot.entry) root.itemRequested(slot.entry)
             }
+            Rectangle {
+                objectName: slot.entry?.partLabel ? "wizardingPartLabel_" + slot.entry.id : ""
+                visible: !slot.voice && !!slot.entry?.partLabel
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 6
+                anchors.bottomMargin: root.rail
+                height: partText.implicitHeight + 8
+                radius: 4
+                color: "#ec1a1514"
+                Text {
+                    id: partText
+                    anchors.centerIn: parent
+                    width: parent.width - 10
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: slot.entry?.partLabel || ""
+                    color: "#f5ead6"
+                    font.family: root.textFamily
+                    font.pixelSize: 12
+                }
+            }
         }
     }
 
@@ -105,6 +128,10 @@ Item {
             Text {
                 visible: parent.index === root.dividerRow
                 x: 16
+                width: root.width - 32
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 11
+                elide: Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.dividerTitle
                 color: "#f0e4d8"

@@ -202,6 +202,9 @@ Item {
                 width: rail.textFamily ? brand.width : implicitWidth
                 fontSizeMode: rail.textFamily ? Text.HorizontalFit : Text.FixedSize
                 minimumPixelSize: 16
+                // A long Universe name still too wide at the smallest size takes a second line.
+                wrapMode: rail.textFamily ? Text.WordWrap : Text.NoWrap
+                height: rail.textFamily ? contentHeight : implicitHeight
                 font.family: rail.textFamily || theme.display
                 font.pixelSize: 27
                 font.letterSpacing: -0.54

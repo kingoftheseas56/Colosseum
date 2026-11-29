@@ -61,13 +61,14 @@ TestCase {
             archive: [
                 { name: "Percy Jackson", category: "saga", sagaGrid: { works: [] }, blurb: "Refreshed description" },
                 { name: "Dune", category: "saga", sagaGrid: { works: [] } },
-                { name: "Lord of the Rings", category: "saga", sagaGrid: { works: [] } }
+                { name: "Lord of the Rings", category: "saga", sagaGrid: { works: [] } },
+                { name: "A Song of Ice and Fire", category: "saga", sagaGrid: { works: [] } }
             ],
             PRIMARY: { "Percy Jackson": ["books", "series"] }
         } }
         ContentApi.reload()
         var roster = Universes.worldRoster([{ extensionId: "fixture.percy", name: "Percy Jackson" }])
-        var nativeNames = ["Dexter", "Slow Horses", "Percy Jackson", "Dune", "Lord of the Rings"]
+        var nativeNames = ["Dexter", "Slow Horses", "Percy Jackson", "Dune", "Lord of the Rings", "A Song of Ice and Fire"]
         for (var i = 0; i < nativeNames.length; i++) {
             var name = nativeNames[i]
             var matches = roster.filter(function(entry) { return entry.name === name })

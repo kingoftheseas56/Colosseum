@@ -127,7 +127,8 @@ Item {
                     { name: "Slow Horses", creator: "Mick Herron", catalogues: common.concat(music) },
                     { name: "Percy Jackson", creator: "Rick Riordan", catalogues: common.concat(comics) },
                     { name: "Dune", creator: "Frank Herbert", catalogues: common.concat(music, comics) },
-                    { name: "Lord of the Rings", creator: "J. R. R. Tolkien", catalogues: common.concat(music, comics) }
+                    { name: "Lord of the Rings", creator: "J. R. R. Tolkien", catalogues: common.concat(music, comics) },
+                    { name: "A Song of Ice and Fire", creator: "George R. R. Martin", catalogues: common.concat(music, comics) }
                 ]
                 const folio = findChild(world, "wizardingInformationFolio")
                 verify(folio !== null)
@@ -257,7 +258,8 @@ Item {
                 { tag: "Slow Horses", universe: "Slow Horses", wallSize: 6, order: "films" },
                 { tag: "Percy Jackson", universe: "Percy Jackson", wallSize: 5, order: "novels" },
                 { tag: "Dune", universe: "Dune", wallSize: 7, order: "novels" },
-                { tag: "Middle-earth", universe: "Lord of the Rings", wallSize: 13, order: "novels" }
+                { tag: "Middle-earth", universe: "Lord of the Rings", wallSize: 13, order: "novels" },
+                { tag: "Ice and Fire", universe: "A Song of Ice and Fire", wallSize: 12, order: "novels" }
             ]
         }
 
@@ -309,6 +311,94 @@ Item {
                     verify(world.narrated.length > 1)
                 }
             } finally {
+                world.universeName = "Harry Potter"
+            }
+        }
+
+        function test_iceAndFireSectionsComicsAndRoutes() {
+            world.universeName = "A Song of Ice and Fire"
+            try {
+                compare(world.heading, "A Song of Ice and Fire")
+                const names = ["Novels", "Comics", "Films", "Soundtracks", "Audiobooks", "Beyond", "Featured", "Information"]
+                const sections = names.map(name => findChild(world, "wizarding" + name + "Section"))
+                for (let i = 0; i < sections.length; ++i) {
+                    verify(sections[i] !== null && sections[i].visible, names[i])
+                    if (i > 0) verify(sections[i - 1].y < sections[i].y, names[i])
+                }
+                verify(!findChild(world, "wizardingGallerySection").visible)
+                compare(world.books.map(book => book.id),
+                        ["419935229", "419935303", "419935315", "419935414", "424007351"])
+                compare(world.screenGroups.map(group => group.items.length), [8, 3, 1])
+                compare(world.screenGroups.map(group => group.items[0].seriesId),
+                        ["tt0944947", "tt11198330", "tt27497448"])
+                compare(world.albums.length, 12)
+                compare(world.profile.albumHeading, "Game of Thrones")
+                compare(world.recordings.map(item => item.recordingId),
+                        ["roy-dotrice-2004", "roy-dotrice-2011-2", "roy-dotrice-2011", "roy-dotrice-2011-2"])
+                compare(world.narrated.length, 4)
+                compare(world.editions.length, 1)
+                compare(world.recordings.filter(item => item.partLabel === "Part 2 only").length, 2)
+                compare(world.feature.trailer, "xZUavocHU2g")
+                compare(world.shelves.find(shelf => shelf.key === "companion-recordings").items.length, 9)
+                compare(world.shelves.find(shelf => shelf.key === "screen-companions").items.length, 10)
+                verify(world.shelves.find(shelf => shelf.key === "upcoming-film").items[0].seriesId === "tt31205904")
+                const every = world.books.concat(world.films, world.recordings, world.albums, world.comicWorks,
+                    world.shelves.reduce((all, shelf) => all.concat(shelf.items), []))
+                compare(new Set(every.map(work => work.id)).size, every.length)
+
+                const comicsSection = findChild(world, "wizardingComicsSection")
+                world.revealSection(comicsSection)
+                const fan = findChild(comicsSection, "wizardingComicFan")
+                compare(fan.count, 4)
+                comic.clear()
+                fan.activated(2)
+                compare(comic.count, 1)
+                compare(comic.signalArguments[0][0].id, "gcd:1664716")
+                compare(comic.signalArguments[0][0].issueIds[0].id, "1664716")
+                compare(comic.signalArguments[0][0].catalogueUrl, "https://www.comics.org/issue/1664716/")
+                const title = findChild(comicsSection, "wizardingComicSeries")
+                title.triggered()
+                compare(comic.signalArguments[1][0].id, "gcd:68750")
+                compare(comic.signalArguments[1][0].issueIds.length, 4)
+                const clash = findChild(comicsSection, "wizardingRow_clash-of-kings")
+                verify(clash !== null)
+                clash.itemRequested(clash.items[1])
+                compare(comic.signalArguments[2][0].catalogueUrl, "https://www.comics.org/series/155323/")
+
+                films.clear()
+                world.activate(world.films.find(entry => entry.id === "tt11198330:2"))
+                compare(films.signalArguments[0][0].id, "tt11198330")
+                compare(films.signalArguments[0][0].requestedSeason, 2)
+                trailer.clear()
+                findChild(findChild(world, "wizardingFeaturedSection"), "wizardingLatestTeaser").triggered()
+                compare(trailer.signalArguments[0][0].videoId, "xZUavocHU2g")
+            } finally {
+                world.universeName = "Harry Potter"
+            }
+        }
+
+        function test_iceAndFireCompactBoundsAndEveryArtworkResolves() {
+            const previousWidth = harness.width
+            world.universeName = "A Song of Ice and Fire"
+            try {
+                harness.width = 420
+                tryCompare(world, "compact", true)
+                const comicsSection = findChild(world, "wizardingComicsSection")
+                world.revealSection(comicsSection)
+                const fan = findChild(comicsSection, "wizardingComicFan")
+                verify(fan.width <= comicsSection.width)
+                for (let i = 0; i < fan.count; ++i) {
+                    const card = findChild(fan, "coverFanCard_" + i)
+                    const point = card.mapToItem(comicsSection, 0, 0)
+                    verify(point.x >= -12 && point.x + card.width <= comicsSection.width + 12, "fan card " + i)
+                }
+                const every = world.books.concat(world.films, world.recordings, world.albums, world.comicWorks,
+                    world.shelves.reduce((all, shelf) => all.concat(shelf.items), []))
+                const missing = every.filter(work => !work.cover).map(work => work.id)
+                compare(missing.sort(), ["tt10178104", "tt2972984", "tt31205904", "tt3645842"])
+                verify(every.filter(work => work.cover).every(work => String(work.cover).startsWith("file:")))
+            } finally {
+                harness.width = previousWidth
                 world.universeName = "Harry Potter"
             }
         }

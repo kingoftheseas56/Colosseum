@@ -517,7 +517,7 @@ var universes = [
       seriesQueries: [ "The Lord of the Rings" ],
       readQueries: [ "The Hobbit Tolkien" ],
       chips: [ { t: "5 Novels", ic: "books" }, { t: "9 Films", ic: "movies" }, { t: "1 Show", ic: "movies" } ] },
-    { name: "A Song of Ice and Fire", c1: "#1f2429", category: "saga",
+    { name: "A Song of Ice and Fire", standardPage: "wizarding", c1: "#1f2429", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/ice-and-fire.jpg",
       sagaBranches: [{ title: "Histories of Westeros", books: [5, 6, 7, 8], shows: [1, 2] }],
       // one show covers all five books — it stretches across them

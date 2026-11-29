@@ -41,7 +41,7 @@ FocusScope {
     readonly property var informationData: root.universeName === "Dexter"
         ? null : Information.worlds[root.universeName] || null
     readonly property var informationCatalogues: {
-        const works = books.concat(films, screens, recordings, albums, music)
+        const works = books.concat(films, screens, recordings, albums, music, comicWorks)
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         return Information.catalogues.filter(catalogue => sources.has(catalogue.source || catalogue.name))
@@ -72,6 +72,16 @@ FocusScope {
     readonly property var albums: profile ? sagaEntries(profile.albums) : root.withArtwork(Data.albums)
     readonly property var music: profile ? [] : root.withArtwork(Data.music)
     readonly property var gallery: profile ? sagaEntries(profile.gallery) : root.withArtwork(Data.gallery)
+
+    // A main comics section: a fanned hand of one adaptation's volumes, then companion rows.
+    readonly property var comics: profile?.comics ? ({
+        title: profile.comics.title,
+        series: sagaEntries([profile.comics.series])[0],
+        volumes: sagaEntries(profile.comics.volumes),
+        rows: sagaGroups(profile.comics.rows)
+    }) : null
+    readonly property var comicWorks: comics
+        ? comics.rows.reduce((works, row) => works.concat(row.items), [comics.series].concat(comics.volumes)) : []
 
     function synopsisFor(information) {
         const synopsis = String(information?.synopsis || "").trim()
@@ -335,6 +345,7 @@ FocusScope {
         currentOffset: root.sectionOffset
         readonly property var availableRows: [
             { key: "novels", title: qsTr("Books"), iconPaths: '<path d="M12 6v15M3 18V4c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z"/>', target: novelsSection },
+            { key: "comics", title: qsTr("Comics"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 11h18M10 3v8m4 0v10"/>', target: comicsSection },
             { key: "films", title: root.screenLabel, iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
             { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
@@ -395,7 +406,7 @@ FocusScope {
             width: Math.max(0, page.width - root.rightGutter)
             readonly property real spacing: root.compact ? 48 : 62
             readonly property var targets: ({
-                novels: novelsSection, films: filmsSection, audiobooks: audioSection,
+                novels: novelsSection, comics: comicsSection, films: filmsSection, audiobooks: audioSection,
                 soundtracks: albumsSection, beyond: beyondSection, featured: featuredSection,
                 gallery: gallerySection, information: infoSection
             })
@@ -484,6 +495,64 @@ FocusScope {
                 }
             }
             Column {
+                id: comicsSection
+                readonly property bool available: root.comicWorks.length > 0
+                visible: available
+                y: sections.offsetFor("comics")
+                objectName: "wizardingComicsSection"
+                width: parent.width
+                spacing: 20
+                SectionHeading { text: qsTr("Comics") }
+                Rectangle {
+                    id: comicsPanel
+                    readonly property bool compactLayout: width < 600
+                    width: parent.width
+                    height: compactLayout ? 384 : 400
+                    radius: 18
+                    border.color: "#39ffffff"
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#451e2128" }
+                        GradientStop { position: 1; color: "#5211141c" }
+                    }
+                    KeyboardAction {
+                        objectName: "wizardingComicSeries"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 18
+                        width: comicTitle.width + 24
+                        height: comicTitle.height + 14
+                        focusRadius: 8
+                        accessibleName: qsTr("Open %1").arg(root.comics?.title || "")
+                        onTriggered: if (root.comics) root.activate(root.comics.series)
+                        Text {
+                            id: comicTitle
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, comicsPanel.width - 56)
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            text: root.comics?.title || ""
+                            color: theme.ink
+                            font.family: root.textFamily
+                            font.pixelSize: comicsPanel.compactLayout ? 19 : 28
+                        }
+                    }
+                    CoverFan {
+                        objectName: "wizardingComicFan"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: comicsPanel.compactLayout ? 86 : Math.round((comicsPanel.height - height) / 2 + 30)
+                        width: Math.min(comicsPanel.width - 24, 560)
+                        compactLayout: comicsPanel.compactLayout
+                        reducedMotion: root.reducedMotion
+                        books: (root.comics?.volumes || []).map(volume => ({
+                            cover: volume.cover, title: volume.title, c1: "#532f49", c2: "#1d121b" }))
+                        onActivated: index => root.activate(root.comics.volumes[index])
+                    }
+                }
+                Repeater {
+                    model: root.comics?.rows || []
+                    delegate: CatalogueRow {}
+                }
+            }
+            Column {
                 id: filmsSection
                 readonly property bool available: root.films.length > 0
                 visible: available
@@ -550,18 +619,18 @@ FocusScope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(parent.width, 1040)
                     Text {
-                        visible: !root.profile
+                        visible: !root.profile || !!root.profile.albumHeading
                         height: 32
                         color: theme.ink
                         font.family: root.textFamily
                         font.pixelSize: 19
-                        text: qsTr("Harry Potter")
+                        text: root.profile?.albumHeading || qsTr("Harry Potter")
                     }
                     WizardingShelves {
                         width: parent.width
                         textFamily: root.textFamily
                         entries: root.albums
-                        dividerTitle: root.profile ? "" : qsTr("Fantastic Beasts")
+                        dividerTitle: root.profile ? (root.profile.albumDividerTitle || "") : qsTr("Fantastic Beasts")
                         available: root.musicAvailable
                         reducedMotion: root.reducedMotion
                         onItemRequested: entry => root.activate(entry)
@@ -584,29 +653,7 @@ FocusScope {
                 }
                 Repeater {
                     model: root.shelves
-                    delegate: PosterRail {
-                        id: catalogueRow
-                        required property var modelData
-                        objectName: "wizardingRow_" + catalogueRow.modelData.key
-                        width: beyondSection.width
-                        title: catalogueRow.modelData.title
-                        headerTextFamily: root.textFamily
-                        items: catalogueRow.modelData.items
-                        visualProfile: "gallery"
-                        itemLimit: 8
-                        squareArtwork: catalogueRow.modelData.square === true
-                        fitArtwork: squareArtwork
-                        seeAllAutomationId: catalogueRow.objectName + "SeeAll"
-                        seeAllPin: root.profile && catalogueRow.items.length > 0 ? catalogueRow.modelData
-                            : catalogueRow.items.length > catalogueRow.itemLimit
-                            || (catalogueRow.items.length > 1 && catalogueRow._fullContentWidth > width)
-                            ? catalogueRow.modelData : null
-                        onItemRequested: item => root.activate(item)
-                        onSeeAllRequested: pin => {
-                            root.overlayInvoker = root.Window.window?.activeFocusItem || null
-                            root.openShelf = pin
-                        }
-                    }
+                    delegate: CatalogueRow {}
                 }
             }
             Column {
@@ -687,6 +734,30 @@ FocusScope {
                     ]
                 }
             }
+        }
+    }
+
+    component CatalogueRow: PosterRail {
+        id: catalogueRow
+        required property var modelData
+        objectName: "wizardingRow_" + catalogueRow.modelData.key
+        width: sections.width
+        title: catalogueRow.modelData.title
+        headerTextFamily: root.textFamily
+        items: catalogueRow.modelData.items
+        visualProfile: "gallery"
+        itemLimit: 8
+        squareArtwork: catalogueRow.modelData.square === true
+        fitArtwork: squareArtwork
+        seeAllAutomationId: catalogueRow.objectName + "SeeAll"
+        seeAllPin: root.profile && catalogueRow.items.length > 0 ? catalogueRow.modelData
+            : catalogueRow.items.length > catalogueRow.itemLimit
+            || (catalogueRow.items.length > 1 && catalogueRow._fullContentWidth > width)
+            ? catalogueRow.modelData : null
+        onItemRequested: item => root.activate(item)
+        onSeeAllRequested: pin => {
+            root.overlayInvoker = root.Window.window?.activeFocusItem || null
+            root.openShelf = pin
         }
     }
 

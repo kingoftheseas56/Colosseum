@@ -6,7 +6,8 @@ var worlds = {
     "Slow Horses": { creator: "Mick Herron" },
     "Percy Jackson": { creator: "Rick Riordan" },
     "Dune": { creator: "Frank Herbert" },
-    "Lord of the Rings": { creator: "J. R. R. Tolkien" }
+    "Lord of the Rings": { creator: "J. R. R. Tolkien" },
+    "A Song of Ice and Fire": { creator: "George R. R. Martin" }
 };
 
 var catalogues = [
