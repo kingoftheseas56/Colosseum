@@ -6534,7 +6534,12 @@ Window {
         onPlaybackRequested: win.claimAudio("audiobook")
     }
 
-    EssentialInstallDialog { id: essentialInstallDialog }
+    EssentialInstallDialog {
+        id: essentialInstallDialog
+        // The Overlay is a sibling of the application scene. Sampling dockScene
+        // keeps the glass grounded in the current page, outside the dialog itself.
+        backdrop: dockScene
+    }
 
     function requestEssentialInstall(id, owner, resume) {
         const generation = win.namedCollectionsProfileGeneration

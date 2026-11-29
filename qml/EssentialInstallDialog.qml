@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import "ExtensionsStoreApi.js" as StoreApi
 
 Popup {
@@ -10,9 +10,12 @@ Popup {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    width: Math.min(420, parent ? parent.width - 32 : 420)
-    padding: 20
+    width: Math.min(card.implicitWidth, parent ? Math.max(0, parent.width - 32) : card.implicitWidth)
+    padding: 0
+    background: null
+    Overlay.modal: Rectangle { color: "#32090d16" }
 
+    property Item backdrop: null
     property var registry: typeof Extensions !== "undefined" ? Extensions : null
     property var vinylPackage: typeof VinylResolverAddon !== "undefined" ? VinylResolverAddon : null
     property var request: null
@@ -42,6 +45,20 @@ Popup {
         if (id === "colosseum.vinyl.ytdlp")
             return vinylPackage ? StoreApi.vinylResolver(vinylPackage.address) : null
         return roster.find(addon => addon.id === id)
+    }
+
+    function purposeFor(id) {
+        switch (id) {
+        case "com.stremio.torrentio.addon": return qsTr("Recommended for movie, show and anime streams.")
+        case "org.stremio.opensubtitlesv3": return qsTr("Find online subtitles for this video.")
+        case "colosseum.well.tankoyomi": return qsTr("Find manga chapters to read online.")
+        case "colosseum.well.getcomics.issues": return qsTr("Download this comic issue or edition.")
+        case "colosseum.well.indexers": return qsTr("Find torrents for this title.")
+        case "colosseum.well.libgen": return qsTr("Find downloadable editions of this book.")
+        case "colosseum.well.audiobookbay": return qsTr("Find audiobook downloads for this title.")
+        case "colosseum.vinyl.ytdlp": return qsTr("Play YouTube audio and video in Vinyl.")
+        default: return ""
+        }
     }
 
     function ask(id, owner, resume) {
@@ -93,7 +110,7 @@ Popup {
         }
     }
 
-    onOpened: accept.forceActiveFocus(Qt.PopupFocusReason)
+    onOpened: card.primaryButton.forceActiveFocus(Qt.PopupFocusReason)
     onAboutToHide: request = null
     onClosed: {
         if (returnFocus && returnFocus.visible)
@@ -123,59 +140,17 @@ Popup {
         }
     }
 
-    Theme { id: theme }
-    background: Rectangle {
-        radius: 16
-        color: theme.vaultSurface
-        border.color: theme.edge
-    }
-    contentItem: Column {
-        spacing: 12
-        Text {
-            width: parent.width
-            text: !dialog.request ? "" : dialog.existing && dialog.existing.enabled ? dialog.request.addon.name
-                : (dialog.existing ? qsTr("Enable %1") : qsTr("Install %1")).arg(dialog.request.addon.name)
-            color: theme.ink
-            font.family: theme.display
-            font.pixelSize: 24
-            wrapMode: Text.WordWrap
-        }
-        Text {
-            width: parent.width
-            text: dialog.request ? (dialog.request.addon.id === "com.stremio.torrentio.addon"
-                ? qsTr("Recommended for finding online movie, show and anime streams.")
-                : dialog.request.addon.description) : ""
-            color: theme.inkDim
-            font.family: theme.ui
-            font.pixelSize: 15
-            wrapMode: Text.WordWrap
-        }
-        Text {
-            width: parent.width
-            visible: text.length > 0
-            text: dialog.errorText
-            color: "#e6a3a3"
-            font.family: theme.ui
-            font.pixelSize: 14
-            wrapMode: Text.WordWrap
-        }
-        Row {
-            anchors.right: parent.right
-            spacing: 8
-            Button {
-                text: dialog.busy && dialog.request === dialog.installingRequest ? qsTr("Close") : qsTr("Cancel")
-                implicitHeight: 44
-                onClicked: dialog.close()
-            }
-            Button {
-                id: accept
-                objectName: "essentialInstallAccept"
-                text: dialog.busy ? qsTr("Installing…") : dialog.actionText
-                implicitHeight: 44
-                highlighted: true
-                enabled: !dialog.busy && !!dialog.request
-                onClicked: dialog.confirm()
-            }
-        }
+    contentItem: EssentialInstallCard {
+        id: card
+        backdrop: dialog.backdrop
+        addonId: dialog.request ? dialog.request.addon.id : ""
+        addonName: dialog.request ? dialog.request.addon.name : ""
+        description: dialog.purposeFor(addonId)
+        errorText: dialog.errorText
+        primaryText: dialog.busy ? qsTr("Installing…") : dialog.actionText
+        primaryEnabled: !dialog.busy && !!dialog.request
+        secondaryText: dialog.busy && dialog.request === dialog.installingRequest ? qsTr("Close") : qsTr("Cancel")
+        onAccepted: dialog.confirm()
+        onDismissed: dialog.close()
     }
 }

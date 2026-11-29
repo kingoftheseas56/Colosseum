@@ -9,6 +9,7 @@ TestCase {
     name: "EssentialInstallDialog"
     when: windowShown
     property int resumes: 0
+    App.Theme { id: theme }
     property int streamQueries: 0
     property int subtitleQueries: 0
 
@@ -102,6 +103,11 @@ TestCase {
         fakeRegistry.requested = ""
     }
 
+    function cleanup() {
+        prompt.close()
+        tryCompare(prompt, "opened", false)
+    }
+
     function request(id) {
         verify(prompt.ask(id, owner, function() { suite.resumes++ }))
         tryCompare(prompt, "opened", true)
@@ -115,14 +121,14 @@ TestCase {
 
     function test_roster_data() {
         return [
-            {tag: "Torrentio", id: "com.stremio.torrentio.addon"},
-            {tag: "OpenSubtitles", id: "org.stremio.opensubtitlesv3"},
-            {tag: "Tankoyomi", id: "colosseum.well.tankoyomi"},
-            {tag: "GetComics", id: "colosseum.well.getcomics.issues"},
-            {tag: "Tankorent", id: "colosseum.well.indexers"},
-            {tag: "LibGen", id: "colosseum.well.libgen"},
-            {tag: "AudioBookBay", id: "colosseum.well.audiobookbay"},
-            {tag: "yt-dlp", id: "colosseum.vinyl.ytdlp"}
+            {tag: "Torrentio", id: "com.stremio.torrentio.addon", art: "torrentio.png"},
+            {tag: "OpenSubtitles", id: "org.stremio.opensubtitlesv3", art: "opensubtitles.png"},
+            {tag: "Tankoyomi", id: "colosseum.well.tankoyomi", art: "tankoyomi.png"},
+            {tag: "GetComics", id: "colosseum.well.getcomics.issues", art: "getcomics.png"},
+            {tag: "Tankorent", id: "colosseum.well.indexers", art: "tankorent.png"},
+            {tag: "LibGen", id: "colosseum.well.libgen", art: "libgen.ico"},
+            {tag: "AudioBookBay", id: "colosseum.well.audiobookbay", art: "audiobookbay.png"},
+            {tag: "yt-dlp", id: "colosseum.vinyl.ytdlp", art: "yt-dlp.svg"}
         ]
     }
 
@@ -130,8 +136,36 @@ TestCase {
         request(row.id)
         compare(fakeRegistry.requested, "")
         compare(prompt.width, host.width - 32)
+        const logo = findChild(prompt.contentItem, "essentialInstallLogo")
+        verify(logo && logo.visible && !logo.showFallback)
+        tryCompare(logo, "_showImage", true)
+        compare(logo._src, "../assets/addon-logos/" + row.art)
+        const cinzel = findChild(prompt.contentItem, "essentialInstallCinzel")
+        verify(cinzel)
+        tryCompare(cinzel, "status", FontLoader.Ready)
+        verify(cinzel.name.indexOf("Cinzel") >= 0)
+        const title = findChild(prompt.contentItem, "essentialInstallTitle")
+        compare(title.font.family, cinzel.name)
+        compare(title.font.weight, Font.Medium)
+        verify(Math.abs(title.font.letterSpacing - 0.8) < 0.01)
+        const description = findChild(prompt.contentItem, "essentialInstallDescription")
+        compare(description.font.family, row.tag === "Tankorent" ? cinzel.name : theme.ui)
+        for (const name of ["essentialInstallAccept", "essentialInstallCancel"]) {
+            const button = findChild(prompt.contentItem, name)
+            verify(button)
+            tryVerify(() => {
+                const x = button.mapToItem(prompt.contentItem, 0, 0).x
+                return button.height >= 44 && x >= -0.5 && x + button.width <= prompt.width + 0.5
+            }, 1000, name + " should fit within the compact card")
+            compare(button.contentItem.font.family, cinzel.name)
+            compare(button.contentItem.font.weight, Font.Medium)
+            verify(Math.abs(button.contentItem.font.letterSpacing - 0.8) < 0.01)
+        }
         confirm()
         compare(fakeRegistry.requested, prompt.addonFor(row.id).manifestUrl)
+        const pending = findChild(prompt.contentItem, "essentialInstallAccept")
+        compare(pending.text, "Installing…")
+        compare(pending.contentItem.font.family, cinzel.name)
         compare(resumes, 0)
         fakeRegistry.complete(row.id)
         tryCompare(suite, "resumes", 1)
@@ -155,9 +189,13 @@ TestCase {
         confirm()
         fakeRegistry.installFailed("https://unrelated.test/manifest.json", "Unrelated")
         compare(prompt.busy, true)
-        fakeRegistry.installFailed(fakeRegistry.requested, "Unavailable https://example.test/private-address")
+        fakeRegistry.installFailed(fakeRegistry.requested, "The provider is unavailable. Try again at https://example.test/private-address")
         compare(prompt.busy, false)
-        compare(prompt.errorText, "Unavailable [add-on address]")
+        compare(prompt.errorText, "The provider is unavailable. Try again at [add-on address]")
+        const error = findChild(prompt.contentItem, "essentialInstallError")
+        compare(error.font.family, theme.ui)
+        compare(error.font.weight, Font.Normal)
+        compare(error.font.letterSpacing, 0)
         compare(resumes, 0)
         confirm()
         prompt.close()
