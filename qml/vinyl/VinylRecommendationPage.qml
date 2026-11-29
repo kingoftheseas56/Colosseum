@@ -10,7 +10,6 @@ Flickable {
     required property var request
     required property var worldData
     required property Item backdrop
-    property string error: ""
     readonly property var entries: request && Array.isArray(request.entries) ? request.entries : request && request.item ? [
         {
             item: request.item,
@@ -66,16 +65,6 @@ Flickable {
             color: theme.ink
             font.family: theme.display
             font.pixelSize: 34
-            wrapMode: Text.WordWrap
-        }
-        Text {
-            width: parent.width
-            visible: !!root.error
-            text: root.error
-            textFormat: Text.PlainText
-            color: theme.ink
-            font.family: theme.ui
-            font.pixelSize: 14
             wrapMode: Text.WordWrap
         }
         Text {

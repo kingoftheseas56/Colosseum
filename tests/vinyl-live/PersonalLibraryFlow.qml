@@ -89,7 +89,7 @@ Main {
             if(root.stage==="import") {
                 if(s.importing)return;
                 root.album=s.library.map(e=>e.payload.album).find(a=>a.title.indexOf("Illmatic")>=0);
-                if(!root.check(root.album && root.album.tracks.length>=10,"Tagged album import failed: "+w.importStatus))return;
+                if(!root.check(root.album && root.album.tracks.length>=10,"Tagged album import failed: "+(w.session.browseError||"")))return;
                 w.openAlbum(root.album.id);root.next("save");return;
             }
             if(root.stage==="save" && root.ticks>3) {

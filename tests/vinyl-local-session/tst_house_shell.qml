@@ -155,13 +155,12 @@ TestCase {
         mouseClick(search);
         tryCompare(runtime, "searchOpen", true);
     }
-    function test_albumLoadsSilentlyAndErrorsRemainVisible() {
+    function test_albumLoadsSilentlyAndFailureLeavesTheRouteAlone() {
         const source = prepareDetailRuntime();
         const record = detailRecord();
         runtime.openAlbum(record.id);
         verify(runtime.openingAlbum);
-        const status = findChild(runtime, "vinylStatus");
-        compare(status.text, "", "Opening an album must not produce a progress tag");
+        compare(findChild(runtime, "vinylStatus"), null, "Vinyl has no status text surface at all");
         verify(runtime.detailTitleBar.visible);
         verify(findChild(runtime, "vinylAlbumLoadingIndicator").visible);
         mouseClick(runtime.detailTitleBar.backItem);
@@ -170,44 +169,42 @@ TestCase {
 
         runtime.openAlbum(record.id);
         source.completed("browse", runtime.session.browseRequest, {}, "Album request failed.");
-        tryCompare(status, "text", "Album request failed.");
+        tryCompare(runtime, "openingAlbum", false);   // a failed open clears itself; no sentence
         verify(!runtime.openingAlbum);
         compare(runtime.page, "library");
         runtime.openAlbum(record.id);
         source.completed("browse", runtime.session.browseRequest, record, "");
         tryCompare(runtime, "page", "album");
         verify(!findChild(runtime, "vinylAlbumLoadingIndicator").visible);
-        compare(status.text, "");
     }
     function test_catalogueLookupUsesAnIndicatorInsteadOfATag() {
         const source = prepareDetailRuntime();
         runtime.resolveDiscoverItem({id: "fixture", kind: "albums", title: "Fixture album"}, "open", true);
         verify(runtime.pendingDiscoverItem);
-        const status = findChild(runtime, "vinylStatus");
-        compare(status.text, "");
+        const route = runtime.page;
         const indicator = findChild(runtime, "vinylLookupIndicator");
         verify(indicator.visible);
         source.completed("catalogue-item", runtime.pendingDiscoverItem.id, {}, "Lookup failed.");
+        // A failed lookup clears the pending item and changes nothing else: no sentence, same route.
         verify(!indicator.visible);
-        verify(status.text.includes("Select it again to retry"));
+        compare(runtime.pendingDiscoverItem, null);
+        compare(runtime.page, route);
+        compare(findChild(runtime, "vinylStatus"), null);
     }
     function test_artistLoadsSilentlyAndRetryWorks() {
         const source = prepareDetailRuntime();
         runtime.showArtist({name: "Fixture artist", id: "ytm:artist:fixture"});
         verify(runtime.artistData.loading);
-        const status = findChild(runtime, "vinylStatus");
-        compare(status.text, "");
         verify(findChild(runtime, "vinylArtistLoadingIndicator").visible);
         source.artistError = "Artist request failed.";
         source.artistCatalogueBusy = false;
         source.artistBusy = false;
-        tryCompare(status, "text", "Artist request failed.");
         const retry = findChild(runtime, "vinylCatalogueRetry");
-        verify(retry.visible && retry.enabled);
+        tryVerify(() => retry.visible && retry.enabled);   // the Retry control is the failure's whole state
         verify(waitForRendering(retry));
         mouseClick(retry);
         compare(source.artistRetryCount, 1);
-        compare(status.text, "");
+        compare(findChild(runtime, "vinylStatus"), null);
     }
     function test_artistFilterDismissesWithoutSwallowingBack() {
         prepareDetailRuntime();
@@ -507,7 +504,6 @@ TestCase {
         const bar = findChild(runtime, "vinylPlayerBar");
         const title = findChild(bar, "vinylBarTitle");
         const spinner = findChild(bar, "vinylBarLoading");
-        const status = findChild(runtime, "vinylStatus");
         tryCompare(first, "visible", true);
         const route = runtime.page;
         verify(route !== "song" && !runtime.hudOpen);
@@ -519,7 +515,6 @@ TestCase {
         verify(bar.visible && bar.slim && spinner.running);
         compare(title.text, songs[0].title);
         verify(!findChild(runtime, "vinylLookupIndicator").visible);
-        compare(status.text, "");
         const stale = source.calls["catalogue-item"];
         mouseClick(second);
         const current = source.calls["catalogue-item"];
@@ -536,7 +531,6 @@ TestCase {
         compare(runtime.session.playingIndex, -1);
         wait(350);
         verify(bar.visible && spinner.running);
-        compare(status.text, "");
         source.completed("catalogue-item", current.id, matched(songs[1]), "");
         compare(runtime.session.playingIndex, 0);
         compare(runtime.session.sourceState, "finding", runtime.session.error);

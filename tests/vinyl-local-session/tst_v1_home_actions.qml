@@ -192,7 +192,10 @@ TestCase {
         compare(world.page,"home");compare(world.session.queue.length,0);compare(requests("resolve","play").length,0);
         // A conservative miss is still a miss: no fallback guessing or playback.
         reply(taps[0],{version:1,id:original.id,kind:original.kind,matched:false,reason:"Fixture miss"});
-        compare(world.page,"home");compare(world.session.queue.length,0);verify(world.discoverStatus.length>0);
+        compare(world.page,"home");compare(world.session.queue.length,0);
+        // The pick shows the existing unavailable state (never a sentence) and nothing is pending.
+        compare(world.pendingDiscoverItem,null);verify(world.discoverStatus===undefined);
+        compare(world.session.unavailableCatalogueIds[original.id],true);
     }
     function test_knownSongOpenDoesNotPlayAndPlayUsesSelectedQueueTrack(){
         var item={id:"ytm:track:HOME0000002",kind:"songs",title:"Known Two",record:record,trackIndex:1,

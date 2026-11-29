@@ -387,8 +387,6 @@ Item {
                 row: ({key: "explore-" + modelData.key, title: modelData.title, items: items,
                     personal: false, status: failed ? "error" : loading || !cardsRevealed ? "loading" : "ready",
                     canRetry: failed && !loading})
-                statusNote: hasCards && !loading && cardsRevealed && staleDate
-                    ? qsTr("As of %1 (cached)").arg(staleDate) : ""
 
                 function load(retry) {
                     if (!page.working || pending || (reply && !(retry && failed))) return;

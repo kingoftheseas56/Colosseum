@@ -4,7 +4,7 @@ import Colosseum.Vinyl 1.0
 
 // Player bar plumbing in the real session: volume/mute survive track changes,
 // a catalogue track never starts a per-song torrent lookup, and one-time notices
-// (skipped track) disappear by themselves instead of staying as a caption.
+// (skipped track) never become a text notice.
 TestCase {
     id: test
     name: "VinylPlayerVolumeNotices"
@@ -58,25 +58,16 @@ TestCase {
             verify(!calls[i].options || calls[i].options.source!=="torrent","call "+i+" must not ask for a torrent");
         verify(!session.torrentBusy);compare(session.torrentError,"");
     }
-    function test_skipped_notice_shows_then_disappears() {
-        failFirst=true;session.noticeDuration=300;
+    function test_a_skipped_track_is_state_not_a_notice() {
+        failFirst=true;
         session.playTrack(0);
-        tryCompare(session,"notice","Skipped Song A: not available.");
-        tryCompare(session,"notice","",2000);
-    }
-    function test_notice_timeout_restarts_for_a_newer_notice() {
-        session.noticeDuration=400;
-        session.showNotice("first");wait(250);session.showNotice("second");wait(250);
-        compare(session.notice,"second","the newer notice has its own full duration");
-        tryCompare(session,"notice","",1500);
-    }
-    function test_download_notice_is_a_one_time_bar_notice() {
-        session.noticeDuration=300;
-        session.downloadNotice="Added to Downloads";
-        tryCompare(session,"notice","Added to Downloads");
-        compare(session.downloadNotice,"","no standing caption is left behind");
-        tryCompare(session,"notice","",2000);
-        session.downloadNotice="Added to Downloads";
-        tryCompare(session,"notice","Added to Downloads");
+        // The track that cannot play is skipped and playback moves on to the next one: that is
+        // the whole report. There is no notice property, no notice timer and no sentence.
+        tryCompare(session,"playingIndex",1,3000);
+        tryCompare(session,"loaded",true);
+        verify(session.notice===undefined);
+        verify(session.showNotice===undefined);
+        verify(session.downloadNotice===undefined);
+        compare(findChild(session,"vinylNoticeTimer"),null);
     }
 }

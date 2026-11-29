@@ -234,6 +234,9 @@ Item {
     // offering a choice that can't be honored.
     property bool titleQueued: false
     property string downloadError: ""
+    // A world that reports a refused start by state alone (Vinyl) keeps the sheet open (any non-empty
+    // downloadError does) but turns the sentence off. Default true: every other world is unchanged.
+    property bool showDownloadError: true
 
     function activateSource(index, sourceRows) {
         var available = sourceRows || sheet.visibleRows
@@ -978,7 +981,7 @@ Item {
     // Inline failure of a download pick (hosts set downloadError; the sheet stays open).
     Rectangle {
         objectName: "sourcesDownloadError"
-        visible: sheet.open && sheet.downloadError.length > 0
+        visible: sheet.open && sheet.downloadError.length > 0 && sheet.showDownloadError
         z: 5
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: 28

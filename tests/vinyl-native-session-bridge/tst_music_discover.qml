@@ -80,7 +80,7 @@ TestCase {
         respond(call,{version:1,kind:"songs",source:"jiosaavn",list:"tamil:default",items:[song,unmatched],
             nextCursor:{},complete:true,fetchedAt:"2026-11-04",stale:true});
         compare(browser.items.length,2);
-        verify(browser.bannerText.indexOf("As of 2026-11-04")>=0);
+        verify(!browser.bannerVisible);
         compare(taps().length,0);
         return song;
     }
@@ -135,7 +135,8 @@ TestCase {
         compare(live.session.queue.length,0);
         browser.activateIndex(0);
         compare(taps().length,1);compare(taps()[0].value,song.id);compare(taps()[0].options.item.id,song.id);
-        verify(findChild(live,"vinylStatus").text.indexOf(song.title)>=0);
+        verify(live.pendingDiscoverItem!==null,"the lookup is pending; the indicator is its only state");
+        compare(findChild(live,"vinylStatus"),null);
         browser.activateIndex(1);
         compare(taps().length,1);compare(live.page,"discover");compare(live.session.queue.length,0);
         respond(taps()[0],match(song));
@@ -154,8 +155,10 @@ TestCase {
         respond(miss,{version:1,id:miss.value,kind:"songs",matched:false,reason:"No reliable match"});
         compare(JSON.stringify(live.session.queue),queueBefore);
         compare(live.session.error,"YouTube unavailable");
-        verify(findChild(live,"vinylStatus").text.indexOf("Couldn't find")>=0);
-        verify(findChild(live,"vinylStatus").text.indexOf("Unmatched")>=0);
+        // Every tier came back empty: that pick is marked unavailable; no sentence anywhere.
+        compare(live.pendingDiscoverItem,null);
+        compare(live.session.unavailableCatalogueIds[miss.value],true);
+        compare(findChild(live,"vinylStatus"),null);
         var count=chartCalls().length;wait(0);compare(chartCalls().length,count);
         browser.activateIndex(0);
         var pending=taps().slice(-1)[0];
@@ -188,7 +191,9 @@ TestCase {
         browser.activateIndex(0);
         compare(taps().length,2);
         respond(taps()[1],{},"Network unavailable");
-        verify(findChild(live,"vinylStatus").text.indexOf("retry")>=0);
+        // A failed lookup clears the pending item and changes nothing else: no sentence, no mark.
+        compare(live.pendingDiscoverItem,null);compare(live.page,"discover");
+        verify(live.session.unavailableCatalogueIds[taps()[1].value]!==true);
         browser.activateIndex(0);
         compare(taps().length,3);
         live.searchOpen=true;

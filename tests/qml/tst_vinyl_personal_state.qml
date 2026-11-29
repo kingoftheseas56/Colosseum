@@ -51,7 +51,7 @@ TestCase {
   var name=findChild(page,"vinylArtistPlaylistName");tryCompare(name,"activeFocus",true);keyClick(Qt.Key_B);
   var confirm=findChild(page,"vinylArtistPlaylistConfirm");confirm.forceActiveFocus();keyClick(Qt.Key_Space);
   compare(artist.playlists.length,0);tryCompare(findChild(page,"vinylArtistCreatePlaylistDialog"),"visible",true);
-  compare(name.text,"b");compare(findChild(page,"vinylArtistPlaylistError").text,"Disk unavailable");
+  compare(name.text,"b");compare(findChild(page,"vinylArtistPlaylistError"),null,"the dialog staying open with its input is the state; no sentence");
   keyClick(Qt.Key_Escape);wait(0);
  }
  function test_orderedPlaylistAndMissingSource(){verify(artist.createPlaylist("Ordered"));compare(artist.playlists.length,1);compare(artist.playlists[0].songs[1].track.title,"Second");compare(artist.playlists[0].songs[1].trackIndex,1);session.library=[];compare(artist.playlists[0].songs.length,2);verify(artist.playlists[0].songs[0].unavailable);}

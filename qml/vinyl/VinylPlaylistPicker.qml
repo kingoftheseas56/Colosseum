@@ -113,17 +113,6 @@ Popup {
             }
         }
 
-        Text {
-            id: errorMessage
-            visible: root.dataError.length > 0
-            width: parent.width
-            text: root.dataError
-            textFormat: Text.PlainText
-            color: theme.gold
-            font.family: theme.ui
-            font.pixelSize: 12
-            wrapMode: Text.WordWrap
-        }
 
         Text {
             id: noPlaylistsMessage
@@ -140,7 +129,7 @@ Popup {
             id: playlistList
             objectName: "vinylPlaylistPickerList"
             width: parent.width
-            height: root.playlists.length ? Math.max(0, parent.height - 46 - 40 - 24 - (errorMessage.visible ? errorMessage.implicitHeight + 12 : 0)) : 0
+            height: root.playlists.length ? Math.max(0, parent.height - 46 - 40 - 24) : 0
             clip: true
             spacing: 3
             model: root.playlists

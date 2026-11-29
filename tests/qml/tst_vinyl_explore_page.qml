@@ -295,7 +295,7 @@ TestCase {
         transport.finish(fixture, data);
         visibleFixtures().slice(1).forEach(f => finishCovered(f));
         tryVerify(() => shelf("chill").row.status === "ready");
-        compare(status.text, "As of 2026-11-27 (cached)");
+        verify(!status.visible);compare(status.text, "", "a cached shelf is shown by its cards, never a sentence");
         verify(card("chill", 7));
         verify(!card("chill", 8));
         page.forceLayout();

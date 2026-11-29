@@ -5,6 +5,7 @@ write the resolver response to the library, progress store, logs, or a snapshot.
 """
 import contextlib
 import datetime
+from difflib import SequenceMatcher
 import hashlib
 import email.utils
 import html
@@ -131,9 +132,9 @@ def _resolver_runtime(archive_path):
     return str(executable)
 
 
-def _youtube_dl(kind, *, javascript_fallback=False):
+def _youtube_dl(kind, *, javascript_fallback=False, flat_search=False):
     global _SERVER_AUDIO_DL, _SERVER_VIDEO_DL
-    reuse = _SERVER_MODE and not javascript_fallback
+    reuse = _SERVER_MODE and not javascript_fallback and not flat_search
     if reuse:
         cached = _SERVER_AUDIO_DL if kind == "audio" else _SERVER_VIDEO_DL
         if cached is not None:
@@ -161,7 +162,9 @@ def _youtube_dl(kind, *, javascript_fallback=False):
                "skip_download": True, "noplaylist": True, "socket_timeout": 20,
                "retries": 1, "extractor_retries": 1,
                "js_runtimes": runtimes}
-    if "COLOSSEUM_APPDATA_TAG" in os.environ:
+    if flat_search:
+        options.update(extract_flat=True, socket_timeout=5, retries=0, extractor_retries=0)
+    if "COLOSSEUM_APPDATA_TAG" in os.environ or flat_search:
         options["cachedir"] = False
     if not reuse:
         return YoutubeDL(options)
@@ -5050,7 +5053,7 @@ def resolve_catalogue_item(request, client):
                "thumbnails": [{"url": image}], "duration_seconds": row["duration"]}
         record = song_record(dict(raw, videoId=key)) if kind == "songs" else album_card(raw, key)
         return dict(result, albumId=record["id"], record=record)
-    cache_key = ["tap", _discover_hash(row)]
+    cache_key = ["tap-song-v2" if kind == "songs" else "tap", _discover_hash(row)]
     envelope = {"version": 1, "id": item_id, "kind": kind}
     cached = _discover_read(cache_key, lambda value: (
         isinstance(value, dict) and type(value.get("matched")) is bool
@@ -5064,7 +5067,7 @@ def resolve_catalogue_item(request, client):
     row["title"] = _catalogue_match_title(row["title"]) if kind != "artists" else row["title"]
     if kind != "artists" and (not row["title"] or not row["artists"]):
         return dict(envelope, matched=False, reason="This catalogue entry has insufficient matching metadata.")
-    match, reason = _catalogue_match(client if client is not None else _ytmusic_client(""), row, kind)
+    match, reason = _catalogue_match(client if client is not None else _ytmusic_client("", bounded=True), row, kind)
     result = dict(envelope, matched=match is not None)
     if match:
         result.update({key: value for key, value in match.items() if key in {"record", "albumId", "artistId", "cover"}})
@@ -5192,7 +5195,104 @@ def _catalogue_safe_thumbnails(raw):
     return thumbs
 
 
+def _song_match_key(text):
+    return _catalogue_text_key("".join(c for c in unicodedata.normalize("NFD", str(text or ""))
+                                       if not unicodedata.combining(c)))
+
+
+_SONG_CREDIT_SEPARATOR = re.compile(r"\s+(?:&|and|x|with|feat\.?|ft\.?|featuring)\s+|\s*[,;&]\s*", re.I)
+_SONG_VIDEO_SUFFIX = re.compile(r"\s*[\[(]\s*(?:official\s+)?(?:music\s+video|audio|lyrics?|video|visuali[sz]er)\s*[\])]\s*$", re.I)
+
+
+def _song_credit_keys(names):
+    return {key for name in names for part in [name, *_SONG_CREDIT_SEPARATOR.split(name)]
+            if (key := _song_match_key(part))}
+
+
+def _catalogue_youtube_search(query, row):
+    with _youtube_dl("audio", flat_search=True) as dl:
+        result = dl.extract_info("ytsearch6:" + query, download=False)
+    if not isinstance(result, dict) or not isinstance(result.get("entries"), list):
+        raise ProviderUnavailableError("YouTube search changed format.")
+    hits = []
+    wanted = _song_credit_keys(row["artists"])
+    for raw in result["entries"][:6]:
+        if not isinstance(raw, dict) or not isinstance(raw.get("title"), str) or raw.get("live_status") in {"is_live", "is_upcoming"}:
+            continue
+        title = _SONG_VIDEO_SUFFIX.sub("", raw.get("track") or raw["title"])
+        credits = [name for name in (raw.get("artist"), raw.get("channel"), raw.get("uploader")) if isinstance(name, str)]
+        credits = [re.sub(r"\s+-\s+Topic$", "", name, flags=re.I) for name in credits]
+        # A video title can supply the credit even when the channel name cannot.
+        parts = re.split(r"\s+[-–—|]\s+", title, maxsplit=1)
+        if len(parts) == 2:
+            for i in (0, 1):
+                if wanted & _song_credit_keys([parts[i]]):
+                    credits.insert(0, parts[i])
+                    title = parts[1-i]
+                    break
+        hits.append({"title": title, "videoId": raw.get("id"), "duration_seconds": raw.get("duration"),
+                     "artists": [{"name": name} for name in row["artists"] if _song_credit_keys([name]) & _song_credit_keys(credits)],
+                     "thumbnails": raw.get("thumbnails", [])})
+    return hits
+
+
+def _catalogue_song_match(client, row, query):
+    wanted = _song_credit_keys(row["artists"])
+    title = _song_match_key(row["title"])
+    version = recording_version(row)
+    album = _song_match_key(row["album"])
+    failure = None
+    for tier in ("songs", "videos", "youtube"):
+        try:
+            found = (_call_provider(_catalogue_youtube_search, query, row) if tier == "youtube"
+                     else _call_provider(client.search, query, filter=tier, limit=6))
+            if not isinstance(found, list):
+                raise ProviderUnavailableError("The metadata search changed format")
+        except ProviderError as exc:
+            # A missing optional resolver must not prevent a YTM-only installation from reporting a miss.
+            if exc.code != "yt_dlp_required" or tier != "youtube":
+                failure = failure or exc
+            continue
+        best = None
+        for raw in found[:6]:
+            if not isinstance(raw, dict) or not isinstance(raw.get("title"), str):
+                continue
+            candidate = _SONG_VIDEO_SUFFIX.sub("", _catalogue_match_title(raw["title"]))
+            if recording_version(dict(raw, title=candidate)) != version:
+                continue
+            candidate_key = _song_match_key(candidate)
+            similarity = SequenceMatcher(None, title, candidate_key, autojunk=False).ratio()
+            # Short names must be exact; otherwise allow small spelling differences.
+            if not title or (similarity < 1 and (len(title) < 8 or similarity < .90)):
+                continue
+            raw_credits = raw.get("artists")
+            if not isinstance(raw_credits, list) or not all(isinstance(a, dict) and isinstance(a.get("name"), str) for a in raw_credits):
+                continue
+            credits = _song_credit_keys(artists(raw))
+            if not (wanted & credits):
+                continue
+            duration = _discover_number(raw.get("duration_seconds")) or secs(raw.get("duration"))
+            delta = abs(row["duration"] - duration) if row["duration"] and duration else None
+            if delta is not None and delta > (5 if tier == "songs" else 12):
+                continue
+            record = song_record(dict(raw, title=candidate, duration_seconds=duration, thumbnails=_catalogue_safe_thumbnails(raw)))
+            if not record:
+                continue
+            album_match = bool(album and isinstance(raw.get("album"), dict) and _song_match_key(raw["album"].get("name")) == album)
+            rank = (similarity, album_match, len(credits & wanted), delta is not None, -(delta or 0), credits == wanted)
+            if best is None or rank > best[0]:
+                best = (rank, record)
+        if best:
+            record = best[1]
+            return {"albumId": record["id"], "record": record, "cover": record["cover"]}, ""
+    if failure:
+        raise failure  # Incomplete search is retryable, not a cached unavailable result.
+    return None, "No plausible song match"
+
+
 def _catalogue_match(client, row, kind):
+    if kind == "songs":
+        return _catalogue_song_match(client, row, " ".join(row["artists"] + [row["title"]])[:600])
     query_title = re.sub(r"\s+-\s+(?:EP|Single)\s*$", "", row["title"], flags=re.I) if kind == "albums" else row["title"]
     query = " ".join(row["artists"] + ([] if kind == "artists" else [query_title]))[:600]
     found = _call_provider(client.search, query, filter=kind, limit=6)
@@ -5220,33 +5320,10 @@ def _catalogue_match(client, row, kind):
             credits = {_catalogue_text_key(a) for a in artists(raw)}
             if not wanted or credits != wanted:
                 continue
-            if kind == "songs":
-                # An official video is a different presentation. Only audio ATV
-                # entries qualify as a playable Discover song recording.
-                if raw.get("videoType") != "MUSIC_VIDEO_TYPE_ATV":
-                    continue
-                if raw.get("duration_seconds") is None and raw.get("duration"):
-                    raw["duration_seconds"] = secs(raw["duration"])
-                duration = _discover_number(raw.get("duration_seconds"))
-                if row["duration"] and duration and abs(row["duration"] - duration) > 5:
-                    continue
-                record = song_record(raw)
-                if not record:
-                    continue
-                key = raw["videoId"]
-            else:
-                key = raw.get("browseId")
-                if not source_key(key) or any("podcast" in str(raw.get(f, "")).lower() for f in ("type", "resultType")):
-                    continue
+            key = raw.get("browseId")
+            if not source_key(key) or any("podcast" in str(raw.get(f, "")).lower() for f in ("type", "resultType")):
+                continue
         candidates[key] = raw
-    if kind == "songs" and len(candidates) > 1 and row["album"]:
-        album_key = _catalogue_text_key(_catalogue_match_title(row["album"]), True)
-        if album_key:
-            album_candidates = {key: raw for key, raw in candidates.items()
-                                if isinstance(raw.get("album"), dict)
-                                and _catalogue_text_key(_catalogue_match_title(raw["album"].get("name")), True) == album_key}
-            if album_candidates:
-                candidates = album_candidates
     if len(candidates) != 1:
         return None, "Ambiguous metadata match" if candidates else "No exact metadata match"
     key, raw = next(iter(candidates.items()))
@@ -5266,7 +5343,7 @@ def _catalogue_match(client, row, kind):
         return {"id": "ytm:artist:" + key, "artistId": "ytm:artist:" + key,
                 "cover": cover(raw) or cover(dict(detail, thumbnails=_catalogue_safe_thumbnails(detail))),
                 "matchBasis": "unique-name-and-profile-recording"}, ""
-    record = song_record(raw) if kind == "songs" else album_card(raw)
+    record = album_card(raw)
     return {"albumId": record["id"], "record": record, "cover": record["cover"]}, ""
 
 

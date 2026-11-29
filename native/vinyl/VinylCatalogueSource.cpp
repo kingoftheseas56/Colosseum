@@ -16,6 +16,56 @@
 using namespace vinyl::artist;
 
 namespace {
+// Artist names reach Vinyl as credits ("Nick Cave & The Bad Seeds") and as catalogue titles
+// ("Nick Cave and The Bad Seeds"). Compare them on one plain form: accents stripped, case folded,
+// "&" and "+" read as "and", punctuation and spacing collapsed, a leading "the" ignored.
+QStringList artistNameTokens(const QString &name){
+    QString decomposed=name.normalized(QString::NormalizationForm_KD);
+    QString plain;plain.reserve(decomposed.size());
+    for(const QChar ch:decomposed){
+        if(ch.category()==QChar::Mark_NonSpacing)continue;
+        if(ch==u'&'||ch==u'+')plain+=QStringLiteral(" and ");
+        else if(ch.isLetterOrNumber())plain+=ch.toCaseFolded();
+        else plain+=u' ';
+    }
+    auto tokens=plain.split(u' ',Qt::SkipEmptyParts);
+    if(tokens.size()>1&&tokens.first()==QLatin1String("the"))tokens.removeFirst();
+    return tokens;
+}
+// Picks the catalogue artist an opened-by-name page should show. Never asks the user:
+// exact (normalised) name first, the top-ranked such result when several share it; otherwise the
+// top result when its name clearly overlaps the wanted one; otherwise nothing.
+QVariantMap bestArtistCandidate(const QString &wanted,const QVariantList &all){
+    const auto want=artistNameTokens(wanted);
+    if(want.isEmpty())return {};
+    // Only a result that carries a real catalogue channel can be opened (opening one without would
+    // search by name again).
+    QVariantList rows;
+    for(const auto &row:all){
+        const auto map=row.toMap();
+        auto id=map.value("channelId",map.value("id")).toString();
+        if(id.startsWith(QLatin1String("ytm:artist:")))id=id.mid(11);
+        if(QRegularExpression("^UC[A-Za-z0-9_-]{22}$").match(id).hasMatch())rows.append(row);
+    }
+    for(const auto &row:rows){
+        const auto map=row.toMap();
+        if(artistNameTokens(map.value("name").toString())==want)return map;
+    }
+    if(rows.isEmpty())return {};
+    const auto top=rows.first().toMap();
+    const auto got=artistNameTokens(top.value("name").toString());
+    if(got.isEmpty())return {};
+    // "and" carries no identity of its own.
+    QSet<QString> a,b;
+    for(const auto &t:want)if(t!=QLatin1String("and"))a.insert(t);
+    for(const auto &t:got)if(t!=QLatin1String("and"))b.insert(t);
+    if(a.isEmpty()||b.isEmpty())return {};
+    auto common=a;common.intersect(b);
+    const double overlap=double(common.size())/double(std::min(a.size(),b.size()));
+    return !common.isEmpty()&&overlap>=0.75?top:QVariantMap{};
+}
+}
+namespace {
 QVariantMap musicIntent(const QVariantMap &album,const QVariantMap &track,int number){
     const auto artists=track.value("artists",album.value("artists")).toStringList();
     const auto type=album.value("type").toString();
@@ -353,9 +403,16 @@ void VinylCatalogueSource::acceptArtist(const QString &lane,const QVariant &data
     if(map.value("_stale").toBool())m_cached=true;
     if(lane=="artist-artwork"){loadArtwork(map);return;}
     if(lane=="artist"&&m_channel.isEmpty()){
-        QVariantList exact;for(const auto &row:map.value("artists").toList())if(row.toMap().value("name").toString().compare(m_artistIntent.value("name").toString(),Qt::CaseInsensitive)==0)exact.append(row);
-        if(exact.size()==1){openArtist(exact.first().toMap());return;}
-        m_artistError="Choose an artist from catalogue search to disambiguate this name.";emit artistChanged();return;
+        // Opened by name only: take the best catalogue match (see bestArtistCandidate). If nothing is
+        // plausible the page keeps its empty state; it never asks the listener to choose and says nothing.
+        const auto picked=bestArtistCandidate(m_artistIntent.value("name").toString(),map.value("artists").toList());
+        if(!picked.isEmpty()){
+            auto next=picked;
+            // Keep the credited name the listener opened, the catalogue supplies identity and cover.
+            if(next.value("name").toString().isEmpty())next["name"]=m_artistIntent.value("name");
+            openArtist(next);return;
+        }
+        emit artistChanged();return;
     }
     if(lane=="artist"){
         if(map.value("requestedChannelId").toString()!=m_channel){m_artistError="The catalogue returned a different artist.";emit artistChanged();return;}

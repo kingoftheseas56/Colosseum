@@ -190,7 +190,7 @@ TestCase {
         compare(artist.providerHeroPhoto.cover,wide);
         verify(!artist.loading);
         compare(artist.catalogueError,"");
-        compare(artist.catalogueStatus,"Showing cached artist catalogue.");
+        compare(artist.catalogueCached,true,"a cached read is state, not a sentence");compare(artist.catalogueStatus,"");
         provider.artist = {id:artist.artistId,images:[{url:wide,width:1440,height:0}]};
         compare(artist.providerHeroPhoto,null);
     }

@@ -27,7 +27,6 @@ Item {
     property bool paused: false
     property int volume: 100
     property bool mute: false
-    property string notice: ""
     property bool frozen: false
     property bool saved: false
     property string sourceState: "playing"

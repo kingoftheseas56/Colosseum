@@ -170,6 +170,7 @@ void VinylAlbumTorrents::finishAlbum(const QString &hash)
     done.id = hash; done.folder = job.folder; done.profileScope = job.profileScope;
     done.title = job.title; done.artist = job.artist; done.paths = paths; done.bytes = bytes;
     done.addedAt = QDateTime::currentSecsSinceEpoch();
+    done.imported = false;   // durable until the Library import reports success
     m_done.prepend(done);
     saveLedger();
     notifyChanged();
@@ -248,9 +249,53 @@ QVariantList VinylAlbumTorrents::downloadedAlbums() const
         out.append(QVariantMap{{"world", QStringLiteral("vinyl")}, {"id", album.id}, {"title", album.title},
             {"artist", album.artist}, {"bytes", album.bytes}, {"addedAt", album.addedAt},
             {"trackCount", album.paths.size()}, {"missing", missing}, {"path", album.folder},
-            {"paths", album.paths}});
+            {"paths", album.paths}, {"imported", album.imported},
+            {"canRetry", !album.imported && !missing}});
     }
     return out;
+}
+
+QVariantList VinylAlbumTorrents::pendingImports(const QString &profileScope) const
+{
+    QVariantList out;
+    for (const auto &album : m_done) {
+        if (album.imported || album.profileScope != profileScope || album.paths.isEmpty()) continue;
+        bool present = true;
+        for (const auto &path : album.paths) if (!QFileInfo::exists(path)) { present = false; break; }
+        if (present) out.append(QVariantMap{{"id", album.id}, {"paths", album.paths}});
+    }
+    return out;
+}
+
+void VinylAlbumTorrents::markImported(const QStringList &paths)
+{
+    if (paths.isEmpty()) return;
+    bool any = false;
+    for (auto &album : m_done) {
+        if (album.imported) continue;
+        for (const auto &path : album.paths) {
+            if (!paths.contains(path)) continue;
+            album.imported = true;
+            any = true;
+            break;
+        }
+    }
+    if (!any) return;
+    saveLedger();
+    notifyChanged();
+    emit downloadedChanged();
+}
+
+bool VinylAlbumTorrents::retryImport(const QString &id)
+{
+    for (const auto &album : std::as_const(m_done)) {
+        if (album.id != id) continue;
+        if (album.imported || album.paths.isEmpty()) return false;
+        for (const auto &path : album.paths) if (!QFileInfo::exists(path)) return false;
+        emit albumReady(album.profileScope, album.paths);
+        return true;
+    }
+    return false;
 }
 
 void VinylAlbumTorrents::pauseDownload(const QString &id)
@@ -349,6 +394,7 @@ void VinylAlbumTorrents::loadLedger()
         album.profileScope = o.value("scope").toString(); album.title = o.value("title").toString();
         album.artist = o.value("artist").toString(); album.bytes = o.value("bytes").toInteger();
         album.addedAt = o.value("addedAt").toInteger();
+        album.imported = o.value("imported").toBool(true);   // ledgers from before this flag were already filed
         for (const auto &path : o.value("paths").toArray()) album.paths.append(path.toString());
         if (!album.id.isEmpty()) m_done.append(album);
     }
@@ -366,7 +412,8 @@ void VinylAlbumTorrents::saveLedger() const
     }
     for (const auto &a : m_done)
         done.append(QJsonObject{{"id", a.id}, {"folder", a.folder}, {"scope", a.profileScope}, {"title", a.title},
-            {"artist", a.artist}, {"bytes", a.bytes}, {"addedAt", a.addedAt}, {"paths", QJsonArray::fromStringList(a.paths)}});
+            {"artist", a.artist}, {"bytes", a.bytes}, {"addedAt", a.addedAt}, {"imported", a.imported},
+            {"paths", QJsonArray::fromStringList(a.paths)}});
     QDir().mkpath(QFileInfo(m_ledgerPath).absolutePath());
     QFile file(m_ledgerPath);
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))

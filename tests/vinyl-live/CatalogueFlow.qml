@@ -62,7 +62,7 @@ Main {
                 if(!root.require(w.page==="artist" && source.artist.name==="Eminem" && source.artistAlbums.length>0 && source.artistSingles.length>0,"artist releases: "+source.artistError))return;
                 if(!root.require(w.artistData.media.videos.length>0 && w.artistData.liveCards.length>0,"video/live projections"))return;
                 if(!root.require(!!source.artistIdentity.mbid,"canonical identity unavailable: "+source.artistError))return;
-                if(root.offline && !root.require(source.cached && w.artistData.catalogueStatus.indexOf("cached")>=0,"offline cache is not explicit"))return;
+                if(root.offline && !root.require(source.cached && w.artistData.catalogueCached,"offline cache is not explicit"))return;
                 var bridge=source.canonicalArtistService;
                 if(bridge.artist.name!=="Eminem" || bridge.discography.length===0)return;
                 if(bridge.nextCursor){if(bridge.discographyState!==1)bridge.requestDiscography(bridge.nextCursor);return;}

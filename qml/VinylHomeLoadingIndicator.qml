@@ -9,7 +9,6 @@ Column {
     id: root
     property bool indeterminate: true
     property bool showIndicator: true
-    property string error: ""
     // Home is ready: the needle drops into the groove, then the record fades into Home (~0.78 s;
     // the host keeps this loader up for that beat).
     property bool dropping: false
@@ -134,7 +133,7 @@ Column {
         visible: root.showIndicator
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
-        text: root.indeterminate || root.dropping ? qsTr("Loading your music…") : root.error || qsTr("Could not load your music.")
+        text: root.indeterminate || root.dropping ? qsTr("Loading your music…") : ""
         color: theme.inkDim
         font.family: theme.display
         font.pixelSize: 16

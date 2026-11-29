@@ -45,7 +45,6 @@ Item {
     readonly property var recommendationService: recommendations
     readonly property bool canEnterVinyl: componentReady && session.profileActive && !session.shuttingDown
         && session.profileScope !== "" && !!session.source
-    property string importStatus: ""
     property var albumTorrentService: typeof VinylAlbumTorrents !== "undefined" ? VinylAlbumTorrents : null
     property var pendingAlbumImports: []
     property bool downloadImportActive: false
@@ -104,12 +103,27 @@ Item {
             pendingAlbumImports = [paths].concat(pendingAlbumImports);   // retried when the importer is free again
         }
     }
+    // Finished album downloads whose Library import has not succeeded yet (the ledger keeps
+    // imported:false). They are retried whenever Vinyl is open and the importer is free.
+    function queuePendingAlbumImports() {
+        const service = albumTorrentService;
+        if (!canEnterVinyl || !service || typeof service.pendingImports !== "function") return;
+        const rows = service.pendingImports(session.profileScope) || [];
+        const keyOf = paths => paths.join("|");
+        const known = new Set(pendingAlbumImports.map(keyOf));
+        const fresh = [];
+        rows.forEach(function (row) {
+            const paths = Array.from(row.paths || []);
+            if (paths.length && !known.has(keyOf(paths))) { known.add(keyOf(paths)); fresh.push(paths); }
+        });
+        if (fresh.length) pendingAlbumImports = pendingAlbumImports.concat(fresh);
+        importNextDownloadedAlbum();
+    }
     readonly property bool importing: session.importing
     onImportingChanged: if (!importing) Qt.callLater(root.importNextDownloadedAlbum)
     property var routeStack: []
     onRouteStackChanged: root.cancelPendingVideoOpen(true)
     property var feedbackRequest: null
-    property string feedbackError: ""
     readonly property var recommendationPage: feedbackLayer.item
     property bool browsingSong: false
     property bool restoringRoute: false
@@ -128,11 +142,8 @@ Item {
     signal shellHudSongRequested()
     property bool searchOpen: false
     property bool artistSearchOpen: false
-    property string homeListeningError: ""
+    property string homeListeningError: ""   // diagnostic only: Vinyl renders no sentence for it
     property var pendingMixPlay: null
-    readonly property string homeRadioStatus: !canEnterVinyl || !recommendations.homeRadioActive ? ""
-        : recommendations.homeRadioState==="error" ? "Radio could not load more music."
-        : recommendations.homeRadioState==="exhausted" && session.sourceState==="ended" ? "Radio finished." : ""
     property var searchSnapshot: null
     property var searchOriginCatalogue: null
     readonly property var searchPage: searchLayer.item
@@ -177,7 +188,7 @@ Item {
     }
     property real contentBottomInset: 0
     // The song/video viewport and status row still reserve space above the player.
-    readonly property bool statusRowShown: statusText.text.length > 0 || cancelImport.visible
+    readonly property bool statusRowShown: cancelImport.visible
         || retry.visible || catalogueRetry.visible || radioRetry.visible
     readonly property real playerBottomMargin: 18
     readonly property real playerContentGap: videoDisplayed || !statusRowShown ? 14 : 54
@@ -229,7 +240,10 @@ Item {
     signal dlnaClicked(real anchorRight, real anchorBottom)
     property bool componentReady: false
     property bool resettingUnavailableSession: false
-    onCanEnterVinylChanged: if (componentReady && !canEnterVinyl) Qt.callLater(root.resetUnavailableSession)
+    onCanEnterVinylChanged: {
+        if (componentReady && !canEnterVinyl) Qt.callLater(root.resetUnavailableSession);
+        else if (componentReady && canEnterVinyl) Qt.callLater(root.queuePendingAlbumImports);
+    }
     onPageChanged: if (componentReady && !canEnterVinyl && page !== "home") resetUnavailableSession()
     function resetUnavailableSession() {
         if(!root.componentReady)return false;
@@ -244,7 +258,6 @@ Item {
             pendingAlbumRoute = null;
             routeStack = [];
             feedbackRequest = null;
-            feedbackError = "";
             searchOpen = false;
             artistSearchOpen = false;
 
@@ -277,17 +290,15 @@ Item {
     function showRecommendationActions(request) {
         if(!canEnterVinyl || !request || request.generation!==worldData.recommendationProfileGeneration()) return false;
         session.cancelBrowse();pendingAlbumRoute=null;
-        pushRoute();feedbackRequest=request;feedbackError="";
+        pushRoute();feedbackRequest=request;
         searchOpen=false;artistSearchOpen=false;page="feedback";
         Qt.callLater(root.parkFocus);
         return true;
     }
     function applyRecommendationAction(ref,action,generation) {
         if(page!=="feedback" || !feedbackRequest || generation!==feedbackRequest.generation) return false;
-        if(!worldData.setRecommendationFeedback(ref,action,generation)) {
-            feedbackError=worldData.persistenceError || qsTr("Could not update recommendations. Try again.");
-            return false;
-        }
+        // A refused save keeps the preference page open on the same choices.
+        if(!worldData.setRecommendationFeedback(ref,action,generation)) return false;
         return goBack();
     }
     onLifecycleActiveChanged: {
@@ -505,11 +516,11 @@ Item {
         namedCollectionOpened(success, message || "")
     }
     function openNamedCollectionReference(reference) {
-        if(!root.canEnterVinyl) {root.resetUnavailableSession();namedCollectionOpened(false,qsTr("Music is unavailable for this profile."));return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();namedCollectionOpened(false,"");return;}
         cancelNamedCollectionOpen()
         var p = reference.payload || {}
         if (!session.profileActive || !session.source) {
-            namedCollectionOpened(false, "Music is unavailable for this profile.")
+            namedCollectionOpened(false, "")
             return
         }
         if (reference.route === "vinyl-artist-detail") {
@@ -520,7 +531,7 @@ Item {
                         return (track.artistIds || []).indexOf(reference.sourceId) >= 0
                     })
                 })
-                if (!found) { namedCollectionOpened(false, "This local artist is unavailable. Reconnect or import its source, then try again."); return }
+                if (!found) { namedCollectionOpened(false, ""); return }
             }
             showArtist({id:reference.sourceId, name:reference.title})
             finishNamedCollectionOpen(true, "")
@@ -529,25 +540,25 @@ Item {
         namedCollectionPending = reference
         namedCollectionRequestId = session.source.request("named-collections", "album", p.browseId)
         if (namedCollectionRequestId < 0) {
-            finishNamedCollectionOpen(false, "This music source could not be opened. The saved item has been kept.")
+            finishNamedCollectionOpen(false, "")
             return
         }
         collectionOpenTimeout.restart()
     }
     function acceptNamedCollectionAlbum(data, failure) {
-        if(!root.canEnterVinyl) {root.resetUnavailableSession();root.namedCollectionOpened(false,qsTr("Music is unavailable for this profile."));return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();root.namedCollectionOpened(false,"");return;}
         var reference = namedCollectionPending
         if (!reference) return
         data = session.plainData(data)
         var p = reference.payload || {}
         if (failure || !session.validAlbum(data) || String(data.id) !== p.albumId) {
-            finishNamedCollectionOpen(false, failure || "This exact album is unavailable. The saved item has been kept.")
+            finishNamedCollectionOpen(false, "")
             return
         }
         var editions = session.normalizeEditions(data)
         var selected = editions.find(function(edition) { return edition.id === reference.editionId })
         if (!selected) {
-            finishNamedCollectionOpen(false, "The saved music edition is unavailable. Other editions have not been substituted.")
+            finishNamedCollectionOpen(false, "")
             return
         }
         if (reference.route === "vinyl-song-detail") {
@@ -556,7 +567,7 @@ Item {
             var tracks = raw ? raw.tracks || [] : []
             var index = tracks.findIndex(function(track) { return String(track.id) === reference.sourceId })
             if (index < 0) {
-                finishNamedCollectionOpen(false, "This exact song is unavailable in the saved edition. The saved item has been kept.")
+                finishNamedCollectionOpen(false, "")
                 return
             }
             showBrowseSong(data, index, reference.editionId)
@@ -578,7 +589,7 @@ Item {
         interval: 30000
         onTriggered: {
             root.cancelNamedCollectionOpen()
-            root.namedCollectionOpened(false, "This music source did not answer. The saved item is still available to retry.")
+            root.namedCollectionOpened(false, "")
         }
     }
     Connections {
@@ -619,7 +630,6 @@ Item {
         showArtist(name);
     }
     property var pendingDiscoverItem: null
-    property string discoverStatus: ""
     readonly property bool discoverActivationAllowed: page==="discover" && canEnterVinyl
         && visible && lifecycleActive && !searchOpen && !artistSearchOpen
     readonly property bool homeActivationAllowed: worldVisible && canEnterVinyl
@@ -633,7 +643,6 @@ Item {
     function cancelDiscoverItem() {
         var pending=pendingDiscoverItem;
         pendingDiscoverItem=null;
-        discoverStatus="";
         if(pending) pending.source.cancel("catalogue-item");
     }
 
@@ -650,14 +659,12 @@ Item {
         var source=session.source;
         session.browseError="";
         var id=source ? source.request("catalogue-item","resolveCatalogueItem",item.id,{item:item}) : -1;
-        if(id<0) {
-            discoverStatus=qsTr("Couldn't look up “%1”. Select it again to retry.").arg(item.title);
-            return;
-        }
+        // A lookup that cannot even start leaves everything exactly as it was: no pending item,
+        // the same route, the previous playback untouched. Nothing is reported in words.
+        if(id<0) return;
         pendingDiscoverItem={id:id,item:item,source:source,generation:session.profileGeneration,
             action:action || "open",fromHome:fromHome===true,fromExplore:fromExplore};
         if(explorePlay) hudOpen = true;
-        discoverStatus="";
     }
 
     function acceptDiscoverItem(id,data,error) {
@@ -676,26 +683,23 @@ Item {
             return;
         }
         pendingDiscoverItem=null;
-        discoverStatus="";
         if(!current) return;
-        if(!valid) {
-            discoverStatus=qsTr("Couldn't look up “%1”. Select it again to retry.").arg(item.title);
-            return;
-        }
+        // An invalid reply clears the pending lookup and changes nothing else.
+        if(!valid) return;
+        // Every resolver tier came back empty: the pick itself shows the existing (non-gold)
+        // unavailable state. It never entered the queue, so nothing needs skipping.
         if(!data.matched) {
-            discoverStatus=qsTr("Couldn't find “%1” on YouTube Music.").arg(item.title);
+            session.markCatalogueUnavailable(item.id);
             return;
         }
-        if(pending.fromExplore && pending.action === "play" && item.kind === "songs") {
-            discoverStatus=qsTr("Couldn't play “%1”. Select it again to retry.").arg(item.title);
-            return;
-        }
+        // Matched but not playable as a record: a failed open, which leaves the route and
+        // the previous playback as they were.
+        if(pending.fromExplore && pending.action === "play" && item.kind === "songs") return;
         if(pending.fromHome && pending.action!=="open") {
             if(item.kind==="albums" && pending.action==="save" && data.albumId)openAlbum(data.albumId,"save",{});
             else if(item.kind==="artists" && pending.action==="radio" && data.artistId)
                 recommendations.startHomeRadio({provider:"youtube-music",providerId:String(data.artistId).replace(/^ytm:artist:/,""),name:item.title});
             else if(data.record) performHomeRecordAction(data.record,{},pending.action);
-            else discoverStatus=qsTr("This pick is unavailable. Try another one.");
             return;
         }
         if(item.kind==="songs" && data.record && data.record.tracks && data.record.tracks.length) {
@@ -705,9 +709,8 @@ Item {
             showArtist({id:data.artistId,name:item.title,cover:data.cover || ""});
         } else if(item.kind==="albums" && data.albumId) {
             openAlbum(data.albumId);
-        } else {
-            discoverStatus=qsTr("Couldn't open “%1”. Select it again to retry.").arg(item.title);
         }
+        // Anything else is a failed open: the page stays where it was.
     }
 
     Connections {
@@ -905,7 +908,7 @@ Item {
             if(artistData.name!==state.artistName || artistData.artistId!==state.artistId) artistData.open({name:state.artistName,id:state.artistId,cover:state.artistCover});
             artistData.activeTab=state.artistTab;artist.selectedCategory=state.artistCategory;artistData.filter=state.artistFilter;artistData.categoryFilter=state.artistCategoryFilter;artistData.newestFirst=state.artistNewest;artistData.allSongs=state.artistAllSongs;
             browsingSong=state.browsingSong;browseSong.album=state.songAlbum;browseSong.editionId=state.songEdition;browseSong.trackIndex=state.songIndex;
-            feedbackRequest=state.feedbackRequest || null;feedbackError="";
+            feedbackRequest=state.feedbackRequest || null;
             page=state.page;restoringRoute=false;
             if (finishExternalDetailReturn()) return true
             Qt.callLater(function(){
@@ -943,31 +946,24 @@ Item {
         externalDetailBackRequested()
         return true
     }
-    function updateImportStatus(outcome) {
-        if (downloadImportActive) { downloadImportActive = false; importStatus = ""; return; }
-        var count=outcome ? Math.max(0, Number(outcome.imported) || 0) : 0;
-        var albums=outcome ? Math.max(0, Number(outcome.albums) || 0) : 0;
-        var errors=outcome && outcome.errors || [];
-        importStatus=count>0 ? "Imported " + count + (count===1 ? " track" : " tracks") : "";
-        if(albums>0) importStatus += (importStatus ? "; updated " : "Updated ") + albums + (albums===1 ? " album." : " albums.");
-        else if(importStatus) importStatus += ".";
-        if(outcome && outcome.pendingIdentity)
-            importStatus += (importStatus ? "\n" : "") + "Choose an identity option to finish importing.";
-        if(errors.length) importStatus += (importStatus ? "\n" : "") + errors.join("\n");
-        if(!importStatus) importStatus=albums>0 ? "Updated " + albums + (albums===1 ? " album." : " albums.") : "No tracks were added.";
+    // An import reports by state alone: the Library rows, the progress bar and the identity chooser.
+    // A downloaded album whose import succeeds is marked filed in the download ledger; one that does
+    // not stays Downloaded, is retried the next time Vinyl opens, and its row on the Downloads page
+    // shows the house Retry control.
+    function finishImport(outcome) {
+        downloadImportActive = false;
+        const service = albumTorrentService;
+        if (!outcome || !service || typeof service.markImported !== "function") return;
+        const clean = (outcome.errors || []).length === 0 && outcome.pendingIdentity !== true
+            && ((Number(outcome.albums) || 0) > 0 || (Number(outcome.imported) || 0) > 0);
+        if (clean && (outcome.paths || []).length) service.markImported(Array.from(outcome.paths));
     }
     function importLocalFiles(paths) {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if (!paths || !paths.length || session.importing) return;
         downloadImportActive = false;
         showLibrary();
-        importStatus = "";
-        try {
-            var importId = session.importFilesAsync(paths);
-            if (importId <= 0) importStatus = "Could not start the local import.";
-        } catch (error) {
-            importStatus = "Could not open local music. " + String(error);
-        }
+        try { session.importFilesAsync(paths); } catch (error) {}
     }
     Keys.onEscapePressed: event => {event.accepted=root.goBack();}
     Keys.onTabPressed: event => {
@@ -993,7 +989,7 @@ Item {
         id:session
         deferInitialRestore: root.deferInitialRestore
         videoSurface: song.videoSurface
-        onImportFinished: outcome => root.updateImportStatus(outcome)
+        onImportFinished: outcome => root.finishImport(outcome)
         onBrowseErrorChanged: {
             if (root.pendingAlbumRoute && browseError && browseOperation === "album") {
                 const origin = root.pendingAlbumRoute;
@@ -1028,8 +1024,8 @@ Item {
         onQueueRequested: if(root.canEnterVinyl)queuePanel.open()
         onProfileGenerationChanged: {
             root.lastHudPlaybackOccurrence = "";
-            root.cancelNamedCollectionOpen();root.namedCollectionReturn=null;root.importStatus="";
-            root.feedbackRequest=null;root.feedbackError="";
+            root.cancelNamedCollectionOpen();root.namedCollectionReturn=null;
+            root.feedbackRequest=null;
             root.pendingMixPlay=null;
             pendingAlbumRoute=null;root.searchSnapshot=null;root.searchOriginCatalogue=null;root.searchOpen=false;root.artistSearchOpen=false;
             artistData.open({id:"",name:""});root.routeStack=[];root.page="home";
@@ -1058,7 +1054,7 @@ Item {
             var accepted=append ? session.appendHomeSongs(values,true)
                 :session.playHomeSongs(values,0,false,session.plainData(recommendations.homeRadioContext));
             if(!accepted){
-                root.homeListeningError=session.browseError || "Radio could not start.";
+                root.homeListeningError=session.browseError;
                 recommendations.stopHomeRadio();session.setRadioContext({});return;
             }
             if (!append && root.page === "song") root.showSong();
@@ -1068,7 +1064,6 @@ Item {
             if(pending && pending.generation===session.profileGeneration && view.id===pending.id && view.songs && view.songs.length) {
                 root.pendingMixPlay=null;session.playHomeSongs(view.songs,0,false,{});
             }
-            if(recommendations.homeRadioActive && recommendations.homeRadioState==="error")session.browseError="Radio could not load more music. Open the station again to retry.";
             Qt.callLater(root.refillHomeRadio);
         }
         ignoreUnknownSignals:true
@@ -1124,7 +1119,9 @@ Item {
         function onPendingImportCeremonyChanged() { Qt.callLater(root.importNextDownloadedAlbum); }
         function onProfileGenerationChanged() {
             root.pendingAlbumImports = [];
+            session.unavailableCatalogueIds = ({});
             if (root.albumSourcesOpen) albumSources.item.hide();
+            Qt.callLater(root.queuePendingAlbumImports);
         }
     }
     VinylLiveArtistData {id:artistData;session:session}
@@ -1213,7 +1210,7 @@ Item {
         active:root.canEnterVinyl && root.page==="feedback" && !!root.feedbackRequest
         visible:active && !root.openingAlbum
         sourceComponent: VinylRecommendationPage {
-            request:root.feedbackRequest;worldData:root.worldData;backdrop:root.chromeBackdrop;error:root.feedbackError
+            request:root.feedbackRequest;worldData:root.worldData;backdrop:root.chromeBackdrop
             contentEndPadding:scrollInsets.endPadding
             onBackRequested:root.goBack()
             onActionRequested:(ref,action,generation)=>root.applyRecommendationAction(ref,action,generation)
@@ -1336,20 +1333,6 @@ Item {
     Row {
         z: root.searchOpen && session.browseError ? searchLayer.z + 1 : 0
         objectName:"vinylStatusRow";x:root.footerLeft;y:root.contentBottom+8;width:parent.width-x-theme.margin;spacing:12
-        Text {
-            id: statusText
-            objectName:"vinylStatus"
-            width:parent.width-(importProgress.visible ? importProgress.width+12 : 0)-(cancelImport.visible ? cancelImport.width+12 : 0)-(retry.visible ? retry.width+12 : 0)-(catalogueRetry.visible ? catalogueRetry.width+12 : 0)-(radioRetry.visible ? radioRetry.width+12 : 0)
-            readonly property string catalogueNotice: root.page === "discover" && worldData.onlineMode
-                && worldData.query.trim() && !session.browsing ? session.catalogueNotice : ""
-            text: session.persistenceError || session.personalError || personalData.error || artistData.persistenceError
-                || worldData.persistenceError || root.discoverStatus || session.error || session.browseError
-                || root.homeListeningError || root.homeRadioStatus
-                || (bar.slim && root.hudOpen ? session.notice : "")
-                || (root.page === "artist" ? artistData.catalogueStatus : catalogueNotice || (root.importing ? "" : root.importStatus))
-            color:session.error || session.browseError || catalogueNotice ? theme.gold : theme.inkDim
-            font.family:theme.ui;font.pixelSize:12;wrapMode:Text.WordWrap
-        }
         ProgressBar {
             id: importProgress
             objectName: "vinylImportProgress"
@@ -1360,7 +1343,7 @@ Item {
             // One fraction: separate to/value bindings clamp value against a stale `to`.
             value: session.importTotal > 0 ? Math.min(1, session.importProcessed / session.importTotal) : 0
         }
-        VinylWorldButton {id:cancelImport;objectName:"vinylCancelImport";label:"Cancel import";symbol:"cancel";backdrop:root.chromeBackdrop;visible:root.importing;onTriggered:{session.cancelImport();root.importStatus="Import cancelled. Your library was kept."}}
+        VinylWorldButton {id:cancelImport;objectName:"vinylCancelImport";label:"Cancel import";symbol:"cancel";backdrop:root.chromeBackdrop;visible:root.importing;onTriggered:session.cancelImport()}
         VinylWorldButton {id:catalogueRetry;objectName:"vinylCatalogueRetry";label:"Retry catalogue";symbol:"retry";backdrop:root.chromeBackdrop;visible:root.page==="artist" && artistData.online && !artistData.loading && !!artistData.catalogueError;onTriggered:if(artistData.catalogueService)artistData.catalogueService.retryArtist()}
         VinylWorldButton {id:retry;objectName:"vinylRetryTrack";label:"Retry track";symbol:"retry";backdrop:root.chromeBackdrop;visible:session.error!=="";onTriggered:session.retry()}
         VinylWorldButton {id:radioRetry;objectName:"vinylRadioRetry";label:"Retry radio";symbol:"retry";backdrop:root.chromeBackdrop;visible:root.canEnterVinyl && recommendations.homeRadioActive && recommendations.homeRadioState==="error";onTriggered:{session.browseError="";recommendations.refillHomeRadio(root.queuedAudioIds());}}
@@ -1372,6 +1355,7 @@ Item {
         active: false
         sourceComponent: SourcesSheet {
             anchors.bottomMargin: 0
+            showDownloadError: false
             backdrop: root.chromeBackdrop
             querySource: root.albumTorrentService
             onDownloadRequested: row => {
@@ -1380,11 +1364,10 @@ Item {
                     albumTitle: String(release.name || "").trim(),
                     albumArtist: String((release.artists || []).join(", ") || release.artist || "").trim()
                 });
+                // A refused start leaves the Sources sheet open on the same rows, with no sentence
+                // (downloadError only keeps the sheet open; showDownloadError hides its text).
                 const started = root.albumSourcesAllowed && querySource.downloadAlbum(named, session.profileScope);
-                if (!started) {
-                    // Stay open and say why, inline.
-                    downloadError = (querySource.lastError || "") || qsTr("Could not start the album download.");
-                }
+                if (!started) downloadError = "refused";
                 // Success says nothing: the sheet closes (SourcesSheet.activateSource) and the dock pops
                 // with the gold Downloads chip, like every other download (win.totalActiveDownloads).
             }
@@ -1475,5 +1458,5 @@ Item {
             else root.showSong();
         }
     }
-    Component.onCompleted:{root.componentReady=true;root.refreshDownloadedAlbums();session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
+    Component.onCompleted:{root.componentReady=true;root.refreshDownloadedAlbums();Qt.callLater(root.queuePendingAlbumImports);session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
 }

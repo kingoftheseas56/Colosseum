@@ -122,7 +122,7 @@ TestCase {
         gateData.crateItems=[]; gateData.homeStatus="error";
         verify(loading.visible,"A failed catalogue needs a dedicated failure view");
         verify(!bar.indeterminate && !bar.spinning,"A failed provider must not leave the record spinning");
-        compare(findChild(view,"vinylHomeLoadingMessage").text,"Could not load your music.");
+        compare(findChild(view,"vinylHomeLoadingMessage").text,"","a failed load shows no sentence; the Retry control is its state");
         gateData.homeStatus="loading"; view.setTab("library"); verify(!loading.visible);
         view.setTab("home"); verify(loading.visible);
         gateData.crateItems=[{id:"ready-album",kind:"albums",title:"Ready album",artist:"Artist",cover:""}]; gateData.homeStatus="ready";
@@ -259,7 +259,7 @@ TestCase {
             host.pendingVinylResume = null;
             data.homeStatus = "error";
             verify(!message.visible && localMessage.visible && !localBar.spinning);
-            compare(localMessage.text, "Could not load your music.");
+            compare(localMessage.text, "");
             var retry = localMessage.parent.children.find(child => child.label === "Retry");
             verify(retry && retry.visible);
             retry.triggered();

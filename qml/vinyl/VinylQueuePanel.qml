@@ -8,23 +8,14 @@ Popup {
     objectName: "vinylQueuePanel"
     required property var pageData
     property var actionData: pageData
-    property string actionFeedback: ""
     readonly property string actionSongTitle: actionData && actionData.playingTrack ? String(actionData.playingTrack.title || "") : ""
     readonly property string actionSongKey: JSON.stringify([actionSongTitle, actionData ? actionData.playingEditionId : "", actionData && actionData.playingTrack ? actionData.playingTrack.id : ""])
     readonly property bool canEnqueueSong: !!actionData && !!actionData.playingTrack && actionData.playingTrack.available !== false
         && typeof actionData.enqueuePlayingSong === "function"
-    onActionSongKeyChanged: actionFeedback = ""
-    onActionDataChanged: actionFeedback = ""
     function enqueueViewedSong(playNext) {
         if (!canEnqueueSong) return
-        try {
-            const accepted = actionData.enqueuePlayingSong(playNext)
-            actionFeedback = accepted === true
-                ? (playNext ? qsTr("%1 will play next.") : qsTr("%1 added to the queue.")).arg(actionSongTitle)
-                : (actionData.browseError || qsTr("The song could not be added to the queue."))
-        } catch (error) {
-            actionFeedback = qsTr("The song could not be added to the queue.")
-        }
+        // The queue list itself shows the result; no sentence reports it.
+        try { actionData.enqueuePlayingSong(playNext) } catch (error) {}
     }
     required property Item backdrop
     property Item returnFocus: null
@@ -128,17 +119,6 @@ Popup {
                 spacing: 8
                 SongAction { objectName: "vinylSongNext"; playNext: true }
                 SongAction { objectName: "vinylSongQueue" }
-            }
-            Text {
-                objectName: "vinylQueueActionFeedback"
-                width: parent.width; height: 18
-                text: root.actionFeedback
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                color: theme.inkDim
-                font.family: theme.ui
-                font.pixelSize: 11
-                Accessible.name: text
             }
         }
         Flow {

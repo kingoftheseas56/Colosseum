@@ -393,21 +393,19 @@ TestCase {
         for (const width of [306, 360, 700, 760, 860, 1000]) {
             rows.push({tag:"slim-" + width, width:width, height:72, page:"home"});
             if (width < 700) continue;
-            rows.push({tag:"song-" + width, width:width, height:104, page:"song", notice:"No torrent found"});
+            rows.push({tag:"song-" + width, width:width, height:104, page:"song"});
         }
         return rows;
     }
     function test_controlsDoNotOverlap(data) {
         bar.width=data.width;
         host.page=data.page;
-        host.pageData.notice=data.notice || "";
         waitForRendering(host.contentItem);
         compare(bar.height,data.height);
         var names=["vinylBarOpenSong","vinylBarNowPlaying","vinylBarPrev","vinylBarPlay",
             "vinylBarNext","vinylBarVideo","vinylBarQueue","vinylBarSeek"];
         if (data.page === "song") names.push("vinylBarMute", "vinylBarVolumeInline", "vinylBarElapsed", "vinylBarDuration");
         else { names.push("vinylBarMinimise"); if (data.width >= 340) names.push("vinylBarMute"); }
-        if(data.notice) names.push("vinylBarNotice");
         var bounds=[];
         for (const name of names) {
             var control=findChild(bar,name),pos=control.mapToItem(bar,0,0);
@@ -433,8 +431,6 @@ TestCase {
             verify(title.y + title.height <= artist.y);
             verify(!artist.truncated, "Artist fixture fits without elision");
             if (data.page !== "song") return;
-            if (data.notice)
-                verify(!item("vinylBarNotice").truncated);
             console.info("BAR_GEOMETRY " + data.tag + " " + JSON.stringify(bounds));
         }
     }
@@ -448,7 +444,7 @@ TestCase {
         verify(seek.x<=64,"Timeline begins near the left inner edge");
         verify(seek.x+seek.width>=bar.width-64,"Timeline reaches the right inner edge");
         verify(seek.width>bar.width*0.65,"Timeline spans most of the capsule");
-        for(var name of ["vinylBarOpenSong","vinylBarNowPlaying","vinylBarTransport","vinylBarVideo","vinylBarQueue","vinylBarMute","vinylBarVolumeInline","vinylBarNotice"]) {
+        for(var name of ["vinylBarOpenSong","vinylBarNowPlaying","vinylBarTransport","vinylBarVideo","vinylBarQueue","vinylBarMute","vinylBarVolumeInline"]) {
             var control=item(name),point=control.mapToItem(bar,0,0);
             verify(point.y+control.height<=seek.y,name+" stays above the timeline");
         }
@@ -546,12 +542,11 @@ TestCase {
         verify(owner.volume<50);
         mouseClick(mute);compare(owner.mute,true);
     }
-    function test_transientNoticeIsShownOnTheFullBar() {
-        bar.pageData.notice="Skipped one track";
+    function test_theBarHasNoNoticeSlot() {
+        // Vinyl never shows a text notice: no slot, no state that could feed one.
         waitForRendering(host.contentItem);
-        compare(item("vinylBarNotice").text,"Skipped one track");
-        bar.pageData.notice="";
-        compare(item("vinylBarNotice").text,"");
+        compare(findChild(bar,"vinylBarNotice"),null);
+        verify(typeof bar.pageData.notice==="undefined");
     }
     function test_oneActualVideoActionAndReadablePageTools() {
         compare(countNamed(host.contentItem,"vinylBarVideo"),1);

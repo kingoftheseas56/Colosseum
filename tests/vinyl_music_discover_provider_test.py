@@ -251,31 +251,56 @@ class MusicDiscoverTest(unittest.TestCase):
         self.assertEqual(result["record"]["providerIds"]["youtube-music"], VIDEO)
         client.search.assert_called_once_with("Artist, Jr. Song", filter="songs", limit=6)
 
-    def test_tap_rejects_ambiguity_editions_videos_and_changed_credits(self):
+    def test_tap_olimpo_accepts_combined_credit_and_duplicate_results(self):
         client = Mock()
-        client.search.return_value = [hit(), hit(videoId="9cMCPsUpD3w")]
-        ambiguous = self.tap("ambiguous", client)
-        self.assertFalse(ambiguous["matched"])
-        self.assertIn("Ambiguous", ambiguous["reason"])
-        self.assertEqual(self.tap("ambiguous", client), ambiguous)
-        client.search.assert_called_once()
         client.search.return_value = [
-            hit(title="Song (Live)"), hit(title="Song (Remastered)"),
-            hit(videoType="MUSIC_VIDEO_TYPE_OMV"),
-            hit(artists=[{"name": "Artist"}]), hit(duration_seconds=220)]
-        self.assertFalse(self.tap("versions", client, duration=190)["matched"])
+            hit(title="Olimpo", artists=[{"name": "Neton Vega & Fuerza Regida"}], duration_seconds=150),
+            hit(title="Olimpo", videoId="9cMCPsUpD3w", artists=[{"name": "Neton Vega"}], duration_seconds=151),
+        ]
+        card = p._discover_card("jiosaavn", "songs", "olimpo", "Olimpo", ["Netón Vega"], "", duration=150)
+        result = p.resolve_catalogue_item({"value": card["id"], "item": card}, client)
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["record"]["providerIds"]["youtube-music"], VIDEO)
+        client.search.assert_called_once_with("Netón Vega Olimpo", filter="songs", limit=6)
+
+    def test_tap_tries_video_after_rejecting_wrong_recordings(self):
+        client = Mock()
+        client.search.side_effect = [[hit(title="Song (Live)"), hit(title="Song (Remastered)"),
+            hit(artists=[{"name": "Unrelated Artist"}]), hit(duration_seconds=220)],
+            [hit(title="Song (Official Music Video)", videoType="MUSIC_VIDEO_TYPE_OMV")]]
+        with patch.object(p, "_catalogue_youtube_search") as youtube:
+            self.assertTrue(self.tap("versions", client, duration=190)["matched"])
+        youtube.assert_not_called()
+        self.assertEqual([call.kwargs["filter"] for call in client.search.call_args_list], ["songs", "videos"])
         self.assertEqual(p._catalogue_match_title("Song (Live) [Tamil]"), "Song (Live)")
+
+    def test_tap_plain_youtube_search_and_total_miss(self):
+        client = Mock()
+        client.search.return_value = []
+        with patch.object(p, "_youtube_dl") as resolver:
+            extract = resolver.return_value.__enter__.return_value.extract_info
+            extract.return_value = {"entries": [
+                {"id": "9cMCPsUpD3w", "title": "Unrelated - Song", "duration": 190, "channel": "Unrelated"},
+                {"id": VIDEO, "title": "Artist, Jr. - Song (Official Video)", "duration": 190, "channel": "Artist, Jr. - Topic"}]}
+            match = self.tap("fallback", client, duration=190)
+            extract.assert_called_once_with("ytsearch6:Artist, Jr. Song", download=False)
+            self.assertEqual(match["record"]["providerIds"]["youtube-music"], VIDEO)
+            extract.return_value = {"entries": []}
+            miss = self.tap("miss", client)
+            self.assertFalse(miss["matched"])
+            self.assertEqual(self.tap("miss", client), miss)
+            self.assertEqual(extract.call_count, 2)
 
     def test_tap_uses_album_hint_to_disambiguate_and_does_not_cache_transient_error(self):
         client = Mock()
-        client.search.side_effect = [
-            p.ProviderUnavailableError(),
-            [hit(album={"name": "Film"}), hit(videoId="9cMCPsUpD3w", album={"name": "Compilation"})],
-        ]
-        with self.assertRaises(p.ProviderUnavailableError):
-            self.tap("albumhint", client, album="Film")
-        self.assertTrue(self.tap("albumhint", client, album="Film")["matched"])
-        self.assertEqual(client.search.call_count, 2)
+        client.search.side_effect = [p.ProviderUnavailableError(), [],
+            [hit(videoId="9cMCPsUpD3w", album={"name": "Compilation"}), hit(album={"name": "Film"})]]
+        with patch.object(p, "_catalogue_youtube_search", return_value=[]):
+            with self.assertRaises(p.ProviderUnavailableError):
+                self.tap("albumhint", client, album="Film")
+            match = self.tap("albumhint", client, album="Film")
+        self.assertEqual(match["record"]["providerIds"]["youtube-music"], VIDEO)
+        self.assertEqual(client.search.call_count, 3)
 
 
 class WeeklyArtworkTest(unittest.TestCase):

@@ -130,7 +130,7 @@ Item {
             y: (parent.height - height) / 2
             width: Math.max(0, parent.width - (loadMoreButton.visible ? 50 : 0))
             height: implicitHeight
-            text: root.rowLoading ? "Loading more…" : root.rowError
+            text: root.rowLoading ? "Loading more…" : ""
             textFormat: Text.PlainText
             color: theme.inkDim
             font.family: theme.ui

@@ -124,28 +124,21 @@ Item {
         ? (sourceState==="resolving" ? "Resolving audio…" : backend.qualityLabel==="Local audio" ? "Audio source" : backend.qualityLabel)
         : backend.qualityLabel
     readonly property string error: backend.error
-    readonly property string skippedNotice: backend.skippedNotice
-    // One-time notices (skipped track, video trouble) show for a few seconds and go;
-    // a notice is an event, never a standing caption.
-    property string notice: ""
-    property int noticeDuration: 4000
-    property string lastVideoNotice: ""
-    function showNotice(text) {
-        if(!text) return;
-        notice=text;
-        noticeTimer.interval=noticeDuration;
-        noticeTimer.restart();
-    }
-    Timer { id: noticeTimer; objectName: "vinylNoticeTimer"; onTriggered: root.notice="" }
-    Connections {
-        target: backend
-        function onSkippedNoticeChanged() { root.showNotice(backend.skippedNotice); }
-        function onStateChanged() {
-            var video=backend.videoError;
-            if(video!==root.lastVideoNotice) { root.lastVideoNotice=video;root.showNotice(video); }
-        }
-    }
+    // Vinyl never shows a text notice: a skipped track, a video that would not play and a failed
+    // download all show as state on the thing that changed (an unavailable row, the video control
+    // back in its audio state, the Download button).
+    // Diagnostic only: nothing in Vinyl renders browseError as a sentence.
     property string browseError: ""
+    // Catalogue picks whose every resolver tier came back empty. Their cards show the existing
+    // (non-gold) unavailable state; it lasts for the profile session.
+    property var unavailableCatalogueIds: ({})
+    function markCatalogueUnavailable(id) {
+        const key=String(id || "");
+        if(!key || unavailableCatalogueIds[key]===true) return;
+        const next=Object.assign({},unavailableCatalogueIds);
+        next[key]=true;
+        unavailableCatalogueIds=next;
+    }
     property bool browsing: false
     property var results: []
     readonly property bool pagedSearchSupported: !!source && source.cataloguePageVersion === 1
@@ -796,7 +789,7 @@ Item {
             pendingImportCeremony=ceremonies[0];pendingIdentitySource=source;
             identityDecisionRequested(pendingImportCeremony);
         }
-        var outcome={imported:count>0 ? (result.importedTracks===undefined ? count : result.importedTracks) : 0,albums:count,errors:errors,pendingIdentity:ceremonies.length>0};
+        var outcome={imported:count>0 ? (result.importedTracks===undefined ? count : result.importedTracks) : 0,albums:count,errors:errors,pendingIdentity:ceremonies.length>0,paths:Array.prototype.slice.call(paths || [])};
         importFinished(outcome);
         return outcome;
     }
@@ -979,10 +972,6 @@ Item {
     }
     property var downloadStore: typeof Download!=="undefined" ? Download : null
     readonly property int downloadRevision: downloadStore ? Number(downloadStore.queueRevision) || 0 : 0
-    // Write-only trigger: a download status is a one-time notice in the bar's
-    // notice slot (it clears itself), never a standing caption.
-    property string downloadNotice: ""
-    onDownloadNoticeChanged: if(downloadNotice){showNotice(downloadNotice);downloadNotice="";}
     function canDownloadSong(album,index) {
         var track=(album && album.tracks || [])[index];
         return profileActive && !shuttingDown && !!profileScope && !!downloadStore
@@ -1002,7 +991,7 @@ Item {
     function downloadSong(album,index) {
         if(!canDownloadSong(album,index))return false;
         var id=downloadStore.enqueueMusic(album,index,profileScope);
-        if(!id)downloadNotice=qsTr("This song could not be downloaded.");   // success is state (the Downloaded mark), never text
+        // Success is the Downloaded mark; a refused download leaves the button on Download.
         return !!id;
     }
     readonly property var playingDownloadAlbum: playingEdition.sourceAlbum || ({})
@@ -1341,7 +1330,7 @@ Item {
                 if (failure) {root.browsing=false;root.searchBuffer=[];return;}
                 if(root.browseOperation==="catalogueSearch") {
                     root.browsing=false;root.onlineArtists=data.artists || [];root.onlineAlbums=data.albums || [];
-                    root.catalogueNotice=(data._cached ? "Offline · cached catalogue. " : "") + "Showing catalogue search matches; search is limited.";
+                    root.catalogueNotice="";   // diagnostic slot only: Vinyl renders no catalogue sentence
                     return;
                 }
                 if (root.browseOperation==="search") {

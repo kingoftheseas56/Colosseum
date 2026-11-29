@@ -58,9 +58,10 @@ Item {
         var status=String(worldData.homeStatus || "");
         if(status === "loading" || eligibleHomeRows.some(function(row) { return row && row.status === "loading"; }))
             return "Loading music…";
+        // A failed catalogue read shows no sentence: the Retry control beside Discover and Library is the state.
         if(status === "error" || status === "partial" || status === "stale"
             || eligibleHomeRows.some(function(row) { return row && (row.status === "stale" || row.status === "error"); })
-            || String(worldData.homeError || "").length > 0) return "Catalogue unavailable.";
+            || String(worldData.homeError || "").length > 0) return "";
         return "No music yet.";
     }
 
@@ -221,9 +222,7 @@ Item {
             x: 0
             y: (parent.height - height) / 2
             width: Math.max(0, parent.width - (retryRecommendations.visible ? 54 : 0))
-            text: root.worldData.homeStatus === "loading"
-                ? "Updating recommendations…"
-                : "Some recommendations could not be loaded."
+            text: root.worldData.homeStatus === "loading" ? "Updating recommendations…" : ""
             textFormat: Text.PlainText
             color: theme.inkDim
             font.family: theme.ui

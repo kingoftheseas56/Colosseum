@@ -20,7 +20,6 @@ Item {
     property int currentIndex: 0
     property var openRowHandler: null
     property var retryRowHandler: null
-    property string statusNote: ""
     // Opt-in stable slot for streamed square shelves; other shelves size to their contents.
     property real reservedCardHeight: 0
     property bool cardsRevealed: true
@@ -39,7 +38,7 @@ Item {
     readonly property bool reducedMotion: !!(Window.window && Window.window["reducedMotion"] === true)
     readonly property int statusHeight: 36
     readonly property string rowStatus: String(root.row && root.row.status || "")
-    readonly property bool showRowStatus: statusNote.length > 0 || (!root.hasCards && root.row
+    readonly property bool showRowStatus: (!root.hasCards && root.row
         && (root.row.recommendation === true || root.row.personal === false)
         && ["loading", "stale", "error"].indexOf(rowStatus) >= 0
         && !(reservedCardHeight > 0 && rowStatus === "loading"))
@@ -48,12 +47,11 @@ Item {
         && root.row.canRetry === true
         && (root.retryRowHandler || (root.worldData && (typeof root.worldData.retryHomeRow === "function"
             || typeof root.worldData.retryHomeRecommendations === "function")))
+    // Only a loading label is text here. A failed or stale shelf shows no sentence: the Retry
+    // control (showRowRetry) is its state.
     readonly property string rowStatusText: {
-        if(statusNote) return statusNote;
         if(rowStatus === "loading") return reservedCardHeight > 0 ? "" : "Loading this shelf…";
-        if(rowStatus === "stale") return root.row.loading === true
-            ? "Loading this shelf…" : "Could not refresh this shelf.";
-        if(rowStatus === "error") return "Could not load this shelf.";
+        if(rowStatus === "stale" && root.row.loading === true) return "Loading this shelf…";
         return "";
     }
     function reveal(index) {

@@ -353,7 +353,7 @@ Item {
         totalsMap = t;
     }
     function vinylJobText(job) {
-        if (job.state === "failed") return qsTr("Vinyl · failed — %1").arg(job.error || qsTr("download failed"));
+        if (job.state === "failed") return qsTr("Vinyl · failed");
         if (job.state === "paused") return qsTr("Vinyl · paused — holds its place");
         if (!(job.total > 0)) return qsTr("Vinyl · resolving — reading the torrent");
         var parts = [qsTr("Vinyl · %1 of %2").arg(fmtBytes(job.received) || qsTr("0 bytes")).arg(fmtBytes(job.total))];
@@ -2230,6 +2230,22 @@ Item {
                                     id: vnDoneActions
                                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                     spacing: 20
+                                    Text {
+                                        // A finished album whose Library import has not gone through stays Downloaded;
+                                        // Retry files it again (Vinyl also retries on its own whenever it opens).
+                                        visible: vnDoneRow.modelData.canRetry === true
+                                        text: "Retry"
+                                        color: vnRetryInput.interactionActive ? "#ffd968" : theme.gold
+                                        font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+                                        KeyboardAction {
+                                            id: vnRetryInput
+                                            objectName: "downloadsVinylRetry_" + vnDoneRow.modelData.id
+                                            anchors.fill: parent
+                                            accessibleName: "Retry download"
+                                            showFocusFrame: false
+                                            onTriggered: root.vinylApi.retryImport(vnDoneRow.modelData.id)
+                                        }
+                                    }
                                     Text {
                                         visible: !vnDoneRow.modelData.missing
                                         text: qsTr("Open in Vinyl")

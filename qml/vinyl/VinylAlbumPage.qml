@@ -436,7 +436,7 @@ Flickable {
             Row {
                 visible: root.showPlaylistMore
                 width: trackList.width
-                height: visible ? Math.max(40, playlistMoreStatus.implicitHeight) + 10 : 0
+                height: visible ? 50 : 0
                 spacing: 10
                 KeyboardAction {
                     id: playlistMoreAction
@@ -467,18 +467,6 @@ Flickable {
                         running: root.playlistPageLoading && visible
                         visible: root.playlistPageLoading
                     }
-                }
-                Text {
-                    id: playlistMoreStatus
-                    width: Math.max(0, parent.width - playlistMoreAction.width - parent.spacing)
-                    anchors.verticalCenter: playlistMoreAction.verticalCenter
-                    visible: root.playlistPageError.length > 0
-                    text: root.playlistPageError
-                    color: root.playlistPageError.length > 0 && !root.playlistPageLoading
-                        ? theme.gold : theme.inkDimmer
-                    font.family: theme.ui
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
                 }
             }
         }

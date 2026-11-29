@@ -83,13 +83,12 @@ Item {
             onPicked:key=>root.browseData.select("artists","",key)
         }
         Text {visible:root.kind==="artists";width:parent.width;text:root.browseState.region==="ZZ" ? qsTr("Global selection") : qsTr("Selected market: %1").arg(root.marketTitle({code:root.browseState.region,title:root.browseState.region}));color:theme.inkDim;font.family:theme.ui;font.pixelSize:12;wrapMode:Text.WordWrap}
-        Text {width:parent.width;visible:root.kind!=="artists" && !!root.browseData.categoriesError;text:root.browseData.categoriesError;color:theme.inkDim;font.family:theme.ui;font.pixelSize:12;wrapMode:Text.WordWrap}
         VinylWorldButton {visible:root.kind!=="artists" && !!root.browseData.categoriesError;label:qsTr("Retry collections");symbol:"retry";backdrop:root.backdrop;onTriggered:root.browseData.requestCategories(true)}
     }
     Column {
         id:results;x:root.contentLeft;y:root.wide ? 0 : controls.implicitHeight+24;width:parent.width-x;spacing:24
         Text {width:parent.width;text:root.selectionTitle();color:theme.ink;font.family:theme.ui;font.pixelSize:24;wrapMode:Text.WordWrap}
-        Text {width:parent.width;visible:root.browseState.loading || !!root.browseState.error || (root.browseState.loaded && !root.browseState.items.length);text:root.browseState.loading ? qsTr("Loading music…") : root.browseState.error || qsTr("This selection has no music available.");color:theme.inkDim;font.family:theme.ui;font.pixelSize:14;wrapMode:Text.WordWrap}
+        Text {width:parent.width;visible:root.browseState.loading || (!root.browseState.error && root.browseState.loaded && !root.browseState.items.length);text:root.browseState.loading ? qsTr("Loading music…") : qsTr("This selection has no music available.");color:theme.inkDim;font.family:theme.ui;font.pixelSize:14;wrapMode:Text.WordWrap}
         VinylWorldButton {visible:!!root.browseState.error;enabled:!root.browseState.loading;label:qsTr("Retry");symbol:"retry";backdrop:root.backdrop;onTriggered:root.browseData.retry(root.kind)}
         Grid {
             width:parent.width;columns:root.columns;columnSpacing:24;rowSpacing:30
