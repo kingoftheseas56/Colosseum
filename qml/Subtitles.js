@@ -187,6 +187,10 @@ function _wells(type, id) {
     return wells;
 }
 
+function hasSource(type, id) {
+    return _wells(type, id).length > 0;
+}
+
 // Deterministic merge proof (dev harness): two synthetic wells → dedup by url,
 // per-(language+source) cap, source labels preserved. No network.
 function selfTestMerge() {
@@ -208,10 +212,7 @@ function fetch(type, id, done) {
     if (!type || !id) { done([]); return; }
     var wells = _wells(type, id);
     if (!wells.length) {
-        // registry not pushed yet (or OpenSubtitles removed) — legacy OpenSubtitles path
-        _tryBases(0, ENDPOINTS, type, id, function(json) {
-            done(_mergeAndCap([_normalizeWell(json, "OpenSubtitles", 0)]));
-        });
+        done([]);
         return;
     }
     var results = [];

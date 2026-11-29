@@ -13,6 +13,7 @@ import QtQuick.Window
 import "BiblioApi.js" as BiblioApi
 import "AbbApi.js" as Abb
 import "ExtensionsCatalog.js" as ExtensionCatalog
+import "EssentialInstall.js" as EssentialInstall
 import "AudiobookFlowData.js" as AudiobookFlowData
 import "collections" as CollectionsUi
 import "CollectionsReferences.js" as CollectionsReferences
@@ -195,7 +196,16 @@ Item {
         if (detail.cancelAppleLookup) detail.cancelAppleLookup()
     }
 
+    function requestSource(id, resume) {
+        const key = detail._bookIdentity()
+        return EssentialInstall.request(detail, detail.Window.window, id, function() {
+            if (detail._bookIdentity() === key && resume) resume()
+        })
+    }
+
     function startAudiobookLookup() {
+        if (!detail.audiobookBayEnabled
+                && detail.requestSource("colosseum.well.audiobookbay", detail.startAudiobookLookup)) return
         detail.abLookupRequested = true
         detail.loadAudiobookSources()
     }
@@ -608,6 +618,8 @@ Item {
         var fallbackChoices = detail._trackedReadChoices()
         if (detail._openReadChoice(fallbackChoices, gen)) return true
         detail._invalidateReadIntent()
+        if (!detail.libgenEnabled && detail.booksRef
+                && detail.requestSource("colosseum.well.libgen", detail.readBook)) return true
         detail.readError = "No tracked readable source yet"
         return false
     }
@@ -634,7 +646,8 @@ Item {
             var st = detail._status(detail.booksRef, String(ed.md5))
             if (String(st.state || "") === "done" || detail._inFlight(String(st.state || ""))) return
             if (!detail.libgenEnabled) {
-                detail.readError = "LibGen is disabled in Extensions"
+                if (!detail.requestSource("colosseum.well.libgen", function() { detail.downloadEdition(ed) }))
+                    detail.readError = qsTr("LibGen is needed to download this edition.")
                 return
             }
             detail.clearExistingCopies()
@@ -668,7 +681,8 @@ Item {
     function downloadTorrent(row) {
         if (!row || !row.infoHash || !detail.bookTorrentsRef) return
         if (!detail.tankorentEnabled) {
-            detail.readError = "Tankorent is disabled in Extensions"
+            if (!detail.requestSource("colosseum.well.indexers", function() { detail.downloadTorrent(row) }))
+                detail.readError = qsTr("Tankorent is needed to download this edition.")
             return
         }
         detail.explicitEditionMd5 = ""
@@ -980,6 +994,7 @@ Item {
                         enabled: detail.localPath.length > 0 || detail.pendingReadActive
                                  || detail.edLoading || detail.torLoading
                                  || detail.editions.length > 0 || detail.torrents.length > 0
+                                 || (!!detail.booksRef && !detail.libgenEnabled && !!detail.book?.title)
                         Text {
                             anchors.centerIn: parent
                             text: detail.primaryReadLabel()
@@ -1110,6 +1125,12 @@ Item {
                 }
 
                 // ── Torrents — live federated indexer search; ranked best-match × seeders ──
+                ExtensionsActionButton {
+                    objectName: "biblioSetUpTankorent"
+                    visible: !!detail.bookTorrentsRef && !detail.tankorentEnabled
+                    text: qsTr("Find torrents")
+                    onClicked: detail.requestSource("colosseum.well.indexers")
+                }
                 Item { width: 1; height: 40; visible: detail.tankorentEnabled }
                 Text {
                     visible: detail.tankorentEnabled
@@ -1269,15 +1290,20 @@ Item {
                         width: parent.width
 
                         Item {                              // loading / empty state
-                            visible: detail.edLoading || detail.editions.length === 0
+                            visible: detail.libgenEnabled && (detail.edLoading || detail.editions.length === 0)
                             width: parent.width; height: 52
                             Text {
                                 anchors.left: parent.left; anchors.leftMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: !detail.libgenEnabled ? "LibGen is disabled in Extensions"
-                                      : (detail.edLoading ? "Searching LibGen…" : "No editions found")
+                                text: detail.edLoading ? "Searching LibGen…" : "No editions found"
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                             }
+                        }
+                        ExtensionsActionButton {
+                            objectName: "biblioSetUpLibGen"
+                            visible: !!detail.booksRef && !detail.libgenEnabled
+                            text: qsTr("Find editions")
+                            onClicked: detail.requestSource("colosseum.well.libgen")
                         }
 
                         Repeater {
@@ -1371,10 +1397,14 @@ Item {
                     width: Math.min(parent.width, 640)
                     visible: !detail.hasAudiobookBridge && !detail.audioLocal && !detail.audiobookBayEnabled
                     namePrefix: "audiobookSource"
-                    message: qsTr("No audiobook download source is enabled for this title. Enable one in Extensions.")
+                    message: qsTr("AudioBookBay is needed to find audiobook downloads.")
                     androidHost: detail.androidHost
                     phoneLayout: detail.androidHost && detail.width < 840
-                    onOpenExtensionsRequested: detail.openExtensionsRequested()
+                    actionLabel: qsTr("Find audiobook downloads")
+                    onOpenExtensionsRequested: {
+                        if (!detail.requestSource("colosseum.well.audiobookbay", detail.startAudiobookLookup))
+                            detail.openExtensionsRequested()
+                    }
                 }
                 Glass {
                     id: audiobookList

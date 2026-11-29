@@ -8,7 +8,17 @@ import "../../qml/AbbApi.js" as Abb
 TestCase {
     id: suite
     name: "BiblioLibgenEnablement"
-    Window { id: promptHost; width: 960; height: 640; visible: true }
+    Window {
+        id: promptHost
+        width: 960
+        height: 640
+        visible: true
+        property bool directInstall: false
+        function requestEssentialInstall(id, owner, resume) {
+            return directInstall && prompt.ask(id, owner, resume)
+        }
+        App.EssentialInstallDialog { id: prompt; registry: extensions }
+    }
     property int searches: 0
     property var callbacks: []
     property var originalSearch
@@ -23,8 +33,17 @@ TestCase {
         id: extensions
         property int revision: 0
         property var rows: []
+        property string installUrl: ""
+        signal installFinished(string id, string name)
+        signal installFailed(string url, string reason)
         function installed() { return rows }
         function setRows(value) { rows = value; revision++ }
+        function normalizeUrl(url) { return url }
+        function install(url) { installUrl = url }
+        function complete(id) {
+            setRows(rows.concat([{ id: id, transportUrl: installUrl, enabled: true }]))
+            installFinished(id, id)
+        }
     }
     QtObject {
         id: books
@@ -123,12 +142,61 @@ TestCase {
         Abb.fetchInfoHash = originalHash
     }
     function init() {
+        promptHost.directInstall = false
+        extensions.installUrl = ""
         extensions.setRows([])
         searches = 0; callbacks = []; audioCallbacks = []; audioSearches = 0; hashCallbacks = []
         books.downloads = 0; books.deletions = 0; books.state = "none"
         torrents.searches = 0; torrents.downloads = 0; torrents.state = "none"
         audiobooks.downloads = 0; audiobooks.downloadedKey = ""
         audioSession.activePairKey = ""; audioSession.ready = false; audioSession.paused = true
+    }
+    function cleanup() {
+        prompt.close()
+    }
+    function test_read_installs_libgen_and_continues_the_book() {
+        promptHost.directInstall = true
+        const item = page(extensions)
+        item.parent = promptHost.contentItem
+        item.readBook()
+        tryCompare(prompt, "opened", true)
+        compare(prompt.request.addon.name, "LibGen")
+        compare(searches, 0)
+        verify(!item.pendingReadActive)
+        prompt.confirm()
+        extensions.complete("colosseum.well.libgen")
+        tryCompare(item, "pendingReadActive", true)
+        compare(searches, 1)
+        callbacks[0]([edition()])
+        compare(books.downloads, 1)
+    }
+
+    function test_audiobook_setup_resumes_explicit_lookup() {
+        promptHost.directInstall = true
+        const item = page(extensions)
+        item.parent = promptHost.contentItem
+        item.startAudiobookLookup()
+        tryCompare(prompt, "opened", true)
+        compare(prompt.request.addon.name, "AudioBookBay")
+        compare(audioSearches, 0)
+        prompt.confirm()
+        extensions.complete("colosseum.well.audiobookbay")
+        tryCompare(suite, "audioSearches", 1)
+    }
+
+    function test_ebook_torrent_action_installs_tankorent_then_searches() {
+        promptHost.directInstall = true
+        const item = page(extensions)
+        item.parent = promptHost.contentItem
+        const action = findChild(item, "biblioSetUpTankorent")
+        verify(action && action.visible)
+        action.clicked()
+        tryCompare(prompt, "opened", true)
+        compare(prompt.request.addon.name, "Tankorent")
+        compare(torrents.searches, 0)
+        prompt.confirm()
+        extensions.complete("colosseum.well.indexers")
+        tryCompare(torrents, "searches", 1)
     }
     function test_audiobook_local_works_with_source_disabled_and_without_ebook() {
         audiobooks.downloadedKey = BiblioApi.pairKey("Offline fixture", "Author")
@@ -368,7 +436,7 @@ TestCase {
         item.downloadEdition(edition())
         compare(books.downloads, 0)
         compare(books.deletions, 0)
-        verify(item.readError.indexOf("disabled") >= 0)
+        compare(item.readError, "LibGen is needed to download this edition.")
         const gen = item._beginReadIntent()
         item._targetReadCandidate(item._candidate("books", edition().md5, "EPUB", "", edition()), gen)
         compare(books.downloads, 0)

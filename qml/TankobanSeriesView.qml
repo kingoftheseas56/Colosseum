@@ -450,7 +450,7 @@ Item {
             page.chapterSourceSeriesId = ""
             page.chaptersModel = []
             page.chaptersLoading = false
-            page.chaptersError = "Tankoyomi is off. Enable it in Extensions to load chapters."
+            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
             return
         }
         if (!page._chapterLanguageAvailable(page.selectedChapterLanguage)) {
@@ -498,7 +498,7 @@ Item {
             page._loadChapterCatalogue(true)
         } else {
             page.chaptersLoading = false
-            page.chaptersError = "Tankoyomi is off. Enable it in Extensions to load chapters."
+            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
         }
     }
 
@@ -510,6 +510,11 @@ Item {
         page._refreshChapterLanguages()
         page.chapterMode = true
         page._loadChapterCatalogue(false)
+    }
+
+    function requestChapterMode() {
+        page._enterChapterMode()
+        if (!page.tankoyomiEnabled && !page.chaptersModel.length) chapterList.requestExtensions()
     }
 
     function _enterTankobanMode() {
@@ -1031,7 +1036,7 @@ Item {
     }
     function readPrimary() {
         if (page.malMatches.length > 1) return
-        if (page.isManhwa) { page._enterChapterMode(); return }
+        if (page.isManhwa) { page.requestChapterMode(); return }
         // resume beats everything — it is the only target the user already chose
         if (readingRoom.library.continueVolumeId.length) { page._readVolume(readingRoom.library.continueVolumeId); return }
         var rows = readingRoom.library.volumeRows || []
@@ -1566,8 +1571,10 @@ Item {
                                 focusRadius: 17
                                 focusColor: page.focusGold
                                 onTriggered: {
-                                    if (modeBtn.modelData.key === "chapter") { if (!page.chapterMode) page._enterChapterMode() }
-                                    else if (page.chapterMode) page._enterTankobanMode()
+                                    if (modeBtn.modelData.key === "chapter") {
+                                        if (page.chapterMode) return
+                                        page.requestChapterMode()
+                                    } else if (page.chapterMode) page._enterTankobanMode()
                                 }
                             }
                         }

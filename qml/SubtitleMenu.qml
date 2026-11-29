@@ -5,6 +5,7 @@ import QtCore
 import QtQuick.Dialogs
 import QtQuick.Controls as Controls
 import "Subtitles.js" as Subtitles
+import "EssentialInstall.js" as EssentialInstall
 import "SubtitleGroups.js" as SubtitleGroups
 import "PlayerFocusContainment.js" as FocusContainment
 
@@ -238,6 +239,15 @@ Item {
 
     function runSearch() {
         if (!searchId.length || searchLoading)
+            return;
+        const type = searchType || "movie";
+        const requestedId = searchId;
+        if (!Subtitles.hasSource(type, requestedId)
+                && EssentialInstall.request(menu, menu.Window.window, "org.stremio.opensubtitlesv3", function() {
+                    if (menu.panelOpen && menu.searching
+                            && menu.searchId === requestedId && (menu.searchType || "movie") === type)
+                        menu.runSearch();
+                }))
             return;
         searchLoading = true;
         searchError = "";

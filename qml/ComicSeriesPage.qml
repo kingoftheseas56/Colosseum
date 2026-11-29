@@ -17,6 +17,7 @@
 import QtQuick
 import QtQuick.Controls
 import "ExtensionsCatalog.js" as ExtensionCatalog
+import "EssentialInstall.js" as EssentialInstall
 import "ComicResolve.js" as Resolve
 import "LocgApi.js" as Locg
 import "ComicsApi.js" as GcApi
@@ -168,6 +169,21 @@ Item {
         })
     }
 
+    function requestGetComics(owner, resume) {
+        if (!EssentialInstall.request(owner, page.Window.window, "colosseum.well.getcomics.issues", resume))
+            page.openExtensionsRequested()
+    }
+
+    function showTorrentSources(context) {
+        const series = page.locgId
+        if (!ExtensionCatalog.sourceEnabled(typeof Extensions !== "undefined" ? Extensions : null,
+                                                "colosseum.well.indexers")
+                && EssentialInstall.request(page, page.Window.window, "colosseum.well.indexers", function() {
+                    if (page.locgId === series) torrentSources.show(context)
+                })) return
+        torrentSources.show(context)
+    }
+
     function collectionEntry() {
         return { "id": page.locgId, "type": "comic",
                  "title": page.seriesTitle, "cover": page.cover,
@@ -297,7 +313,7 @@ Item {
                 gcTag: "gc:" + page.gcTag
                 libraryEntry: page.collectionEntry()
                 onReadRequested: (chId, label) => { page.openChapterId = chId; page.openChapterLabel = label }
-                onAlternateSourcesRequested: (edition, chId) => torrentSources.show({
+                onAlternateSourcesRequested: (edition, chId) => page.showTorrentSources({
                     issueId: chId,
                     seriesId: ledger.gcTag,          // already "gc:<tag>" — do not double-prefix
                     seriesTitle: page.seriesTitle,
@@ -316,8 +332,9 @@ Item {
                 width: parent.width
                 visible: !page.dbSeries && !page.getComicsEnabled
                 namePrefix: "comicCatalogueSource"
-                message: qsTr("No comic download source is enabled for this title. Enable one in Extensions.")
-                onOpenExtensionsRequested: page.openExtensionsRequested()
+                message: qsTr("GetComics is needed to download these editions.")
+                actionLabel: qsTr("Set up GetComics")
+                onOpenExtensionsRequested: page.requestGetComics(page)
             }
             Row {
                 visible: !page.dbSeries
@@ -481,7 +498,10 @@ Item {
                             }
                             function startDownload() {
                                 if (!row.dlStore || !row.chId.length) return
-                                if (!page.getComicsEnabled) { page.openExtensionsRequested(); return }
+                                if (!page.getComicsEnabled) {
+                                    page.requestGetComics(row, function() { row.primary() })
+                                    return
+                                }
                                 row.dlState = "queued"
                                 // one archive post = the volume unit; C++ does resolve→stream→extract
                                 Comics.downloadIssue(row.chId, row.modelData.postUrl, "gc:" + page.gcTag,
@@ -657,7 +677,10 @@ Item {
                                     page.openChapterId = crow.chId
                                     page.openChapterLabel = String(crow.modelData.name || "")
                                 } else if (!crow.inFlight) {
-                                    if (!page.getComicsEnabled) { page.openExtensionsRequested(); return }
+                                    if (!page.getComicsEnabled) {
+                                        page.requestGetComics(crow, function() { crow.primary() })
+                                        return
+                                    }
                                     crow.dlState = "queued"
                                     Comics.downloadIssue(crow.chId, crow.modelData.url, "gc:" + page.gcTag,
                                                          page.seriesTitle, String(crow.modelData.name || ""),

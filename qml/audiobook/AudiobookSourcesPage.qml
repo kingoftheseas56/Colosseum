@@ -49,7 +49,7 @@ FocusScope {
         if (provider.message) return provider.message
         switch (provider.state) {
         case "searching": return qsTr("Searching…")
-        case "disabled": return qsTr("Disabled in Extensions")
+        case "disabled": return qsTr("Source unavailable")
         case "empty": return qsTr("No matches found")
         case "error": return provider.error === "timeout" ? qsTr("Search timed out") : qsTr("Search unavailable")
         case "results": return provider.error ? qsTr("Some results were unavailable") : ""
@@ -156,7 +156,7 @@ FocusScope {
         anchors.verticalCenter: back.verticalCenter
         z: 1
         visible: page.hasDisabledProvider
-        text: qsTr("Open Extensions")
+        text: qsTr("Set up AudioBookBay")
         height: 38
         onClicked: page.extensionsRequested()
     }

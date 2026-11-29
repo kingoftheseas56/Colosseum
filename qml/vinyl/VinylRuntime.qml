@@ -4,6 +4,8 @@ import QtQuick.Dialogs
 import Colosseum.Vinyl 1.0
 import ".."
 import "VinylCardPresentation.js" as Presentation
+import "../ExtensionsCatalog.js" as ExtensionCatalog
+import "../EssentialInstall.js" as EssentialInstall
 
 // One Vinyl session, detail router and player, shared by the house and legacy views.
 Item {
@@ -77,9 +79,16 @@ Item {
     function openAlbumSources(invoker) {
         if (!albumSourcesAllowed || !albumTorrentService) return;
         const release = session.shownEdition;
+        const editionId = session.shownEditionId;
         const artist = String((release.artists || []).join(" ") || release.artist || "").trim();
         const title = String(release.name || "").trim();
         if (!artist || !title) return;
+        if (!ExtensionCatalog.sourceEnabled(typeof Extensions !== "undefined" ? Extensions : null,
+                                                "colosseum.well.indexers")
+                && EssentialInstall.request(root, root.Window.window, "colosseum.well.indexers", function() {
+                    if (root.albumSourcesAllowed && session.shownEditionId === editionId)
+                        root.openAlbumSources(invoker);
+                })) return;
         const base = title.replace(/\s*(?:\(([^()]*)\)|\[([^\[\]]*)\]|\s+[–—-]\s+(.+))\s*$/, function (suffix) {
             return /\b(deluxe|remaster(?:ed)?|anniversary|expanded|special edition)\b/i.test(suffix) ? "" : suffix;
         }).trim();

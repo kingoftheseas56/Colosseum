@@ -14,6 +14,7 @@ import QtQuick.Controls
 import "ComicsApi.js" as Api
 import "ComicResolve.js" as Resolve
 import "ExtensionsCatalog.js" as ExtensionCatalog
+import "EssentialInstall.js" as EssentialInstall
 import "collections" as CollectionsUi
 import "CollectionsReferences.js" as CollectionsReferences
 
@@ -344,14 +345,20 @@ Item {
         return page._openRelease(release)
     }
 
+    function requestGetComics(resume) {
+        const id = page.seriesId
+        if (EssentialInstall.request(page, page.Window.window, "colosseum.well.getcomics.issues", function() {
+                if (page.seriesId === id && resume) resume()
+            })) return true
+        page.openExtensionsRequested()
+        return false
+    }
+
     function _startDownload(release) {
         var snap = page._releaseSnapshot(release)
         var service = page.comicsRef
         if (!snap || !snap.id.length || !service || !service.downloadIssue) return false
-        if (!page.getComicsEnabled) {
-            page.openExtensionsRequested()
-            return false
-        }
+        if (!page.getComicsEnabled) return false
         service.downloadIssue(snap.id, snap.url, page.seriesId, page.seriesTitle, snap.name,
                               snap.sizeMB * 1024 * 1024)
         if (typeof Collection !== "undefined")
@@ -367,6 +374,8 @@ Item {
             page._invalidateReadIntent()
             return page._openRelease(snap)
         }
+        if (!page._inFlightState(state) && !page.getComicsEnabled)
+            return page.requestGetComics(function() { page.readRelease(snap, stateHint) })
         var generation = page._beginReadIntent(snap)
         if (!generation) return false
         if (page._inFlightState(state)) return true
@@ -380,6 +389,8 @@ Item {
         if (!snap || !snap.id.length || String(stateHint || "") === "dead") return false
         var state = page._stateOf(snap.id)
         if (state === "done" || page._inFlightState(state)) return false
+        if (!page.getComicsEnabled)
+            return page.requestGetComics(function() { page.downloadRelease(snap, stateHint) })
         return page._startDownload(snap)
     }
 
@@ -660,8 +671,9 @@ Item {
                 width: Math.max(0, parent.width - 2 * theme.margin)
                 visible: !page.getComicsEnabled && page.releases.some(release => !release.catalogueUrl)
                 namePrefix: "comicSource"
-                message: qsTr("No comic download source is enabled for this title. Enable one in Extensions.")
-                onOpenExtensionsRequested: page.openExtensionsRequested()
+                message: qsTr("GetComics is needed to download this release.")
+                actionLabel: qsTr("Set up GetComics")
+                onOpenExtensionsRequested: page.requestGetComics()
             }
             Item {
                 width: parent.width; height: 64
