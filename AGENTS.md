@@ -2,7 +2,7 @@
 
 This file guides contributors and coding agents working in Colosseum. The instructions are self-contained and do not require access to private tools, accounts, or project memory.
 
-> **UI work on every platform:** Every agent and contributor must read the [Colosseum UI Manifesto](docs/ui-manifesto.md) in full before working on UI.
+> **UI work on every platform:** **The first rule is to reuse, repurpose, or extend existing Colosseum QML wherever it fits.** Every agent and contributor must read the [Colosseum UI Manifesto](docs/ui-manifesto.md) in full before working on UI.
 
 ## Authority
 - Follow the current task and repository contribution requirements first.
