@@ -4,6 +4,7 @@ import QtQuick
 Column {
     id: root
 
+    required property string textFamily
     required property var films
     required property url wall
     required property url compactWall
@@ -64,7 +65,7 @@ Column {
                     anchors.centerIn: parent
                     text: seriesButton.modelData
                     color: root.series === seriesButton.index ? theme.ink : theme.inkDim
-                    font.family: "Switzer"
+                    font.family: root.textFamily
                     font.weight: Font.DemiBold
                     font.pixelSize: 14
                 }

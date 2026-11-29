@@ -7,6 +7,7 @@ Item {
     id: head
 
     property string title
+    property string textFamily: ""
     property string sub: ""
     property string moreLabel: ""        // optional verb before the chevron (e.g. "Explore")
     property real moreRightInset: 0
@@ -29,7 +30,7 @@ Item {
                                                      - (subText.visible ? subText.implicitWidth + row.spacing : 0)))
             elide: Text.ElideRight
             text: head.title; color: theme.ink
-            font.family: theme.display; font.pixelSize: theme.fontSize(22)
+            font.family: head.textFamily || theme.display; font.pixelSize: theme.fontSize(22)
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
@@ -58,7 +59,7 @@ Item {
                 visible: head.moreLabel !== ""
                 text: head.moreLabel
                 color: input.interactionActive ? theme.gold : theme.ink
-                font.family: theme.display; font.pixelSize: theme.fontSize(17)
+                font.family: head.textFamily || theme.display; font.pixelSize: theme.fontSize(17)
                 anchors.verticalCenter: parent.verticalCenter
                 Behavior on color { ColorAnimation { duration: 120 } }
             }

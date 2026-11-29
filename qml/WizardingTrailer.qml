@@ -3,6 +3,8 @@ import QtQuick
 
 FocusScope {
     id: root
+
+    required property string textFamily
     required property string videoId
     required property string title
     signal dismissed()
@@ -44,7 +46,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
                 color: theme.ink
-                font.family: theme.display
+                font.family: root.textFamily
                 font.pixelSize: Math.min(28, Math.max(18, root.width * 0.03))
                 wrapMode: Text.WordWrap
             }
@@ -81,7 +83,7 @@ FocusScope {
                 anchors.centerIn: parent
                 text: qsTr("Official HBO trailer")
                 color: theme.inkDim
-                font.family: "Switzer"
+                font.family: root.textFamily
                 font.pixelSize: 14
                 visible: embeddedPlayer.status !== Loader.Ready
             }
@@ -101,7 +103,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Watch on YouTube")
                 color: fallback.interactionActive ? theme.gold : theme.inkDim
-                font.family: "Switzer"
+                font.family: root.textFamily
                 font.pixelSize: 12
                 font.underline: true
             }

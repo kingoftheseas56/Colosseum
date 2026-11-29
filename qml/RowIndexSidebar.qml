@@ -20,6 +20,7 @@ Item {
     property Item backdrop: null
     property var rows: []
     property string worldName: ""
+    property string textFamily: ""
     property string contextLabel: "WORLD"
     property string automationPrefix: "rowIndex"
     property real currentOffset: 78
@@ -198,7 +199,10 @@ Item {
             Text {
                 text: rail.worldName
                 color: theme.ink
-                font.family: theme.display
+                width: rail.textFamily ? brand.width : implicitWidth
+                fontSizeMode: rail.textFamily ? Text.HorizontalFit : Text.FixedSize
+                minimumPixelSize: 16
+                font.family: rail.textFamily || theme.display
                 font.pixelSize: 27
                 font.letterSpacing: -0.54
             }
@@ -324,7 +328,7 @@ Item {
                         wrapMode: Text.Wrap
                         color: (rowItem.current || rowAction.interactionActive) ? theme.ink : theme.inkDim
                         Behavior on color { ColorAnimation { duration: 160 } }
-                        font.family: theme.ui
+                        font.family: rail.textFamily || theme.ui
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                     }

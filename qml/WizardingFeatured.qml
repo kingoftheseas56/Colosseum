@@ -4,6 +4,7 @@ import QtQuick
 Item {
     id: root
 
+    required property string textFamily
     required property string title
     required property url artwork
     required property real viewportWidth
@@ -59,7 +60,7 @@ Item {
         Text {
             text: qsTr("HBO ORIGINAL SERIES")
             color: theme.inkDim
-            font.family: "Switzer"
+            font.family: root.textFamily
             font.pixelSize: 11
             font.weight: Font.DemiBold
             font.letterSpacing: 3
@@ -70,7 +71,7 @@ Item {
             text: root.viewportWidth >= 1050 && root.title === "Harry Potter and the Philosopher’s Stone"
                   ? qsTr("Harry Potter\nand the\nPhilosopher’s Stone") : root.title
             color: theme.ink
-            font.family: theme.display
+            font.family: root.textFamily
             font.pixelSize: Math.min(57, Math.max(28, root.viewportWidth * 0.044))
             lineHeight: 1.05
             wrapMode: Text.WordWrap
@@ -79,7 +80,7 @@ Item {
         Text {
             text: qsTr("December 25, 2026")
             color: theme.inkDim
-            font.family: "Switzer"
+            font.family: root.textFamily
             font.pixelSize: 12
             font.weight: Font.DemiBold
         }
@@ -111,7 +112,7 @@ Item {
                 x: 45
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Play trailer")
-                font.family: "Switzer"
+                font.family: root.textFamily
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
                 color: theme.ink

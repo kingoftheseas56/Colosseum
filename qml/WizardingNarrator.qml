@@ -4,6 +4,7 @@ import QtQuick
 Rectangle {
     id: root
 
+    required property string textFamily
     required property var edition
     required property url portrait
     signal stepRequested(int direction)
@@ -39,15 +40,17 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             text: root.edition.name
             color: theme.ink
-            font.family: theme.display
+            font.family: root.textFamily
             font.pixelSize: Math.min(30, Math.max(14, root.width * 0.105))
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 10
         }
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: root.edition.label
             color: "#eee3cc"
-            font.family: theme.ui
+            font.family: root.textFamily
             font.pixelSize: Math.min(13, Math.max(10, root.width * 0.047))
             font.weight: Font.DemiBold
         }

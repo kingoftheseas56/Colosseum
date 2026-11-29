@@ -4,6 +4,7 @@ import QtQuick
 Item {
     id: root
 
+    required property string textFamily
     required property var pictures
     required property real viewportWidth
     signal pictureRequested(int index)
@@ -43,7 +44,7 @@ Item {
                             anchors.centerIn: parent
                             text: "Metahub"
                             color: "#f7f7f5"
-                            font.family: "Switzer"
+                            font.family: root.textFamily
                             font.pixelSize: 16
                         }
                     }
@@ -53,7 +54,7 @@ Item {
                     text: tile.modelData.title
                     wrapMode: Text.WordWrap
                     color: "#f7f7f5"
-                    font.family: "Switzer"
+                    font.family: root.textFamily
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                 }

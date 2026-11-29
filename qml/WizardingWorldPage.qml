@@ -24,6 +24,7 @@ FocusScope {
     readonly property real sectionOffset: compact ? 80 : 96
     readonly property real titleSize: Math.min(75, Math.max(36, width * 0.06))
     readonly property real indexGap: Math.min(36, Math.max(24, width * 0.025))
+    readonly property string textFamily: cinzel.status === FontLoader.Ready ? cinzel.name : theme.display
     property var openShelf: null
     property Item overlayInvoker: null
     signal backRequested()
@@ -144,6 +145,10 @@ FocusScope {
     FontLoader { source: "../assets/fonts/Switzer-Regular.otf" }
     FontLoader { source: "../assets/fonts/Switzer-Semibold.otf" }
     FontLoader { source: "../assets/fonts/Fraunces-Regular.ttf" }
+    FontLoader {
+        id: cinzel
+        source: "../assets/fonts/cinzel/Cinzel-Variable.ttf"
+    }
 
     Image {
         anchors.fill: parent
@@ -273,6 +278,7 @@ FocusScope {
         backdrop: root.backdrop
         collapsed: !root.compact && root.indexCollapsed
         worldName: qsTr("Harry Potter")
+        textFamily: root.textFamily
         contextLabel: ""
         titleTopInset: root.compact ? 20 : 3
         collapsedListInset: 3
@@ -382,6 +388,7 @@ FocusScope {
                 SectionHeading { text: qsTr("Films") }
                 WizardingCinema {
                     width: parent.width
+                    textFamily: root.textFamily
                     films: root.films
                     wall: root.asset("cinema-wall.png")
                     compactWall: root.asset("cinema-wall-compact.png")
@@ -399,11 +406,13 @@ FocusScope {
                 SectionHeading { text: qsTr("Audiobooks") }
                 WizardingShelves {
                     width: parent.width
+                    textFamily: root.textFamily
                     entries: root.narrated
                     selectedId: root.selectedRecording || root.narrated[0]?.id || ""
                     reducedMotion: root.reducedMotion
                     firstTile: Component {
                         WizardingNarrator {
+                            textFamily: root.textFamily
                             edition: root.narration
                             portrait: root.asset(Data.voices[root.narration.key])
                             onStepRequested: direction => root.stepNarrator(direction)
@@ -427,12 +436,13 @@ FocusScope {
                     Text {
                         height: 32
                         color: theme.ink
-                        font.family: theme.display
+                        font.family: root.textFamily
                         font.pixelSize: 19
                         text: qsTr("Harry Potter")
                     }
                     WizardingShelves {
                         width: parent.width
+                        textFamily: root.textFamily
                         entries: root.albums
                         dividerTitle: qsTr("Fantastic Beasts")
                         available: root.musicAvailable
@@ -449,7 +459,7 @@ FocusScope {
                 Text {
                     text: qsTr("Beyond the Saga")
                     color: "#f5ead6"
-                    font.family: theme.display
+                    font.family: root.textFamily
                     font.pixelSize: 36
                 }
                 Repeater {
@@ -460,6 +470,7 @@ FocusScope {
                         objectName: "wizardingRow_" + catalogueRow.modelData.key
                         width: beyondSection.width
                         title: catalogueRow.modelData.title
+                        headerTextFamily: root.textFamily
                         items: catalogueRow.modelData.items
                         visualProfile: "gallery"
                         itemLimit: 8
@@ -485,6 +496,7 @@ FocusScope {
                 SectionHeading { text: qsTr("Featured") }
                 WizardingFeatured {
                     width: parent.width
+                    textFamily: root.textFamily
                     viewportWidth: root.width
                     title: Data.feature.title
                     artwork: root.asset(Data.feature.cover)
@@ -502,6 +514,7 @@ FocusScope {
                 SectionHeading { text: qsTr("Gallery") }
                 WizardingGallery {
                     width: parent.width
+                    textFamily: root.textFamily
                     pictures: root.gallery
                     viewportWidth: root.width
                     onPictureRequested: index => root.showGallery(index)
@@ -516,6 +529,7 @@ FocusScope {
                 SectionHeading { text: qsTr("Information") }
                 WizardingInformation {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    textFamily: root.textFamily
                     width: Math.min(parent.width, 880)
                     compact: root.width <= 620
                     viewportWidth: root.width
@@ -537,9 +551,9 @@ FocusScope {
 
     component SectionHeading: Text {
         color: theme.ink
-        font.family: theme.display
+        font.family: root.textFamily
         font.pixelSize: 22
-        height: 26.4
+        height: Math.max(26.4, implicitHeight)
     }
 
     Loader {
@@ -547,6 +561,7 @@ FocusScope {
         z: 7
         active: root.trailerOpen
         sourceComponent: WizardingTrailer {
+            textFamily: root.textFamily
             videoId: Data.feature.trailer
             title: Data.feature.title
             onDismissed: root.closeOverlay()
@@ -563,6 +578,7 @@ FocusScope {
                 objectName: "wizardingSeeAll"
                 anchors.fill: parent
                 pin: root.openShelf
+                titleFamily: root.textFamily
                 squareArtwork: pin?.square === true
                 fitArtwork: squareArtwork
                 pageLoader: (shelf, offset, limit, options, done) => {
@@ -630,7 +646,7 @@ FocusScope {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             color: theme.ink
-            font.family: theme.display
+            font.family: root.textFamily
             font.pixelSize: 18
             text: root.picture < 0 ? "" : root.gallery[root.picture].title
         }

@@ -4,6 +4,7 @@ import QtQuick
 Rectangle {
     id: root
 
+    required property string textFamily
     required property var facts
     required property bool compact
     required property real viewportWidth
@@ -12,12 +13,11 @@ Rectangle {
 
     readonly property real leafWidth: (width - 14) / (compact ? 1 : 2)
     readonly property real inset: Math.min(50, Math.max(20, Math.min(viewportWidth * 0.04, leafWidth * 0.14)))
-    readonly property real leavesHeight: Math.max(373, rightCopy.implicitHeight + 2 * inset)
+    readonly property real leavesHeight: Math.max(373, Math.max(leftCopy.implicitHeight, rightCopy.implicitHeight) + 2 * inset)
     height: leaves.implicitHeight + 10
     radius: 12
     border.color: "#8a6e5e"
     color: "#5c4136"
-    Theme { id: theme }
 
     Repeater {
         model: 3
@@ -54,7 +54,7 @@ Rectangle {
                 text: qsTr("<span style='color:#622f34;font-size:1.4em'>T</span>he Wizarding World — Rowling’s seven novels, the eight films, and the Fantastic Beasts era beyond.")
                 textFormat: Text.RichText
                 color: "#2b2625"
-                font.family: theme.display
+                font.family: root.textFamily
                 font.pixelSize: Math.min(30, Math.max(20, root.viewportWidth * 0.026))
                 lineHeight: 1.18
                 wrapMode: Text.WordWrap
@@ -90,7 +90,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.label
                             color: "#674839"
-                            font.family: theme.display
+                            font.family: root.textFamily
                             font.pixelSize: 11
                             font.capitalization: Font.AllUppercase
                             font.letterSpacing: 1.35
@@ -103,7 +103,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.value
                             color: "#2f241e"
-                            font.family: theme.display
+                            font.family: root.textFamily
                             font.pixelSize: root.compact ? 15 : 18
                             wrapMode: Text.WordWrap
                         }
@@ -122,7 +122,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Catalogue")
                         color: "#674839"
-                        font.family: theme.display
+                        font.family: root.textFamily
                         font.pixelSize: 11
                         font.capitalization: Font.AllUppercase
                         font.letterSpacing: 1.35
@@ -158,7 +158,7 @@ Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: provider.modelData.name
                                     color: "#2f241e"
-                                    font.family: theme.display
+                                    font.family: root.textFamily
                                     font.pixelSize: root.compact ? 13 : 17
                                     wrapMode: Text.WordWrap
                                 }

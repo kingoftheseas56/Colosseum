@@ -4,6 +4,7 @@ import QtQuick
 Item {
     id: root
 
+    required property string textFamily
     required property var entries
     property bool available: true
     property bool reducedMotion: false
@@ -107,7 +108,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.dividerTitle
                 color: "#f0e4d8"
-                font.family: "Fraunces"
+                font.family: root.textFamily
                 font.pixelSize: 19
             }
         }

@@ -19,6 +19,7 @@ Column {
     id: rail
 
     property string title: ""
+    property string headerTextFamily: ""
     property var items: []
     property bool ranked: false
     property int itemLimit: ranked ? 10 : 20
@@ -97,6 +98,7 @@ Column {
 
     WidgetHeader {
         width: parent.width
+        textFamily: rail.headerTextFamily
         title: rail.title
         // source attribution is metadata, never promotional copy — shown only for extensions.
         sub: (rail.sourceKind !== "house" && rail.sourceLabel.length > 0) ? ("via " + rail.sourceLabel) : ""
