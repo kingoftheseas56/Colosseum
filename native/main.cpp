@@ -1886,6 +1886,11 @@ int main(int argc, char *argv[]) {
     // Shares the plain uncached NAM — manifests are small JSON, never cache-served.
     auto *extensions = new ExtensionsStore(dlNam, &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("Extensions"), extensions);
+    const auto updateMangaTorrentConsent = [extensions, tankobanVolumes] {
+        tankobanVolumes->setNyaaEnabled(extensions->tankorentMangaEnabled());
+    };
+    updateMangaTorrentConsent();
+    QObject::connect(extensions, &ExtensionsStore::changed, tankobanVolumes, updateMangaTorrentConsent);
     const auto sourceEnabled = [extensions](const QString &id) {
         for (const auto &item : extensions->installed()) {
             const auto row = item.toMap();

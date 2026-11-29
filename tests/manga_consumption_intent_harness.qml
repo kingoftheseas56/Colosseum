@@ -29,7 +29,8 @@ Item {
     }
 
     component FakeExtensions: QtObject {
-        function installed() { return [{ "id": "colosseum.well.nyaa", "enabled": true }] }
+        readonly property bool tankorentMangaEnabled: true
+        function installed() { return [{ "id": "colosseum.well.indexers", "enabled": true }] }
     }
 
     component FakeVolumesService: QtObject {

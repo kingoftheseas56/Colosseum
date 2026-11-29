@@ -14,6 +14,7 @@ MangaTankobanService::~MangaTankobanService() = default;
 
 void MangaNyaaSearchAdapter::search(const MangaTankoban::SeriesSnapshot&, const QString&) {}
 void MangaNyaaSearchAdapter::searchSeries(const MangaTankoban::SeriesSnapshot&) {}
+void MangaNyaaSearchAdapter::cancel() {}
 void MangaTorrentMetainfoFetcher::fetch(const QString&, const QString&) {}
 
 QVariantList MangaDownloader::downloadedChapters() const { return {}; }

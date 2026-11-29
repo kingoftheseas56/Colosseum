@@ -31,7 +31,6 @@ Item {
     readonly property var houseApps: [
         { name: "Universes", id: "", icon: "../../assets/icons/universes-atom.svg", kind: "universes" },
         { name: "Grand Database", id: "", icon: "../../assets/addon-logos/colosseum-grand-database.png", kind: "builtin" },
-        { name: "Nyaa", id: "colosseum.well.nyaa", icon: "../../assets/addon-logos/nyaa.png", kind: "source" },
         { name: "Tankoyomi", id: "colosseum.well.tankoyomi", icon: "../../assets/addon-logos/tankoyomi.png", kind: "source" },
         { name: "GetComics", id: "colosseum.well.getcomics.issues", icon: "../../assets/addon-logos/getcomics.png", kind: "source" },
         { name: "Tankorent", id: "colosseum.well.indexers", icon: "../../assets/addon-logos/tankorent.png", kind: "source" },
@@ -190,6 +189,7 @@ Item {
                     anchors.fill: parent
                     enabled: mobileRow.modelData.kind === "universes"
                              || mobileRow.modelData.id === "colosseum.well.tankoyomi"
+                             || (mobileRow.modelData.id === "colosseum.well.indexers" && hero.isPresent(mobileRow.modelData.id))
                     accessibleName: mobileRow.modelData.kind === "universes"
                                     ? "Open Universes" : mobileRow.modelData.name + " settings"
                     focusRadius: 8
@@ -326,7 +326,9 @@ Item {
                             objectName: "houseTile_" + (tile.modelData.id || tile.modelData.kind)
                             anchors.fill: parent
                             // Universes opens the Hall; Tankoyomi opens its own settings page.
-                            enabled: tile.modelData.kind === "universes" || tile.modelData.id === "colosseum.well.tankoyomi"
+                            enabled: tile.modelData.kind === "universes"
+                                     || tile.modelData.id === "colosseum.well.tankoyomi"
+                                     || (tile.modelData.id === "colosseum.well.indexers" && hero.isPresent(tile.modelData.id))
                             accessibleName: tile.modelData.kind === "universes" ? tile.modelData.name
                                                                                  : tile.modelData.name + " settings"
                             focusRadius: 19

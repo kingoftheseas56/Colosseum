@@ -66,6 +66,7 @@ public:
     // volume target — a shelf-less series' "Search nyaa" entry. series.seriesId
     // here is the caller's opaque result key (searchSeriesSources builds it).
     virtual void searchSeries(const MangaTankoban::SeriesSnapshot& series) = 0;
+    virtual void cancel() = 0;
 signals:
     void searchSucceeded(const QString& volumeId,
                          const QList<MangaTankoban::MangaNyaaCandidate>& rows);
@@ -80,6 +81,7 @@ public:
     void search(const MangaTankoban::SeriesSnapshot& series,
                 const QString& targetVolume) override;
     void searchSeries(const MangaTankoban::SeriesSnapshot& series) override;
+    void cancel() override;
 private:
     MangaTankoban::MangaNyaaSource* m_source = nullptr;
 };
@@ -179,6 +181,7 @@ public:
     // m_volumes, so there is no volumeId to reuse. `sourcesReady`/`failed` land
     // on that same key.
     Q_INVOKABLE void searchSeriesSources(QString key, QString seriesTitle, QStringList aliases = {});
+    void setNyaaEnabled(bool enabled);
     Q_INVOKABLE void downloadNyaa(QString volumeId, QString infoHash);
     // Acquire a whole batch of volumes from ONE chosen torrent (design 2026-07-30).
     // Measured 2026-07-30 (tests/manga_volume_pack_probe.md): on-target SINGLE-volume
@@ -306,6 +309,8 @@ private:
     QHash<QString, MangaTankoban::VolumeRecord> m_volumes;                      // volumeId -> record
     QHash<QString, QList<MangaTankoban::MangaNyaaCandidate>> m_candidates;      // volumeId -> cached search
     QHash<QString, MangaTankoban::MangaNyaaCandidate> m_chosen;                 // volumeId -> chosen candidate
+    bool m_nyaaEnabled = true;
+    quint64 m_metaRequestSerial = 0;
     QHash<QString, QVariantMap> m_acq;                                          // volumeId -> in-flight status
     QSet<QString> m_tornDown;   // volumeIds explicitly cancelled/removed — never resurrect as ready
 

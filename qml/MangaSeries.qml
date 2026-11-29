@@ -1449,7 +1449,6 @@ Item {
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop
-        onOpenExtensionsRequested: page.openExtensionsRequested()
         onConsumeReady: (volumeId, generation) => page._completePendingRead(volumeId, generation)
         onConsumeAbandoned: (volumeId, generation) => {
             if (page._readIntentMatches(volumeId, generation)) page._invalidateReadIntent()

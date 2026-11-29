@@ -206,7 +206,9 @@ public:
         emit searchSucceeded(series.seriesId, next);
     }
     QList<MangaNyaaCandidate> next;
+    void cancel() override { ++cancels; }
     int calls = 0;
+    int cancels = 0;
     bool failNext = false;
 };
 
@@ -1059,6 +1061,24 @@ int main(int argc, char** argv)
         }
         require(m5Search.calls == 0 && m5Fetcher.calls == 0,
                 "fresh verified identity costs zero Nyaa queries and zero fetches");
+
+        m5Sources.remove(s6v1);
+        const int beforeDisable = m5Search.calls;
+        m5Service.setNyaaEnabled(false);
+        m5Service.searchSources(s6v1);
+        m5Search.searchSucceeded(s6v1, {packCand});
+        require(m5Search.cancels == 1 && m5Search.calls == beforeDisable
+                    && !m5Sources.contains(s6v1),
+                "disabling Nyaa cancels discovery and suppresses cached and late source results");
+        const int beforeBlockedDownload = m5Failures.size();
+        m5Service.downloadNyaa(s6v1, packHash);
+        require(m5Failures.size() == beforeBlockedDownload + 1,
+                "disabled Nyaa refuses a new acquisition even for a verified hash");
+        m5Failures.removeLast();
+        m5Service.setNyaaEnabled(true);
+        m5Service.searchSources(s6v1);
+        require(m5Sources.value(s6v1).size() == 2,
+                "re-enabling restores valid indexed sources");
 
         // 3) Stale identity: instant cards first, ONE background refresh, and a
         //    failed refresh keeps the verified cards with no failed signal.

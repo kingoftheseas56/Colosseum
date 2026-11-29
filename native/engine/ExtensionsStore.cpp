@@ -34,6 +34,9 @@ constexpr int kMaxProfileTheatreRows = 64;
 constexpr int kMaxProfileTransportUrlLength = 2048;
 constexpr auto kRetiredLibriVoxId = "colosseum.well.librivox";
 constexpr auto kRetiredLibriVoxUrl = "colosseum://well/librivox";
+constexpr auto kTankorentId = "colosseum.well.indexers";
+constexpr auto kLegacyNyaaId = "colosseum.well.nyaa";
+constexpr auto kLegacyNyaaUrl = "colosseum://well/nyaa";
 
 QVariantMap optionalNativeSourceManifest(const QString &url)
 {
@@ -46,10 +49,6 @@ QVariantMap optionalNativeSourceManifest(const QString &url)
         id = QStringLiteral("colosseum.well.audiobookbay");
         name = QStringLiteral("AudioBookBay");
         type = QStringLiteral("audiobook");
-    } else if (url == QLatin1String("colosseum://well/nyaa")) {
-        id = QStringLiteral("colosseum.well.nyaa");
-        name = QStringLiteral("Nyaa");
-        type = QStringLiteral("manga");
     } else if (url == QLatin1String("colosseum://well/libgen")) {
         id = QStringLiteral("colosseum.well.libgen");
         name = QStringLiteral("LibGen");
@@ -75,6 +74,15 @@ QStringList stringListValue(const QVariant &value)
             result.append(text);
     }
     return result;
+}
+
+QVariantMap tankorentManifest(QVariantMap manifest)
+{
+    QStringList types = stringListValue(manifest.value(QStringLiteral("types")));
+    if (!types.contains(QStringLiteral("manga")))
+        types.append(QStringLiteral("manga"));
+    manifest.insert(QStringLiteral("types"), types);
+    return manifest;
 }
 
 QString transportIdentity(const QString &transportUrl)
@@ -111,7 +119,7 @@ QString transportIdentity(const QString &transportUrl)
 //    removed from the app, so the row is pulled from every installed profile.
 // Bump this whenever a house row is added, retired, OR its manifest copy changes —
 // the migration re-runs once and now refreshes existing rows as well as adding new ones.
-constexpr int kHouseDefaultsVersion = 21;
+constexpr int kHouseDefaultsVersion = 22;
 }
 
 ExtensionsStore::ExtensionsStore(QNetworkAccessManager* nam, QObject* parent)
@@ -168,6 +176,7 @@ void ExtensionsStore::loadIndex()
     const QJsonObject root = doc.object();
     // Absent key = written before house defaults were versioned, i.e. generation 1.
     m_defaultsVersion = root.value(QStringLiteral("defaultsVersion")).toInt(1);
+    m_tankorentNyaaSelected = root.value(QStringLiteral("tankorentNyaaSelected")).toBool(true);
     const QJsonArray arr = root.value(QStringLiteral("extensions")).toArray();
     m_items.clear();
     for (const QJsonValue& v : arr) {
@@ -200,6 +209,7 @@ bool ExtensionsStore::saveGlobalIndex(const QList<QVariantMap>& items,
     QJsonObject root;
     root.insert(QStringLiteral("v"), 1);
     root.insert(QStringLiteral("defaultsVersion"), kHouseDefaultsVersion);
+    root.insert(QStringLiteral("tankorentNyaaSelected"), m_tankorentNyaaSelected);
     root.insert(QStringLiteral("extensions"), arr);
 
     if (legacyTheatreMigrated) {
@@ -724,10 +734,6 @@ bool ExtensionsStore::appendHouseDefaults(bool onlyMissing)
     // Array order IS ask-order, and each world's rank is that world's filtered index.
     // This order gives Tankoban 1-4 and Biblio 1-3 exactly as the design's roster says,
     // with the one shared Torrent Indexers row landing 4th in Tankoban and 2nd in Biblio.
-    add("colosseum.well.nyaa", "colosseum://well/nyaa", false,
-        manifest("colosseum.well.nyaa", "Nyaa", "",
-                 { QStringLiteral("stream") }, { QStringLiteral("manga") }, {}, false),
-        /*installByDefault=*/false);
     add("colosseum.well.tankoyomi", "https://colosseum-tankoyomi.colosseum-watchparty-relay.workers.dev/manifest.json", false,
         manifest("colosseum.well.tankoyomi", "Tankoyomi",
                   "Language-aware chapter sources for Tankoban Chapter Mode.",
@@ -754,7 +760,8 @@ bool ExtensionsStore::appendHouseDefaults(bool onlyMissing)
         add("colosseum.well.indexers", "https://colosseum-tankorent.colosseum-watchparty-relay.workers.dev/manifest.json", false,
             manifest("colosseum.well.indexers", "Tankorent", "",
                      { QStringLiteral("stream") },
-                     { QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("audiobook") },
+                     { QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("audiobook"),
+                       QStringLiteral("manga") },
                      {}, true));
     if (indexOfId(QStringLiteral("colosseum.well.audiobookbay")) >= 0)
         add("colosseum.well.audiobookbay", "colosseum://well/audiobookbay", false,
@@ -854,6 +861,39 @@ void ExtensionsStore::migrateDefaults()
     // the UI never refreshes.
     bool changed = false;
 
+    // The previous row carried explicit consent. An existing Tankorent
+    // installation does not grant new manga acquisition on upgrade.
+    const auto isLegacyNyaa = [](const QVariantMap& row) {
+        return row.value(QStringLiteral("id")).toString() == QLatin1String(kLegacyNyaaId);
+    };
+    const int nyaaAt = indexOfId(QLatin1String(kLegacyNyaaId));
+    if (nyaaAt >= 0 || indexOfId(QLatin1String(kTankorentId)) >= 0)
+        m_tankorentNyaaSelected = nyaaAt >= 0
+            && m_items[nyaaAt].value(QStringLiteral("enabled")).toBool();
+    if (m_items.removeIf(isLegacyNyaa) > 0)
+        changed = true;
+
+    for (QVariantMap& row : m_items) {
+        if (row.value(QStringLiteral("id")).toString() != QLatin1String(kTankorentId))
+            continue;
+        const QVariantMap original = row.value(QStringLiteral("manifest")).toMap();
+        const QVariantMap updated = tankorentManifest(original);
+        if (updated != original) {
+            row.insert(QStringLiteral("manifest"), updated);
+            changed = true;
+        }
+    }
+
+    // Generation 22 only changes Nyaa and Tankorent. Reapplying earlier
+    // defaults to a current roster would restore sources the user removed.
+    if (m_defaultsVersion == 21) {
+        m_defaultsVersion = kHouseDefaultsVersion;
+        saveIndex();
+        if (changed)
+            bump();
+        return;
+    }
+
     // Generation 12: Tankoyomi replaces the standalone WeebCentral chapter well.
     // Rename in place first so enabled state, install timestamp and user ordering survive.
     const int legacyWeebCentralAt = indexOfId(QStringLiteral("colosseum.well.weebcentral.pages"));
@@ -881,20 +921,6 @@ void ExtensionsStore::migrateDefaults()
         changed = true;
     }
 
-    // Generation 19: restore native Nyaa search for both prior hosted built-ins;
-    // preserve opt-in, order, timestamps and custom URLs.
-    const int nyaaAt = indexOfId(QStringLiteral("colosseum.well.nyaa"));
-    if (nyaaAt >= 0) {
-        const QString nyaaUrl = m_items[nyaaAt].value(QStringLiteral("transportUrl")).toString();
-        if (nyaaUrl == QLatin1String("https://colosseum-nyaa-metadata.onrender.com/manifest.json")
-            || nyaaUrl
-                == QLatin1String("https://colosseum-nyaa.colosseum-watchparty-relay.workers.dev/manifest.json")) {
-            m_items[nyaaAt].insert(QStringLiteral("transportUrl"),
-                QStringLiteral("colosseum://well/nyaa"));
-            changed = true;
-        }
-    }
-
     for (const char* id : kRetiredIds) {
         const int at = indexOfId(QString::fromLatin1(id));
         if (at >= 0) {
@@ -910,6 +936,35 @@ void ExtensionsStore::migrateDefaults()
     saveIndex();
     if (changed)
         bump();
+}
+
+bool ExtensionsStore::tankorentMangaEnabled() const
+{
+    if (!m_tankorentNyaaSelected)
+        return false;
+    for (const QVariantMap& row : m_items) {
+        if (row.value(QStringLiteral("id")).toString() == QLatin1String(kTankorentId)
+            && row.value(QStringLiteral("enabled")).toBool())
+            return true;
+    }
+    return false;
+}
+
+bool ExtensionsStore::setTankorentNyaaSelected(bool selected)
+{
+    if (indexOfId(QLatin1String(kTankorentId)) < 0)
+        return false;
+    if (m_tankorentNyaaSelected == selected)
+        return true;
+    const bool previous = m_tankorentNyaaSelected;
+    m_tankorentNyaaSelected = selected;
+    if (!saveGlobalIndex(nonTheatreRows(m_items), m_legacyTheatreMigrated,
+                         m_legacyTheatreMigrationProfileId, m_theatreDefaults)) {
+        m_tankorentNyaaSelected = previous;
+        return false;
+    }
+    bump();
+    return true;
 }
 
 // ---------------------------------------------------------------------- reads
@@ -1368,6 +1423,10 @@ void ExtensionsStore::fetchManifest(const QString& transportUrl, bool thenInstal
 void ExtensionsStore::preview(const QString& rawUrl)
 {
     const QString url = normalizeUrl(rawUrl);
+    if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0) {
+        emit previewFailed(url, tr("Nyaa is configured in Tankorent."));
+        return;
+    }
     if (url == m_vinylResolverUrl && m_installVinylResolver) {
         emit previewReady(url, {{"id", QString::fromLatin1(VinylResolverId)}, {"name", QStringLiteral("yt-dlp")},
                                 {"description", tr("YouTube playback for Vinyl.")}, {"types", QStringList{"music"}}});
@@ -1392,6 +1451,10 @@ void ExtensionsStore::preview(const QString& rawUrl)
 void ExtensionsStore::install(const QString& rawUrl)
 {
     const QString url = normalizeUrl(rawUrl);
+    if (url.compare(QLatin1String(kLegacyNyaaUrl), Qt::CaseInsensitive) == 0) {
+        emit installFailed(url, tr("Nyaa is configured in Tankorent."));
+        return;
+    }
     if (url == m_vinylResolverUrl && m_installVinylResolver) {
         m_installVinylResolver();
         return;
@@ -1419,6 +1482,10 @@ void ExtensionsStore::install(const QString& rawUrl)
 void ExtensionsStore::finishInstall(const QString& transportUrl, const QVariantMap& slim)
 {
     const QString id = slim.value(QStringLiteral("id")).toString();
+    if (id == QLatin1String(kLegacyNyaaId)) {
+        emit installFailed(transportUrl, tr("Nyaa is configured in Tankorent."));
+        return;
+    }
     if (id == QLatin1String(VinylResolverId) || id == QLatin1String(TurntableId)) {
         emit installFailed(transportUrl, tr("This extension ID is reserved for Vinyl."));
         return;
@@ -1431,7 +1498,8 @@ void ExtensionsStore::finishInstall(const QString& transportUrl, const QVariantM
     entry.insert(QStringLiteral("installedAt"), QDateTime::currentSecsSinceEpoch());
     entry.insert(QStringLiteral("enabled"), true);
     entry.insert(QStringLiteral("core"), false);
-    entry.insert(QStringLiteral("manifest"), slim);
+    entry.insert(QStringLiteral("manifest"),
+        id == QLatin1String(kTankorentId) ? tankorentManifest(slim) : slim);
 
     // A configured Stremio instance is the transport URL, not the manifest
     // identifier. One addon can legitimately expose different configuration at

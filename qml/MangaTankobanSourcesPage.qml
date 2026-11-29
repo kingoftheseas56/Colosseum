@@ -30,6 +30,7 @@
 // kicking the native download; it never reaches into MangaReader itself.
 import QtQuick
 import QtQuick.Controls
+import "ExtensionsCatalog.js" as ExtensionsCatalog
 
 Item {
     id: sheet
@@ -89,14 +90,23 @@ Item {
     // not exist" has to be asserted as a property, not inferred from a missing row.
     readonly property bool hasCompileFallback: false
 
-    // Extension gate (release gate R1, 2026-08-21, "nyaa ships dark"): mirrors
-    // Torrentio's own house-defaults treatment (native/engine/ExtensionsStore.cpp's
-    // "removableWell" rule — a non-core stream well is seeded enabled:false; the
-    // manga well "colosseum.well.nyaa" already gets that same treatment). A
-    // positive scalar the bridge can assert (the ledger has no absence assertions).
-    // Computed fresh every show() — never cached at construction — so an
-    // Extensions-page toggle is honored the next time this sheet opens, no restart.
-    property bool sourcesEnabled: false
+    // Live consent follows the shared extension and its native manga setting.
+    readonly property bool sourcesEnabled: sheet.extensionsObject
+        ? sheet.extensionsObject.tankorentMangaEnabled === true : false
+    readonly property string tankorentId: "colosseum.well.indexers"
+    readonly property string tankorentUrl: ExtensionsCatalog.houseInstallUrl(tankorentId)
+    readonly property var tankorentEntry: {
+        if (!sheet.extensionsObject) return null
+        const rows = (sheet.extensionsObject.revision, sheet.extensionsObject.installed())
+                .filter(function(row) { return row.id === sheet.tankorentId })
+        return rows.find(function(row) { return row.enabled }) || rows[0] || null
+    }
+    property bool installingTankorent: false
+    property int contextGeneration: 0
+    property int installGeneration: -1
+    property bool waitingForExplicitSearch: false
+    onSourcesEnabledChanged: if (sheet.open && !sheet.installingTankorent)
+        sheet.requestSources()
     property Item focusReturnItem: null
 
     // ── live-pick state (approved mock: colosseum-tankoban-sources-live-download-mock.html,
@@ -171,10 +181,7 @@ Item {
     // user dismissal cancels only the auto-open intent, never the native acquisition.
     signal consumeReady(string volumeId, int intentGeneration)
     signal consumeAbandoned(string volumeId, int intentGeneration)
-    // Empty-state route (R1): this page never opens Extensions itself — it only
-    // asks, forwarded up the same way backRequested/minimizeRequested already are
-    // (MangaSeries.qml -> Main.qml -> win.openExtensionsPage()).
-    signal openExtensionsRequested()
+
 
     visible: sheet.open || sheet.opacity > 0.01
     opacity: sheet.open ? 1 : 0
@@ -203,32 +210,20 @@ Item {
         return "Sources"
     }
 
-    // True when the manga Nyaa well (native/engine/ExtensionsStore.cpp's
-    // "colosseum.well.nyaa" row) is installed AND enabled. Read fresh every call,
-    // never cached, so toggling it in Extensions and reopening this sheet sees the
-    // change immediately, with no app restart.
-    function _nyaaEnabled() {
-        var ext = sheet.extensionsObject
-        if (!ext) return false
-        var list = ext.installed() || []
-        for (var i = 0; i < list.length; i++)
-            if (list[i] && list[i].id === "colosseum.well.nyaa") return list[i].enabled === true
-        return false   // row missing entirely (should not happen post-seed) -- honest dark
-    }
-
     function show(contextObject) {
+        contextGeneration++
         var w = sheet.Window.window
         sheet.focusReturnItem = w ? w.activeFocusItem : null
         context = contextObject
-        rows = []
-        loading = true; complete = false; failureText = ""
         open = true
         Qt.callLater(function() { sourcesBack.forceActiveFocus(Qt.PopupFocusReason) })
-        // Extension gate (R1, 2026-08-21): nyaa ships dark on a fresh install. No
-        // auto-enable, no nag — a dark well means an honest empty state here, never
-        // a silent no-op; the "get"/"search" click that opened this sheet still
-        // opens it, every time.
-        sourcesEnabled = sheet._nyaaEnabled()
+        requestSources()
+    }
+
+    function requestSources() {
+        waitingForExplicitSearch = false
+        rows = []
+        loading = true; complete = false; failureText = ""
         if (!sourcesEnabled) {
             loading = false; complete = true
             return
@@ -243,6 +238,45 @@ Item {
                 s.searchSeriesSources(context.volumeId, context.seriesTitle, context.seriesAliases || [])
         } else if (context.volumeId) {
             s.searchSources(context.volumeId)
+        }
+    }
+
+    function activateTankorent() {
+        const store = sheet.extensionsObject
+        if (!store || sheet.installingTankorent) return
+        failureText = ""
+        if (sheet.sourcesEnabled) {
+            requestSources()
+        } else if (!sheet.tankorentEntry) {
+            installGeneration = contextGeneration
+            installingTankorent = true
+            store.install(tankorentUrl)
+        } else if (!sheet.tankorentEntry.enabled) {
+            store.setEnabled(tankorentId, true)
+            if (!sheet.tankorentEntry.enabled)
+                failureText = qsTr("Tankorent could not be enabled.")
+        } else if (!store.setTankorentNyaaSelected(true)) {
+            failureText = qsTr("Nyaa could not be enabled.")
+        }
+    }
+
+    Connections {
+        target: sheet.extensionsObject
+        ignoreUnknownSignals: true
+        function onInstallFinished(id, name) {
+            if (id !== sheet.tankorentId || !sheet.installingTankorent) return
+            sheet.installingTankorent = false
+            if (!sheet.open || !sheet.sourcesEnabled) return
+            if (sheet.installGeneration === sheet.contextGeneration)
+                sheet.requestSources()
+            else
+                sheet.waitingForExplicitSearch = true
+        }
+        function onInstallFailed(url, reason) {
+            if (url !== sheet.tankorentUrl || !sheet.installingTankorent) return
+            sheet.installingTankorent = false
+            if (sheet.open && sheet.installGeneration === sheet.contextGeneration)
+                sheet.failureText = reason
         }
     }
     function hide(userInitiated) {
@@ -371,7 +405,7 @@ Item {
     }
 
     function applySources(vid, results) {
-        if (String(vid) !== String(context.volumeId)) return   // stale handle
+        if (!sheet.open || !sheet.sourcesEnabled || String(vid) !== String(context.volumeId)) return
         // Nyaa-only (Slice 4): drop any weebcentral-kind card BEFORE it ever
         // reaches `rows` — the one enforcement point for "the picker is
         // nyaa-only", independent of what the native façade still emits.
@@ -394,6 +428,7 @@ Item {
     // isolate the volume reports why through the service's own `failed` reason —
     // no auto-fallback here.
     function pickNyaa(modelData) {
+        if (!sheet.sourcesEnabled) return
         var s = sheet.serviceObject
         if (!s || !modelData || !modelData.infoHash) { hide(true); return }
         pickedHash = String(modelData.infoHash)
@@ -458,7 +493,9 @@ Item {
         target: sheet.serviceObject
         ignoreUnknownSignals: true
         function onSourcesReady(vid, results) { sheet.applySources(vid, results) }
-        function onSourcesFailed(vid, reason) { sheet.applyFailure(vid, reason) }
+        function onSourcesFailed(vid, reason) {
+            if (sheet.open && sheet.sourcesEnabled) sheet.applyFailure(vid, reason)
+        }
         function onFailed(vid, reason) {
             sheet.applyFailure(vid, reason)
             if (sheet.liveIds.indexOf(String(vid)) < 0) return
@@ -711,51 +748,38 @@ Item {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
         }
 
-        Text {
-            id: emptyText
+        Column {
             anchors.centerIn: parent
             width: parent.width - 80
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            // The user-visible "why is this list empty" line. Named so a driver reads the SAME
-            // sentence the reader sees, rather than reconstructing it from state.
-            objectName: "tankobanSourcesEmptyText"
+            spacing: 8
             visible: sheet.rows.length === 0
-            text: !sheet.sourcesEnabled
-                  ? "No sources enabled — enable Nyaa in Extensions to search."
-                  : (sheet.loading ? "Searching Nyaa releases…"
-                     : (sheet.failureText.length > 0
-                        ? ("Some sources didn’t answer — " + sheet.failureText)
-                        : "No releases matched this volume yet."))
-            color: sheet.failureText.length > 0 ? "#e6a3a3" : theme.inkDim
-            font.family: theme.ui; font.pixelSize: 16
-        }
-        // The route to Extensions (R1): the ONLY way nyaa ever turns on — no
-        // auto-enable, no nag anywhere else on this page. A plain, truthful link,
-        // house style (gray/gold outline, no color pop, no tagline).
-        Rectangle {
-            objectName: "tankobanSourcesEnableRoute"
-            visible: sheet.rows.length === 0 && !sheet.sourcesEnabled
-            anchors.top: emptyText.bottom; anchors.topMargin: 18
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: enableLabel.implicitWidth + 32; height: 40; radius: 20
-            color: enableMa.containsMouse ? theme.glassHi : "transparent"
-            border.width: 1; border.color: theme.gold
-            Text {
-                id: enableLabel
-                anchors.centerIn: parent
-                text: "Open Extensions"
-                color: theme.gold; font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+
+            SourceExtensionPrompt {
+                width: parent.width
+                namePrefix: "tankobanSources"
+                message: sheet.failureText.length ? sheet.failureText
+                       : sheet.installingTankorent ? qsTr("Installing Tankorent…")
+                       : !sheet.tankorentEntry ? qsTr("Install Tankorent to find manga volumes from Nyaa.")
+                       : !sheet.tankorentEntry.enabled ? qsTr("Enable Tankorent to find manga volumes.")
+                       : !sheet.sourcesEnabled ? qsTr("Enable Nyaa in Tankorent to find manga volumes.")
+                       : sheet.waitingForExplicitSearch ? qsTr("Tankorent is ready.")
+                       : sheet.loading ? qsTr("Searching Nyaa releases…")
+                       : qsTr("No releases matched this volume yet.")
+                messageColor: sheet.failureText.length > 0 ? "#e6a3a3" : theme.inkDim
+                actionVisible: !sheet.installingTankorent
+                               && (!sheet.sourcesEnabled || sheet.waitingForExplicitSearch)
+                actionLabel: !sheet.tankorentEntry ? qsTr("Install Tankorent")
+                           : !sheet.tankorentEntry.enabled ? qsTr("Enable Tankorent")
+                           : !sheet.sourcesEnabled ? qsTr("Enable Nyaa")
+                           : qsTr("Search Nyaa")
+                onOpenExtensionsRequested: sheet.activateTankorent()
             }
-            MouseArea {
-                id: enableMa; anchors.fill: parent; hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: sheet.openExtensionsRequested()
-            }
-            KeyboardAction {
-                id: enableRouteKeyboard; anchors.fill: parent; pointerEnabled: false
-                accessibleName: "Open Extensions"; focusRadius: parent.radius
-                onTriggered: sheet.openExtensionsRequested()
+            Button {
+                objectName: "tankobanSourcesCancel"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !sheet.sourcesEnabled || sheet.installingTankorent
+                text: qsTr("Cancel")
+                onClicked: sheet.hide(true)
             }
         }
 

@@ -240,7 +240,7 @@ private slots:
         QVERIFY(QDir().mkpath(dir));
         QFile file(dir + "/installed.json");
         QVERIFY(file.open(QIODevice::WriteOnly));
-        QVERIFY(file.write(QJsonDocument(QJsonObject{{"defaultsVersion", 21},
+        QVERIFY(file.write(QJsonDocument(QJsonObject{{"defaultsVersion", 22},
             {"extensions", QJsonArray{abb, retired, tankorent}}}).toJson()) > 0);
         file.close();
 
@@ -256,7 +256,7 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto saved = QJsonDocument::fromJson(file.readAll()).object();
         QCOMPARE(saved.value("extensions").toArray(), QJsonArray({abb, tankorent}));
-        QCOMPARE(saved.value("defaultsVersion").toInt(), 21);
+        QCOMPARE(saved.value("defaultsVersion").toInt(), 22);
         file.close();
         ExtensionsStore restarted(nullptr);
         QCOMPARE(restarted.installed(), expected);
@@ -267,6 +267,11 @@ private slots:
     {
         ExtensionsStore store(nullptr);
         QVERIFY(!store.isInstalled(QStringLiteral("colosseum.well.indexers")));
+        QVERIFY(!store.tankorentMangaEnabled());
+        QSignalSpy retired(&store, &ExtensionsStore::installFailed);
+        store.install(QStringLiteral("colosseum://well/nyaa"));
+        QCOMPARE(retired.count(), 1);
+        QVERIFY(!store.isInstalled(QStringLiteral("colosseum.well.nyaa")));
         ExtensionsStore reopened(nullptr);
         QVERIFY(!reopened.isInstalled(QStringLiteral("colosseum.well.indexers")));
     }
@@ -312,8 +317,6 @@ private slots:
     {
         QTest::addColumn<QString>("id");
         QTest::addColumn<QString>("url");
-        QTest::newRow("nyaa") << QStringLiteral("colosseum.well.nyaa")
-            << QStringLiteral("colosseum://well/nyaa");
         QTest::newRow("libgen") << QStringLiteral("colosseum.well.libgen")
             << QStringLiteral("colosseum://well/libgen");
     }
@@ -369,13 +372,23 @@ private slots:
             QSignalSpy installed(&store, &ExtensionsStore::installFinished);
             store.install(url);
             QTRY_COMPARE(installed.count(), 1);
+            QVERIFY(store.tankorentMangaEnabled());
             QVERIFY(findById(store.installed(), QStringLiteral("colosseum.well.indexers"))
                         .value(QStringLiteral("enabled")).toBool());
+            QVERIFY(store.setTankorentNyaaSelected(false));
+            QVERIFY(!store.tankorentMangaEnabled());
         }
         ExtensionsStore reopened(nullptr);
         const auto row = findById(reopened.installed(), QStringLiteral("colosseum.well.indexers"));
         QCOMPARE(row.value(QStringLiteral("transportUrl")).toString(), url);
         QVERIFY(row.value(QStringLiteral("enabled")).toBool());
+        QCOMPARE(row.value(QStringLiteral("manifest")).toMap().value(QStringLiteral("types")).toStringList(),
+                 QStringList({"comic", "book", "audiobook", "manga"}));
+        QVERIFY(!reopened.tankorentMangaEnabled());
+        QVERIFY(reopened.setTankorentNyaaSelected(true));
+        QVERIFY(reopened.tankorentMangaEnabled());
+        reopened.setEnabled(QStringLiteral("colosseum.well.indexers"), false);
+        QVERIFY(!reopened.tankorentMangaEnabled());
     }
 
     // A fresh profile seeds core catalogues enabled, but every removable acquisition/playback well disabled.
@@ -633,7 +646,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 21);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 22);
     }
 
     void generation_14_worker_migration_preserves_tankoyomi_user_state()
@@ -693,7 +706,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 21);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 22);
     }
 
     void generation_14_custom_tankoyomi_url_is_not_overwritten()
@@ -786,6 +799,8 @@ private slots:
                      : oldUrl);
         QCOMPARE(actual.value(QStringLiteral("enabled")).toBool(), enabled);
         QCOMPARE(actual.value(QStringLiteral("installedAt")).toLongLong(), qint64(1700000016));
+        QVERIFY(!migrated.tankorentNyaaSelected());
+        QVERIFY(!migrated.tankorentMangaEnabled());
     }
 
     void generation_16_17_18_nyaa_native_migration_data()
@@ -843,26 +858,18 @@ private slots:
 
         ExtensionsStore migrated(nullptr);
         const auto after = migrated.installed();
+        rows.removeAt(1);
         QCOMPARE(after.size(), rows.size());
         for (int i = 0; i < rows.size(); ++i)
             QCOMPARE(after.at(i).toMap().value(QStringLiteral("id")).toString(),
                      rows.at(i).toObject().value(QStringLiteral("id")).toString());
-        const auto actual = after.at(1).toMap();
-        QCOMPARE(actual.value(QStringLiteral("transportUrl")).toString(),
-                 oldUrl == QLatin1String("https://colosseum-nyaa-metadata.onrender.com/manifest.json")
-                         || oldUrl == QLatin1String("https://colosseum-nyaa.colosseum-watchparty-relay.workers.dev/manifest.json")
-                     ? QStringLiteral("colosseum://well/nyaa")
-                     : oldUrl);
-        QCOMPARE(actual.value(QStringLiteral("enabled")).toBool(), enabled);
-        QCOMPARE(actual.value(QStringLiteral("installedAt")).toLongLong(), qint64(1700000017));
-        QCOMPARE(actual.value(QStringLiteral("id")).toString(), QStringLiteral("colosseum.well.nyaa"));
-        QCOMPARE(actual.value(QStringLiteral("manifest")).toMap().value(QStringLiteral("id")).toString(),
-                 QStringLiteral("colosseum.well.nyaa"));
+        QCOMPARE(migrated.property("tankorentNyaaSelected"), QVariant(enabled));
+        QCOMPARE(migrated.property("tankorentMangaEnabled"), QVariant(false));
 
         QFile migratedIndex(path);
         QVERIFY(migratedIndex.open(QIODevice::ReadOnly));
         const QJsonObject migratedRoot = QJsonDocument::fromJson(migratedIndex.readAll()).object();
-        QCOMPARE(migratedRoot.value(QStringLiteral("defaultsVersion")).toInt(), 21);
+        QCOMPARE(migratedRoot.value(QStringLiteral("tankorentNyaaSelected")).toBool(), enabled);
     }
 
     void configured_manifest_urls_keep_query_before_manifest_suffix()

@@ -65,6 +65,7 @@ Item {
     component FakeVolumesService: QtObject {
         property var volMap: ({})     // seriesId -> [{number,state,...}]
         property int prepareSeriesCalls: 0
+        property var sourceLookups: []
         signal volumesChanged(string seriesId)
         signal progress(string volumeId, real done, real total)
         signal finished(string volumeId)
@@ -75,26 +76,48 @@ Item {
         function statusOf(vid) { return { "state": "none", "done": 0, "total": 0 } }
         function localPages(vid) { return [] }
         function cancel(vid) {}
+        function searchSources(vid) { sourceLookups = sourceLookups.concat([vid]) }
         function prepareSeries(info, volumes, chapters) {
             prepareSeriesCalls++
             volMap[info.seriesId] = volumes
         }
     }
 
-    // R1 (release gate for 1.1.1, 2026-08-21, "nyaa ships dark"): the same shape
-    // ExtensionsStore::installed() returns -- id/enabled pairs only, everything else
-    // the picker's _nyaaEnabled() reads is unused by it.
+    // The shared source picker opts in through the normal extension transaction.
     component FakeExtensions: QtObject {
-        property bool nyaaEnabled: false
+        property bool nyaaEnabled: true
+        property bool tankorentInstalled: false
+        property bool tankorentEnabled: false
+        readonly property bool tankorentMangaEnabled: tankorentInstalled && tankorentEnabled && nyaaEnabled
+        property string pendingUrl: ""
         property bool tankoyomiEnabled: false
         property int revision: 0
         signal changed()
+        signal installFinished(string id, string name)
+        signal installFailed(string url, string error)
         function installed() {
-            return [
-                { "id": "colosseum.well.nyaa", "enabled": nyaaEnabled },
-                { "id": "colosseum.well.tankoyomi", "enabled": tankoyomiEnabled }
-            ]
+            const rows = [{ "id": "colosseum.well.tankoyomi", "enabled": tankoyomiEnabled }]
+            if (tankorentInstalled)
+                rows.push({ "id": "colosseum.well.indexers", "enabled": tankorentEnabled })
+            return rows
         }
+        function install(url) { pendingUrl = url }
+        function finishInstall(ok) {
+            const url = pendingUrl
+            pendingUrl = ""
+            if (!ok) {
+                installFailed(url, "fixture install failed")
+                return
+            }
+            tankorentInstalled = true
+            tankorentEnabled = true
+            revision++
+            installFinished("colosseum.well.indexers", "Tankorent")
+        }
+        function setEnabled(id, value) {
+            if (id === "colosseum.well.indexers") { tankorentEnabled = value; revision++ }
+        }
+        function setTankorentNyaaSelected(value) { nyaaEnabled = value; return true }
         function setTankoyomiEnabled(v) { tankoyomiEnabled = v; revision += 1; changed() }
     }
 
@@ -660,7 +683,8 @@ Item {
             var p6 = makePage("1", "Monster")
             p6.sourcesPage.extensionsRef = fakeExtensions
 
-            fakeExtensions.nyaaEnabled = false
+            p6.sourcesPage.service = volService
+            volService.sourceLookups = []
             p6.sourcesPage.show({ "volumeId": "vol-1", "seriesTitle": "Monster" })
             ck(p6.sourcesPage.sourcesEnabled === false,
                "case6a: sourcesEnabled must be false when the nyaa well is disabled")
@@ -671,10 +695,45 @@ Item {
             ck(p6.sourcesPage.rows.length === 0,
                "case6a: a dark well must never return rows")
 
-            fakeExtensions.nyaaEnabled = true
-            p6.sourcesPage.show({ "volumeId": "vol-1", "seriesTitle": "Monster" })
+            p6.sourcesPage.activateTankorent()
+            ck(fakeExtensions.pendingUrl.indexOf("colosseum-tankorent") >= 0
+                   && volService.sourceLookups.length === 0,
+               "case6b: the sheet starts the existing Tankorent install while withholding lookup")
+            fakeExtensions.finishInstall(false)
+            ck(p6.sourcesPage.failureText === "fixture install failed"
+                   && p6.sourcesPage.installingTankorent === false,
+               "case6c: install error stays in the sheet and allows retry")
+            p6.sourcesPage.activateTankorent()
+            fakeExtensions.finishInstall(true)
             ck(p6.sourcesPage.sourcesEnabled === true,
-               "case6b: sourcesEnabled must be true once the nyaa well is enabled")
+               "case6d: successful installation enables manga sources")
+            ck(JSON.stringify(volService.sourceLookups) === JSON.stringify(["vol-1"]),
+               "case6d: installation resumes the same volume lookup once")
+            p6.sourcesPage.hide(true)
+            fakeExtensions.tankorentInstalled = false
+            fakeExtensions.tankorentEnabled = false
+            fakeExtensions.revision++
+            p6.sourcesPage.show({ "volumeId": "vol-2", "seriesTitle": "Monster" })
+            p6.sourcesPage.activateTankorent()
+            p6.sourcesPage.hide(true)
+            fakeExtensions.finishInstall(true)
+            ck(JSON.stringify(volService.sourceLookups) === JSON.stringify(["vol-1"])
+                   && p6.sourcesPage.open === false,
+               "case6e: leaving during install prevents late lookup and reopening")
+            fakeExtensions.setEnabled("colosseum.well.indexers", false)
+            p6.sourcesPage.show({ "volumeId": "vol-3", "seriesTitle": "Monster" })
+            ck(volService.sourceLookups.length === 1,
+               "case6f: installed but disabled Tankorent still withholds search")
+            p6.sourcesPage.activateTankorent()
+            ck(volService.sourceLookups.length === 2 && volService.sourceLookups[1] === "vol-3",
+               "case6f: explicitly enabling installed Tankorent resumes that volume")
+            fakeExtensions.setTankorentNyaaSelected(false)
+            ck(p6.sourcesPage.sourcesEnabled === false && p6.sourcesPage.rows.length === 0,
+               "case6g: live provider disable clears the open source list")
+            p6.sourcesPage.activateTankorent()
+            ck(volService.sourceLookups.length === 3 && volService.sourceLookups[2] === "vol-3",
+               "case6g: explicit Nyaa re-enable resumes without reinstalling")
+            p6.sourcesPage.hide(true)
 
             // ── Case 7 (data-vault Slice 3, 2026-08-22): wake-on-ready ──
             // Case 6c: Tankoyomi is a real extension gate, not a decorative row.

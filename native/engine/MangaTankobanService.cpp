@@ -60,6 +60,11 @@ void MangaNyaaSearchAdapter::searchSeries(const SeriesSnapshot& series)
     m_source->searchSeries(series);
 }
 
+void MangaNyaaSearchAdapter::cancel()
+{
+    m_source->cancel();
+}
+
 // ── MangaTorrentMetainfoFetcher (Arc 18 M5) ──────────────────────────────────
 
 MangaTorrentMetainfoFetcher::MangaTorrentMetainfoFetcher(QNetworkAccessManager* nam,
@@ -390,6 +395,8 @@ void MangaTankobanService::wireSignals()
             });
     connect(m_search, &IMangaNyaaSearch::searchFailed, this,
             [this](const QString& volId, const QString& reason) {
+                if (!m_nyaaEnabled)
+                    return;
                 if (indexPipelineActive()) {
                     // Arc 18 M5: a provider ERROR is recorded as an error class
                     // (never negative-cached) and must NOT delete verified
@@ -522,7 +529,7 @@ void MangaTankobanService::setModeEnabled(QString seriesId, bool enabled)
 
 void MangaTankobanService::searchSources(QString volumeId)
 {
-    if (!m_volumes.contains(volumeId))
+    if (!m_nyaaEnabled || !m_volumes.contains(volumeId))
         return; // nothing to search for an unknown volume
     const VolumeRecord vol = m_volumes.value(volumeId);
     const SeriesSnapshot series = m_series.value(vol.seriesId);
@@ -581,7 +588,7 @@ void MangaTankobanService::searchSources(QString volumeId)
 
 void MangaTankobanService::searchSeriesSources(QString key, QString seriesTitle, QStringList aliases)
 {
-    if (key.isEmpty() || seriesTitle.trimmed().isEmpty())
+    if (!m_nyaaEnabled || key.isEmpty() || seriesTitle.trimmed().isEmpty())
         return;
     MangaTankoban::SeriesSnapshot snap;
     snap.seriesId = key;              // the opaque grouping key, not a real series id
@@ -590,8 +597,28 @@ void MangaTankobanService::searchSeriesSources(QString key, QString seriesTitle,
     m_search->searchSeries(snap);
 }
 
+void MangaTankobanService::setNyaaEnabled(bool enabled)
+{
+    if (m_nyaaEnabled == enabled)
+        return;
+    m_nyaaEnabled = enabled;
+    if (enabled)
+        return;
+
+    // Existing transfers keep their chosen candidate. Consent controls new
+    // lookups and downloads, and retires outstanding discovery work.
+    m_candidates.clear();
+    m_indexRefreshPending.clear();
+    m_metaFetches.clear();
+    m_search->cancel();
+}
+
 void MangaTankobanService::downloadNyaa(QString volumeId, QString infoHash)
 {
+    if (!m_nyaaEnabled) {
+        emit failed(volumeId, tr("Turn on Nyaa in Tankorent to download manga."));
+        return;
+    }
     if (DownloadMediaPaths::moving()) {
         emit failed(volumeId, tr("Downloads are moving. Try again when the move finishes."));
         return;
@@ -644,6 +671,11 @@ void MangaTankobanService::downloadNyaaBatch(QStringList volumeIds, QString info
 {
     if (volumeIds.isEmpty())
         return;
+    if (!m_nyaaEnabled) {
+        for (const QString& volumeId : volumeIds)
+            emit failed(volumeId, tr("Turn on Nyaa in Tankorent to download manga."));
+        return;
+    }
     if (DownloadMediaPaths::moving()) {
         for (const QString &volumeId : volumeIds)
             emit failed(volumeId, tr("Downloads are moving. Try again when the move finishes."));
@@ -997,6 +1029,8 @@ void MangaTankobanService::runDownloadSelfTest(const QString& spec)
 void MangaTankobanService::onSourcesFound(const QString& volumeId,
                                           const QList<MangaNyaaCandidate>& rows)
 {
+    if (!m_nyaaEnabled)
+        return;
     // ── Index refresh diversion (Arc 18 M5): a discovery that runs while an
     // index refresh is pending feeds the INDEXER, not QML. Cards land only after
     // every metainfo fetch settles (emitMergedSources merges indexed + discovery).
@@ -1030,9 +1064,10 @@ void MangaTankobanService::onSourcesFound(const QString& volumeId,
                 break;
         }
         mf.pending = fetchable.size();
-        for (int i = 0; i < fetchable.size(); ++i)
-            mf.urlByKey.insert(QStringLiteral("%1#%2").arg(volumeId).arg(i),
-                               fetchable.at(i).torrentUrl);
+        for (const MangaNyaaCandidate& candidate : fetchable) {
+            const QString key = QString::number(++m_metaRequestSerial);
+            mf.urlByKey.insert(key, candidate.torrentUrl);
+        }
         m_metaFetches.insert(volumeId, mf);
         if (mf.pending == 0) {
             // Nothing fetchable: this WAS the provider's answer — record it
@@ -1043,9 +1078,8 @@ void MangaTankobanService::onSourcesFound(const QString& volumeId,
             emitMergedSources(volumeId, rows);
             return;
         }
-        for (int i = 0; i < fetchable.size(); ++i)
-            m_metaFetcher->fetch(fetchable.at(i).torrentUrl,
-                                 QStringLiteral("%1#%2").arg(volumeId).arg(i));
+        for (auto request = mf.urlByKey.cbegin(); request != mf.urlByKey.cend(); ++request)
+            m_metaFetcher->fetch(request.value(), request.key());
         return;
     }
 
