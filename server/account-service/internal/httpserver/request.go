@@ -31,6 +31,19 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) error {
 }
 
 func clientNetworkKey(r *http.Request) string {
+	// Opt in only when this listener can receive traffic exclusively through
+	// Render's public Cloudflare ingress, which supplies the client address.
+	if os.Getenv("RENDER") == "true" &&
+		os.Getenv("RENDER_SERVICE_TYPE") == "web" &&
+		os.Getenv("TRUST_RENDER_PUBLIC_INGRESS") == "true" {
+		addresses := r.Header.Values("CF-Connecting-IP")
+		if len(addresses) == 1 {
+			if ip := net.ParseIP(strings.TrimSpace(addresses[0])); ip != nil {
+				return networkPrefix(ip)
+			}
+		}
+	}
+
 	if strings.TrimSpace(os.Getenv("FLY_APP_NAME")) != "" {
 		if raw := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); raw != "" {
 			if ip := net.ParseIP(raw); ip != nil {
