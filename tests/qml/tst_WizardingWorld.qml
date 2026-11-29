@@ -45,6 +45,27 @@ Item {
             compare(world.picture, -1)
         }
 
+        function test_retractIndexFitsAllEightFilmFrames() {
+            const toggle = findChild(world, "wizardingIndexToggle")
+            const stage = findChild(world, "wizardingCinemaStage")
+            world.revealSection(findChild(world, "wizardingFilmsSection"))
+            const harryPotter = findChild(world, "wizardingFilmSeries_0")
+            mouseClick(harryPotter, harryPotter.width / 2, harryPotter.height / 2)
+            const last = findChild(stage, "wizardingFilm_tt1201607")
+            verify(last !== null)
+            verify(last.mapToItem(stage, last.width, last.height).x > stage.width)
+            mouseClick(toggle, toggle.width / 2, toggle.height / 2)
+            tryVerify(() => last.mapToItem(stage, last.width, last.height).x <= stage.width)
+            stage.forceActiveFocus()
+            keyClick(Qt.Key_Right)
+            films.clear()
+            keyClick(Qt.Key_Return)
+            compare(films.signalArguments[0][0].canonicalSourceId, "tt0295297")
+            keyClick(Qt.Key_Left)
+            mouseClick(toggle, toggle.width / 2, toggle.height / 2)
+            tryVerify(() => last.mapToItem(stage, last.width, last.height).x > stage.width)
+        }
+
         function test_coreAndSupplementalExactRequests() {
             books.clear()
             films.clear()

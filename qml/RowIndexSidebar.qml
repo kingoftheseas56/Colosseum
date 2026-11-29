@@ -44,7 +44,10 @@ Item {
     Theme { id: theme }
 
     property bool collapsed: true
-    readonly property int openWidth: 240
+    property int openWidth: 240
+    property bool showInlineToggle: true
+    property int titleTopInset: 22
+    property int collapsedListInset: 60
     readonly property int closedWidth: 52
     readonly property real contentLeft: width + 28
     readonly property int _shellPadRight: collapsed ? 4 : 16
@@ -112,6 +115,8 @@ Item {
         && rail._wantedY > 0.5
         && Math.abs(rail.y - (rail._flowBaseY + rail._wantedY)) < 0.5
 
+    function focusCurrentRow() { return _focusRow(currentIndex) }
+
     function _sanitise(key) { return String(key).replace(/[^A-Za-z0-9]/g, "_") }
     function _focusRow(index) {
         if (index < 0 || index >= rowRepeater.count)
@@ -171,8 +176,8 @@ Item {
     Item {
         id: brand
         x: 12
-        y: 22
-        width: rail.openWidth - 44
+        y: rail.titleTopInset
+        width: rail.openWidth - (rail.showInlineToggle ? 44 : 24)
         height: rail.collapsed ? 38 : brandColumn.implicitHeight + 20
         clip: true
         opacity: rail.collapsed ? 0 : 1
@@ -204,7 +209,7 @@ Item {
         id: list
         objectName: rail.automationPrefix + "List"
         x: 0
-        y: brand.y + brand.height
+        y: rail.collapsed ? rail.collapsedListInset : brand.y + brand.height
         width: rail.width - rail._shellPadRight
         height: Math.max(0, rail.height - y - 18)
         contentHeight: rowColumn.implicitHeight
@@ -345,6 +350,7 @@ Item {
 
     Item {
         id: toggle
+        visible: rail.showInlineToggle
         objectName: rail.automationPrefix + "Collapse"
         x: rail.width - 14
         y: 18

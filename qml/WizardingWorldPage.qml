@@ -13,6 +13,17 @@ FocusScope {
     property bool reducedMotion: false
     property int narrator: 0
     property int picture: -1
+    property string selectedRecording: ""
+    property bool compactIndexOpen: false
+    property bool indexCollapsed: false
+    property bool trailerOpen: false
+    onCompactChanged: if (!compact && compactIndexOpen) closeOverlay()
+    readonly property bool compact: width < 800
+    readonly property real leftGutter: width <= 480 ? 14 : compact ? 24 : 54
+    readonly property real rightGutter: compact ? 24 : 64
+    readonly property real sectionOffset: compact ? 80 : 96
+    readonly property real titleSize: Math.min(75, Math.max(36, width * 0.06))
+    readonly property real indexGap: Math.min(36, Math.max(24, width * 0.025))
     property var openShelf: null
     property Item overlayInvoker: null
     signal backRequested()
@@ -79,7 +90,9 @@ FocusScope {
     }
 
     function stepNarrator(direction) {
+        const work = narrated.find(entry => entry.id === selectedRecording)?.workId
         narrator = (narrator + direction + editions.length) % editions.length
+        selectedRecording = narrated.find(entry => entry.workId === work)?.id || narrated[0]?.id || ""
     }
 
     function stepGallery(direction) {
@@ -98,6 +111,8 @@ FocusScope {
 
     function closeOverlay() {
         picture = -1
+        trailerOpen = false
+        compactIndexOpen = false
         openShelf = null
         const invoker = overlayInvoker
         overlayInvoker = null
@@ -105,149 +120,276 @@ FocusScope {
     }
 
     function requestEscape() {
-        if (picture >= 0 || openShelf) {
+        if (picture >= 0 || openShelf || compactIndexOpen || trailerOpen) {
             closeOverlay()
             return true
         }
         return false
     }
 
-    function revealSection(target) {
+    function revealSection(target, smooth) {
         page.cancelFlick()
-        page.contentY = Math.max(0, Math.min(target.mapToItem(page.contentItem, 0, 0).y - 18,
-                                             page.contentHeight - page.height))
+        navigation.stop()
+        const end = Math.max(0, Math.min(target.mapToItem(page.contentItem, 0, 0).y - root.sectionOffset,
+                                         page.contentHeight - page.height))
+        if (smooth && !root.reducedMotion) {
+            navigation.to = end
+            navigation.start()
+        } else {
+            page.contentY = end
+        }
     }
 
     Theme { id: theme }
+    FontLoader { source: "../assets/fonts/Switzer-Regular.otf" }
+    FontLoader { source: "../assets/fonts/Switzer-Semibold.otf" }
+    FontLoader { source: "../assets/fonts/Fraunces-Regular.ttf" }
 
-    Rectangle {
+    Image {
         anchors.fill: parent
-        color: "#14111a"
-        Image {
-            anchors.fill: parent
-            source: "../assets/wallpaper/sagas/harry-potter.jpg"
-            sourceSize.width: 1440
-            fillMode: Image.PreserveAspectCrop
-            opacity: 0.36
-        }
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0; color: "#5317121b" }
-                GradientStop { position: 1; color: "#dd15121b" }
-            }
-        }
+        source: "../assets/wallpaper/colosseum-tide.jpg"
+        fillMode: Image.PreserveAspectCrop
     }
 
     Item {
         id: chrome
         anchors.top: parent.top
         width: parent.width
-        height: 58
-        opacity: root.openShelf || root.picture >= 0 ? 0 : 1
-        enabled: opacity > 0
+        height: 94
+        z: 4
+        visible: !root.openShelf && root.picture < 0 && !root.trailerOpen && !root.compactIndexOpen
 
-        UniverseChromeAction {
-            id: backAction
-            objectName: "wizardingBack"
-            x: 22
-            anchors.verticalCenter: parent.verticalCenter
-            source: "../assets/icons/lucide/arrow-left.svg"
-            accessibleName: qsTr("Back to Universes")
-            onTriggered: root.backRequested()
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: page.contentY > 4 ? "#f80c0e13" : "#ad0c0e13" }
+                GradientStop { position: 0.57; color: page.contentY > 4 ? "#f80c0e13" : "#610c0e13" }
+                GradientStop { position: 0.78; color: page.contentY > 4 ? "#990c0e13" : "#230c0e13" }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
+        Row {
+            x: root.leftGutter
+            y: root.compact ? 14 : 23
+            spacing: 12
+
+            KeyboardAction {
+                id: backAction
+                objectName: "wizardingBack"
+                width: backLabel.implicitWidth + 39
+                height: 44
+                accessibleName: qsTr("Back to Universes")
+                onTriggered: root.backRequested()
+                function takeKeyboardFocus() { forceActiveFocus(Qt.TabFocusReason) }
+
+                Image {
+                    x: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 20; height: 20
+                    source: "../assets/icons/lucide/chevron-left.svg"
+                }
+                Text {
+                    id: backLabel
+                    x: 31
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Back")
+                    color: backAction.interactionActive ? theme.gold : theme.ink
+                    font.family: theme.ui
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 15
+                }
+            }
+            KeyboardAction {
+                id: indexToggle
+                objectName: "wizardingIndexToggle"
+                width: root.compact ? 66 : 44
+                height: 44
+                accessibleName: root.compact ? qsTr("Open section index")
+                    : root.indexCollapsed ? qsTr("Expand section index") : qsTr("Retract section index")
+                onTriggered: {
+                    if (root.compact) {
+                        root.overlayInvoker = indexToggle
+                        root.compactIndexOpen = true
+                        Qt.callLater(() => indexRail.focusCurrentRow())
+                    } else {
+                        root.indexCollapsed = !root.indexCollapsed
+                    }
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 10
+                    color: indexToggle.interactionActive ? "#13ffffff" : "transparent"
+                }
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 5
+                    Image {
+                        width: 22; height: 22
+                        mirror: root.indexCollapsed && !root.compact
+                        source: "data:image/svg+xml," + encodeURIComponent(
+                            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#c9c8d0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16m-4-12-3 4 3 4"/></svg>')
+                    }
+                    Text {
+                        visible: root.compact
+                        height: 22
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Index")
+                        font.family: "Switzer"
+                        font.pixelSize: 13
+                        color: theme.inkDim
+                    }
+                }
+                ToolTip.visible: indexToggle.hovered && !root.compact
+                ToolTip.delay: 500
+                ToolTip.text: accessibleName
+            }
         }
         HouseWindowControls {
             anchors.right: parent.right
-            anchors.rightMargin: 26
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.rightMargin: root.leftGutter + 6
+            y: root.compact ? 25 : 34
+            spacing: root.compact ? 9 : 20
             onMinimizeRequested: root.minimizeRequested()
             onFullscreenRequested: root.fullscreenRequested()
             onQuitRequested: root.closeRequested()
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        color: "#8006070b"
+        z: 5
+        visible: root.compact && root.compactIndexOpen
+        TapHandler { onTapped: root.closeOverlay() }
+    }
+
     RowIndexSidebar {
         id: indexRail
-        anchors.left: parent.left
-        anchors.top: chrome.bottom
-        anchors.bottom: parent.bottom
-        width: collapsed ? closedWidth : openWidth
-        z: 1
-        enabled: !root.openShelf && root.picture < 0
+        x: root.compact ? 0 : root.leftGutter
+        y: root.compact ? 0 : 96
+        height: parent.height - y - (root.compact ? 0 : 12)
+        openWidth: root.compact ? Math.min(272, root.width * 0.86)
+                                : Math.min(210, Math.max(150, root.width * 0.15))
+        z: 6
+        visible: (!root.compact || root.compactIndexOpen) && !root.openShelf && root.picture < 0 && !root.trailerOpen
         pageFlick: page
         backdrop: root.backdrop
-        collapsed: root.width < 960
-        automationPrefix: "wizardingIndex"
+        collapsed: !root.compact && root.indexCollapsed
         worldName: qsTr("Harry Potter")
-        contextLabel: qsTr("UNIVERSES")
-        currentOffset: 40
+        contextLabel: ""
+        titleTopInset: root.compact ? 20 : 3
+        collapsedListInset: 3
+        showInlineToggle: false
+        automationPrefix: "wizardingIndex"
+        currentOffset: root.sectionOffset
         rows: [
-            { key: "novels", title: qsTr("The novels"), iconSource: "../assets/icons/books.svg", target: novelsSection },
-            { key: "films", title: qsTr("Films"), iconSource: "../assets/icons/lucide/list-video.svg", target: filmsSection },
-            { key: "audiobooks", title: qsTr("Audiobooks"), iconSource: "../assets/icons/lucide/volume-2.svg", target: audioSection },
-            { key: "soundtracks", title: qsTr("Soundtracks"), iconSource: "../assets/icons/music.svg", target: albumsSection },
+            { key: "novels", title: qsTr("Books"), iconPaths: '<path d="M12 6v15M3 18V4c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z"/>', target: novelsSection },
+            { key: "films", title: qsTr("Films"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
+            { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
+            { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
-            { key: "featured", title: qsTr("Featured"), iconSource: "../assets/icons/play.svg", target: featuredSection },
-            { key: "gallery", title: qsTr("Gallery"), iconText: "▧", target: gallerySection },
-            { key: "information", title: qsTr("Information"), iconSource: "../assets/icons/lucide/info.svg", target: infoSection }
+            { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
+            { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
+            { key: "information", title: qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
         ]
-        onRowRequested: (target) => root.revealSection(target)
+        onRowRequested: target => {
+            root.closeOverlay()
+            root.revealSection(target, true)
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            z: -1
+            radius: 12
+            color: "#262832"
+            visible: root.compact
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
+        }
+        UniverseChromeAction {
+            visible: root.compact
+            anchors.right: parent.right
+            anchors.rightMargin: 15
+            y: 23
+            source: "../assets/icons/lucide/x.svg"
+            accessibleName: qsTr("Close section index")
+            onTriggered: root.closeOverlay()
+        }
     }
 
     Flickable {
         id: page
         objectName: "wizardingScroll"
-        anchors.left: indexRail.right
-        anchors.right: parent.right
-        anchors.top: chrome.bottom
-        anchors.bottom: parent.bottom
+        anchors.fill: parent
+        anchors.leftMargin: root.compact ? root.rightGutter : indexRail.x + indexRail.width + root.indexGap
         contentWidth: width
-        contentHeight: sections.implicitHeight + 92
+        contentHeight: sections.y + sections.implicitHeight + 96
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        enabled: !root.openShelf && root.picture < 0
+        enabled: !root.openShelf && root.picture < 0 && !root.trailerOpen && !root.compactIndexOpen
+        onMovementStarted: navigation.stop()
+        NumberAnimation {
+            id: navigation
+            target: page
+            property: "contentY"
+            duration: 260
+            easing.type: Easing.InOutCubic
+        }
         ScrollBar.vertical: HouseScrollBar { flick: page }
 
         Column {
             id: sections
-            x: page.width < 600 ? 14 : 36
-            width: page.width - 2 * x
-            spacing: 33
+            y: root.compact ? 83 : 104
+            width: Math.max(0, page.width - root.rightGutter)
+            spacing: root.compact ? 48 : 62
 
-            Text {
-                width: parent.width
-                text: qsTr("The Wizarding World")
-                font.family: theme.display
-                font.pixelSize: Math.min(76, Math.max(31, width * 0.072))
-                color: "#f5ead6"
-                wrapMode: Text.WordWrap
-            }
             Column {
                 id: novelsSection
                 objectName: "wizardingNovelsSection"
-                width: parent.width
-                spacing: 14
-                WidgetHeader { title: qsTr("The novels"); navigable: false }
-                WizardingShelves {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width, 850)
-                    entries: root.novels
-                    treatment: "book"
+                width: Math.min(parent.width, 788)
+                anchors.horizontalCenter: parent.horizontalCenter
+
+                Item {
+                    width: parent.width
+                    height: root.titleSize * 1.02 * (wordmark.stacked ? 2 : 1)
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: qsTr("The Wizarding World")
+
+                    Image {
+                        id: wordmark
+                        readonly property bool stacked: 722 * root.titleSize / 75 > parent.width
+                        width: (stacked ? 498 : 722) * root.titleSize / 75
+                        height: parent.height
+                        source: root.asset(stacked ? "wizarding-title-stacked.png" : "wizarding-title-regular.png")
+                        fillMode: Image.PreserveAspectFit
+                        mipmap: true
+                    }
+                }
+                Item { width: 1; height: Math.min(34, Math.max(18, root.width * 0.0235)) }
+                SectionHeading { text: qsTr("The novels") }
+                Item { width: 1; height: 20 }
+                WizardingBookcase {
+                    width: parent.width
+                    books: root.novels
+                    desktopCase: root.asset("bookcase-desktop.png")
+                    compactCase: root.asset("bookcase-compact.png")
                     reducedMotion: root.reducedMotion
-                    onItemRequested: entry => root.activate(entry)
+                    onBookRequested: entry => root.activate(entry)
                 }
             }
             Column {
                 id: filmsSection
                 objectName: "wizardingFilmsSection"
                 width: parent.width
-                spacing: 14
-                WidgetHeader { title: qsTr("Films"); navigable: false }
+                spacing: 20
+                SectionHeading { text: qsTr("Films") }
                 WizardingCinema {
                     width: parent.width
                     films: root.films
-                    plaster: root.asset(Data.plaster)
+                    wall: root.asset("cinema-wall.png")
+                    compactWall: root.asset("cinema-wall-compact.png")
+                    viewportHeight: root.height
+                    expandedWall: root.indexCollapsed && !root.compact
                     reducedMotion: root.reducedMotion
                     onFilmRequested: film => root.activate(film)
                 }
@@ -256,12 +398,13 @@ FocusScope {
                 id: audioSection
                 objectName: "wizardingAudiobooksSection"
                 width: parent.width
-                spacing: 14
-                WidgetHeader { title: qsTr("Audiobooks"); navigable: false }
+                spacing: 20
+                SectionHeading { text: qsTr("Audiobooks") }
                 WizardingShelves {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width, 900)
+                    width: parent.width
                     entries: root.narrated
+                    selectedId: root.selectedRecording || root.narrated[0]?.id || ""
+                    reducedMotion: root.reducedMotion
                     firstTile: Component {
                         WizardingNarrator {
                             edition: root.narration
@@ -269,31 +412,34 @@ FocusScope {
                             onStepRequested: direction => root.stepNarrator(direction)
                         }
                     }
-                    onItemRequested: entry => root.activate(entry)
+                    onItemRequested: entry => {
+                        root.selectedRecording = entry.id
+                        root.activate(entry)
+                    }
                 }
             }
             Column {
                 id: albumsSection
                 objectName: "wizardingSoundtracksSection"
                 width: parent.width
-                spacing: 14
-                WidgetHeader { title: qsTr("Soundtracks"); navigable: false }
+                spacing: 15
+                SectionHeading { text: qsTr("Soundtracks") }
                 Column {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width, 870)
-                    spacing: 12
-                    WidgetHeader { title: qsTr("Harry Potter"); navigable: false }
-                    WizardingShelves {
-                        width: parent.width
-                        entries: root.albums.slice(0, 8)
-                        available: root.musicAvailable
-                        onItemRequested: entry => root.activate(entry)
+                    width: Math.min(parent.width, 1040)
+                    Text {
+                        height: 32
+                        color: theme.ink
+                        font.family: theme.display
+                        font.pixelSize: 19
+                        text: qsTr("Harry Potter")
                     }
-                    WidgetHeader { title: qsTr("Fantastic Beasts"); navigable: false }
                     WizardingShelves {
                         width: parent.width
-                        entries: root.albums.slice(8)
+                        entries: root.albums
+                        dividerTitle: qsTr("Fantastic Beasts")
                         available: root.musicAvailable
+                        reducedMotion: root.reducedMotion
                         onItemRequested: entry => root.activate(entry)
                     }
                 }
@@ -336,61 +482,77 @@ FocusScope {
             }
             Column {
                 id: featuredSection
+                objectName: "wizardingFeaturedSection"
                 width: parent.width
-                spacing: 14
-                WidgetHeader { title: qsTr("Featured"); navigable: false }
-                Item {
+                spacing: 20
+                SectionHeading { text: qsTr("Featured") }
+                WizardingFeatured {
                     width: parent.width
-                    height: Math.min(410, width * 0.57)
-                    WizardingArtwork {
-                        anchors.fill: parent
-                        objectName: "wizardingLatestTeaser"
-                        title: qsTr("Watch the latest HBO teaser")
-                        artwork: root.asset(Data.feature.cover)
-                        onTriggered: Qt.openUrlExternally("https://www.youtube.com/watch?v=" + Data.feature.trailer)
-                    }
-                    Image {
-                        anchors.centerIn: parent
-                        width: 40
-                        height: 40
-                        sourceSize.width: 40
-                        source: "../assets/icons/play.svg"
-                    }
-                }
-                WidgetHeader {
+                    viewportWidth: root.width
                     title: Data.feature.title
-                    sub: qsTr("HBO · December 25, 2026")
-                    navigable: false
+                    artwork: root.asset(Data.feature.cover)
+                    onTrailerRequested: {
+                        root.overlayInvoker = root.Window.window?.activeFocusItem || null
+                        root.trailerOpen = true
+                    }
                 }
             }
             Column {
                 id: gallerySection
+                objectName: "wizardingGallerySection"
                 width: parent.width
-                spacing: 14
-                WidgetHeader { title: qsTr("Gallery"); navigable: false }
+                spacing: 20
+                SectionHeading { text: qsTr("Gallery") }
                 WizardingGallery {
                     width: parent.width
                     pictures: root.gallery
+                    viewportWidth: root.width
                     onPictureRequested: index => root.showGallery(index)
                 }
             }
             Column {
                 id: infoSection
+                objectName: "wizardingInformationSection"
                 width: parent.width
-                spacing: 14
-                WidgetHeader { title: qsTr("Information"); navigable: false }
+                height: Math.max(implicitHeight, root.height - root.sectionOffset - 96)
+                spacing: 20
+                SectionHeading { text: qsTr("Information") }
                 WizardingInformation {
-                    width: parent.width
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(parent.width, 880)
+                    compact: root.width <= 620
+                    viewportWidth: root.width
+                    appleBooksMark: root.asset("apple-books.png")
+                    cinemetaMark: root.asset("cinemeta.svg")
                     facts: [
                         { label: qsTr("Creator"), value: "J.K. Rowling" },
                         { label: qsTr("Books & scripts"), value: String(root.books.length) },
                         { label: qsTr("Films"), value: qsTr("%1 · 2001 to 2022").arg(root.films.length) },
-                        { label: qsTr("Television & screen specials"), value: String(root.screens.length) },
-                        { label: qsTr("English audio recordings"), value: String(root.recordings.length) },
-                        { label: qsTr("Catalogue"), value: "Apple Books · Cinemeta · AudioSilo · YouTube Music" }
+                        { label: qsTr("Television"), value: qsTr("%1 series").arg(root.screens.filter(entry => entry.type === "series").length) },
+                        { label: qsTr("Screen specials"), value: String(root.screens.filter(entry => entry.type !== "series").length) },
+                        { label: qsTr("Audio recordings"), value: String(root.recordings.length) },
+                        { label: qsTr("Score releases"), value: String(root.albums.length + root.music.filter(entry => entry.browseId).length) }
                     ]
                 }
             }
+        }
+    }
+
+    component SectionHeading: Text {
+        color: theme.ink
+        font.family: theme.display
+        font.pixelSize: 22
+        height: 26.4
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 7
+        active: root.trailerOpen
+        sourceComponent: WizardingTrailer {
+            videoId: Data.feature.trailer
+            title: Data.feature.title
+            onDismissed: root.closeOverlay()
         }
     }
 
@@ -420,7 +582,7 @@ FocusScope {
         id: galleryViewer
         anchors.fill: parent
         z: 3
-        color: "#f4110e16"
+        color: "#07080b"
         visible: root.picture >= 0
         focus: visible
         Keys.onShortcutOverride: event => {
@@ -431,16 +593,20 @@ FocusScope {
         Keys.onRightPressed: root.stepGallery(1)
         Image {
             anchors.fill: parent
-            anchors.margins: 64
+            anchors.leftMargin: root.compact ? 48 : 84
+            anchors.rightMargin: anchors.leftMargin
+            anchors.topMargin: 76
+            anchors.bottomMargin: 62
             source: root.picture < 0 ? "" : root.gallery[root.picture].cover
             fillMode: Image.PreserveAspectFit
             sourceSize.width: 1080
         }
         UniverseChromeAction {
             objectName: "wizardingGalleryBack"
-            x: 23
-            y: 23
-            source: "../assets/icons/lucide/arrow-left.svg"
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            y: 18
+            source: "../assets/icons/lucide/x.svg"
             accessibleName: qsTr("Close gallery")
             onTriggered: root.closeOverlay()
         }

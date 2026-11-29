@@ -5,86 +5,109 @@ Column {
     id: root
 
     required property var films
-    required property url plaster
+    required property url wall
+    required property url compactWall
+    required property real viewportHeight
+    property bool expandedWall: false
     property bool reducedMotion: false
     property int series: 0
-    property int selected: 0
+    property var positions: [0, 0]
+    property var selections: [0, 0]
+    readonly property int position: positions[series]
+    readonly property int selected: selections[series]
     readonly property var posters: series === 0 ? films.slice(0, 8) : films.slice(8)
     signal filmRequested(var film)
 
     spacing: 16
 
+    function select(index) {
+        const next = selections.slice()
+        next[series] = index
+        selections = next
+    }
+
     function turn(direction) {
-        selected = Math.max(0, Math.min(posters.length - 1, selected + direction))
+        const index = Math.max(0, Math.min(posters.length - 1, position + direction))
+        if (index === position) return
+        const next = positions.slice()
+        next[series] = index
+        positions = next
+        select(index)
     }
 
     Theme { id: theme }
 
     Row {
-        spacing: 20
-
+        spacing: 4
         Repeater {
             model: [qsTr("Harry Potter"), qsTr("Fantastic Beasts")]
             delegate: KeyboardAction {
                 id: seriesButton
                 required property string modelData
                 required property int index
-                width: seriesText.implicitWidth + 28
+                width: seriesText.implicitWidth + 32
                 height: 40
                 accessibleName: seriesButton.modelData
                 objectName: "wizardingFilmSeries_" + seriesButton.index
-                onTriggered: {
-                    if (root.series === seriesButton.index) return
-                    root.series = seriesButton.index
-                    root.selected = 0
-                }
+                onTriggered: root.series = seriesButton.index
+
                 Rectangle {
                     anchors.fill: parent
-                    radius: height / 2
-                    color: root.series === seriesButton.index ? "#28b68b4e" : "transparent"
-                    border.color: root.series === seriesButton.index ? theme.gold : "transparent"
+                    radius: 18
+                    color: root.series === seriesButton.index ? "#15f0c44a"
+                         : seriesButton.interactionActive ? "#0cffffff" : "transparent"
+                    border.color: root.series === seriesButton.index ? "#b3f0c44a" : "transparent"
                 }
                 Text {
                     id: seriesText
                     anchors.centerIn: parent
                     text: seriesButton.modelData
-                    color: root.series === seriesButton.index || seriesButton.interactionActive ? theme.ink : theme.inkDim
-                    font.family: theme.ui
-                    font.pixelSize: 15
+                    color: root.series === seriesButton.index ? theme.ink : theme.inkDim
+                    font.family: "Switzer"
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 14
                 }
             }
         }
     }
 
-    Rectangle {
+    KeyboardAction {
         id: stage
+        objectName: "wizardingCinemaStage"
         width: root.width
-        height: Math.round(Math.min(540, Math.max(294, width * 0.56)))
-        radius: 4
-        color: "#41392f"
+        height: compact ? Math.min(560, Math.max(280, width * 1.08))
+                        : Math.min(680, Math.max(310, Math.min(width * 0.68, root.viewportHeight * 0.66)))
         clip: true
-        readonly property real frameWidth: Math.min(width * 0.35, height * 0.49)
+        pointerEnabled: false
+        showFocusFrame: false
+        accessibleName: root.series === 0 ? qsTr("Harry Potter film wall") : qsTr("Fantastic Beasts film wall")
+        accessibleDescription: qsTr("Use Left and Right to browse, then Enter to open the film in Theatre.")
+        onTriggered: if (root.posters.length) root.filmRequested(root.posters[root.selected])
+        Keys.onLeftPressed: root.turn(-1)
+        Keys.onRightPressed: root.turn(1)
+
+        readonly property bool compact: width <= 600
+        readonly property bool wide: root.expandedWall && width >= 720
+        readonly property real posterWidth: Math.min(width * (compact ? 0.62 : wide ? 0.26 : 0.40),
+                                                      height * (compact ? 0.60 : 0.595))
+        readonly property real angle: (compact ? 43 : wide ? 50 : 57) * Math.PI / 180
+        readonly property real cosine: Math.cos(angle)
+        readonly property real sine: Math.sin(angle)
+        readonly property real front: width * (compact ? 0.10 : wide ? 0.055 : 0.08)
+        readonly property real perspective: posterWidth * (wide ? 3.9 : 2.53)
+        readonly property real originX: Math.min(width * 1.05, front + posterWidth * (wide ? 2.32 : 2.75))
+        readonly property real depth: Math.min(15, Math.max(5, width * 0.012))
+        property real track: root.position
+        Behavior on track {
+            enabled: !root.reducedMotion
+            NumberAnimation { duration: 560; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.23, 0.75, 0.24, 1, 1, 1] }
+        }
 
         Image {
             anchors.fill: parent
-            source: root.plaster
-            fillMode: Image.PreserveAspectCrop
-            sourceSize.width: 800
-            opacity: 0.57
+            source: stage.compact ? root.compactWall : root.wall
+            mipmap: true
         }
-
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: "#27200ed0" }
-                GradientStop { position: 0.18; color: "#150b0a1c" }
-                GradientStop { position: 0.64; color: "#22352e23" }
-                GradientStop { position: 1; color: "#c51e1914" }
-            }
-        }
-        Rectangle { anchors.top: parent.top; width: parent.width; height: 9; color: "#5e4732" }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 13; color: "#352516" }
 
         Repeater {
             model: root.posters
@@ -92,75 +115,118 @@ Column {
                 id: slot
                 required property int index
                 required property var modelData
-                readonly property int step: slot.index - root.selected
-                readonly property real taper: step < 0 ? 0.46 : 1 / (1 + step * 0.43)
-                x: step < 0 ? -width * 0.74 : stage.width * 0.105 + stage.frameWidth * (1.02 * step / (1 + 0.16 * step))
-                y: (stage.height - height) / 2
-                width: stage.frameWidth * taper
+                width: stage.posterWidth
                 height: width * 1.49
-                visible: step >= 0 && step < 6 && x < stage.width - 32
-                z: 10 - step
-                Behavior on x { NumberAnimation { duration: root.reducedMotion ? 0 : 260; easing.type: Easing.OutCubic } }
+                z: root.posters.length - index
+                readonly property real along: (index - stage.track) * width * (stage.wide ? 1.12 : 1.16)
+                readonly property real distance: 1 + (along * stage.sine - stage.depth * stage.cosine) / stage.perspective
+                readonly property real slope: stage.sine / stage.perspective
+                visible: distance > 0.2 && along > -width * 1.2
 
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.leftMargin: 4
-                    anchors.topMargin: 6
-                    anchors.rightMargin: -7
-                    anchors.bottomMargin: -6
-                    color: "#75110a08"
-                    radius: 7
-                    transform: Rotation {
-                        origin.y: slot.height / 2
-                        axis { x: 0; y: 1; z: 0 }
-                        angle: 50
-                    }
+                transform: Matrix4x4 {
+                    matrix: Qt.matrix4x4(
+                        stage.cosine + stage.originX * slot.slope, 0, 0,
+                        stage.originX * (slot.distance - 1) + stage.front + slot.along * stage.cosine + stage.depth * stage.sine,
+                        stage.height / 2 * slot.slope, 1, 0, stage.height / 2 * slot.distance - slot.height / 2,
+                        0, 0, 1, 0,
+                        slot.slope, 0, 0, slot.distance)
                 }
 
+                Rectangle {
+                    x: -5; y: 7; width: parent.width + 7; height: parent.height + 5
+                    color: "#82100e0b"; radius: 4
+                }
                 WizardingArtwork {
                     anchors.fill: parent
                     objectName: "wizardingFilm_" + slot.modelData.id
                     title: slot.modelData.title
                     artwork: slot.modelData.cover
                     treatment: "frame"
-                    transform: Rotation {
-                        origin.y: slot.height / 2
-                        axis { x: 0; y: 1; z: 0 }
-                        angle: 50
+                    frameWidth: Math.min(10, Math.max(4, stage.width * 0.007))
+                    selected: hovered || (stage.activeFocus && root.selected === slot.index)
+                    tabStop: false
+                    onHoveredChanged: if (hovered) root.select(slot.index)
+                    onTriggered: {
+                        root.select(slot.index)
+                        stage.forceActiveFocus(Qt.MouseFocusReason)
+                        root.filmRequested(slot.modelData)
                     }
-                    onTriggered: root.filmRequested(slot.modelData)
                 }
             }
         }
 
+        WheelHandler {
+            orientation: Qt.Horizontal
+            property real accumulated: 0
+            property bool stepped: false
+            onActiveChanged: if (!active) { accumulated = 0; stepped = false }
+            onWheel: event => {
+                const movement = event.pixelDelta.x || event.angleDelta.x
+                if (!movement) return
+                if (accumulated * movement < 0) { accumulated = 0; stepped = false }
+                accumulated += movement
+                if (!stepped && Math.abs(accumulated) >= 24) {
+                    root.turn(accumulated > 0 ? -1 : 1)
+                    stepped = true
+                }
+                event.accepted = true
+            }
+        }
         DragHandler {
-            id: drag
             target: null
             yAxis.enabled: false
             onActiveChanged: if (!active && Math.abs(activeTranslation.x) > 35)
                 root.turn(activeTranslation.x < 0 ? 1 : -1)
         }
-
-        UniverseChromeAction {
-            x: 12
-            anchors.verticalCenter: parent.verticalCenter
-            z: 12
-            iconSize: 29
-            source: "../assets/icons/lucide/chevron-left.svg"
-            accessibleName: qsTr("Previous film")
-            visible: root.selected > 0
-            onTriggered: root.turn(-1)
+        Repeater {
+            model: [-1, 1]
+            delegate: KeyboardAction {
+                id: arrow
+                required property int modelData
+                z: 30
+                width: 44
+                height: 48
+                x: modelData < 0 ? 12 : stage.width - width - 12
+                y: stage.wide ? stage.height - height - 12 : (stage.height - height) / 2
+                visible: modelData < 0 ? root.position > 0 : root.position < root.posters.length - 1
+                objectName: modelData < 0 ? "wizardingFilmPrevious" : "wizardingFilmNext"
+                accessibleName: modelData < 0 ? qsTr("Previous film") : qsTr("Next film")
+                onTriggered: root.turn(modelData)
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 22
+                    border.color: "#24ffffff"
+                    color: arrow.interactionActive ? "#38362f" : "#c4171714"
+                }
+                Image {
+                    anchors.centerIn: parent
+                    width: 21; height: 21
+                    source: arrow.modelData < 0 ? "../assets/icons/lucide/chevron-left.svg"
+                                                : "../assets/icons/lucide/chevron-right.svg"
+                }
+            }
         }
-        UniverseChromeAction {
+    }
+
+    Item {
+        width: parent.width
+        height: 16
+        Text {
+            width: parent.width - 60
+            text: root.posters.length ? qsTr("%1 · %2").arg(root.posters[root.selected].title)
+                                                       .arg(root.posters[root.selected].releaseInfo) : ""
+            elide: Text.ElideRight
+            color: theme.ink
+            font.family: "Switzer"
+            font.weight: Font.DemiBold
+            font.pixelSize: 13
+        }
+        Text {
             anchors.right: parent.right
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            z: 12
-            iconSize: 29
-            source: "../assets/icons/lucide/chevron-right.svg"
-            accessibleName: qsTr("Next film")
-            visible: root.selected < root.posters.length - 1
-            onTriggered: root.turn(1)
+            text: qsTr("%1 / %2").arg(root.selected + 1).arg(root.posters.length)
+            color: theme.inkDim
+            font.family: "Switzer"
+            font.pixelSize: 12
         }
     }
 }

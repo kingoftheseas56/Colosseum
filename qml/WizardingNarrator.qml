@@ -17,7 +17,7 @@ Rectangle {
         anchors.fill: parent
         source: root.portrait
         sourceSize.width: 440
-        fillMode: Image.PreserveAspectCrop
+        fillMode: root.edition.key === "full-cast" ? Image.PreserveAspectFit : Image.PreserveAspectCrop
     }
     Rectangle {
         anchors.fill: parent
@@ -40,7 +40,7 @@ Rectangle {
             text: root.edition.name
             color: theme.ink
             font.family: theme.display
-            font.pixelSize: Math.min(21, Math.max(13, root.width * 0.1))
+            font.pixelSize: Math.min(30, Math.max(14, root.width * 0.105))
         }
         Text {
             width: parent.width
@@ -48,35 +48,43 @@ Rectangle {
             text: root.edition.label
             color: "#eee3cc"
             font.family: theme.ui
-            font.pixelSize: Math.min(12, Math.max(9, root.width * 0.077))
+            font.pixelSize: Math.min(13, Math.max(10, root.width * 0.047))
+            font.weight: Font.DemiBold
         }
     }
 
-    component NarratorArrow: UniverseChromeAction {
+    component NarratorArrow: KeyboardAction {
+        id: arrow
         required property int direction
-        iconSize: Math.min(28, root.width * 0.22)
-        anchors.verticalCenter: parent.verticalCenter
-        source: direction < 0 ? "../assets/icons/lucide/chevron-left.svg"
-                              : "../assets/icons/lucide/chevron-right.svg"
+        width: Math.min(44, root.width * 0.29)
+        height: width
+        y: root.height * 0.42 - height / 2
+        focusRadius: width / 2
         accessibleName: direction < 0 ? qsTr("Previous narrator or edition") : qsTr("Next narrator or edition")
         onTriggered: root.stepRequested(direction)
         Rectangle {
             anchors.fill: parent
-            z: -1
             radius: width / 2
-            color: "#ab151018"
+            color: arrow.interactionActive ? "#2b242a" : "#e80c0a10"
+            border.color: "#77ffffff"
+        }
+        Image {
+            anchors.centerIn: parent
+            width: 22; height: 22
+            source: arrow.direction < 0 ? "../assets/icons/lucide/chevron-left.svg"
+                                        : "../assets/icons/lucide/chevron-right.svg"
         }
     }
 
     NarratorArrow {
         objectName: "wizardingPreviousNarrator"
         direction: -1
-        x: 3
+        x: Math.max(5, Math.min(12, root.width * 0.043))
     }
     NarratorArrow {
         objectName: "wizardingNextNarrator"
         direction: 1
         anchors.right: parent.right
-        anchors.rightMargin: 3
+        anchors.rightMargin: Math.max(5, Math.min(12, root.width * 0.043))
     }
 }

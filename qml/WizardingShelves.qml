@@ -1,119 +1,115 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-Column {
+Item {
     id: root
 
     required property var entries
-    property int columns: width < 470 ? 3 : 4
-    property string treatment: "flat"
     property bool available: true
     property bool reducedMotion: false
     property Component firstTile: null
+    property string dividerTitle: ""
+    property int dividerAfter: 8
+    property string selectedId: ""
     signal itemRequested(var entry)
 
-    readonly property real cellGap: treatment === "book" ? 16 : 8
-    readonly property real side: treatment === "book" ? 19 : 10
-    readonly property real cellWidth: Math.max(20, (width - 2 * side - (columns - 1) * cellGap) / columns)
-    readonly property real cellHeight: treatment === "book" ? cellWidth * 1.36 : cellWidth
-    readonly property int slotCount: entries.length + (firstTile ? 1 : 0)
-    readonly property int shelfCount: Math.ceil(slotCount / columns)
+    readonly property int columns: width <= 590 ? 2 : 4
+    readonly property real gap: Math.min(7, Math.max(4, width * 0.0056))
+    readonly property real side: Math.min(12, Math.max(8, width * 0.0093))
+    readonly property real rail: Math.min(14, Math.max(9, width * 0.0105))
+    readonly property real railGap: rail - Math.min(6, Math.max(4, width * 0.0045))
+    readonly property real tile: (width - 2 * side - (columns - 1) * gap) / columns
+    readonly property int slots: entries.length + (firstTile ? 1 : 0)
+    readonly property int rows: Math.ceil(slots / columns)
+    readonly property int dividerRow: dividerTitle ? Math.ceil(dividerAfter / columns) : rows + 1
+    readonly property int dividerHeight: dividerTitle ? 30 : 0
+    height: railGap + rows * (tile + railGap) + dividerHeight
 
-    spacing: 0
+    function rowTop(row) {
+        return railGap + row * (tile + railGap) + (row >= dividerRow ? dividerHeight : 0)
+    }
 
     Rectangle {
-        width: root.width
-        height: root.treatment === "book" ? 14 : 7
+        anchors.fill: parent
+        anchors.topMargin: 3
+        anchors.bottomMargin: -5
+        anchors.leftMargin: 2
+        anchors.rightMargin: -4
+        color: "#65000000"
+        radius: 4
+    }
+    Rectangle {
+        anchors.fill: parent
         radius: 2
-        gradient: shelfFinish
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "#45372e" }
+            GradientStop { position: 0.01; color: "#342823" }
+            GradientStop { position: 0.02; color: "#211915" }
+            GradientStop { position: 0.985; color: "#171216" }
+            GradientStop { position: 1; color: "#302520" }
+        }
     }
 
     Repeater {
-        model: root.shelfCount
-        delegate: Rectangle {
-            id: shelf
+        model: root.slots
+        delegate: Item {
+            id: slot
             required property int index
-            width: root.width
-            height: root.cellHeight + 24
-            gradient: Gradient {
-                GradientStop { position: 0; color: "#21160f" }
-                GradientStop { position: 0.2; color: "#503624" }
-                GradientStop { position: 0.82; color: "#352519" }
-                GradientStop { position: 1; color: "#281b12" }
-            }
+            readonly property bool voice: root.firstTile !== null && index === 0
+            readonly property var entry: voice ? null : root.entries[index - (root.firstTile ? 1 : 0)]
+            width: root.tile
+            height: width
+            x: root.side + (index % root.columns) * (width + root.gap)
+            y: root.rowTop(Math.floor(index / root.columns))
+            z: work.highlighted ? 2 : 1
 
-            Row {
-                spacing: root.cellGap
-                anchors.horizontalCenter: shelf.horizontalCenter
-                anchors.bottom: board.top
-                anchors.bottomMargin: 3
-
-                Repeater {
-                    model: Math.min(root.columns, root.slotCount - shelf.index * root.columns)
-                    delegate: Item {
-                        id: cell
-                        required property int index
-                        readonly property int slotIndex: shelf.index * root.columns + cell.index
-                        readonly property bool isFirst: root.firstTile !== null && slotIndex === 0
-                        readonly property var entry: isFirst ? null : root.entries[slotIndex - (root.firstTile ? 1 : 0)]
-                        width: root.cellWidth
-                        height: root.cellHeight
-
-                        Loader {
-                            anchors.fill: parent
-                            active: cell.isFirst
-                            sourceComponent: root.firstTile
-                        }
-                        WizardingArtwork {
-                            anchors.fill: parent
-                            visible: !cell.isFirst
-                            objectName: cell.entry ? "wizardingWork_" + cell.entry.id : ""
-                            title: cell.entry?.title || ""
-                            artwork: cell.entry ? (cell.entry.shelfCover || cell.entry.cover) : ""
-                            treatment: root.treatment
-                            available: root.available
-                            reducedMotion: root.reducedMotion
-                            onTriggered: if (cell.entry) root.itemRequested(cell.entry)
-                        }
-                    }
-                }
+            Loader {
+                anchors.fill: parent
+                active: slot.voice
+                sourceComponent: root.firstTile
             }
-
-            Rectangle {
-                width: root.side - 2
-                height: parent.height
-                anchors.left: parent.left
-                gradient: uprightFinish
-            }
-            Rectangle {
-                width: root.side - 2
-                height: parent.height
-                anchors.right: parent.right
-                gradient: uprightFinish
-            }
-            Rectangle {
-                id: board
-                width: parent.width
-                height: root.treatment === "book" ? 13 : 9
-                anchors.bottom: parent.bottom
-                border.color: "#533d2c"
-                gradient: shelfFinish
+            WizardingArtwork {
+                id: work
+                anchors.fill: parent
+                visible: !slot.voice
+                objectName: slot.entry ? "wizardingWork_" + slot.entry.id : ""
+                title: slot.entry?.title || ""
+                artwork: slot.entry ? (slot.entry.shelfCover || slot.entry.cover) : ""
+                treatment: root.firstTile ? "recording" : "album"
+                available: root.available
+                selected: root.selectedId.length > 0 && slot.entry?.id === root.selectedId
+                reducedMotion: root.reducedMotion
+                onTriggered: if (slot.entry) root.itemRequested(slot.entry)
             }
         }
     }
 
-    Gradient {
-        id: shelfFinish
-        GradientStop { position: 0; color: "#aa764a" }
-        GradientStop { position: 0.14; color: "#805733" }
-        GradientStop { position: 0.50; color: "#503626" }
-        GradientStop { position: 1; color: "#332217" }
-    }
-    Gradient {
-        id: uprightFinish
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0; color: "#332217" }
-        GradientStop { position: 0.36; color: "#785233" }
-        GradientStop { position: 1; color: "#4c3223" }
+    Repeater {
+        model: root.rows + 1
+        delegate: Rectangle {
+            required property int index
+            z: 3
+            width: root.width
+            height: root.rail + (index === root.dividerRow ? root.dividerHeight : 0)
+            y: index === 0 ? 0 : root.rowTop(index) - height
+            radius: index === 0 || index === root.rows ? 2 : 0
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#635043" }
+                GradientStop { position: 0.12; color: "#4b3b33" }
+                GradientStop { position: 0.35; color: "#352923" }
+                GradientStop { position: 0.6; color: "#3b2c25" }
+                GradientStop { position: 1; color: "#1a1514" }
+            }
+            Text {
+                visible: parent.index === root.dividerRow
+                x: 16
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.dividerTitle
+                color: "#f0e4d8"
+                font.family: "Fraunces"
+                font.pixelSize: 19
+            }
+        }
     }
 }
