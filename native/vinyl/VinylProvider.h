@@ -280,8 +280,8 @@ public:
         const auto path=m_cacheRoot+"/"+key+".json";
         WarmSlot *warm=nullptr;
         const bool usesResolver = warming || operation == "resolve" || operation == "resolveVideo";
-        const QString archive = usesResolver && m_resolverArchive ? m_resolverArchive() : QString();
-        const bool missingResolver = usesResolver && m_resolverArchive && archive.isEmpty();
+        const QString mediaArchive = usesResolver && m_resolverArchive ? m_resolverArchive() : QString();
+        const bool missingResolver = usesResolver && m_resolverArchive && mediaArchive.isEmpty();
         if(usesResolver && !missingResolver)warm=&m_mediaWarm;
         else if(operation=="lyrics")warm=&m_lyricsWarm;
         else if(home)warm=homeWorker();
@@ -290,9 +290,12 @@ public:
             warm=&m_browseWarm;
         else if(chartArt||QStringList{"browseCategories","browseCatalogue","resolveCatalogueItem","cataloguePage","album","relatedVideo"}.contains(operation))
             warm=&m_catalogueWarm;
+        // Catalogue workers can use the optional resolver for a flat YouTube search.
+        // Missing yt-dlp is not an admission failure for metadata requests.
+        const QString archive = warm == &m_catalogueWarm && m_resolverArchive ? m_resolverArchive() : mediaArchive;
         // Home cannot occupy a foreground warm worker. Overlap beyond the
         // warm pool and external helpers retain the one-shot contract.
-        if (warm == &m_mediaWarm && !warm->busy && warm->process
+        if ((warm == &m_mediaWarm || warm == &m_catalogueWarm) && !warm->busy && warm->process
             && warm->process->property("resolverArchive").toString() != archive) {
             retireProcess(warm->process.data());
             warm->process = nullptr;

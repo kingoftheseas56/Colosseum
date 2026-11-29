@@ -291,25 +291,29 @@ TestCase {
         const progress = item("vinylImportProgress");
         verify(progress.visible);
         compare(progress.value, 0.5); // 2 of 4 files
-        compare(item("vinylStatus").text, "");
+        compare(item("vinylStatus"), null, "Vinyl has no status text surface");
+        // An import reports by state alone: its outcome (and the Library) carry the result, no sentence.
+        var outcomes=[];
+        world.session.importFinished.connect(function(outcome){outcomes.push(outcome);});
         var firstId=source.lastImportId;
         source.importCompleted(firstId,{importedTracks:7,albums:[record(0),record(1)],errors:[]});
         tryCompare(world,"importing",false);
-        tryVerify(function(){return world.importStatus.indexOf("7 tracks")>=0 && world.importStatus.indexOf("2 albums")>=0;});
+        tryVerify(function(){return outcomes.length===1 && outcomes[0].imported===7 && outcomes[0].albums===2 && outcomes[0].errors.length===0;});
+        verify(world.importStatus===undefined,"no importStatus text state exists");
 
         world.importLocalFiles(["file:///music/Album"]);
         tryCompare(source,"importStarts",2);
         var identityRequest=source.lastImportId;
         source.importCompleted(identityRequest,{importedTracks:0,albums:[],errors:[],identityCeremonies:[{relationship:"relationship-1"}]});
         tryCompare(world,"importing",false);
-        verify(world.importStatus.indexOf("Choose an identity option")>=0);
+        compare(outcomes.length,2);verify(outcomes[1].pendingIdentity,"the identity chooser is the state: no sentence");
         verify(world.session.decideImportIdentity("relationship-1","existing"));
         tryCompare(source,"importStarts",3);
         compare(source.importPaths,["file:///music/Album"]);
         tryCompare(world,"importing",true);
         source.importCompleted(source.lastImportId,{importedTracks:3,albums:[record(2)],errors:[]});
         tryCompare(world,"importing",false);
-        tryVerify(function(){return world.importStatus.indexOf("3 tracks")>=0 && world.importStatus.indexOf("1 album")>=0;});
+        tryVerify(function(){return outcomes.length===3 && outcomes[2].imported===3 && outcomes[2].albums===1;});
 
         world.importLocalFiles(["/cancel-me"]);
         tryCompare(world,"importing",true);
@@ -318,8 +322,7 @@ TestCase {
         verify(cancelButton.activate(Qt.MouseFocusReason));
         tryCompare(world,"importing",false);
         compare(source.importCancels,1);
-        compare(world.importStatus,"Import cancelled. Your library was kept.");
-        tryCompare(item("vinylStatus"),"text","Import cancelled. Your library was kept.");
+        compare(item("vinylStatus"), null, "a cancelled import leaves the library as it was and says nothing");
 
         world.importLocalFiles(["/source-replaced"]);
         tryCompare(world,"importing",true);

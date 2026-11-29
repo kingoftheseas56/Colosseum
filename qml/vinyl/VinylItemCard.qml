@@ -13,7 +13,6 @@ KeyboardAction {
     property Item backdrop: null
     property bool homePageVisible: false
     property int exposureRevision: 0
-    property string feedbackError: ""
     property bool compactCaption: false
     property bool showArtistKindLabel: false
     property var portraitCache: null
@@ -44,7 +43,13 @@ KeyboardAction {
     property var feedbackAction: quickFeedbackAvailable ? submitFeedback : null
     readonly property bool hasPlayControl: albumPlayAvailable || artistRadioAvailable
     readonly property bool engaged: hovered || keyboardFocused
-    readonly property bool primaryAvailable: item.available !== false && item.unavailable !== true
+    // A catalogue pick whose resolve found nothing on any tier carries the unavailable state
+    // (session.unavailableCatalogueIds); it is the only way such a failure is shown.
+    readonly property bool markedUnavailable: !!item && !!worldData && !!worldData.session
+        && !!worldData.session.unavailableCatalogueIds
+        && worldData.session.unavailableCatalogueIds[String((item.catalogueItem || item).id || "")] === true
+    readonly property bool itemUnavailable: !!item && (item.unavailable === true || markedUnavailable)
+    readonly property bool primaryAvailable: item.available !== false && !itemUnavailable
     property bool hintDismissed: false
     onEngagedChanged: if (!engaged) hintDismissed = false
     Keys.onEscapePressed: event => {
@@ -64,7 +69,6 @@ KeyboardAction {
     readonly property bool centerArtistCaption: presentationKind === "artists" && !wide && !songLine && !compactCaption
     readonly property string artistText: Presentation.artist(item)
     readonly property string secondaryText: Presentation.secondary(item, artistText)
-        + (feedbackError ? "\n" + feedbackError : "")
     readonly property string albumText: {
         var record = item.song && item.song.album || item.record || {};
         var name = String(item.albumTitle || record.title || "");
@@ -78,7 +82,7 @@ KeyboardAction {
     readonly property bool playing: presentationKind === "songs" && worldData
         && Presentation.isCurrentSong(item, worldData.session)
     readonly property string captionTitle: String(item.title || "")
-    readonly property string captionDetail: item.unavailable ? qsTr("Unavailable")
+    readonly property string captionDetail: itemUnavailable ? qsTr("Unavailable")
         : resumeCaption ? reason
         : presentationKind === "artists" ? (compactCaption && reason ? reason : showArtistKindLabel ? qsTr("Artist") : "")
         : presentationKind === "mixes" ? String(item.subtitle || qsTr("Made for you"))
@@ -147,9 +151,8 @@ KeyboardAction {
     function submitFeedback(action) {
         if(!quickFeedbackAvailable || ["like","hide"].indexOf(action)<0
             || Number(recommendationRow.profileGeneration)!==worldData.recommendationProfileGeneration()) return false;
-        if(worldData.setRecommendationFeedback(item.ref,action,Number(recommendationRow.profileGeneration))) return true;
-        feedbackError=worldData.persistenceError || qsTr("Could not save feedback. Try again.");
-        return false;
+        // A refused save leaves the card exactly as it was; no sentence reports it.
+        return !!worldData.setRecommendationFeedback(item.ref,action,Number(recommendationRow.profileGeneration));
     }
 
     Theme { id: theme }
@@ -268,7 +271,7 @@ KeyboardAction {
                 width: Math.max(0, copy.width - copy.hintInset * (root.centerArtistCaption ? 2 : 1))
                 horizontalAlignment: root.centerArtistCaption ? Text.AlignHCenter : undefined
                 height: root.songLine ? 16 : root.wide ? 14 : root.compactCaption ? 18 : 24
-                text: root.feedbackError || root.captionDetail
+                text: root.captionDetail
                 visible: text.length > 0
                 textFormat: Text.PlainText
                 color: root.resumeCaption ? theme.gold : theme.ink
@@ -367,7 +370,6 @@ KeyboardAction {
                 target: root.worldData ? root.worldData.session || null : null
                 ignoreUnknownSignals: true
                 function onProfileGenerationChanged() {
-                    root.feedbackError = "";
                     root.scheduleExposureCheck();
                 }
             }
@@ -378,7 +380,7 @@ KeyboardAction {
     onYChanged: scheduleExposureCheck()
     onWidthChanged: scheduleExposureCheck()
     onHeightChanged: scheduleExposureCheck()
-    onItemChanged: {cardMenu.dismiss();feedbackError="";scheduleExposureCheck();}
+    onItemChanged: {cardMenu.dismiss();scheduleExposureCheck();}
     onRecommendationRowChanged: scheduleExposureCheck()
     onHomePageVisibleChanged: scheduleExposureCheck()
     onExposureRevisionChanged: scheduleExposureCheck()

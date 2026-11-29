@@ -565,17 +565,4 @@ Item {
             }
         }
     }
-    Text {
-        objectName: "vinylBarNotice"
-        x: root.toolsLeft
-        visible: !root.slim
-        y: root.toolsTop + 42
-        width: 263; height: 12
-        text: root.pageData.notice || ""
-        color: theme.inkDim
-        font.family: theme.ui
-        font.pixelSize: 10
-        elide: Text.ElideRight
-        Accessible.name: text
-    }
 }

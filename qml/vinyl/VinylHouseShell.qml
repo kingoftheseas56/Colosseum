@@ -359,7 +359,6 @@ WorldPage {
             indeterminate: root.worldData.homeStatus === "loading" || root.worldData.homeStatus === "idle"
                 || (Number((root.worldData.homeSourcePool || {}).pendingCount) > 0 && !optionalWaitExpired)
             showIndicator: !root.hostedHomeLoading || (!indeterminate && !finishing)
-            error: root.worldData.homeError || ""
             VinylWorldButton { x:(parent.width-width)/2; visible:!homeLoading.indeterminate && !homeLoading.finishing; label:qsTr("Retry"); selected:true; backdrop:root.backdrop; onTriggered:root.worldData.retryHomeRecommendations() }
         }
         VinylHero {

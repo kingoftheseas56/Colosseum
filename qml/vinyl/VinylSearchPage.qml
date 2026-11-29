@@ -15,6 +15,9 @@ SearchSurface {
     searchMode: "Vinyl"
     placeholder: artistPicker ? "Search artists…" : "Search artists, albums, songs & playlists…"
     coverAspect: 1
+    // Failures are the group's retry control, never a sentence.
+    showSearchErrorSummary: false
+    showGroupErrorText: false
     resultPresentation: artistPicker ? null : vinylResult
     resultLoadingPresentation: artistPicker ? null : vinylLoading
     Component {
@@ -153,7 +156,7 @@ SearchSurface {
         readonly property bool loading: page.artistPicker ? page.worldData.artistSearchLoading
             : page.session.catalogueQuery === currentQuery && Object.keys(page.session.catalogueRequests).length > 0
         readonly property string error: page.artistPicker ? page.worldData.artistSearchError
-            : !page.session.source || page.session.source.catalogueSearchVersion !== 1 ? "Music search is unavailable." : ""
+            : !page.session.source || page.session.source.catalogueSearchVersion !== 1 ? "unavailable" : ""
         readonly property var groups: {
             if (currentQuery !== page.query.trim()) return [];
             if (page.artistPicker) {

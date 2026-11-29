@@ -220,7 +220,11 @@ TestCase {
             signal albumDeleted(string folder)
             signal downloadedChanged()
             property var downloadedRows: []
+            property var marked: []          // markImported(paths) calls: the ledger's imported:true
+            property var pending: []         // pendingImports(scope): ledger rows still imported:false
             function downloadedAlbums() { return downloadedRows; }
+            function markImported(paths) { marked = marked.concat([Array.from(paths)]); }
+            function pendingImports(scope) { return pending; }
             function startSearch(category, query) {
                 requests = requests.concat([[category, query]]);
                 return "search-" + requests.length;
@@ -267,28 +271,36 @@ TestCase {
         compare(service.picks[0][0].albumArtist, "Personal Test Artist");
         compare(service.cancelled, ["search-2"]);
         compare(world.page, "album");
-        compare(world.session.notice, "", "a started download says nothing: the dock pop and chip are the feedback");
-        compare(world.importStatus, "");
+        verify(world.session.notice === undefined, "Vinyl has no notice state: the dock pop and chip are the feedback");
+        verify(world.importStatus === undefined);
         service.albumReady(world.session.profileScope, [audioPath]);
         tryVerify(() => world.session.library.some(entry => entry.id !== rawAlbum.id), 5000,
                   "A completed album is imported via Vinyl's existing local library path");
         compare(world.page, "album", "A background import must not replace the album route");
         tryCompare(world.session, "importing", false);
         wait(50);
-        compare(world.importStatus, "", "a downloaded album's import reports by state, never a sentence");
-        compare(world.session.notice, "", "no notice text after the import either");
+        // R1: the import's success is a durable ledger fact (the album stays "Downloaded" either way).
+        tryCompare(service.marked, "length", 1);
+        compare(service.marked[0], [audioPath]);
         verify(!world.session.browseError.length, "and nothing leaked into the error line: " + world.session.browseError);
     }
 
-    function test_manualImportStillReportsItsOwnStatus() {
-        // The silence above is only for the download -> import path; a user-picked import keeps its summary.
-        world.downloadImportActive = false;
-        world.updateImportStatus({imported: 3, albums: 1, errors: [], pendingIdentity: false});
-        compare(world.importStatus, "Imported 3 tracks; updated 1 album.");
-        world.downloadImportActive = true;
-        world.updateImportStatus({imported: 3, albums: 1, errors: [], pendingIdentity: false});
-        compare(world.importStatus, "");
-        verify(!world.downloadImportActive, "the silence is single-use");
+    function test_failedLibraryImportKeepsTheDownloadAndIsRetriedWhenVinylOpens() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        // The download finished, but its files cannot be filed in the Library.
+        const missingPath = "Z:/nowhere/never-existed.flac";
+        service.albumReady(world.session.profileScope, [missingPath]);
+        tryCompare(world.session, "importing", false);
+        wait(50);
+        compare(service.marked.length, 0, "a failed import is not marked filed: the ledger keeps imported:false");
+        compare(world.pendingAlbumImports.length, 0, "nothing loops in this session");
+        verify(world.importStatus === undefined, "and says nothing in words");
+        // Next time Vinyl opens, the ledger's pending rows are queued and imported again.
+        service.pending = [{id: "p".repeat(40), paths: [audioPath]}];
+        world.queuePendingAlbumImports();
+        tryVerify(() => service.marked.length === 1, 5000, "the durable retry files the album");
+        compare(service.marked[0], [audioPath]);
     }
 
     function test_failedAlbumDownloadAddsNoPlayerBarNotice() {
@@ -296,7 +308,7 @@ TestCase {
         world.albumTorrentService = service;
         service.albumFailed(world.session.profileScope, "The album download failed.");
         wait(20);
-        compare(world.session.notice, "", "a failed album shows on its Downloads row, not in the bar");
+        verify(world.session.notice === undefined, "a failed album shows on its Downloads row, not in the bar");
     }
 
     function test_localTracksPlayAsDownloaded() {
@@ -358,7 +370,7 @@ TestCase {
         tryCompare(page, "albumDownloaded", false, 2000, "a vanished download no longer counts");
     }
 
-    function test_albumDownloadFailureKeepsSheetOpenWithInlineReason() {
+    function test_albumDownloadFailureKeepsSheetOpenWithoutASentence() {
         const service = createTemporaryObject(albumTorrentsFixture, test);
         service.allowDownload = false;
         world.albumTorrentService = service;
@@ -376,8 +388,7 @@ TestCase {
         wait(50);
         verify(world.albumSourcesOpen, "a failed start must not close the sheet");
         const message = findChild(sheet, "sourcesDownloadErrorText");
-        verify(message && message.visible);
-        compare(message.text, "Fixture refused the album.");
+        verify(!message || !message.visible, "Vinyl feeds the sheet no reason sentence");
         service.allowDownload = true;
         mouseClick(row);
         tryCompare(world, "albumSourcesOpen", false);

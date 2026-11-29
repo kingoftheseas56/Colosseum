@@ -86,11 +86,6 @@ Flickable {
             running: root.mixView.status === "loading" && visible
             visible: root.mixView.status === "loading"
         }
-        Text {
-            width: parent.width; visible: !!root.failure || !!root.savedPlaylistId
-            text: root.savedPlaylistId ? "Saved to Library" : root.failure
-            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 15; wrapMode: Text.WordWrap
-        }
         VinylWorldButton {
             objectName: "vinylHomeMixRetry"; width: 38; height: 38
             backdrop: root.backdrop; label: "Retry mix"; symbol: "retry"

@@ -5805,6 +5805,13 @@ add_test(NAME colosseum.qml.vinyl_house_runtime_native
 set_tests_properties(colosseum.qml.vinyl_house_runtime_native PROPERTIES
     LABELS "unit;qml;vinyl;native-adapter" TIMEOUT 60
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
+# Vinyl never shows a text notification: this guard walks every visible text on every route.
+add_test(NAME colosseum.qml.vinyl_no_text_notices_native
+    COMMAND vinyl_native_session_bridge
+        -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/tst_no_text_notices.qml")
+set_tests_properties(colosseum.qml.vinyl_no_text_notices_native PROPERTIES
+    LABELS "unit;qml;vinyl;native-adapter;guard" TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 add_test(NAME colosseum.qml.vinyl_personal_library_native
     COMMAND vinyl_native_session_bridge
         -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/tst_personal_library.qml")

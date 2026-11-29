@@ -435,7 +435,7 @@ TestCase {
         tryCompare(retry,"visible",true);
         var statusCopy=findChild(world,"vinylHomeLoadingMessage");
         verify(statusCopy!==null);
-        compare(statusCopy.text,"The request failed.");
+        compare(statusCopy.text,"","a failed load shows no sentence; Retry is its state");
         verify(retry.activate(Qt.MouseFocusReason));
         compare(recommendations.homeRefreshes,1);
         compare(recommendations.lastRefreshForced,true);

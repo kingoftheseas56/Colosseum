@@ -422,11 +422,11 @@ Flickable {
                 }
                 Text {
                     objectName: "vinylArtistEmptyReleases"
+                    // A failed catalogue read shows no sentence: the Retry catalogue control is its state.
                     visible: root.artistData.liveMode && !root.artistData.loading && root.artistData.discographyCards.length === 0
+                        && !(root.artistData.online && root.artistData.catalogueError)
                     text: !root.artistData.online ? qsTr("No local releases match this artist and filter.")
-                        : root.artistData.catalogueError && root.artistData.allDiscographyCards.length === 0
-                            ? qsTr("The artist's releases could not be loaded.")
-                            : qsTr("No catalogue releases match this artist and filter.")
+                        : qsTr("No catalogue releases match this artist and filter.")
                     color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
                     width: parent.width; wrapMode: Text.WordWrap
                 }
@@ -1449,13 +1449,6 @@ Flickable {
                 width: parent.width
                 text: root.artistData.liveMode ? "Start with the displayed songs. Playlists are saved to this profile." : "Start with the displayed songs. This prototype keeps playlists for this session."
                 wrapMode: Text.WordWrap
-            }
-            Label {
-                objectName: "vinylArtistPlaylistError"
-                width: parent.width
-                visible: !!root.artistData.liveMode && !!root.artistData.persistenceError
-                text: root.artistData.liveMode ? root.artistData.persistenceError : ""
-                color: theme.gold; wrapMode: Text.WordWrap
             }
             TextField {
                 id: playlistName

@@ -302,28 +302,28 @@ TestCase {
             }
             var request=last();
             source.completed(request.lane,request.id,null,"Vinyl's catalogue key is missing");
-            verify(browser.pageFailed);verify(browser.pageRetryable);compare(browser.bannerText,"Try again.");
+            verify(browser.pageFailed);verify(browser.pageRetryable);compare(browser.bannerText,"Retry");   // the control label alone: no sentence
             browser.retryPage();verify(last().id>request.id);compare(last().options.list,list);
             pickGenre("all");
         }
     }
-    function test_uncached_genre_page_explains_partial_results() {
+    function test_uncached_genre_page_shows_partial_results_without_a_sentence() {
         pickGenre("metal");
         var request=last();
         source.completed(request.lane,request.id,{version:1,kind:"songs",source:"vinyl",list:"chartWeek",
             genre:"metal",items:[],complete:true,genresPending:true},"");
         verify(!browser.pageFailed);
-        verify(browser.bannerText.indexOf("Genre results may be incomplete")>=0);
+        verify(!browser.bannerVisible);
         pickGenre("metal");reply(last(),[entry("metal")]);
         compare(page.items.length,1);verify(!browser.bannerVisible);
     }
-    function test_art_updates_same_cards_and_stale_notice() {
+    function test_art_updates_same_cards_and_a_stale_page_has_no_sentence() {
         pickList("popular");
         var items=[];
         for(var i=0;i<40;i++) items.push(entry("song-"+i,"lastfm",""));
         reply(last(),items,null,true);
         compare(page.items.length,40);compare(last().operation,"browseCatalogue");
-        verify(browser.bannerText.indexOf("As of 2026-11-04")>=0);
+        verify(!browser.bannerVisible);
         tryVerify(function(){return last().operation==="resolveCatalogueArt";});
         var call=last();compare(call.options.items.length,12);
         flick.contentY=180;

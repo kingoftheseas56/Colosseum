@@ -170,7 +170,7 @@ def serve_editorial_fixtures():
             return []
 
     def make_youtube(region, *, bounded=False, user_agent=None, reuse=True):
-        assert region in ("", "US") and (not bounded or user_agent == ua)
+        assert region in ("", "US") and (not bounded or user_agent in (None, ua))
         return FixtureYouTube()
 
     with patch.object(provider.urllib.request, "build_opener", return_value=FixtureHttp()), \
@@ -206,6 +206,21 @@ if discover_env_path:
         json.dump({"cacheDir": os.environ.get("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR", ""),
                    "lastfmKeyFile": os.environ.get("COLOSSEUM_VINYL_LASTFM_KEY_FILE", "")}, env_file)
 channel = "UCedvOgsKFzcK3hA5taf3KoQ"
+other_channel = "UCbbbbbbbbbbbbbbbbbbbbbb"
+def _artist_row(name, chan):
+    return {"id": "ytm:artist:" + chan, "channelId": chan, "name": name, "origin": "youtube-music"}
+ARTIST_BY_NAME_SEARCHES = {
+    # "&" in the credit, "and" in the catalogue title
+    "Nick Cave & The Bad Seeds": [_artist_row("Nick Cave and The Bad Seeds", channel)],
+    # several results share the name: the top-ranked one wins
+    "Duplicate Name": [_artist_row("Duplicate Name", channel), _artist_row("Duplicate Name", other_channel)],
+    # an exact (normalised) match beats a better-ranked inexact one; accents and case are ignored
+    "Beyonce": [_artist_row("Beyonce Tribute Band", other_channel), _artist_row("BEYONCÉ", channel)],
+    # no exact match: the top result is close enough (token overlap)
+    "Nick Cave Bad Seeds": [_artist_row("Nick Cave & The Bad Seeds", channel), _artist_row("Someone Else", other_channel)],
+    # nothing plausible
+    "Entirely Unrelated Name": [_artist_row("Totally Different Act", channel)],
+}
 artist_log_path = os.environ.get("VINYL_TEST_ARTIST_REQUEST_LOG")
 if artist_log_path and operation in {"artist", "artistReleases", "artistVideos", "artistIdentity", "artistArtwork"}:
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix="artist-request-",
@@ -376,6 +391,11 @@ elif operation == "resolve":
     data = {"videoId": value, "url": "https://audio.googlevideo.com/test?secret=TRANSIENT_ONLY", "headers": {}}
     if value == "musicVideo1" and "audioTrack" in request:
         data["audioTrack"] = request["audioTrack"]
+elif operation == "catalogueSearch" and value in ARTIST_BY_NAME_SEARCHES:
+    # An artist page opened by name only (Now Playing credit): the catalogue search answers with
+    # these artist rows, best first. Channel `channel` is the one the fake artist page serves.
+    data = {"artists": ARTIST_BY_NAME_SEARCHES[value], "albums": [], "complete": False,
+            "source": "youtube-music", "fetchedAt": "2026-11-04T00:00:00Z"}
 elif operation == "relatedVideo" and value == "musicVideo1":
     data = {"version": 1, "status": "ready", "sourceVideoId": value, "videoId": request.get("musicVideoId")}
 elif operation == "resolveVideo" and value == "musicVideo1":

@@ -82,7 +82,6 @@ QtObject {
         var catalog=catalogueSource;
         var list=state.catalogKey;
         var genre=selected[genreGroup] || "all";
-        if(!cursor) browser.noticeText="";
         var lane="catalogue-"+kind;
         var id=source.request(lane,"browseCatalogue",kind,
                               {catalogueSource:catalog,list:list,genre:genre,cursor:cursor || {},pageSize:50});
@@ -127,12 +126,6 @@ QtObject {
         request.done(request.generation,{items:items,nextCursor:Object.keys(cursor).length ? cursor : null,
             exhausted:data.complete!==false || !Object.keys(cursor).length || JSON.stringify(cursor)===JSON.stringify(request.cursor),
             freshness:date,warning:String(data.warning || "")});
-        var notices=[];
-        if(data.stale && date)
-            notices.push(qsTr("As of %1").arg(date));
-        if(request.genre!=="all" && data.genresPending===true)
-            notices.push(qsTr("Genre results may be incomplete. Select the genre again to check for more."));
-        browser.noticeText=notices.join(" · ");
         if(request.list===weeklyList) {
             Qt.callLater(root.resumeWeekArt);
         } else if(request.list==="popular" && request.kind!=="albums") {

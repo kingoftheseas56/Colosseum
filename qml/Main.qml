@@ -1123,7 +1123,7 @@ Window {
         collectionsPanel.showMessage("")
         if (ref.route.indexOf("vinyl-") === 0) {
             if (!win.vinylEnabled || !win.vinylProfileActive) {
-                collectionsPanel.showMessage("Vinyl is unavailable for this profile. The saved item has been kept.")
+                // The saved item stays; Vinyl reports nothing in words.
                 return
             }
             cancelNamedCollectionsOpen()
@@ -1281,8 +1281,9 @@ Window {
         function onNamedCollectionOpened(success, message) {
             if (!win.namedCollectionsOpening) return
             if (!success) {
+                // Vinyl reports a failed open by state: the saved item stays, the pending open clears,
+                // and the Collections panel shows no message.
                 win.namedCollectionsOpening = null
-                collectionsPanel.showMessage(message || "This music item is unavailable. The saved item has been kept.")
                 return
             }
             win.acceptNamedCollectionsRoute(function() { win.openWorld("Vinyl") })

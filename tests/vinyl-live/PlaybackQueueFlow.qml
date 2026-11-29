@@ -67,7 +67,7 @@ Main {
             }
             if(root.stage==="imported"){
                 if(s.importing)return;
-                if(!root.check(s.library.length===1,"Expected one tagged multidisc album: "+w.importStatus))return;
+                if(!root.check(s.library.length===1,"Expected one tagged multidisc album: "+(w.session.browseError||"")))return;
                 root.album=s.library[0].payload.album;w.openAlbum(root.album.id);root.next("album");return;
             }
             if(root.stage==="album" && root.ticks>3){

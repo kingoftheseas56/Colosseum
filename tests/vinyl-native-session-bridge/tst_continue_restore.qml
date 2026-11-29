@@ -330,7 +330,7 @@ TestCase {
             world.resumePresentationPending=true;verify(!world.visible);
             world.session.browseError="Synthetic restore failure";
             world.resumePresentationPending=false;verify(world.visible);
-            verify(findChild(world,"vinylStatus").text.indexOf("Synthetic restore failure")>=0);
+            compare(findChild(world,"vinylStatus"),null,"a restore failure is never a sentence");
             world.resumePresentationPending=true;world.resumePresentationPending=false;verify(world.visible);
             world.resumePresentationPending=true;
             world.page="home";

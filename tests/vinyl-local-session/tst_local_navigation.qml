@@ -144,7 +144,7 @@ TestCase {
         transport.importCompleted(request,{albums:[album("late-import")],errors:[]});
         compare(transport.importCalls, 0);
         compare(world.session.library.length,0);
-        compare(world.importStatus, "");
+        verify(world.importStatus===undefined);
     }
     function test_sameProfileRunsDeferredImport() {
         world.importLocalFiles(["file:///test/local.wav"]);

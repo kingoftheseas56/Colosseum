@@ -13,8 +13,9 @@ Item {
         && (catalogueService.artistCatalogueBusy === undefined ? catalogueService.artistBusy === true
                                                                : catalogueService.artistCatalogueBusy === true)
     readonly property string catalogueError: online && catalogueService ? catalogueService.artistError || "" : ""
+    // Diagnostic only: Vinyl renders no catalogue status sentence. A cached read is shown by the cards.
     readonly property string catalogueStatus: catalogueError
-        || (!loading && online && catalogueService && catalogueService.cached ? qsTr("Showing cached artist catalogue.") : "")
+    readonly property bool catalogueCached: !loading && online && !!catalogueService && catalogueService.cached === true
     property string name: ""
     property string artistId: ""
     property string openingCover: ""

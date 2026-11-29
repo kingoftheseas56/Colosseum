@@ -106,7 +106,7 @@ Item {
                     width:content.width;spacing:8
                     Text {
                         width:Math.max(0,parent.width-290);height:34;verticalAlignment:Text.AlignVCenter
-                        text:modelData.title+" · "+(modelData.state==="downloading" ? Math.round(modelData.ratio*100)+"%" : modelData.error || modelData.state)
+                        text:modelData.title+" · "+(modelData.state==="downloading" ? Math.round(modelData.ratio*100)+"%" : modelData.state)
                         color:theme.inkDim;font.family:theme.ui;font.pixelSize:13;elide:Text.ElideRight
                     }
                     VinylWorldButton {

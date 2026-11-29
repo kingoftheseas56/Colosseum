@@ -1106,6 +1106,31 @@ private slots:
         QVERIFY(source.artist().value("_cached").toBool());QVERIFY(source.artist().value("_stale").toBool());
         QVERIFY(source.cached());QCOMPARE(source.artistAlbums().size(),1);
     }
+    // An artist page opened by name only (the Now Playing credit) must land on the right catalogue
+    // artist without ever asking the listener to choose and without any error sentence.
+    void artistOpenedByNameTakesTheBestCatalogueMatch_data(){
+        QTest::addColumn<QString>("name");QTest::addColumn<bool>("opens");
+        QTest::newRow("ampersand credit vs 'and' title")<<QStringLiteral("Nick Cave & The Bad Seeds")<<true;
+        QTest::newRow("duplicate same-name results, top ranked wins")<<QStringLiteral("Duplicate Name")<<true;
+        QTest::newRow("exact normalised match beats a better-ranked inexact one")<<QStringLiteral("Beyonce")<<true;
+        QTest::newRow("no exact match, close top result")<<QStringLiteral("Nick Cave Bad Seeds")<<true;
+        QTest::newRow("nothing plausible keeps the empty page")<<QStringLiteral("Entirely Unrelated Name")<<false;
+    }
+    void artistOpenedByNameTakesTheBestCatalogueMatch(){
+        QFETCH(QString,name);QFETCH(bool,opens);
+        QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT));VinylCatalogueSource source(&local,&provider,nullptr);
+        source.openArtist({{"name",name}});
+        QTRY_VERIFY_WITH_TIMEOUT(!source.artistBusy(),15000);
+        QVERIFY2(source.artistError().isEmpty(),qPrintable(source.artistError()));   // never a sentence
+        if(opens){
+            QCOMPARE(source.artist().value("channelId").toString(),QStringLiteral("UCedvOgsKFzcK3hA5taf3KoQ"));
+            QCOMPARE(source.artistAlbums().size(),1);
+        }else{
+            QVERIFY(source.artist().value("channelId").toString().isEmpty());
+            QVERIFY(source.artistAlbums().isEmpty());
+        }
+    }
     void canonicalBridgeUsesCollectionAndProviderPlaybackIds(){
         QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
         CollectionStore collection(dir.filePath("collection.ini"));VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT));

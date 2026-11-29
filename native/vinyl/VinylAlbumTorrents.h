@@ -37,6 +37,13 @@ public:
     Q_INVOKABLE void cancelDownload(const QString &id);
     Q_INVOKABLE void dismissFailure(const QString &id);
     Q_INVOKABLE QVariantMap deleteAlbum(const QString &id);
+    // A finished download is "Downloaded" the moment it lands; whether Vinyl has also filed it in the
+    // Library is a separate, durable fact (ledger "imported"). A failed import never changes the
+    // download's state: it stays Downloaded and is retried the next time Vinyl opens, or from the
+    // completed row's Retry control (canRetry).
+    Q_INVOKABLE QVariantList pendingImports(const QString &profileScope) const;
+    Q_INVOKABLE void markImported(const QStringList &paths);
+    Q_INVOKABLE bool retryImport(const QString &id);
 
 signals:
     void rowsReady(const QString &handle, const QVariantList &rows);
@@ -63,6 +70,7 @@ private:
     struct DoneAlbum {
         QString id; QString folder; QString profileScope; QString title; QString artist;
         QStringList paths; qint64 bytes = 0; qint64 addedAt = 0;
+        bool imported = true;   // false from finish until Vinyl has filed it in the Library
     };
     // Every state change goes through here: changed() for the Downloads page and
     // activeCountChanged() only when the live count actually moved.

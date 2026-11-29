@@ -128,7 +128,7 @@ Main {
                 d.setQuery("");root.next("search-clear");return;
             }
             if(root.stage==="search-clear" && root.ticks>4) {
-                if(!root.check(d.discoveryLanding && d.shelves.length===4 && !root.control("vinylStatus").contextualBrowseStatus,"Clearing search lost public discovery or retained search notice"))return;
+                if(!root.check(d.discoveryLanding && d.shelves.length===4,"Clearing search lost public discovery"))return;
                 root.capture("discover-return","finish");return;
             }
             if(root.stage==="finish") {console.log("VINYL_DISCOVER_PASS",phase);running=false;if(phase!=="inspect")Qt.quit();}

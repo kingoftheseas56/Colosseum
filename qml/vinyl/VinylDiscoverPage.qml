@@ -117,6 +117,11 @@ Item {
         }
         onActiveChanged: if(active) Qt.callLater(music.resumeWeekArt); else music.cancelArt()
 
-        textPageRetry: music.catalogueKeyMissing ? qsTr("Try again.") : qsTr("Couldn't reach the catalogue. Click to try again.")
+        // A failed catalogue read is the banner's Retry control alone: no sentence is fed to the
+        // house browser (its offline and missing-catalogue banners stay silent for Vinyl).
+        textPageRetry: qsTr("Retry")
+        textPageFailed: ""
+        offlineWarning: ""
+        noticeMissingFormat: ""
     }
 }

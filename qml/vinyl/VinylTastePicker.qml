@@ -155,15 +155,15 @@ Item {
         objectName: "vinylPickerStatus"
         y: 112
         width: Math.max(0, parent.width - 96)
-        text: root.worldData.artistSearchError
-            ? root.worldData.artistSearchError
+        // A failed artist search shows no sentence: the Retry control beside this line is its state.
+        text: root.worldData.artistSearchError ? ""
             : root.worldData.artistSearchLoading
                 ? "Searching artists…"
                 : root.offered.length === 0
                     ? (root.query ? qsTr("No artists found.") : qsTr("Search for artists or choose from your library."))
                     : root.selectedArtistCount === 1 ? qsTr("1 artist selected.")
                         : qsTr("%1 artists selected.").arg(root.selectedArtistCount)
-        color: root.worldData.artistSearchError ? theme.ink : theme.inkDim
+        color: theme.inkDim
         font.family: theme.ui
         font.pixelSize: 12
         elide: Text.ElideRight
