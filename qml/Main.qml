@@ -3269,7 +3269,8 @@ Window {
     function routeDownloadWorld(worldKey) {
         win.closeDownloadsPage()
         var medium = worldKey === "tankoban" ? "Tankoban"
-                   : (worldKey === "biblio" || worldKey === "audiobook") ? "Biblio" : "Theatre"
+                   : (worldKey === "biblio" || worldKey === "audiobook") ? "Biblio"
+                   : worldKey === "vinyl" ? "Vinyl" : "Theatre"
         win.openWorld(medium)
     }
     function routeDownloadedAudiobook(item, pickerIntent) {

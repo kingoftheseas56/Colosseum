@@ -60,7 +60,7 @@ class VinylBackendSession : public QObject {
     Q_PROPERTY(QString listeningOrigin READ listeningOrigin NOTIFY stateChanged)
     Q_PROPERTY(qint64 lastPlaybackAtMs READ lastPlaybackAtMs NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap radioContext READ radioContext WRITE setRadioContext NOTIFY stateChanged)
-    Q_PROPERTY(QVariantMap lyricsContext READ lyricsContext NOTIFY queueChanged)
+    Q_PROPERTY(QVariantMap lyricsContext READ lyricsContext NOTIFY lyricsContextChanged)
     Q_PROPERTY(QVariant recordingTimeOffsetMs READ recordingTimeOffsetMs NOTIFY stateChanged)
 public:
     explicit VinylBackendSession(QObject *parent=nullptr);
@@ -116,6 +116,8 @@ public:
     QVariant recordingTimeOffsetMs() const;
 
     Q_INVOKABLE bool replaceRows(const QVariantList &rows,int index,bool shuffle);
+    // The canonical album of one recording, for lyrics and Genius matching only.
+    Q_INVOKABLE void setAlbumCorrection(const QString &videoId,const QString &albumName);
     Q_INVOKABLE bool appendRows(const QVariantList &rows,bool playNext);
     Q_INVOKABLE void playQueue(int index);
     Q_INVOKABLE void removeQueue(int index);
@@ -160,6 +162,7 @@ signals:
     void pausedChanged();
     void volumeChanged();
     void queueChanged();
+    void lyricsContextChanged();
     void sourceChanged();
     void surfaceChanged();
     void videoSurfaceChanged();
@@ -253,6 +256,7 @@ private:
     quint64 m_loadSerial=0,m_parkSerial=0;
     QString m_profile,m_repeat="off",m_state="idle",m_error,m_quality="Local audio";
     QString m_sourceKind,m_fallbackReason;
+    QHash<QString,QString> m_albumCorrections;
     QString m_skippedNotice;
     quint64 m_noticeSerial=0;
     int m_consecutiveUnavailable=0,m_failureDirection=1;

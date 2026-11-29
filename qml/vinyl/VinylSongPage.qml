@@ -70,6 +70,11 @@ Item {
         && !!pageData.playingTrack && pageData.playingTrack.available !== false
     signal backRequested
     signal albumRequested
+    // The album under the song: the edition itself, or the real album when the
+    // song was filed under a single or has none of its own.
+    readonly property var albumRef: root.pageData.playingAlbum || ({
+        name: root.pageData.playingEdition.title || root.pageData.playingEdition.name || "",
+        browseId: "", external: false})
     function focusBackControl() { backAction.focusControl(Qt.TabFocusReason); }
     Theme {
         id: theme
@@ -306,13 +311,14 @@ Item {
                                 Math.max(0, songMetadata.width - songArtists.width - (songArtists.visible ? 20 : 0)))
                             height: 24
                             visible: width > 0
+                            enabled: !root.albumRef.external || root.albumRef.browseId.length > 0
                             focusOnPointer: false
                             accessibleName: qsTr("Open album %1").arg(albumLabel.text)
                             onTriggered: root.albumRequested()
                             Text {
                                 id: albumLabel
                                 anchors.fill: parent
-                                text: root.pageData.playingEdition.title || root.pageData.playingEdition.name || ""
+                                text: root.albumRef.name
                                 color: songAlbum.hovered ? theme.ink : theme.inkDim
                                 font.family: theme.ui
                                 font.pixelSize: 13

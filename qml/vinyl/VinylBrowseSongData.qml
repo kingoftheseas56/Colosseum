@@ -12,6 +12,7 @@ Item {
     readonly property var playingEdition: session.normalize(album,edition)
     readonly property string playingEditionId: playingEdition.id || ""
     readonly property var playingTrack: Object.assign({title:"",seconds:0},rawTrack)
+    readonly property var playingAlbum: session.albumFor(playingEdition,playingTrack)
     readonly property int playingIndex: trackIndex
     readonly property int discIndex: {var offset=0;for(var i=0;i<playingEdition.discs.length;i++){if(trackIndex<offset+playingEdition.discs[i].length)return i;offset+=playingEdition.discs[i].length;}return -1;}
     readonly property int indexOnDisc: {var offset=0;for(var i=0;i<discIndex;i++)offset+=playingEdition.discs[i].length;return trackIndex-offset;}

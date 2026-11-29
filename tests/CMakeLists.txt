@@ -2164,6 +2164,7 @@ foreach(vinyl_unit_suite IN ITEMS
     vinyl_recommendation_page
     vinyl_search_presentation
     vinyl_shell_tabs
+    vinyl_song_album
     vinyl_song_attribution
     vinyl_source_attribution
     vinyl_square_faces

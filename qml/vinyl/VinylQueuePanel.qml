@@ -186,6 +186,7 @@ Popup {
                 id:row
                 required property int index
                 readonly property var modelData: root.pageData.queue[index] || ({title:"",artist:"",seconds:0,edition:{cover:"",name:"",discs:[]}})
+                readonly property string albumName: typeof root.pageData.albumFor==="function" && modelData.track ? root.pageData.albumFor(modelData.edition,modelData.track).name : String(modelData.edition.name || "")
                 readonly property bool playing:index===root.pageData.queueIndex
                 readonly property bool selected:(list.activeFocus && root.keyboardSelection && list.currentIndex===index)||playAction.activeFocus
                 width:list.width;height:54
@@ -205,7 +206,7 @@ Popup {
                     Column {
                         x:88;anchors.verticalCenter:parent.verticalCenter;width:Math.max(0,parent.width-x-58);spacing:3
                         Text {width:parent.width;text:row.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;color:theme.ink;font.family:theme.ui;font.pixelSize:13;font.weight:row.playing ? Font.DemiBold : Font.Normal}
-                        Text {width:parent.width;text:row.modelData.artist+" · "+row.modelData.edition.name+(row.modelData.edition.discs.length>1 ? " · Disc "+row.modelData.discNumber : "");textFormat:Text.PlainText;elide:Text.ElideRight;color:theme.inkDimmer;font.family:theme.ui;font.pixelSize:10}
+                        Text {width:parent.width;text:row.modelData.artist+(row.albumName.length ? " · "+row.albumName : "")+(row.modelData.edition.discs.length>1 ? " · Disc "+row.modelData.discNumber : "");textFormat:Text.PlainText;elide:Text.ElideRight;color:theme.inkDimmer;font.family:theme.ui;font.pixelSize:10}
                     }
                     Text {anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;text:row.modelData.seconds>0 ? root.pageData.formatTime(row.modelData.seconds) : "";color:theme.inkDimmer;font.family:theme.ui;font.pixelSize:11}
                 }

@@ -296,6 +296,9 @@ def normalize_album(record, key, track_offset=0, *, video_pairs=None):
             album_name = record.get("title") if record.get("type", "Album") == "Album" else None
         if isinstance(album_name, str) and album_name.strip():
             normalized["albumName"] = album_name
+            album_browse = track_album.get("id") if isinstance(track_album, dict) else None
+            if isinstance(album_browse, str) and source_key(album_browse):
+                normalized["albumBrowseId"] = album_browse
         video_type = track.get("videoType")
         if isinstance(video_type, str) and video_type in YTM_VIDEO_TYPES:
             normalized["videoType"] = video_type
@@ -3499,6 +3502,30 @@ def _related_watch_row(client, video):
     return exact[0] if len(exact) == 1 else {}
 
 
+def fetch_song_album(client, video):
+    """Canonical album for one recording, from YouTube Music's own watch row.
+
+    Catalogue rows often file a track under a single/EP or give no album. The
+    watch panel names the release the recording is actually on. A failure
+    raises, so the caller keeps whatever album it already had.
+    """
+    if not youtube_video_id(video):
+        raise InvalidArgumentError("Invalid YouTube video ID")
+    panel = _call_provider(client.get_watch_playlist, videoId=video, limit=1)
+    rows = panel.get("tracks") if isinstance(panel, dict) else None
+    album = None
+    for row in rows[:1] if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or (row.get("videoId") != video and video not in playback_pair(row).values()):
+            continue
+        raw = row.get("album")
+        name = raw.get("name") if isinstance(raw, dict) else None
+        browse = raw.get("id") if isinstance(raw, dict) else None
+        if isinstance(name, str) and name.strip() and isinstance(browse, str) and source_key(browse):
+            album = {"name": name.strip(), "browseId": browse}
+    return {"version": 1, "videoId": video, "album": album, "source": "youtube-music",
+            "fetchedAt": now_iso()}
+
+
 def _related_video_search(client, result, expected, artist_id, author):
     candidates = {}
 
@@ -5637,6 +5664,8 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
         return resolve_audio_request(value, request, region, client)
     if operation == "resolveVideo":
         return resolve_video(value)
+    if operation == "songAlbum" and not youtube_video_id(value):
+        raise InvalidArgumentError("Invalid YouTube video ID")
     if operation == "relatedVideo" and (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", value)):
         raise InvalidArgumentError("Invalid YouTube video ID")
     if operation == "artistArtwork":
@@ -5664,6 +5693,8 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
         client = _ytmusic_client(region)
     if operation == "relatedVideo":
         return fetch_related_video(client, value, request)
+    if operation == "songAlbum":
+        return fetch_song_album(client, value)
     if operation == "discover":
         return fetch_discovery(client, value, region, fetched_at)
     if operation == "playlist":

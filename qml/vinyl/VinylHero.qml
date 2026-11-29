@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Effects
 import ".."
 import "VinylCardPresentation.js" as Presentation
@@ -126,39 +127,29 @@ Item {
         var card = artIdentity(item);
         return card ? resolvedArt[card.id] || "" : "";
     }
-    function genre(item) { var tag=item.genre || (item.genres || item.tags || [])[0] || ""; return String(tag.name || tag); }
-    function meta(slide) {
-        var item=slide.item || {}, kind=Presentation.kind(item), record=item.record || (item.song || {}).album || {};
-        var artist=Presentation.artist(item), year=String(item.year || record.year || (item.releaseDate || record.releaseDate || "").slice(0,4));
-        var album=String(item.albumTitle || (kind==="songs" ? record.title : "") || "");
-        var count=item.trackCount || item.songCount || (record.tracks || []).length;
-        return (kind==="artists" ? [genre(item)] : kind==="songs" ? [artist,album ? qsTr("from %1").arg(album) : ""]
-            : [artist,year,slide.kind==="forYou" ? qsTr("album") : count ? qsTr("%1 songs").arg(count) : ""]).filter(Boolean).join(" · ");
+    // Title's byline: the artist, for songs and albums only. An artist slide's own
+    // name is the title, so it has no byline.
+    function artistLine(slide) {
+        var item = slide.item || {};
+        return Presentation.kind(item) === "artists" ? "" : String(Presentation.artist(item) || "");
     }
-    function story(slide) {
-        if(slide.kind==="topAlbum")return qsTr("The most-played album across the charts this week. Start it from the top.");
-        if(slide.kind==="topSong")return qsTr("Top of the global song chart. Play it, or let it start a station that keeps going.");
-        if(slide.kind==="topArtist")return qsTr("The most-listened artist across the charts this week. Start the radio, or dive into the records.");
-        return "";
-    }
-    function kindLabel(item) {
-        var kind = Presentation.kind(item);
-        return kind === "songs" ? qsTr("Song") : kind === "albums" ? qsTr("Album")
-            : kind === "artists" ? qsTr("Artist") : kind === "mixes" ? qsTr("Mix")
-            : kind === "radio" ? qsTr("Station") : "";
+    function sideSubtitle(item) {
+        return Presentation.kind(item) === "artists" ? "" : String(Presentation.artist(item) || "");
     }
     function play(item) {
         if (Presentation.kind(item) === "artists") radioRequested(item);
         else playRequested(item);
     }
+    // Icon-only controls. The first is the round gold primary; "Open" lives on the
+    // artwork and title instead of a button.
     function actions(slide) {
         if (slide.kind === "topAlbum") return [
-            {key:"Play", label:qsTr("Play album")}, {key:"Open", label:qsTr("Open album")}, {key:"Save", label:qsTr("Save")}];
+            {key:"Play", label:qsTr("Play album"), symbol:"play"}, {key:"Save", label:qsTr("Save"), symbol:"save"}];
         if (slide.kind === "topSong") return [
-            {key:"Play", label:qsTr("Play song")}, {key:"Radio", label:qsTr("Start radio")}];
+            {key:"Play", label:qsTr("Play song"), symbol:"play"}, {key:"Radio", label:qsTr("Start radio"), symbol:"shuffle"}];
         if (slide.kind === "topArtist") return [
-            {key:"Radio", label:qsTr("Artist radio")}, {key:"Open", label:qsTr("Open artist")}];
-        return [{key:"Play", label:qsTr("Play")}, {key:"Open", label:qsTr("Open")}, {key:"NotForMe", label:qsTr("Not for me")}];
+            {key:"Radio", label:qsTr("Artist radio"), symbol:"play"}];
+        return [{key:"Play", label:qsTr("Play"), symbol:"play"}, {key:"NotForMe", label:qsTr("Not for me"), symbol:"cancel"}];
     }
     function act(key, item) {
         if (key === "Play") play(item);
@@ -254,7 +245,7 @@ Item {
             readonly property real mainHeight: hero.narrow ? (hero.width < 480 ? 210 : 180) : height
             readonly property real artSize: hero.narrow ? Math.min(132, width * 0.27) : Math.min(236, height - 64)
             readonly property real sideWidth: hero.narrow ? width - 32 : Math.min(300, width * 0.28)
-            readonly property real sideRowHeight: hero.narrow ? 30 : Math.max(30, Math.min(48, (height - 48 - 52) / 4))
+            readonly property real sideRowHeight: hero.narrow ? 30 : Math.max(30, Math.min(48, (height - 48 - 32) / 4))
             readonly property bool hasArt: hero.artwork(face.item).length > 0
             objectName: current ? "vinylHeroSlide" : "vinylHeroHiddenSlide_" + index
             Rectangle {
@@ -327,79 +318,89 @@ Item {
                 sources: face.hasArt ? [hero.artwork(face.item)] : []
                 radius: Presentation.kind(face.item) === "artists" ? width / 2 : (hero.narrow ? 8 : 14)
             }
+            KeyboardAction {
+                objectName: face.current ? "vinylHeroOpenCover" : "vinylHeroHiddenOpenCover_" + face.index
+                x: cover.x; y: cover.y; width: cover.width; height: cover.height
+                pointerEnabled: true; focusOnPointer: false
+                accessibleName: String(face.item.title || "")
+                focusRadius: cover.radius
+                onTriggered: hero.openRequested(face.item)
+                Rectangle {
+                    anchors.fill: parent; radius: cover.radius
+                    color: "#18ffffff"; opacity: parent.hovered ? 1 : 0
+                    border.width: 1; border.color: theme.gold
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                }
+            }
             Column {
                 id: copy
                 x: cover.x + cover.width + (hero.narrow ? 16 : face.edgeMargin)
                 y: hero.narrow ? 16 : Math.max(12, (face.height - height) / 2)
                 width: Math.max(0,hero.narrow ? face.width - x - 16 : sidePanel.x - x - face.edgeMargin)
                 spacing: hero.narrow ? 5 : 0
-                Text {
-                    width: parent.width; height: hero.narrow ? 15 : 16
-                    text: face.slideData.kind==="forYou" ? qsTr("For you · picked today") : String(face.slideData.kicker || "")
-                    textFormat: Text.PlainText; color: theme.gold
-                    font.family: theme.ui; font.pixelSize: hero.narrow ? 10 : 11; font.weight: 650
-                    font.letterSpacing: hero.narrow ? 1 : 2.6
-                    font.capitalization: hero.narrow ? Font.MixedCase : Font.AllUppercase
-                    elide: Text.ElideRight
-                }
-                Item { width:1; height:10; visible:!hero.narrow }
-                Text {
+                KeyboardAction {
+                    id: titleOpen
+                    objectName: face.current ? "vinylHeroOpenTitle" : "vinylHeroHiddenOpenTitle_" + face.index
                     width: parent.width
                     height: hero.narrow ? (hero.width < 480 ? 56 : 38) : 46
-                    text: String(face.item.title || "")
-                    textFormat: Text.PlainText; color: theme.ink
-                    font.family: theme.display; font.pixelSize: hero.narrow ? 25 : 46; font.weight: Font.Normal; lineHeight:1
-                    wrapMode: Text.WordWrap; maximumLineCount: hero.narrow && hero.width < 480 ? 2 : 1; elide: Text.ElideRight
-                    verticalAlignment: Text.AlignVCenter
+                    pointerEnabled: true; focusOnPointer: false
+                    accessibleName: String(face.item.title || "")
+                    focusRadius: 6
+                    onTriggered: hero.openRequested(face.item)
+                    Text {
+                        anchors.fill: parent
+                        text: String(face.item.title || "")
+                        textFormat: Text.PlainText; color: titleOpen.hovered ? theme.gold : theme.ink
+                        font.family: theme.display; font.pixelSize: hero.narrow ? 25 : 46; font.weight: Font.Normal; lineHeight:1
+                        wrapMode: Text.WordWrap; maximumLineCount: hero.narrow && hero.width < 480 ? 2 : 1; elide: Text.ElideRight
+                        verticalAlignment: Text.AlignVCenter
+                    }
                 }
-                Item { width:1; height:6; visible:!hero.narrow && metaLine.visible }
+                Item { width:1; height:6; visible:!hero.narrow && artistLine.visible }
                 Text {
-                    id: metaLine
+                    id: artistLine
+                    objectName: face.current ? "vinylHeroArtist" : "vinylHeroHiddenArtist_" + face.index
                     width: parent.width; height: hero.narrow ? 17 : 18
-                    text: hero.meta(face.slideData)
+                    text: hero.artistLine(face.slideData)
                     visible: text.length>0
                     textFormat: Text.PlainText; color: theme.inkDim
                     font.family: theme.ui; font.pixelSize: hero.narrow ? 12 : 13; elide: Text.ElideRight
                 }
-                Item { width:1; height:12; visible:!hero.narrow && storyLine.visible }
-                Text {
-                    id: storyLine
-                    objectName: face.current ? "vinylHeroStory" : "vinylHeroHiddenStory_" + face.index
-                    width: hero.narrow ? parent.width : Math.min(parent.width, 520)
-                    visible: text.length > 0
-                    text: hero.story(face.slideData)
-                    textFormat: Text.PlainText; color: theme.inkDim
-                    font.family: theme.ui; font.pixelSize: hero.narrow ? 12 : 13
-                    wrapMode: hero.narrow ? Text.NoWrap : Text.WordWrap
-                    maximumLineCount: hero.narrow ? 1 : 2; lineHeight: 1.5
-                    elide: Text.ElideRight
-                }
                 Item { width: 1; height: 18; visible: !hero.narrow }
                 Flow {
-                    width: parent.width; spacing: hero.narrow ? 8 : 10
+                    width: parent.width; spacing: hero.narrow ? 8 : 12
                     Repeater {
                         model: hero.actions(face.slideData)
                         delegate: KeyboardAction {
                             id: action
                             required property var modelData
                             required property int index
+                            readonly property bool primary: index === 0
+                            readonly property string tipText: modelData.label
+                            readonly property bool saved: modelData.key === "Save" && (face.item.saved === true || face.item.inLibrary === true)
                             objectName: face.current ? "vinylHero" + modelData.key : "vinylHeroHiddenAction_" + face.index + "_" + modelData.key
-                            width: label.implicitWidth + (hero.narrow ? 22 : 36); height: hero.narrow ? 30 : 40
-                            pointerEnabled: true; focusPrimary: index === 0
+                            width: primary ? (hero.narrow ? 34 : 44) : (modelData.key === "NotForMe" ? (hero.narrow ? 28 : 32) : (hero.narrow ? 30 : 40))
+                            height: width
+                            pointerEnabled: true; focusPrimary: primary
                             accessibleName: modelData.label
-                            focusRadius: hero.narrow ? 7 : 11
+                            focusRadius: width / 2
+                            ToolTip.text: tipText
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
                             onTriggered: hero.act(modelData.key, face.item)
                             Rectangle {
-                                anchors.fill: parent; radius: hero.narrow ? 7 : 11
-                                color: action.index === 0 ? theme.gold : "#14ffffff"
-                                border.width: action.index===0 ? 0 : 1; border.color: theme.edge
+                                anchors.fill: parent; radius: width / 2
+                                color: action.primary ? (action.hovered ? Qt.lighter(theme.gold, 1.1) : theme.gold)
+                                    : action.modelData.key === "NotForMe" ? (action.hovered ? "#14ffffff" : "transparent")
+                                    : (action.hovered ? "#24ffffff" : "#14ffffff")
+                                border.width: action.primary || action.modelData.key === "NotForMe" ? 0 : 1; border.color: theme.edge
                             }
-                            Text {
-                                id: label
+                            VinylControlIcon {
                                 anchors.centerIn: parent
-                                text: (action.index===0 ? "▶ " : "")+action.modelData.label; textFormat: Text.PlainText
-                                font.family: theme.ui; font.pixelSize: hero.narrow ? 12 : 13; font.weight: 650
-                                color: action.index === 0 ? "#17120a" : theme.ink
+                                width: action.primary ? 22 : action.modelData.key === "NotForMe" ? 16 : 20; height: width
+                                symbol: action.saved ? "saved" : action.modelData.symbol
+                                color: action.primary ? "#17120a" : action.saved ? theme.gold
+                                    : action.modelData.key === "NotForMe" ? theme.inkDim : theme.ink
                             }
                         }
                     }
@@ -415,19 +416,9 @@ Item {
             Column {
                 id: side
                 x: hero.narrow ? 16 : sidePanel.x + 16
-                y: hero.narrow ? face.mainHeight + 12 : sidePanel.y + 16
+                y: hero.narrow ? face.mainHeight + 12 : sidePanel.y + Math.max(16, (sidePanel.height - height) / 2)
                 width: hero.narrow ? face.sideWidth : face.sideWidth - 32
                 spacing: hero.narrow ? 4 : 2
-                Text {
-                    width: parent.width; height: hero.narrow ? 16 : 20
-                    text: face.slideData.kind === "topAlbum" ? qsTr("Also charting")
-                        : face.slideData.kind === "topSong" ? qsTr("Top songs")
-                        : face.slideData.kind === "topArtist" ? qsTr("Top artists") : qsTr("Also for you")
-                    textFormat: Text.PlainText; color: hero.narrow ? theme.gold : theme.inkDimmer
-                    font.family: theme.ui; font.pixelSize: 10; font.weight: Font.DemiBold
-                    font.letterSpacing: hero.narrow ? 0 : 2
-                    font.capitalization: hero.narrow ? Font.MixedCase : Font.AllUppercase
-                }
                 Repeater {
                     model: (face.slideData.sideItems || []).slice(0, 4)
                     delegate: KeyboardAction {
@@ -435,7 +426,7 @@ Item {
                         required property var modelData
                         required property int index
                         readonly property var item: modelData
-                        readonly property string kindLabel: hero.kindLabel(item)
+                        readonly property string subtitle: hero.sideSubtitle(item)
                         readonly property real coverSize: hero.narrow ? 28 : Math.min(34, face.sideRowHeight - 8)
                         readonly property real textX: hero.narrow ? 38 : 6+(face.slideData.kind==="forYou" ? 0 : 33)+coverSize+11
                         objectName: face.current ? "vinylHeroSideRow_" + index : "vinylHeroHiddenSideRow_" + face.index + "_" + index
@@ -458,7 +449,7 @@ Item {
                         }
                         Text {
                             x: sideRow.textX; width: parent.width - x
-                            y: hero.narrow ? 0 : parent.height / 2 - 16; height: 15
+                            y: sideRow.subtitle ? (hero.narrow ? 0 : parent.height / 2 - 16) : (parent.height - height) / 2; height: 15
                             text: (hero.narrow && sideRow.item.rank ? "#" + sideRow.item.rank + " · " : "") + String(sideRow.item.title || "")
                             textFormat: Text.PlainText; color: theme.ink
                             font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight
@@ -466,9 +457,8 @@ Item {
                         Text {
                             objectName: face.current ? "vinylHeroSideSubtitle_" + sideRow.index : "vinylHeroHiddenSideSubtitle_" + face.index + "_" + sideRow.index
                             x: sideRow.textX; y: hero.narrow ? 16 : parent.height / 2 + 1; width: parent.width - x; height: 14
-                            text: face.slideData.kind === "forYou" ? [sideRow.kindLabel,Presentation.kind(sideRow.item)==="artists"
-                                    ? hero.genre(sideRow.item) : Presentation.artist(sideRow.item)].filter(Boolean).join(" · ")
-                                : face.slideData.kind==="topArtist" ? hero.genre(sideRow.item) : Presentation.artist(sideRow.item)
+                            visible: text.length > 0
+                            text: sideRow.subtitle
                             textFormat: Text.PlainText; color: hero.narrow ? theme.inkDim : theme.inkDimmer
                             font.family: theme.ui; font.pixelSize: 10; elide: Text.ElideRight
                         }

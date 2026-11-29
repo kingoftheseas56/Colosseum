@@ -1907,6 +1907,7 @@ int main(int argc, char *argv[]) {
     auto *vinylAlbumTorrents = new VinylAlbumTorrents(new TankorentSearchService(searchNam, &backendServices),
         torrentEngine, download, [sourceEnabled] { return sourceEnabled(QStringLiteral("colosseum.well.indexers")); },
         &backendServices);
+    vinylAlbumTorrents->setLedgerPath(instanceAppData + QStringLiteral("/vinyl/album-downloads.json"));
     engine.rootContext()->setContextProperty(QStringLiteral("VinylAlbumTorrents"), vinylAlbumTorrents);
 #ifdef COLOSSEUM_NUVIO_PLUGINS
     const QString nuvioDirectory = instanceAppData + QStringLiteral("/extensions/nuvio");

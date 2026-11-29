@@ -203,8 +203,8 @@ public:
         prune();
     }
     Q_INVOKABLE int requestPayload(const QString &lane,const QString &operation,const QString &value,const QVariantMap &payload){
-        static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","artistTopTracks","recordingMatch","populationCandidates","lyrics"};
-        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics"};
+        static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","artistTopTracks","recordingMatch","populationCandidates","lyrics","songAlbum"};
+        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics","song-album"};
         static const QStringList chartKinds{"songs","albums","artists"};
         static const QStringList wikiLists{"hot100-2025","global-200-2025","year-end-100-2025",
                                          "mainstream-rock-2020s","hot100-1990s"};
@@ -253,6 +253,8 @@ public:
         // Collections may read exact album metadata, never resolve playback or
         // take ownership of an existing browse/play/queue request.
         if(lane=="named-collections" && operation!="album")return -1;
+        // The corrected album of the playing song is one read-only lookup on its own lane.
+        if((lane=="song-album")!=(operation=="songAlbum")||(operation=="songAlbum"&&!payload.isEmpty()))return -1;
         cancel(lane);const int id=++m_serial;const bool home=homeOperation(operation);
         const bool discoverBrowse=operation=="browseCatalogue"
             &&QStringList{"vinyl","lastfm","jiosaavn"}.contains(payload.value("catalogueSource").toString());

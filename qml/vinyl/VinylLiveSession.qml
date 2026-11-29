@@ -29,6 +29,55 @@ Item {
     readonly property int playingIndex: activeQueueRow ? activeQueueRow.trackIndex : -1
     readonly property var tracks: shownEdition.discs[shownDisc] || []
     readonly property var playingTrack: (playingEdition.discs[playingDisc] || [])[playingIndex] || ({title:"", seconds:0})
+    // The album under the playing song. Catalogue rows are often filed under a
+    // single or have no album, so YouTube Music's own answer for the recording
+    // replaces a single-like name once it arrives; playback never waits for it.
+    property var songAlbums: ({})
+    property int songAlbumRevision: 0
+    property int songAlbumRequest: -1
+    property string songAlbumVideo: ""
+    readonly property var playingAlbum: { songAlbumRevision; return albumFor(playingEdition, playingTrack); }
+    function albumTitleKey(text) {
+        return String(text || "").toLowerCase().replace(/[(\[][^)\]]*[)\]]/g," ")
+            .replace(/\s+(?:feat|ft|featuring)\.?\s+.*$/,"").replace(/\s+-\s+.*$/,"").replace(/[^a-z0-9]+/g," ").trim();
+    }
+    function albumNeedsLookup(edition, track) {
+        if(!edition || !track || edition.origin!=="youtube-music" || !/^[A-Za-z0-9_-]{11}$/.test(String(track.videoId || ""))) return false;
+        var type=String(edition.sourceAlbum && edition.sourceAlbum.type || "");
+        return type==="Song" || type==="Playlist" || type==="Single" || type==="EP"
+            || albumTitleKey(edition.name)===albumTitleKey(track.title);
+    }
+    function albumFor(edition, track) {
+        var own={name:String(edition && edition.name || ""),browseId:String(edition && edition.browseId || ""),external:false};
+        if(!albumNeedsLookup(edition,track)) return own;
+        var found=songAlbums[track.videoId];
+        if(found && found.name) return {name:found.name,browseId:found.browseId || "",external:true};
+        var type=String(edition.sourceAlbum && edition.sourceAlbum.type || "");
+        if(type==="Song" || type==="Playlist")
+            return {name:String(track.albumName || ""),browseId:String(track.albumBrowseId || ""),external:true};
+        return own;
+    }
+    function requestPlayingAlbum() {
+        var track=playingTrack, video=String(track && track.videoId || "");
+        if(shuttingDown || !profileActive || !source || typeof source.request!=="function" || !albumNeedsLookup(playingEdition,track)) return;
+        if(songAlbums[video] !== undefined) {applyAlbumCorrection(video);return;}
+        if(songAlbumRequest>=0 && songAlbumVideo===video) return;
+        songAlbumVideo=video;
+        songAlbumRequest=source.request("song-album","songAlbum",video);
+    }
+    function applyAlbumCorrection(video) {
+        var found=songAlbums[video];
+        if(found && found.name && typeof backend.setAlbumCorrection==="function") backend.setAlbumCorrection(video,found.name);
+    }
+    function acceptSongAlbum(id, data, failure) {
+        if(id<0 || id!==songAlbumRequest) return;
+        songAlbumRequest=-1;
+        if(failure || !data || data.videoId!==songAlbumVideo) return;
+        var next=Object.assign({},songAlbums);
+        var album=data.album;
+        next[data.videoId]=album && typeof album.name==="string" && album.name.length ? {name:album.name,browseId:String(album.browseId || "")} : {};
+        songAlbums=next;songAlbumRevision++;applyAlbumCorrection(data.videoId);
+    }
     readonly property var queue: backend.rows
     readonly property int queueIndex: backend.activeIndex
     readonly property bool canPrevious: queueIndex>0 || (queueIndex>=0 && repeatMode==="all")
@@ -65,6 +114,7 @@ Item {
         root.tracePlaybackPhase("active-song");
         // Native queue/state notifications settle before capturing the new occurrence.
         Qt.callLater(root.snapshot);
+        Qt.callLater(root.requestPlayingAlbum);
     }
     readonly property real lastPlaybackAtMs: Number(backend.lastPlaybackAtMs)||0
     readonly property var radioContext: plainData(backend.radioContext) || ({})
@@ -632,6 +682,7 @@ Item {
             videoId:typeof t.videoId==="string" ? t.videoId : "",
             artists:(t.artists || artists).slice(),artistIds:(t.artistIds || []).slice(),
             available:t.available!==false,localPath:t.localPath || "",externalIds:t.externalIds || {},
+            albumName:typeof t.albumName==="string" ? t.albumName : "",albumBrowseId:typeof t.albumBrowseId==="string" ? t.albumBrowseId : "",
             disc:d,number:t.number || 0,lyrics:t.lyrics,notes:t.notes,credits:t.credits})));
         var seconds=ts.reduce((n,t)=>n+(Number(t.seconds)||0),0);
         return {id:edition.id || album.id,albumId:album.id,browseId:album.browseId || album.id,origin:album.origin || "local",
@@ -1261,6 +1312,7 @@ Item {
             data=root.plainData(data);
             if(lane.indexOf("search-")===0){root.acceptCataloguePage(lane,id,data,failure);return;}
             if(lane==="playlist-page"){root.acceptPlaylistPage(id,data,failure);return;}
+            if(lane==="song-album"){root.acceptSongAlbum(id,data,failure);return;}
             if(lane.indexOf("discover-")===0){root.acceptDiscovery(lane,id,data,failure);return;}
             if (lane==="browse" && id>=0 && id===root.browseRequest) {
                 root.browseRequest=-1;root.browseError=failure;

@@ -233,6 +233,7 @@ Item {
     // would be silently ignored — every row's button shows the tick instead of
     // offering a choice that can't be honored.
     property bool titleQueued: false
+    property string downloadError: ""
 
     function activateSource(index, sourceRows) {
         var available = sourceRows || sheet.visibleRows
@@ -251,7 +252,14 @@ Item {
             sheet.localMediaRequested(path)
             return
         }
-        if (sheet.mode !== "play") { if (row.homeServer) return; sheet.downloadRequested(row); sheet.hide() }
+        if (sheet.mode !== "play") {
+            if (row.homeServer) return
+            // A host that cannot start the download sets downloadError from its handler:
+            // the sheet then stays open and says why, instead of closing on a failure.
+            sheet.downloadError = ""
+            sheet.downloadRequested(row)
+            if (sheet.downloadError.length === 0) sheet.hide()
+        }
         else {
             var candidates = sheet.baseRows().filter(function(candidate) { return !candidate.vaultLocal })
             if (row.nuvio) {
@@ -428,6 +436,7 @@ Item {
         sheet.extFilter = "all";
         sheet.extMenuOpen = false;
         sheet.timedOut = false;
+        sheet.downloadError = "";
         sheet.refreshTitleQueued();
         sheet.loading = true;
         sheet.smartPlayCancelled = false;
@@ -963,6 +972,28 @@ Item {
             id: extTriggerKeyboard; anchors.fill: parent; pointerEnabled: false
             accessibleName: qsTr("Choose source provider"); focusRadius: topBar.radius
             onTriggered: sheet.openExtMenu(extTriggerKeyboard)
+        }
+    }
+
+    // Inline failure of a download pick (hosts set downloadError; the sheet stays open).
+    Rectangle {
+        objectName: "sourcesDownloadError"
+        visible: sheet.open && sheet.downloadError.length > 0
+        z: 5
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 28
+        width: Math.min(parent.width - 32, errorText.implicitWidth + 40)
+        height: errorText.implicitHeight + 24; radius: 14
+        color: Qt.rgba(0.10, 0.07, 0.07, 0.94)
+        border.width: 1; border.color: "#c98b8b"
+        Text {
+            id: errorText
+            objectName: "sourcesDownloadErrorText"
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 40)
+            wrapMode: Text.Wrap
+            text: sheet.downloadError
+            color: "#e6a3a3"; font.family: theme.ui; font.pixelSize: 14
         }
     }
 

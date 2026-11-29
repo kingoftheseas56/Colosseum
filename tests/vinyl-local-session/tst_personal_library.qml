@@ -211,6 +211,8 @@ TestCase {
             property var requests: []
             property var picks: []
             property var cancelled: []
+            property bool allowDownload: true
+            property string lastError: ""
             signal rowsReady(string handle, var rows)
             signal searchFinished(string handle, string error)
             signal albumReady(string profileScope, var paths)
@@ -220,7 +222,11 @@ TestCase {
                 return "search-" + requests.length;
             }
             function cancelSearch(handle) { cancelled = cancelled.concat([handle]); }
-            function downloadAlbum(row, scope) { picks = picks.concat([[row, scope]]); return true; }
+            function downloadAlbum(row, scope) {
+                picks = picks.concat([[row, scope]]);
+                if (!allowDownload) lastError = "Fixture refused the album.";
+                return allowDownload;
+            }
         }
     }
 
@@ -252,12 +258,41 @@ TestCase {
         compare(service.picks.length, 1);
         compare(service.picks[0][0].infoHash, result.infoHash);
         compare(service.picks[0][1], world.session.profileScope);
+        compare(service.picks[0][0].albumTitle, "Personal Test Album (Deluxe Edition)",
+                "the Downloads row is named after the album, not the torrent release");
+        compare(service.picks[0][0].albumArtist, "Personal Test Artist");
         compare(service.cancelled, ["search-2"]);
         compare(world.page, "album");
         service.albumReady(world.session.profileScope, [audioPath]);
         tryVerify(() => world.session.library.some(entry => entry.id !== rawAlbum.id), 5000,
                   "A completed album is imported via Vinyl's existing local library path");
         compare(world.page, "album", "A background import must not replace the album route");
+    }
+
+    function test_albumDownloadFailureKeepsSheetOpenWithInlineReason() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        service.allowDownload = false;
+        world.albumTorrentService = service;
+        const page = openAlbumFixture(rawAlbum);
+        clickAlbumAction(page, "vinylAlbumTankorent");
+        tryCompare(world, "albumSourcesOpen", true);
+        const sheet = findChild(world, "sourcesSheet");
+        service.rowsReady("search-1", [{ infoHash: "c".repeat(40), addonName: "Fixture", release: "Bad torrent",
+                                         seeders: 1, size: "1 MB", quality: "", streamKind: "Torrent" }]);
+        tryCompare(sheet, "rowCount", 1);
+        const row = findChild(sheet, "sourceRow_0");
+        verify(row && waitForRendering(row));
+        mouseClick(row);
+        compare(service.picks.length, 1);
+        wait(50);
+        verify(world.albumSourcesOpen, "a failed start must not close the sheet");
+        const message = findChild(sheet, "sourcesDownloadErrorText");
+        verify(message && message.visible);
+        compare(message.text, "Fixture refused the album.");
+        service.allowDownload = true;
+        mouseClick(row);
+        tryCompare(world, "albumSourcesOpen", false);
+        compare(service.picks.length, 2);
     }
 
     function test_savedSongCanBeSavedAndUnsavedThroughLibraryAdapter() {

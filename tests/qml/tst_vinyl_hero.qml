@@ -122,31 +122,84 @@ TestCase {
             verify(hero.slideKind !== "resume");
         }
     }
-    function test_sheetStoriesAndMissingMeta() {
-        compare(hero.story({kind:"topAlbum"}),"The most-played album across the charts this week. Start it from the top.");
-        compare(hero.story({kind:"topSong"}),"Top of the global song chart. Play it, or let it start a station that keeps going.");
-        compare(hero.story({kind:"forYou",item:{seedArtistRef:{name:"Nujabes"}}}),"");
-        compare(hero.story({kind:"forYou"}),"");
-        jump(3);
-        compare(findChild(hero,"vinylHeroStory").visible,false);
-        hero.width=360;
-        compare(findChild(hero,"vinylHeroStory").visible,false);
-        compare(hero.meta({kind:"topArtist",item:{kind:"artists"}}),"");
-        compare(hero.meta({kind:"topAlbum",item:{kind:"albums",artist:"Artist",year:2020,trackCount:10}}),"Artist · 2020 · 10 songs");
-        compare(hero.meta({kind:"topSong",item:{kind:"songs",artist:"Artist",albumTitle:"Album"}}),"Artist · from Album");
+    function test_artistLineOnly() {
+        compare(hero.artistLine({kind:"topArtist",item:{kind:"artists",title:"Artist"}}),"");
+        compare(hero.artistLine({kind:"topAlbum",item:{kind:"albums",artist:"Artist",year:2020,trackCount:10}}),"Artist");
+        compare(hero.artistLine({kind:"topSong",item:{kind:"songs",artist:"Artist",albumTitle:"Album"}}),"Artist");
+        compare(hero.artistLine({kind:"forYou",item:{kind:"albums"}}),"");
     }
-    function test_everySlideHasFourSideRowsAndForYouLabels() {
+    function allText(item, out) {
+        out = out || [];
+        if (item.visible === false) return out;
+        if (item.text !== undefined && String(item.text).length) out.push({name:String(item.objectName), text:String(item.text)});
+        for (var i = 0; i < item.children.length; ++i) allText(item.children[i], out);
+        return out;
+    }
+    function test_noEyebrowBlurbOrHeaderText() {
+        for (var i = 0; i < 4; ++i) {
+            jump(i);
+            var texts = allText(findChild(hero, "vinylHeroSlide"));
+            // Only the title, the artist line, side-row titles/artists and rank numbers remain.
+            for (var entry of texts)
+                verify(entry.text.indexOf("Fixture") === 0 || ["2", "3", "4", "5"].indexOf(entry.text) >= 0,
+                    hero.slideKind + " shows text: " + entry.text);
+            verify(findChild(hero, "vinylHeroStory") === null);
+        }
+        jump(0);
+        var ranks = allText(findChild(hero, "vinylHeroSlide")).filter(e => ["2", "3", "4", "5"].indexOf(e.text) >= 0);
+        compare(ranks.length, 4, "chart rank numbers stay");
+    }
+    function test_iconButtonsHaveTooltipsAndNames() {
+        var expected = [
+            [["vinylHeroPlay", "Play album"], ["vinylHeroSave", "Save"]],
+            [["vinylHeroPlay", "Play song"], ["vinylHeroRadio", "Start radio"]],
+            [["vinylHeroRadio", "Artist radio"]],
+            [["vinylHeroPlay", "Play"], ["vinylHeroNotForMe", "Not for me"]]];
+        for (var i = 0; i < 4; ++i) {
+            jump(i);
+            for (var pair of expected[i]) {
+                var button = findChild(hero, pair[0]);
+                verify(button !== null, pair[0]);
+                compare(button.accessibleName, pair[1]);
+                compare(button.tipText, pair[1]);
+                compare(button.width, button.height, "icon buttons are round");
+                compare(allText(button).length, 0, pair[0] + " must carry no text");
+                mouseMove(button);
+                tryCompare(button, "hovered", true);
+            }
+            compare(findChild(hero, "vinylHeroOpen"), null);
+        }
+    }
+    function test_saveHeartFillsWhenSaved() {
+        jump(0);
+        compare(findChild(hero, "vinylHeroSave").saved, false);
+        var next = groups();
+        next[0].item.saved = true;
+        hero.slides = next;
+        tryCompare(findChild(hero, "vinylHeroSave"), "saved", true);
+    }
+    function test_artworkAndTitleOpenTheItem() {
+        jump(0);
+        click("vinylHeroOpenCover");
+        compare(openSpy.count, 1); compare(openSpy.signalArguments[0][0].id, "topAlbum-main");
+        click("vinylHeroOpenTitle");
+        compare(openSpy.count, 2); compare(openSpy.signalArguments[1][0].id, "topAlbum-main");
+        jump(2);
+        click("vinylHeroOpenTitle");
+        compare(openSpy.signalArguments[2][0].id, "topArtist-main");
+        compare(playSpy.count, 0);
+    }
+    function test_everySlideHasFourSideRowsWithoutKindWords() {
         for (var i = 0; i < 4; ++i) {
             jump(i);
             for (var row = 0; row < 4; ++row) {
                 var tile = findChild(hero, "vinylHeroSideRow_" + row);
                 verify(tile !== null && tile.visible);
                 compare(tile.item.id, hero.slides[i].sideItems[row].id);
-                if (i === 3) {
-                    verify(tile.kindLabel.length > 0);
-                    var subtitle=findChild(hero,"vinylHeroSideSubtitle_"+row);
-                    compare(subtitle.text,row===2 ? "Artist" : tile.kindLabel+" · Fixture artist");
-                }
+                var subtitle = findChild(hero, "vinylHeroSideSubtitle_" + row);
+                var isArtist = (i === 2) || (i === 3 && row === 2);
+                compare(subtitle.text, isArtist ? "" : "Fixture artist");
+                compare(subtitle.visible, !isArtist);
             }
             compare(findChild(hero, "vinylHeroSideRow_4"), null);
         }
@@ -261,17 +314,17 @@ TestCase {
         compare(hero.currentSlide.item.cover, "");
     }
     function test_actionsKeepTypedItemsAndDistinctRadioDispatch() {
-        jump(0); click("vinylHeroPlay"); click("vinylHeroOpen"); click("vinylHeroSave");
+        jump(0); click("vinylHeroPlay"); click("vinylHeroOpenCover"); click("vinylHeroSave");
         compare(playSpy.count, 1); compare(playSpy.signalArguments[0][0].id, "topAlbum-main");
         compare(openSpy.count, 1); compare(saveSpy.count, 1);
         compare(saveSpy.signalArguments[0][0].id, "topAlbum-main");
         jump(1); click("vinylHeroPlay"); click("vinylHeroRadio");
         compare(playSpy.count, 2); compare(radioSpy.count, 1);
         compare(radioSpy.signalArguments[0][0].id, "topSong-main");
-        jump(2); click("vinylHeroRadio"); click("vinylHeroOpen");
+        jump(2); click("vinylHeroRadio"); click("vinylHeroOpenTitle");
         compare(radioSpy.count, 2); compare(openSpy.count, 2);
         compare(radioSpy.signalArguments[1][0].id, "topArtist-main");
-        jump(3); click("vinylHeroPlay"); click("vinylHeroOpen");
+        jump(3); click("vinylHeroPlay"); click("vinylHeroOpenCover");
         compare(playSpy.count, 3); compare(openSpy.count, 3);
         click("vinylHeroSideRow_0");
         compare(openSpy.signalArguments[3][0].id, "forYou-side-0");
@@ -350,7 +403,7 @@ TestCase {
             hero.width = size;
             tryCompare(hero, "height", size < 480 ? 440 : size < 760 ? 390 : 300);
             settle();
-            for (var name of ["vinylHeroPlay", "vinylHeroOpen", "vinylHeroNotForMe", "vinylHeroSideRow_3", "vinylHeroDot_3"]) {
+            for (var name of ["vinylHeroPlay", "vinylHeroOpenTitle", "vinylHeroNotForMe", "vinylHeroSideRow_3", "vinylHeroDot_3"]) {
                 var target = findChild(hero, name);
                 verify(target !== null && target.visible);
                 var at = target.mapToItem(hero, 0, 0);

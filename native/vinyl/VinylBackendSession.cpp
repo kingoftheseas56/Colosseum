@@ -135,6 +135,7 @@ qint64 VinylBackendSession::monotonicMs() {
 VinylBackendSession::VinylBackendSession(QObject *parent)
     : QObject(parent),m_backend(std::make_unique<Backend>(*this)) {
     m_deadline.setInterval(100);
+    connect(this,&VinylBackendSession::queueChanged,this,&VinylBackendSession::lyricsContextChanged);
     connect(&m_deadline,&QTimer::timeout,this,[this] {
         if(auto expired=m_backend->seeks.expire(monotonicMs())) {
             const auto target=position();
@@ -1297,6 +1298,13 @@ void VinylBackendSession::endPlayback(const QString &reason) {
     m_endingReason=reason;emit playbackEnding(reason=="natural-eof");
     endListeningFacts(reason=="natural-eof");
 }
+void VinylBackendSession::setAlbumCorrection(const QString &videoId,const QString &albumName) {
+    const auto name=albumName.trimmed().left(300);
+    if(videoId.isEmpty()||name.isEmpty()||m_albumCorrections.value(videoId)==name)return;
+    if(m_albumCorrections.size()>=256)m_albumCorrections.clear();
+    m_albumCorrections.insert(videoId,name);
+    emit lyricsContextChanged();
+}
 QVariantMap VinylBackendSession::lyricsContext() const {
     if(!m_profileActive||m_shutdown)return {};
     const auto row=activeRow(),edition=row.value("edition").toMap(),album=edition.value("sourceAlbum").toMap();
@@ -1307,7 +1315,9 @@ QVariantMap VinylBackendSession::lyricsContext() const {
     auto artists=track.value("artists").toStringList();
     if(artists.isEmpty())artists=edition.value("artists").toStringList();
     auto albumName=track.value("albumName").toString();
-    if(albumName.isEmpty()&&album.value("type")!="Song"&&album.value("type")!="Playlist")
+    const auto corrected=m_albumCorrections.value(track.value("videoId").toString());
+    if(!corrected.isEmpty())albumName=corrected;
+    else if(albumName.isEmpty()&&album.value("type")!="Song"&&album.value("type")!="Playlist")
         albumName=edition.value("name").toString();
     QVariantMap result{{"recording",recording},{"occurrenceId",row.value("queueId")},{"profileScope",m_profile},
         {"trackName",track.value("title")},{"artistName",artists.join(", ")},{"artistNames",artists},

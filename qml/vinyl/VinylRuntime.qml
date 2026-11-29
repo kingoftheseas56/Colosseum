@@ -1251,7 +1251,7 @@ Item {
         onVideoInteraction: if(root.videoDisplayed)root.revealVideoHud()
         backLabel:"Back";onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
         onPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
-        onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
+        onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(song.albumRef.external){if(song.albumRef.browseId.length)root.openAlbum(song.albumRef.browseId);return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
         DetailBar {
             id: songTitle
             backObjectName: song.titleBarHeight > 0 ? "vinylSongBack" : ""
@@ -1326,8 +1326,19 @@ Item {
             backdrop: root.chromeBackdrop
             querySource: root.albumTorrentService
             onDownloadRequested: row => {
-                const started = root.albumSourcesAllowed && querySource.downloadAlbum(row, session.profileScope);
-                session.downloadNotice = started ? qsTr("Album download started.") : qsTr("Could not start the album download.");
+                const release = session.shownEdition;
+                const named = Object.assign({}, row, {
+                    albumTitle: String(release.name || "").trim(),
+                    albumArtist: String((release.artists || []).join(", ") || release.artist || "").trim()
+                });
+                const started = root.albumSourcesAllowed && querySource.downloadAlbum(named, session.profileScope);
+                if (started) {
+                    // The sheet closes (SourcesSheet.activateSource) and the notice shows over the page.
+                    session.downloadNotice = qsTr("Album download started - follow it in Downloads.");
+                } else {
+                    // Stay open and say why, inline.
+                    downloadError = (querySource.lastError || "") || qsTr("Could not start the album download.");
+                }
             }
         }
     }
