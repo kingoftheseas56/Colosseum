@@ -22,6 +22,15 @@ Item {
     property real contentBottomInset: 0
     objectName: "biblioBookDetail"   // test-only seam: Lanista qml-get reads localPath/readError/pendingReadTransport
     property var book: ({})
+    property var vaultLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    readonly property string selectedVaultFileId: String(book.vaultFileId || "")
+    readonly property string vaultIdentityId: String(selectedVaultFileId ? book.vaultIdentityId || "" : book.id || "")
+    readonly property var vaultCopies: vaultLibrary && typeof vaultLibrary.ebookCopies === "function"
+        ? (vaultLibrary.revision, vaultLibrary.ebookCopies(vaultIdentityId, selectedVaultFileId)) : []
+    readonly property var preferredVaultCopy: selectedVaultFileId
+        ? vaultCopies.find(copy => copy.id === selectedVaultFileId)
+        : vaultCopies.find(copy => copy.available)
+    onVaultCopiesChanged: Qt.callLater(detail.refreshLocal)
     property Item backdrop
     property bool androidHost: Qt.platform.os === "android"
     property real safeAreaLeft: detail.SafeArea.margins.left
@@ -539,6 +548,10 @@ Item {
     }
     function _resolvePendingLookup(gen) {
         if (!detail._readIntentCurrent(gen) || detail.pendingReadTransport !== "lookup") return false
+        if (detail.preferredVaultCopy && detail.preferredVaultCopy.available) {
+            detail.readVaultCopy(detail.preferredVaultCopy)
+            return true
+        }
         detail.refreshLocal()
         if (detail.localPath.length) {
             var path = detail.localPath
@@ -590,6 +603,15 @@ Item {
     }
     function readBook() {
         detail.explicitEditionMd5 = ""
+        const local = detail.preferredVaultCopy
+        if (local && local.available) {
+            detail.readVaultCopy(local)
+            return
+        }
+        if (detail.selectedVaultFileId) {
+            detail.readError = qsTr("This copy is unavailable. Choose another source or reconnect its drive.")
+            return
+        }
         detail.refreshLocal()
         if (detail.localPath.length) {
             detail._invalidateReadIntent()
@@ -599,6 +621,19 @@ Item {
         }
         var gen = detail._beginReadIntent()
         detail._resolvePendingLookup(gen)
+    }
+
+    function readVaultCopy(copy) {
+        if (!copy || !detail.vaultLibrary) return
+        const confirmed = detail.vaultLibrary.ebookCopies(detail.vaultIdentityId, detail.selectedVaultFileId)
+            .find(current => current.id === copy.id && current.available)
+        if (!confirmed) {
+            detail.readError = qsTr("This copy is unavailable. Reconnect its drive and try again.")
+            return
+        }
+        detail._invalidateReadIntent()
+        detail.readError = ""
+        detail.readRequested(confirmed.path, Object.assign({}, detail.book, { id: confirmed.id }))
     }
     // Explicit Editions/Torrents actions are acquire-only. They deliberately invalidate any
     // foreground Read before starting, so their completion can only stop at Ready.
@@ -715,6 +750,11 @@ Item {
 
     // "Do I have a readable copy?" remains one book-level question across BOTH transports.
     function refreshLocal() {
+        const local = detail.preferredVaultCopy
+        if (detail.selectedVaultFileId || local) {
+            detail.localPath = local && local.available ? local.path : ""
+            return
+        }
         var p = ""
         var books = detail.booksRef
         if (books)
@@ -1085,11 +1125,17 @@ Item {
                     wrapMode: Text.WordWrap; lineHeight: 1.7
                 }
 
+                BiblioLocalCopies {
+                    width: Math.min(parent.width, 640)
+                    copies: detail.vaultCopies
+                    onCopyRequested: copy => detail.readVaultCopy(copy)
+                }
+
                 // ── Torrents — live federated indexer search; ranked best-match × seeders ──
                 Item { width: 1; height: 40; visible: detail.tankorentEnabled }
                 Text {
                     visible: detail.tankorentEnabled
-                    text: "TORRENTS" + (detail.torLoading ? "  ·  SEARCHING…"
+                    text: qsTr("TANKORENT") + (detail.torLoading ? "  ·  SEARCHING…"
                           : (detail.torrents.length > 0 ? "  ·  " + detail.torrents.length : "  ·  NONE"))
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.6
@@ -1119,7 +1165,7 @@ Item {
                             Text {
                                 anchors.left: parent.left; anchors.leftMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: detail.torLoading ? "Searching torrents…" : "No torrents found"
+                                text: detail.torLoading ? qsTr("Searching Tankorent…") : qsTr("No Tankorent sources found")
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                             }
                         }
@@ -1221,7 +1267,7 @@ Item {
                 Item { width: 1; height: 40 }
                 // ── Editions — live from LibGen (recreates TB2's scraper); click opens the download ──
                 Text {
-                    text: "EDITIONS" + (detail.edLoading ? "  ·  SEARCHING…"
+                    text: qsTr("LIBGEN") + (detail.edLoading ? "  ·  SEARCHING…"
                           : (detail.editions.length > 0 ? "  ·  " + detail.editions.length : "  ·  NONE"))
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.6

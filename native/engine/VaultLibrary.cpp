@@ -681,6 +681,135 @@ QVariantList VaultLibrary::shelfItems(const QString& kind, const QString& series
     return projectItems(kind, seriesKey, true);
 }
 
+static bool biblioFileAvailable(const VaultIndex::FileRow& row)
+{
+    if (row.away || row.errorState == QLatin1String("rejected"))
+        return false;
+    const QFileInfo file(row.path);
+    return file.isFile() && file.isReadable() && file.size() == row.size;
+}
+
+QVariantList VaultLibrary::ebookCopies(const QString& identityId, const QString& selectedFileId) const
+{
+    if (!m_index || m_index->isPreparingPersonalPaths() || (identityId.isEmpty() && selectedFileId.isEmpty()))
+        return {};
+    QString canonical = identityId;
+    if (!canonical.isEmpty() && !canonical.startsWith(QLatin1String("biblio:"))
+        && !canonical.startsWith(QLatin1String("epub:")))
+        canonical.prepend(QLatin1String("biblio:"));
+    QList<VaultIndex::FileRow> rows;
+    if (!selectedFileId.isEmpty()) {
+        const auto selected = m_index->rowForId(selectedFileId);
+        if (selected.id.isEmpty() || selected.kind != QLatin1String("book")
+            || (!canonical.isEmpty() && (selected.identitySuppressed || selected.identityId != canonical)))
+            return {};
+        if (canonical.isEmpty())
+            rows.append(selected);
+    }
+    if (!canonical.isEmpty())
+        rows = m_index->rowsForIdentity(canonical);
+
+    QVariantList copies;
+    for (const auto& row : rows) {
+        if (row.kind != QLatin1String("book") || (m_config && m_config->isHidden(row.id)))
+            continue;
+        const QFileInfo file(row.path);
+        const auto format = file.suffix().toLower();
+#ifdef Q_OS_ANDROID
+        const bool supported = format == QLatin1String("epub");
+#else
+        const bool supported = format != QLatin1String("djvu");
+#endif
+        const QVariantMap entry{
+            {QStringLiteral("id"), row.id}, {QStringLiteral("path"), row.path},
+            {QStringLiteral("folder"), file.absolutePath()}, {QStringLiteral("name"), file.fileName()},
+            {QStringLiteral("supported"), supported},
+            {QStringLiteral("available"), supported && biblioFileAvailable(row)}
+        };
+        if (row.id == selectedFileId)
+            copies.prepend(entry);
+        else
+            copies.append(entry);
+    }
+    return copies;
+}
+
+QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
+{
+    if (fileId.isEmpty() || !m_index || m_index->isPreparingPersonalPaths())
+        return {};
+    const auto selected = m_index->rowForId(fileId);
+    if (selected.kind != QLatin1String("audio") || (m_config && m_config->isHidden(fileId)))
+        return {};
+
+    const QFileInfo file(selected.path);
+    const QString folder = file.absolutePath();
+    static const QRegularExpression bookMarker(QStringLiteral(R"(\baudio[ _.-]*books?\b)"),
+                                                QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression numberedBook(QStringLiteral(R"(^Book[ ._-]+\d+[ ._-]+(.+)$)"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression chapter(QStringLiteral(R"(^Chapter[ ._-]+(\d+)\b)"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    const bool hasBookIdentity = !selected.identitySuppressed && selected.identityWorld == QLatin1String("Biblio")
+        && !selected.identityId.isEmpty();
+    if (!hasBookIdentity && file.suffix().compare(QLatin1String("m4b"), Qt::CaseInsensitive)
+        && !bookMarker.match(folder).hasMatch() && !bookMarker.match(file.completeBaseName()).hasMatch())
+        return {};
+
+    QList<VaultIndex::FileRow> tracks{selected};
+    QString title = selected.groupTitle;
+    QString sourceFolder = folder;
+    if (selected.groupKey.startsWith(QLatin1String("audio::"))) {
+        // The index already ordered the tagged recording and fenced edition and narrator.
+        tracks = m_index->rowsForGroup(selected.groupKey);
+        sourceFolder = selected.subtreePath;
+    } else if (const auto titleMatch = numberedBook.match(QFileInfo(folder).fileName()); titleMatch.hasMatch()
+               && chapter.match(file.completeBaseName()).hasMatch()) {
+        // An untagged recording may still publish as one row per chapter. Join only a
+        // unique sequence of explicitly numbered chapters inside this one book folder.
+        QMap<int, VaultIndex::FileRow> numbered;
+        for (const auto& row : m_index->rowsForKind(QStringLiteral("audio"))) {
+            if (row.rootPath != selected.rootPath || QFileInfo(row.path).absolutePath() != folder
+                || row.groupKey.startsWith(QLatin1String("audio::")))
+                continue;
+            if ((!row.identityId.isEmpty() && row.identityId != selected.identityId)
+                || row.identitySuppressed)
+                continue;
+            const auto match = chapter.match(QFileInfo(row.path).completeBaseName());
+            if (!match.hasMatch())
+                continue;
+            const int number = match.captured(1).toInt();
+            if (numbered.contains(number)) {
+                numbered.clear();
+                break;
+            }
+            numbered.insert(number, row);
+        }
+        if (numbered.size() > 1) {
+            tracks = numbered.values();
+            title = titleMatch.captured(1).trimmed();
+        }
+    }
+    if (tracks.isEmpty())
+        return {};
+    QStringList files;
+    bool available = true;
+    for (const auto& track : tracks) {
+        if (track.kind != QLatin1String("audio") || (m_config && m_config->isHidden(track.id))
+            || !biblioFileAvailable(track))
+            available = false;
+        files.append(track.path);
+    }
+    return {
+        {QStringLiteral("recordingKey"), QStringLiteral("vault-audiobook:") + tracks.first().id},
+        {QStringLiteral("title"), hasBookIdentity && !selected.identityTitle.isEmpty() ? selected.identityTitle : title},
+        {QStringLiteral("author"), selected.author}, {QStringLiteral("folder"), sourceFolder},
+        {QStringLiteral("name"), tracks.size() == 1 ? file.fileName() : QString()},
+        {QStringLiteral("fileCount"), tracks.size()}, {QStringLiteral("files"), files},
+        {QStringLiteral("available"), available}
+    };
+}
+
 QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seriesKey, bool shelf) const
 {
     if (!m_index)

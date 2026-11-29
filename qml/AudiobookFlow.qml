@@ -56,6 +56,22 @@ FocusScope {
                                 StackView.Immediate)
     }
 
+    function openVaultCopy(fileId, copy, cover, synopsis) {
+        clear()
+        routeStack.pushItem(bookPage, {
+            workId: "", vaultFileId: fileId, vaultTitle: copy.title, vaultAuthor: copy.author,
+            vaultCover: cover || "", vaultSynopsis: synopsis || ""
+        }, StackView.Immediate)
+    }
+
+    function openVaultListen(fileId, page) {
+        const copy = VaultLibrary.audiobookCopy(fileId)
+        if (!session || !copy.available || copy.recordingKey !== page.vaultCopy.recordingKey) return
+        const route = Object.assign({}, copy, { vaultFileId: fileId, coverUrl: page.vaultCover })
+        if (session.openFor(route.recordingKey, FlowData.playerBook(route, page.work), false, route.files))
+            routeStack.pushItem(playerPage, { route: route }, StackView.Immediate)
+    }
+
     function openReplacement(key, attempt, bookDetail) {
         if (!downloads || replacingDownload || !attempt) return false
         const row = downloads.activeDownloads().find(job => job.state === "failed"
@@ -282,6 +298,14 @@ FocusScope {
         Audiobook.AudiobookBookPage {
             id: detail
             required property string workId
+            property string vaultFileId
+            property string vaultTitle
+            property string vaultAuthor
+            property string vaultCover
+            property string vaultSynopsis
+            readonly property var vaultCopy: vaultFileId && typeof VaultLibrary !== "undefined"
+                ? (VaultLibrary.revision, VaultLibrary.audiobookCopy(vaultFileId)) : ({})
+            localCopies: vaultCopy.recordingKey ? [vaultCopy] : []
             property string selectedRecording
             property var download: null
             property string catalogueStatus
@@ -327,6 +351,10 @@ FocusScope {
             onQuitRequested: flow.quitRequested()
 
             function refresh() {
+                if (vaultFileId) {
+                    work = { title: vaultTitle, author: vaultAuthor, coverUrl: vaultCover, description: vaultSynopsis }
+                    return
+                }
                 const catalog = flow.catalog
                 const catalogueWork = catalog && workId ? catalog.work(workId) : {}
                 const next = catalogueWork.id || catalogueWork.workId || !download ? catalogueWork : {
@@ -441,6 +469,7 @@ FocusScope {
             onDownloadRequested: findSources()
             onEnableSourceRequested: flow.openExtensionsRequested()
             onCancelLookupRequested: cancelSourceLookup()
+            onLocalCopyRequested: flow.openVaultListen(vaultFileId, detail)
             onListenRequested: (key) => flow.openListen(key, detail.chosenUpload || {
                 workId: detail.workId, recordingId: detail.shownRecording.id, title: detail.built.title,
                 author: detail.built.authors, coverUrl: detail.coverUrl

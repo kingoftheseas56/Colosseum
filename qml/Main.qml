@@ -1716,7 +1716,12 @@ Window {
     // Vault identity door: reuse the already-owned world entry points. The Vault never edits a
     // world page or invents a second reader route; it only hands over a certain identity.
     function openVaultIdentity(identity) {
-        if (!identity || !identity.world || !identity.identityId) return
+        if (!identity || !identity.world) return
+        if (identity.world === "Biblio" && identity.medium) {
+            win.openVaultBiblio(identity)
+            return
+        }
+        if (!identity.identityId) return
         win.closeVaultPage()
         var source = String(identity.source || "")
         var sid = String(identity.identityId || "")
@@ -1735,6 +1740,31 @@ Window {
         } else if (identity.world === "Biblio") {
             win.openWorld("Biblio")
             win.openBook({ id: sid, title: identity.title || "", synopsis: identity.synopsis || "" })
+        }
+    }
+    function openVaultBiblio(identity) {
+        if (identity.medium === "audio") {
+            const copy = VaultLibrary.audiobookCopy(identity.fileId)
+            if (!copy.recordingKey) {
+                if (identity.offline)
+                    localLaunchToast.flash(qsTr("Reconnect the drive to open this audio file."), false)
+                else
+                    win.openLocalMedia([identity.path])
+                return
+            }
+            win.closeVaultPage()
+            win.openWorld("Biblio", "audiobooks")
+            audiobookFlow.openVaultCopy(identity.fileId, copy, identity.coverUrl, identity.synopsis)
+        } else if (identity.medium === "book") {
+            win.closeVaultPage()
+            win.openWorld("Biblio")
+            if (audiobookFlow.world && audiobookFlow.world.activeTab === "audiobooks")
+                audiobookFlow.world.activeTab = "discover"
+            audiobookFlow.clear()
+            win.openBook({ id: identity.identityId || identity.fileId, vaultFileId: identity.fileId,
+                           vaultIdentityId: identity.identityId, title: identity.title || "",
+                           author: identity.author || "", cover: identity.coverUrl || "",
+                           synopsis: identity.synopsis || "" })
         }
     }
     function closeWorld() {

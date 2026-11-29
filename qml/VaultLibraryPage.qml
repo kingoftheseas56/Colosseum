@@ -147,6 +147,15 @@ FocusScope {
     }
     function openRow(row) {
         if (!row) return
+        const firstFile = (row.items || [])[0]
+        if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
+            viewWorldRequested({
+                world: "Biblio", medium: row.nativeKind, fileId: firstFile.id,
+                path: firstFile.path, offline: row.offline, title: row.title, author: row.author,
+                coverUrl: row.coverUrl, synopsis: row.synopsis, identityId: row.identified ? row.identity.identityId : ""
+            })
+            return
+        }
         if (row.offline) { flash(row.serverId ? "Reconnect this server in the Sync Center." : "Drive not connected. Reconnect it to open this title."); return }
         if (row.serverId) {
             if (!adapter.homeServers || row.profileGeneration !== adapter.homeServers.profileGeneration) { flash("The server connection changed. Choose the title again."); adapter.refresh(); return }
@@ -166,6 +175,7 @@ FocusScope {
     }
     function resumeRow(row) {
         if (!row || row.offline) { openRow(row); return }
+        if (!row.serverId && row.nativeKind === "audio") { openRow(row); return }
         if (!row.serverId && row.resumeOffline) {
             flash("Drive not connected. Reconnect it to open this title."); return
         }

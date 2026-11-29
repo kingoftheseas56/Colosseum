@@ -59,6 +59,20 @@ TestCase {
     }
     SignalSpy { id: reads; signalName: "readRequested" }
     QtObject {
+        id: vault
+        property int revision: 0
+        property bool epubAvailable: true
+        function ebookCopies(identity, selected) {
+            if (identity !== "biblio:work" || selected !== "vault:epub") return []
+            return [
+                { id: "vault:epub", name: "Book.epub", folder: "/vault",
+                  path: "/vault/Book.epub", available: epubAvailable },
+                { id: "vault:pdf", name: "Book.pdf", folder: "/vault",
+                  path: "/vault/Book.pdf", available: true }
+            ]
+        }
+    }
+    QtObject {
         id: audiobooks
         property int downloads: 0
         property string downloadedKey: ""
@@ -98,6 +112,29 @@ TestCase {
         return item
     }
     function edition() { return { md5: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", format: "epub", best: true } }
+    function test_vault_source_keeps_selected_edition_and_checks_availability() {
+        const item = page(extensions)
+        vault.epubAvailable = true
+        item.vaultLibrary = vault
+        item.book = { id: "biblio:work", vaultIdentityId: "biblio:work", vaultFileId: "vault:epub",
+                      title: "Offline fixture", author: "Author" }
+        compare(item.vaultCopies.length, 2)
+        item.readBook()
+        compare(reads.count, 1)
+        compare(reads.signalArguments[0][0], "/vault/Book.epub")
+        compare(reads.signalArguments[0][1].id, "vault:epub")
+        const selected = item.preferredVaultCopy
+        vault.epubAvailable = false
+        item.readVaultCopy(selected)
+        compare(reads.count, 1)
+        ++vault.revision
+        item.readBook()
+        compare(reads.count, 1)
+        item.readVaultCopy(item.vaultCopies[1])
+        compare(reads.count, 2)
+        compare(reads.signalArguments[1][0], "/vault/Book.pdf")
+        compare(reads.signalArguments[1][1].id, "vault:pdf")
+    }
     function enable(value) {
         extensions.setRows([{ id: "colosseum.well.libgen", enabled: value },
                             { id: "colosseum.well.indexers", enabled: true },
