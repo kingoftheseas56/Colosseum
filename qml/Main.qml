@@ -1748,6 +1748,8 @@ Window {
             if (!copy.recordingKey) {
                 if (identity.offline)
                     localLaunchToast.flash(qsTr("Reconnect the drive to open this audio file."), false)
+                else if (identity.audiobook)
+                    localLaunchToast.flash(qsTr("This audiobook is no longer available in Vault."), false)
                 else
                     win.openLocalMedia([identity.path])
                 return

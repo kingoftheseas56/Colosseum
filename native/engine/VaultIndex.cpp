@@ -1,5 +1,6 @@
 #include "VaultIndex.h"
 
+#include "VaultInterpretation.h"
 #include "VaultKit.h" // CancellationToken
 
 #include <QFutureWatcher>
@@ -174,7 +175,7 @@ void carryUnchangedFacts(VaultIndex::FileRow& row, const QHash<QString, DurableF
     if (it == durable.constEnd() || it->size != row.size || it->mtimeMs != row.mtimeMs)
         return;
     const DurableFacts& prior = it.value();
-    if (row.kind == QLatin1String("audio") && prior.metadataSource == QLatin1String("Audio tags")) {
+    if (row.kind == QLatin1String("audio") && VaultInterpretation::hasAudioTagGroup(prior.groupKey)) {
         row.groupKey = prior.groupKey;
         row.subtreePath = prior.subtreePath;
         row.groupTitle = prior.groupTitle;

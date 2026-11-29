@@ -802,7 +802,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             } else if (prior != priorPaths.cend() && prior->size == row.size && prior->mtimeMs == row.mtimeMs) {
                 const QString sortKey = row.sortKey.isEmpty() ? VaultIndex::naturalSortKey(row.realName) : row.sortKey;
                 const bool taggedAudio = row.kind == QLatin1String("audio")
-                    && prior->metadataSource == QLatin1String("Audio tags");
+                    && VaultInterpretation::hasAudioTagGroup(prior->groupKey);
                 const bool sameGroup = taggedAudio || (prior->groupKey == row.groupKey
                     && prior->groupTitle == row.groupTitle && prior->subtreePath == row.subtreePath
                     && prior->subfolder == row.subfolder && prior->sortKey == sortKey

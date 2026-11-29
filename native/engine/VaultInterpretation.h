@@ -30,6 +30,15 @@ void applyGroups(QList<VaultIndex::FileRow>& rows,
 bool refreshIndexedComicGroups(VaultIndex& index, const QVariantMap& kindOverrides,
                                const QSet<QString>& syntheticRoots);
 
+bool isAudiobook(const VaultIndex::FileRow& row);
+bool refreshIndexedAudiobookGroups(VaultIndex& index, const QSet<QString>& syntheticRoots);
+
+inline constexpr QLatin1StringView taggedAudiobookPrefix("audiobook::tags::");
+inline bool hasAudioTagGroup(const QString& groupKey)
+{
+    return groupKey.startsWith(QLatin1String("audio::")) || groupKey.startsWith(taggedAudiobookPrefix);
+}
+
 struct AudioTags {
     QString title;
     QString album;

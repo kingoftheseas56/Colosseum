@@ -109,6 +109,130 @@ int fileTrackNumber(const QString& name)
     return expression.match(QFileInfo(name).completeBaseName()).captured(1).toInt();
 }
 
+constexpr QLatin1StringView audiobookPrefix("audiobook::");
+
+bool audiobookMarker(const QString& value)
+{
+    static const QRegularExpression marker(QStringLiteral(
+        R"(\b(?:audio[ ._-]*books?|(?:un)?abridged|gra(?:ph|hp)ic[ ._-]*audio)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return marker.match(value).hasMatch();
+}
+
+struct ChapterName {
+    int track = 0;
+    int chapter = 0;
+    QString edge;
+    bool interlude = false;
+};
+
+ChapterName chapterName(const QString& fileName)
+{
+    static const QRegularExpression chapter(QStringLiteral(R"(\b(?:chapter|chatper)[ ._-]+([0-9]{1,4})\b)"),
+                                            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression edge(QStringLiteral(
+        R"((?:^(?:[0-9]{1,4}[ ._-]+)?| - )(introduction|intro|prelude|prologue|epilogue|afterword|appendix|endnote|outro)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression interlude(QStringLiteral(R"(\binterlude[ ._-]+[0-9]{1,4}\b)"),
+                                              QRegularExpression::CaseInsensitiveOption);
+    const QString stem = QFileInfo(fileName).completeBaseName();
+    return {fileTrackNumber(fileName), chapter.match(stem).captured(1).toInt(),
+            edge.match(stem).captured(1).toLower(), interlude.match(stem).hasMatch()};
+}
+
+int chapterPosition(const ChapterName& name)
+{
+    if (name.chapter) return name.chapter;
+    static const QHash<QString, int> sections{
+        {QStringLiteral("introduction"), -3}, {QStringLiteral("intro"), -3}, {QStringLiteral("prelude"), -2},
+        {QStringLiteral("prologue"), -1}, {QStringLiteral("epilogue"), 10000}, {QStringLiteral("afterword"), 10001},
+        {QStringLiteral("appendix"), 10002}, {QStringLiteral("endnote"), 10003}, {QStringLiteral("outro"), 10004}};
+    return sections.value(name.edge);
+}
+
+void applyAudioGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationToken* cancel = nullptr)
+{
+    QHash<QPair<QString, QString>, QList<qsizetype>> folders;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        if (cancel && cancel->isCancelled()) return;
+        auto& row = rows[i];
+        if (row.kind != QLatin1String("audio")) continue;
+        // An album or an edition identified by tags already has its own recording boundary.
+        if (hasAudioTagGroup(row.groupKey))
+            continue;
+        const QFileInfo file(row.path);
+        const bool singleBook = file.suffix().compare(QLatin1String("m4b"), Qt::CaseInsensitive) == 0
+            || audiobookMarker(file.completeBaseName())
+            || (!row.identitySuppressed && row.identityWorld == QLatin1String("Biblio")
+                && !row.identityId.isEmpty());
+        const auto key = singleBook ? QString(audiobookPrefix) + row.path : row.path;
+        assignGroup(row, key, row.path, row.displayTitle);
+        row.sortKey = VaultIndex::naturalSortKey(row.realName);
+        // A self-contained M4B is a recording of its own, even beside numbered MP3s.
+        if (file.suffix().compare(QLatin1String("m4b"), Qt::CaseInsensitive) != 0)
+            folders[{row.rootPath, file.path()}].append(i);
+    }
+
+    static const QRegularExpression numberedBook(QStringLiteral(R"(^(?:book[ ._-]+)?[0-9]{1,4}[ ._-]+(.+)$)"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression genericFolder(QStringLiteral(R"(^(?:audio[ ._-]*books?|books?|audio|media|downloads)$)"),
+                                                  QRegularExpression::CaseInsensitiveOption);
+    for (auto folder = folders.cbegin(); folder != folders.cend(); ++folder) {
+        if (cancel && cancel->isCancelled()) return;
+        const auto& members = folder.value();
+        if (members.size() < 2) continue;
+        const auto& [rootPath, scope] = folder.key();
+        const QString folderName = QFileInfo(scope).fileName();
+        if (folderName.isEmpty() || genericFolder.match(folderName).hasMatch()) continue;
+        const auto numbered = numberedBook.match(folderName);
+        const bool explicitBook = numbered.hasMatch() && folderName.startsWith(QLatin1String("book"), Qt::CaseInsensitive);
+        QList<ChapterName> names;
+        QSet<int> tracks;
+        QSet<int> chapters;
+        QSet<QString> identities;
+        int chapterFiles = 0;
+        bool bookEdge = false;
+        bool namedRecording = audiobookMarker(scope);
+        for (qsizetype index : members) {
+            const auto& row = rows.at(index);
+            const auto name = chapterName(row.realName);
+            if (name.chapter || name.interlude || !name.edge.isEmpty()) names.append(name);
+            if (name.track) tracks.insert(name.track);
+            if (name.chapter) {
+                chapters.insert(name.chapter);
+                ++chapterFiles;
+            }
+            if (!row.identitySuppressed && !row.identityId.isEmpty()) identities.insert(row.identityId);
+            namedRecording = namedRecording || audiobookMarker(row.realName);
+            bookEdge = bookEdge || name.edge == QLatin1String("prelude") || name.edge == QLatin1String("prologue")
+                || name.edge == QLatin1String("epilogue") || name.edge == QLatin1String("afterword");
+        }
+        // A sequence of numbers by itself also describes a music album. Require
+        // independent book evidence and at least two explicitly named chapters.
+        if (names.size() != members.size() || identities.size() > 1
+            || chapters.size() < 2 || chapters.size() != chapterFiles
+            || (!namedRecording && !bookEdge && !explicitBook))
+            continue;
+        const bool orderedTracks = tracks.size() == members.size();
+        QList<int> positions;
+        QSet<int> used;
+        for (const auto& name : std::as_const(names)) {
+            const int position = orderedTracks ? name.track : chapterPosition(name);
+            if (!position || used.contains(position)) break;
+            used.insert(position);
+            positions.append(position);
+        }
+        if (positions.size() != members.size()) continue;
+        const QString title = numbered.hasMatch() ? numbered.captured(1).trimmed() : folderName;
+        const auto key = derivedKey(QString(audiobookPrefix), scope, {rootPath});
+        for (qsizetype i = 0; i < members.size(); ++i) {
+            auto& row = rows[members.at(i)];
+            assignGroup(row, key, scope, title);
+            row.sortKey = orderNumber(QString::number(positions.at(i) + 4)) + QLatin1Char('/') + fileOrder(row);
+        }
+    }
+}
+
 QString comicScope(const VaultIndex::FileRow& row, const ReadingUnits& units)
 {
     const QFileInfo file(row.path);
@@ -217,6 +341,7 @@ ReadingUnits readingUnits(const QString& fileName)
 void applyGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationToken* cancel,
                  const QSet<QString>& preserveComicPaths)
 {
+    applyAudioGroups(rows, cancel);
     // Counts are keyed by literal parent and conservatively folded stem. Never
     // use catalogue normalization to decide membership or update file IDs.
     QHash<QString, QHash<QString, int>> numberedSiblings;
@@ -241,10 +366,6 @@ void applyGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationT
     for (qsizetype i = 0; i < rows.size(); ++i) {
         if (cancel && cancel->isCancelled()) return;
         auto& row = rows[i];
-        if (row.kind == QLatin1String("audio")) {
-            assignGroup(row, row.path, row.path, row.displayTitle);
-            continue;
-        }
         if (row.kind == QLatin1String("video")
             && VaultKit::videoEpisodeContext(row.path).conflict) {
             assignGroup(row, row.path, row.path, row.displayTitle);
@@ -315,6 +436,40 @@ bool refreshIndexedComicGroups(VaultIndex& index, const QVariantMap& kindOverrid
     return changed.isEmpty() || index.upsertMany(changed);
 }
 
+bool isAudiobook(const VaultIndex::FileRow& row)
+{
+    if (row.kind != QLatin1String("audio")) return false;
+    if (row.groupKey.startsWith(audiobookPrefix)) return true;
+    if (!row.identitySuppressed && row.identityWorld == QLatin1String("Biblio") && !row.identityId.isEmpty())
+        return true;
+    // Legacy tag groups predate the recording prefix. Keep established copies
+    // browseable when the path or container independently identifies the medium.
+    const QFileInfo file(row.path);
+    return file.suffix().compare(QLatin1String("m4b"), Qt::CaseInsensitive) == 0
+        || audiobookMarker(file.completeBaseName())
+        || (row.groupKey.startsWith(QLatin1String("audio::")) && audiobookMarker(file.path()));
+}
+
+bool refreshIndexedAudiobookGroups(VaultIndex& index, const QSet<QString>& syntheticRoots)
+{
+    auto rows = index.rowsForKind(QStringLiteral("audio"));
+    rows.removeIf([&](const VaultIndex::FileRow& row) {
+        return syntheticRoots.contains(VaultLocation::normalize(row.rootPath));
+    });
+    const auto priorRows = rows;
+    applyAudioGroups(rows);
+    QList<VaultIndex::FileRow> changed;
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        const auto& row = rows.at(i);
+        const auto& prior = priorRows.at(i);
+        if (row.groupKey != prior.groupKey || row.groupTitle != prior.groupTitle
+            || row.subtreePath != prior.subtreePath || row.subfolder != prior.subfolder
+            || row.sortKey != prior.sortKey)
+            changed.append(row);
+    }
+    return changed.isEmpty() || index.upsertMany(changed);
+}
+
 void applyAudioTags(QList<VaultIndex::FileRow>& rows, const QHash<QString, AudioTags>& tags)
 {
     for (auto& row : rows) {
@@ -339,12 +494,20 @@ void applyAudioTags(QList<VaultIndex::FileRow>& rows, const QHash<QString, Audio
         const QString title = (tag->album.isEmpty() && book ? tag->title : tag->album).trimmed();
         const QString credit = (book && tag->albumArtist.isEmpty() ? tag->artist : tag->albumArtist).trimmed();
         if (!tag->title.trimmed().isEmpty()) row.displayTitle = tag->title.trimmed();
+        if (row.groupKey.startsWith(audiobookPrefix) && row.subtreePath != row.path) {
+            // Tags arrive incrementally. Keep the chapter sequence intact when
+            // only part of a folder has useful album or genre data.
+            if (book && !credit.isEmpty()) row.author = credit;
+            continue;
+        }
+        if (!book && file.suffix().compare(QLatin1String("m4b"), Qt::CaseInsensitive) == 0)
+            continue;
         if (title.isEmpty() || credit.isEmpty() || (!music && !book)) {
             if (!row.displayTitle.isEmpty()) row.groupTitle = row.displayTitle;
             continue;
         }
         const QString role = book ? QStringLiteral("book") : QStringLiteral("album");
-        const QString key = derivedKey(QStringLiteral("audio::"), scope,
+        const QString key = derivedKey(book ? QString(taggedAudiobookPrefix) : QStringLiteral("audio::"), scope,
             {role, folded(title), folded(credit), book ? folded(tag->narrator) : QString(),
              folded(tag->date), folded(tag->language), folded(tag->edition), QString::number(disc.total)});
         assignGroup(row, key, scope, title);

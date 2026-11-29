@@ -66,6 +66,7 @@ function normalize(group, items, structure, hidden, detail, shelf) {
         identityId: identityId, source: group.identSource || first.identitySource || "", title: adoptedTitle || title,
         coverUrl: cover, type: show ? "series" : "movie", synopsis: group.synopsis || first.synopsis || "" }
     return { id: kind === "comic" || kind === "audio" ? key : identityId || first.id || key, seriesKey: key, key: key, kind: kind, nativeKind: group.kind,
+        audiobook: group.audiobook === true,
         title: title || "Unmatched", matchTitle: localTitle, author: first.author || "", epubCopyKey: epubCopyKey,
         year: group.identityYear || first.identityYear || detail.year || 0, subtitle: first.author || "",
         poster: cover, cover: cover, coverUrl: cover, backdrop: group.backdropUrl || "", logo: group.logoUrl || "", synopsis: identity.synopsis,

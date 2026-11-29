@@ -28,6 +28,8 @@ private slots:
     void existingComicIndexKeepsFileFactsWhenGrouped();
     void videoSeasonsPreserveTitleAndConflicts();
     void mixedFilesRemainOpenableGroups();
+    void audioChaptersGroupByRecordingInPlaybackOrder();
+    void indexedAudioGroupsRefreshWithoutChangingFileFacts();
     void audioTagsGroupWithinDiscNeighborhood();
     void audioTagsAbstainOnWeakOrConflictingEvidence();
 };
@@ -247,6 +249,80 @@ void VaultInterpretationTest::audioTagsGroupWithinDiscNeighborhood()
     QVERIFY(rows[2].groupKey != rows[3].groupKey);
     QVERIFY(rows[2].sortKey < rows[1].sortKey);
     QVERIFY(rows[1].sortKey < rows[0].sortKey);
+    QVERIFY(!VaultInterpretation::isAudiobook(rows[0]));
+}
+
+void VaultInterpretationTest::audioChaptersGroupByRecordingInPlaybackOrder()
+{
+    QList rows{
+        file("01 A Book/10 Interlude 1.mp3", "audio"),
+        file("01 A Book/02 Chapter 1.mp3", "audio"),
+        file("01 A Book/01 Prologue.mp3", "audio"),
+        file("01 A Book/11 Chapter 2.mp3", "audio"),
+        file("A Book (GraphicAudio)/01 A Book (GraphicAudio) - Chapter 1.mp3", "audio"),
+        file("A Book (GraphicAudio)/02 A Book (GraphicAudio) - Chapter 2.mp3", "audio"),
+        file("Audiobooks/Book 07 - Another Book/Epilogue.mp3", "audio"),
+        file("Audiobooks/Book 07 - Another Book/Chapter 9.mp3", "audio"),
+        file("Audiobooks/Book 07 - Another Book/Chapter 10.mp3", "audio"),
+        file("Numbered Songs/01 First.mp3", "audio"),
+        file("Numbered Songs/02 Second.mp3", "audio"),
+        file("01 Another Album/01 Chapter 1.mp3", "audio"),
+        file("01 Another Album/02 Chapter 2.mp3", "audio"),
+        file("Audiobooks/Conflicting Copies/01 Chapter 1.mp3", "audio"),
+        file("Audiobooks/Conflicting Copies/02 Chapter 2.mp3", "audio"),
+        file("Audiobooks/Conflicting Copies/03 Chapter 1.mp3", "audio")
+    };
+    VaultInterpretation::applyGroups(rows);
+    for (int i = 0; i < 4; ++i) {
+        QCOMPARE(rows[i].groupKey, rows[0].groupKey);
+        QCOMPARE(rows[i].groupTitle, QStringLiteral("A Book"));
+        QVERIFY(VaultInterpretation::isAudiobook(rows[i]));
+    }
+    QVERIFY(rows[2].sortKey < rows[1].sortKey);
+    QVERIFY(rows[1].sortKey < rows[0].sortKey);
+    QVERIFY(rows[0].sortKey < rows[3].sortKey);
+    QCOMPARE(rows[4].groupKey, rows[5].groupKey);
+    QVERIFY(rows[4].groupKey != rows[0].groupKey);
+    QCOMPARE(rows[6].groupKey, rows[7].groupKey);
+    QCOMPARE(rows[6].groupKey, rows[8].groupKey);
+    QCOMPARE(rows[6].groupTitle, QStringLiteral("Another Book"));
+    QVERIFY(rows[7].sortKey < rows[8].sortKey);
+    QVERIFY(rows[8].sortKey < rows[6].sortKey);
+    for (int i = 9; i < rows.size(); ++i) {
+        QCOMPARE(rows[i].groupKey, rows[i].path);
+        QVERIFY(!VaultInterpretation::isAudiobook(rows[i]));
+    }
+}
+
+void VaultInterpretationTest::indexedAudioGroupsRefreshWithoutChangingFileFacts()
+{
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    VaultIndex index(temporary.filePath("index.sqlite"));
+    QVERIFY(index.isOpen());
+    QList rows{file("Book 01 - A Book/Chapter 10.mp3", "audio"),
+               file("Book 01 - A Book/Chapter 2.mp3", "audio")};
+    for (auto& row : rows) {
+        row.groupKey = row.path;
+        row.subtreePath = row.path;
+        row.groupTitle = row.displayTitle;
+        row.metadataSource = QStringLiteral("Audio tags");
+        row.identityId = QStringLiteral("biblio:test");
+        row.identityWorld = QStringLiteral("Biblio");
+        row.away = true;
+    }
+    QVERIFY(index.upsertMany(rows));
+    QVERIFY(VaultInterpretation::refreshIndexedAudiobookGroups(index, {}));
+    const auto refreshed = index.rowForId(rows[0].id);
+    const auto ordered = index.rowsForGroup(refreshed.groupKey);
+    QCOMPARE(ordered.size(), 2);
+    QCOMPARE(ordered.first().id, rows[1].id);
+    QCOMPARE(ordered.last().id, rows[0].id);
+    QCOMPARE(refreshed.identityId, rows[0].identityId);
+    QCOMPARE(refreshed.metadataSource, rows[0].metadataSource);
+    QVERIFY(refreshed.away);
+    QVERIFY(VaultInterpretation::refreshIndexedAudiobookGroups(index, {}));
+    QCOMPARE(index.rowForId(rows[0].id).groupKey, refreshed.groupKey);
 }
 
 void VaultInterpretationTest::audioTagsAbstainOnWeakOrConflictingEvidence()
@@ -263,11 +339,13 @@ void VaultInterpretationTest::audioTagsAbstainOnWeakOrConflictingEvidence()
         tag.track = QString::number(i + 1);
     }
     VaultInterpretation::applyGroups(rows);
-    const QString unclassified = rows[2].groupKey;
+    const QString standalone = rows[2].groupKey;
     VaultInterpretation::applyAudioTags(rows, tags);
     QCOMPARE(rows[0].groupKey, rows[3].groupKey);
     QVERIFY(rows[0].groupKey != rows[1].groupKey);
-    QCOMPARE(rows[2].groupKey, unclassified);
+    QCOMPARE(rows[2].groupKey, standalone);
+    QVERIFY(VaultInterpretation::isAudiobook(rows[0]));
+    QVERIFY(VaultInterpretation::isAudiobook(rows[2]));
 }
 
 QTEST_GUILESS_MAIN(VaultInterpretationTest)

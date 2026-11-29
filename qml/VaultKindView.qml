@@ -49,7 +49,7 @@ Item {
     Timer { id: demandTimer; interval: 60; onTriggered: view.prioritizeVisibleArtwork() }
     Theme { id: theme }
     Text { id: heading; text: view.title; color: theme.ink; font.family: theme.display; font.pixelSize: 40 }
-    Text { y: 53; width: parent.width; text: view.subtitle || (view.rows.length + (view.rows.length === 1 ? " title" : " titles") + (view.kind === "book" ? " · opens in Biblio’s reader" : view.kind === "comic" ? " · opens in Tankoban’s reader" : view.kind === "audio" ? "" : " · opens in Theatre")); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
+    Text { y: 53; width: parent.width; text: view.subtitle || (view.rows.length + (view.rows.length === 1 ? " title" : " titles") + (view.kind === "book" ? " · opens in Biblio’s reader" : view.kind === "comic" ? " · opens in Tankoban’s reader" : view.kind === "audiobooks" ? qsTr(" · opens in Biblio") : view.kind === "audio" ? "" : " · opens in Theatre")); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
     Row {
         y: 80; spacing: 12
         DiscoverPicker {

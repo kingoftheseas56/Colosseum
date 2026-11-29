@@ -23,7 +23,7 @@ Flickable {
     readonly property var shelfKinds: [
         {kind: "movie", title: qsTr("Movies")}, {kind: "show", title: qsTr("Shows")},
         {kind: "book", title: qsTr("Books")}, {kind: "comic", title: qsTr("Comics")},
-        {kind: "audio", title: qsTr("Audio")}
+        {kind: "audiobooks", title: qsTr("Audiobooks")}, {kind: "audio", title: qsTr("Audio")}
     ]
     property var mountedKinds: ({})
     function mountShelves() {

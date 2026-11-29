@@ -162,6 +162,8 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         }
         if (!VaultInterpretation::refreshIndexedComicGroups(*m_index, m_config->kindOverrides(), syntheticRoots))
             qWarning() << "Vault could not refresh indexed comic groups";
+        if (!VaultInterpretation::refreshIndexedAudiobookGroups(*m_index, syntheticRoots))
+            qWarning() << "Vault could not refresh indexed audiobook groups";
     }
 
     // Browse-artwork execution plan, Slice 3 part 2 — owned, parented to `this` (same lifetime
@@ -588,6 +590,9 @@ QVariantList VaultLibrary::series(const QString& kind) const
         s.insert(QStringLiteral("awayCount"), m.value(QStringLiteral("awayCount")));
         s.insert(QStringLiteral("errorCount"), m.value(QStringLiteral("errorCount")));
         s.insert(QStringLiteral("subtreePath"), m.value(QStringLiteral("subtreePath")));
+        if (kind == QLatin1String("audio"))
+            s.insert(QStringLiteral("audiobook"),
+                     std::any_of(groupRows.cbegin(), groupRows.cend(), VaultInterpretation::isAudiobook));
         if (kind == QLatin1String("video")) {
             const bool localSeries = std::any_of(groupRows.cbegin(), groupRows.cend(), [](const auto& row) {
                 return row.groupKey != row.path && (!VaultKit::episodeSeriesTitle(row.realName).isEmpty()
@@ -819,57 +824,12 @@ QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
     if (fileId.isEmpty() || !m_index || m_index->isPreparingPersonalPaths())
         return {};
     const auto selected = m_index->rowForId(fileId);
-    if (selected.kind != QLatin1String("audio") || (m_config && m_config->isHidden(fileId)))
+    if (!VaultInterpretation::isAudiobook(selected) || (m_config && m_config->isHidden(fileId)))
         return {};
 
     const QFileInfo file(selected.path);
-    const QString folder = file.absolutePath();
-    static const QRegularExpression bookMarker(QStringLiteral(R"(\baudio[ _.-]*books?\b)"),
-                                                QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression numberedBook(QStringLiteral(R"(^Book[ ._-]+\d+[ ._-]+(.+)$)"),
-                                                 QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression chapter(QStringLiteral(R"(^Chapter[ ._-]+(\d+)\b)"),
-                                           QRegularExpression::CaseInsensitiveOption);
-    const bool hasBookIdentity = !selected.identitySuppressed && selected.identityWorld == QLatin1String("Biblio")
-        && !selected.identityId.isEmpty();
-    if (!hasBookIdentity && file.suffix().compare(QLatin1String("m4b"), Qt::CaseInsensitive)
-        && !bookMarker.match(folder).hasMatch() && !bookMarker.match(file.completeBaseName()).hasMatch())
-        return {};
-
-    QList<VaultIndex::FileRow> tracks{selected};
-    QString title = selected.groupTitle;
-    QString sourceFolder = folder;
-    if (selected.groupKey.startsWith(QLatin1String("audio::"))) {
-        // The index already ordered the tagged recording and fenced edition and narrator.
-        tracks = m_index->rowsForGroup(selected.groupKey);
-        sourceFolder = selected.subtreePath;
-    } else if (const auto titleMatch = numberedBook.match(QFileInfo(folder).fileName()); titleMatch.hasMatch()
-               && chapter.match(file.completeBaseName()).hasMatch()) {
-        // An untagged recording may still publish as one row per chapter. Join only a
-        // unique sequence of explicitly numbered chapters inside this one book folder.
-        QMap<int, VaultIndex::FileRow> numbered;
-        for (const auto& row : m_index->rowsForKind(QStringLiteral("audio"))) {
-            if (row.rootPath != selected.rootPath || QFileInfo(row.path).absolutePath() != folder
-                || row.groupKey.startsWith(QLatin1String("audio::")))
-                continue;
-            if ((!row.identityId.isEmpty() && row.identityId != selected.identityId)
-                || row.identitySuppressed)
-                continue;
-            const auto match = chapter.match(QFileInfo(row.path).completeBaseName());
-            if (!match.hasMatch())
-                continue;
-            const int number = match.captured(1).toInt();
-            if (numbered.contains(number)) {
-                numbered.clear();
-                break;
-            }
-            numbered.insert(number, row);
-        }
-        if (numbered.size() > 1) {
-            tracks = numbered.values();
-            title = titleMatch.captured(1).trimmed();
-        }
-    }
+    // Shelf, local copy and the native player consume the same indexed membership and order.
+    const auto tracks = m_index->rowsForGroup(selected.groupKey);
     if (tracks.isEmpty())
         return {};
     QStringList files;
@@ -882,8 +842,10 @@ QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
     }
     return {
         {QStringLiteral("recordingKey"), QStringLiteral("vault-audiobook:") + tracks.first().id},
-        {QStringLiteral("title"), hasBookIdentity && !selected.identityTitle.isEmpty() ? selected.identityTitle : title},
-        {QStringLiteral("author"), selected.author}, {QStringLiteral("folder"), sourceFolder},
+        {QStringLiteral("title"), !selected.identitySuppressed && !selected.identityTitle.isEmpty()
+             ? selected.identityTitle : selected.groupTitle},
+        {QStringLiteral("author"), selected.author},
+        {QStringLiteral("folder"), selected.subtreePath == selected.path ? file.absolutePath() : selected.subtreePath},
         {QStringLiteral("name"), tracks.size() == 1 ? file.fileName() : QString()},
         {QStringLiteral("fileCount"), tracks.size()}, {QStringLiteral("files"), files},
         {QStringLiteral("available"), available}

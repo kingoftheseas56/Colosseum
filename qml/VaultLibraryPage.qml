@@ -151,6 +151,7 @@ FocusScope {
         if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
             viewWorldRequested({
                 world: "Biblio", medium: row.nativeKind, fileId: firstFile.id,
+                audiobook: row.audiobook,
                 path: firstFile.path, offline: row.offline, title: row.title, author: row.author,
                 coverUrl: row.coverUrl, synopsis: row.synopsis, identityId: row.identified ? row.identity.identityId : ""
             })
@@ -563,7 +564,7 @@ FocusScope {
             scanActive: root.adapter.indexing
             heroRows: root.adapter.heroItems; continueRows: root.adapter.continueItems
             kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books,
-                comic: root.adapter.comics, audio: root.adapter.audio })
+                comic: root.adapter.comics, audiobooks: root.adapter.audiobooks, audio: root.adapter.audio })
             onArtworkDemand: keys => root.adapter.call("prioritizeShelfArtwork", [keys], null)
             onActivated: row => root.openRow(row)
             onDetailsRequested: row => root.openRow(row)
@@ -584,8 +585,8 @@ FocusScope {
     Component {
         id: kindComponent
         VaultKindView {
-            kind: ({ movies: "movie", shows: "show", books: "book", comics: "comic", audio: "audio" })[root.currentView] || "movie"
-            title: ({ movies: "Movies", shows: "Shows", books: "Books", comics: "Comics", audio: qsTr("Audio") })[root.currentView] || "Library"
+            kind: ({ movies: "movie", shows: "show", books: "book", comics: "comic", audiobooks: "audiobooks", audio: "audio" })[root.currentView] || "movie"
+            title: ({ movies: "Movies", shows: "Shows", books: "Books", comics: "Comics", audiobooks: qsTr("Audiobooks"), audio: qsTr("Audio") })[root.currentView] || "Library"
             rows: root.adapter.rowsForKind(kind)
             onActivated: row => root.openRow(row)
             onHideRequested: row => root.adapter.hide(row)

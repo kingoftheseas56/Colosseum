@@ -13,6 +13,7 @@ QtObject {
     property var books: []
     property var comics: []
     property var audio: []
+    property var audiobooks: []
     property var continueItems: []
     property var heroItems: []
     property var unmatchedItems: []
@@ -23,7 +24,8 @@ QtObject {
     property var serverGroups: ({})
     readonly property var providers: providerProjection()
     property var allItems: []
-    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length, comics: comics.length, audio: audio.length,
+    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length, comics: comics.length,
+                              audio: audio.length, audiobooks: audiobooks.length,
                               unmatched: unmatchedItems.length, hidden: hiddenItems.length })
     readonly property bool indexing: !!(library && library.scanning)
     readonly property bool firstFolderIndexing: indexing && !!library.firstFolderIndexing
@@ -246,7 +248,8 @@ QtObject {
         publishShelf("shows", rows.filter(function(r) { return r.kind === "show" }))
         publishShelf("books", rows.filter(function(r) { return r.kind === "book" }))
         publishShelf("comics", rows.filter(function(r) { return r.kind === "comic" }))
-        publishShelf("audio", rows.filter(function(r) { return r.kind === "audio" }))
+        publishShelf("audiobooks", rows.filter(function(r) { return r.kind === "audio" && r.audiobook }))
+        publishShelf("audio", rows.filter(function(r) { return r.kind === "audio" && !r.audiobook }))
         updateHighlights(refreshHighlights)
     }
     function retainRowOrder(previous, rows) {
@@ -384,6 +387,7 @@ QtObject {
         if (kind === "book" || kind === "books") return books
         if (kind === "comic" || kind === "comics") return comics
         if (kind === "audio") return audio
+        if (kind === "audiobooks") return audiobooks
         if (kind === "hidden") return hiddenItems
         if (kind === "unmatched" || kind === "needs-match") return unmatchedItems
         return allItems
