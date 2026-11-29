@@ -76,8 +76,9 @@ function playerBook(item, work) {
     var recordingId = item.audiosiloRecordingId || item.recordingId
     var recording = (work.recordings || []).find(function(record) { return record.id === recordingId }) || {}
     var series = work.series && work.series[0]
-    var cover = recording.coverUrl || work.coverUrl || work.cover || item.coverUrl || item.cover
-    if (!cover && work.recordings)
+    var cover = item.vaultFileId ? item.coverUrl
+        : recording.coverUrl || work.coverUrl || work.cover || item.coverUrl || item.cover
+    if (!cover && !item.vaultFileId && work.recordings)
         cover = (work.recordings.find(function(edition) { return edition.coverUrl }) || {}).coverUrl
     return {
         id: work.id || item.workId || item.recordingKey,

@@ -138,7 +138,6 @@
 #include "dlna/DlnaLibrary.h"
 #include "dlna/DlnaServer.h"
 #endif
-#include "player/MediaAdmissionProbe.h"
 #include "net/LoopbackPinProxy.h"
 #include "net/Ipv4PinStore.h"
 #include "net/PinProxyFactory.h"
@@ -160,6 +159,7 @@
 #include "comicreader/ComicReaderProvider.h"
 #include "engine/ComicCoverProvider.h"
 #include "engine/VaultBookCoverProvider.h"
+#include "engine/VaultShelfEnrichment.h"
 #include "player/caststore.h"
 #include "player/downloadstore.h"
 #include "player/livestore.h"
@@ -1080,6 +1080,7 @@ int main(int argc, char *argv[]) {
     auto *vaultIdentity = new VaultIdentity(vaultDir, &backendServices);
     localLaunch->setIdentity(vaultIdentity);
     auto *vaultScanner = new VaultScanner(vaultIndex, vaultIdentity, &backendServices);
+    vaultScanner->setDeferComicArchives(true); // Vault 1.6 scopes its library to Theatre and Biblio.
     // Slice 15: VaultLibrary OWNS the VaultWatcher (per-root QFileSystemWatcher + debounce);
     // it needs the identity to build arrival rows identical to the census's.
     // Browse-artwork execution plan, Slice 3 part 2: `vaultDir` is reused as-is — the SAME
@@ -1111,15 +1112,20 @@ int main(int argc, char *argv[]) {
     // enrich() itself runs on a worker.
     auto *vaultEnricher = new VaultEnricher(vaultIndex, vaultDir, &backendServices);
 
-    // The video duration + local-artwork pass. Chained AFTER the census-enrichment
-    // lambda below completes (its finished handler / empty-todo return), so admission
-    // verdicts are already durable and the enricher's probe-if-empty branch stays
-    // cold. Row selection mirrors the census pass's video filter (present, not away,
-    // not rejected); the work condition is the missing fact itself. Immersive gate
-    // (VaultWatcher's debounceExpired pattern): never start while a player/reader is
-    // open, cancel an in-flight pass between files, rerun the remainder on close.
-    // Build both passes from owner-thread snapshots. Roots and file paths may point to
-    // unplugged, sleeping, or network drives, so probe their eligibility on the worker.
+    auto* vaultShelfEnrichment = new VaultShelfEnrichment(vaultIndex, vaultConfig, vaultLibrary);
+    QObject::connect(vaultScanner, &VaultScanner::scanBatchPublished, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::enqueue);
+    QObject::connect(vaultLibrary, &VaultLibrary::shelfArtworkDemand, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::prioritize);
+    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::pause);
+    QObject::connect(vaultShelfEnrichment, &VaultShelfEnrichment::videoReady, vaultLibrary,
+                     &VaultLibrary::enqueueProgressiveVideoMatch);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::stop);
+
+    // Duration and audio tags remain a separate pass after scan and artwork work.
+    // While the player/reader is open, defer disk-heavy work until it closes.
     auto vaultSyntheticRoots = [vaultConfig] {
         QSet<QString> paths;
         for (const auto& value : vaultConfig->roots()) {
@@ -1142,15 +1148,16 @@ int main(int argc, char *argv[]) {
     bool vaultVideoEnrichRerun = false;
     std::shared_ptr<VaultKit::CancellationToken> vaultVideoEnrichCancel;
     auto runVaultVideoEnrichment = [vaultIndex, vaultEnricher, vaultLibrary, vaultSyntheticRoots,
-                                    isVaultRootAvailable,
+                                    isVaultRootAvailable, vaultShelfEnrichment,
                                     &vaultVideoEnrichInFlight, &vaultVideoEnrichRerun,
                                     &vaultVideoEnrichCancel]() {
         if (vaultVideoEnrichInFlight) {
             vaultVideoEnrichRerun = true; // one pass at a time; coalesce the later trigger
             return;
         }
-        if (vaultIndex->isPreparingPersonalPaths())
-            return; // the current policy's completion restarts enrichment
+        if (vaultIndex->isPreparingPersonalPaths() || vaultLibrary->scanning()
+            || vaultShelfEnrichment->busy())
+            return; // the current scan or artwork pass restarts enrichment
         if (vaultLibrary->immersive()) {
             vaultVideoEnrichRerun = true; // deferred until the immersive surface closes
             return;
@@ -1158,10 +1165,16 @@ int main(int argc, char *argv[]) {
         vaultVideoEnrichRerun = false;
         QList<VaultIndex::FileRow> todo;
         for (const VaultIndex::FileRow& r : vaultIndex->rowsForKind(QStringLiteral("video"))) {
-            if (!r.away && r.errorState != QLatin1String("rejected")
-                && (r.durationSec <= 0.0 || r.coverRef.isEmpty()))
+            if (!r.away && r.admissionVerdict == QLatin1String("Admitted")
+                && r.durationSec <= 0.0)
                 todo.append(r);
         }
+#ifndef Q_OS_ANDROID
+        for (const VaultIndex::FileRow& row : vaultIndex->rowsForKind(QStringLiteral("audio"))) {
+            if (!row.away && row.metadataSource.isEmpty())
+                todo.append(row);
+        }
+#endif
         if (todo.isEmpty())
             return;
         vaultVideoEnrichInFlight = true;
@@ -1207,14 +1220,23 @@ int main(int argc, char *argv[]) {
             }
         });
 
-    // Vault cover enrichment (execution plan Slice 12): after a publish, read each comic's
-    // CBZ cover ENTRY off the GUI thread (pure file I/O — VaultEnricher::readComicFacts, no
-    // SQLite), then write the enriched rows back in ONE batch on the GUI thread so the shelf
-    // tiles paint real covers via the already-registered image://comiccover provider. Video
-    // durations + local artwork run in the instance-level VaultEnricher pass chained AFTER
-    // this one (runVaultVideoEnrichment above) — never ffprobe on the GUI thread. An
-    // index-revision guard drops stale enrichment after ANY superseding index mutation, so
-    // scanner and watcher changes cannot be resurrected.
+    QObject::connect(vaultShelfEnrichment, &VaultShelfEnrichment::drained, vaultLibrary,
+                     runVaultVideoEnrichment);
+    QObject::connect(vaultLibrary, &VaultLibrary::scanningChanged, vaultLibrary,
+                     [vaultLibrary, vaultShelfEnrichment, runVaultVideoEnrichment,
+                      &vaultVideoEnrichCancel, &vaultVideoEnrichRerun]() {
+        if (vaultLibrary->scanning()) {
+            vaultShelfEnrichment->beginScan();
+            if (vaultVideoEnrichCancel) {
+                vaultVideoEnrichRerun = true;
+                vaultVideoEnrichCancel->cancel();
+            }
+        } else {
+            runVaultVideoEnrichment();
+        }
+    });
+
+    // Comic covers still run after the census using the original batch path.
     auto *vaultCoverRetry = new QTimer(vaultLibrary);
     vaultCoverRetry->setSingleShot(true);
     vaultCoverRetry->setInterval(250);
@@ -1222,13 +1244,13 @@ int main(int argc, char *argv[]) {
     bool vaultCoverRerun = false;
     std::shared_ptr<VaultKit::CancellationToken> vaultCoverCancel;
     auto runVaultCoverEnrichment = [vaultIndex, runVaultVideoEnrichment, vaultSyntheticRoots,
-                                    isVaultRootAvailable, vaultCoverRetry, &vaultCoverInFlight,
-                                    &vaultCoverRerun, &vaultCoverCancel]() {
+                                    vaultShelfEnrichment, isVaultRootAvailable, vaultCoverRetry,
+                                    &vaultCoverInFlight, &vaultCoverRerun, &vaultCoverCancel]() {
         if (vaultCoverInFlight) {
             vaultCoverRerun = true;
             return;
         }
-        if (vaultIndex->isPreparingPersonalPaths())
+        if (vaultIndex->isPreparingPersonalPaths() || vaultShelfEnrichment->busy())
             return;
         vaultCoverRerun = false;
         // Capture the exact index snapshot this async work is derived from. Any successful
@@ -1242,22 +1264,8 @@ int main(int argc, char *argv[]) {
             if (!r.away && r.errorState.isEmpty() && r.coverRef.isEmpty())
                 todo.append(r);
         }
-        for (const VaultIndex::FileRow& r : vaultIndex->rowsForKind(QStringLiteral("video"))) {
-            if (!r.away && r.errorState != QLatin1String("rejected")
-                && r.admissionVerdict.isEmpty())
-                todo.append(r);
-        }
-        for (const VaultIndex::FileRow& r : vaultIndex->rowsForKind(QStringLiteral("book"))) {
-            if (!r.away && r.path.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive)
-                && r.errorState.isEmpty()
-                && (r.metadataSource.isEmpty()
-                    || (r.embeddedTitle.isEmpty() && r.identitySource == QLatin1String("EPUB")
-                        && r.identityId.startsWith(QStringLiteral("epub:vault:")))))
-                todo.append(r);
-        }
         if (todo.isEmpty()) {
-            // A zero-work newer publication still advanced VaultIndex::revision(); the
-            // video duration/artwork pass still owes its chained turn (S5).
+            // Duration and audio tags can proceed even if there are no comic covers to read.
             runVaultVideoEnrichment();
             return;
         }
@@ -1281,8 +1289,7 @@ int main(int argc, char *argv[]) {
                 vaultCoverCancel.reset();
                 if (!committed || vaultCoverRerun)
                     vaultCoverRetry->start();
-                // S5: video durations + local artwork run only after this census commit
-                // landed, so admission verdicts are durable before the enricher re-reads.
+                // Run duration and audio tags after the comic cover commit.
                 if (committed) runVaultVideoEnrichment();
             });
         watcher->setFuture(QtConcurrent::run([rows = std::move(todo), personal, syntheticRoots,
@@ -1300,57 +1307,23 @@ int main(int argc, char *argv[]) {
                     continue;
                 if (cancel->isCancelled())
                     break;
-                if (r.kind == QLatin1String("comic")) {
-                    const VaultEnricher::ComicFacts cf = VaultEnricher::readComicFacts(r.path);
-                    if (cf.ok) {
-                        r.pages = cf.pages;
-                        r.coverRef = cf.coverEntry;
-                        r.errorState.clear();
-                        r.errorDetail.clear();
-                    } else {
-                        r.errorState = QStringLiteral("corrupt");
-                        r.errorDetail = cf.errorDetail;
-                    }
-                }
-                else if (r.kind == QLatin1String("video")) {
-                    const MediaAdmissionProbe::Result admission =
-                        MediaAdmissionProbe::probe(r.path);
-                    switch (admission.verdict) {
-                    case MediaAdmissionProbe::Verdict::Admitted:
-                        r.admissionVerdict = QStringLiteral("Admitted");
-                        break;
-                    case MediaAdmissionProbe::Verdict::RejectedNoVideo:
-                        r.admissionVerdict = QStringLiteral("RejectedNoVideo");
-                        break;
-                    case MediaAdmissionProbe::Verdict::RejectedError:
-                        r.admissionVerdict = QStringLiteral("RejectedError");
-                        break;
-                    case MediaAdmissionProbe::Verdict::RejectedTimeout:
-                        r.admissionVerdict = QStringLiteral("RejectedTimeout");
-                        break;
-                    }
-                    r.admissionDetail = admission.detail;
-                    if (admission.verdict == MediaAdmissionProbe::Verdict::Admitted) {
-                        r.errorState.clear();
-                        r.errorDetail.clear();
-                    } else {
-                        r.errorState = QStringLiteral("rejected");
-                        r.errorDetail = admission.detail;
-                    }
-                }
-                else if (r.kind == QLatin1String("book")) {
-                    r.format = QFileInfo(r.path).suffix().toLower();
-                    VaultEnricher::applyBookFacts(r, VaultEnricher::readBookFacts(r.path));
-                }
+                VaultEnricher::applyComicFacts(r, VaultEnricher::readComicFacts(r.path));
                 out.append(r);
             }
             return out;
         }));
     };
-    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultCoverRetry,
-                     [&vaultCoverCancel, &vaultVideoEnrichCancel]() {
+    const auto cancelVaultEnrichment = [&vaultCoverCancel, &vaultVideoEnrichCancel]() {
         if (vaultCoverCancel) vaultCoverCancel->cancel();
         if (vaultVideoEnrichCancel) vaultVideoEnrichCancel->cancel();
+    };
+    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultCoverRetry,
+                     cancelVaultEnrichment);
+    // Leave at most the current file probe in flight during normal shutdown.
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, vaultCoverRetry,
+                     [vaultCoverRetry, cancelVaultEnrichment]() {
+        vaultCoverRetry->stop();
+        cancelVaultEnrichment();
     });
     QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanged, vaultCoverRetry,
                      [vaultCoverRetry]() { vaultCoverRetry->start(); });
@@ -1358,13 +1331,20 @@ int main(int argc, char *argv[]) {
                      [vaultCoverRetry](bool success) {
         if (success) vaultCoverRetry->start();
     });
+    QObject::connect(vaultScanner, &VaultScanner::publicationFinished, vaultShelfEnrichment,
+                     [vaultShelfEnrichment](bool, bool, bool) { vaultShelfEnrichment->refresh(); });
+    QObject::connect(vaultLibrary, &VaultLibrary::liveArrival, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::refresh);
     QObject::connect(vaultScanner, &VaultScanner::indexPublished, vaultLibrary,
                      [runVaultCoverEnrichment]() { runVaultCoverEnrichment(); });
+    QObject::connect(vaultShelfEnrichment, &VaultShelfEnrichment::drained, vaultLibrary,
+                     runVaultCoverEnrichment);
     QObject::connect(vaultCoverRetry, &QTimer::timeout, vaultLibrary, runVaultCoverEnrichment);
     QObject::connect(vaultLibrary, &VaultLibrary::liveArrival, vaultCoverRetry,
                      [vaultCoverRetry]() { vaultCoverRetry->start(); });
     // Enrich an already-indexed library once at boot too, so covers appear on a relaunch
     // without re-adding the folder (a fresh index published this run enriches via the signal).
+    vaultShelfEnrichment->refresh();
     runVaultCoverEnrichment();
 
     // Torrent stream engine (Stremio sidecar) exposed to QML as `Stream`. Lazy: the

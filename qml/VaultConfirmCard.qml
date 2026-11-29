@@ -30,6 +30,9 @@ Item {
     // ── inputs ──
     property var model: []
     property string rootPath: ""
+    property bool offerComicKind: true
+    readonly property var offeredKinds: (offerComicKind ? [{ k: "comic", label: qsTr("Comics") }] : [])
+        .concat([{ k: "book", label: qsTr("Books") }, { k: "video", label: qsTr("Video") }])
     // ── outputs ──
     signal shelveRequested(var kindOverrides)
     signal dismissRequested()
@@ -322,9 +325,7 @@ Item {
                                         padding: 5
                                         Repeater {
                                             id: pickRep
-                                            model: [ { k: "comic", label: "Comics" },
-                                                     { k: "book", label: "Books" },
-                                                     { k: "video", label: "Video" } ]
+                                            model: card.offeredKinds
                                             delegate: Rectangle {
                                                 required property var modelData
                                                 required property int index

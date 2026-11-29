@@ -550,6 +550,47 @@ BiblioIdentityLookup BiblioCatalog::vaultWorkMatches(const QString &title, const
     return result;
 }
 
+QVariantMap BiblioCatalog::ebookPageWork(const QString &title, const QString &author,
+                                       const QString &vaultIdentity, const QString &appleEdition)
+{
+    if (title.trimmed().isEmpty() || author.trimmed().isEmpty()
+        || (!vaultIdentity.isEmpty() && !vaultIdentity.startsWith(QLatin1String("biblio:"))))
+        return {};
+    const auto match = vaultWorkMatches(title, author);
+    if (match.status != BiblioIdentityLookup::Status::Available)
+        return {};
+
+    const QString canonicalId = vaultIdentity.mid(7);
+    const BiblioIdentityCandidate *selected = nullptr;
+    QSet<QString> editions;
+    static const QRegularExpression appleSourceId(QStringLiteral(R"(^apple:([0-9]+)$)"));
+    for (const auto &candidate : match.candidates) {
+        if (!canonicalId.isEmpty() && candidate.canonicalId != canonicalId)
+            continue;
+        QSet<QString> candidateEditions;
+        for (const auto &source : candidate.sources) {
+            if (source.source != QLatin1String("apple"))
+                continue;
+            const auto edition = appleSourceId.match(source.sourceId);
+            if (edition.hasMatch())
+                candidateEditions.insert(edition.captured(1));
+        }
+        if (canonicalId.isEmpty() && match.candidates.size() > 1
+            && !candidateEditions.contains(appleEdition))
+            continue;
+        if (selected)
+            return {};
+        selected = &candidate;
+        editions = std::move(candidateEditions);
+    }
+    if (!selected)
+        return {};
+    const QString edition = editions.contains(appleEdition) ? appleEdition
+        : editions.size() == 1 ? *editions.cbegin() : QString();
+    return {{QStringLiteral("identityId"), QStringLiteral("biblio:") + selected->canonicalId},
+            {QStringLiteral("appleEdition"), edition}};
+}
+
 QVariantMap BiblioCatalog::discoverPage(const QString &catalogId, const QString &facetAxis,
                                         const QString &facetKey, bool includeExplicit,
                                         int offset, int limit) const

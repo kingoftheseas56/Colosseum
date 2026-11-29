@@ -29,6 +29,8 @@ public:
     bool remoteEnabled() const { return m_remote->enabled(); }
     int revision() const { return m_remote->revision(); }
     Q_INVOKABLE bool remotePending() const { return m_remote->pending(); }
+    bool remoteQueryPending(const QString& key) const { return m_remote->pending(key); }
+    qsizetype remotePendingCount() const { return m_remote->pendingCount(); }
     Q_INVOKABLE QString remoteQueryKey(const QString& method, const QVariantList& args) const { return m_remote->queryKey(method, args); }
     Q_INVOKABLE QVariantMap landing(const QString& tab) const { return m_ok ? QVariantMap{} : m_remote->read(QStringLiteral("landing"), {tab}, QVariantMap{}).toMap(); }
     Q_INVOKABLE QVariantMap landingState(const QString& tab) const { auto state=m_remote->queryState(QStringLiteral("landing"), {tab}, QVariantMap{}); state.insert(QStringLiteral("source"),m_ok?QStringLiteral("local"):QStringLiteral("remote")); return state; }
@@ -57,6 +59,7 @@ public:
     // Offline normalized-title identity lookup. The baked IMDb schema has no
     // plot corpus, so returned synopsis is intentionally empty.
     Q_INVOKABLE QVariantList matchByTitle(const QString& title, int year = 0) const;
+    QVariantList matchByTitle(const QString& title, int year, QVariantList* queryStates) const;
     // The two matching helpers matchByTitle uses, shared with the Vault's Cinemeta fallback so
     // one rule decides both. numeralVariant: "godfather part 3" <-> "godfather part iii" (1-10,
     // trailing or after "part"), empty when none. subtitleHeads: a catalogue title's text before
@@ -82,6 +85,7 @@ public:
 
 signals:
     void readyChanged();
+    void catalogueSourceChanged();
     void revisionChanged();
     void requestFailed(QString method, QString reason);
     // All native IMDb query keys; subscribers compare against the exact query state key.

@@ -160,7 +160,7 @@ TestCase {
             verify(!!navItems, "Navigation items exist")
             compare(navigation.interactive, navigation.contentHeight > navigation.height)
             if (data.height >= 672) verify(!navigation.interactive, "Normal and short windows need no scrolling")
-            for(const key of ["home","movies","shows","books","comics","match"]) {
+            for(const key of ["home","movies","shows","books","audiobooks","match"]) {
                 const item=findChild(page,"vaultNav_"+key)
                 verify(!!item, "Missing navigation row: "+key)
                 verify(item.visible, "Navigation row is visible: "+key)
@@ -201,7 +201,7 @@ TestCase {
                 const tempDir=StandardPaths.writableLocation(StandardPaths.TempLocation).toString().replace("file:///","")
                 capture.save(tempDir+"/colosseum-vault-sidebar-"+captureTag+"-"+data.tag+"-"+view+".png")
             }
-            const lastKind=findChild(page,"vaultNav_comics")
+            const lastKind=findChild(page,"vaultNav_audiobooks")
             lastKind.forceActiveFocus(Qt.TabFocusReason)
             wait(30)
             verify(lastKind.activeFocus)
@@ -254,6 +254,8 @@ TestCase {
             preferences.railExpanded=expanded
             tryCompare(sidebar(),"width",expanded ? 248 : 62)
             compare(pane().height,originalContentHeight)
+            verify(Math.abs(pane().y+pane().height-page.height)<0.1,
+                   "idle shelf content extends behind the dock overlay to the page bottom")
             compare(sidebar().compactFooter,data.height < 900)
             verify(sidebar().y+sidebar().height <= dock.y-8+0.1,"Sidebar clears dock top")
             checkInside(footer,sidebar()); checkInside(header,sidebar())
@@ -269,7 +271,7 @@ TestCase {
                 const top=action.mapToItem(page,0,0).y
                 verify(top+action.height <= dock.y,"Action stays above dock")
             }
-            const keys=["home","movies","shows","books","comics","match","provider_jellyfin","provider_emby","provider_plex"]
+            const keys=["home","movies","shows","books","audiobooks","match","provider_jellyfin","provider_emby","provider_plex"]
             // Focus every row via the real arrow chain.
             findChild(page,"vaultSidebarToggle").forceActiveFocus(Qt.TabFocusReason)
             for(const key of keys) {

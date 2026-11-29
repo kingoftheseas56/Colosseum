@@ -125,6 +125,35 @@ public:
     // rows back without N read-model repaints. Rolls back on any row error.
     bool upsertMany(const QList<FileRow>& rows);
 
+    struct ScanLocation {
+        QString id;
+        QString path;
+        QString rootPath;
+        qint64 size = 0;
+        qint64 mtimeMs = 0;
+        QString groupKey;
+        QString groupTitle;
+        QString kind;
+        QString metadataSource;
+        QString sortKey;
+        QString subtreePath;
+        QString subfolder;
+        int parsedYear = 0;
+        bool away = false;
+        bool unverifiedAddition = false;
+    };
+    QList<ScanLocation> scanLocations() const;
+    bool commitScanRows(const QList<FileRow>& rows, const QList<ScanLocation>& replaced = {},
+                        const QString& unverifiedRoot = {});
+    // Ownership and filesystem absence are distinct. Only the discovery
+    // owner calls this after verifying coverage of the supplied locations.
+    bool updateScanLocations(const QList<ScanLocation>& locations, bool detach);
+    // An unknown legacy volume can receive new rows without gaining negative
+    // coverage. New rows cannot themselves corroborate a legacy association.
+    bool bindScanVolume(const QString& rootPath, const QString& volume,
+                        bool allowFirstBind = true, bool* trusted = nullptr);
+    bool forgetScanVolume(const QString& rootPath);
+
     // Optimistic async-write guard. Every successful authoritative mutation advances revision().
     // Async enrichment captures the revision it read from and may write back only if no scanner,
     // watcher, away-state or other index mutation superseded that snapshot.
@@ -136,7 +165,8 @@ public:
     // physical rows are deleted in the SAME transaction as arrivals are inserted, while unchanged
     // rows are left byte-for-byte intact so enrichment/progress/identity facts survive.
     bool reconcileRoot(const QString& rootPath, const QSet<QString>& currentIds,
-                       const QList<FileRow>& arrivals, int* removedCount = nullptr);
+                       const QList<FileRow>& arrivals, int* removedCount = nullptr,
+                       bool retainMissing = false);
 
     // Full rows for a kind, in natural order — the enrichment pass reads these on the GUI
     // thread, does its file I/O off-thread, then upsertMany()s the enriched rows back.
@@ -153,6 +183,7 @@ public:
     // normalization at either write or read side, matching every other rowsForX query here) — 0
     // or 1 rows in practice; returns a list only to match the family's own shape.
     QList<FileRow> rowsForPath(const QString& path) const;
+    FileRow rowForId(const QString& id) const;
     // (ux uplift S14) In-vault search: every row whose cleaned title, adopted identity title,
     // or real on-disk filename contains `needle` (SQLite LIKE, case-insensitive for ASCII;
     // % and _ in the needle are escaped so a literal "100%" never becomes a wildcard), newest
@@ -214,6 +245,7 @@ private:
     // caller closes the DB) when the file was created by a newer schema owner — never downgrade.
     bool ensureSchema();
     QVariantList projectFiles(const QString& key, const QString& kind, bool exactGroup) const;
+    QList<FileRow> rowsForFile(const QString& value, bool byId) const;
     bool insertRow(const FileRow& row);
     static bool prepareRowInsert(QSqlQuery& query);
     bool insertRow(QSqlQuery& query, const FileRow& row);

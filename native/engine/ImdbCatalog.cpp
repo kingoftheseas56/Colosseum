@@ -69,6 +69,7 @@ ImdbCatalog::ImdbCatalog(const QString& dbPath, QObject* parent)
 {
     m_remote = new CatalogRemote(QStringLiteral("imdb"), this);
     connect(m_remote, &CatalogRemote::changed, this, &ImdbCatalog::revisionChanged);
+    connect(m_remote, &CatalogRemote::sourceChanged, this, &ImdbCatalog::catalogueSourceChanged);
     connect(m_remote, &CatalogRemote::failed, this, &ImdbCatalog::requestFailed);
     connect(m_remote, &CatalogRemote::queryChanged, this, &ImdbCatalog::remoteQueryChanged);
     m_ok = openAt(dbPath);
@@ -402,23 +403,33 @@ QVariantList ImdbCatalog::prefixMatches(const QString& key, int limit) const
 
 QVariantList ImdbCatalog::matchByTitle(const QString& title, int year) const
 {
+    return matchByTitle(title, year, nullptr);
+}
+
+QVariantList ImdbCatalog::matchByTitle(const QString& title, int year, QVariantList* queryStates) const
+{
     QVariantList out;
     const QString norm = MediaTitleNormalization::normalizedTitle(title);
     if (norm.isEmpty())
         return out;
-    // A remote answer still in flight is "not yet", never "zero": stop and let the caller retry
-    // when the revision changes, instead of firing the later steps speculatively.
-    auto waiting = [this] { return !m_ok && !m_remoteReaderForTest && m_remote->waiting(); };
+    // Only this exact query can advance the fallback chain. Cached empty
+    // results settle the step even during background refresh.
+    const auto unresolved = [this, queryStates](const QString& method, const QVariantList& args) {
+        if (m_ok || m_remoteReaderForTest) return false;
+        const auto state = m_remote->queryState(method, args, QVariantList{});
+        if (queryStates) queryStates->append(state);
+        return !state.value(QStringLiteral("cached")).toBool();
+    };
 
     out = exactMatches(norm, year);
-    if (!out.isEmpty() || waiting())
+    if (unresolved(QStringLiteral("matchByTitle"), {norm, year}) || !out.isEmpty())
         return out;
 
     // 3 <-> III: one more exact query with the numeral written the other way.
     const QString variant = numeralVariantImpl(norm);
     if (!variant.isEmpty()) {
         out = exactMatches(variant, year);
-        if (!out.isEmpty() || waiting())
+        if (unresolved(QStringLiteral("matchByTitle"), {variant, year}) || !out.isEmpty())
             return out;
     }
 
@@ -435,7 +446,7 @@ QVariantList ImdbCatalog::matchByTitle(const QString& title, int year) const
     QSet<QString> seen;
     for (const QString& key : keys) {
         const QVariantList rows = prefixMatches(key, kPrefixLimit);
-        if (waiting())
+        if (unresolved(QStringLiteral("search"), {key, kPrefixLimit}))
             return {};
         if (rows.size() >= kPrefixLimit)
             continue;

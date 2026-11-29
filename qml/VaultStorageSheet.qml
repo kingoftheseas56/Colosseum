@@ -156,7 +156,7 @@ FocusScope {
                 VaultLibraryButton {
                     objectName: "vaultSourcesConnectServer"
                     text: qsTr("Connect a server")
-                    onClicked: { root.close(); root.connectServerRequested() }
+                    onClicked: root.connectServerRequested()
                 }
             }
 

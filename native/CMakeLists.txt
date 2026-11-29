@@ -983,6 +983,8 @@ target_sources(colosseum PRIVATE
         engine/VaultConfig.h
         engine/VaultScanner.cpp        # cancellable off-thread census + aggregate publish (Slice 4/11)
         engine/VaultScanner.h
+        engine/VaultInterpretation.cpp
+        engine/VaultInterpretation.h
         engine/VaultLibrary.cpp        # thin QML read-model over VaultIndex — the Vault presentation seam (Slice 10)
         engine/VaultLibrary.h
         engine/VaultBrowseAway.cpp     # browse-projection away propagation + offline fallback (browse-face execution plan Slice 6)
@@ -997,7 +999,8 @@ target_sources(colosseum PRIVATE
         engine/VaultWatcher.h
         engine/VaultDownloadsRoot.cpp  # synthetic downloads root — derives FileRows from backbones (Slice 18)
         engine/VaultDownloadsRoot.h
-        engine/VaultEnricher.cpp       # cover/duration enrichment — app-wired for comic covers (Slice 12)
+        engine/VaultEnricher.cpp       # cover/duration enrichment
+        engine/VaultShelfEnrichment.cpp # progressive EPUB and video artwork
         engine/VaultEnricher.h
         # ── Vault browse artwork (browse-artwork execution plan, Slices 1-3, 2026-08-13): the
         # resolver ladder VaultLibrary now composes for browseAt()/items()/series() cover projection ──
@@ -2843,6 +2846,8 @@ add_executable(lanista_harness
     engine/VaultIndex.h
     engine/VaultScanner.cpp
     engine/VaultScanner.h
+    engine/VaultInterpretation.cpp
+    engine/VaultInterpretation.h
     engine/VaultConfig.cpp
     engine/VaultConfig.h
     engine/VaultIdentity.cpp

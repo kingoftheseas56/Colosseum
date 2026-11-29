@@ -148,6 +148,23 @@ function stripHtml(s) {
         .replace(/\s+/g, " ").trim();
 }
 
+function plainBookSynopsis(value) {
+    return stripHtml(String(value || "")
+        .replace(/<!--[^]*?-->/g, "")
+        .replace(/<(script|style)\b[^>]*>[^]*?<\/\1\s*>/gi, "")
+        .replace(/<\/?(?:br|p|div|h[1-6]|li)\b[^>]*>/gi, " "));
+}
+
+function localEbookTitle(value) {
+    var title = String(value || "").trim();
+    var separated = /^(.+?)\s+[-–—]\s+\d{1,3}\s+[-–—]\s+(.+)$/.exec(title);
+    if (separated) return separated[2];
+    var numbered = /^(.+?)\s+\d{1,3}\s+[-–—]\s+(.+)$/.exec(title);
+    if (numbered && numbered[2].toLowerCase().startsWith(numbered[1].toLowerCase() + " "))
+        return numbered[2];
+    return title;
+}
+
 function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 
 // Publisher blurbs lead with marketing noise (bestseller badges, film tie-ins, copy counts,
@@ -320,6 +337,18 @@ function lookupBookById(id, done) {
         var results = (json && json.results) || [];
         var exact = results.find(function(row) { return String(row.trackId) === identity && row.kind === "ebook"; });
         done(exact ? fullBook(exact) : null, error || "");
+    });
+}
+
+function lookupEbookEdition(edition, done) {
+    if (!/^\d+$/.test(edition)) { done(null); return noopCancel; }
+    return requestJson("https://itunes.apple.com/lookup?entity=ebook&country=" + COUNTRY
+                       + "&id=" + edition, function(json) {
+        var results = (json && json.results) || [];
+        var exact = results.find(function(row) {
+            return row.kind === "ebook" && String(row.trackId) === edition;
+        });
+        done(exact ? fullBook(exact) : null);
     });
 }
 

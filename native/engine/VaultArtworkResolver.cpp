@@ -50,7 +50,7 @@ QString VaultArtworkResolver::resolve(const RowFacts& facts)
         }
         m_pendingPosterRowKeys[facts.identityId].insert(facts.rowKey);
         m_pendingRows.insert(facts.rowKey, facts);
-        m_posterFetcher->requestPoster(facts.identityId, facts.posterUrl);
+        m_posterFetcher->requestPoster(facts.identityId, facts.posterUrl, facts.priority);
         // Miss: fall through to rung 4 rather than block on the async fetch.
     }
 

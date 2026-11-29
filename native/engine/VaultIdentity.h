@@ -63,6 +63,10 @@ public:
     };
     void setPersonalPaths(const VaultLocation::PersonalPaths& paths) { m_personalPaths = paths; }
     ReconcileResult reconcile(const QList<FileFacts>& current);
+    // This caller supplied complete, same-volume absence evidence for exactly
+    // these old identities. Never consider other detached/offline roots.
+    ReconcileResult reconcileVerifiedMoves(const QList<FileFacts>& current,
+                                           const QSet<QString>& confirmedMissing);
 
     // Shared launch/Vault observation seam. The returned map always contains `id`; when
     // `prompt` is true it also carries `type`, `relationship`, `oldId`, `newId`, `oldPath`,
@@ -90,6 +94,7 @@ private:
 
     void load();
     void persist();
+    ReconcileResult reconcile(const QList<FileFacts>& current, const QSet<QString>* confirmedMissing);
     static bool withinMtimeTolerance(qint64 a, qint64 b);
     static QString relationshipKey(const QString& type, const QString& oldId,
                                    const QString& path);

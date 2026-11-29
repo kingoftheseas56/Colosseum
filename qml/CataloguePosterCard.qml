@@ -30,8 +30,11 @@ Item {
     property real artworkRatio: card.squareArtwork ? 1 : card._m.posterRatio
     property string artworkObjectName: ""
     property bool artworkEnabled: true
+    property size artworkDecodeSize: Qt.size(0, 0)
+    readonly property bool artworkReady: art.ready
     // optional source attribution, revealed bottom-right on gallery hover only (Theatre supplies "IMDb").
     property string hoverSourceText: ""
+    property bool showRating: true
     // Biblio hook (Discover shared-shell, Task 5, arc 2026-08-01): when true, the reveal
     // block (rating + source) opens on KEYBOARD FOCUS too, not pointer hover alone. Default
     // false so Tankoban/Theatre stay byte-identical (focus never impersonates hover for them).
@@ -77,7 +80,7 @@ Item {
     // Discover items carry `year`/`rating`; the Theatre catalogue carries `releaseInfo`/`imdbRating`.
     readonly property string yearText: card.item
         ? String((card.item.year !== undefined ? card.item.year : card.item.releaseInfo) || "") : ""
-    readonly property string ratingValue: card.item
+    readonly property string ratingValue: card.item && card.showRating
         ? String((card.item.rating !== undefined ? card.item.rating : card.item.imdbRating) || "") : ""
     readonly property string ratingText: card.ratingValue.length > 0 ? ("★ " + card.ratingValue) : ""
     // the author (Biblio's Discover cards) — always-on when showAuthorAtRest is true.
@@ -149,7 +152,8 @@ Item {
             visible: !card.skeleton
             anchors.fill: parent
             radius: card._m.posterRadius
-            revealDuration: card._m.imageRevealDuration
+            revealDuration: card.artworkDecodeSize.width ? 0 : card._m.imageRevealDuration
+            decodeSize: card.artworkDecodeSize
             hovered: card.effectiveHovered
             sources: card.artworkEnabled ? card.coverCandidates : []
             fitArtwork: card.fitArtwork

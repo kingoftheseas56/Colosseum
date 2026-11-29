@@ -171,6 +171,8 @@ public:
     // Local-only identity evidence for Vault; this never schedules a refresh.
     BiblioIdentityLookup exactWorkMatches(const QString &title, const QString &author) const;
     BiblioIdentityLookup vaultWorkMatches(const QString &title, const QString &author);
+    Q_INVOKABLE QVariantMap ebookPageWork(const QString &title, const QString &author,
+                                         const QString &vaultIdentity, const QString &appleEdition);
 
     // Nonblocking Vault fallback. Pending/transient failures are Unavailable;
     // completed negatives and ambiguity are session-cached. No snapshot writes.

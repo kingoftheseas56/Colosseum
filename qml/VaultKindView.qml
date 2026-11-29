@@ -32,9 +32,42 @@ Item {
         if (videoKind && genreMode !== "All") result = result.filter(row => VaultData.videoGenres(row.genres).indexOf(genreMode) >= 0)
         return result.slice().sort((a, b) => sortMode === "Year" ? Number(b.year || 0) - Number(a.year || 0) : String(a.title || "").localeCompare(String(b.title || "")))
     }
+    function captureNavigation() {
+        const row = displayedRows[grid.currentIndex]
+        return {y: grid.contentY - grid.originY, id: row ? row.id : "",
+                index: grid.currentIndex, keyboardMode: grid.keyboardMode,
+                sort: sortMode, filter: filterMode, genre: genreMode}
+    }
+    function restoreNavigation(state, takeFocus) {
+        sortMode = state ? state.sort : "Title"
+        filterMode = state ? state.filter : "All"
+        genreMode = state && genreOptions.some(option => option.key === state.genre) ? state.genre : "All"
+        const selected = state && state.id ? displayedRows.findIndex(row => row.id === state.id) : -1
+        grid.currentIndex = selected >= 0 ? selected : state ? Math.min(state.index, grid.count - 1) : 0
+        grid.keyboardMode = state ? state.keyboardMode : false
+        grid.forceLayout()
+        grid.contentY = grid.originY + (state ? state.y : 0)
+        grid.returnToBounds()
+        if (takeFocus) grid.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    function prioritizeVisibleArtwork() {
+        if (!visible || (!videoKind && kind !== "book") || grid.cellHeight <= 0
+                || typeof VaultLibrary === "undefined" || !VaultLibrary.prioritizeShelfArtwork)
+            return
+        const firstRow = Math.max(0, Math.floor((grid.contentY - grid.originY) / grid.cellHeight))
+        const count = Math.ceil(grid.height / grid.cellHeight) + 1
+        const first = firstRow * grid.columnCount
+        const keys = displayedRows.slice(first, first + count * grid.columnCount)
+            .filter(row => !row.offline && !row.serverId && row.seriesKey)
+            .map(row => row.seriesKey)
+        VaultLibrary.prioritizeShelfArtwork(keys)
+    }
+    onDisplayedRowsChanged: demandTimer.restart()
+    onVisibleChanged: if (visible) demandTimer.restart()
+    Timer { id: demandTimer; interval: 60; onTriggered: view.prioritizeVisibleArtwork() }
     Theme { id: theme }
     Text { id: heading; text: view.title; color: theme.ink; font.family: theme.display; font.pixelSize: 40 }
-    Text { y: 53; width: parent.width; text: view.subtitle || (view.rows.length + (view.rows.length === 1 ? " title" : " titles") + (view.kind === "book" ? " · opens in Biblio’s reader" : view.kind === "comic" ? " · opens in Tankoban’s reader" : " · opens in Theatre")); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
+    Text { y: 53; width: parent.width; text: view.subtitle || (view.rows.length + (view.rows.length === 1 ? " title" : " titles") + (view.kind === "book" ? " · opens in Biblio’s reader" : view.kind === "comic" ? " · opens in Tankoban’s reader" : view.kind === "audiobooks" ? qsTr(" · opens in Biblio") : view.kind === "audio" ? "" : " · opens in Theatre")); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
     Row {
         y: 80; spacing: 12
         DiscoverPicker {
@@ -92,6 +125,9 @@ Item {
         metadataExtraHeight: 16
             + ((view.kind === "book" || view.kind === "comic") && view.displayedRows.some(row => row.offline && row.author) ? 16 : 0)
         emptyMessage: "No titles in this view yet."
+        onContentYChanged: demandTimer.restart()
+        onHeightChanged: demandTimer.restart()
+        onWidthChanged: demandTimer.restart()
         onItemRequested: row => view.activated(row)
         delegate: CataloguePosterCard {
             required property int index
@@ -99,18 +135,21 @@ Item {
             width: grid.cellWidth - 14
             height: grid.cellHeight - 14
             item: grid.items[index] || null
+            artworkDecodeSize: row.shelfArtworkSize || Qt.size(0, 0)
+            visible: !row.shelfArtworkSize || artworkReady
             readonly property var row: item || ({})
             visualProfile: grid.visualProfile
             showAuthorAtRest: view.kind === "book" || view.kind === "comic"
             revealOnFocus: showAuthorAtRest
-            hoverSourceText: showAuthorAtRest ? "" : "IMDb"
+            showRating: VaultData.imdbRating(row) > 0
+            hoverSourceText: showRating ? qsTr("IMDb") : ""
             keyboardFocused: grid.activeFocus && grid.keyboardMode && grid.currentIndex === index
             subtitleText: row.offline ? (row.serverId ? "Server unavailable" : "Drive not connected")
                 : showAuthorAtRest && authorText.length ? "" : String(row.subtitle || row.author || row.year || "")
             badgeText: row.isNew === true ? "NEW" : ""
             completed: row.completed === true
             progressFraction: Number(row.progressFraction || 0)
-            dimmed: row.dimmed === true || row.offline === true || row.identified === false
+            dimmed: row.dimmed === true || row.offline === true
             contextActionText: "Hide from Vault"
             onActivated: row => {
                 grid.forceActiveFocus()

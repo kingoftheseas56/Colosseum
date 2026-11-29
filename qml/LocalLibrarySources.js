@@ -5,11 +5,19 @@
 function canonical(value) { return String(value || "").replace(/^imdb:/, "") }
 function sourceRow(file, detail) {
     detail = detail || {}
+    var fileName = file.path.split(/[\\/]/).pop()
+    var extension = /\.([^.]+)$/.exec(fileName)
+    var qualityLine = detail.quality || ""
+    var resolution = /^(2160p|1080p|720p|480p)\b/i.exec(qualityLine)
+    var quality = resolution ? resolution[1].toLowerCase() : ""
+    if (quality === "2160p") quality = "4K"
+    if (quality === "480p") quality = "SD"
     return { vaultLocal: true, localPath: file.path, vaultId: file.id,
         infoHash: "vault-local:" + file.id, fileIdx: 0, streamKind: "Local",
-        addonId: "vault-local", addonName: "Your copy", source: "Vault",
-        release: detail.where || file.path, quality: detail.quality || "",
-        qualityLine: detail.quality || "Local file", size: Number(file.size) || 0,
+        addonId: "vault-local", addonName: "Your Copy", source: "Vault",
+        release: fileName, quality: quality,
+        qualityLine: qualityLine, format: extension ? extension[1].toUpperCase() : "",
+        size: Number(file.size) || 0,
         sizeBytes: Number(file.size) || 0, sizeText: detail.sizeText || "",
         seeds: 0, seeders: 0, audio: "", languages: [], tags: [],
         offline: !!file.away, available: !file.away, admissionVerdict: file.admissionVerdict || "" }

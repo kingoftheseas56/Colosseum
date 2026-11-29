@@ -218,6 +218,8 @@ static const QSet<QString> kComicExts  = { "cbz", "cbr" };
 static const QSet<QString> kBookExts   = { "epub", "pdf", "mobi", "fb2", "azw3", "djvu" };
 static const QSet<QString> kVideoExts  = { "mp4", "mkv", "avi", "webm", "mov", "wmv",
                                            "flv", "m4v", "ts", "mpg", "mpeg", "ogv" };
+static const QSet<QString> kAudioExts  = { "mp3", "m4a", "m4b", "aac", "flac", "wav",
+                                           "ogg", "oga", "opus", "wma", "aiff", "aif", "alac" };
 
 static QStringList filtersFor(const QSet<QString>& exts)
 {
@@ -231,6 +233,7 @@ static QStringList filtersFor(const QSet<QString>& exts)
 const QStringList& comicFilters() { static const QStringList f = filtersFor(kComicExts); return f; }
 const QStringList& bookFilters()  { static const QStringList f = filtersFor(kBookExts);  return f; }
 const QStringList& videoFilters() { static const QStringList f = filtersFor(kVideoExts); return f; }
+const QStringList& audioFilters() { static const QStringList f = filtersFor(kAudioExts); return f; }
 
 
 QString ownerRootForPath(const QStringList& roots, const QString& path)
@@ -273,6 +276,7 @@ QStringList allMediaFilters()
     QStringList out = comicFilters();
     out += bookFilters();
     out += videoFilters();
+    out += audioFilters();
     return out;
 }
 
@@ -282,6 +286,7 @@ QString kindName(MediaKind kind)
     case MediaKind::Comic: return QStringLiteral("comic");
     case MediaKind::Book:  return QStringLiteral("book");
     case MediaKind::Video: return QStringLiteral("video");
+    case MediaKind::Audio: return QStringLiteral("audio");
     case MediaKind::Unknown: break;
     }
     return QStringLiteral("unknown");
@@ -292,6 +297,7 @@ MediaKind kindFromName(const QString& name)
     if (name == QStringLiteral("comic")) return MediaKind::Comic;
     if (name == QStringLiteral("book"))  return MediaKind::Book;
     if (name == QStringLiteral("video")) return MediaKind::Video;
+    if (name == QStringLiteral("audio")) return MediaKind::Audio;
     return MediaKind::Unknown;
 }
 
@@ -301,14 +307,14 @@ MediaKind kindForFile(const QString& path)
     if (kComicExts.contains(ext)) return MediaKind::Comic;
     if (kBookExts.contains(ext))  return MediaKind::Book;
     if (kVideoExts.contains(ext)) return MediaKind::Video;
+    if (kAudioExts.contains(ext)) return MediaKind::Audio;
     return MediaKind::Unknown;
 }
 
 LeafClassification classifyLeaf(const QStringList& files)
 {
     LeafClassification r;
-    // Tie order is stable and deliberate: Comic before Book before Video.
-    static const MediaKind order[] = { MediaKind::Comic, MediaKind::Book, MediaKind::Video };
+    static const MediaKind order[] = { MediaKind::Comic, MediaKind::Book, MediaKind::Video, MediaKind::Audio };
 
     for (const QString& f : files) {
         const MediaKind k = kindForFile(f);
@@ -621,10 +627,14 @@ VideoEpisodeContext videoEpisodeContext(const QString& filePath, const QStringLi
     QDir parent = QFileInfo(filePath).absoluteDir();
     QString folderTitle;
     int closestSeason = 0;
+    bool hasSeasonParent = false;
     bool namedSeason = false;
     for (;;) {
         const auto seasons = MediaTitleNormalization::extractSeasonNumbers(parent.dirName());
-        if (closestSeason == 0 && seasons.size() == 1) closestSeason = seasons.first();
+        if (!hasSeasonParent && seasons.size() == 1) {
+            closestSeason = seasons.first();
+            hasSeasonParent = true;
+        }
         const QString title = contextShowTitle(parent.dirName());
         if (!isSeasonLikeDirName(parent.dirName())) {
             folderTitle = title;
@@ -640,9 +650,14 @@ VideoEpisodeContext videoEpisodeContext(const QString& filePath, const QStringLi
     auto number = parseEpisodeNumber(filePath);
     QString title = episodeSeriesTitle(filePath);
     if (number.matched && (!number.absolute || token.family == 0)) {
+        if (!number.absolute && hasSeasonParent && closestSeason != number.season) {
+            out.conflict = true;
+            return out;
+        }
+        if (title.isEmpty() && !hasSeasonParent && !namedSeason) return out;
         // Explicit context tokens win over numbers inside an episode title.
         out.number = number;
-        if (out.number.season == 0 && closestSeason > 0) { out.number.season = closestSeason; out.number.absolute = false; }
+        if (out.number.absolute && hasSeasonParent) { out.number.season = closestSeason; out.number.absolute = false; }
         out.title = title.isEmpty() ? folderTitle : title;
         // Prefer the actual named show ancestor over a flat download container.
         if (!title.isEmpty()) {

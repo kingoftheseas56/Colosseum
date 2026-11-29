@@ -103,6 +103,16 @@ private slots:
     void generation_guard_drops_stale_publish();
     void scan_root_async_delivers_candidate_only();
     void publish_confirmed_async_populates_index();
+    void releaseImportDefersArchivesAndPreservesIndexedRows();
+    void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
+    void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
+    void progressiveRescanDoesNotAdoptAnotherVolume();
+    void unboundLegacyRootKeepsOldRowsUntilARealAnchor();
+    void progressiveRescanTransfersUniqueSameRootRename();
+    void activeDirectoryCommitsInBoundedBatches();
+    void targetedParentRescanLeavesNestedOwnerAlone();
+    void incompleteBranchAllowsReadableSiblingPublication();
+
     void large_publish_keeps_owner_event_loop_active();
     void newer_personal_choices_supersede_a_ready_publication();
     void watcher_census_waits_off_thread_and_discards_old_choices();
@@ -111,7 +121,7 @@ private slots:
     void scanner_rename_reattaches_same_id_and_progress();
     // ── Slice 15: the live-shelf watcher (VaultWatcher) ──
     void watcher_touch_files_upserts_exact_arrival_set();
-    void watcher_deletion_removes_stale_row_and_preserves_unchanged_facts();
+    void watcher_marks_missing_row_away_and_preserves_unchanged_facts();
     void watcher_same_path_material_replacement_keeps_one_physical_row();
     void watcher_nested_file_in_existing_subfolder_is_seen();
     void watcher_new_subfolder_is_watched_before_later_file_arrival();
@@ -638,6 +648,343 @@ void tst_vault_scanner::publish_confirmed_async_populates_index()
     QCOMPARE(idx.itemCount(), kExpectedItems);
 }
 
+void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto root = tmp.filePath(QStringLiteral("library"));
+    QVERIFY(QDir().mkpath(root));
+    const auto legacy = writeMediaFile(root, QStringLiteral("Previously collected.cbz"));
+    const auto book = writeMediaFile(root, QStringLiteral("An ebook.epub"));
+    QVERIFY(!legacy.isEmpty() && !book.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy published(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(published.size(), 1, 10000);
+    const auto original = index.rowsForPath(legacy);
+    QCOMPARE(original.size(), 1);
+    QVERIFY(QFile::remove(legacy));
+    const auto deferred = writeMediaFile(root, QStringLiteral("New manga.cbr"));
+    QVERIFY(!deferred.isEmpty());
+
+    scanner.setDeferComicArchives(true);
+    QSignalSpy census(&scanner, &VaultScanner::scanFinished);
+    scanner.scanRoot(root);
+    QTRY_COMPARE_WITH_TIMEOUT(census.size(), 1, 10000);
+    const auto slices = census.first().at(1).toList();
+    QCOMPARE(slices.size(), 1);
+    QCOMPARE(slices.first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("book"));
+    QCOMPARE(slices.first().toMap().value(QStringLiteral("leftoverCount")).toInt(), 0);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(published.size(), 2, 10000);
+    QVERIFY(published.last().first().toBool());
+    QVERIFY(index.rowsForPath(deferred).isEmpty());
+    QCOMPARE(index.rowsForPath(book).size(), 1);
+    const auto preservedAfterScan = index.rowsForPath(legacy);
+    QCOMPARE(preservedAfterScan.size(), 1);
+    QCOMPARE(preservedAfterScan.first().id, original.first().id);
+    QCOMPARE(preservedAfterScan.first().away, original.first().away);
+
+    const auto film = writeMediaFile(root, QStringLiteral("A film (2020).mkv"));
+    QVERIFY(!film.isEmpty());
+    VaultWatcher watcher(&index, &identity, nullptr);
+    watcher.setDeferComicArchives(true);
+    const auto landing = watcher.processRoot(root, {}, {});
+    QCOMPARE(landing.landedCount, 1);
+    QVERIFY(index.rowsForPath(deferred).isEmpty());
+    QCOMPARE(index.rowsForPath(film).size(), 1);
+    const auto preservedAfterWatcher = index.rowsForPath(legacy);
+    QCOMPARE(preservedAfterWatcher.size(), 1);
+    QCOMPARE(preservedAfterWatcher.first().id, original.first().id);
+    QCOMPARE(preservedAfterWatcher.first().away, original.first().away);
+}
+
+void tst_vault_scanner::activeImportCommitsOpenableRowsAndResumesAfterCancellation()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Library"));
+    const QString earlyDir = root + QStringLiteral("/01 early");
+    QVERIFY(QDir().mkpath(earlyDir));
+    const QString early = writeMediaFile(earlyDir, QStringLiteral("Early 01.cbz"));
+    const QString otherDir = root + QStringLiteral("/02 later");
+    QVERIFY(QDir().mkpath(otherDir));
+    const QString later = writeMediaFile(otherDir, QStringLiteral("Later 01.cbz"));
+    QVERIFY(!early.isEmpty() && !later.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    QString firstId;
+    bool stillScanning = false;
+    bool otherAlreadyVisible = false;
+    const auto connection = connect(&index, &VaultIndex::changed, this, [&] {
+        const auto rows = index.rowsForPath(early);
+        if (rows.isEmpty() || !firstId.isEmpty())
+            return;
+        firstId = rows.first().id;
+        stillScanning = scanner.isScanning();
+        otherAlreadyVisible = !index.rowsForPath(later).isEmpty();
+        QFile reader(rows.first().path);
+        if (!reader.open(QIODevice::ReadOnly))
+            firstId.clear();
+        scanner.cancel();
+    });
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 15000);
+    disconnect(connection);
+    QVERIFY(stillScanning);
+    QVERIFY(!otherAlreadyVisible);
+    QVERIFY(!firstId.isEmpty());
+    QCOMPARE(index.itemCount(), 1);
+    QVERIFY(completed.first().at(1).toBool());
+
+    // Exercise the same durable index through a new SQLite owner before retry.
+    VaultIndex reopened(tmp.filePath(QStringLiteral("index.sqlite")));
+    QCOMPARE(reopened.rowsForPath(early).constFirst().id, firstId);
+    VaultIdentity restartedIdentity(tmp.path());
+    VaultScanner restarted(&reopened, &restartedIdentity);
+    QSignalSpy resumed(&restarted, &VaultScanner::publicationFinished);
+    restarted.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(resumed.count(), 1, 15000);
+    QVERIFY(resumed.first().at(0).toBool());
+    QCOMPARE(reopened.itemCount(), 2);
+    QCOMPARE(reopened.rowsForPath(early).size(), 1);
+    QCOMPARE(reopened.rowsForPath(early).constFirst().id, firstId);
+    QCOMPARE(reopened.rowsForPath(later).size(), 1);
+}
+
+void tst_vault_scanner::progressiveRescanKeepsOldRowsUntilHealthyCoverage()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QVERIFY(QDir().mkpath(root));
+    const auto missing = writeMediaFile(root, QStringLiteral("Missing.cbz"));
+    QVERIFY(!missing.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+    const auto priorRows = index.rowsForPath(missing);
+    QCOMPARE(priorRows.size(), 1);
+    const auto prior = priorRows.constFirst();
+    QVERIFY(QFile::remove(missing));
+
+    const auto interruption = connect(&scanner, &VaultScanner::scanActivity, this,
+        [&](const QString&, int, int, const QString&) { scanner.cancel(); });
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 2, 10000);
+    disconnect(interruption);
+    QVERIFY(completed.at(1).at(1).toBool());
+    const auto afterCancellation = index.rowsForPath(missing);
+    QCOMPARE(afterCancellation.size(), 1);
+    QVERIFY(!afterCancellation.constFirst().away);
+
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 3, 10000);
+    const auto confirmedMissing = index.rowsForPath(missing);
+    QCOMPARE(confirmedMissing.size(), 1);
+    QCOMPARE(confirmedMissing.constFirst().id, prior.id);
+    QVERIFY(confirmedMissing.constFirst().away);
+}
+
+void tst_vault_scanner::progressiveRescanDoesNotAdoptAnotherVolume()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QVERIFY(QDir().mkpath(root));
+    const auto unexpected = writeMediaFile(root, QStringLiteral("Different disk.cbz"));
+    QVERIFY(!unexpected.isEmpty());
+    QVERIFY(!VaultScanner::volumeIdentity(root).isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    QVERIFY(index.bindScanVolume(normForTest(root), QStringLiteral("prior-disconnected-volume")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+    QVERIFY(!completed.first().at(0).toBool());
+    QVERIFY(index.rowsForPath(unexpected).isEmpty());
+}
+
+void tst_vault_scanner::unboundLegacyRootKeepsOldRowsUntilARealAnchor()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QVERIFY(QDir().mkpath(root));
+    const auto anchor = writeMediaFile(root, QStringLiteral("Anchor.cbz"));
+    const auto lost = writeMediaFile(root, QStringLiteral("Lost.cbz"));
+    QVERIFY(!anchor.isEmpty() && !lost.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    const auto legacyGeneration = scanner.nextGeneration();
+    scanner.applyPublish({VaultScanner::buildScan(root, {}, legacyGeneration, {})}, legacyGeneration);
+    QCOMPARE(index.itemCount(), 2);
+    const QString hiddenAnchor = tmp.filePath(QStringLiteral("Detached.cbz"));
+    QVERIFY(QFile::rename(anchor, hiddenAnchor));
+    QVERIFY(QFile::remove(lost));
+    const auto newcomer = writeMediaFile(root, QStringLiteral("Different.cbz"));
+    QVERIFY(!newcomer.isEmpty());
+
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    for (int i = 1; i <= 2; ++i) {
+        scanner.publishConfirmed({root}, {}, {}, {});
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), i, 10000);
+        QCOMPARE(index.itemCount(), 3);
+        QCOMPARE(index.rowsForPath(newcomer).size(), 1);
+        const auto old = index.rowsForPath(lost);
+        QCOMPARE(old.size(), 1);
+        QVERIFY(!old.constFirst().away);
+    }
+
+    QVERIFY(QFile::rename(hiddenAnchor, anchor));
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 3, 10000);
+    QVERIFY(completed.last().at(0).toBool());
+    const auto old = index.rowsForPath(lost);
+    QCOMPARE(old.size(), 1);
+    QVERIFY(old.constFirst().away);
+}
+
+void tst_vault_scanner::progressiveRescanTransfersUniqueSameRootRename()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QVERIFY(QDir().mkpath(root));
+    const auto original = writeMediaFile(root, QStringLiteral("Original.cbz"));
+    const auto renamed = root + QStringLiteral("/Renamed.cbz");
+    QVERIFY(!original.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+    auto originalRows = index.rowsForPath(original);
+    QCOMPARE(originalRows.size(), 1);
+    originalRows[0].progressed = true;
+    originalRows[0].identityState = QStringLiteral("manual");
+    originalRows[0].identityId = QStringLiteral("comics:7");
+    originalRows[0].identitySource = QStringLiteral("COMICS");
+    QVERIFY(index.upsert(originalRows.constFirst()));
+    QVERIFY(QFile::rename(original, renamed));
+
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 2, 10000);
+    QVERIFY(completed.last().at(0).toBool());
+    QCOMPARE(index.itemCount(), 1);
+    const auto rows = index.rowsForPath(renamed);
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.constFirst().id, originalRows.constFirst().id);
+    QVERIFY(rows.constFirst().progressed);
+    QCOMPARE(rows.constFirst().identityId, QStringLiteral("comics:7"));
+}
+
+void tst_vault_scanner::activeDirectoryCommitsInBoundedBatches()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QVERIFY(QDir().mkpath(root));
+    constexpr int members = 130;
+    for (int i = 0; i < members; ++i)
+        QVERIFY(!writeMediaFile(root, QStringLiteral("Series %1.cbz").arg(i)).isEmpty());
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    int firstCommit = 0;
+    int largestCommit = 0;
+    int previousCount = 0;
+    bool firstWasActive = false;
+    connect(&index, &VaultIndex::changed, this, [&] {
+        const int currentCount = index.itemCount();
+        if (firstCommit == 0) {
+            firstCommit = currentCount;
+            firstWasActive = scanner.isScanning();
+        }
+        largestCommit = qMax(largestCommit, currentCount - previousCount);
+        previousCount = currentCount;
+    });
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 15000);
+    QVERIFY(completed.first().at(0).toBool());
+    QVERIFY(firstWasActive);
+    QVERIFY(firstCommit > 0 && firstCommit < members);
+    QVERIFY(largestCommit <= 64);
+    QCOMPARE(index.itemCount(), members);
+}
+
+void tst_vault_scanner::targetedParentRescanLeavesNestedOwnerAlone()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Parent"));
+    const QString nested = root + QStringLiteral("/Separate root");
+    QVERIFY(QDir().mkpath(nested));
+    const QString parentFile = writeMediaFile(root, QStringLiteral("Parent.cbz"));
+    const QString nestedFile = writeMediaFile(nested, QStringLiteral("Nested.cbz"));
+    QVERIFY(!parentFile.isEmpty());
+    QVERIFY(!nestedFile.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root, nested}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+    const auto initial = index.rowsForPath(nestedFile);
+    QCOMPARE(initial.size(), 1);
+    QCOMPARE(initial.constFirst().rootPath, nested);
+    QVERIFY(QFile::remove(nestedFile));
+
+    scanner.publishConfirmed({root, nested}, {}, {}, {}, {}, {root});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 2, 10000);
+    const auto afterParent = index.rowsForPath(nestedFile);
+    QCOMPARE(afterParent.size(), 1);
+    QCOMPARE(afterParent.constFirst().rootPath, nested);
+    QCOMPARE(afterParent.constFirst().id, initial.constFirst().id);
+    QVERIFY(!afterParent.constFirst().away);
+
+    scanner.publishConfirmed({root, nested}, {}, {}, {}, {}, {nested});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 3, 10000);
+    const auto afterNested = index.rowsForPath(nestedFile);
+    QCOMPARE(afterNested.size(), 1);
+    QCOMPARE(afterNested.constFirst().id, initial.constFirst().id);
+    QVERIFY(afterNested.constFirst().away);
+}
+
+void tst_vault_scanner::incompleteBranchAllowsReadableSiblingPublication()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("Shelf"));
+    QString deep = root + QStringLiteral("/01 incomplete");
+    for (int i = 0; i < VaultKit::kMaxWalkDepth; ++i)
+        deep += QStringLiteral("/n");
+    QVERIFY(QDir().mkpath(deep));
+    const QString readable = root + QStringLiteral("/02 readable");
+    QVERIFY(QDir().mkpath(readable));
+    const auto siblingFile = writeMediaFile(readable, QStringLiteral("Sibling.cbz"));
+    QVERIFY(!siblingFile.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy completed(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+    QVERIFY(!completed.first().at(0).toBool());
+    QCOMPARE(index.rowsForPath(siblingFile).size(), 1);
+}
+
 void tst_vault_scanner::large_publish_keeps_owner_event_loop_active()
 {
     QTemporaryDir tmp;
@@ -958,7 +1305,7 @@ void tst_vault_scanner::watcher_touch_files_upserts_exact_arrival_set()
     QCOMPARE(w.processRoot(root.path(), {}, {}).landedCount, 0);
 }
 
-void tst_vault_scanner::watcher_deletion_removes_stale_row_and_preserves_unchanged_facts()
+void tst_vault_scanner::watcher_marks_missing_row_away_and_preserves_unchanged_facts()
 {
     QTemporaryDir root;
     QVERIFY(root.isValid());
@@ -988,7 +1335,10 @@ void tst_vault_scanner::watcher_deletion_removes_stale_row_and_preserves_unchang
     const auto landing = w.processRoot(root.path(), {}, {});
     QCOMPARE(landing.landedCount, 0);
     QCOMPARE(landing.removedCount, 1);
-    QCOMPARE(idx.itemCount(), 1);
+    QCOMPARE(idx.itemCount(), 2);
+    const auto unavailable = idx.rowsForPath(deletePath);
+    QCOMPARE(unavailable.size(), 1);
+    QVERIFY(unavailable.first().away);
     keepRows = idx.rowsForPath(keepPath);
     QCOMPARE(keepRows.size(), 1);
     QVERIFY(keepRows.first().progressed);
@@ -1013,6 +1363,7 @@ void tst_vault_scanner::watcher_same_path_material_replacement_keeps_one_physica
 
     const quint64 g = sc.nextGeneration();
     sc.applyPublish({VaultScanner::buildScan(root.path(), {}, g, {})}, g);
+    QVERIFY(idx.bindScanVolume(normForTest(root.path()), VaultScanner::volumeIdentity(root.path())));
     const auto before = idx.rowsForPath(path);
     QCOMPARE(before.size(), 1);
     const QString oldId = before.first().id;

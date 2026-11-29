@@ -7,6 +7,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QScopeGuard>
 #include <QUrl>
 
 VaultPosterFetcher::VaultPosterFetcher(QString cacheDir, QObject* parent)
@@ -48,7 +49,7 @@ QString VaultPosterFetcher::cachedPosterPath(const QString& identityId) const
     return QFileInfo::exists(out) ? out : QString();
 }
 
-QString VaultPosterFetcher::requestPoster(const QString& identityId, const QString& url)
+QString VaultPosterFetcher::requestPoster(const QString& identityId, const QString& url, bool priority)
 {
     if (identityId.isEmpty() || url.isEmpty())
         return QString();
@@ -61,16 +62,58 @@ QString VaultPosterFetcher::requestPoster(const QString& identityId, const QStri
         return out;
 
     if (m_activeIds.contains(identityId))
-        return QString(); // already downloading — caller waits on posterReady
+        return QString();
+    if (m_queuedUrls.contains(identityId)) {
+        if (priority) {
+            m_queue.removeOne(identityId);
+            m_queue.prepend(identityId);
+        }
+        return QString();
+    }
+    const auto retry = m_retryAfter.find(identityId);
+    if (retry != m_retryAfter.end()) {
+        if (!retry->hasExpired()) return QString();
+        m_retryAfter.erase(retry);
+    }
 
-    m_activeIds.insert(identityId);
-
-    QNetworkRequest req{QUrl(url)};
-    QNetworkReply* reply = m_nam->get(req);
-    m_jobs.insert(reply, identityId);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() { finishJob(reply); });
-
+    m_queuedUrls.insert(identityId, url);
+    if (priority)
+        m_queue.prepend(identityId);
+    else
+        m_queue.append(identityId);
+    startQueued();
     return QString();
+}
+
+void VaultPosterFetcher::prioritize(const QStringList& identities)
+{
+    m_priority = identities;
+    startQueued();
+}
+
+void VaultPosterFetcher::startQueued()
+{
+    constexpr qsizetype maxActive = 4;
+    while (m_jobs.size() < maxActive && !m_queue.isEmpty()) {
+        QString id;
+        for (const auto& candidate : m_priority) {
+            if (m_queuedUrls.contains(candidate)) {
+                id = candidate;
+                break;
+            }
+        }
+        if (id.isEmpty())
+            id = m_queue.takeFirst();
+        else
+            m_queue.removeOne(id);
+
+        QNetworkRequest request{QUrl(m_queuedUrls.take(id))};
+        request.setTransferTimeout(12000);
+        auto* reply = m_nam->get(request);
+        m_activeIds.insert(id);
+        m_jobs.insert(reply, id);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] { finishJob(reply); });
+    }
 }
 
 void VaultPosterFetcher::finishJob(QNetworkReply* reply)
@@ -79,6 +122,12 @@ void VaultPosterFetcher::finishJob(QNetworkReply* reply)
         return; // already reaped by teardown
     const QString identityId = m_jobs.take(reply);
     m_activeIds.remove(identityId);
+    bool saved = false;
+    const auto advanceQueue = qScopeGuard([this, &saved, identityId] {
+        if (!saved)
+            m_retryAfter.insert(identityId, QDeadlineTimer(30000));
+        startQueued();
+    });
 
     const bool netOk = reply->error() == QNetworkReply::NoError;
     const QByteArray bytes = netOk ? reply->readAll() : QByteArray();
@@ -106,7 +155,8 @@ void VaultPosterFetcher::finishJob(QNetworkReply* reply)
     }
 
     QFile::remove(out); // clear any stale leftover before the promote-rename
-    if (QFile::rename(tmp, out))
+    saved = QFile::rename(tmp, out);
+    if (saved)
         emit posterReady(identityId, out);
     else
         QFile::remove(tmp); // honest failure — no half-written file left behind

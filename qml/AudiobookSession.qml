@@ -185,16 +185,18 @@ Item {
         mpv.pause = true
         session.recordProgress()
     }
-    function openFor(pk, b, startPaused) {
+    function openFor(pk, b, startPaused, filesFromVault) {
         if (!pk) return
         // Bare pairKey remains the work-facing API. Resolve it to one selected
         // recording before touching the current session or its saved progress.
-        var key = (typeof Audiobooks !== 'undefined' && Audiobooks.resolveRecordingKey)
+        var key = (!filesFromVault && typeof Audiobooks !== 'undefined' && Audiobooks.resolveRecordingKey)
             ? Audiobooks.resolveRecordingKey(pk) : pk
         if (!key) return                  // ambiguous work: never resume an arbitrary narration
-        if (session.ready && session.activePairKey === key) return
-        var nextFiles = (typeof Audiobooks !== 'undefined') ? Audiobooks.localFiles(key) : []
-        if (!nextFiles || nextFiles.length === 0) return
+        if (session.ready && session.activePairKey === key
+                && (!filesFromVault || JSON.stringify(session.files) === JSON.stringify(filesFromVault)))
+            return true
+        var nextFiles = filesFromVault || ((typeof Audiobooks !== 'undefined') ? Audiobooks.localFiles(key) : [])
+        if (!nextFiles || nextFiles.length === 0) return false
         if (session.ready) session.recordProgress()
         if (session.activePairKey !== key) session.jumpHistory = []
         session.pendingResumeFromEndSec = -1
@@ -205,7 +207,7 @@ Item {
         session.currentIndex = 0
         session.ready = true
         session.rebuildChapters()
-        if (typeof Audiobooks !== 'undefined' && Audiobooks.markRecordingPlayed)
+        if (!filesFromVault && typeof Audiobooks !== 'undefined' && Audiobooks.markRecordingPlayed)
             Audiobooks.markRecordingPlayed(key)
         session.activityBeginIfNeeded()
         // Continue resume: the saved listening spot rides in from ProgressStore
@@ -223,6 +225,7 @@ Item {
         if (startPaused !== true) session.requestAudioPlayback()
         mpv.loadSource(session.files[idx])
         mpv.pause = (startPaused === true)    // summon-on-open loads paused at last spot; else plays
+        return true
     }
     function playIndex(i, automatic) {
         if (i < 0 || i >= session.files.length) return

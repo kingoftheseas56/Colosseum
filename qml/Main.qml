@@ -1332,7 +1332,7 @@ Window {
             syncCenterActive: syncCenterLayer.active,
             extensionsActive: extensionsLayer.active,
             feriaActive: feriaLayer.open,
-            vaultActive: vaultLayer.active,
+            vaultActive: vaultLayer.open,
             downloadsActive: downloadsLayer.active,
             profileActive: phoneShell.profileActive,
             bookActive: bookLayer.active,
@@ -1478,7 +1478,7 @@ Window {
             if (feriaLayer.item) feriaLayer.item.back()
             else win.closeFeriaPage()
             return
-        case "vault": if (vaultLayer.item && vaultLayer.item.handleBack) vaultLayer.item.handleBack(); else win.closeVaultPage(); return
+        case "vault": win.vaultBack(); return
         case "downloads":
             if (audiobookFlow.replacingDownload) audiobookFlow.back()
             else win.closeDownloadsPage()
@@ -1531,7 +1531,7 @@ Window {
     // shortcut), and the Vault keeps its own Backspace (folder up), so it is off while Vault is open.
     Shortcut {
         sequence: "Backspace"
-        enabled: !vaultLayer.active
+        enabled: !vaultLayer.open
         onActivated: escapeCommand.invoke("backspace")
     }
 
@@ -1761,25 +1761,69 @@ Window {
     // Vault identity door: reuse the already-owned world entry points. The Vault never edits a
     // world page or invents a second reader route; it only hands over a certain identity.
     function openVaultIdentity(identity) {
-        if (!identity || !identity.world || !identity.identityId) return
-        win.closeVaultPage()
+        if (!identity || !identity.world) return
+        if (identity.world === "Biblio" && identity.medium) {
+            win.openVaultBiblio(identity)
+            return
+        }
+        if (!identity.identityId) return
         var source = String(identity.source || "")
         var sid = String(identity.identityId || "")
         if (identity.world === "Tankoban") {
+            win.closeVaultPage()
             win.openWorld("Tankoban")
             if (source === "COMICS")
                 win.openGcdSeries({ gcdId: Number(sid.replace(/^comics:/, "")), title: identity.title || "" })
             else
                 win.openSeries(identity.title || "")
         } else if (identity.world === "Theatre") {
+            win.parkVaultFor("theatre")
             win.openWorld("Theatre")
             win.openTheatreSeries({ id: sid.replace(/^imdb:/, ""), type: identity.type === "series" ? "series" : "movie",
                                     tmdbId: identity.tmdbId || 0, tvdbId: identity.tvdbId || 0,
                                     title: identity.title || "", cover: identity.coverUrl || "",
                                     resumeSources: identity.resumeSources || null })
         } else if (identity.world === "Biblio") {
+            win.parkVaultFor("book")
             win.openWorld("Biblio")
             win.openBook({ id: sid, title: identity.title || "", synopsis: identity.synopsis || "" })
+        }
+    }
+    function openVaultBiblio(identity) {
+        if (identity.medium === "audio") {
+            const copy = VaultLibrary.audiobookCopy(identity.fileId)
+            if (identity.listen && !copy.available) {
+                localLaunchToast.flash(qsTr("This audiobook is unavailable. Reconnect its drive and try again."), false)
+                return
+            }
+            if (!copy.recordingKey) {
+                if (identity.offline)
+                    localLaunchToast.flash(qsTr("Reconnect the drive to open this audio file."), false)
+                else if (identity.audiobook)
+                    localLaunchToast.flash(qsTr("This audiobook is no longer available in Vault."), false)
+                else
+                    win.openLocalMedia([identity.path])
+                return
+            }
+            win.parkVaultFor("audiobook")
+            win.openWorld("Biblio", "audiobooks")
+            if (!identity.listen) {
+                audiobookFlow.openVaultCopy(identity.fileId, copy, identity.coverUrl, identity.synopsis)
+            } else if (!audiobookFlow.playVaultFromHero(identity.fileId, copy, identity.coverUrl)) {
+                win.returnToVault("audiobook")
+                localLaunchToast.flash(qsTr("This audiobook could not be opened."), false)
+            }
+        } else if (identity.medium === "book") {
+            win.parkVaultFor("book")
+            win.openWorld("Biblio")
+            if (audiobookFlow.world && audiobookFlow.world.activeTab === "audiobooks")
+                audiobookFlow.world.activeTab = "discover"
+            audiobookFlow.clear()
+            win.openBook({ id: identity.identityId || identity.fileId, vaultFileId: identity.fileId,
+                           vaultFileIds: identity.fileIds,
+                           vaultIdentityId: identity.identityId, title: identity.title || "",
+                           author: identity.author || "", cover: identity.coverUrl || "",
+                           synopsis: identity.synopsis || "" })
         }
     }
     function closeWorld() {
@@ -2495,12 +2539,15 @@ Window {
         return true
     }
     function closeTheatreSeries(returnToPicker) {
-        if (returnToPicker !== false && theatreSeriesLayer.dockPickReturn && theatreSeriesLayer.item
+        if (returnToPicker !== false && (theatreSeriesLayer.dockPickReturn
+                || (!win.androidHost && win.vaultReturnIs("theatre"))) && theatreSeriesLayer.item
                 && theatreSeriesLayer.item.requestEscape && theatreSeriesLayer.item.requestEscape())
             return
         if (win.smartPickPlayerPending) win.closePlayer()
         const pick = win.takeDockPickDetail(theatreSeriesLayer, returnToPicker)
         theatreSeriesLayer.active = false
+        if (returnToPicker !== false && win.returnToVault("theatre")) return
+        if (win.vaultReturnIs("theatre")) vaultLayer.active = false
         if (!win.finishDockPickDetail(theatreSeriesLayer, pick))
             win.restoreNamedCollectionsReturn()
     }
@@ -2654,7 +2701,7 @@ Window {
         || worldSearchLayer.active
         || universeLayer.active
         || onePieceArcLayer.active
-        || vaultLayer.active
+        || vaultLayer.open
         || continueSeeAllLayer.active
 
     readonly property bool androidUniverseDetailReady:
@@ -2868,7 +2915,7 @@ Window {
         win.parkFeria(true)
         win.bookRouteGeneration += 1
         downloadsLayer.active = false
-        vaultLayer.active = false
+        if (!win.vaultReturnIs("sync")) vaultLayer.active = false
         extensionsLayer.active = false
         updateLayer.active = false
         historyStatsLayer.active = false
@@ -2880,6 +2927,7 @@ Window {
     property bool vaultServerConnectionsPending: false
     property bool externalServiceCardsPending: false
     function openVaultServerConnections() {
+        win.parkVaultFor("sync")
         vaultServerConnectionsPending = true
         win.openSyncCenterPage()
         if (syncCenterLayer.item && syncCenterLayer.item.openHomeServers) {
@@ -2889,6 +2937,7 @@ Window {
     }
     function closeSyncCenterPage() {
         syncCenterLayer.active = false
+        if (win.returnToVault("sync")) return
         win.focusTrackersDoor()
     }
     function toggleSyncCenterPage() {
@@ -2969,9 +3018,6 @@ Window {
         setGuiStallContext("navigate", currentSurface || "Home")
     }
 
-    // ---- Vault page: the taskbar folder door's full-page, mutually exclusive with the other taskbar
-    // full-pages (Slice 10). It overlays the current surface (z:56); closing just deactivates the
-    // Loader and reveals whatever the user stood on. ----
     function openVaultPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openVaultPage() })) return
 
@@ -2982,12 +3028,43 @@ Window {
         updateLayer.active = false
         historyStatsLayer.active = false
         syncCenterLayer.active = false
+        vaultLayer.returnContext = null
         vaultLayer.active = true
         taskbar.open = false
+        if (vaultLayer.item) vaultLayer.item.restoreNavigationFocus()
     }
-    function closeVaultPage() { vaultLayer.active = false; win.restoreNamedCollectionsReturn() }
+    function closeVaultPage() {
+        vaultLayer.active = false
+        win.restoreNamedCollectionsReturn()
+    }
 
-    // One Back law: transient sheet/search, then Home, then leave Vault.
+    // Keep the originating Vault page alive while a title or source manager has focus.
+    function parkVaultFor(destination) {
+        if (!vaultLayer.open || !vaultLayer.item) return
+        vaultLayer.item.rememberNavigationFocus()
+        vaultLayer.returnContext = {
+            destination: destination, world: worldStack.current, surface: currentSurface,
+            collection: namedCollectionsReturn
+        }
+    }
+    function vaultReturnIs(destination) {
+        return !!vaultLayer.returnContext && vaultLayer.returnContext.destination === destination
+    }
+    function returnToVault(destination) {
+        if (!win.vaultReturnIs(destination)) return false
+        const origin = vaultLayer.returnContext
+        if (worldStack.current !== origin.world) {
+            worldStack.current = origin.world
+            currentSurface = origin.surface
+            setGuiStallContext("navigate", currentSurface || "Home")
+            refreshWallpaper()
+        }
+        namedCollectionsReturn = origin.collection
+        vaultLayer.returnContext = null
+        vaultLayer.item.restoreNavigationFocus()
+        return true
+    }
+
     function vaultBack() {
         if (vaultLayer.item && vaultLayer.item.handleBack) vaultLayer.item.handleBack()
         else win.closeVaultPage()
@@ -3866,6 +3943,7 @@ Window {
         var snapshot = win.bookReturnSnapshot
         win.bookReturnSnapshot = null
         bookLayer.active = false
+        if (win.returnToVault("book")) return
         if (win.finishDockPickDetail(bookLayer, pick) || win.restoreNamedCollectionsReturn()) return
         if (snapshot)
             Qt.callLater(function() {
@@ -4268,6 +4346,10 @@ Window {
         localLaunchState.lastRouteKind = r.family || "unknown"
         localLaunchState.lastRejectCategory = r.accepted ? "" : (r.reject || "unsupported")
         if (!r.accepted) { win.showLocalRejection(r); return }
+        if (r.family === "audio" && !Qt.openUrlExternally(r.openUrl)) {
+            localLaunchToast.flash(qsTr("No app could open this audio file."), false)
+            return
+        }
         localLaunchState.openCount = localLaunchState.openCount + 1
         if (r.family === "comic")      win.openVaultComic(r.path, r.vaultId, r.title)
         else if (r.family === "book")  win.openBookSession(r.path, { "id": r.vaultId, "title": r.title })
@@ -4433,7 +4515,8 @@ Window {
     function showLocalRejection(r) {
         var msg = "Can't open this file."
         var c = r ? r.reject : ""
-        if (c === "corrupt") msg = "This comic looks damaged — there's nothing to read."
+        if (r && r.family === "comic" && r.detail) msg = r.detail
+        else if (c === "corrupt") msg = "This comic looks damaged — there's nothing to read."
         else if (c === "no-decoder") msg = "This video can't be played."
         else if (c === "not-found") msg = "That file no longer exists."
         else msg = "That file type isn't supported."
@@ -6346,7 +6429,7 @@ Window {
                     win.openSearch()
                 })
             if (item.backLabel !== undefined)
-                item.backLabel = Qt.binding(function() { return worldStack.current.length ? worldStack.current : "Home" })
+                item.backLabel = Qt.binding(function() { return win.vaultReturnIs("theatre") ? qsTr("Vault") : worldStack.current || "Home" })
             // Cold load continuation (PF-04), after playback signals are connected: only the
             // latest pending request opens its Sources sheet.
             if (theatreSeriesLayer.pendingItem && theatreSeriesLayer.pendingItem.resumeSources
@@ -6516,6 +6599,7 @@ Window {
         onOpenExtensionsRequested: win.openExtensionsPage("biblio")
         onReadAlongRequested: (ebook, key) => win.openReadAlong(ebook, key)
         onReturnToReaderRequested: (id) => { if (Sessions.get(id).id) Sessions.switchTo(id) }
+        onReturnToVaultRequested: win.returnToVault("audiobook")
         onMinimizeRequested: win.minimizeShell()
         onFullscreenRequested: win.toggleFullscreenShell()
         onQuitRequested: win.requestApplicationQuit()
@@ -6777,11 +6861,6 @@ Window {
         }
     }
 
-    // ---- Vault page: "On this machine", entered from the taskbar folder door (Slice 10) ----
-    // A z:56 overlay exactly like downloadsLayer: opening it hides no world (it sits ABOVE the
-    // preserved Home/world/detail), so Back merely deactivates this Loader and reveals whatever the
-    // user stood on. Paints from the VaultLibrary read-model. Add-folder opens the native folder
-    // picker; the folder-scan ingest lands in Slice 11.
     Loader {
         id: vaultLayer
         parent: dockScene
@@ -6789,7 +6868,10 @@ Window {
         anchors.fill: parent
         z: 56
         active: false
-        visible: active && status === Loader.Ready && !win.immersiveSurfaceOpen
+        property var returnContext: null
+        readonly property bool open: active && !returnContext
+        visible: open && status === Loader.Ready && !win.immersiveSurfaceOpen
+        onActiveChanged: if (!active) returnContext = null
         // VaultPage is a large, taskbar-only surface. Spread component creation across
         // frames so opening the folder door does not synchronously block the world underneath.
         // The open/close paths tolerate item being null until onLoaded (see vaultBack()).
@@ -6799,7 +6881,6 @@ Window {
             item.backdrop = wall
             item.desktopDockInset = Qt.binding(function() { return taskbar.contentBottomInset })
             item.backRequested.connect(win.closeVaultPage)
-            win.finishNamedCollectionVaultOpen()
             item.addFolderRequested.connect(function() {
                 // Android: the page shows its own access card, then its own folder chooser
                 // (Android's file dialog hands back content:// addresses the Vault cannot scan).
@@ -6813,6 +6894,7 @@ Window {
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })
+            win.finishNamedCollectionVaultOpen()
         }
     }
 
@@ -7513,7 +7595,7 @@ Window {
             if (collectionsPanel.showing) win.closeNamedCollectionsPage(!viaPointer)
             else win.openNamedCollectionsPage()
         }
-        vaultActive: vaultLayer.active
+        vaultActive: vaultLayer.open
         onVaultClicked: {
             if (taskbar.pickerShown) taskbar.open = false
             if (vaultLayer.visible && vaultLayer.status === Loader.Ready) {
@@ -7602,7 +7684,7 @@ Window {
         id: vaultState
         objectName: "vaultState"
         visible: false
-        property bool pageOpen: vaultLayer.active
+        property bool pageOpen: vaultLayer.open
         property string lastAddedFolder: ""
     }
 
