@@ -3,6 +3,7 @@
 // the ceremony and records the choice in VaultIdentity.
 import QtQuick
 import QtQuick.Controls
+import "VaultLibraryData.js" as VaultData
 
 Popup {
     id: dialog
@@ -17,6 +18,9 @@ Popup {
     height: 250
 
     property var ceremony: ({})
+    property string traceSurface: "vault"
+    readonly property var traceLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    readonly property bool traceEnabled: VaultData.traceEnabled(traceLibrary)
     readonly property bool copyCeremony: String(ceremony.type || "") === "likely-copy"
     property alias sameMediaButton: sameMediaButtonRect
     property alias newMediaButton: newMediaButtonRect
@@ -30,14 +34,23 @@ Popup {
         dialog.open()
     }
     function choose(choice) {
+        if (traceEnabled) traceLibrary.traceEvent("ui.identity.choice", {
+            surface: traceSurface, copyCeremony: copyCeremony, choice: choice
+        })
         dialog.choiceMade(String(dialog.ceremony.relationship || ""), choice)
         dialog.close()
     }
-    onOpened: Qt.callLater(function() {
-        if (!dialog.opened) return
-        const first = dialog.copyCeremony ? existingKey : sameKey
-        first.forceActiveFocus(Qt.TabFocusReason)
-    })
+    onOpened: {
+        if (traceEnabled) traceLibrary.traceEvent("ui.identity.opened", {
+            surface: traceSurface, copyCeremony: copyCeremony
+        })
+        Qt.callLater(function() {
+            if (!dialog.opened) return
+            const first = dialog.copyCeremony ? existingKey : sameKey
+            first.forceActiveFocus(Qt.TabFocusReason)
+        })
+    }
+    onClosed: if (traceEnabled) traceLibrary.traceEvent("ui.identity.closed", { surface: traceSurface })
 
     background: Rectangle {
         radius: 16

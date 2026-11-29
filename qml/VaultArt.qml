@@ -1,5 +1,6 @@
 import QtQuick
 import "PosterSourcePolicy.js" as PosterPolicy
+import "VaultLibraryData.js" as VaultData
 
 // Shared Vault artwork: bounded existing art plus an intentional typographic fallback.
 Item {
@@ -11,6 +12,19 @@ Item {
     property size decodeSize: Qt.size(0, 0)
     readonly property bool ready: image.ready
     readonly property string title: String(row.title || "Untitled")
+    readonly property var traceLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    readonly property bool traceEnabled: VaultData.traceEnabled(traceLibrary)
+
+    function traceDecode(result) {
+        if (!traceEnabled || !(row.id || row.seriesKey)) return
+        const fields = VaultData.traceRow(row)
+        fields.result = result
+        fields.surface = landscape ? "continue" : decodeSize.width > 0 ? "shelf_poster" : "poster"
+        const source = String(image.activeSource)
+        if (source) fields.sourceKey = Qt.md5(source)
+        traceLibrary.traceEvent("ui.artwork.display_decode", fields)
+    }
+
     Theme { id: theme }
     RoundedPosterImage {
         id: image
@@ -23,6 +37,11 @@ Item {
             : art.landscape
             ? [art.row.backdrop || art.row.art || art.row.cover || art.row.poster || "", art.row.cover || art.row.poster || ""]
             : [art.row.cover || art.row.poster || "", art.row.backdrop || art.row.thumbnail || ""]
+    }
+    Connections {
+        target: art.traceEnabled ? image : null
+        function onReadyChanged() { if (image.ready) art.traceDecode("ready") }
+        function onExhaustedChanged() { if (image.exhausted && String(image.activeSource)) art.traceDecode("error") }
     }
     Rectangle {
         anchors.fill: parent

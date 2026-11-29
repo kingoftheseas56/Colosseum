@@ -13,6 +13,10 @@ FocusScope {
     readonly property var row: rows.length ? rows[Math.max(0, Math.min(currentIndex, rows.length - 1))] : ({})
     property var curated: []
     property var decodedSizes: new Map()
+    readonly property var traceLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    readonly property bool traceEnabled: VaultData.traceEnabled(traceLibrary)
+    property string lastSelectionTrace: ""
+    property string lastCurationTrace: ""
     signal activated(var row)
     signal detailsRequested(var row)
     signal moveDown()
@@ -23,6 +27,44 @@ FocusScope {
         return typeof genres === "string" ? genres
             : (genres ? Array.prototype.slice.call(genres, 0, 2).join(", ") : "")
     }
+
+    function traceSelection() {
+        if (!traceEnabled) return
+        const selected = curated[currentIndex]
+        const fields = selected ? VaultData.traceRow(selected.row) : {}
+        fields.index = currentIndex
+        fields.slides = curated.length
+        fields.artKind = selected ? selected.artKind : ""
+        if (selected) fields.sourceKey = Qt.md5(selected.art)
+        const signature = JSON.stringify(fields)
+        if (signature === lastSelectionTrace) return
+        lastSelectionTrace = signature
+        traceLibrary.traceEvent("ui.carousel.selection", fields)
+    }
+
+    function traceCuration(candidates, ready, next, needed) {
+        const fields = { candidates: candidates.length, qualified: ready.length, selected: next.length,
+            waitingMedia: needed.size }
+        const media = ["movie", "show", "book", "audiobook"]
+        for (const medium of media) {
+            fields[medium + "Candidates"] = 0
+            fields[medium + "Qualified"] = 0
+            fields[medium + "Selected"] = 0
+        }
+        for (const row of candidates) {
+            const medium = VaultData.heroMedium(row)
+            if (medium) ++fields[medium + "Candidates"]
+        }
+        for (const entry of ready) ++fields[VaultData.heroMedium(entry.row) + "Qualified"]
+        for (const entry of next) ++fields[VaultData.heroMedium(entry.row) + "Selected"]
+        const signature = JSON.stringify(fields)
+        if (signature === lastCurationTrace) return
+        lastCurationTrace = signature
+        traceLibrary.traceEvent("ui.carousel.curation", fields)
+    }
+
+    onCurrentIndexChanged: if (traceEnabled) Qt.callLater(traceSelection)
+    onCuratedChanged: if (traceEnabled) Qt.callLater(traceSelection)
 
     function refreshArtwork() {
         if (!prepareArt || !probes.count) return
@@ -55,6 +97,7 @@ FocusScope {
             }
         }
         const next = VaultData.chooseHeroes(ready, curated, selected)
+        if (traceEnabled) traceCuration(candidates, ready, next, needed)
         if (next.length !== curated.length || next.some((entry, index) => entry.row !== curated[index].row
                 || entry.art !== curated[index].art)) {
             const index = next.findIndex(entry => VaultData.sameHeroWork(entry, selected))
@@ -95,10 +138,16 @@ FocusScope {
         // This provider defaults to a shelf thumbnail and only scales down to a requested box.
         sourceSize: String(source).startsWith("image://vaultbookcover/") ? Qt.size(720, 960) : Qt.size(0, 0)
 
-        function finish(size) {
+        function finish(size, timedOut = false) {
             const url = probe.requestedSource
             if (!url || hero.decodedSizes.has(url)) return
             hero.decodedSizes.set(url, size)
+            if (hero.traceEnabled) hero.traceLibrary.traceEvent("ui.artwork.carousel_probe", {
+                sourceKey: Qt.md5(url), medium: probe.modelData,
+                result: size ? "ready" : timedOut ? "timeout" : "error",
+                width: size ? size.width : 0, height: size ? size.height : 0,
+                artKind: size ? VaultData.heroArtKind(probe.modelData, size) : ""
+            })
             artworkRefresh.start()
         }
         function recordResult() {
@@ -109,7 +158,7 @@ FocusScope {
         Timer {
             interval: 6000
             running: probe.status === Image.Loading
-            onTriggered: probe.finish(null)
+            onTriggered: probe.finish(null, true)
         }
     }
 

@@ -37,6 +37,7 @@ GitHub's [Releases](https://github.com/kingoftheseas56/Colosseum/releases) page 
 
 - [Test verification](colosseum-test-verification.md)
 - [Lanista assembled-app verification](colosseum-lanista-verification.md)
+- [Trace a Vault import in a development build](visibility/vault-development-trace.md)
 - [Verification tooling map](colosseum-verification-tooling-map.md)
 - [Watch Party relay deployment](../server/watchparty-relay/DEPLOYMENT.md)
 - [Account-service deployment](../server/account-service/DEPLOYMENT.md)

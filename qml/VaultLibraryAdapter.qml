@@ -41,6 +41,9 @@ QtObject {
     property var shelfArtworkPlans: []
     property var shelfArtworkResults: new Map()
     property var shelfArtworkActive: new Set()
+    readonly property bool traceEnabled: Data.traceEnabled(library)
+    property string lastShelfTrace: ""
+    property var shelfTraceStates: new Map()
     readonly property bool empty: roots.length === 0 && servers.length === 0 && allItems.length === 0 && unmatchedItems.length === 0
     readonly property string indexingPhase: indexing ? (library.scanPhase || "discovering") : ""
     readonly property string indexingStatus: {
@@ -328,6 +331,8 @@ QtObject {
         shelfArtworkActive.clear()
         shelfArtworkResults.clear()
         shelfArtworkChecking = false
+        shelfTraceStates.clear()
+        lastShelfTrace = ""
         for (let i = 0; i < artworkProbes.count; ++i) {
             const probe = artworkProbes.itemAt(i)
             if (!probe) continue
@@ -338,25 +343,53 @@ QtObject {
     function finishShelfArtwork(probe, timedOut) {
         const url = probe.requestUrl
         if (!url || (!timedOut && probe.status !== Image.Ready && probe.status !== Image.Error)) return
+        if (traceEnabled) library.traceEvent("ui.artwork.shelf_probe", {
+            sourceKey: Qt.md5(url), result: probe.status === Image.Ready ? "ready" : timedOut ? "timeout" : "error"
+        })
         shelfArtworkResults.set(url, probe.status === Image.Ready)
         shelfArtworkActive.delete(url)
         probe.requestUrl = ""
         if (timedOut) probe.source = ""
         shelfArtworkTimer.start()
     }
+    function traceShelfGate(states, plan, outcome, source, pendingSource = "") {
+        const row = plan.row
+        const key = projectionKey(row.nativeKind, row.seriesKey || row.id)
+        const previous = shelfTraceStates.get(key)
+        if (previous && previous.outcome === outcome && previous.source === source
+                && previous.pendingSource === pendingSource && previous.candidates === plan.sources.length
+                && previous.shelf === plan.shelf && previous.title === row.title) {
+            states.set(key, previous)
+            return
+        }
+        states.set(key, { outcome: outcome, source: source, pendingSource: pendingSource,
+            candidates: plan.sources.length, shelf: plan.shelf, title: row.title })
+        const fields = Data.traceRow(row)
+        fields.shelf = plan.shelf || (row.kind === "audio" ? "audio" : "")
+        fields.outcome = outcome
+        fields.candidates = plan.sources.length
+        if (source) fields.sourceKey = Qt.md5(source)
+        if (pendingSource && pendingSource !== source) fields.pendingSourceKey = Qt.md5(pendingSource)
+        library.traceEvent("ui.shelf.title_gate", fields)
+    }
     function publishReadyShelves() {
         const shelves = {movies: [], shows: [], books: [], audiobooks: [], audio: []}
         const pending = new Set()
         const previous = new Map(movies.concat(shows, books, audiobooks).map(row => [row.id, row]))
+        const diagnostics = traceEnabled ? new Map() : null
         for (const plan of shelfArtworkPlans) {
             if (!plan.shelf) {
                 if (plan.row.kind === "audio") shelves.audio.push(plan.row)
+                if (diagnostics) traceShelfGate(diagnostics, plan,
+                    plan.row.kind === "audio" ? "audio_bypass" : "excluded", "")
                 continue
             }
             let cover = ""
+            let pendingSource = ""
             for (const url of plan.sources) {
                 if (!shelfArtworkResults.has(url)) {
                     pending.add(url)
+                    pendingSource = url
                     break
                 }
                 if (shelfArtworkResults.get(url)) {
@@ -365,9 +398,15 @@ QtObject {
                 }
             }
             const old = previous.get(plan.row.id)
-            if (!cover && plan.sources.length && old && old.seriesKey === plan.row.seriesKey
-                    && shelfArtworkResults.get(old.cover))
-                cover = old.cover
+            const retained = !cover && plan.sources.length && old && old.seriesKey === plan.row.seriesKey
+                && shelfArtworkResults.get(old.cover)
+            if (retained) cover = old.cover
+            if (diagnostics) {
+                const outcome = retained ? "retained" : cover ? "ready" : pendingSource ? "waiting"
+                    : plan.sources.length ? "failed" : "missing"
+                const source = cover || pendingSource || plan.sources[plan.sources.length - 1] || ""
+                traceShelfGate(diagnostics, plan, outcome, source, pendingSource)
+            }
             if (!cover) continue
             if (!plan.display || plan.display.cover !== cover)
                 plan.display = Object.assign({}, plan.row, {cover: cover, coverUrl: cover, poster: cover,
@@ -377,6 +416,18 @@ QtObject {
         }
         for (const name of Object.keys(shelves)) publishShelf(name, shelves[name])
         shelfArtworkChecking = pending.size > 0 || shelfArtworkActive.size > 0
+        if (diagnostics) {
+            shelfTraceStates = diagnostics
+            const fields = { generation: projectionGeneration, projected: shelfArtworkPlans.length,
+                movies: movies.length, shows: shows.length, books: books.length,
+                audiobooks: audiobooks.length, audio: audio.length, pendingSources: pending.size,
+                activeProbes: shelfArtworkActive.size, scanning: indexing }
+            const signature = JSON.stringify(fields)
+            if (signature !== lastShelfTrace) {
+                lastShelfTrace = signature
+                library.traceEvent("ui.shelf.publication", fields)
+            }
+        }
         for (const url of shelfArtworkActive) pending.delete(url)
         const queue = pending.values()
         for (let i = 0; i < artworkProbes.count; ++i) {

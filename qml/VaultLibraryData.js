@@ -2,6 +2,26 @@
 
 // Ephemeral presentation projection. VaultLibrary and Progress remain the owners.
 function copy(value) { var out = {}; for (var k in value) out[k] = value[k]; return out }
+
+function traceEnabled(library) {
+    return !!library && library.traceEnabled === true && typeof library.traceEvent === "function"
+}
+
+function traceRow(row) {
+    const fields = {
+        kind: row.kind || "",
+        nativeKind: row.nativeKind || "",
+        title: row.title || "",
+        audiobook: !!row.audiobook,
+        server: !!row.serverId
+    }
+    if (!row.serverId) {
+        fields.groupKey = String((row.payload || {}).key || row.seriesKey || "")
+        const first = (row.items || [])[0]
+        if (first && first.id) fields.fileId = String(first.id)
+    }
+    return fields
+}
 // Match Theatre's Cinemeta spelling, including common provider aliases.
 function videoGenres(value) {
     var values = Array.isArray(value) ? value : String(value || "").split(/[·,|]/)

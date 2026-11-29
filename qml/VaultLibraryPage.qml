@@ -38,6 +38,11 @@ FocusScope {
     readonly property string libraryStatus: adapter.indexingStatus || adapter.shelfArtworkStatus
         || (updatingEmptyShelves ? qsTr("Loading Vault library…") : "")
     readonly property bool scanStripVisible: libraryStatus.length > 0 && !folderPicker.active
+    readonly property bool traceEnabled: Data.traceEnabled(adapter.library)
+    readonly property string traceStripMode: !traceEnabled || !visible || !scanStripVisible ? "hidden"
+        : adapter.indexingStatus ? "scanning" : adapter.shelfArtworkStatus ? "artwork" : "loading"
+    readonly property string traceScanPhase: traceEnabled && adapter.indexing ? adapter.indexingPhase || "" : ""
+    readonly property bool traceScanStopAvailable: traceStripMode === "scanning" && !!adapter.indexingCancellable
     readonly property var searchRows: adapter.search(searchQuery, "all", currentView === "server" ? currentServer : "")
     readonly property var selectedServer: adapter.providers.find(s => s.id === currentServer) || ({})
     signal backRequested()
@@ -48,6 +53,31 @@ FocusScope {
     signal minimizeRequested()
     signal fullscreenRequested()
     signal closeRequested()
+
+    function traceStrip() {
+        if (!traceEnabled) return
+        adapter.library.traceEvent("ui.status_strip", {
+            mode: traceStripMode, scanPhase: traceScanPhase, indexing: !!adapter.indexing,
+            stopAvailable: traceScanStopAvailable
+        })
+    }
+
+    function traceRoute(row, action, destination, copies) {
+        if (!traceEnabled) return
+        const fields = Data.traceRow(row)
+        fields.action = action
+        fields.destination = destination
+        fields.view = currentView
+        fields.offline = !!row.offline
+        if (row.identity && row.identity.identityId) fields.identityId = String(row.identity.identityId)
+        if (copies !== undefined) fields.copies = copies
+        adapter.library.traceEvent("ui.title.route", fields)
+    }
+
+    onTraceStripModeChanged: if (traceEnabled) Qt.callLater(traceStrip)
+    onTraceScanPhaseChanged: if (traceEnabled) Qt.callLater(traceStrip)
+    onTraceScanStopAvailableChanged: if (traceEnabled) Qt.callLater(traceStrip)
+
     Theme { id: theme }
     Settings {
         id: ownedSidebarSettings
@@ -221,7 +251,7 @@ FocusScope {
             entry = viewHistory.pop()
         restoreView(entry || {view: "home", server: ""})
     }
-    function openRow(row, listen = false) {
+    function openRow(row, listen = false, action = "open") {
         if (!row || row.nativeKind === "comic" || row.kind === "comic") return
         const items = row.items || []
         const firstFile = items[0]
@@ -231,6 +261,7 @@ FocusScope {
             const selectedFile = book && identityId
                 ? items.find(file => file.identityId === identityId && !file.identitySuppressed) || firstFile
                 : firstFile
+            traceRoute(row, action, book ? "biblio_book" : "biblio_audio_dispatch", items.length)
             viewWorldRequested({
                 world: "Biblio", medium: row.nativeKind, fileId: selectedFile.id,
                 fileIds: book && items.length > 1 ? items.map(file => file.id).filter(Boolean) : [],
@@ -241,30 +272,45 @@ FocusScope {
             return
         }
         if (!row.serverId && row.nativeKind === "video" && row.identity && row.identity.identityId) {
+            traceRoute(row, action, "theatre_title")
             viewWorldRequested(row.identity)
             return
         }
-        if (row.offline) { flash(row.serverId ? "Reconnect this server in the Sync Center." : "Drive not connected. Reconnect it to open this title."); return }
-        if (row.serverId) {
-            if (!adapter.homeServers || row.profileGeneration !== adapter.homeServers.profileGeneration) { flash("The server connection changed. Choose the title again."); adapter.refresh(); return }
-            if (row.identity && row.identity.identityId) viewWorldRequested(row.identity)
+        if (row.offline) {
+            traceRoute(row, action, "offline")
+            flash(row.serverId ? "Reconnect this server in the Sync Center." : "Drive not connected. Reconnect it to open this title.")
             return
         }
-        openLocalCopy(row)
+        if (row.serverId) {
+            if (!adapter.homeServers || row.profileGeneration !== adapter.homeServers.profileGeneration) {
+                traceRoute(row, action, "server_changed")
+                flash("The server connection changed. Choose the title again."); adapter.refresh(); return
+            }
+            if (row.identity && row.identity.identityId) {
+                traceRoute(row, action, "theatre_title")
+                viewWorldRequested(row.identity)
+            } else traceRoute(row, action, "server_identity_missing")
+            return
+        }
+        openLocalCopy(row, action)
     }
-    function openLocalCopy(row) {
+    function openLocalCopy(row, action = "open") {
         const items = row.items || []
         const files = items.filter(file => file.path && !file.away && !file.extra)
         if (files.length === 1) {
+            traceRoute(row, action, "local_media", files.length)
             openMediaRequested(files[0].path)
         } else if (!items.length && row.path) {
+            traceRoute(row, action, "local_media_path", 1)
             openMediaRequested(row.path)
         } else if (files.length > 1 && row.nativeKind === "book") {
-            openRow(row)
+            openRow(row, false, action)
         } else if (files.length > 1) {
+            traceRoute(row, action, "match_view", files.length)
             showView("match", "")
             flash(qsTr("Match this title to open its copies."))
         } else {
+            traceRoute(row, action, "local_copy_missing", files.length)
             flash(qsTr("No local copy is available. Reconnect its source."))
         }
     }
@@ -293,18 +339,20 @@ FocusScope {
         const resuming = Data.canResume(row)
         if (row.serverId) {
             if (resuming) resumeRow(row)
-            else openRow(row)
+            else openRow(row, false, "play")
             return
         }
         if (row.offline || (resuming && row.resumeOffline)) {
+            traceRoute(row, "play", "offline")
             flash(qsTr("Drive not connected. Reconnect it to open this title."))
             return
         }
         if (row.nativeKind === "audio" && row.audiobook) {
-            openRow(row, true)
+            openRow(row, true, "play")
             return
         }
         if (resuming && row.resumePath) {
+            traceRoute(row, "play", "local_resume", 1)
             openMediaRequested(row.resumePath)
             return
         }
@@ -316,10 +364,12 @@ FocusScope {
             const type = show ? "series" : "movie"
             const local = episode ? LocalSources.sources(root.adapter.library, type, id, episode) : []
             if (local.length === 1) {
+                traceRoute(row, "play", "local_media", local.length)
                 openMediaRequested(local[0].localPath)
                 return
             }
             if (local.length > 1) {
+                traceRoute(row, "play", "theatre_sources_requested", local.length)
                 const playbackId = show ? id + ":" + episode.season + ":" + episode.episode : id
                 viewWorldRequested(Object.assign({}, identity, { resumeSources: {
                     id: playbackId, type: type, title: row.title,
@@ -328,30 +378,35 @@ FocusScope {
                 } }))
                 return
             }
+            traceRoute(row, "play", "local_copy_missing", local.length)
             flash(qsTr("No local copy is available. Reconnect its source."))
             return
         }
-        openLocalCopy(row)
+        openLocalCopy(row, "play")
     }
     function resumeRow(row) {
         if (row && (row.nativeKind === "comic" || row.kind === "comic")) return
-        if (!row || row.offline) { openRow(row); return }
+        if (!row || row.offline) { openRow(row, false, "resume"); return }
         if (!row.serverId && row.nativeKind === "audio") {
             if (row.audiobook) playRow(row)
-            else openRow(row)
+            else openRow(row, false, "resume")
             return
         }
         if (!row.serverId && row.resumeOffline) {
+            traceRoute(row, "resume", "offline")
             flash("Drive not connected. Reconnect it to open this title."); return
         }
         if (row.serverId && (!adapter.homeServers || row.profileGeneration !== adapter.homeServers.profileGeneration)) {
+            traceRoute(row, "resume", "server_changed")
             flash("The server connection changed. Choose the title again."); adapter.refresh(); return
         }
         if (!row.serverId && (row.resumePath || row.path)) {
+            traceRoute(row, "resume", "local_resume", 1)
             openMediaRequested(row.resumePath || row.path)
             return
         }
         if (row.serverId && row.progressRecord) {
+            traceRoute(row, "resume", "theatre_sources_requested")
             var identity = Object.assign({}, row.identity)
             var progress = row.progressRecord
             identity.resumeSources = { id: progress.id, title: row.title,
@@ -360,7 +415,7 @@ FocusScope {
                     backdrop: row.backdrop || row.cover || "",
                     resumePosition: Number((progress.resume || {}).position) || 0 }) }
             viewWorldRequested(identity)
-        } else openRow(row)
+        } else openRow(row, false, "resume")
     }
     // Collections still address an exact Vault group, but the destination is now Theatre.
     function openDetailSheet(request) {
@@ -687,7 +742,10 @@ FocusScope {
             text: qsTr("Stop scan")
             visible: root.adapter.indexingCancellable
             enabled: visible
-            onClicked: root.adapter.cancelScan()
+            onClicked: {
+                if (root.traceEnabled) root.adapter.library.traceEvent("ui.scan.stop_clicked", {})
+                root.adapter.cancelScan()
+            }
         }
     }
     Component {
@@ -700,7 +758,7 @@ FocusScope {
             onArtworkDemand: keys => root.adapter.call("prioritizeShelfArtwork", [keys], null)
             onActivated: row => root.openRow(row)
             onPlayRequested: row => root.playRow(row)
-            onDetailsRequested: row => root.openRow(row)
+            onDetailsRequested: row => root.openRow(row, false, "details")
             onResumeRequested: row => root.resumeRow(row)
             onShowKind: kind => root.showView(kind, "")
             onHideRequested: row => root.adapter.hide(row)

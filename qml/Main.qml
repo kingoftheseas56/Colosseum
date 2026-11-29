@@ -38,6 +38,7 @@ import "CollectionBackfill.js" as CollectionBackfill
 import "WarmingQueue.js" as Warming
 import "ShellBackPolicy.js" as ShellBackPolicy
 import "WallpaperApi.js" as Wallpapers
+import "VaultLibraryData.js" as VaultData
 
 Window {
     id: win
@@ -1425,6 +1426,8 @@ Window {
     function cancelPendingIdentityCeremony() {
         if (win.pendingIdentityRoute && win.pendingIdentityRoute.vinylImport && win.vinylWorld)
             win.vinylWorld.session.cancelImportIdentity(true)
+        else if (win.pendingIdentityRoute && typeof VaultLibrary !== "undefined" && VaultData.traceEnabled(VaultLibrary))
+            VaultLibrary.traceEvent("ui.identity.dismissed", { surface: "local_launch" })
         win.pendingIdentityRoute = null
         identityCeremonyDialog.close()
     }
@@ -1790,8 +1793,16 @@ Window {
         }
     }
     function openVaultBiblio(identity) {
+        const trace = typeof VaultLibrary !== "undefined" && VaultData.traceEnabled(VaultLibrary)
         if (identity.medium === "audio") {
             const copy = VaultLibrary.audiobookCopy(identity.fileId)
+            if (trace) VaultLibrary.traceEvent("ui.biblio.audio_dispatch", {
+                fileId: String(identity.fileId || ""), audiobook: !!identity.audiobook,
+                listen: !!identity.listen, available: !!copy.available,
+                destination: identity.listen && !copy.available ? "unavailable"
+                    : copy.recordingKey ? "biblio_audiobook"
+                    : identity.offline || identity.audiobook ? "unavailable" : "local_media"
+            })
             if (identity.listen && !copy.available) {
                 localLaunchToast.flash(qsTr("This audiobook is unavailable. Reconnect its drive and try again."), false)
                 return
@@ -1814,6 +1825,10 @@ Window {
                 localLaunchToast.flash(qsTr("This audiobook could not be opened."), false)
             }
         } else if (identity.medium === "book") {
+            if (trace) VaultLibrary.traceEvent("ui.biblio.book_dispatch", {
+                fileId: String(identity.fileId || ""),
+                copies: Math.max(1, (identity.fileIds || []).length), catalogued: !!identity.identityId
+            })
             win.parkVaultFor("book")
             win.openWorld("Biblio")
             if (audiobookFlow.world && audiobookFlow.world.activeTab === "audiobooks")
@@ -4468,7 +4483,10 @@ Window {
             return
         }
         if (!pending || typeof LocalLaunch === "undefined") return
-        if (!LocalLaunch.decideIdentityCeremony(pending.relationship || "", choice)) return
+        const accepted = LocalLaunch.decideIdentityCeremony(pending.relationship || "", choice)
+        if (typeof VaultLibrary !== "undefined" && VaultData.traceEnabled(VaultLibrary))
+            VaultLibrary.traceEvent("ui.identity.decision", { surface: "local_launch", choice: choice, accepted: !!accepted })
+        if (!accepted) return
         win.pendingIdentityRoute = null
         identityCeremonyDialog.close()
         LocalLaunch.routeInfoAsync(pending.path || "")
@@ -7862,6 +7880,7 @@ Window {
     // Slice 21: launch sessions use the same seedable ceremony component as VaultPage.
     LocalIdentityDialog {
         id: identityCeremonyDialog
+        traceSurface: "local_launch"
         anchors.centerIn: parent
         z: 960
         onChoiceMade: (relationship, choice) => win.decidePendingIdentity(choice)

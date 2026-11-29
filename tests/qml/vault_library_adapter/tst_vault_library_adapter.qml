@@ -32,6 +32,9 @@ TestCase {
             property string movieCover: suite.cover
             property bool movieAway: false
             property bool audiobookEnabled: false
+            property bool traceEnabled: false
+            property var traceEvents: []
+            function traceEvent(name, fields) { traceEvents.push({ name: name, fields: fields }) }
             function cancelScan() { ++cancelCalls }
             function count(name) { reads[name] = (reads[name] || 0) + 1 }
             function rootsDetail() { count("roots"); return [{path:"/fixture",fileCount:2,itemCount:2,available:true}] }
@@ -242,6 +245,32 @@ TestCase {
         compare(adapter.rowsForKind("movie"), adapter.movies)
         compare(adapter.readyShelfTitleCount, 2)
         compare(adapter.movies[0].items[0].path, "/fixture/film")
+    }
+    function test_diagnosticsJoinTitleGateWithDecoderAndDeduplicate() {
+        compare(library.traceEvents.length, 0)
+        library.traceEnabled = true
+        library.personalPathsChanged()
+        library.movieCover = suite.invalidCover
+        library.changed()
+        function titleEvents() {
+            return library.traceEvents.filter(event => event.name === "ui.shelf.title_gate"
+                && event.fields.groupKey === "film").map(event => event.fields)
+        }
+        tryVerify(() => titleEvents().some(fields => fields.outcome === "failed"))
+        const failed = titleEvents().find(fields => fields.outcome === "failed")
+        compare(failed.fileId, "film-file")
+        compare(failed.title, "A film")
+        compare(failed.shelf, "movies")
+        verify(/^[a-f0-9]{32}$/.test(failed.sourceKey))
+        verify(library.traceEvents.some(event => event.name === "ui.artwork.shelf_probe"
+            && event.fields.sourceKey === failed.sourceKey && event.fields.result === "error"))
+        const count = titleEvents().length
+        adapter.publishReadyShelves()
+        compare(titleEvents().length, count)
+
+        library.browseArtworkReady("film", suite.alternateCover)
+        tryVerify(() => titleEvents().some(fields => fields.outcome === "ready"))
+        compare(adapter.movies.length, 1)
     }
     function test_cachedArtworkSurvivesOfflineRescan() {
         const movie = adapter.movies[0]

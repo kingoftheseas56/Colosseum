@@ -16,6 +16,7 @@ import "ExtensionsCatalog.js" as ExtensionCatalog
 import "AudiobookFlowData.js" as AudiobookFlowData
 import "collections" as CollectionsUi
 import "CollectionsReferences.js" as CollectionsReferences
+import "VaultLibraryData.js" as VaultData
 
 Item {
     id: detail
@@ -62,7 +63,20 @@ Item {
     readonly property var preferredVaultCopy: selectedVaultFileId
         ? vaultCopies.find(copy => copy.id === selectedVaultFileId)
         : vaultCopies.find(copy => copy.available)
-    onVaultCopiesChanged: Qt.callLater(detail.refreshLocal)
+    readonly property bool vaultTraceEnabled: VaultData.traceEnabled(vaultLibrary)
+    property string lastVaultCopiesTrace: ""
+    onVaultCopiesChanged: {
+        if (vaultTraceEnabled && selectedVaultFileId) {
+            const fields = { fileId: selectedVaultFileId, copies: vaultCopies.length,
+                available: vaultCopies.filter(copy => copy.available).length }
+            const key = JSON.stringify(fields)
+            if (key !== lastVaultCopiesTrace) {
+                lastVaultCopiesTrace = key
+                vaultLibrary.traceEvent("ui.biblio.copies", fields)
+            }
+        }
+        Qt.callLater(detail.refreshLocal)
+    }
     onVaultCatalogueRequestKeyChanged: Qt.callLater(detail.refreshVaultCatalogueMetadata)
     Connections {
         target: detail.biblioCatalog
@@ -744,6 +758,9 @@ Item {
     function readVaultCopy(copy) {
         if (!copy || !detail.vaultLibrary) return
         const confirmed = detail.currentVaultCopies().find(current => current.id === copy.id && current.available)
+        if (detail.vaultTraceEnabled) detail.vaultLibrary.traceEvent("ui.biblio.copy_requested", {
+            fileId: String(copy.id || ""), accepted: !!confirmed, selectedCopy: copy.id === detail.selectedVaultFileId
+        })
         if (!confirmed) {
             detail.readError = qsTr("This copy is unavailable. Reconnect its drive and try again.")
             return

@@ -18,6 +18,7 @@ import "Magnet.js" as Magnet
 import "TrackLanguage.js" as TrackLanguage
 import "SmartPlayPreferences.js" as SmartPlayPreferences
 import "LocalLibrarySources.js" as LocalLibrarySources
+import "VaultLibraryData.js" as VaultData
 
 Item {
     id: sheet
@@ -182,6 +183,8 @@ Item {
     property var homeServerRows: []
     property var vaultLibraryService: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
     property var vaultLocalRows: []
+    readonly property bool vaultTraceEnabled: VaultData.traceEnabled(vaultLibraryService)
+    property string lastVaultChooserTrace: ""
     property bool showLocalLocations: false
     property bool otherSourcesOnly: false
     property var homeServerProfileGeneration: -1
@@ -251,7 +254,12 @@ Item {
             if (sheet.mode !== "play") return
             // Revalidate current native truth before opening, not the old sheet snapshot.
             var current = LocalLibrarySources.sources(sheet.vaultLibraryService, sheet.subType, sheet.subId, sheet.playbackContext)
-            if (!current.some(function(candidate) { return candidate.localPath === row.localPath && candidate.vaultId === row.vaultId })) {
+            const accepted = current.some(function(candidate) { return candidate.localPath === row.localPath && candidate.vaultId === row.vaultId })
+            if (sheet.vaultTraceEnabled) sheet.vaultLibraryService.traceEvent("ui.theatre.copy_selected", {
+                fileId: String(row.vaultId || ""), title: sheet.title, identityId: sheet.subId,
+                copies: current.length, accepted: accepted
+            })
+            if (!accepted) {
                 sheet.refreshVaultLocalRows(); return
             }
             var path = row.localPath
@@ -569,6 +577,20 @@ Item {
     function refreshVaultLocalRows() {
         sheet.vaultLocalRows = sheet.open && sheet.mode === "play"
             ? LocalLibrarySources.sources(sheet.vaultLibraryService, sheet.subType, sheet.subId, sheet.playbackContext) : []
+        if (sheet.vaultTraceEnabled && sheet.open && sheet.mode === "play") {
+            const window = sheet.Window.window
+            const fromVault = !!window && typeof window.vaultReturnIs === "function" && window.vaultReturnIs("theatre")
+            const count = sheet.vaultLocalRows.length
+            if (fromVault || count > 0) {
+                const key = sheet.gen + ":" + count
+                if (key !== sheet.lastVaultChooserTrace) {
+                    sheet.lastVaultChooserTrace = key
+                    sheet.vaultLibraryService.traceEvent("ui.theatre.chooser", {
+                        title: sheet.title, identityId: sheet.subId, copies: count, fromVault: fromVault
+                    })
+                }
+            }
+        }
         // Keep copies selectable and never auto-launch a remote source over them.
         if (sheet.vaultLocalRows.length) {
             sheet.smartPlayCancelled = true
