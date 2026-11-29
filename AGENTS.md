@@ -2,6 +2,8 @@
 
 This file guides contributors and coding agents working in Colosseum. The instructions are self-contained and do not require access to private tools, accounts, or project memory.
 
+> **UI work on every platform:** Every agent and contributor must read the [Colosseum UI Manifesto](docs/ui-manifesto.md) in full before working on UI.
+
 ## Authority
 - Follow the current task and repository contribution requirements first.
 - Use repository files, current source, and documented decisions as shared evidence. Consult relevant documentation, issues, pull requests, or Git history when earlier decisions materially affect the task; do not require private memory integrations.
