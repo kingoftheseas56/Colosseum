@@ -45,6 +45,7 @@ Item {
             world.revealSection(shelf)
             const novel = findChild(world, "wizardingWork_1037193578")
             verify(novel !== null)
+            tryCompare(findChild(novel, "wizardingWork_1037193578_art"), "status", Image.Ready)
             mouseClick(novel, novel.width / 2, novel.height / 2)
             compare(books.signalArguments[0][0].id, "1037193578")
 

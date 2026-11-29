@@ -48,11 +48,13 @@ FocusScope {
     visible: active
     focus: active
 
-    function openWork(workId, recordingId, item) {
+    function openWork(workId, recordingId, item, cataloguePin) {
         const download = item && item.recordingKey && item.downloaded !== false && !item.missing ? item : null
+        const pin = cataloguePin && cataloguePin.workId === workId && cataloguePin.recordingId === recordingId
+            && cataloguePin.title ? cataloguePin : null
         if (workId || download)
             routeStack.pushItem(bookPage, { workId: String(workId || ""), selectedRecording: String(recordingId || ""),
-                                download: download },
+                                download: download, cataloguePin: pin },
                                 StackView.Immediate)
     }
 
@@ -284,6 +286,7 @@ FocusScope {
             required property string workId
             property string selectedRecording
             property var download: null
+            property var cataloguePin: null
             property string catalogueStatus
             property var chosenUpload: null
             property var cancelLookup: null
@@ -329,9 +332,20 @@ FocusScope {
             function refresh() {
                 const catalog = flow.catalog
                 const catalogueWork = catalog && workId ? catalog.work(workId) : {}
-                const next = catalogueWork.id || catalogueWork.workId || !download ? catalogueWork : {
+                let next = catalogueWork.id || catalogueWork.workId || !download ? catalogueWork : {
                     id: workId, title: download.title, authors: download.author ? [download.author] : [],
                     coverUrl: download.coverUrl || download.cover
+                }
+                if (cataloguePin) {
+                    const editions = Array.prototype.slice.call(next.recordings || [])
+                    if (!editions.some(edition => edition.id === selectedRecording)) {
+                        editions.unshift({ id: selectedRecording, narrators: cataloguePin.narrators,
+                            coverUrl: cataloguePin.cover, language: cataloguePin.language,
+                            runtimeMin: cataloguePin.durationMinutes })
+                        next = Object.assign({ id: workId, title: cataloguePin.title,
+                            authors: cataloguePin.authors, coverUrl: cataloguePin.cover },
+                            next, { recordings: editions })
+                    }
                 }
                 const membership = next.series && next.series.length ? next.series[0] : null
                 const series = membership && membership.id ? catalog.series(membership.id) : {}

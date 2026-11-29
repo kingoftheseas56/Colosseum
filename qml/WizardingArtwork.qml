@@ -54,12 +54,12 @@ Item {
 
         Image {
             id: picture
+            objectName: root.objectName ? root.objectName + "_art" : ""
             anchors.fill: parent
             anchors.margins: root.frameWidth
             source: root.artwork
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: 520
-            asynchronous: true
         }
 
         Rectangle {

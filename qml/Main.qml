@@ -3059,7 +3059,7 @@ Window {
     function openUniverseAudio(item, keepUniverse) {
         if (!item) return
         if (item.medium === "audiobook" && item.workId && item.recordingId) {
-            openAudiobookBridge(item, "", null, false)
+            openAudiobookBridge(item, "", null, false, keepUniverse ? item : null)
             return
         }
         const target = UniverseAudio.vinylItem(item)
@@ -4108,7 +4108,7 @@ Window {
         }
     }
 
-    function openAudiobookBridge(bridge, recordingKey, jump, fromReader) {
+    function openAudiobookBridge(bridge, recordingKey, jump, fromReader, cataloguePin) {
         if (!bridge || (!bridge.workId && !recordingKey)) return
         const origin = fromReader ? Sessions.activeId : ""
         if (worldStack.current !== "Biblio") openWorld("Biblio")
@@ -4117,7 +4117,7 @@ Window {
             if (!audiobookFlow.openListen(recordingKey, {
                     workId: bridge.workId, recordingId: bridge.recordingId, pairKey: bridge.pairKey
                 }, jump)) return
-        } else audiobookFlow.openWork(bridge.workId, bridge.recordingId)
+        } else audiobookFlow.openWork(bridge.workId, bridge.recordingId, null, cataloguePin)
         if (fromReader) {
             if (!alreadyOpen) audiobookFlow.returnSessionId = origin
             minimizeBookReader()

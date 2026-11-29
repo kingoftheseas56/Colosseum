@@ -18,7 +18,6 @@ Rectangle {
         source: root.portrait
         sourceSize.width: 440
         fillMode: Image.PreserveAspectCrop
-        asynchronous: true
     }
     Rectangle {
         anchors.fill: parent

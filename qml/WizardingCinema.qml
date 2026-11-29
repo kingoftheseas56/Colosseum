@@ -70,7 +70,6 @@ Column {
             source: root.plaster
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: 800
-            asynchronous: true
             opacity: 0.57
         }
 

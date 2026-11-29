@@ -128,7 +128,6 @@ FocusScope {
             source: "../assets/wallpaper/sagas/harry-potter.jpg"
             sourceSize.width: 1440
             fillMode: Image.PreserveAspectCrop
-            asynchronous: true
             opacity: 0.36
         }
         Rectangle {
@@ -432,7 +431,6 @@ FocusScope {
             source: root.picture < 0 ? "" : root.gallery[root.picture].cover
             fillMode: Image.PreserveAspectFit
             sourceSize.width: 1080
-            asynchronous: true
         }
         UniverseChromeAction {
             x: 23
