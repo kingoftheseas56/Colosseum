@@ -3,6 +3,7 @@ import QtTest
 import "../../qml" as Colosseum
 
 Item {
+    id: harness
     width: 1150
     height: 790
 
@@ -35,6 +36,183 @@ Item {
             const works = world.books.concat(world.films, world.screens, world.recordings, world.albums, world.music)
             compare(new Set(works.map(work => work.id)).size, works.length)
             verify(works.every(work => String(work.cover).startsWith("file:")))
+        }
+
+        function verifyInside(item, parent, margin) {
+            const point = item.mapToItem(parent, 0, 0)
+            verify(point.x >= margin - 1, item.objectName + " is clipped at its left edge")
+            verify(point.y >= margin - 1, item.objectName + " is clipped at its top edge")
+            verify(point.x + item.width <= parent.width - margin + 1,
+                   item.objectName + " is clipped at its right edge")
+            verify(point.y + item.height <= parent.height - margin + 1,
+                   item.objectName + " is clipped at its bottom edge")
+        }
+
+        function descendantsByObjectName(item, objectName, matches) {
+            const result = matches || []
+            for (const child of item.children || []) {
+                if (child.objectName === objectName)
+                    result.push(child)
+                if (child.children)
+                    descendantsByObjectName(child, objectName, result)
+            }
+            return result
+        }
+
+        function test_informationFolioWorldDataAndAttribution() {
+            const previousWorld = world.universeName
+            try {
+                const expectedWorlds = [
+                    { name: "Harry Potter", creator: "J. K. Rowling" },
+                    { name: "Slow Horses", creator: "Mick Herron" },
+                    { name: "Percy Jackson", creator: "Rick Riordan" },
+                    { name: "Dune", creator: "Frank Herbert" },
+                    { name: "Lord of the Rings", creator: "J. R. R. Tolkien" }
+                ]
+                const folio = findChild(world, "wizardingInformationFolio")
+                verify(folio !== null)
+                for (const entry of expectedWorlds) {
+                    world.universeName = entry.name
+                    compare(world.informationData.creator, entry.creator)
+                    verify(String(world.informationData.synopsis).length > 0)
+                    compare(folio.folioMode, true)
+                    compare(folio.summary, world.informationData.synopsis)
+                    compare(folio.summaryFormat, Text.PlainText)
+                    compare(folio.facts.length, 0)
+                }
+
+                world.universeName = "Percy Jackson"
+                compare(world.informationSummary, world.informationData.synopsis)
+                verify(world.informationSummary.indexOf("Synopsis pending editorial review.") < 0)
+                compare(world.synopsisFor({ synopsis: "" }), "Synopsis pending editorial review.")
+                compare(world.synopsisFor({ synopsis: "   " }), "Synopsis pending editorial review.")
+                compare(folio.creator, "Rick Riordan")
+                verify(folio.attributionText.indexOf("Wikipedia contributors") >= 0)
+                verify(folio.attributionText.indexOf("Percy Jackson &amp; the Olympians") >= 0)
+                verify(folio.attributionText.indexOf("style=\"color:#594332\"") >= 0)
+                const escapedUrl = String(world.informationData.sourceUrl).replace(/&/g, "&amp;")
+                verify(folio.attributionText.indexOf("href=\"" + escapedUrl + "\"") >= 0)
+                verify(folio.attributionText.indexOf("&amp;oldid=") >= 0)
+                verify(folio.attributionText.indexOf("CC BY-SA 4.0") >= 0)
+                compare(folio.attributionLink("No URL & title", ""), "No URL &amp; title")
+                verify(folio.attributionLink("No URL & title", "").indexOf("<a ") < 0)
+
+                const expectedCatalogues = [
+                    "Apple Books", "AudioSilo", "Cinemeta", "YouTube Music",
+                    "MyAnimeList (MAL)", "Grand Comics Database (GCD)"
+                ]
+                compare(JSON.stringify(world.informationCatalogues.map(entry => entry.name)),
+                        JSON.stringify(expectedCatalogues))
+                const resolvedMarks = world.informationCatalogues
+                    .filter(entry => String(entry.mark).length > 0).map(entry => entry.name)
+                compare(JSON.stringify(resolvedMarks),
+                        JSON.stringify(["Apple Books", "AudioSilo", "MyAnimeList (MAL)"]))
+                const visibleNames = descendantsByObjectName(folio, "wizardingCatalogueName").map(item => item.text)
+                compare(JSON.stringify(visibleNames), JSON.stringify(expectedCatalogues))
+            } finally {
+                world.universeName = previousWorld
+            }
+        }
+
+        function test_informationFolioDesktopCompactBoundsAndFinalScroll() {
+            const previousWorld = world.universeName
+            const previousWidth = harness.width
+            const previousHeight = harness.height
+            try {
+                harness.width = 1150
+                harness.height = 790
+                world.universeName = "Percy Jackson"
+                const folio = findChild(world, "wizardingInformationFolio")
+                const synopsisLeaf = findChild(folio, "wizardingSynopsisLeaf")
+                const catalogueLeaf = findChild(folio, "wizardingCatalogueLeaf")
+                const synopsis = findChild(folio, "wizardingSynopsisText")
+                const creator = findChild(folio, "wizardingCreatorCredit")
+                const attribution = findChild(folio, "wizardingSynopsisAttribution")
+                const catalogueHeading = findChild(folio, "wizardingCatalogueHeading")
+                verify(synopsisLeaf.x < catalogueLeaf.x)
+                compare(synopsisLeaf.width, (folio.width - 14) / 2)
+                compare(synopsisLeaf.height, catalogueLeaf.height)
+                compare(synopsis.font.family, "Switzer")
+                compare(synopsis.font.pixelSize, 18)
+                compare(synopsis.textFormat, Text.PlainText)
+                compare(creator.text, "Created by Rick Riordan")
+                compare(creator.font.family, "Switzer")
+                compare(creator.font.pixelSize, 15)
+                compare(creator.font.weight, Font.DemiBold)
+                compare(catalogueHeading.font.family, world.textFamily)
+                verifyInside(synopsis, synopsisLeaf, folio.inset)
+                verifyInside(creator, synopsisLeaf, folio.inset)
+                verifyInside(attribution, synopsisLeaf, folio.inset)
+                verifyInside(catalogueHeading, catalogueLeaf, folio.inset)
+                for (const nameItem of descendantsByObjectName(folio, "wizardingCatalogueName")) {
+                    const namePoint = nameItem.mapToItem(nameItem.parent, 0, 0)
+                    verify(Math.abs(namePoint.y + nameItem.height / 2 - nameItem.parent.height / 2) < 1,
+                           nameItem.text + " is not centered in its catalogue row")
+                }
+
+                const page = findChild(world, "wizardingScroll")
+                const section = findChild(world, "wizardingInformationSection")
+                world.revealSection(section, false)
+                const desktopBottom = section.mapToItem(page.contentItem, 0, section.height).y
+                const desktopMaxScroll = Math.max(0, page.contentHeight - page.height)
+                verify(page.contentY <= desktopMaxScroll + 1)
+                verify(page.contentY + page.height >= desktopBottom)
+                verify(page.contentHeight - desktopBottom >= 95)
+                page.contentY = desktopMaxScroll
+                verify(page.contentY + page.height >= desktopBottom + 95)
+
+                harness.width = 360
+                tryCompare(world, "width", 360)
+                tryCompare(folio, "width", 312)
+                verify(catalogueLeaf.y > synopsisLeaf.y)
+                compare(synopsisLeaf.width, 298)
+                compare(catalogueLeaf.width, synopsisLeaf.width)
+                compare(synopsis.font.pixelSize, 16)
+                compare(creator.font.pixelSize, 14)
+                verifyInside(synopsis, synopsisLeaf, folio.inset)
+                verifyInside(creator, synopsisLeaf, folio.inset)
+                verifyInside(attribution, synopsisLeaf, folio.inset)
+                verifyInside(catalogueHeading, catalogueLeaf, folio.inset)
+
+                world.revealSection(section, false)
+                const compactBottom = section.mapToItem(page.contentItem, 0, section.height).y
+                const compactMaxScroll = Math.max(0, page.contentHeight - page.height)
+                verify(page.contentY <= compactMaxScroll + 1)
+                verify(page.contentY + page.height >= compactBottom)
+                verify(page.contentHeight - compactBottom >= 95)
+                page.contentY = compactMaxScroll
+                verify(page.contentY + page.height >= compactBottom + 95)
+            } finally {
+                world.universeName = previousWorld
+                harness.width = previousWidth
+                harness.height = previousHeight
+            }
+        }
+
+        function test_dexterInformationKeepsLegacySynopsisFactsAndCatalogues() {
+            const previousWorld = world.universeName
+            try {
+                world.universeName = "Dexter"
+                const folio = findChild(world, "wizardingInformationFolio")
+                verify(world.profile !== null)
+                compare(world.informationData, null)
+                compare(folio.folioMode, false)
+                compare(folio.summary, world.profile.summary)
+                compare(folio.summaryFormat, Text.PlainText)
+                compare(JSON.stringify(folio.facts), JSON.stringify(world.profile.facts))
+                const summary = findChild(folio, "wizardingLegacySummary")
+                compare(summary.text, world.profile.summary)
+                compare(summary.textFormat, Text.PlainText)
+                compare(summary.font.family, world.textFamily)
+                const factValues = descendantsByObjectName(folio, "wizardingLegacyFactValue").map(item => item.text)
+                compare(JSON.stringify(factValues), JSON.stringify(world.profile.facts.map(fact => fact.value)))
+                const legacyCatalogues = descendantsByObjectName(folio, "wizardingLegacyCatalogueName").map(item => item.text)
+                compare(JSON.stringify(legacyCatalogues), JSON.stringify(["Apple Books", "Cinemeta"]))
+                verify(!findChild(folio, "wizardingCatalogueHeading").visible)
+                verify(!findChild(folio, "wizardingSynopsisAttribution").visible)
+            } finally {
+                world.universeName = previousWorld
+            }
         }
 
         function test_literaryProfiles_data() {

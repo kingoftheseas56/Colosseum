@@ -13,14 +13,50 @@ Rectangle {
     required property real viewportWidth
     required property url appleBooksMark
     required property url cinemetaMark
+    property bool folioMode: false
+    property string creator: ""
+    property string sourceTitle: ""
+    property string sourceUrl: ""
+    property string licenseName: ""
+    property string licenseUrl: ""
+    property var catalogues: []
 
     readonly property real leafWidth: (width - 14) / (compact ? 1 : 2)
     readonly property real inset: Math.min(50, Math.max(20, Math.min(viewportWidth * 0.04, leafWidth * 0.14)))
-    readonly property real leavesHeight: Math.max(373, Math.max(leftCopy.implicitHeight, rightCopy.implicitHeight) + 2 * inset)
+    readonly property real legacyLeavesHeight: Math.max(373, Math.max(leftCopy.implicitHeight, rightCopy.implicitHeight) + 2 * inset)
+    readonly property real folioLeavesHeight: Math.max(373, Math.max(synopsisCopy.implicitHeight, catalogueCopy.implicitHeight) + 2 * inset)
+    readonly property real leavesHeight: folioMode ? folioLeavesHeight : legacyLeavesHeight
     height: leaves.implicitHeight + 10
     radius: 12
     border.color: "#8a6e5e"
     color: "#5c4136"
+    objectName: "wizardingInformationFolio"
+
+    function htmlEscape(value) {
+        return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;")
+    }
+
+    function attributionLink(label, url) {
+        const safeLabel = htmlEscape(label)
+        const href = String(url || "")
+        return /^https:\/\//i.test(href)
+                ? "<a href=\"" + htmlEscape(href) + "\" style=\"color:#594332\">" + safeLabel + "</a>"
+                : safeLabel
+    }
+
+    readonly property string attributionText: {
+        const lines = []
+        if (sourceTitle || sourceUrl) {
+            const article = attributionLink(sourceTitle || sourceUrl, sourceUrl)
+            lines.push(qsTr("Source: Wikipedia contributors · %1").arg(article))
+        }
+        if (licenseName || licenseUrl) {
+            const license = attributionLink(licenseName || licenseUrl, licenseUrl)
+            lines.push(qsTr("License: %1").arg(license))
+        }
+        return lines.join("<br/>")
+    }
 
     Repeater {
         model: 3
@@ -37,11 +73,15 @@ Rectangle {
     Grid {
         id: leaves
         columns: root.compact ? 1 : 2
+        spacing: root.folioMode && root.compact ? 12 : 0
         x: 7; y: 1
 
         Rectangle {
+            objectName: "wizardingSynopsisLeaf"
             width: root.leafWidth
-            height: root.compact ? leftCopy.implicitHeight + 2 * root.inset : root.leavesHeight
+            height: root.folioMode
+                ? (root.compact ? Math.max(240, synopsisCopy.implicitHeight + 2 * root.inset) : root.leavesHeight)
+                : (root.compact ? leftCopy.implicitHeight + 2 * root.inset : root.leavesHeight)
             radius: 15
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -52,6 +92,8 @@ Rectangle {
             }
             Text {
                 id: leftCopy
+                objectName: "wizardingLegacySummary"
+                visible: !root.folioMode
                 x: root.inset; y: root.inset
                 width: parent.width - 2 * x
                 text: root.summary
@@ -62,10 +104,61 @@ Rectangle {
                 lineHeight: 1.18
                 wrapMode: Text.WordWrap
             }
+            Column {
+                id: synopsisCopy
+                visible: root.folioMode
+                x: root.inset; y: root.inset
+                width: parent.width - 2 * x
+                spacing: root.compact ? 14 : 16
+
+                Text {
+                    id: synopsisText
+                    objectName: "wizardingSynopsisText"
+                    width: parent.width
+                    text: root.summary
+                    textFormat: Text.PlainText
+                    color: "#2b2625"
+                    font.family: "Switzer"
+                    font.pixelSize: root.compact ? 16 : 18
+                    lineHeight: 1.34
+                    lineHeightMode: Text.ProportionalHeight
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    objectName: "wizardingCreatorCredit"
+                    visible: root.creator.length > 0
+                    width: parent.width
+                    text: qsTr("Created by %1").arg(root.creator)
+                    color: "#2f241e"
+                    font.family: "Switzer"
+                    font.pixelSize: root.compact ? 14 : 15
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    id: attribution
+                    objectName: "wizardingSynopsisAttribution"
+                    visible: root.attributionText.length > 0
+                    width: parent.width
+                    text: root.attributionText
+                    textFormat: Text.RichText
+                    color: "#69584a"
+                    linkColor: "#594332"
+                    font.family: "Switzer"
+                    font.pixelSize: 11
+                    lineHeight: 1.25
+                    lineHeightMode: Text.ProportionalHeight
+                    wrapMode: Text.WordWrap
+                    onLinkActivated: function(link) { Qt.openUrlExternally(link) }
+                }
+            }
         }
         Rectangle {
+            objectName: "wizardingCatalogueLeaf"
             width: root.leafWidth
-            height: root.compact ? rightCopy.implicitHeight + 2 * root.inset : root.leavesHeight
+            height: root.folioMode
+                ? (root.compact ? Math.max(240, catalogueCopy.implicitHeight + 2 * root.inset) : root.leavesHeight)
+                : (root.compact ? rightCopy.implicitHeight + 2 * root.inset : root.leavesHeight)
             radius: 15
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -76,6 +169,7 @@ Rectangle {
             }
             Column {
                 id: rightCopy
+                visible: !root.folioMode
                 x: root.inset; y: root.inset
                 width: parent.width - 2 * x
                 readonly property real labelWidth: width * 0.39
@@ -89,6 +183,7 @@ Rectangle {
                         height: Math.max(label.implicitHeight, value.implicitHeight) + 20
                         Text {
                             id: label
+                            objectName: "wizardingLegacyFactLabel"
                             width: rightCopy.labelWidth - 7
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.label
@@ -101,6 +196,7 @@ Rectangle {
                         }
                         Text {
                             id: value
+                            objectName: "wizardingLegacyFactValue"
                             x: rightCopy.labelWidth
                             width: parent.width - x
                             anchors.verticalCenter: parent.verticalCenter
@@ -156,6 +252,7 @@ Rectangle {
                                 }
                                 Text {
                                     id: providerName
+                                    objectName: "wizardingLegacyCatalogueName"
                                     x: 33
                                     width: Math.max(0, parent.width - x)
                                     anchors.verticalCenter: parent.verticalCenter
@@ -166,6 +263,61 @@ Rectangle {
                                     wrapMode: Text.WordWrap
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            Column {
+                id: catalogueCopy
+                visible: root.folioMode
+                x: root.inset; y: root.inset
+                width: parent.width - 2 * x
+                spacing: root.compact ? 9 : 11
+
+                Text {
+                    objectName: "wizardingCatalogueHeading"
+                    text: qsTr("Catalogue credits")
+                    color: "#674839"
+                    font.family: root.textFamily
+                    font.pixelSize: 11
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 1.35
+                }
+                Repeater {
+                    model: root.catalogues
+                    delegate: Row {
+                        id: catalogueRow
+                        required property var modelData
+                        width: catalogueCopy.width
+                        height: Math.max(32, catalogueName.implicitHeight)
+                        spacing: modelData.mark ? 10 : 0
+                        Item {
+                            id: markBox
+                            width: catalogueRow.modelData.mark ? 30 : 0
+                            height: 32
+                            visible: width > 0
+                            Accessible.ignored: true
+                            Image {
+                                width: 28; height: 28
+                                anchors.centerIn: parent
+                                source: catalogueRow.modelData.mark
+                                sourceSize: Qt.size(56, 56)
+                                fillMode: Image.PreserveAspectFit
+                                Accessible.ignored: true
+                            }
+                        }
+                        Text {
+                            id: catalogueName
+                            objectName: "wizardingCatalogueName"
+                            width: catalogueRow.width - markBox.width - catalogueRow.spacing
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: catalogueRow.modelData.name
+                            color: "#2f241e"
+                            font.family: "Switzer"
+                            font.pixelSize: root.compact ? 16 : 17
+                            lineHeight: 1.2
+                            lineHeightMode: Text.ProportionalHeight
+                            wrapMode: Text.WordWrap
                         }
                     }
                 }

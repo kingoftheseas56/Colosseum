@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import "WizardingWorldData.js" as Data
 import "LiteraryUniverseData.js" as Literary
+import "UniverseInformationData.js" as Information
 
 FocusScope {
     id: root
@@ -37,6 +38,13 @@ FocusScope {
     signal comicsArchiveRequested(var item)
 
     readonly property var profile: Literary.profiles[universeName] || null
+    readonly property var informationData: root.universeName === "Dexter"
+        ? null : Information.worlds[root.universeName] || null
+    readonly property var informationCatalogues: Information.catalogues.map(catalogue => ({
+        name: catalogue.name,
+        mark: catalogue.mark ? Qt.resolvedUrl(catalogue.mark) : ""
+    }))
+    readonly property string informationSummary: root.synopsisFor(root.informationData)
     readonly property string heading: profile?.title || qsTr("The Wizarding World")
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
     readonly property var feature: profile ? profile.feature : Data.feature
@@ -61,6 +69,11 @@ FocusScope {
     readonly property var albums: profile ? sagaEntries(profile.albums) : root.withArtwork(Data.albums)
     readonly property var music: profile ? [] : root.withArtwork(Data.music)
     readonly property var gallery: profile ? sagaEntries(profile.gallery) : root.withArtwork(Data.gallery)
+
+    function synopsisFor(information) {
+        const synopsis = String(information?.synopsis || "").trim()
+        return synopsis || qsTr("Synopsis pending editorial review.")
+    }
     readonly property var novels: profile ? books : books.filter(book => book.group === "novels")
     readonly property var editions: profile ? profile.editions : [
         { key: "stephen-fry", name: "Stephen Fry", label: qsTr("2024 edition"), suffix: "stephen-fry-2024" },
@@ -650,11 +663,19 @@ FocusScope {
                     width: Math.min(parent.width, 880)
                     compact: root.width <= 620
                     viewportWidth: root.width
+                    folioMode: !!root.informationData
+                    creator: root.informationData?.creator || ""
+                    sourceTitle: root.informationData?.sourceTitle || ""
+                    sourceUrl: root.informationData?.sourceUrl || ""
+                    licenseName: root.informationData?.licenseName || ""
+                    licenseUrl: root.informationData?.licenseUrl || ""
+                    catalogues: root.informationCatalogues
                     appleBooksMark: root.asset("apple-books.png")
                     cinemetaMark: root.asset("cinemeta.svg")
-                    summary: root.profile ? root.profile.summary : defaultSummary
-                    summaryFormat: root.profile ? Text.PlainText : Text.RichText
-                    facts: root.profile ? root.profile.facts : [
+                    summary: root.informationData ? root.informationSummary
+                        : root.profile ? root.profile.summary : defaultSummary
+                    summaryFormat: root.informationData || root.profile ? Text.PlainText : Text.RichText
+                    facts: root.informationData ? [] : root.profile ? root.profile.facts : [
                         { label: qsTr("Creator"), value: "J.K. Rowling" },
                         { label: qsTr("Books & scripts"), value: String(root.books.length) },
                         { label: qsTr("Films"), value: qsTr("%1 · 2001 to 2022").arg(root.films.length) },
