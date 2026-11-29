@@ -50,6 +50,7 @@ This file guides contributors and coding agents working in Colosseum. The instru
 - Reuse house QML for every new or reworked page (Hemanth, 2026-11-17: "always reuse, repurpose and rework established and existing QML"). Use the existing page shell, grid (`CataloguePosterGrid`), tile (`CataloguePosterCard`), filter/dropdown (`DiscoverPicker`) and scroll bar (`HouseScrollBar`) instead of hand-rolled equivalents. When one lacks something, add a small generic opt-in property whose default leaves every other world unchanged; never fork a parallel component.
 
 ## Read only when relevant
+- Native Universes and Dots QML assignments: `docs/UNIVERSE_PAGE_LAW.md`.
 - Windows build/setup: `docs/build/windows.md`.
 - Repository terminology: `docs/terminology.md`.
 - Verification references: `docs/README.md`.
