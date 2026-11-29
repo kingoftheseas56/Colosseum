@@ -14,6 +14,7 @@ Flickable {
     signal albumRequested(var album)
     signal songRequested(var song)
     signal playSongRequested(var song)
+    signal playVideoRequested(var record)
     signal artistRequested(var artist)
     signal backRequested()
 
@@ -23,7 +24,10 @@ Flickable {
     property real sectionReturnY: 0
 
     property Item dialogReturnItem: null
-    property bool systemMenuOpen: false
+    property bool standalone: true
+    property TitlePageBar sharedTitleBar: null
+    readonly property real titleBarHeight: sharedTitleBar ? sharedTitleBar.height : artistTitleBar.height
+    readonly property alias portraitBackdrop: internalArtistSkin
 
     readonly property alias heroItem: hero
     readonly property int albumGridColumns: bodyWidth >= 1340 ? 6 : bodyWidth >= 980 ? 5 : bodyWidth >= 620 ? 4 : 2
@@ -32,22 +36,39 @@ Flickable {
     readonly property real mediaCardWidth: (bodyWidth - (mediaGridColumns - 1) * 23) / mediaGridColumns
 
     contentWidth: width
-    contentHeight: (selectedCategory === "" ? mainFlow.height : (body.y + fullCategory.height)) + 120
+    property real contentEndPadding: 0
+    contentHeight: (selectedCategory === "" ? mainFlow.height : (body.y + fullCategory.height))
+        + Math.max(120, contentEndPadding)
     clip: true
     boundsBehavior: Flickable.StopAtBounds
 
     Theme { id: theme }
     ScrollGlide { flick: root }
     // Scrolling is keyboard/wheel driven; the artist destination has no visible bars.
+    onContentYChanged: if (sysPopup.visible) sysPopup.close()
+    onVisibleChanged: if (!visible) {
+        applyReleaseCategory.stop();
+        if (sysPopup.visible) sysPopup.close();
+    }
+
+    // Give the shared picker a frame to close before instantiating release cards.
+    Timer {
+        id: applyReleaseCategory
+        interval: 32
+        property string category: ""
+        onTriggered: root.artistData.selectReleaseCategory(category)
+    }
+    onSelectedCategoryChanged: if (sysPopup.visible) sysPopup.close()
 
     function switchTab(tabKey, focusTabButton) {
         var valid = ["albums", "singles", "videos", "live"];
         if (valid.indexOf(tabKey) < 0)
             return;
         releasePicker.closePopup(false);
+        applyReleaseCategory.stop();
         artistData.activeTab = tabKey;
         Qt.callLater(function() {
-            root.contentY = Math.max(0, Math.min(root.contentHeight - root.height, tabBarSlot.y - artistTitleBar.height));
+            root.contentY = Math.max(0, Math.min(root.contentHeight - root.height, tabBarSlot.y - root.titleBarHeight));
         });
         if (focusTabButton) artistTabs.forceActiveFocus(Qt.TabFocusReason);
     }
@@ -124,16 +145,20 @@ Flickable {
     function reveal(item) {
         if (!item) return;
         var y = item.mapToItem(root.contentItem, 0, 0).y;
-        var topInset = artistTitleBar.height + (selectedCategory === "" ? stickyTabBar.height : 0) + 12;
-        var bottomInset = hudPlayer.visible ? hudPlayer.height + 30 : 12;
+        var topInset = titleBarHeight + (selectedCategory === "" ? stickyTabBar.height : 0) + 12;
+        var bottomInset = Math.max(contentEndPadding, hudPlayer.visible ? hudPlayer.height + 30 : 12);
         if (y < contentY + topInset) contentY = Math.max(0, y - topInset);
         else if (y + item.height > contentY + height - bottomInset)
             contentY = Math.min(Math.max(0, contentHeight - height), y + item.height - height + bottomInset);
     }
 
     function showMedia(record, originItem) {
-        if (artistData.liveMode && record && record.playable && record.album) {
-            root.albumRequested(record.album);
+        if (!record) return;
+        if (artistData.liveMode) {
+            if (record.playable && record.album)
+                root.albumRequested(record.album);
+            else
+                root.playVideoRequested(record);
             return;
         }
         dialogReturnItem = originItem && originItem.activeFocus ? originItem : null;
@@ -164,17 +189,11 @@ Flickable {
                 event.accepted = true;
                 return;
             }
-            if (root.systemMenuOpen) {
-                root.systemMenuOpen = false;
-                moreButton.forceActiveFocus(Qt.PopupFocusReason);
-                event.accepted = true;
-                return;
-            }
             root.backRequested();
             event.accepted = true;
             return;
         }
-        if (event.key === Qt.Key_Slash) {
+        if (event.key === Qt.Key_Slash && root.standalone) {
             root.openSearchDialog(searchButton);
             event.accepted = true;
             return;
@@ -201,8 +220,9 @@ Flickable {
             root.selectedCategory = "";
             root.sectionReturnY = 0;
             root.contentY = 0;
+            applyReleaseCategory.stop();
             releasePicker.closePopup(false);
-            root.systemMenuOpen = false;
+            sysPopup.close();
             mediaDialog.close();
             savedPlaylistsDialog.close();
             playlistDialog.close();
@@ -234,17 +254,6 @@ Flickable {
         reducedMotion: root.artistData.reducedMotion
     }
 
-    // Outside click catcher for the page-specific system menu
-    MouseArea {
-        anchors.fill: parent
-        z: 28
-        visible: root.systemMenuOpen
-        onClicked: {
-            if (root.systemMenuOpen)
-                root.systemMenuOpen = false;
-        }
-    }
-
     // Main scrollable artist room flow (Hero -> Sticky Tab Bar spacer -> Tab Panels -> Overview shelves)
     Column {
         id: mainFlow
@@ -258,7 +267,7 @@ Flickable {
             width: root.width
             viewportHeight: root.height
             horizontalGutter: root.gutter
-            contentTopInset: artistTitleBar.height
+            contentTopInset: root.titleBarHeight
             fullBleed: true
             skinLayerAReady: internalArtistSkin.artistLayerAReady
             skinLayerBReady: internalArtistSkin.artistLayerBReady
@@ -341,11 +350,12 @@ Flickable {
                                 font.weight: Font.Normal
                             }
                             Text {
-                                visible: false
+                                objectName: "vinylArtistDiscographyCount"
+                                visible: !!root.artistData.liveMode && text.length > 0
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 5
-                                text: String(root.artistData.discographyCards.length)
-                                    + (root.artistData.discographyCards.length === 1 ? " release" : " releases")
+                                readonly property string count: releasePicker.current ? releasePicker.current.sub : ""
+                                text: count === "" ? "" : count === "1" ? qsTr("1 release") : qsTr("%1 releases").arg(count)
                                 color: theme.inkDim
                                 font.family: theme.ui
                                 font.pixelSize: 13
@@ -376,6 +386,7 @@ Flickable {
                             height: 39
                             label: "All releases"
                             clearable: false
+                            modalPopup: false
                             wrapNavigation: true
                             openOnDown: true
                             options: {
@@ -389,21 +400,33 @@ Flickable {
                                 return rows;
                             }
                             currentKey: root.artistData.categoryFilter
-                            onPicked: key => root.artistData.selectReleaseCategory(key)
+                            onPicked: key => {
+                                if (!root.artistData.liveMode) {
+                                    root.artistData.selectReleaseCategory(key);
+                                    return;
+                                }
+                                applyReleaseCategory.category = key;
+                                applyReleaseCategory.restart();
+                            }
                         }
 
 
                     }
                 }
 
+                BusyIndicator {
+                    objectName: "vinylArtistLoadingIndicator"
+                    width: 24; height: 24
+                    running: root.artistData.loading && visible
+                    visible: root.artistData.loading && root.artistData.discographyCards.length === 0
+                }
                 Text {
                     objectName: "vinylArtistEmptyReleases"
-                    visible: root.artistData.liveMode && root.artistData.discographyCards.length === 0
+                    // A failed catalogue read shows no sentence: the Retry catalogue control is its state.
+                    visible: root.artistData.liveMode && !root.artistData.loading && root.artistData.discographyCards.length === 0
+                        && !(root.artistData.online && root.artistData.catalogueError)
                     text: !root.artistData.online ? qsTr("No local releases match this artist and filter.")
-                        : root.artistData.loading ? qsTr("Loading artist catalogue…")
-                        : root.artistData.catalogueError && root.artistData.allDiscographyCards.length === 0
-                            ? qsTr("The artist's releases could not be loaded.")
-                            : qsTr("No catalogue releases match this artist and filter.")
+                        : qsTr("No catalogue releases match this artist and filter.")
                     color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
                     width: parent.width; wrapMode: Text.WordWrap
                 }
@@ -432,7 +455,6 @@ Flickable {
                             record: modelData
                             artistData: root.artistData
                             shape: "square"
-                            darkCaptionSurface: true
                             onCardRequested: record => root.activateDiscographyCard(record, discogTile)
                             onActiveFocusChanged: if (activeFocus) root.reveal(discogTile)
 
@@ -776,7 +798,7 @@ Flickable {
         objectName: "vinylArtistTabBar"
         visible: root.selectedCategory === ""
         x: 0
-        y: Math.max(tabBarSlot.y, root.contentY + artistTitleBar.height)
+        y: Math.max(tabBarSlot.y, root.contentY + root.titleBarHeight)
         width: root.width
         height: 58
         z: 30
@@ -784,7 +806,8 @@ Flickable {
             id: artistTabs
             objectName: "vinylArtistSharedTabs"
             anchors.left: parent.left; anchors.leftMargin: root.gutter
-            anchors.right: searchButton.left; anchors.rightMargin: 20
+            anchors.right: root.standalone ? searchButton.left : parent.right
+            anchors.rightMargin: root.standalone ? 20 : root.gutter
             height: parent.height
             backdrop: root.backdrop
             track: root.contentY
@@ -799,11 +822,12 @@ Flickable {
             onTabRequested: tab => root.switchTab(tab, false)
         }
 
-        // Right: Artist-scoped Search pill (.search-btn parity)
+        // Standalone Artist Room has no global search. The hosted room uses its title bar.
         KeyboardAction {
             focusOnPointer: false
             id: searchButton
             objectName: "vinylArtistSearchButton"
+            visible: root.standalone
             anchors.right: parent.right
             anchors.rightMargin: root.gutter
             anchors.verticalCenter: parent.verticalCenter
@@ -838,6 +862,7 @@ Flickable {
     Item {
         id: artistTitleBar
         objectName: "vinylArtistTitleBar"
+        visible: !root.sharedTitleBar
         x: 0
         y: root.contentY
         width: root.width
@@ -878,7 +903,7 @@ Flickable {
             BackAction {
                 focusOnPointer: false
                 id: headerBackButton
-                objectName: "vinylArtistHeaderBack"
+                objectName: root.sharedTitleBar ? "" : "vinylArtistHeaderBack"
                 label: "Vinyl"
                 labelSize: 15
                 tip: "Back to Vinyl"
@@ -905,12 +930,65 @@ Flickable {
             }
         }
 
-        // Page options
+        // Hosted title pages expose their page actions directly, without a second menu.
         Row {
-            anchors.right: parent.right
+            parent: root.sharedTitleBar ? root.sharedTitleBar.pageActionsHost : artistTitleBar
+            visible: !root.standalone
+            anchors.right: root.sharedTitleBar ? undefined : parent.right
             anchors.rightMargin: root.gutter
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
+            Item {
+                width: createPlaylist.implicitWidth
+                height: createPlaylist.implicitHeight
+                VinylWorldButton {
+                    id: createPlaylist
+                    objectName: "vinylArtistCreatePlaylistAction"
+                    visible: root.artistData.songs.length > 0
+                    enabled: root.artistData.playlistEnabled !== false
+                    label: qsTr("Create playlist")
+                    symbol: "playlistAdd"
+                    backdrop: root.backdrop
+                    onTriggered: {
+                        root.dialogReturnItem = createPlaylist.activeFocus ? createPlaylist : null;
+                        playlistName.text = "";
+                        createDialog.open();
+                    }
+                }
+            }
+            Item {
+                width: showPlaylists.implicitWidth
+                height: showPlaylists.implicitHeight
+                VinylWorldButton {
+                    id: showPlaylists
+                    objectName: "vinylArtistShowPlaylists"
+                    visible: !!root.artistData.liveMode && root.artistData.playlists.length > 0
+                    label: qsTr("Your playlists")
+                    symbol: "queue"
+                    backdrop: root.backdrop
+                    onTriggered: { root.dialogReturnItem = showPlaylists; savedPlaylistsDialog.open(); }
+                }
+            }
+            Item {
+                width: scrollToTop.implicitWidth
+                height: scrollToTop.implicitHeight
+                VinylWorldButton {
+                    id: scrollToTop
+                    objectName: "vinylArtistScrollToTop"
+                    visible: !root.atYBeginning
+                    label: qsTr("Top of page")
+                    symbol: "arrowUp"
+                    backdrop: root.backdrop
+                    onTriggered: { root.cancelFlick(); root.contentY = root.originY; }
+                }
+            }
+        }
+
+        Row {
+            visible: root.standalone
+            anchors.right: parent.right
+            anchors.rightMargin: root.gutter
+            anchors.verticalCenter: parent.verticalCenter
 
             KeyboardAction {
                 focusOnPointer: false
@@ -921,16 +999,16 @@ Flickable {
                 focusRadius: 20
                 spaceActivates: true
                 accessibleName: "Page options"
-                onTriggered: root.systemMenuOpen = !root.systemMenuOpen
+                onTriggered: sysPopup.visible ? sysPopup.close() : sysPopup.open()
 
                 Rectangle {
                     anchors.fill: parent
                     radius: 20
-                    color: (moreButton.interactionActive || root.systemMenuOpen)
+                    color: (moreButton.interactionActive || sysPopup.visible)
                         ? Qt.rgba(1, 1, 1, 0.12)
                         : Qt.rgba(0.063, 0.067, 0.09, 0.56)
                     border.width: 1
-                    border.color: root.systemMenuOpen ? theme.gold : theme.edge
+                    border.color: sysPopup.visible ? theme.gold : theme.edge
                 }
 
                 Text {
@@ -944,26 +1022,28 @@ Flickable {
             }
         }
 
-        // System popover (.sys-pop parity)
-        Rectangle {
+        // Standalone preview options, not part of the hosted title bar.
+        Popup {
             id: sysPopup
+            parent: moreButton
             objectName: "vinylArtistSystemMenu"
-            visible: root.systemMenuOpen
-            anchors.right: parent.right
-            anchors.rightMargin: root.gutter
-            y: parent.height + 6
+            x: moreButton.width - width
+            y: moreButton.height + (artistTitleBar.height - moreButton.height) / 2 + 6
             width: 210
             height: sysColumn.implicitHeight + 12
-            radius: 13
-            color: Qt.rgba(0.039, 0.047, 0.071, 0.98)
-            border.width: 1
-            border.color: theme.edge
-            z: 60
+            padding: 6
+            modal: false
+            focus: true
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+            background: Rectangle {
+                radius: 13
+                color: Qt.rgba(0.039, 0.047, 0.071, 0.98)
+                border.width: 1
+                border.color: theme.edge
+            }
 
-            Column {
+            contentItem: Column {
                 id: sysColumn
-                anchors.fill: parent
-                anchors.margins: 6
                 spacing: 2
 
                 KeyboardAction {
@@ -979,7 +1059,7 @@ Flickable {
                     spaceActivates: true
                     accessibleName: "Create playlist"
                     onTriggered: {
-                        root.systemMenuOpen = false;
+                        sysPopup.close();
                         root.dialogReturnItem = moreButton.activeFocus ? moreButton : null;
                         playlistName.text = "";
                         createDialog.open();
@@ -1003,7 +1083,7 @@ Flickable {
                     enabled: root.artistData.playlists.length > 0
                     width: parent.width; height: visible ? 36 : 0
                     accessibleName: "Your playlists"
-                    onTriggered: { root.systemMenuOpen=false; root.dialogReturnItem=moreButton; savedPlaylistsDialog.open(); }
+                    onTriggered: { sysPopup.close(); root.dialogReturnItem=moreButton; savedPlaylistsDialog.open(); }
                     Text { x:12; anchors.verticalCenter:parent.verticalCenter; text:"Your playlists"; color:theme.ink; font.family:theme.ui; font.pixelSize:13 }
                 }
 
@@ -1017,7 +1097,7 @@ Flickable {
                     spaceActivates: true
                     accessibleName: "Top of page"
                     onTriggered: {
-                        root.systemMenuOpen = false;
+                        sysPopup.close();
                         root.contentY = 0;
                     }
                     Rectangle {
@@ -1291,9 +1371,10 @@ Flickable {
         }
     }
 
-    // Existing Media Source Dialog
+    // Catalogue preview only; live media uses the player or status line.
     Dialog {
         id: mediaDialog
+        objectName: "vinylArtistMediaDialog"
         property var selection: ({title:"",cover:"",provider:"",sourceUrl:"",kind:"",snapshotAt:""})
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -1322,7 +1403,7 @@ Flickable {
             Label {
                 width: parent.width; textFormat: Text.PlainText; wrapMode: Text.WordWrap
                 color: theme.inkDim
-                text: root.artistData.liveMode ? "No playable local file is available for this media." : "Catalogue reference. Playback for this media is not connected in the artist preview. Opening the source leaves Colosseum."
+                text: "Catalogue reference. Playback for this media is not connected in the artist preview. Opening the source leaves Colosseum."
             }
             KeyboardAction {
                 focusOnPointer: false
@@ -1368,13 +1449,6 @@ Flickable {
                 width: parent.width
                 text: root.artistData.liveMode ? "Start with the displayed songs. Playlists are saved to this profile." : "Start with the displayed songs. This prototype keeps playlists for this session."
                 wrapMode: Text.WordWrap
-            }
-            Label {
-                objectName: "vinylArtistPlaylistError"
-                width: parent.width
-                visible: !!root.artistData.liveMode && !!root.artistData.persistenceError
-                text: root.artistData.liveMode ? root.artistData.persistenceError : ""
-                color: theme.gold; wrapMode: Text.WordWrap
             }
             TextField {
                 id: playlistName

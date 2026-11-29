@@ -1,7 +1,7 @@
 #pragma once
 // VaultPageStore — the comic-reader adapter for local archives (Slice 7). It
 // satisfies ComicReaderShell's injected-store contract (`store.localPages(id)`)
-// so a Vault CBZ opens in ComicReader 2 with ZERO reader edits: it returns the
+// so a local Vault comic archive opens in ComicReader 2: it returns the
 // SAME "direct archive descriptors" shape the Tankoban volume lane
 // (MangaVolumeIndex) returns —
 //     [{index, archive, entry, group}]

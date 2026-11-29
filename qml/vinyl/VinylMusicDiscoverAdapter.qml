@@ -7,10 +7,10 @@ QtObject {
     required property var browser
     property var pending: null
     property var pendingArt: null
-    property var chartOptions: ({})
+    property bool catalogueKeyMissing: false
     readonly property string genreGroup: qsTr("Genre")
-    readonly property string languageGroup: qsTr("Language")
-    readonly property string listGroup: qsTr("List")
+    readonly property string catalogueSource: "vinyl"
+    readonly property string weeklyList: "chartWeek"
     readonly property var genres: [
         {key:"pop",label:qsTr("Pop")}, {key:"rock",label:qsTr("Rock")},
         {key:"hip-hop",label:qsTr("Hip-hop")}, {key:"rnb",label:qsTr("R&B")},
@@ -25,11 +25,9 @@ QtObject {
         {key:"soundtrack",label:qsTr("Soundtrack")}, {key:"lo-fi",label:qsTr("Lo-fi")},
         {key:"ambient",label:qsTr("Ambient")}
     ]
-    readonly property var languages: [
-        {key:"tamil",label:qsTr("Tamil")}, {key:"telugu",label:qsTr("Telugu")},
-        {key:"malayalam",label:qsTr("Malayalam")}, {key:"kannada",label:qsTr("Kannada")},
-        {key:"hindi",label:qsTr("Hindi")}, {key:"punjabi",label:qsTr("Punjabi")},
-        {key:"bengali",label:qsTr("Bengali")}, {key:"marathi",label:qsTr("Marathi")}
+    readonly property var lists: [
+        {key:weeklyList,label:qsTr("This week")}, {key:"popular",label:qsTr("Popular")},
+        {key:"new",label:qsTr("New")}
     ]
     signal resetRequested()
 
@@ -37,32 +35,15 @@ QtObject {
         return [{key:"songs",label:qsTr("Songs")},{key:"albums",label:qsTr("Albums")},{key:"artists",label:qsTr("Artists")}];
     }
 
-    function defaultCatalog(type) { return "lastfm"; }
+    function defaultCatalog(type) { return weeklyList; }
 
+    // The house title picker treats each list as a catalogue under one Vinyl source.
     function catalogs(type) {
-        return [
-            {key:"lastfm",title:"Last.fm",sourceKind:"builtin",section:qsTr("Worldwide"),attribution:"Last.fm"},
-            {key:"jiosaavn",title:"JioSaavn",sourceKind:"builtin",section:qsTr("Indian"),attribution:"JioSaavn"}
-        ];
-    }
-
-    function combinesFilters(type, catalogKey) { return catalogKey==="jiosaavn"; }
-
-    function listOptions(type, language) {
-        var choices=[{key:"default",label:qsTr("Top hits and editorial")}];
-        if(type==="albums")
-            choices.unshift({key:"new",label:qsTr("New releases")});
-        choices.push({key:"editorial",label:qsTr("Editorial")});
-        return choices.concat(chartOptions[type+":"+language] || []);
+        return lists.map(choice => ({key:choice.key,title:choice.label,sourceName:"Vinyl",sourceKind:"builtin"}));
     }
 
     function filters(type, catalogKey) {
-        if(catalogKey==="jiosaavn") {
-            return [{group:languageGroup,options:languages},
-                    {group:listGroup,options:listOptions(type,browser.filters[languageGroup] || "tamil")}];
-        }
-        var choices=type==="albums" ? genres : [{key:"chart",label:qsTr("Top worldwide")}].concat(genres);
-        return [{group:genreGroup,options:choices}];
+        return [{group:genreGroup, options:genres}];
     }
 
     function resolvePin(pin) {
@@ -78,6 +59,7 @@ QtObject {
     }
 
     function cancelArt() {
+        artPoll.stop();
         var request=pendingArt;
         if(!request) return;
         pendingArt=null;
@@ -87,54 +69,26 @@ QtObject {
     function reset() {
         if(pending) cancelRequest(pending.id);
         cancelArt();
-        chartOptions=({});
+        catalogueKeyMissing=false;
         resetRequested();
     }
 
     function fetchPage(state, cursor, generation, done) {
         cancelArt();
+        catalogueKeyMissing=false;
         if(!source) {done(generation,{failed:true,retryable:true});return;}
         var kind=state.type;
         var selected=state.filters || {};
-        var catalog=state.catalogKey;
-        var list=selected[genreGroup] || (kind==="albums" ? "pop" : "chart");
-        var language="";
-        if(catalog==="jiosaavn") {
-            language=selected[languageGroup] || "tamil";
-            var listKey=selected[listGroup] || "default";
-            if(!listOptions(kind,language).some(choice=>choice.key===listKey))
-                listKey="default";
-            list=language+":"+listKey;
-        }
-        if(!cursor) {
-            browser.noticeText="";
-            if(language) {
-                // Keep the language and effective list visible. Last.fm
-                // defaults stay in the request until a Genre is chosen.
-                var effective={};
-                effective[languageGroup]=language;
-                effective[listGroup]=listKey;
-                if(JSON.stringify(browser.filters)!==JSON.stringify(effective))
-                    browser.filters=effective;
-            }
-        }
+        var catalog=catalogueSource;
+        var list=state.catalogKey;
+        var genre=selected[genreGroup] || "all";
         var lane="catalogue-"+kind;
         var id=source.request(lane,"browseCatalogue",kind,
-                              {catalogueSource:catalog,list:list,cursor:cursor || {},pageSize:50});
+                              {catalogueSource:catalog,list:list,genre:genre,cursor:cursor || {},pageSize:50});
         if(id<0) {done(generation,{failed:true,retryable:true});return;}
-        pending={id:id,source:source,lane:lane,kind:kind,catalog:catalog,list:list,language:language,
+        pending={id:id,source:source,lane:lane,kind:kind,catalog:catalog,list:list,genre:genre,
                  generation:generation,cursor:cursor || {},done:done};
         return function(){root.cancelRequest(id);};
-    }
-
-    function updateChartOptions(request, options) {
-        if(!request.language || !Array.isArray(options)) return;
-        var choices=options.filter(option=>option && typeof option.key==="string"
-            && option.key.length && typeof option.label==="string" && option.label.length
-            && !["default","new","editorial"].includes(option.key));
-        var next=Object.assign({},chartOptions);
-        next[request.kind+":"+request.language]=choices;
-        chartOptions=next;
     }
 
     function accept(lane,id,data,error) {
@@ -147,13 +101,14 @@ QtObject {
         pending=null;
         try {data=JSON.parse(JSON.stringify(data));} catch(conversionError) {data=null;}
         if(error || !data || data.version!==1 || data.kind!==request.kind
-            || data.source!==request.catalog || data.list!==request.list || !Array.isArray(data.items)) {
+            || data.source!==request.catalog || data.list!==request.list || data.genre!==request.genre
+            || !Array.isArray(data.items)) {
+            catalogueKeyMissing=error==="Vinyl's catalogue key is missing";
             request.done(request.generation,{failed:true,retryable:true});return;
         }
-        updateChartOptions(request,data.listOptions);
         var existingIds=Object.keys(request.cursor).length ? new Set(browser.items.map(item=>item.id)) : null;
         var incoming=data.items.filter(item=>item && item.id && item.catalogueCard===true
-            && item.kind===request.kind && item.source===request.catalog);
+            && item.kind===request.kind);
         if(existingIds) {
             incoming=incoming.filter(function(item) {
                 if(existingIds.has(item.id)) return false;
@@ -171,37 +126,77 @@ QtObject {
         request.done(request.generation,{items:items,nextCursor:Object.keys(cursor).length ? cursor : null,
             exhausted:data.complete!==false || !Object.keys(cursor).length || JSON.stringify(cursor)===JSON.stringify(request.cursor),
             freshness:date,warning:String(data.warning || "")});
-        if(data.stale && date)
-            browser.noticeText=qsTr("As of %1").arg(date);
-        if(request.catalog==="lastfm" && request.kind!=="albums") {
-            var missing=items.filter(item=>!item.cover).map(item=>item.raw);
+        if(request.list===weeklyList) {
+            Qt.callLater(root.resumeWeekArt);
+        } else if(request.list==="popular" && request.kind!=="albums") {
+            var missing=items.filter(item=>!item.cover && item.raw.source==="lastfm").map(item=>item.raw);
             if(missing.length)
                 Qt.callLater(function(){root.requestArt(request,missing);});
         }
     }
 
+    // Browse queues artwork optimistically. Polls read completed covers and
+    // re-request missing work if the original helper did not finish it.
+    function resumeWeekArt() {
+        if(!source || !browser.active || browser.loading || pendingArt || artPoll.running
+            || browser.currentCatalogKey!==weeklyList) return;
+        var missing=browser.items.filter(item=>item.raw.artPending===true).map(item=>item.raw);
+        // A cold 50-card page of iTunes requests takes ~155s at Apple's search limit.
+        if(missing.length)
+            requestArt({source:source,generation:browser.fetchGen,week:true,deadline:Date.now()+180000},missing);
+    }
+
+    property Timer artPoll: Timer {
+        interval: 1200
+        property var request
+        property var items
+        onTriggered: root.requestArt(request,items)
+    }
+
     function requestArt(request, items) {
         if(!items.length || !browser.active || browser.fetchGen!==request.generation || source!==request.source)
             return;
-        var id=source.request("catalogue-art","resolveCatalogueArt","lastfm",{items:items.slice(0,12)});
+        var batch=items.slice(0,12);
+        var id=source.request("catalogue-art","resolveCatalogueArt",request.week ? "kworb" : "lastfm",{items:batch});
         if(id>=0)
-            pendingArt={id:id,source:source,generation:request.generation,remaining:items.slice(12)};
+            pendingArt=Object.assign({},request,{id:id,batch:batch,remaining:items.slice(12)});
     }
 
     function acceptArt(id, data, error) {
         var request=pendingArt;
         if(!request || request.id!==id) return;
         pendingArt=null;
-        if(error || !data || data.version!==1 || !data.covers || !browser.active
-            || browser.fetchGen!==request.generation || source!==request.source) return;
+        if(error || !browser.active || browser.fetchGen!==request.generation || source!==request.source) return;
+        try {data=JSON.parse(JSON.stringify(data));} catch(conversionError) {data=null;}
+        if(!data || data.version!==1 || !data.covers || (request.week && !Array.isArray(data.settled))) return;
         // The gallery's model is indexed by row count. Only replace the card
         // payload at the same index so existing delegates retain focus and scroll.
-        browser.items=browser.items.map(function(item) {
-            var cover=data.covers[item.id];
-            return !item.cover && typeof cover==="string" && cover.length ? Object.assign({},item,{cover:cover}) : item;
-        });
-        if(request.remaining.length)
+        var settled=new Set(data.settled || []);
+        if(Object.keys(data.covers).length || settled.size) {
+            browser.items=browser.items.map(function(item) {
+                var candidate=data.covers[item.id];
+                var cover=item.cover || (typeof candidate==="string" ? candidate : "");
+                var album=data.albums && data.albums[item.id];
+                if(cover===item.cover && !settled.has(item.id)) return item;
+                var raw=Object.assign({},item.raw,{cover:cover,artPending:false});
+                if(typeof album==="string" && album) raw.hints=Object.assign({},raw.hints,{album:album});
+                return Object.assign({},item,{cover:cover,raw:raw});
+            });
+        }
+        if(request.week) {
+            var retry=(request.retry || []).concat(request.batch.filter(item=>!settled.has(item.id)));
+            if(request.remaining.length) {
+                request.retry=retry;
+                root.requestArt(request,request.remaining);
+            } else if(retry.length && Date.now()<request.deadline) {
+                request.retry=[];
+                artPoll.request=request;
+                artPoll.items=retry;
+                artPoll.start();
+            }
+        } else if(request.remaining.length) {
             Qt.callLater(function(){root.requestArt(request,request.remaining);});
+        }
     }
 
     onProfileGenerationChanged: reset()

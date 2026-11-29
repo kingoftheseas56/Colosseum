@@ -18,6 +18,7 @@
 #include <QJsonDocument>
 #include <QHash>
 #include <QScopeGuard>
+#include <QProcessEnvironment>
 
 namespace {
 qint64 cacheTreeBytes(const QString &root){
@@ -43,6 +44,61 @@ QList<QVariantMap> artistRequestLog(const QString &path){
             result.append(QJsonDocument::fromJson(file.readAll()).object().toVariantMap());
     }
     return result;
+}
+
+struct EditorialRun {
+    QList<QJsonObject> answers;
+    QByteArray diagnostics;
+    QJsonObject data(int index) const { return answers.value(index).value("data").toObject(); }
+    QJsonArray items(int index) const { return data(index).value("items").toArray(); }
+};
+
+EditorialRun runEditorialFixtures(const QString &cache, const QList<QJsonObject> &requests, const QString &mode = {}){
+    QProcess process;
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.insert("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR",cache);
+    if(!mode.isEmpty()) env.insert(mode,"1");
+    process.setProcessEnvironment(env);
+    process.start(qEnvironmentVariable("COLOSSEUM_VINYL_PYTHON"),
+                  {"-I","-B",QStringLiteral(VINYL_FAKE_TRANSPORT),"--editorial-fixtures"});
+    if(!process.waitForStarted(5000)) return {{},process.errorString().toUtf8()};
+    for(const auto &request:requests) process.write(QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n');
+    if(mode=="VINYL_TEST_TAGS_WAIT_FOR_REPLY" || mode=="VINYL_TEST_ART_WAIT_FOR_REPLY"){
+        if(process.bytesAvailable()==0 && !process.waitForReadyRead(3500)){
+            process.kill();
+            process.waitForFinished(5000);
+            return {{},"No page was published while the enrichment fixture was blocked."};
+        }
+        QFile release(QDir(cache).filePath("page-replied"));
+        if(!release.open(QIODevice::WriteOnly)) return {{},release.errorString().toUtf8()};
+    }
+    process.closeWriteChannel();
+    if(!process.waitForFinished(10000)){
+        process.kill();
+        process.waitForFinished(5000);
+        return {{},process.errorString().toUtf8()};
+    }
+    EditorialRun run{{},process.readAllStandardError()};
+    if(process.exitStatus()!=QProcess::NormalExit || process.exitCode()!=0) return run;
+    for(const auto &line:process.readAllStandardOutput().trimmed().split('\n')){
+        const auto document=QJsonDocument::fromJson(line);
+        if(document.isObject()) run.answers.append(document.object());
+    }
+    return run;
+}
+
+QJsonObject chartWeek(const QString &kind, const QString &scope = "global"){
+    return {{"operation","chartWeek"},{"value",kind},{"scope",scope}};
+}
+
+QJsonObject vinylBrowse(const QString &kind, const QString &list, const QString &genre = "all",
+                         int pageSize = 50, const QJsonObject &cursor = {}){
+    return {{"operation","browseCatalogue"},{"catalogueSource","vinyl"},{"value",kind},
+            {"list",list},{"genre",genre},{"pageSize",pageSize},{"cursor",cursor}};
+}
+
+QJsonObject wikipediaList(const QString &key){
+    return {{"operation","wikipediaList"},{"value",key}};
 }
 }
 
@@ -83,6 +139,509 @@ signals:
 class CatalogueSourceTest : public QObject {
     Q_OBJECT
 private slots:
+    void chartWeekUsesKworbOnlyInRankOrder_data(){
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<int>("count");
+        QTest::addColumn<QString>("kworbTitle");
+        QTest::addColumn<QString>("artist");
+        QTest::newRow("songs")<<QString("songs")<<4<<QString("BbY WOW")<<QString("KAROL G, Judeline, rusowsky");
+        QTest::newRow("albums")<<QString("albums")<<3<<QString("Grand Theft Auto VI: The Album")<<QString("Various Artists");
+        QTest::newRow("artists")<<QString("artists")<<3<<QString("Bad Bunny")<<QString("Bad Bunny");
+    }
+    void chartWeekUsesKworbOnlyInRankOrder(){
+        QFETCH(QString,kind);
+        QFETCH(int,count);
+        QFETCH(QString,kworbTitle);
+        QFETCH(QString,artist);
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto run=runEditorialFixtures(cache.path(),{chartWeek(kind)});
+        QVERIFY2(!run.diagnostics.contains("chart country:"),run.diagnostics.constData());
+        QVERIFY2(run.answers.size()==1,run.diagnostics.constData());
+        const auto data=run.data(0);
+        const auto items=run.items(0);
+        QCOMPARE(items.size(),count);
+        QCOMPARE(data.value("kind").toString(),kind);
+        QVERIFY(data.value("complete").toBool());
+        QVERIFY(data.value("warning").toString().isEmpty());
+        QCOMPARE(items.at(0).toObject().value("title").toString(),kworbTitle);
+        QCOMPARE(items.at(0).toObject().value("rank").toInt(),1);
+        QCOMPARE(items.at(0).toObject().value("artist").toString(),artist);
+        QCOMPARE(items.at(0).toObject().value("subtitle").toString(),artist);
+        QVERIFY(!items.at(0).toObject().value("hints").toObject().value("artists").toArray().isEmpty());
+        int rank=0;
+        for(const auto &item:items){
+            const auto card=item.toObject();
+            QCOMPARE(card.value("source").toString(),QString("kworb"));
+            QVERIFY(card.value("rank").toInt()>rank);
+            rank=card.value("rank").toInt();
+        }
+        if(kind=="songs") QCOMPARE(rank,56); // Preserve Kworb ranks even when the fixture has gaps.
+    }
+    void vinylRoutesThisWeekAndNewForEveryKind(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto run=runEditorialFixtures(cache.path(),{vinylBrowse("songs","chartWeek","all",2),
+            vinylBrowse("albums","chartWeek"),vinylBrowse("artists","chartWeek"),vinylBrowse("songs","new"),
+            vinylBrowse("albums","new"),vinylBrowse("artists","new")});
+        QVERIFY2(run.answers.size()==6,run.diagnostics.constData());
+        for(int i=0;i<6;++i){
+            QVERIFY2(run.answers.at(i).value("ok").toBool(),qPrintable(QJsonDocument(run.answers.at(i)).toJson()));
+            QCOMPARE(run.data(i).value("source").toString(),QString("vinyl"));
+            QCOMPARE(run.data(i).value("genre").toString(),QString("all"));
+            QCOMPARE(run.data(i).value("list").toString(),i<3?QString("chartWeek"):QString("new"));
+            QVERIFY(!run.items(i).isEmpty());
+        }
+        QCOMPARE(run.items(0).size(),2);
+        QCOMPARE(run.items(0).at(0).toObject().value("source").toString(),QString("kworb"));
+        QCOMPARE(run.items(0).at(1).toObject().value("source").toString(),QString("kworb"));
+        QVERIFY(!run.data(0).value("complete").toBool());
+        for(int i=1;i<6;++i) QVERIFY(run.data(i).value("complete").toBool());
+        QCOMPARE(run.items(3).first().toObject().value("title").toString(),QString("Fixture new track"));
+        QCOMPARE(run.items(4).first().toObject().value("title").toString(),QString("Fixture new album"));
+        QCOMPARE(run.items(5).first().toObject().value("title").toString(),QString("Fixture new artist"));
+        QCOMPARE(run.diagnostics.count("YouTube Music new releases"),1);
+
+        const auto cursor=run.data(0).value("nextCursor").toObject();
+        QList<QJsonObject> requests{vinylBrowse("songs","chartWeek","all",2,cursor),
+                                    vinylBrowse("albums","chartWeek","all",2,cursor)};
+        for(int i : {0,3,4,5}){
+            const auto item=run.items(i).at(i==0?1:0).toObject();
+            requests.append(QJsonObject{{"operation","resolveCatalogueItem"},{"value",item.value("id")},{"item",item}});
+        }
+        const auto next=runEditorialFixtures(cache.path(),requests);
+        QVERIFY2(next.answers.size()==requests.size(),next.diagnostics.constData());
+        QVERIFY(!next.items(0).isEmpty());
+        QVERIFY(next.items(0).first()!=run.items(0).first());
+        QCOMPARE(next.answers.at(1).value("errorCode").toString(),QString("invalid_argument"));
+        for(int i=2;i<6;++i) QVERIFY2(next.data(i).value("matched").toBool(),qPrintable(QJsonDocument(next.answers.at(i)).toJson()));
+        QCOMPARE(next.data(3).value("record").toObject().value("tracks").toArray().first().toObject()
+                     .value("videoId").toString(),QString("abcdefghijk"));
+        QCOMPARE(next.data(4).value("record").toObject().value("browseId").toString(),QString("MPRE_fixture"));
+        QCOMPARE(next.data(5).value("artistId").toString(),QString("ytm:artist:UCedvOgsKFzcK3hA5taf3KoQ"));
+    }
+    void vinylSnapshotFiltersByLastfmTagsAndReusesPerItemCache(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto weeklyMetal=vinylBrowse("songs","chartWeek","metal",1);
+        const auto cold=runEditorialFixtures(cache.path(),{weeklyMetal},"VINYL_TEST_TAGS_WAIT_FOR_REPLY");
+        QVERIFY2(cold.answers.size()==1,cold.diagnostics.constData());
+        QVERIFY(cold.answers.at(0).value("ok").toBool());
+        QVERIFY(cold.data(0).value("genresPending").toBool());
+        QVERIFY(cold.items(0).isEmpty());
+        QVERIFY(cold.diagnostics.contains("track.getTopTags"));
+
+        const auto warm=runEditorialFixtures(cache.path(),{weeklyMetal,vinylBrowse("songs","chartWeek")});
+        QVERIFY2(warm.answers.size()==2,warm.diagnostics.constData());
+        QCOMPARE(warm.items(0).size(),1);
+        const auto item=warm.items(0).first().toObject();
+        QCOMPARE(item.value("title").toString(),QString("BbY WOW"));
+        QCOMPARE(item.value("genres").toArray(),QJsonArray({"metal","rnb"}));
+        QVERIFY(!warm.data(0).value("genresPending").toBool());
+        QVERIFY(!warm.diagnostics.contains("getTopTags"));
+        bool untagged=false, pop=false;
+        for(const auto &value:warm.items(1)){
+            const auto card=value.toObject();
+            if(card.value("title")=="Housewife") untagged=card.value("genres").toArray().isEmpty();
+            if(card.value("title")=="Stop The Wedding!") pop=card.value("genres").toArray()==QJsonArray({"pop"});
+        }
+        QVERIFY(untagged);
+        QVERIFY(pop);
+        const auto cursor=warm.data(0).value("nextCursor").toObject();
+        QVERIFY(!cursor.isEmpty());
+        const auto next=runEditorialFixtures(cache.path(),{vinylBrowse("songs","chartWeek","metal",1,cursor),
+                                                           vinylBrowse("songs","chartWeek","all",1,cursor)});
+        QVERIFY2(next.answers.size()==2,next.diagnostics.constData());
+        QCOMPARE(next.items(0).size(),1);
+        QCOMPARE(next.items(0).first().toObject().value("title").toString(),QString("Dai Dai"));
+        QVERIFY(next.data(0).value("complete").toBool());
+        QCOMPARE(next.answers.at(1).value("errorCode").toString(),QString("invalid_argument"));
+    }
+    void vinylWeekArtFillsFromBackgroundAndReusesThirtyDayCache(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const QList<QJsonObject> pages{vinylBrowse("songs","chartWeek","all",1),
+            vinylBrowse("albums","chartWeek","all",1),vinylBrowse("artists","chartWeek","all",1)};
+        const auto cold=runEditorialFixtures(cache.path(),pages,"VINYL_TEST_ART_WAIT_FOR_REPLY");
+        QVERIFY2(cold.answers.size()==3,cold.diagnostics.constData());
+        QVERIFY(cold.diagnostics.contains("iTunes song artwork: KAROL G BbY WOW"));
+        const auto primary=cold.diagnostics.indexOf("iTunes album artwork: Various Artists Grand Theft Auto VI");
+        QVERIFY(primary>=0);
+        QVERIFY(cold.diagnostics.indexOf("YouTube Music album artwork: Various Artists Grand Theft Auto VI")>primary);
+        QVERIFY(cold.diagnostics.contains("Deezer artist artwork: Bad Bunny"));
+        QVERIFY(!cold.diagnostics.contains("YouTube Music artist artwork: Bad Bunny"));
+        const QStringList expected{"https://is1-ssl.mzstatic.com/bby-wow/600x600bb.jpg",
+            "https://lh3.googleusercontent.com/album.jpg","https://cdn-images.dzcdn.net/bad-bunny/1000x1000.jpg"};
+        QJsonArray items;
+        for(int i=0;i<3;++i){
+            QCOMPARE(cold.items(i).size(),1);
+            const auto item=cold.items(i).first().toObject();
+            QVERIFY(item.value("artPending").toBool());
+            QVERIFY(item.value("cover").toString().isEmpty());
+            items.append(item);
+        }
+        auto requests=pages;
+        requests.append(QJsonObject{{"operation","resolveCatalogueArt"},{"value","kworb"},{"items",items}});
+        const auto warm=runEditorialFixtures(cache.path(),requests);
+        QVERIFY2(warm.answers.size()==4,warm.diagnostics.constData());
+        QVERIFY2(warm.diagnostics.isEmpty(),warm.diagnostics.constData());
+        QCOMPARE(warm.data(3).value("settled").toArray().size(),3);
+        for(int i=0;i<3;++i){
+            const auto item=warm.items(i).first().toObject();
+            QCOMPARE(item.value("id"),items.at(i).toObject().value("id"));
+            QCOMPARE(item.value("cover").toString(),expected.at(i));
+            QCOMPARE(warm.data(3).value("covers").toObject().value(item.value("id").toString()).toString(),expected.at(i));
+        }
+        const auto track=warm.items(0).first().toObject();
+        QCOMPARE(track.value("hints").toObject().value("album").toString(),QString("Fixture song album"));
+        QCOMPARE(warm.data(3).value("albums").toObject().value(track.value("id").toString()).toString(),QString("Fixture song album"));
+        QDirIterator art(QDir(cache.path()).filePath("art"),{"discover-v1-*.json"},QDir::Files,QDirIterator::Subdirectories);
+        int entries=0;
+        while(art.hasNext()){
+            QFile file(art.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(QJsonDocument::fromJson(file.readAll()).object().value("ttl").toInt(),30*86400);
+            ++entries;
+        }
+        QCOMPARE(entries,3);
+    }
+    void vinylWeekArtPollRestartsMissingWorkWithoutBrowse(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        // A raw chart has not seeded the browse helper's artwork queue.
+        const auto chart=runEditorialFixtures(cache.path(),{chartWeek("albums")});
+        QVERIFY2(chart.items(0).size()>1,chart.diagnostics.constData());
+        const auto item=chart.items(0).at(1);
+        const auto id=item.toObject().value("id").toString();
+        const QJsonObject poll{{"operation","resolveCatalogueArt"},{"value","kworb"},{"items",QJsonArray{item}}};
+        const auto cold=runEditorialFixtures(cache.path(),{poll});
+        QVERIFY2(cold.answers.size()==1,cold.diagnostics.constData());
+        QVERIFY(cold.answers.at(0).value("ok").toBool());
+        QVERIFY(cold.data(0).value("covers").toObject().isEmpty());
+        QVERIFY2(cold.diagnostics.contains("iTunes album artwork: Stray Kids SUIATSU"),cold.diagnostics.constData());
+        const auto warm=runEditorialFixtures(cache.path(),{poll});
+        QVERIFY2(warm.answers.size()==1,warm.diagnostics.constData());
+        QCOMPARE(warm.data(0).value("settled").toArray(),QJsonArray{id});
+        QCOMPARE(warm.data(0).value("covers").toObject().value(id).toString(),
+            QString("https://is1-ssl.mzstatic.com/suiatsu/600x600bb.jpg"));
+        QVERIFY2(warm.diagnostics.isEmpty(),warm.diagnostics.constData());
+    }
+    void vinylNewGenresUseTrackAlbumAndArtistTopTags(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto cold=runEditorialFixtures(cache.path(),{vinylBrowse("songs","new"),vinylBrowse("albums","new"),
+                                                           vinylBrowse("artists","new")});
+        QVERIFY2(cold.answers.size()==3,cold.diagnostics.constData());
+        QVERIFY(cold.diagnostics.contains("track.getTopTags"));
+        QVERIFY(cold.diagnostics.contains("album.getTopTags"));
+        QVERIFY(cold.diagnostics.contains("artist.getTopTags"));
+        const auto warm=runEditorialFixtures(cache.path(),{vinylBrowse("songs","new","metal"),
+            vinylBrowse("albums","new","metal"),vinylBrowse("artists","new","metal"),
+            vinylBrowse("artists","new","hip-hop")});
+        QVERIFY2(warm.answers.size()==4,warm.diagnostics.constData());
+        const QStringList titles{"Fixture new track","Fixture new album","Fixture new artist","Fixture new artist"};
+        for(int i=0;i<titles.size();++i){
+            QCOMPARE(warm.items(i).size(),1);
+            QCOMPARE(warm.items(i).first().toObject().value("title").toString(),titles.at(i));
+        }
+        QVERIFY(!warm.diagnostics.contains("getTopTags"));
+    }
+    void vinylPopularUsesLastfmAndContinuesPastTheOldTwentyPageCap(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto first=runEditorialFixtures(cache.path(),{vinylBrowse("songs","popular","metal",1),
+            vinylBrowse("albums","popular","rock",1),vinylBrowse("artists","popular","all",1)});
+        QVERIFY2(first.answers.size()==3,first.diagnostics.constData());
+        QVERIFY(first.diagnostics.contains("tag.gettoptracks metal"));
+        QVERIFY(first.diagnostics.contains("tag.gettopalbums rock"));
+        QVERIFY(first.diagnostics.contains("chart.gettopartists"));
+        for(int i=0;i<3;++i){
+            QCOMPARE(first.items(i).size(),1);
+            QCOMPARE(first.items(i).first().toObject().value("source").toString(),QString("lastfm"));
+            QVERIFY(!first.data(i).value("complete").toBool());
+        }
+        auto cursor=first.data(0).value("nextCursor").toObject();
+        QCOMPARE(cursor.value("page").toInt(),2);
+        cursor["page"]=21;
+        const auto later=runEditorialFixtures(cache.path(),{vinylBrowse("songs","popular","metal",1,cursor),
+                                                            vinylBrowse("songs","popular","rock",1,cursor)});
+        QVERIFY2(later.answers.size()==2,later.diagnostics.constData());
+        QCOMPARE(later.items(0).first().toObject().value("title").toString(),QString("Fixture track 21-0"));
+        QCOMPARE(later.data(0).value("nextCursor").toObject().value("page").toInt(),22);
+        QCOMPARE(later.answers.at(1).value("errorCode").toString(),QString("invalid_argument"));
+    }
+    void vinylMissingLastfmKeyIsLoggedOnceAndDoesNotBlockWeeklyOrNew(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto popular=vinylBrowse("songs","popular");
+        const auto run=runEditorialFixtures(cache.path(),{popular,popular,vinylBrowse("songs","chartWeek","metal"),
+            vinylBrowse("songs","new","metal"),vinylBrowse("songs","chartWeek"),vinylBrowse("songs","new")},
+            "VINYL_TEST_MISSING_LASTFM");
+        QVERIFY2(run.answers.size()==6,run.diagnostics.constData());
+        for(int i=0;i<4;++i){
+            QCOMPARE(run.answers.at(i).value("errorCode").toString(),QString("catalogue_key_missing"));
+            QCOMPARE(run.answers.at(i).value("error").toString(),QString("Vinyl's catalogue key is missing"));
+        }
+        QCOMPARE(run.diagnostics.count("Vinyl's catalogue key is missing"),1);
+        QVERIFY(!run.items(4).isEmpty());
+        QVERIFY(!run.items(5).isEmpty());
+        QVERIFY(!run.diagnostics.contains("getTopTags"));
+    }
+    void editorialProviderReusesDailyAndWeeklyCaches(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const QList<QJsonObject> requests{chartWeek("songs"),chartWeek("artists"),chartWeek("songs","us"),
+                                         wikipediaList("hot100-2025"),wikipediaList("mainstream-rock-2020s")};
+        const auto first=runEditorialFixtures(cache.path(),requests);
+        QVERIFY2(first.answers.size()==requests.size(),first.diagnostics.constData());
+        for(const auto &answer:first.answers) QVERIFY2(answer.value("ok").toBool(),first.diagnostics.constData());
+        QVERIFY(!first.diagnostics.contains("chart country:"));
+        QCOMPARE(first.diagnostics.count("chart path: /spotify/country/us_weekly.html"),1);
+        QCOMPARE(first.data(2).value("scope").toString(),QString("US"));
+        const auto second=runEditorialFixtures(cache.path(),requests);
+        QCOMPARE(second.answers,first.answers);
+        QVERIFY2(second.diagnostics.isEmpty(),second.diagnostics.constData());
+        int daily=0,weekly=0;
+        const QDir dir(cache.path());
+        for(const auto &name:dir.entryList({"discover-v1-*.json"},QDir::Files)){
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const int ttl=QJsonDocument::fromJson(file.readAll()).object().value("ttl").toInt();
+            QVERIFY(ttl==86400 || ttl==604800);
+            ttl==86400 ? ++daily : ++weekly;
+        }
+        QCOMPARE(daily,3);
+        QCOMPARE(weekly,2);
+    }
+    void chartWeekKworbLayoutChangeFailsClosedAndLogsOnce(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto songs=chartWeek("songs");
+        const auto run=runEditorialFixtures(cache.path(),{songs,chartWeek("artists"),songs,
+            vinylBrowse("songs","chartWeek")},"VINYL_TEST_KWORB_CHANGED");
+        QVERIFY2(run.answers.size()==4,run.diagnostics.constData());
+        QVERIFY(run.answers.at(3).value("ok").toBool());
+        QCOMPARE(run.items(3).size(),run.items(0).size());
+        QCOMPARE(run.items(0).size(),6);
+        QCOMPARE(run.items(1).size(),3);
+        QCOMPARE(run.answers.at(2),run.answers.at(0));
+        for(int i=0;i<run.answers.size();++i){
+            QCOMPARE(run.data(i).value("warning").toString(),QString("Kworb chart layout changed."));
+            for(const auto &item:run.items(i)) QCOMPARE(item.toObject().value("source").toString(),QString("youtube-music"));
+        }
+        QCOMPARE(run.diagnostics.count("Vinyl: Kworb chart layout changed"),1);
+        QCOMPARE(run.diagnostics.count("fixture: kworb-songs.html"),1);
+    }
+    void wikipediaListDiscoversArticleAndParsesChartRows_data(){
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<int>("count");
+        QTest::addColumn<QString>("firstTitle");
+        QTest::addColumn<QString>("firstArtist");
+        QTest::addColumn<QString>("firstYear");
+        QTest::addColumn<QString>("lastYear");
+        QTest::newRow("hot100")<<QString("hot100-2025")<<3<<QString("All I Want for Christmas Is You")
+                               <<QString("Mariah Carey")<<QString("2025")<<QString("2025");
+        QTest::newRow("rock")<<QString("mainstream-rock-2020s")<<6<<QString("Under the Graveyard")
+                             <<QString("Ozzy Osbourne")<<QString("2020")<<QString("2021");
+        QTest::newRow("global")<<QString("global-200-2025")<<3<<QString("All I Want for Christmas Is You")
+                               <<QString("Mariah Carey")<<QString("2025")<<QString("2025");
+        QTest::newRow("year-end")<<QString("year-end-100-2025")<<3<<QString("Die with a Smile")
+                                 <<QString("Lady Gaga, Bruno Mars")<<QString("2025")<<QString("2025");
+        QTest::newRow("nineties")<<QString("hot100-1990s")<<4<<QString("How Am I Supposed to Live Without You")
+                                 <<QString("Michael Bolton")<<QString("1990")<<QString("1999");
+    }
+    void wikipediaListDiscoversArticleAndParsesChartRows(){
+        QFETCH(QString,key);
+        QFETCH(int,count);
+        QFETCH(QString,firstTitle);
+        QFETCH(QString,firstArtist);
+        QFETCH(QString,firstYear);
+        QFETCH(QString,lastYear);
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto run=runEditorialFixtures(cache.path(),{wikipediaList(key)});
+        QVERIFY2(run.answers.size()==1,run.diagnostics.constData());
+        QCOMPARE(run.data(0).value("attribution").toString(),QString("Wikipedia"));
+        QCOMPARE(run.data(0).value("license").toString(),QString("CC BY-SA"));
+        QVERIFY(run.data(0).value("title").toString().contains("Billboard"));
+        const auto items=run.items(0);
+        QCOMPARE(items.size(),count);
+        QCOMPARE(items.first().toObject().value("title").toString(),firstTitle);
+        QCOMPARE(items.first().toObject().value("artist").toString(),firstArtist);
+        QCOMPARE(items.first().toObject().value("year").toString(),firstYear);
+        QCOMPARE(items.last().toObject().value("year").toString(),lastYear);
+        if(key=="global-200-2025") QCOMPARE(items.at(2).toObject().value("title").toString(),QString("DTMF"));
+        QVERIFY(run.diagnostics.indexOf("-directory.json")>=0);
+        QVERIFY(run.diagnostics.indexOf("-directory.json")<run.diagnostics.lastIndexOf("fixture:"));
+    }
+    void mostStreamedParsesRanksCachesAndFailsClosed(){
+        QTemporaryDir cache, changed;
+        QVERIFY(cache.isValid()&&changed.isValid());
+        const QJsonObject request{{"operation","mostStreamed"},{"value","songs"}};
+        const auto run=runEditorialFixtures(cache.path(),{request,request});
+        QVERIFY2(run.answers.size()==2,run.diagnostics.constData());
+        QCOMPARE(run.answers[0],run.answers[1]);
+        QCOMPARE(run.diagnostics.count("fixture: kworb-most-streamed.html"),1);
+        QCOMPARE(run.data(0).value("source").toString(),QString("kworb"));
+        const auto items=run.items(0);
+        QCOMPARE(items.size(),4);
+        QCOMPARE(items.first().toObject().value("title").toString(),QString("Blinding Lights"));
+        QCOMPARE(items.last().toObject().value("rank").toInt(),4);
+        const auto bad=runEditorialFixtures(changed.path(),{request},"VINYL_TEST_KWORB_CHANGED");
+        QCOMPARE(bad.answers.size(),1);
+        QCOMPARE(bad.answers[0].value("errorCode").toString(),QString("unavailable"));
+    }
+    void exploreRequestsTravelOnIndependentNativeLanes(){
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("VINYL_TEST_EDITORIAL_TRANSPORT","1");
+        const auto restore=qScopeGuard([]{qunsetenv("VINYL_TEST_EDITORIAL_TRANSPORT");});
+        VaultIdentity identity(dir.filePath("identity.json"));
+        VinylLocalSource local(&identity);
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT),nullptr,128LL*1024*1024,{},dir.filePath("cache"));
+        VinylCatalogueSource source(&local,&provider,nullptr);
+        QSignalSpy replies(&source,&VinylCatalogueSource::completed);
+        const QVariantMap chillPage{{"catalogueSource","lastfm"},{"list","chill"},
+                                    {"cursor",QVariantMap{}},{"pageSize",50}};
+        const auto chill=source.request("explore-tag-chill","browseCatalogue","songs",chillPage);
+        const auto wiki=source.request("explore-year-end-100-2025","wikipediaList","year-end-100-2025",{});
+        const auto streamed=source.request("explore-most-streamed","mostStreamed","songs",{});
+        QVERIFY(chill>0&&wiki>0&&streamed>0);
+        QCOMPARE(source.request("explore-tag-happy","browseCatalogue","songs",chillPage),-1);
+        QCOMPARE(source.request("catalogue-songs","wikipediaList","year-end-100-2025",{}),-1);
+        QTRY_COMPARE_WITH_TIMEOUT(replies.size(),3,12000);
+        QHash<int,QVariantMap> pages;
+        for(const auto &reply:replies){
+            QVERIFY2(reply[3].toString().isEmpty(),qPrintable(reply[3].toString()));
+            pages.insert(reply[1].toInt(),reply[2].toMap());
+        }
+        const auto mood=pages.value(chill);
+        QCOMPARE(mood.value("version").toInt(),1);
+        QCOMPARE(mood.value("source").toString(),QString("lastfm"));
+        QCOMPARE(mood.value("kind").toString(),QString("songs"));
+        QCOMPARE(mood.value("list").toString(),QString("chill"));
+        const auto moodItems=mood.value("items").toList();
+        QCOMPARE(moodItems.size(),2);
+        const auto song=moodItems.first().toMap();
+        QCOMPARE(song.value("title").toString(),QString("Sweater Weather"));
+        QCOMPARE(song.value("source").toString(),QString("lastfm"));
+        QVERIFY(song.value("catalogueCard").toBool());
+        QVERIFY(song.value("cover").toString().isEmpty());
+        const auto wikiItems=pages.value(wiki).value("items").toList();
+        QCOMPARE(wikiItems.size(),3);
+        QCOMPARE(pages.value(streamed).value("items").toList().size(),4);
+
+        const QVariantMap artwork{{"items",QVariantList{song}}};
+        const QVariantMap editorialArtwork{{"items",QVariantList{wikiItems.first()}}};
+        QCOMPARE(source.request("catalogue-art","resolveCatalogueArt","editorial",editorialArtwork),-1);
+        QCOMPARE(source.request("explore-art-lastfm","resolveCatalogueArt","editorial",editorialArtwork),-1);
+        QCOMPARE(source.request("explore-art","resolveCatalogueArt","lastfm",artwork),-1);
+        replies.clear();
+        const auto editorialArt=source.request("explore-art","resolveCatalogueArt","editorial",editorialArtwork);
+        const auto lastfmArt=source.request("explore-art-lastfm","resolveCatalogueArt","lastfm",artwork);
+        QVERIFY(editorialArt>0&&lastfmArt>0);
+        QTRY_COMPARE_WITH_TIMEOUT(replies.size(),2,12000);
+        QHash<int,QList<QVariant>> artReplies;
+        for(const auto &reply:replies){
+            QVERIFY2(reply[3].toString().isEmpty(),qPrintable(reply[3].toString()));
+            artReplies.insert(reply[1].toInt(),reply);
+        }
+        QVERIFY(artReplies.contains(editorialArt)&&artReplies.contains(lastfmArt));
+        QCOMPARE(artReplies.value(editorialArt)[0].toString(),QString("explore-art"));
+        QCOMPARE(artReplies.value(lastfmArt)[0].toString(),QString("explore-art-lastfm"));
+        const auto covers=artReplies.value(lastfmArt)[2].toMap().value("covers").toMap();
+        QCOMPARE(covers.value(song.value("id").toString()).toString(),
+            QString("https://lastfm-img.freetls.fastly.net/chill.jpg"));
+    }
+    void exploreTagsDoNotOpenUnknownTagsOrDiscoverGenres(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const QJsonObject unknown{{"operation","browseCatalogue"},{"catalogueSource","lastfm"},
+                                  {"value","songs"},{"list","not-an-explore-tag"}};
+        const auto run=runEditorialFixtures(cache.path(),{unknown,vinylBrowse("songs","popular","chill")});
+        QVERIFY2(run.answers.size()==2,run.diagnostics.constData());
+        for(const auto &answer:run.answers){
+            QVERIFY(!answer.value("ok").toBool());
+            QCOMPARE(answer.value("errorCode").toString(),QString("invalid_argument"));
+        }
+        QCOMPARE(run.answers[0].value("error").toString(),QString("Unsupported Last.fm list."));
+        QCOMPARE(run.answers[1].value("error").toString(),QString("Unsupported Vinyl catalogue list or genre."));
+        QVERIFY(run.diagnostics.isEmpty());
+    }
+    void editorialProviderRejectsInvalidOrUndiscoveredLists(){
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        const auto run=runEditorialFixtures(cache.path(),{chartWeek("tracks"),chartWeek("songs","../"),
+            wikipediaList("unknown"),wikipediaList("hot100-2025")},"VINYL_TEST_WIKI_UNLISTED");
+        QVERIFY2(run.answers.size()==4,run.diagnostics.constData());
+        for(int i=0;i<3;++i) QCOMPARE(run.answers.at(i).value("errorCode").toString(),QString("invalid_argument"));
+        QCOMPARE(run.answers.last().value("errorCode").toString(),QString("unavailable"));
+        QCOMPARE(run.diagnostics.trimmed(),QByteArray("fixture: wikipedia-hot100-directory.json"));
+    }
+    void providerNeverReferencesBillboardHost(){
+        const QDir tests(QFileInfo(QStringLiteral(VINYL_FAKE_TRANSPORT)).absolutePath());
+        QFile provider(tests.filePath("../../scripts/vinyl/provider.py"));
+        QVERIFY(provider.open(QIODevice::ReadOnly));
+        QVERIFY(!provider.readAll().toLower().contains("billboard.com"));
+    }
+    void downloadedRecordingResolvesOfflineThroughTheSameTrackIdentity(){
+        QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT),nullptr,128LL*1024*1024,{},dir.filePath("cache"));
+        VinylCatalogueSource source(&local,&provider,nullptr);QSignalSpy done(&source,&VinylCatalogueSource::completed);
+        const QVariantMap track{{"id","owned-youtube-track"},{"videoId","abcdefghijk"},{"title","Owned song"}};
+        source.setAlbums({QVariantMap{{"id","owned-album"},{"origin","youtube-music"},{"tracks",QVariantList{track}}}});
+        QFile file(dir.filePath("owned.m4a"));QVERIFY(file.open(QIODevice::WriteOnly));file.write("fixture");file.close();
+        source.setDownloadedMusicResolver([&](const QString &videoId)->QVariantMap{
+            if(videoId!="abcdefghijk")return {};
+            return {{"url",QUrl::fromLocalFile(file.fileName()).toString()},{"videoId",videoId},
+                {"headers",QVariantMap{}},{"qualityLabel","Downloaded"}};
+        });
+        const auto prior=qgetenv("COLOSSEUM_VINYL_PYTHON");
+        const auto restore=qScopeGuard([prior]{qputenv("COLOSSEUM_VINYL_PYTHON",prior);});
+        qputenv("COLOSSEUM_VINYL_PYTHON","missing-offline-runtime.exe");
+        const int request=source.request("play","resolve","owned-youtube-track",{{"source","youtube"}});
+        QVERIFY(request>0);QTRY_COMPARE(done.size(),1);
+        QVERIFY(done.last()[3].toString().isEmpty());const auto resource=done.last()[2].toMap();
+        QCOMPARE(resource.value("trackId").toString(),QString("owned-youtube-track"));
+        QCOMPARE(resource.value("videoId").toString(),QString("abcdefghijk"));
+        QCOMPARE(resource.value("provider").toString(),QString("local"));
+        QCOMPARE(QUrl(resource.value("url").toString()).toLocalFile(),file.fileName());
+        source.request("play","resolve","owned-youtube-track");source.cancel("play");
+        QCoreApplication::processEvents();QCOMPARE(done.size(),1);
+    }
+    void remoteDownloadRegistrationPreservesExistingLocalRecording(){
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
+        const auto path=dir.filePath("local-song.wav");QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));file.write("RIFFtestfixture");file.close();
+        const auto albums=local.importFiles({path}).value("albums").toList();QCOMPARE(albums.size(),1);
+        const auto localTrack=albums.first().toMap().value("tracks").toList().first().toMap().value("id").toString();
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT),nullptr,128LL*1024*1024,{},dir.filePath("cache"));
+        VinylCatalogueSource source(&local,&provider,nullptr);source.setAlbums(albums);
+        QSignalSpy done(&source,&VinylCatalogueSource::completed),helper(&provider,&VinylProvider::completed);
+        const int baseline=source.request("play","resolve",localTrack);QVERIFY(baseline>0);
+        QTRY_COMPARE(done.size(),1);QVERIFY(done.last()[3].toString().isEmpty());
+        QCOMPARE(QUrl(done.last()[2].toMap().value("url").toString()).toLocalFile(),path);
+        done.clear();
+        const QVariantMap remote{{"id","remote-download-album"},{"browseId","MPRE_download"},
+            {"origin","youtube-music"},{"tracks",QVariantList{QVariantMap{
+                {"id","remote-download-track"},{"videoId","abcdefghijk"},{"title","Remote song"}}}}};
+        source.registerRemoteAlbum(remote);
+        const int retained=source.request("play","resolve",localTrack);QVERIFY(retained>0);
+        QTRY_COMPARE(done.size(),1);QVERIFY2(done.last()[3].toString().isEmpty(),qPrintable(done.last()[3].toString()));
+        QCOMPARE(done.last()[1].toInt(),retained);
+        QCOMPARE(done.last()[2].toMap().value("trackId").toString(),localTrack);
+        QCOMPARE(QUrl(done.last()[2].toMap().value("url").toString()).toLocalFile(),path);
+        QCOMPARE(helper.size(),0);
+        const int download=source.request("download","resolve","remote-download-track",{{"source","youtube"}});
+        QVERIFY(download>0);QTRY_COMPARE_WITH_TIMEOUT(done.size(),2,10000);
+        QVERIFY2(done.last()[3].toString().isEmpty(),qPrintable(done.last()[3].toString()));
+        QCOMPARE(done.last()[0].toString(),QString("download"));QCOMPARE(done.last()[1].toInt(),download);
+        const auto resource=done.last()[2].toMap();
+        QCOMPARE(resource.value("trackId").toString(),QString("remote-download-track"));
+        QCOMPARE(resource.value("videoId").toString(),QString("abcdefghijk"));
+        QCOMPARE(resource.value("provider").toString(),QString("youtube"));
+    }
     void youtubeBrowseRegistersTracksAndUsesIndependentCachedLanes(){
         QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
         VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT),nullptr,128LL*1024*1024,{},dir.filePath("cache"));
@@ -150,19 +709,22 @@ private slots:
         QCOMPARE(provider.requestPayload("catalogue-item","resolveCatalogueArt","lastfm",{{"items",artItems}}),-1);
         QCOMPARE(provider.requestPayload("catalogue-art","resolveCatalogueArt","jiosaavn",{{"items",artItems}}),-1);
         QVariantList tooManyArtItems;for(int i=0;i<13;++i)tooManyArtItems.append(QVariantMap{});
-        QCOMPARE(provider.requestPayload("catalogue-art","resolveCatalogueArt","lastfm",{{"items",tooManyArtItems}}),-1);
-        QVERIFY(source.request("catalogue-art","resolveCatalogueArt","lastfm",{{"items",artItems}})>0);
-        QTRY_COMPARE_WITH_TIMEOUT(done.size(),2,10000);QVERIFY(done.last()[3].toString().isEmpty());
-        QCOMPARE(done.last()[2].toMap().value("request").toMap().value("items").toList(),artItems);
-        QCOMPARE(cacheTreeFileCount(cacheRoot),0);
+        int replies=1;
+        for(const auto &artSource:{QString("lastfm"),QString("kworb")}){
+            QCOMPARE(provider.requestPayload("catalogue-art","resolveCatalogueArt",artSource,{{"items",tooManyArtItems}}),-1);
+            QVERIFY(source.request("catalogue-art","resolveCatalogueArt",artSource,{{"items",artItems}})>0);
+            ++replies;QTRY_COMPARE_WITH_TIMEOUT(done.size(),replies,10000);QVERIFY(done.last()[3].toString().isEmpty());
+            QCOMPARE(done.last()[2].toMap().value("request").toMap().value("items").toList(),artItems);
+            QCOMPARE(cacheTreeFileCount(cacheRoot),0);
+        }
 
         const QVariantMap browseOptions{{"catalogueSource","lastfm"},{"kind","songs"},{"list","tag:rock"},
             {"cursor",QVariantMap{{"offset",0},{"token","next"}}}};
-        for(const auto &catalogueSource:{QString("lastfm"),QString("jiosaavn")}){
+        for(const auto &catalogueSource:{QString("lastfm"),QString("jiosaavn"),QString("vinyl")}){
             auto options=browseOptions;options["catalogueSource"]=catalogueSource;
             for(int attempt=0;attempt<2;++attempt){
                 QVERIFY(source.request("catalogue-songs","browseCatalogue","songs",options)>0);
-                QTRY_COMPARE_WITH_TIMEOUT(done.size(),3+(catalogueSource=="jiosaavn"?2:0)+attempt,10000);
+                ++replies;QTRY_COMPARE_WITH_TIMEOUT(done.size(),replies,10000);
                 QVERIFY(done.last()[3].toString().isEmpty());
                 const auto browse=done.last()[2].toMap();
                 QVERIFY(!browse.value("_cached").toBool());
@@ -173,10 +735,10 @@ private slots:
         }
 
         QVERIFY(source.request("browse","album","discover-album-uuid")>0);
-        QTRY_COMPARE_WITH_TIMEOUT(done.size(),7,10000);QVERIFY(done.last()[3].toString().isEmpty());
+        ++replies;QTRY_COMPARE_WITH_TIMEOUT(done.size(),replies,10000);QVERIFY(done.last()[3].toString().isEmpty());
         QCOMPARE(done.last()[2].toMap().value("browseId").toString(),QString("MPRE_discover_album"));
         QVERIFY(source.request("play","resolve","discover-track")>0);
-        QTRY_COMPARE_WITH_TIMEOUT(done.size(),8,10000);QVERIFY(done.last()[3].toString().isEmpty());
+        ++replies;QTRY_COMPARE_WITH_TIMEOUT(done.size(),replies,10000);QVERIFY(done.last()[3].toString().isEmpty());
         QCOMPARE(done.last()[2].toMap().value("trackId").toString(),QString("discover-track"));
         QCOMPARE(done.last()[2].toMap().value("videoId").toString(),QString("abcdefghijk"));
     }
@@ -289,6 +851,45 @@ private slots:
         QCOMPARE(done.first()[2].toMap().value("trackId").toString(),QString("remote-song"));
         QCOMPARE(helper.size(),1);QCOMPARE(helper.first()[0].toString(),QString("play"));
         QCOMPARE(torrent.serial,0);
+    }
+    void playbackKeepsTheAlbumRecordingAndOfficialVideoSeparate(){
+        QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT));VinylCatalogueSource source(&local,&provider,nullptr);
+        const QString id="paired-song",audio="audioTrack1",video="musicVideo1";
+        const QVariantMap options{{"browseId","MPRE_paired"},{"source","youtube"}};
+        const QVariantMap track{{"id",id},{"videoId",video},{"audioVideoId",audio},{"musicVideoId",video},
+            {"title","Many Men"},{"seconds",257}};
+        source.registerRemoteAlbum({{"id","paired-album"},{"browseId","MPRE_paired"},
+            {"origin","youtube-music"},{"tracks",QVariantList{track}}});
+        QSignalSpy done(&source,&VinylCatalogueSource::completed);
+        const QList<QPair<QString,QString>> audioRoutes{{"play","resolve"},{"prepare-next","resolve"},
+            {"video-stream","resolveFallback"}};
+        for(const auto &route:audioRoutes){
+            const int request=source.request(route.first,route.second,id,options);
+            QVERIFY(request>0);QTRY_VERIFY_WITH_TIMEOUT(!done.isEmpty(),10000);
+            const auto reply=done.takeFirst();
+            QVERIFY2(reply[3].toString().isEmpty(),qPrintable(reply[3].toString()));
+            QCOMPARE(reply[1].toInt(),request);
+            QCOMPARE(reply[2].toMap().value("trackId").toString(),id);
+            QCOMPARE(reply[2].toMap().value("videoId").toString(),audio);
+        }
+        QVERIFY(source.request("video-match","relatedVideo",id,options)>0);
+        QTRY_VERIFY_WITH_TIMEOUT(!done.isEmpty(),10000);
+        const auto candidate=done.takeFirst()[2].toMap();
+        QCOMPARE(candidate.value("sourceVideoId").toString(),video);
+        QCOMPARE(candidate.value("videoId").toString(),video);
+        QVERIFY(source.request("video-stream","resolveVideo",id,{{"videoId",candidate.value("videoId")}})>0);
+        QTRY_VERIFY_WITH_TIMEOUT(!done.isEmpty(),10000);
+        QCOMPARE(done.takeFirst()[2].toMap().value("videoId").toString(),video);
+
+        auto unpaired=track;unpaired.remove("audioVideoId");unpaired.remove("musicVideoId");
+        source.registerRemoteAlbum({{"id","unpaired-album"},{"browseId","MPRE_unpaired"},
+            {"origin","youtube-music"},{"tracks",QVariantList{unpaired}}});
+        QVERIFY(source.request("play","resolve",id,{{"browseId","MPRE_unpaired"}})>0);
+        QTRY_VERIFY_WITH_TIMEOUT(!done.isEmpty(),10000);
+        const auto fallback=done.takeFirst()[2].toMap();
+        QCOMPARE(fallback.value("videoId").toString(),video);
+        QCOMPARE(fallback.value("audioTrack").toMap().value("seconds").toInt(),257);
     }
     void invalidPlaybackSourceIsRejected_data(){
         QTest::addColumn<QVariant>("choice");
@@ -504,6 +1105,31 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!source.artistBusy(),15000);QVERIFY(source.artistError().isEmpty());
         QVERIFY(source.artist().value("_cached").toBool());QVERIFY(source.artist().value("_stale").toBool());
         QVERIFY(source.cached());QCOMPARE(source.artistAlbums().size(),1);
+    }
+    // An artist page opened by name only (the Now Playing credit) must land on the right catalogue
+    // artist without ever asking the listener to choose and without any error sentence.
+    void artistOpenedByNameTakesTheBestCatalogueMatch_data(){
+        QTest::addColumn<QString>("name");QTest::addColumn<bool>("opens");
+        QTest::newRow("ampersand credit vs 'and' title")<<QStringLiteral("Nick Cave & The Bad Seeds")<<true;
+        QTest::newRow("duplicate same-name results, top ranked wins")<<QStringLiteral("Duplicate Name")<<true;
+        QTest::newRow("exact normalised match beats a better-ranked inexact one")<<QStringLiteral("Beyonce")<<true;
+        QTest::newRow("no exact match, close top result")<<QStringLiteral("Nick Cave Bad Seeds")<<true;
+        QTest::newRow("nothing plausible keeps the empty page")<<QStringLiteral("Entirely Unrelated Name")<<false;
+    }
+    void artistOpenedByNameTakesTheBestCatalogueMatch(){
+        QFETCH(QString,name);QFETCH(bool,opens);
+        QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT));VinylCatalogueSource source(&local,&provider,nullptr);
+        source.openArtist({{"name",name}});
+        QTRY_VERIFY_WITH_TIMEOUT(!source.artistBusy(),15000);
+        QVERIFY2(source.artistError().isEmpty(),qPrintable(source.artistError()));   // never a sentence
+        if(opens){
+            QCOMPARE(source.artist().value("channelId").toString(),QStringLiteral("UCedvOgsKFzcK3hA5taf3KoQ"));
+            QCOMPARE(source.artistAlbums().size(),1);
+        }else{
+            QVERIFY(source.artist().value("channelId").toString().isEmpty());
+            QVERIFY(source.artistAlbums().isEmpty());
+        }
     }
     void canonicalBridgeUsesCollectionAndProviderPlaybackIds(){
         QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);

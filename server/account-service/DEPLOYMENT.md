@@ -84,10 +84,10 @@ the service directly or over a private network.
 
 ## Google sign-in
 
-Apply the Google identity migration before deploying the account service image
-that uses it. Keep the previous service image schema-compatible if planning a
-rollback. The public clients require URL access to the matching account service
-and use the same Colosseum session and recovery APIs as password accounts.
+Coordinate the Google identity migration with the service rollout. The
+previous image rejects the newer migration receipt, so rollback requires an
+image that supports the same schema. The public clients use the existing
+Colosseum session and recovery APIs.
 
 Set `GOOGLE_DESKTOP_CLIENT_ID` to the Desktop OAuth client ID for Windows and
 `GOOGLE_ANDROID_WEB_CLIENT_ID` to the Web application client ID that Android

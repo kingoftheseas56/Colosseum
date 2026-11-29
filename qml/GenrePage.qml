@@ -45,7 +45,7 @@ Item {
     signal fullscreenRequested()
     signal closeRequested()
     signal searchClicked()
-    signal seriesRequested(string title)          // a card → A1's MangaSeries.qml (by title)
+    signal seriesRequested(string title, string malId)
     signal exploreRequested()                     // the "Explore" pill → host opens the full genre index
 
     Theme { id: theme }
@@ -435,7 +435,7 @@ Item {
                             Connections {
                                 target: item
                                 ignoreUnknownSignals: true
-                                function onOpen(t) { root.seriesRequested(t) }
+                                function onOpen(t) { root.seriesRequested(t, String(resultHost.modelData.malId || "")) }
                             }
                         }
                     }

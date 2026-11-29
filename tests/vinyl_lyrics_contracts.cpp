@@ -107,18 +107,38 @@ private slots:
         QCOMPARE(*currentTimedTextCueIndexForPlayback(*doc.value,950,0),0);
         QVERIFY(!timedTextCuePlaybackSeekTargetMs(*doc.value,0,std::nullopt));
     }
+    void acceptsQualifiedFallbackThroughTheProviderPort() {
+        LyricsProviderDouble provider;VinylLyricsService service;
+        auto ctx=context();
+        ctx["trackName"]="A Test Song (feat. Guest) - 2011 Remaster";
+        ctx["artistName"]="Test Artist, Guest";
+        ctx["artistNames"]=QStringList{"Test Artist","Guest"};
+        ctx["albumName"]="A Test Song";
+        service.setProvider(&provider);service.setContext(ctx);
+        QCOMPARE(provider.payload.value("artistName").toString(),QString("Test Artist"));
+        auto matched=record();matched["duration"]=124.0;
+        matched["trackName"]="A Test Song, ft. Guest";
+        matched["artistName"]="Test Artist feat. Guest";
+        provider.finish(1,matched);
+        QCOMPARE(service.status(),QString("line_synced"));
+        QVERIFY(!service.documentId().isEmpty());
+        service.retry();matched["artistName"]="Guest feat. Test Artist";
+        provider.finish(2,matched);
+        QCOMPARE(service.status(),QString("error"));
+        QVERIFY(service.documentId().isEmpty());
+    }
     void rejectsWrongRecordingMetadata() {
-        for(const auto &field:{"trackName","artistName","albumName"}) {
+        for(const auto &field:{"trackName","artistName"}) {
             auto wrong=record();wrong[field]="Another version";
             QVERIFY(!VinylLyricsService::fromLrclib(context(),wrong).ok());
         }
-        auto wrong=record();wrong["duration"]=122.01;
+        auto wrong=record();wrong["duration"]=125.01;
         QVERIFY(!VinylLyricsService::fromLrclib(context(),wrong).ok());
         wrong["duration"]=true;
         QVERIFY(!VinylLyricsService::fromLrclib(context(),wrong).ok());
         wrong=record();wrong["trackName"]="A Test Song (Live)";
         QVERIFY(!VinylLyricsService::fromLrclib(context(),wrong).ok());
-        wrong=record();wrong["duration"]=122.0;
+        wrong=record();wrong["duration"]=125.0;
         QVERIFY(VinylLyricsService::fromLrclib(context(),wrong).ok());
     }
     void malformedTimingFallsBackOnlyToRealPlainText() {

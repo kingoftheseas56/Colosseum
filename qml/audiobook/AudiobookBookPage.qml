@@ -15,6 +15,8 @@ FocusScope {
     // Catalogue series(id).works for the first membership in work.series.
     property var seriesWorks: []
     property var local: ({})
+    property var localCopies: []
+    property bool localRecordingContext: false
     // {recordingKey (or workId): "none"|"done"|"failed"|{state, progress: 0..1}}
     property var downloadState: ({})
     property bool sourceEnabled: true
@@ -30,6 +32,7 @@ FocusScope {
     signal enableSourceRequested()
     signal cancelLookupRequested()
     signal listenRequested(string recordingKey)
+    signal localCopyRequested(var copy)
     signal seriesBookRequested(string workId)
     signal authorRequested(string personId, string name)
     signal saveRequested()
@@ -40,14 +43,19 @@ FocusScope {
 
     readonly property var built: BookData.build(work, seriesWorks, recordings)
     readonly property var shownRecording: BookData.recording(built, local, downloadState)
-    readonly property string coverUrl: built.cover || shownRecording.cover || ""
+    property var localCoverSources: null
+    readonly property string coverUrl: localCoverSources !== null ? localCoverSources[0] || ""
+        : built.cover || shownRecording.cover || ""
     readonly property var coverSources: {
+        if (localCoverSources !== null) return localCoverSources
         const seriesCover = built.seriesBooks.find(book => book.current)?.cover || ""
         return [coverUrl, seriesCover === coverUrl ? "" : seriesCover].filter(Boolean)
     }
     readonly property var actionRecording: selectedDownloadKey
         ? { key: selectedDownloadKey, local: false } : shownRecording
     readonly property var primary: {
+        if (localCopies.length || localRecordingContext)
+            return { kind: "local", label: qsTr("Listen"), enabled: !!localCopies[0]?.available, progress: -1 }
         if (lookupPending)
             return { kind: "lookup", label: qsTr("Finding downloads…"), enabled: false, progress: -1 }
         if (smartRecoveryPending)
@@ -106,9 +114,9 @@ FocusScope {
                 id: back
                 objectName: "audiobookBack"
                 anchors.verticalCenter: parent.verticalCenter
-                label: qsTr("Back")
+                label: root.localRecordingContext ? qsTr("Vault") : qsTr("Back")
                 labelSize: theme.fontSize(13)
-                tip: qsTr("Back to Audiobooks")
+                tip: root.localRecordingContext ? qsTr("Back to Vault") : qsTr("Back to Audiobooks")
                 idleColor: theme.inkDim
                 onTriggered: root.backRequested()
             }
@@ -213,7 +221,8 @@ FocusScope {
                         enabled: root.primary.enabled
                         focusPrimary: true
                         onTriggered: {
-                            if (root.primary.kind === "listen") root.listenRequested(root.actionRecording.key)
+                            if (root.primary.kind === "local") root.localCopyRequested(root.localCopies[0])
+                            else if (root.primary.kind === "listen") root.listenRequested(root.actionRecording.key)
                             else if (root.primary.kind === "download") root.downloadRequested(root.built.workId)
                             else if (root.primary.kind === "extensions") root.enableSourceRequested()
                         }
@@ -225,12 +234,12 @@ FocusScope {
                         Row {
                             anchors.centerIn: parent
                             readonly property int iconSpace:
-                                root.primary.kind === "listen" || root.primary.kind === "download" ? 28 : 0
+                                root.primary.kind === "listen" || root.primary.kind === "local" || root.primary.kind === "download" ? 28 : 0
                             width: Math.min(primaryLabel.implicitWidth + iconSpace, parent.width - 16)
                             spacing: 10
                             MediaControlIcon {
                                 width: 18; height: 18; anchors.verticalCenter: parent.verticalCenter
-                                visible: root.primary.kind === "listen"
+                                visible: root.primary.kind === "listen" || root.primary.kind === "local"
                                 symbol: "play"; color: "#181408"
                             }
                             Image {
@@ -281,6 +290,8 @@ FocusScope {
                     topPadding: theme.fontSize(10)
                     visible: text.length > 0
                     text: root.primary.kind === "listen" ? qsTr("Downloaded · Ready to listen")
+                        : root.primary.kind === "local" ? (root.primary.enabled
+                            ? qsTr("Available locally") : qsTr("Local copy unavailable"))
                         : root.primary.kind === "progress" || root.primary.kind === "lookup" ? ""
                         : root.smartRecoveryRequired ? qsTr("The download stalled.")
                         : root.lookupError || root.lookupMessage || qsTr("Not downloaded")
@@ -322,7 +333,8 @@ FocusScope {
                 width: parent.width
                 text: root.built.seriesName ? (root.built.seriesNumber
                     ? qsTr("%1 · Book %2").arg(root.built.seriesName).arg(root.built.seriesNumber)
-                    : root.built.seriesName).toUpperCase() : qsTr("STANDALONE AUDIOBOOK")
+                    : root.built.seriesName).toUpperCase()
+                    : root.localRecordingContext || root.localCopies.length ? qsTr("LOCAL AUDIOBOOK") : qsTr("STANDALONE AUDIOBOOK")
                 color: theme.gold
                 font.family: theme.ui; font.pixelSize: theme.fontSize(11)
                 font.weight: Font.DemiBold; font.letterSpacing: 2.75
@@ -451,6 +463,11 @@ FocusScope {
                     }
                 }
             }
+            BiblioLocalCopies {
+                width: parent.width
+                copies: root.localCopies
+                onCopyRequested: copy => root.localCopyRequested(copy)
+            }
         }
         Rectangle {
             id: shelf
@@ -523,7 +540,8 @@ FocusScope {
                                 width: 86; height: 86
                                 readonly property string coverUrl: (card.modelData.current ? root.coverUrl : "")
                                     || card.modelData.cover
-                                sources: coverUrl ? [coverUrl] : []
+                                sources: card.modelData.current && root.localCoverSources !== null ? root.coverSources
+                                    : coverUrl ? [coverUrl] : []
                                 placeholderTitle: card.modelData.title
                                 radius: 8
                             }

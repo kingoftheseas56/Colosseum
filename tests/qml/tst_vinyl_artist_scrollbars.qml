@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtTest
+import "VinylArtistTestHelpers.js" as ArtistTest
 
 TestCase {
     name: "VinylArtistScrollbars"
@@ -23,6 +24,10 @@ TestCase {
             host.destroy();
             host = null;
         }
+    }
+
+    function clickArtistTab(key) {
+        ArtistTest.clickArtistTab(this, host, key);
     }
 
     function assertNoVisibleScrollbars(node) {
@@ -48,11 +53,11 @@ TestCase {
     function test_tabAndPopupScrollbarsRemainHidden() {
         var tabs = ["albums", "singles", "videos", "live"];
         for (var i = 0; i < tabs.length; ++i) {
-            findChild(host.contentItem, "vinylArtistTab_" + tabs[i]).activate();
+            clickArtistTab(tabs[i]);
             wait(0);
             assertNoVisibleScrollbars(host.contentItem);
         }
-        findChild(host.contentItem, "vinylArtistTab_albums").activate();
+        clickArtistTab("albums");
         findChild(host.contentItem, "vinylArtistReleasePickerAction").activate();
         wait(0);
         var menu = findChild(host, "vinylArtistReleasePickerPopup");

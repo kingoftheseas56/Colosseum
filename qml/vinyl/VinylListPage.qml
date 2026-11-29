@@ -7,10 +7,12 @@ Item {
     required property Item backdrop
     property string listKey: ""
     property bool home: false
+    property bool homeArtistActions: false
     property bool showBack: true
     property Flickable pageFlick: null
     property int currentIndex: 0
     property string selectedId: ""
+    function forceLayout() { grid.forceLayout(); }
     function focusCurrent() {
         var item=cards.itemAt(Math.max(0,Math.min(currentIndex,cards.count-1)));
         if(item) item.forceActiveFocus();
@@ -80,7 +82,8 @@ Item {
         width: parent.width
         visible: root.itemCount === 0
             && !(root.onlineList && (root.rowLoading || root.rowError.length > 0))
-        text: root.onlineList ? "No catalogue matches."
+        text: root.listKey === "recently-played" ? qsTr("No recently played songs.")
+            : root.onlineList ? "No catalogue matches."
             : "No local music in this collection. Open audio files or change your filters."
         textFormat: Text.PlainText
         color: theme.inkDim; font.family: theme.ui; font.pixelSize: 16; wrapMode: Text.WordWrap
@@ -102,10 +105,15 @@ Item {
                 objectName: "vinylListCard_"+index
                 worldData: root.worldData
                 item: modelData
+                showPressFeedback: root.listKey.startsWith("explore-")
+                artistRadioAction: root.homeArtistActions && typeof root.worldData.radioHomeItem === "function"
+                    ? function(item) { root.worldData.radioHomeItem(item); } : null
+                albumPlayAction: root.homeArtistActions && typeof root.worldData.playHomeItem === "function"
+                    ? function(item) { root.worldData.playHomeItem(item); } : null
                 onActiveFocusChanged: if(activeFocus) {root.currentIndex=index;root.selectedId=modelData.id}
                 Keys.onPressed: event => { if([Qt.Key_Left,Qt.Key_Right,Qt.Key_Up,Qt.Key_Down,Qt.Key_Home,Qt.Key_End,Qt.Key_PageUp,Qt.Key_PageDown].indexOf(event.key)>=0) nav.handle(event); }
                 width: (grid.width-(grid.columns-1)*24)/grid.columns
-                height: Math.max(implicitHeight,width+110)
+                height: implicitHeight
             }
         }
     }
@@ -122,7 +130,7 @@ Item {
             y: (parent.height - height) / 2
             width: Math.max(0, parent.width - (loadMoreButton.visible ? 50 : 0))
             height: implicitHeight
-            text: root.rowLoading ? "Loading more…" : root.rowError
+            text: root.rowLoading ? "Loading more…" : ""
             textFormat: Text.PlainText
             color: theme.inkDim
             font.family: theme.ui

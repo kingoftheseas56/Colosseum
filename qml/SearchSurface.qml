@@ -29,6 +29,9 @@ Item {
     property bool keepOpenOnActivation: false
     property bool activateTopOnEnter: !searchProvider
     property bool showSearchErrorSummary: true
+    // A world that reports failures by state alone (Vinyl) turns the per-group error sentence off;
+    // the group's retry control still appears. Default true: every other world is unchanged.
+    property bool showGroupErrorText: true
     property bool commitOnDestruction: true
     property real bottomInset: 0
     property alias query: queryInput.text
@@ -939,9 +942,9 @@ Item {
                         Text {
                             objectName: "searchGroupStatus_" + (section.modelData.key || "")
                             visible: (!!section.modelData.loading && !section.usingCustomLoading)
-                                || !!section.modelData.error || !!section.modelData.showEmpty
+                                || (!!section.modelData.error && surf.showGroupErrorText) || !!section.modelData.showEmpty
                             width: parent.width; wrapMode: Text.Wrap
-                            text: section.modelData.error || (section.modelData.showEmpty
+                            text: (surf.showGroupErrorText && section.modelData.error) || (section.modelData.showEmpty
                                 ? section.modelData.emptyText : qsTr("Searching…"))
                             color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 14
                         }

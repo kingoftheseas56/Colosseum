@@ -127,8 +127,12 @@ public:
     // is not any indexed group may use the kind-filtered physical subtree route for legacy
     // browse callers; an existing group of another kind never falls through to that route.
     Q_INVOKABLE QVariantList series(const QString& kind) const;
+    Q_INVOKABLE void prioritizeShelfArtwork(const QStringList& groupKeys);
     Q_INVOKABLE QVariantList items(const QString& kind, const QString& seriesKey) const;
     Q_INVOKABLE QVariantList shelfItems(const QString& kind, const QString& seriesKey) const;
+    Q_INVOKABLE QVariantList ebookCopies(const QString& identityId, const QString& selectedFileId) const;
+    Q_INVOKABLE QVariantMap audiobookCopy(const QString& fileId) const;
+    Q_INVOKABLE QVariantList audiobookCopiesForTitle(const QString& title) const;
     Q_INVOKABLE QVariantMap shelfEpisode(const QString& seriesKey, const QString& id) const;
     void refreshBookCatalog();
     Q_INVOKABLE bool attachExtrasToShow(const QString& groupKey, const QString& showGroupKey);
@@ -240,6 +244,7 @@ public:
     // Slice 17 identity actions. The index owns the reversible decoration; this façade owns
     // the QML-facing commands and the persistent hide surface.
     void setIdentifier(VaultIdentifier* identifier);
+    void enqueueProgressiveVideoMatch(const QStringList& groupKeys);
     Q_INVOKABLE bool identifyGroup(const QString& groupKey);
     Q_INVOKABLE bool identifyGroupWith(const QString& groupKey,
                                        const QVariantMap& chosenIdentity);
@@ -333,6 +338,7 @@ signals:
     void firstFolderIndexingChanged();
     void indexingCancelled();
     void personalPathsChanging();
+    void shelfArtworkDemand(const QStringList& groupKeys);
     void personalPathsChanged();
     void indexingFailed();
     // A live-shelf landing (Slice 15) — the door's "arrival" pulse trigger. No payload
@@ -359,6 +365,9 @@ private:
     QVariantList projectItems(const QString& kind, const QString& seriesKey, bool shelf) const;
     std::function<QVariantMap(const QString&, const QString&)> m_bookIdentityDisplay;
     void setScanning(bool scanning);
+    void tryAutoIdentifyGroup(const QString& groupKey, bool standaloneVideoOnly);
+    void scheduleProgressiveVideoMatch();
+    void runProgressiveVideoMatch();
     void setFirstFolderIndexing(bool first);
     void setScanActivity(const QString& root, int done, int total, const QString& phase);
     void updatePersonalPaths();
@@ -372,7 +381,7 @@ private:
     // downloads root (when present + not hidden). Shared by confirmRoot,
     // offerUnconfirmedRoots, and removeDownloadsRoot so every publish path folds
     // the synthetic rows in consistently.
-    void publishAllConfirmed();
+    void publishAllConfirmed(const QStringList& requestedRoots = {});
     // Slice 18 — add the synthetic downloads root to config (idempotent) when
     // downloads exist and it isn't already present.
     void ensureDownloadsRoot();
@@ -439,6 +448,10 @@ private:
     QSet<QString> m_pendingReviveRoots;
     bool m_revivalRescanInFlight = false;
     bool m_bootRepublishDone = false;
+    QStringList m_shelfArtworkPriority;
+    QSet<QString> m_progressiveVideoQueued;
+    QStringList m_progressiveVideoQueue;
+    bool m_progressiveVideoScheduled = false;
     bool m_autoIdentifyScheduled = false;
     bool m_autoIdentifyDirty = false;
     bool m_autoIdentifyKeysReady = false;

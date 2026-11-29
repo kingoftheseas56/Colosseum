@@ -17,6 +17,7 @@ Item {
     property int revealDuration: 280
     property bool hovered: false             // drives the cheap depth plates + inset edge accent
     property bool fitArtwork: false
+    property size decodeSize: Qt.size(0, 0)
     // 0 → use the live Screen.devicePixelRatio; a positive value is a deterministic harness override.
     property real testDevicePixelRatio: 0
     readonly property bool softwareRendering: root.GraphicsInfo.api === GraphicsInfo.Software
@@ -98,8 +99,8 @@ Item {
         cache: true
         smooth: true
         mipmap: true               // mipmap only on the BOUNDED decoded image, never an unbounded original
-        sourceSize.width: root.decodeWidth
-        sourceSize.height: root.decodeHeight
+        sourceSize.width: root.decodeSize.width || root.decodeWidth
+        sourceSize.height: root.decodeSize.height || root.decodeHeight
         opacity: status === Image.Ready ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: root.revealDuration; easing.type: Easing.OutCubic } }
         // exactly once per failed candidate; exhaustion stops the walk (no retry loop).

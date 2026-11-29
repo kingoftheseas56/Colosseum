@@ -405,6 +405,64 @@ void testCachedFirstPaint()
             "cached data matches the pre-seeded snapshot");
 }
 
+void testEbookPageWorkUsesExactIdentity()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("ebook-page.sqlite"));
+    const QString title = QStringLiteral("The Way of Kings");
+    const QString author = QStringLiteral("Brandon Sanderson");
+    const QString canonical = QStringLiteral("ta-way-of-kings");
+    const QString retained = QStringLiteral("ol15358691w");
+    const QString apple = QStringLiteral("376229549");
+    {
+        BiblioCatalogStore store;
+        require(store.open(path), "ebook page test store opens");
+        BiblioWork work;
+        work.canonicalId = canonical;
+        work.title = title;
+        work.author = author;
+        BiblioCatalogSnapshot snapshot;
+        snapshot.capturedAt = QDateTime::currentDateTimeUtc();
+        snapshot.works.append(work);
+        snapshot.rankings.append({QStringLiteral("popular"), canonical, 1.0, 1});
+        snapshot.sources.append({canonical, {QStringLiteral("title"), QStringLiteral("apple"),
+                                             QStringLiteral("apple:") + apple, snapshot.capturedAt}});
+        require(store.publish(snapshot), "ebook page fixture publishes");
+    }
+    FakeBiblioTransport transport;
+    BiblioCatalog catalog(path, &transport);
+    const QString identity = QStringLiteral("biblio:") + canonical;
+    QVariantMap openFromApple;
+    for (int attempt = 0; attempt < 40 && openFromApple.isEmpty(); ++attempt) {
+        openFromApple = catalog.ebookPageWork(title, author, {}, apple);
+        if (openFromApple.isEmpty()) pump(20);
+    }
+    require(openFromApple.value(QStringLiteral("identityId")).toString() == identity,
+            "Apple edition enters the same work as Vault");
+    require(catalog.ebookPageWork(title, author, identity, {}).value(QStringLiteral("appleEdition")).toString() == apple,
+            "Vault work maps back to its proven Apple edition");
+    require(catalog.ebookPageWork(title + QStringLiteral(": Study Guide"), author, {}, apple).isEmpty(),
+            "qualified title cannot lend its Apple ID to the owned book");
+    require(catalog.ebookPageWork(title, QStringLiteral("Different Author"), {}, apple).isEmpty(),
+            "provider page still checks full author evidence");
+    require(catalog.ebookPageWork(title, author, QStringLiteral("epub:private"), apple).isEmpty(),
+            "private EPUB fallback is never promoted by display lookup");
+
+    require(catalog.retainVaultWork({retained, title, author, {},
+                                    {{QStringLiteral("title"), QStringLiteral("openlibrary"),
+                                      QStringLiteral("/works/OL15358691W"), QDateTime::currentDateTimeUtc()}}}),
+            "retained work added for ambiguity witness");
+    require(catalog.ebookPageWork(title, author, {}, QStringLiteral("123")).isEmpty(),
+            "two work matches require a known provider edition");
+    require(catalog.ebookPageWork(title, author, {}, apple).value(QStringLiteral("identityId")).toString() == identity,
+            "provider evidence disambiguates two exact work records");
+    const QString retainedIdentity = QStringLiteral("biblio:") + retained;
+    const auto local = catalog.ebookPageWork(title, author, retainedIdentity, {});
+    require(local.value(QStringLiteral("identityId")).toString() == retainedIdentity
+            && local.value(QStringLiteral("appleEdition")).toString().isEmpty(),
+            "Vault preserves its known Open Library work and does not borrow another edition");
+}
+
 void testFirstRunFailureLeavesNotReady()
 {
     QTemporaryDir dir;
@@ -1657,6 +1715,7 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
 
     testCachedFirstPaint();
+    testEbookPageWorkUsesExactIdentity();
     testFirstRunFailureLeavesNotReady();
     testRequestCoalescing();
     testReplyCompletionYieldsBeforeCatalogFinalize();

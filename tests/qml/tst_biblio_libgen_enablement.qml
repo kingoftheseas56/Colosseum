@@ -59,6 +59,33 @@ TestCase {
     }
     SignalSpy { id: reads; signalName: "readRequested" }
     QtObject {
+        id: vault
+        property int revision: 0
+        property bool epubAvailable: true
+        property bool mobiAvailable: true
+        function ebookCopies(identity, selected) {
+            if (!identity && selected === "vault:mobi")
+                return [{id: selected, name: "Book.mobi", path: "/vault/Book.mobi", available: mobiAvailable}]
+            if (identity !== "biblio:work" || (selected && selected !== "vault:epub")) return []
+            return [
+                { id: "vault:epub", name: "Book.epub", folder: "/vault",
+                  path: "/vault/Book.epub", available: epubAvailable },
+                { id: "vault:pdf", name: "Book.pdf", folder: "/vault",
+                  path: "/vault/Book.pdf", available: true }
+            ]
+        }
+    }
+    QtObject {
+        id: catalogue
+        property int revision: 0
+        property string appleEdition: "376229549"
+        function ebookPageWork(title, author, identity, edition) {
+            if (title !== "The Way of Kings" || author !== "Brandon Sanderson"
+                    || (identity && identity !== "biblio:work")) return {}
+            return { identityId: "biblio:work", appleEdition }
+        }
+    }
+    QtObject {
         id: audiobooks
         property int downloads: 0
         property string downloadedKey: ""
@@ -98,6 +125,134 @@ TestCase {
         return item
     }
     function edition() { return { md5: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", format: "epub", best: true } }
+    function test_vault_source_keeps_selected_edition_and_checks_availability() {
+        const item = page(extensions)
+        vault.epubAvailable = true
+        item.vaultLibrary = vault
+        item.book = { id: "biblio:work", vaultIdentityId: "biblio:work", vaultFileId: "vault:epub",
+                      title: "Offline fixture", author: "Author" }
+        compare(item.vaultCopies.length, 2)
+        item.readBook()
+        compare(reads.count, 1)
+        compare(reads.signalArguments[0][0], "/vault/Book.epub")
+        compare(reads.signalArguments[0][1].id, "vault:epub")
+        const selected = item.preferredVaultCopy
+        vault.epubAvailable = false
+        item.readVaultCopy(selected)
+        compare(reads.count, 1)
+        ++vault.revision
+        item.readBook()
+        compare(reads.count, 1)
+        item.readVaultCopy(item.vaultCopies[1])
+        compare(reads.count, 2)
+        compare(reads.signalArguments[1][0], "/vault/Book.pdf")
+        compare(reads.signalArguments[1][1].id, "vault:pdf")
+    }
+    function test_vault_detail_retains_all_indexed_formats_from_the_shelf() {
+        const item = page(null)
+        vault.mobiAvailable = true
+        item.vaultLibrary = vault
+        item.book = {id: "biblio:work", vaultIdentityId: "biblio:work", vaultFileId: "vault:epub",
+            vaultFileIds: ["vault:epub", "vault:mobi", "vault:pdf"], title: "Book"}
+        compare(item.vaultCopies.map(copy => copy.id), ["vault:epub", "vault:pdf", "vault:mobi"])
+        reads.target = item
+        reads.clear()
+        const mobi = item.vaultCopies[2]
+        item.readVaultCopy(mobi)
+        compare(reads.count, 1)
+        compare(reads.signalArguments[0][0], "/vault/Book.mobi")
+        vault.mobiAvailable = false
+        item.readVaultCopy(mobi)
+        compare(reads.count, 1)
+        verify(item.readError.length > 0)
+    }
+    function test_apple_and_vault_entry_share_the_owned_work() {
+        const lookup = BiblioApi.lookupEbookEdition
+        let replies = []
+        BiblioApi.lookupEbookEdition = function(edition, callback) {
+            replies.push({ edition, callback })
+            return () => {}
+        }
+        try {
+            const item = page(extensions)
+            item.vaultLibrary = vault
+            item.biblioCatalog = catalogue
+            vault.epubAvailable = true
+            const summary = "Roshar is a world of stone and storms."
+            const metadata = { id: 376229549, title: "The Way of Kings", author: "Brandon Sanderson",
+                genreLine: "Epic Fantasy  ·  Brandon Sanderson  ·  2010", cover: "/fixture/catalogue.jpg",
+                synopsis: summary }
+            item.book = metadata
+            compare(item.vaultCopies.length, 2)
+            item.readBook()
+            compare(reads.signalArguments[0][0], "/vault/Book.epub")
+            compare(reads.signalArguments[0][1].id, "vault:epub")
+            compare(replies.length, 0)
+
+            item.book = { id: "biblio:work", vaultIdentityId: "biblio:work",
+                vaultFileId: "vault:epub", title: metadata.title, author: metadata.author,
+                synopsis: '<div><p style="font-size:99pt">Embedded EPUB summary</p></div>' }
+            compare(item.bookSynopsis, "Embedded EPUB summary")
+            verify(item.plainLocalSynopsis)
+            tryVerify(() => replies.length === 1)
+            compare(replies[0].edition, "376229549")
+            replies[0].callback(metadata)
+            compare(item.bookSynopsis, summary)
+            compare(item.bookCover, metadata.cover)
+            compare(item.bookGenreLine, metadata.genreLine)
+            verify(!item.plainLocalSynopsis)
+            item.readBook()
+            compare(reads.signalArguments[1][0], "/vault/Book.epub")
+            compare(reads.signalArguments[1][1].id, "vault:epub")
+
+            item.book = { id: "epub:private", vaultIdentityId: "epub:private", vaultFileId: "vault:private",
+                title: "Lord of the Rings - 03 - The Return of the King", author: "J. R. R. Tolkien",
+                synopsis: '<p class="description">The Companions.</p><div>Aragorn continues.<img src="bad.png">' }
+            replies[0].callback(metadata)
+            compare(item.bookTitle, "The Return of the King")
+            compare(item.bookSynopsis, "The Companions. Aragorn continues.")
+            const text = findChild(item, "biblioBookSynopsis")
+            compare(text.textFormat, Text.PlainText)
+            compare(text.font.pixelSize, 17)
+            verify(item.plainLocalSynopsis)
+            item.book = Object.assign({}, item.book, {
+                title: "Harry Potter 6 - Harry Potter and the Half-Blood Prince", author: "J. K. Rowling",
+                synopsis: '<div><h3>Amazon Review</h3><p>The long-awaited sequel.'
+            })
+            compare(item.bookTitle, "Harry Potter and the Half-Blood Prince")
+            compare(item.bookSynopsis, "Amazon Review The long-awaited sequel.")
+        } finally {
+            BiblioApi.lookupEbookEdition = lookup
+        }
+    }
+    function test_catalogue_search_rejects_a_different_work_for_a_vault_route() {
+        const search = BiblioApi.search
+        let reply
+        catalogue.appleEdition = ""
+        BiblioApi.search = function(query, callback) {
+            reply = callback
+            return () => {}
+        }
+        try {
+            const item = page(extensions)
+            item.vaultLibrary = vault
+            item.biblioCatalog = catalogue
+            const title = "The Way of Kings"
+            const author = "Brandon Sanderson"
+            item.book = { id: "biblio:work", vaultIdentityId: "biblio:work",
+                vaultFileId: "vault:epub", title, author, synopsis: "Local copy." }
+            tryVerify(() => !!reply)
+            reply([{ id: 456, title: title + ": Summary", author, synopsis: "Different." },
+                   { id: 376229549, title, author, synopsis: "Verified title and full author." }])
+            compare(item.bookSynopsis, "Verified title and full author.")
+            reply([{ id: 376229549, title, author, synopsis: "One edition." },
+                   { id: 456, title, author, synopsis: "Another edition." }])
+            compare(item.bookSynopsis, "Local copy.")
+        } finally {
+            catalogue.appleEdition = "376229549"
+            BiblioApi.search = search
+        }
+    }
     function enable(value) {
         extensions.setRows([{ id: "colosseum.well.libgen", enabled: value },
                             { id: "colosseum.well.indexers", enabled: true },

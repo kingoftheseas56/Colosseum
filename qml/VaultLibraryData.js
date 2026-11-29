@@ -18,6 +18,117 @@ function videoGenres(value) {
     return out
 }
 function fraction(value) { return Math.max(0, Math.min(1, Number(value) || 0)) }
+function imdbRating(row) {
+    if (!row || (row.kind !== "movie" && row.kind !== "show")) return 0
+    var rating = Number(row.imdbRating)
+    return rating > 0 && rating <= 10 ? rating : 0
+}
+function canResume(row) {
+    return !!row && !row.finished && row.progressFraction > 0 && row.progressFraction < 1
+}
+
+function heroMedium(row) {
+    if (row.kind === "audio" && row.audiobook) return "audiobook"
+    return ["movie", "show", "book"].includes(row.kind) ? row.kind : ""
+}
+function heroSources(row) {
+    var medium = heroMedium(row)
+    if (!medium || row.offline || row.hidden) return []
+    if (medium === "movie" || medium === "show") return row.backdrop ? [String(row.backdrop)] : []
+    var files = row.items || []
+    var canonicalId = (row.identity || {}).identityId
+    var cataloguedFile = canonicalId && files.find(file => !file.identitySuppressed
+        && file.identityId === canonicalId && file.identityCoverUrl)
+    var catalogueCover = row.catalogueCover || (cataloguedFile || {}).identityCoverUrl
+    return [...new Set([catalogueCover, row.cover, row.poster, ...(row.coverCandidates || []),
+        ...files.filter(file => !file.away).map(file => file.coverUrl)]
+        .filter(Boolean).map(String))]
+}
+function heroArtKind(medium, size) {
+    var ratio = size.width / size.height
+    if (medium === "movie" || medium === "show")
+        return size.width >= 960 && size.height >= 480 && ratio >= 1.55 && ratio <= 3 ? "backdrop" : ""
+    if (ratio >= 0.88 && ratio <= 1.12)
+        return Math.min(size.width, size.height) >= 384 ? "square" : ""
+    return size.width >= 320 && size.height >= 440 && ratio >= 0.52 && ratio < 0.88 ? "poster" : ""
+}
+function heroTextKey(value) {
+    // Preserve letters from every script. Punctuation and diacritics vary across editions.
+    return String(value || "").normalize("NFKD").toLowerCase()
+        .replace(/[\u0300-\u036f'’]/g, "")
+        .replace(/[\s!"#$%&()*+,./:;<=>?@[\]\\^_`{|}~\u2000-\u206f\u3000-\u303f-]+/g, " ").trim()
+}
+function heroAuthorKey(value) {
+    var name = String(value || "").trim()
+    var reversed = /^([^,]+),\s*([^,]+)$/.exec(name)
+    if (reversed) name = reversed[2] + " " + reversed[1]
+    return heroTextKey(name).replace(/\b(?:[a-z] )+(?=[a-z]\b)/g, part => part.replace(/ /g, ""))
+}
+function heroBookIdentity(row) {
+    var evidence = row.audiobookEvidence || {}
+    var title = String(evidence.title || row.title || "").trim()
+        .replace(/\s*\((?:unabridged|abridged|audiobook)\)\s*$/i, "")
+    var author = heroAuthorKey(evidence.author || row.author)
+    var suffix = /^(.+?)(?:\s+[-–—]\s+|\s+[Bb][Yy]\s+)(.+)$/.exec(title)
+    if (suffix && author && author === heroAuthorKey(suffix[2])) title = suffix[1].trim()
+    return {title: title, key: heroTextKey(title.replace(/:\s*(?:a|an|the)\s+(?:novel|memoir|story|thriller|mystery|romance|tale)\s*$/i, "")), author: author}
+}
+function heroEntry(row) {
+    var medium = heroMedium(row)
+    var written = medium === "book" || medium === "audiobook"
+    var work = written ? heroBookIdentity(row) : {title: row.title, key: heroTextKey(row.title)}
+    var identity = row.identity || {}
+    var id = String(identity.identityId || "").trim().toLowerCase().replace(/^(tmdb|tvdb):(movie|tv)\//, "$1:$2:")
+    var imdb = /^(?:imdb:)?(tt\d+)$/.exec(id)
+    // EPUB identities identify individual files. Other IDs keep their provider namespace.
+    var canonical = ""
+    if (imdb) canonical = "imdb:" + imdb[1]
+    else if (id && String(identity.source).toLowerCase() !== "epub")
+        canonical = id.includes(":") ? id : String(identity.source || "").toLowerCase() + ":" + id
+    return {row: row, medium: medium, written: written, work: work,
+        canonical: canonical, rowKey: String(row.seriesKey || row.id || "")}
+}
+function sameHeroWork(a, b) {
+    if (!a || !b || a.written !== b.written) return false
+    if (a.written) {
+        if (a.work.author && b.work.author && a.work.author !== b.work.author) return false
+        if (a.work.key && a.work.key === b.work.key && a.work.author && a.work.author === b.work.author) return true
+    } else if (a.medium !== b.medium) return false
+    if (a.canonical && b.canonical) return a.canonical === b.canonical
+    if (a.rowKey && a.rowKey === b.rowKey) return true
+    return !a.written && a.work.key && a.work.key === b.work.key && Number(a.row.year) > 0
+        && Number(a.row.year) === Number(b.row.year)
+}
+
+function chooseHeroes(ready, previous, active) {
+    var selected = []
+    function add(entry) {
+        if (entry && selected.length < 5 && !selected.some(other => sameHeroWork(entry, other))) selected.push(entry)
+    }
+    function retained(old, entries) {
+        return entries.find(entry => entry.rowKey === old.rowKey && sameHeroWork(entry, old))
+            || entries.find(entry => sameHeroWork(entry, old))
+    }
+    if (active) add(retained(active, ready))
+    var pools = ["movie", "show", "book", "audiobook"].map(medium => {
+        var entries = ready.filter(entry => entry.medium === medium)
+        var unique = entries.filter((entry, index) => entries.findIndex(other => sameHeroWork(entry, other)) === index)
+        return {medium: medium, entries: entries, works: unique.length}
+    })
+    // The medium with fewer choices gets first pick if an ebook and audiobook share a work.
+    pools.sort((a, b) => a.works - b.works)
+    for (var pool of pools) {
+        if (!pool.works || selected.some(entry => entry.medium === pool.medium)) continue
+        var choices = pool.entries.filter(entry => !selected.some(other => sameHeroWork(entry, other)))
+        add(previous.map(old => retained(old, choices)).filter(Boolean)[0] || choices[0])
+    }
+    previous.forEach(old => add(retained(old, ready)))
+    ready.forEach(add)
+    // Hold the visual sequence through candidate updates wherever the chosen works survive.
+    var ordered = previous.map(old => retained(old, selected)).filter(Boolean)
+    return [...new Set(ordered.concat(selected))]
+}
+
 function normalize(group, items, structure, hidden, detail, shelf) {
     detail = detail || {}
     items = items || []
@@ -40,13 +151,14 @@ function normalize(group, items, structure, hidden, detail, shelf) {
         ? JSON.stringify([String(first.embeddedTitle).trim().replace(/\s+/g, " ").toLowerCase(), String(first.author).trim().replace(/\s+/g, " ").toLowerCase()]) : ""
     var addedAt = 0
     for (var m = 0; m < items.length; ++m) addedAt = Math.max(addedAt, Number(items[m].mtimeMs) || 0)
-    var seasons = (structure || {}).seasons || [], show = false
+    var seasons = (structure || {}).seasons || [], show = group.localVideoSeries === true
     for (var s = 0; s < seasons.length; ++s)
         if (seasons[s].key && !seasons[s].supplemental) show = true
     var identityType = String(group.identityType || "")
     if (identityType) show = identityType === "series" || identityType === "mini"
-    var kind = group.kind === "video" ? (show ? "show" : identityType === "movie" ? "movie" : "unknown") : group.kind
-    var title = identified ? adoptedTitle : "Unmatched"
+    var localTitle = String(group.localTitle || group.title || first.displayTitle || first.realName || "").trim()
+    var kind = group.kind === "video" ? (show ? "show" : identityType === "movie" || first.path ? "movie" : "unknown") : group.kind
+    var title = identified && kind !== "comic" ? adoptedTitle : localTitle || adoptedTitle
     var cover = group.coverUrl || first.coverUrl || ""
     var path = first.path || "", key = String(group.key || group.subtreePath || first.id || "")
     var offline = items.length > 0
@@ -61,11 +173,12 @@ function normalize(group, items, structure, hidden, detail, shelf) {
         var mainFiles = items.filter(function(file) { return !file.extra })
         if (mainFiles.length) progressItems = mainFiles
     }
-    var identity = { world: group.identityWorld || (group.kind === "video" ? "Theatre" : group.kind === "book" ? "Biblio" : "Tankoban"),
-        identityId: identityId, source: group.identSource || first.identitySource || "", title: title,
+    var identity = { world: group.identityWorld || (group.kind === "video" ? "Theatre" : group.kind === "book" ? "Biblio" : group.kind === "comic" ? "Tankoban" : ""),
+        identityId: identityId, source: group.identSource || first.identitySource || "", title: adoptedTitle || title,
         coverUrl: cover, type: show ? "series" : "movie", synopsis: group.synopsis || first.synopsis || "" }
-    return { id: identityId || first.id || key, seriesKey: key, key: key, kind: kind, nativeKind: group.kind,
-        title: title, matchTitle: group.title || first.displayTitle || "", author: first.author || "", epubCopyKey: epubCopyKey,
+    return { id: kind === "comic" || kind === "audio" ? key : identityId || first.id || key, seriesKey: key, key: key, kind: kind, nativeKind: group.kind,
+        audiobook: group.audiobook === true,
+        title: title || "Unmatched", matchTitle: localTitle, author: first.author || "", epubCopyKey: epubCopyKey,
         year: group.identityYear || first.identityYear || detail.year || 0, subtitle: first.author || "",
         poster: cover, cover: cover, coverUrl: cover, backdrop: group.backdropUrl || "", logo: group.logoUrl || "", synopsis: identity.synopsis,
         blurb: identity.synopsis, runtimeText: detail.runtimeText || runtime(first.durationSec),
@@ -120,7 +233,8 @@ function progressLabel(row, file, record, episodeLookup) {
 function deduplicate(rows) {
     var out = [], byId = {}, byEpub = {}
     for (var i = 0; i < rows.length; ++i) {
-        var r = rows[i], key = r.kind + ":" + (r.identity.identityId || r.seriesKey)
+        var r = rows[i], key = r.kind + ":" + (r.kind === "comic" || r.kind === "audio"
+            ? r.seriesKey : r.identity.identityId || r.seriesKey)
         var previous = byId[key] || (r.epubCopyKey ? byEpub[r.epubCopyKey] : null)
         byId[key] = previous || r
         if (r.epubCopyKey) byEpub[r.epubCopyKey] = previous || r

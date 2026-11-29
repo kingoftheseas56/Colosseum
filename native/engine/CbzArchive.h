@@ -63,5 +63,20 @@ public:
     static bool isAcceptedImageEntryName(const QString& name);
 };
 
+// In-place reader for local comic archives. Downloads retain CbzArchive's
+// miniz-only probe and canonical CBZ writer.
+class ComicArchive
+{
+public:
+    struct Error {
+        QString state;
+        QString detail;
+    };
+
+    static bool isRar(const QString& archivePath);
+    static QVector<CbzPageEntry> imageEntries(const QString& archivePath, Error* error = nullptr);
+    static QByteArray readEntry(const QString& archivePath, const QString& entryName, Error* error = nullptr);
+};
+
 } // namespace MangaTankoban
 

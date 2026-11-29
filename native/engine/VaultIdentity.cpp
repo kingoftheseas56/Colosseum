@@ -499,6 +499,18 @@ bool VaultIdentity::decideCeremony(const QString& relationship, const QString& c
 
 VaultIdentity::ReconcileResult VaultIdentity::reconcile(const QList<FileFacts>& current)
 {
+    return reconcile(current, nullptr);
+}
+
+VaultIdentity::ReconcileResult VaultIdentity::reconcileVerifiedMoves(
+    const QList<FileFacts>& current, const QSet<QString>& confirmedMissing)
+{
+    return reconcile(current, &confirmedMissing);
+}
+
+VaultIdentity::ReconcileResult VaultIdentity::reconcile(
+    const QList<FileFacts>& current, const QSet<QString>* confirmedMissing)
+{
     ReconcileResult result;
 
     // Compute ids for the current scan; note which canonical entries are present
@@ -531,7 +543,8 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(const QList<FileFacts>& 
     // Missing = registered canonical entries not present in this scan.
     QList<Entry> missing;
     for (const Entry& e : m_byId) {
-        if (!canonicalsPresent.contains(e.id) && !m_personalPaths.excludes(e.path))
+        if ((!confirmedMissing || confirmedMissing->contains(e.id))
+            && !canonicalsPresent.contains(e.id) && !m_personalPaths.excludes(e.path))
             missing.append(e);
     }
 

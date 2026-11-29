@@ -66,6 +66,10 @@ private slots:
         QVERIFY(VinylGeniusService::matchingSongs(context(),search({song(89,"Original Test Song (Live)")})).isEmpty());
         QCOMPARE(VinylGeniusService::matchingSongs(context(),search({song(),song(90)})).size(),2);
         QCOMPARE(VinylGeniusService::matchingSongs(context(),search({song(),song()})).size(),1);
+        auto translation=song(90,"Original Test Song","Genius French Translations");
+        translation["primary_artists"]=QVariantList{QVariantMap{{"name","Original Artist"}}};
+        QCOMPARE(VinylGeniusService::matchingSongs(context(),search({song(),translation})),QVariantList{song()});
+        QVERIFY(VinylGeniusService::matchingSongs(context(),search({translation})).isEmpty());
     }
     void alignsAcrossCueBoundariesAndKeepsSourceFields(){
         auto ref=referent("original phrase Second original");
@@ -130,12 +134,48 @@ private slots:
             network.replies[1]->finish({{"hits",QVariantList{}}});QCOMPARE(service.status(),QString("unavailable"));
         }
     }
-    void albumMismatchAndAmbiguousSearchStayUnavailable(){
-        GeniusNetwork network;VinylGeniusService service(nullptr,&network);auto ctx=context();ctx["albumName"]="A Different Album";
-        inputs(service);service.setContext(ctx);QTRY_COMPARE(network.replies.size(),1);network.replies[0]->finish(search());QTRY_COMPARE(network.replies.size(),2);
-        network.replies[1]->finish({{"song",song()}});QCOMPARE(service.status(),QString("ambiguous"));QVERIFY(service.notes().isEmpty());
-        service.retry();QTRY_COMPARE(network.replies.size(),3);network.replies[2]->finish(search({song(),song(90)}));
-        QCOMPARE(service.status(),QString("ambiguous"));QCOMPARE(network.replies.size(),3);
+    void uniqueSongPublishesAcrossSingleAndAlbumTitles(){
+        GeniusNetwork network;VinylGeniusService service(nullptr,&network);
+        auto ctx=context();ctx["albumName"]=ctx.value("trackName");
+        inputs(service);service.setContext(ctx);
+        QTRY_COMPARE(network.replies.size(),1);network.replies[0]->finish(search());
+        QTRY_COMPARE(network.replies.size(),2);network.replies[1]->finish({{"song",song()}});
+        QTRY_COMPARE(network.replies.size(),3);
+        network.replies[2]->finish({{"referents",QVariantList{referent()}}});
+        QCOMPARE(service.status(),QString("ready"));QCOMPARE(service.annotationCount(),1);
+        service.retry();
+        QTRY_COMPARE(network.replies.size(),4);network.replies[3]->finish(search());
+        QTRY_COMPARE(network.replies.size(),5);
+        network.replies[4]->finish({{"song",song(89,"Original Test Song","Cover Artist")}});
+        QCOMPARE(service.status(),QString("ambiguous"));QVERIFY(service.notes().isEmpty());
+        QCOMPARE(network.replies.size(),5);
+    }
+    void albumBreaksOnlyAUniqueTie_data(){
+        QTest::addColumn<QString>("otherAlbum");
+        QTest::addColumn<QString>("selectedAlbum");
+        QTest::addColumn<bool>("shouldMatch");
+        QTest::newRow("one-album-match")<<QString("Another Album")<<QString("Original Album")<<true;
+        QTest::newRow("both-albums-match")<<QString("Original Album")<<QString("Original Album")<<false;
+        QTest::newRow("neither-album-matches")<<QString("Another Album")<<QString("Single Name")<<false;
+    }
+    void albumBreaksOnlyAUniqueTie(){
+        QFETCH(QString,otherAlbum);QFETCH(QString,selectedAlbum);QFETCH(bool,shouldMatch);
+        GeniusNetwork network;VinylGeniusService service(nullptr,&network);
+        auto ctx=context();ctx["albumName"]=selectedAlbum;
+        inputs(service);service.setContext(ctx);
+        auto other=song(90);other["album"]=QVariantMap{{"name",otherAlbum}};
+        auto firstHit=song(),secondHit=other;firstHit.remove("album");secondHit.remove("album");
+        QTRY_COMPARE(network.replies.size(),1);network.replies[0]->finish(search({secondHit,firstHit}));
+        QTRY_COMPARE(network.replies.size(),2);network.replies[1]->finish({{"song",other}});
+        QTRY_COMPARE(network.replies.size(),3);network.replies[2]->finish({{"song",song()}});
+        if(!shouldMatch){
+            QCOMPARE(service.status(),QString("ambiguous"));QVERIFY(service.geniusSongId().isEmpty());
+            QCOMPARE(network.replies.size(),3);return;
+        }
+        QTRY_COMPARE(network.replies.size(),4);
+        QVERIFY(network.requests[3].url().query().contains("song_id=89"));
+        network.replies[3]->finish({{"referents",QVariantList{referent()}}});
+        QCOMPARE(service.status(),QString("ready"));QCOMPARE(service.annotationCount(),1);
     }
     void failuresAndRateLimitsAreBounded(){
         GeniusNetwork network;VinylGeniusService service(nullptr,&network);inputs(service);QTRY_COMPARE(network.replies.size(),1);

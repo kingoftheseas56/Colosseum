@@ -62,6 +62,7 @@ private:
     void cancel();
     void schedule(bool refresh=false);
     void begin();
+    void qualifySongs(const QVariantList &candidates,qsizetype index,const QString &albumMatch);
     void fetch(const QString &path,std::function<void(QVariantMap)> completed);
     void fetchPage(int page);
     void publish();

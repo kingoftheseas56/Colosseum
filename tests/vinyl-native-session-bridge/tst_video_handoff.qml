@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Colosseum.Vinyl 1.0
+import "../../qml/vinyl" as Vinyl
 
 TestCase {
     id: test
@@ -13,14 +14,29 @@ TestCase {
     property var videoRequest
     property var audioHeaders: ({})
     property string audioUrl
+    property var runtime
+    property bool holdAudio: false
+    property var heldAudioRequest: null
+    Item { id: wallpaper }
+    Component {
+        id: runtimeFactory
+        Vinyl.VinylAppWorld {
+            anchors.fill: parent
+            backdrop: wallpaper
+            deferInitialRestore: true
+        }
+    }
     Component { id: sourceFactory; VideoTestSource {} }
     Component { id: generationSpyFactory; SignalSpy {} }
     function init() {
-        videoRequest=null;audioHeaders=({});
+        videoRequest=null;audioHeaders=({});holdAudio=false;heldAudioRequest=null;runtime=null;
         var imported=NativeSource.importFiles([ManifestPath]);compare(imported.errors.length,0);
         source=sourceFactory.createObject(test);
         source.requested.connect(function(lane,id,operation,value,options) {
-            if(lane==="play")Qt.callLater(function(){source.reply(lane,id,{trackId:value,url:audioUrl,headers:audioHeaders,provider:"local"},"");});
+            if(lane==="play") {
+                if(holdAudio)heldAudioRequest={lane:lane,id:id,trackId:value};
+                else Qt.callLater(function(){replyAudio(lane,id,value);});
+            }
             if(lane==="video-match")Qt.callLater(function(){source.reply(lane,id,{
                 version:1,status:"ready",trackId:value,sourceVideoId:"tqxRidAWER8",videoId:"YVkUvmDQ3HY"},"");});
             if(lane==="video-stream")videoRequest={lane:lane,id:id,trackId:value,operation:operation};
@@ -28,7 +44,13 @@ TestCase {
         var component=Qt.createComponent("../../qml/vinyl/VinylLiveSession.qml");
         compare(component.status,Component.Ready,component.errorString());
         session=component.createObject(test,{source:source,collectionStore:null,progressStore:null});
-        var album=session.plainData(imported.albums[0]);
+        startPlayback(imported.albums[0]);
+    }
+    function replyAudio(lane,id,trackId) {
+        source.reply(lane,id,{trackId:trackId,url:audioUrl,headers:audioHeaders,provider:"local"},"");
+    }
+    function startPlayback(record) {
+        var album=session.plainData(record);
         function identify(track){track.videoId="tqxRidAWER8";track.artistIds=["ytm:artist:UCedvOgsKFzcK3hA5taf3KoQ"];}
         album.tracks.forEach(identify);album.editions.forEach(function(e){e.tracks.forEach(identify);});
         var path=BridgeFixtures.createIdentityAudio();BridgeFixtures.changeIdentityAudio(path,120*8000);
@@ -38,7 +60,10 @@ TestCase {
         tryCompare(session,"hasVideo",true);
         verify(!session.videoSwitchCancellable);
     }
-    function cleanup(){session.destroy();source.destroy();BridgeFixtures.stopProgressiveHttpFixture();wait(0);}
+    function cleanup(){
+        if(runtime)runtime.destroy();else session.destroy();
+        source.destroy();BridgeFixtures.stopProgressiveHttpFixture();wait(0);
+    }
     function beginVideo(paused) {
         var oldPlayer=session.player,occurrence=session.queue[session.queueIndex].queueId;
         session.toggleVideo();verify(session.videoBusy);verify(videoRequest!==null);
@@ -47,6 +72,38 @@ TestCase {
         compare(session.queue[session.queueIndex].queueId,occurrence);
         compare(session.paused,paused===undefined ? true : paused);
         return oldPlayer;
+    }
+    function test_now_playing_camera_after_related_video() {
+        session.destroy();
+        runtime=runtimeFactory.createObject(test,{
+            "session.source":source, "session.progressStore":null, "session.collectionStore":null
+        });
+        verify(runtime!==null);
+        session=runtime.session;
+        var imported=NativeSource.importFiles([ManifestPath]);compare(imported.errors.length,0);
+        startPlayback(imported.albums[0]);
+        runtime.showSong();
+        compare(runtime.page,"song");
+        holdAudio=true;
+        session.playTrack(0);
+        var camera=findChild(runtime,"vinylBarVideo");
+        var backend=findChild(session,"vinylBackendSession");
+        tryCompare(backend,"hasVideo",true);
+        verify(heldAudioRequest!==null);
+        verify(!session.loaded);
+        verify(camera && camera.visible);
+        mouseClick(camera);
+        compare(videoRequest,null,"A match alone must not start a video handoff");
+        verify(!camera.enabled,"The camera must not advertise an action while the backend cannot switch");
+        replyAudio(heldAudioRequest.lane,heldAudioRequest.id,heldAudioRequest.trackId);
+        tryCompare(session,"loaded",true);
+        session.paused=true;
+        tryCompare(camera,"enabled",true);
+        mouseClick(camera);
+        tryVerify(function(){return videoRequest!==null;},1000,"The enabled camera click must request the matched video");
+        compare(videoRequest.operation,"resolveVideo");
+        verify(session.videoSwitchCancellable);
+        verify(session.videoBusy);
     }
     function test_failed_resolution_keeps_current_audio_and_pause() {
         var oldPlayer=beginVideo();

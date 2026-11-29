@@ -188,13 +188,14 @@ TestCase {
         var retry = item("vinylHomeMixRetry")
         host.mixView.status = "loading"
         host.mixView.error = ""
-        verify(containsText(host.page, "Loading music…"))
+        verify(item("vinylHomeMixLoadingIndicator").visible)
+        verify(!containsText(host.page, "Loading music…"))
         verify(!item("vinylHomeMixPlay").enabled,"a partially loaded mix cannot start playback")
         verify(!retry.visible, "retry stays hidden while the mix is loading")
 
         host.mixView.status = "error"
         host.mixView.error = "Network unavailable"
-        verify(containsText(host.page, "Network unavailable"))
+        verify(!containsText(host.page, "Network unavailable"), "a failed mix shows no sentence: only the Retry icon")
         verify(retry.visible && retry.enabled)
         compare(retry.accessibleName, "Retry mix")
         retry.forceActiveFocus()
@@ -204,7 +205,7 @@ TestCase {
         host.mixView.status = "ready"
         host.mixView.error = ""
         host.page.savedPlaylistId = "saved-mix-1"
-        verify(containsText(host.page, "Saved to Library"))
+        verify(!containsText(host.page, "Saved to Library"), "a saved mix shows no sentence: its Save icon is disabled")
         verify(!item("vinylHomeMixSave").enabled,
             "a saved mix cannot be saved to the library a second time")
         verify(item("vinylHomeMixPlay").enabled, "saved state does not disable playback")

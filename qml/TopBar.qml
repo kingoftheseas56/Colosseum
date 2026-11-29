@@ -334,6 +334,9 @@ Item {
         x: Math.max(leftChrome.width + 12,
                     Math.min((bar.width - width) / 2, systemChrome.x - width - 12))
         radius: 999
+        tint: theme.glassTint.a
+        edge: theme.edge
+        scrim: 0
         width: pillsRow.implicitWidth + 14; height: 46
         Row {
             id: pillsRow
@@ -342,11 +345,6 @@ Item {
             Pill { label: "Tankoban" }
             Pill { label: "Biblio" }
             Pill { label: "Theatre" }
-            Pill { label: "Universes" }
-            Pill {
-                label: "Feria"
-                comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
-            }
             Pill {
                 id: vinylPill
                 label: "Vinyl"
@@ -358,6 +356,11 @@ Item {
                     anchors.fill: parent
                     objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
                 }
+            }
+            Pill { label: "Universes" }
+            Pill {
+                label: "Feria"
+                comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
             }
         }
     }

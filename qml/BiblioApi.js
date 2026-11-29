@@ -103,6 +103,7 @@ function mapBook(entry, index) {
     var author = labelOf(entry["im:artist"]);
     var cover = coverOf(entry);
     return {
+        id: entry.id && entry.id.attributes ? entry.id.attributes["im:id"] : "",
         caption: name,
         title: name,
         author: author,
@@ -145,6 +146,23 @@ function stripHtml(s) {
         .replace(/&[#a-z0-9]+;/gi, " ")          // any remaining entity → space
         .replace(/([a-z”'’"])([.!?])([A-Z“"‘])/g, "$1$2 $3")   // "marriage.Hugo" → "marriage. Hugo"
         .replace(/\s+/g, " ").trim();
+}
+
+function plainBookSynopsis(value) {
+    return stripHtml(String(value || "")
+        .replace(/<!--[^]*?-->/g, "")
+        .replace(/<(script|style)\b[^>]*>[^]*?<\/\1\s*>/gi, "")
+        .replace(/<\/?(?:br|p|div|h[1-6]|li)\b[^>]*>/gi, " "));
+}
+
+function localEbookTitle(value) {
+    var title = String(value || "").trim();
+    var separated = /^(.+?)\s+[-–—]\s+\d{1,3}\s+[-–—]\s+(.+)$/.exec(title);
+    if (separated) return separated[2];
+    var numbered = /^(.+?)\s+\d{1,3}\s+[-–—]\s+(.+)$/.exec(title);
+    if (numbered && numbered[2].toLowerCase().startsWith(numbered[1].toLowerCase() + " "))
+        return numbered[2];
+    return title;
 }
 
 function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
@@ -252,11 +270,85 @@ function search(query, done) {
     });
 }
 
-// open-by-title: first match's full detail (so a home tile with only a title can open a detail)
-function lookupBook(title, done) {
-    return search(title, function(books, error) {
-        if (error) { done(null, error); return; }
-        done(books.length ? books[0] : null, "");
+function bookIdentity(book) {
+    return String(book && (book.id || book.canonicalId || book.appleBookId) || "").trim();
+}
+
+function bookForRoute(book, fallback) {
+    var supplied = typeof book === "string" ? { title: book } : (book || {});
+    var base = fallback || {};
+    var out = Object.assign({}, base, supplied);
+    Object.keys(base).forEach(function(key) {
+        if (out[key] === undefined || out[key] === null || out[key] === "") out[key] = base[key];
+    });
+    out.id = bookIdentity(supplied) || bookIdentity(base);
+    out.title = supplied.title || base.title || "";
+    out.author = supplied.author || base.author || "";
+    out.cover = supplied.cover || supplied.coverUrl || base.cover || base.coverUrl || "";
+    return out;
+}
+
+function appleBookId(book) {
+    if (!book || book.isAudiobook || book.medium === "audiobook") return "";
+    var id = String(book.appleBookId || bookIdentity(book));
+    var prefixed = /^apple:(\d+)$/.exec(id);
+    if (prefixed) return prefixed[1];
+    var source = String(book.source || book.ratingSource || "");
+    return /^\d+$/.test(id) && (book.appleBookId || !source || /apple books/i.test(source)) ? id : "";
+}
+
+function titleKey(value) {
+    return String(value || "").normalize("NFKC").toLowerCase()
+        .replace(/[’']/g, "").replace(/[\s:.,!?–—-]+/g, " ").trim();
+}
+
+function exactBookMatches(books, title, author) {
+    var wantedTitle = titleKey(title);
+    var wantedAuthor = titleKey(author);
+    var seen = Object.create(null);
+    return Array.prototype.filter.call(books || [], function(book) {
+        if (!book) return false;
+        var id = bookIdentity(book) || String(book.workId || "");
+        if (!id || !wantedTitle || seen[id] || titleKey(book.title) !== wantedTitle
+                || (wantedAuthor && titleKey(book.author) !== wantedAuthor)) return false;
+        seen[id] = true;
+        return true;
+    });
+}
+
+function lookupBookMatches(title, author, done, query) {
+    return search(query || [title, author].filter(Boolean).join(" "), function(books, error) {
+        done(error ? [] : exactBookMatches(books, title, author), error || "");
+    });
+}
+
+// Background metadata callers only accept an unambiguous result.
+function lookupBook(title, done, author, query) {
+    return lookupBookMatches(title, author, function(books, error) {
+        done(books.length === 1 ? books[0] : null, error);
+    }, query);
+}
+
+function lookupBookById(id, done) {
+    var identity = String(id || "");
+    if (!/^\d+$/.test(identity)) { done(null, ""); return noopCancel; }
+    var url = "https://itunes.apple.com/lookup?country=" + COUNTRY + "&entity=ebook&id=" + identity;
+    return requestJson(url, function(json, error) {
+        var results = (json && json.results) || [];
+        var exact = results.find(function(row) { return String(row.trackId) === identity && row.kind === "ebook"; });
+        done(exact ? fullBook(exact) : null, error || "");
+    });
+}
+
+function lookupEbookEdition(edition, done) {
+    if (!/^\d+$/.test(edition)) { done(null); return noopCancel; }
+    return requestJson("https://itunes.apple.com/lookup?entity=ebook&country=" + COUNTRY
+                       + "&id=" + edition, function(json) {
+        var results = (json && json.results) || [];
+        var exact = results.find(function(row) {
+            return row.kind === "ebook" && String(row.trackId) === edition;
+        });
+        done(exact ? fullBook(exact) : null);
     });
 }
 

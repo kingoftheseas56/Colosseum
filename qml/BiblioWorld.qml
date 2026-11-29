@@ -15,8 +15,6 @@
 // replacement is Explore's three fixed mosaics) but left in place elsewhere for compatibility
 // until a later cleanup — this file just stops reaching them.
 //
-// Delivery (search + download) stays libgen from TB2 - a separate layer, like Cinemeta vs the
-// Theatre addon. BiblioApi.search/lookupBook/searchAudiobooks/pairing helpers are untouched.
 
 import QtQuick
 import "Catalog.js" as Catalog
@@ -83,32 +81,13 @@ WorldPage {
         function onRevisionChanged() { biblio._refreshFeaturedFromNative() }
     }
 
-    // ── card-open routing: a native BiblioWork-shaped card (Discover/Explore) carries real
-    //    title/author/cover/rating fields already — open it directly via the inherited
-    //    bookRequested door, no round trip. A bare title-only object (the legacy Featured
-    //    fallback shape) still needs the old iTunes lookup to become a full book. Heuristic: a
-    //    non-empty `author` field marks a card as already-full metadata — every native card
-    //    (BiblioDiscoverApi.normalizeBook / BiblioExplorePage._normalizeHouseItem /
-    //    _normalizeExtItem) always carries this field; a bare title string or a static
-    //    Catalog.biblioFeatured slide never does. ──
-    function _hasFullMetadata(item) {
-        return !!(item && typeof item === "object" && item.author && String(item.author).length > 0)
-    }
     function openBookCard(item) {
-        if (biblio._hasFullMetadata(item)) { biblio.bookRequested(item); return }
-        var title = (item && typeof item === "object") ? item.title : item
-        biblio.openByTitle(title)
-    }
-    // tap a bare title → fetch its full detail by title, then open the dust-jacket page
-    function openByTitle(title) {
-        if (!title) return
-        BiblioApi.lookupBook(title, function(b) { if (b) biblio.bookRequested(b) })
+        if (item) biblio.bookRequested(item)
     }
     function _openFeaturedSlide(i) {
         var s = biblio.featuredRows[i]
         if (!s) return
-        if (s.raw) biblio.bookRequested(s.raw)          // native slide → direct open, full metadata
-        else biblio.openByTitle(s.title || "")           // static fallback slide → old lookup path
+        biblio.openBookCard(s.raw || s)
     }
 
     // ── the three shared widgets: rendered ONCE, above the tab bar, identical across both tabs ──

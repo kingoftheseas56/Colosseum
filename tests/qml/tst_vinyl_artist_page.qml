@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "VinylArtistTestHelpers.js" as ArtistTest
 import "../../qml/vinyl/VinylArtistCatalogue.js" as Catalogue
 
 TestCase {
@@ -21,6 +22,9 @@ TestCase {
         // Target the visible control; Popup/Timer resources need the Window tree.
         return visibleItem(host.contentItem, name)
             || findChild(host.contentItem, name) || findChild(host, name);
+    }
+    function clickArtistTab(key) {
+        ArtistTest.clickArtistTab(this, host, key);
     }
     function init() {
         var component = Qt.createComponent("../../qml/vinyl/ArtistPreview.qml");
@@ -115,7 +119,7 @@ TestCase {
     }
     function test_songSelectionAndSongPageReturn() {
         var expected = host.artistData.singlesRows[0].song;
-        item("vinylArtistTab_singles").activate();
+        clickArtistTab("singles");
         // This artist has no provider-ranked songs; its visible song surface is
         // the native compact Singles list, not the hidden popular-song instance.
         item("vinylArtistSinglesRow_0").activate();
@@ -125,8 +129,12 @@ TestCase {
         host.openSong();
         compare(host.songReturnPage, "artist");
         compare(host.page, "song");
-        item("vinylSongArtistLink").activate();
+        var credits = item("vinylSongArtist");
+        verify(credits !== null && credits.displayedNames.length > 0);
+        verify(waitForRendering(credits));
+        mouseClick(credits, 5, 5); // First linked artist credit, not the container's centre.
         compare(host.page, "artist");
+        compare(host.artistData.name, "Ilaiyaraaja"); // The linked credit uses a catalogue alias.
         host.artistBack();
         compare(host.page, "song");
         // Song uses the shared BackAction: exercise its real pointer input,
@@ -141,7 +149,7 @@ TestCase {
         compare(host.pageData.position, position);
         host.openSong();
         compare(host.page, "song");
-        item("vinylSongBack").forceActiveFocus();
+        item("vinylSongBack").focusControl();
         keyClick(Qt.Key_Return);
         compare(host.page, "artist");
         compare(host.pageData.playingEditionId, playing);
@@ -156,12 +164,9 @@ TestCase {
         item("vinylArtistChoice_1").activate();
         compare(host.artistData.record.name, "Joni Mitchell");
     }
-    function test_sortFilterAndSaveKeyboard() {
+    function test_releaseOrderCreditFilterAndSaveKeyboard() {
         var first = host.artistData.releases[0].album.year;
-        var sort = item("vinylArtistSort");
-        sort.forceActiveFocus();
-        keyClick(Qt.Key_Return);
-        compare(host.artistData.newestFirst, false);
+        host.artistData.newestFirst = false; // Sort is now projection state, not a page control.
         verify(host.artistData.releases[0].album.year < first);
         var save = item("vinylArtistSave");
         save.forceActiveFocus();
@@ -212,7 +217,7 @@ TestCase {
         compare(host.artistData.playlists[0].songs.length, 5);
         verify(item("vinylArtistPlaylist_0") === null);
         var playing = host.pageData.playingEditionId;
-        item("vinylArtistTab_singles").activate();
+        clickArtistTab("singles");
         compare(host.artistData.activeTab, "singles");
         compare(host.artistData.singlesRows.length, 43);
         var row = host.artistData.singlesRows.findIndex(function(r) { return r.album && r.album.tracks && r.album.tracks.length > 0; });
@@ -245,7 +250,7 @@ TestCase {
         verify(item("vinylArtistArtistPlaylistsSection") === null);
         verify(item("vinylArtistLibrarySection") === null);
         var playing = host.pageData.playingEditionId;
-        item("vinylArtistTab_videos").activate();
+        clickArtistTab("videos");
         item("vinylArtistVideoCard_0").activate();
         tryVerify(function() { return item("vinylArtistMediaSource") !== null; });
         compare(item("vinylArtistMediaSource").accessibleDescription, host.artistData.media.videos[0].sourceUrl);
@@ -292,11 +297,11 @@ TestCase {
         verify(!item("vinylArtistRowIndexSidebar").visible);
         compare(item("vinylArtistPanel_albums").width, host.artistScroll.bodyWidth);
         verify(item("vinylArtistDiscographyCard_0").width < host.artistScroll.bodyWidth);
-        item("vinylArtistTab_singles").activate();
+        clickArtistTab("singles");
         compare(host.artistData.activeTab, "singles");
         compare(item("vinylArtistSinglesRow_0").height, 62);
         verify(item("vinylArtistSinglesAlbum_0").width > 150);
-        item("vinylArtistTab_albums").activate();
+        clickArtistTab("albums");
         compare(host.artistData.activeTab, "albums");
     }
     function test_provenanceAndUnknownMetricsAreNotPromoted() {
@@ -331,7 +336,7 @@ TestCase {
         verify(host.artistScroll.contentY > 72);
         keyClick(Qt.Key_PageUp);
         fuzzyCompare(host.artistScroll.contentY, 72, 0.1);
-        item("vinylArtistTab_videos").activate();
+        clickArtistTab("videos");
         wait(0);
         var card = item("vinylArtistVideoCard_0");
         card.forceActiveFocus();
@@ -363,7 +368,7 @@ TestCase {
     function test_videoDetailReturnsToFocusedTab() {
         host.artistData.open("Eminem");
         var playing = host.pageData.playingEditionId;
-        item("vinylArtistTab_videos").activate();
+        clickArtistTab("videos");
         tryCompare(host.artistData, "activeTab", "videos");
         wait(0);
         var before = host.artistScroll.contentY;
@@ -387,7 +392,7 @@ TestCase {
                 host.artistData.popularSongs.filter(function(s) { return !!s.album && !!s.track; }).length);
         host.artistData.open("Joni Mitchell");
         compare(host.artistData.popularSongs.length, 0);
-        item("vinylArtistTab_singles").activate();
+        clickArtistTab("singles");
         var expected = host.artistData.singlesRows[0].song;
         verify(expected !== null);
         item("vinylArtistSinglesRow_0").activate();
@@ -396,14 +401,14 @@ TestCase {
     function test_headerAndTabsStayPinned() {
         host.artistData.open("Eminem");
         var page = host.artistScroll;
-        page.contentY = 640;
+        ArtistTest.scrollPastTabSlot(this, host);
         var title = item("vinylArtistTitleBar");
         var tabs = item("vinylArtistTabBar");
         compare(title.y, page.contentY);
         compare(tabs.y, page.contentY + title.height);
         verify(title.solid);
         verify(!item("vinylArtistRowIndexSidebar").visible);
-        item("vinylArtistTab_videos").activate();
+        clickArtistTab("videos");
         wait(0);
         compare(host.artistData.activeTab, "videos");
         verify(item("vinylArtistPanel_videos").visible);
@@ -413,7 +418,7 @@ TestCase {
         host.artistData.open("Eminem");
         var tabs = ["albums", "singles", "videos", "live"];
         for (var i = 0; i < tabs.length; ++i) {
-            item("vinylArtistTab_" + tabs[i]).activate();
+            clickArtistTab(tabs[i]);
             compare(host.artistData.activeTab, tabs[i]);
             for (var j = 0; j < tabs.length; ++j)
                 compare(item("vinylArtistPanel_" + tabs[j]).visible, i === j);
@@ -421,7 +426,7 @@ TestCase {
     }
     function test_relatedArtistBackRestoresOriginalTab() {
         host.artistData.open("Eminem");
-        item("vinylArtistTab_videos").activate();
+        clickArtistTab("videos");
         var original = host.artistData.record.name;
         var next = host.artistData.media.relatedArtists[0].title;
         host.openArtist(next);
@@ -434,7 +439,7 @@ TestCase {
     }
     function test_singlesUsesApprovedCompactRows() {
         host.artistData.open("Eminem");
-        item("vinylArtistTab_singles").activate();
+        clickArtistTab("singles");
         compare(host.artistData.activeTab, "singles");
         var row = item("vinylArtistSinglesRow_0");
         verify(row !== null, "Approved native Singles uses compact numbered artwork-backed rows");
@@ -446,7 +451,7 @@ TestCase {
     function test_headerBackFromTabReturnsWorld() {
         host.page = "world";
         host.openArtist("Eminem");
-        item("vinylArtistTab_videos").activate();
+        clickArtistTab("videos");
         var back = item("vinylArtistHeaderBack");
         mouseClick(back, back.width / 2, back.height / 2);
         compare(host.page, "world");
@@ -470,7 +475,7 @@ TestCase {
         verify(item("vinylArtistDiscographyCard_0") !== null);
         verify(item("vinylArtistDiscographyCard_26") !== null);
         // Sticky header and tab bar behavior when scrolled
-        host.artistScroll.contentY = 640;
+        ArtistTest.scrollPastTabSlot(this, host);
         compare(item("vinylArtistTitleBar").solid, true);
         compare(item("vinylArtistTabBar").y, host.artistScroll.contentY + item("vinylArtistTitleBar").height);
         host.artistScroll.contentY = 0;
@@ -478,6 +483,7 @@ TestCase {
 
     function test_sharedReleasePickerKeyboardAndFocusRestoration() {
         host.artistData.open("Eminem");
+        ArtistTest.scrollPastTabSlot(this, host);
         var trigger = item("vinylArtistReleasePickerAction");
         var menu = item("vinylArtistReleasePickerPopup");
         var menuFocus = item("vinylArtistReleasePickerList");
@@ -585,7 +591,7 @@ TestCase {
 
     function test_compactSinglesListKeyboardNavigationAndHudQueue() {
         host.artistData.open("Eminem");
-        item("vinylArtistTab_singles").activate();
+        clickArtistTab("singles");
         compare(host.artistData.activeTab, "singles");
         compare(item("vinylArtistPanel_singles").visible, true);
         var row0 = item("vinylArtistSinglesRow_0");
@@ -616,22 +622,21 @@ TestCase {
 
     function test_videosLiveTabsAndArtistScopedSearch() {
         host.artistData.open("Eminem");
-        var tabAlbums = item("vinylArtistTab_albums");
-        var tabSingles = item("vinylArtistTab_singles");
-        var tabVideos = item("vinylArtistTab_videos");
-        var tabLive = item("vinylArtistTab_live");
-        tabAlbums.forceActiveFocus();
+        ArtistTest.scrollPastTabSlot(this, host);
+        var tabBar = item("vinylArtistSharedTabs");
+        tabBar.forceActiveFocus();
+        tryCompare(tabBar, "activeFocus", true);
         keyClick(Qt.Key_Right);
         compare(host.artistData.activeTab, "singles");
-        tryCompare(tabSingles, "activeFocus", true);
+        tryCompare(item("vinylArtistTab_singles"), "keyboardFocused", true);
         keyClick(Qt.Key_End);
         compare(host.artistData.activeTab, "live");
-        tryCompare(tabLive, "activeFocus", true);
+        tryCompare(item("vinylArtistTab_live"), "keyboardFocused", true);
         verify(item("vinylArtistLiveCard_0") !== null);
         verify(item("vinylArtistLiveCard_2") !== null);
         keyClick(Qt.Key_Left);
         compare(host.artistData.activeTab, "videos");
-        tryCompare(tabVideos, "activeFocus", true);
+        tryCompare(item("vinylArtistTab_videos"), "keyboardFocused", true);
         verify(item("vinylArtistVideoCard_0") !== null);
         verify(item("vinylArtistVideoCard_5") !== null);
 

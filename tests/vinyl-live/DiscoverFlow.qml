@@ -113,7 +113,7 @@ Main {
             if(root.stage==="song-card" && root.ticks>3) {root.expectedTrack=d.row("discover-trending",false).items[0].trackId;root.activate("vinylCard_discover-trending_0");root.next("song");return;}
             if(root.stage==="song" && root.ticks>3) {
                 if(!root.check(w.page==="song" && w.browsingSong && JSON.stringify(s.queue.map(r=>r.queueId))===root.previousQueue,"Browsing a trending song replaced queue"))return;
-                if(!w.personalLibrary.savedSongs.some(song=>song.row && song.row.trackId===root.expectedTrack))root.activate("vinylSongSave");
+                if(!w.personalLibrary.savedSongs.some(song=>song.row && song.row.trackId===root.expectedTrack))root.activate("vinylBarLike");
                 root.activate("vinylSongPlay");root.next("song-playing");return;
             }
             if(root.stage==="song-playing") {
@@ -128,7 +128,7 @@ Main {
                 d.setQuery("");root.next("search-clear");return;
             }
             if(root.stage==="search-clear" && root.ticks>4) {
-                if(!root.check(d.discoveryLanding && d.shelves.length===4 && !root.control("vinylStatus").contextualBrowseStatus,"Clearing search lost public discovery or retained search notice"))return;
+                if(!root.check(d.discoveryLanding && d.shelves.length===4,"Clearing search lost public discovery"))return;
                 root.capture("discover-return","finish");return;
             }
             if(root.stage==="finish") {console.log("VINYL_DISCOVER_PASS",phase);running=false;if(phase!=="inspect")Qt.quit();}

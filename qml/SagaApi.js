@@ -383,10 +383,18 @@ function loadSaga(name, push) {
     }
 
     // --- BOOKS: one Apple lookup per curated novel, slotted in reading order ---
-    novels.forEach(function(title, i) {
-        Biblio.lookupBook(title && title.t !== undefined ? title.t : title, function(book) {
+    novels.forEach(function(entry, i) {
+        var title = entry && entry.t !== undefined ? entry.t : entry;
+        var appleId = entry && entry.apple;
+        function accept(book) {
             if (book) { out.books[i] = book; emit(); }
-        });
+        }
+        if (appleId) {
+            out.books[i] = { id: appleId, title: title, author: entry.author || "", cover: entry.cover || "",
+                             ratingSource: "Apple Books" };
+            emit();
+            Biblio.lookupBookById(appleId, accept);
+        } else Biblio.lookupBook(title, accept, entry && entry.author);
     });
 
     // --- FILMS: pooled Cinemeta searches → canon-ordered slots ---
@@ -629,10 +637,8 @@ function loadShelves(name, push) {
 // never a title search; on any failure the pinned tile itself opens (it is already a book).
 function resolveBook(item, done) {
     if (!item || !item.apple) { done(item); return; }
-    requestJson("https://itunes.apple.com/lookup?id=" + encodeURIComponent(item.apple), function(json) {
-        var r = json && json.results && json.results[0];
-        if (!r || String(r.trackId) !== String(item.apple)) { done(item); return; }
-        var full = Biblio.fullBook(r);
+    Biblio.lookupBookById(item.apple, function(full) {
+        if (!full) { done(item); return; }
         full.title = item.title || full.title;     // the curated title: store names run long
         full.cover = full.cover || item.cover;
         done(full);

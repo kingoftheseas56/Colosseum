@@ -21,7 +21,6 @@ Item {
     required property Loader homeBookshelfLoader
     required property Loader homeTheatreStripLoader
     required property Loader homeReadingDeskLoader
-    required property Loader homeVaultWidgetLoader
     required property Loader downloadsLayer
     required property Loader extensionsLayer
     required property Loader historyStatsLayer
@@ -99,10 +98,11 @@ Item {
         phoneWorldTabs.visible ? phoneWorldTabs.height : host.desktopDockInset
 
     readonly property var openMediaNameFilters: Qt.platform.os === "android" ? ["All files (*)"] : [
-        "Media files (*.cbz *.cbr *.epub *.mp4 *.mkv *.avi *.mov *.webm *.m4v)",
+        "Media files (*.cbz *.cbr *.epub *.mp4 *.mkv *.avi *.mov *.webm *.m4v *.mp3 *.m4a *.m4b *.aac *.flac *.wav *.ogg *.oga *.opus *.wma *.aiff *.aif *.alac)",
         "Comics (*.cbz *.cbr)",
         "Books (*.epub)",
         "Video (*.mp4 *.mkv *.avi *.mov *.webm *.m4v)",
+        "Audio (*.mp3 *.m4a *.m4b *.aac *.flac *.wav *.ogg *.oga *.opus *.wma *.aiff *.aif *.alac)",
         "All files (*)"
     ]
 
@@ -256,12 +256,6 @@ Item {
         target: host.homeReadingDeskLoader
         property: "height"
         value: adaptive.phone ? 560 : 400
-        when: host.phonePresentation
-    }
-    Binding {
-        target: host.homeVaultWidgetLoader
-        property: "height"
-        value: adaptive.phone ? 440 : 520
         when: host.phonePresentation
     }
 

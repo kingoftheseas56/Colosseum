@@ -8,23 +8,14 @@ Popup {
     objectName: "vinylQueuePanel"
     required property var pageData
     property var actionData: pageData
-    property string actionFeedback: ""
     readonly property string actionSongTitle: actionData && actionData.playingTrack ? String(actionData.playingTrack.title || "") : ""
     readonly property string actionSongKey: JSON.stringify([actionSongTitle, actionData ? actionData.playingEditionId : "", actionData && actionData.playingTrack ? actionData.playingTrack.id : ""])
     readonly property bool canEnqueueSong: !!actionData && !!actionData.playingTrack && actionData.playingTrack.available !== false
         && typeof actionData.enqueuePlayingSong === "function"
-    onActionSongKeyChanged: actionFeedback = ""
-    onActionDataChanged: actionFeedback = ""
     function enqueueViewedSong(playNext) {
         if (!canEnqueueSong) return
-        try {
-            const accepted = actionData.enqueuePlayingSong(playNext)
-            actionFeedback = accepted === true
-                ? (playNext ? qsTr("%1 will play next.") : qsTr("%1 added to the queue.")).arg(actionSongTitle)
-                : (actionData.browseError || qsTr("The song could not be added to the queue."))
-        } catch (error) {
-            actionFeedback = qsTr("The song could not be added to the queue.")
-        }
+        // The queue list itself shows the result; no sentence reports it.
+        try { actionData.enqueuePlayingSong(playNext) } catch (error) {}
     }
     required property Item backdrop
     property Item returnFocus: null
@@ -129,17 +120,6 @@ Popup {
                 SongAction { objectName: "vinylSongNext"; playNext: true }
                 SongAction { objectName: "vinylSongQueue" }
             }
-            Text {
-                objectName: "vinylQueueActionFeedback"
-                width: parent.width; height: 18
-                text: root.actionFeedback
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                color: theme.inkDim
-                font.family: theme.ui
-                font.pixelSize: 11
-                Accessible.name: text
-            }
         }
         Flow {
             id: controls
@@ -160,7 +140,9 @@ Popup {
             objectName: "vinylQueueList"
             y:rule.y+12;width:parent.width;height:Math.max(0,parent.height-y)
             clip:true;spacing:0
-            model:root.pageData.queue
+            // An integer model retains delegates on active-row and reorder changes.
+            // Each delegate observes its current queue slot instead of a reset array.
+            model:root.pageData.queue.length
             currentIndex:root.pageData.queueIndex
             activeFocusOnTab:true
             Accessible.role:Accessible.List
@@ -182,8 +164,9 @@ Popup {
             ScrollBar.vertical:ScrollBar {policy:ScrollBar.AlwaysOff}
             delegate:Item {
                 id:row
-                required property var modelData
                 required property int index
+                readonly property var modelData: root.pageData.queue[index] || ({title:"",artist:"",seconds:0,edition:{cover:"",name:"",discs:[]}})
+                readonly property string albumName: typeof root.pageData.albumFor==="function" && modelData.track ? root.pageData.albumFor(modelData.edition,modelData.track).name : String(modelData.edition.name || "")
                 readonly property bool playing:index===root.pageData.queueIndex
                 readonly property bool selected:(list.activeFocus && root.keyboardSelection && list.currentIndex===index)||playAction.activeFocus
                 width:list.width;height:54
@@ -203,7 +186,7 @@ Popup {
                     Column {
                         x:88;anchors.verticalCenter:parent.verticalCenter;width:Math.max(0,parent.width-x-58);spacing:3
                         Text {width:parent.width;text:row.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;color:theme.ink;font.family:theme.ui;font.pixelSize:13;font.weight:row.playing ? Font.DemiBold : Font.Normal}
-                        Text {width:parent.width;text:row.modelData.artist+" · "+row.modelData.edition.name+(row.modelData.edition.discs.length>1 ? " · Disc "+row.modelData.discNumber : "");textFormat:Text.PlainText;elide:Text.ElideRight;color:theme.inkDimmer;font.family:theme.ui;font.pixelSize:10}
+                        Text {width:parent.width;text:row.modelData.artist+(row.albumName.length ? " · "+row.albumName : "")+(row.modelData.edition.discs.length>1 ? " · Disc "+row.modelData.discNumber : "");textFormat:Text.PlainText;elide:Text.ElideRight;color:theme.inkDimmer;font.family:theme.ui;font.pixelSize:10}
                     }
                     Text {anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;text:row.modelData.seconds>0 ? root.pageData.formatTime(row.modelData.seconds) : "";color:theme.inkDimmer;font.family:theme.ui;font.pixelSize:11}
                 }

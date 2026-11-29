@@ -15,17 +15,11 @@ SearchSurface {
     searchMode: "Vinyl"
     placeholder: artistPicker ? "Search artists…" : "Search artists, albums, songs & playlists…"
     coverAspect: 1
+    // Failures are the group's retry control, never a sentence.
+    showSearchErrorSummary: false
+    showGroupErrorText: false
     resultPresentation: artistPicker ? null : vinylResult
     resultLoadingPresentation: artistPicker ? null : vinylLoading
-    VinylSongWidget {
-        id: songLoadingMetrics
-        objectName: "vinylSearchSongLoadingMetrics"
-        visible: false
-        width: page.desktopResultCardWidth
-        displayFont: footerTheme.display
-        uiFont: footerTheme.ui
-        Accessible.ignored: true
-    }
     Component {
         id: vinylLoading
         Item {
@@ -34,9 +28,9 @@ SearchSurface {
             readonly property string kind: loadingHost ? loadingHost.loadingKind : ""
             readonly property bool artist: kind === "artists"
             readonly property bool song: kind === "songs"
-            readonly property real artworkHeight: artist ? width * 1.084
-                : song ? songLoadingMetrics.implicitHeight : width
-            implicitHeight: artworkHeight + (artist || song ? 8 : 53)
+            readonly property real artworkHeight: artist ? width * 1.084 : width
+            readonly property real songPaperHeight: width * 0.3
+            implicitHeight: artworkHeight + (song ? 0 : artist ? 8 : 53)
             Accessible.ignored: true
             Rectangle {
                 width: parent.width; height: placeholder.artworkHeight
@@ -63,14 +57,15 @@ SearchSurface {
                 }
                 Rectangle {
                     visible: placeholder.song
-                    x: 6; y: parent.width - 6; width: parent.width - 12
-                    height: parent.height - y - 6
+                    x: 6; y: parent.height - height - 6; width: parent.width - 12
+                    height: placeholder.songPaperHeight
                     color: "#45454a"
                 }
                 Column {
                     visible: placeholder.artist || placeholder.song
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: placeholder.artist ? parent.height * 0.85 : parent.width + 10
+                    y: placeholder.artist ? parent.height * 0.85
+                        : parent.height - 6 - (placeholder.songPaperHeight + height) / 2
                     width: parent.width * 0.56; spacing: 7
                     Rectangle { width: parent.width; height: 7; radius: 3; color: "#62636a" }
                     Rectangle { visible: placeholder.song; anchors.horizontalCenter: parent.horizontalCenter
@@ -94,6 +89,7 @@ SearchSurface {
             readonly property var entry: presentationHost ? presentationHost.entry : null
             item: entry && entry.data ? entry.data : ({id:"",title:"",kind:""})
             worldData: page.worldData
+            showArtistKindLabel: true
             pointerEnabled: false
             focusEnabled: false
             showFocusFrame: false
@@ -121,7 +117,7 @@ SearchSurface {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             Text {
-                width: parent.width; text: "Choose at least "+page.worldData.minimumArtistCount+" artists"
+                width: parent.width; text: qsTr("Pick a few artists you love")
                 color: footerTheme.ink; font.family: footerTheme.display
                 font.pixelSize: page.phoneNarrow ? 18 : 22; elide: Text.ElideRight
             }
@@ -136,13 +132,12 @@ SearchSurface {
             anchors.verticalCenter: parent.verticalCenter; spacing: 12
             VinylWorldButton {
                 objectName: "vinylSearchPickerCancel"
-                visible: page.worldData.onboardingState==="editing"
                 label: "Cancel artist selection"; symbol: "cancel"; backdrop: page.backdrop
                 onTriggered: page.worldData.cancelTasteEdit()
             }
             VinylWorldButton {
                 objectName: "vinylSearchPickerDone"
-                enabled: page.selectedArtistCount>=page.worldData.minimumArtistCount
+                enabled: page.selectedArtistCount > 0
                 label: "Continue"; symbol: "check"; selected: true; backdrop: page.backdrop
                 onTriggered: page.worldData.answerPicker()
             }
@@ -161,7 +156,7 @@ SearchSurface {
         readonly property bool loading: page.artistPicker ? page.worldData.artistSearchLoading
             : page.session.catalogueQuery === currentQuery && Object.keys(page.session.catalogueRequests).length > 0
         readonly property string error: page.artistPicker ? page.worldData.artistSearchError
-            : !page.session.source || page.session.source.catalogueSearchVersion !== 1 ? "Music search is unavailable." : ""
+            : !page.session.source || page.session.source.catalogueSearchVersion !== 1 ? "unavailable" : ""
         readonly property var groups: {
             if (currentQuery !== page.query.trim()) return [];
             if (page.artistPicker) {

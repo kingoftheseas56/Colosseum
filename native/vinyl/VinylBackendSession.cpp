@@ -70,6 +70,11 @@ QVariantMap selectedTrack(const QVariantMap &row) {
         if(value.toMap().value("id")==row.value("trackId"))return value.toMap();
     return row.value("track").toMap();
 }
+QString playbackBrowseId(const QVariantMap &row) {
+    const auto edition=row.value("edition").toMap();
+    if(edition.value("origin","local")=="local")return {};
+    return edition.value("browseId",edition.value("sourceAlbum").toMap().value("browseId")).toString();
+}
 bool resourceExpired(const QString &resource) {
     const QUrlQuery query{QUrl(resource)};
     const auto expires=query.queryItemValue("expire");
@@ -130,6 +135,7 @@ qint64 VinylBackendSession::monotonicMs() {
 VinylBackendSession::VinylBackendSession(QObject *parent)
     : QObject(parent),m_backend(std::make_unique<Backend>(*this)) {
     m_deadline.setInterval(100);
+    connect(this,&VinylBackendSession::queueChanged,this,&VinylBackendSession::lyricsContextChanged);
     connect(&m_deadline,&QTimer::timeout,this,[this] {
         if(auto expired=m_backend->seeks.expire(monotonicMs())) {
             const auto target=position();
@@ -151,6 +157,8 @@ VinylBackendSession::VinylBackendSession(QObject *parent)
 VinylBackendSession::~VinylBackendSession() { m_shutdown=true;cancelResolution();invalidatePlaybackTransport();retirePlayer(); }
 void VinylBackendSession::publishState() {
     emit stateChanged();
+    emit positionChanged();
+    emit durationChanged();
     // QML aliases observe every native NOTIFY emission, even for equal values.
     // Clock updates must never look like pause transitions to Activity/history.
     if(m_publishedPaused!=m_paused){m_publishedPaused=m_paused;emit pausedChanged();}
@@ -233,6 +241,11 @@ bool VinylBackendSession::validRow(const QVariantMap &row) const {
     const auto discs=edition.value("discs").toList();
     bool discOk=false,trackOk=false;
     int disc=row.value("discIndex").toInt(&discOk),index=row.value("trackIndex").toInt(&trackOk);
+    if(row.value("startWithVideo").toBool()) {
+        static const QRegularExpression videoIdPattern("^[A-Za-z0-9_-]{11}$");
+        if(edition.value("origin")!="youtube-music"
+            ||!videoIdPattern.match(selectedTrack(row).value("videoId").toString()).hasMatch())return false;
+    }
     return !id.isEmpty()&&id.size()<=1024&&id.trimmed()==id&&track.value("id").toString()==id
         &&!edition.value("id").toString().isEmpty()&&discOk&&trackOk&&disc>=0&&disc<discs.size()
         &&index>=0&&index<discs[disc].toList().size()
@@ -259,6 +272,7 @@ bool VinylBackendSession::replaceRows(const QVariantList &input,int index,bool s
         auto item=occurrence(row);if(!item||!queue.append(*item).ok)return false;
         metadata.insert(item->occurrenceId().value(),row);
     }
+    m_consecutiveUnavailable=0;m_failureDirection=1;setSkippedNotice({});
     endPlayback("stop");m_listeningOrigin="manual";m_lastPlaybackAtMs=0;m_radioContext.clear();
     cancelResolution();m_backend->coordinator.clear();
     m_backend->queue=std::move(queue);m_rows=std::move(metadata);m_duration=0;m_resume=0;m_state="idle";
@@ -290,6 +304,7 @@ bool VinylBackendSession::appendRows(const QVariantList &input,bool playNext) {
 }
 void VinylBackendSession::playQueue(int index) {
     if(m_shutdown||!m_profileActive||index<0||index>=m_backend->queue.size())return;
+    m_failureDirection=m_navigationBack?-1:1;
     endPlayback(m_loaded && !m_paused && m_state=="playing" && !seekPending()
         && index!=activeIndex() && !m_naturalAdvancing && !m_navigationBack?"skip":"stop");
     m_listeningOrigin=m_naturalAdvancing
@@ -317,6 +332,7 @@ void VinylBackendSession::moveQueue(int from,int to) {
 }
 void VinylBackendSession::clearQueue() {
     if(m_shutdown||!m_profileActive)return;
+    m_consecutiveUnavailable=0;m_failureDirection=1;setSkippedNotice({});
     endPlayback("stop");cancelResolution();m_backend->coordinator.clear();m_rows.clear();
     m_listeningOrigin="manual";m_lastPlaybackAtMs=0;m_radioContext.clear();
     m_sourceKind.clear();m_fallbackReason.clear();m_forceFallback=false;m_fallbackAttempted=false;
@@ -350,8 +366,18 @@ void VinylBackendSession::beginActive(double seconds,bool play,bool fallback) {
     m_forceFallback=fallback;
     if(!fallback){m_fallbackAttempted=false;m_sourceKind.clear();m_fallbackReason.clear();}
     emit playbackRequested();
+    const auto row=activeRow();
+    m_startingExactVideo=row.value("startWithVideo").toBool();
     const auto result=m_backend->coordinator.awaitInput(*m_backend->queue.activeOccurrenceId(),play);
     if(!result.ok){fail("The queue could not start playback.");return;}
+    if(m_startingExactVideo) {
+        // Artist media already identifies the clip. Start this occurrence with
+        // its own audio/video resource; do not search for a related recording.
+        m_videoOccurrence=row.value("queueId").toString();
+        m_videoCandidate={{"videoId",selectedTrack(row).value("videoId")}};
+        resolveVideoMode(true);
+        return;
+    }
     inputFor(*m_backend->queue.activeOccurrence());discoverVideo();publishState();
 }
 std::optional<PlaybackLoadInput> VinylBackendSession::inputFor(const QueueOccurrence &item) {
@@ -375,19 +401,16 @@ std::optional<PlaybackLoadInput> VinylBackendSession::inputFor(const QueueOccurr
         if(m_shutdown||!m_profileActive||generation!=m_epoch||id!=m_resolvingId)return;
         if(!m_source){fail("Local audio is unavailable.");return;}
         const auto track=activeRow().value("trackId").toString();
-        if(activeRow().value("track").toMap().value("available",true)==false){fail("This track is unavailable.");return;}
+        if(activeRow().value("track").toMap().value("available",true)==false){failTrack("This track is unavailable.");return;}
         int result=-1;
         auto method=m_source->metaObject()->indexOfMethod("request(QString,QString,QString,QVariantMap)");
         const bool contextual=method>=0;
         if(!contextual)method=m_source->metaObject()->indexOfMethod("request(QString,QString,QString)");
         if(method<0){fail("The audio source cannot resolve tracks.");return;}
         auto request=m_source->metaObject()->method(method);
-        const auto edition=activeRow().value("edition").toMap();
         QVariantMap options;
-        if(edition.value("origin","local").toString()!="local"){
-            const auto browseId=edition.value("browseId",edition.value("sourceAlbum").toMap().value("browseId")).toString();
-            if(!browseId.isEmpty())options.insert("browseId",browseId);
-        }
+        const auto browseId=playbackBrowseId(activeRow());
+        if(!browseId.isEmpty())options.insert("browseId",browseId);
         const QString lane="play",operation=m_forceFallback?"resolveFallback":"resolve";
         const QGenericArgument laneArg("QString",&lane),operationArg("QString",&operation),trackArg("QString",&track);
         const QGenericArgument extra=contextual?QGenericArgument("QVariantMap",&options):QGenericArgument();
@@ -427,6 +450,7 @@ void VinylBackendSession::acceptSourceCompleted(const QString &lane,int request,
         emit preparationChanged();return;
     }
     if(lane=="play"&&request>=0&&request==m_torrentRequest) {torrentCompleted(data.toMap(),error);return;}
+    if(lane=="video-stream"&&request>=0&&request==m_prefetchRequest){prefetchCompleted(data.toMap(),error);return;}
     if(lane=="video-match"||lane=="video-stream"){videoCompleted(lane,request,data.toMap(),error);return;}
     if(lane!="play"||request<0||request!=m_request)return;
     m_request=-1;
@@ -435,21 +459,38 @@ void VinylBackendSession::acceptSourceCompleted(const QString &lane,int request,
 void VinylBackendSession::acceptAudioResource(const QVariantMap &result,const QString &error) {
     const auto *active=m_backend->queue.activeOccurrence();
     if(!active||active->occurrenceId().value()!=m_resolvingId)return;
+    if (result.value("errorCode") == "yt_dlp_required") {
+        fail(error);
+        emit resolverInstallationRequired();
+        return;
+    }
     if(!error.isEmpty()||result.value("trackId")!=activeRow().value("trackId")) {
-        fail(error.isEmpty()?"The source did not match this track.":error);return;
+        // The provider interface carries text, not typed failure codes. Known
+        // infrastructure/transport failures are global; other resolve failures
+        // belong to this occurrence and are bounded by the consecutive limit.
+        static const QRegularExpression globalFailure(
+            "helper|runtime|transport|network|connection|connect to|timed? out|timeout|"
+            "did not respond|rate.limit|too many requests|HTTP (429|5[0-9][0-9])|"
+            "fallback source is unavailable|no module named|not installed|executable|"
+            "certificate|SSL|DNS|name resolution|proxy",
+            QRegularExpression::CaseInsensitiveOption);
+        const auto message=error.isEmpty()?QString("The source did not match this track."):error;
+        if(globalFailure.match(error).hasMatch())fail(message);
+        else failTrack(message);
+        return;
     }
     QVector<PlaybackRequestHeader> headers;
     const auto fields=result.value("headers").toMap();
     for(auto it=fields.begin();it!=fields.end();++it)headers.append({it.key(),it.value().toString()});
     auto input=PlaybackLoadInput::create(result.value("url").toString(),headers);
-    if(!input.ok()){fail("The audio source is invalid.");return;}
+    if(!input.ok()){failTrack("The audio source is invalid.");return;}
     m_backend->input=*input.value;m_quality=result.value("qualityLabel","Local audio").toString();
     m_sourceKind=result.value("provider",QUrl(result.value("url").toString()).isLocalFile()?"local":"youtube").toString();
     m_audioResource=result;m_audioResource["provider"]=m_sourceKind;
     if(!result.value("fallbackReason").toString().isEmpty())m_fallbackReason=result.value("fallbackReason").toString();
     if(m_sourceKind=="youtube")m_fallbackAttempted=true;
     auto started=m_backend->coordinator.restartActive(active->occurrenceId(),*m_backend->input);
-    if(!started.ok)fail("The audio could not start.");
+    if(!started.ok)failTrack("The audio could not start.");
     publishState();
 }
 bool VinylBackendSession::torrentAvailable() const {
@@ -528,7 +569,7 @@ bool VinylBackendSession::retryPreparedAudio() {
     const auto at=position();const bool play=!m_paused;
     cancelResolution();
     if(!m_backend->coordinator.stop().ok)return false;
-    retirePlayer();beginActive(at,play);return true;
+    retirePlayer(true);beginActive(at,play);return true;
 }
 void VinylBackendSession::setNextPreparationEnabled(bool enabled) {
     if(m_preparationEnabled==enabled)return;
@@ -556,9 +597,14 @@ void VinylBackendSession::discardPreparation(const QString &retainReadyOccurrenc
 bool VinylBackendSession::validPreparedResource(const QVariantMap &resource,const QVariantMap &row) const {
     const auto text=resource.value("url").toString();
     bool ok=false;const auto expires=QUrlQuery(QUrl(text)).queryItemValue("expire").toLongLong(&ok);
-    const auto expected=selectedTrack(row).value("videoId").toString();
+    const auto track=selectedTrack(row);
+    const auto source=track.value("videoId").toString(),audio=track.value("audioVideoId").toString();
+    const auto actual=resource.value("videoId").toString();
+    static const QRegularExpression youtubeId(QStringLiteral("^[A-Za-z0-9_-]{11}$"));
+    const bool matchesAudio=youtubeId.match(audio).hasMatch()?actual==audio:
+        actual==source||(resource.value("sourceVideoId")==source&&youtubeId.match(actual).hasMatch());
     if(row.value("track").toMap().value("available",true)==false||!videoResourceUrl(text)||!ok||expires<=QDateTime::currentSecsSinceEpoch()+120
-        ||expected.isEmpty()||resource.value("videoId")!=expected||resource.value("trackId")!=row.value("trackId")
+        ||source.isEmpty()||!matchesAudio||resource.value("trackId")!=row.value("trackId")
         ||resource.value("provider")!="youtube")return false;
     QVector<PlaybackRequestHeader> headers;
     const auto fields=resource.value("headers").toMap();
@@ -576,11 +622,12 @@ void VinylBackendSession::updatePreparation() {
     if(!m_preparationRow.isEmpty())return; // one attempt per candidate; failure cannot spin/retry
     if(!m_loaded||m_paused||m_state!="playing"||seekPending()||!m_backend->preparationProgressed||position()<0.25)return;
     const auto edition=row.value("edition").toMap();
+    if(row.value("startWithVideo").toBool())return;
     if(row.value("track").toMap().value("available",true)==false||edition.value("origin","local")=="local"||!QRegularExpression("^[A-Za-z0-9_-]{11}$").match(selectedTrack(row).value("videoId").toString()).hasMatch())return;
     m_preparationRow=row;m_preparationSource=m_source;m_preparationProfile=m_profile;
     m_preparationGeneration=m_epoch;m_preparationStarted=monotonicMs();m_preparationElapsed=0;
     QVariantMap options{{"source","youtube"}};
-    const auto browseId=edition.value("browseId",edition.value("sourceAlbum").toMap().value("browseId")).toString();
+    const auto browseId=playbackBrowseId(row);
     if(!browseId.isEmpty())options["browseId"]=browseId;
     ++m_preparationStarts;m_preparationStatus="preparing";
     m_preparationRequest=requestSource("prepare-next","resolve",row.value("trackId").toString(),options);
@@ -592,6 +639,8 @@ void VinylBackendSession::resetVideo() {
     m_videoMatchRequest=-1;m_videoRequest=-1;m_videoOccurrence.clear();
     m_videoCandidate.clear();m_audioResource.clear();m_videoAudioUrl.clear();m_videoError.clear();
     m_videoActive=false;m_videoBusy=false;m_targetVideo=false;m_resumeListeningFacts=false;
+    m_startingExactVideo=false;
+    m_prefetchRequest=-1;m_videoPrefetch.clear();m_prefetchKey.clear();m_prefetchTried.clear();
     if(m_source)for(const auto &lane:{QString("video-match"),QString("video-stream")})
         QMetaObject::invokeMethod(m_source,"cancel",Qt::DirectConnection,Q_ARG(QString,lane));
     attachVideoSurface();
@@ -622,8 +671,10 @@ void VinylBackendSession::discoverVideo() {
     const auto generation=m_epoch;const auto id=m_videoOccurrence;
     QTimer::singleShot(0,this,[this,generation,id,track] {
         if(m_shutdown||generation!=m_epoch||id!=m_videoOccurrence||id!=activeRow().value("queueId"))return;
-        m_videoMatchRequest=requestSource("video-match","relatedVideo",activeRow().value("trackId").toString(),
-            {{"title",track.value("title")},{"artists",track.value("artists")},{"artistIds",track.value("artistIds")}});
+        QVariantMap options{{"title",track.value("title")},{"artists",track.value("artists")},{"artistIds",track.value("artistIds")}};
+        const auto browseId=playbackBrowseId(activeRow());
+        if(!browseId.isEmpty())options["browseId"]=browseId;
+        m_videoMatchRequest=requestSource("video-match","relatedVideo",activeRow().value("trackId").toString(),options);
     });
 }
 void VinylBackendSession::videoCompleted(const QString &lane,int request,const QVariantMap &data,const QString &error) {
@@ -636,11 +687,21 @@ void VinylBackendSession::videoCompleted(const QString &lane,int request,const Q
             &&data.value("trackId")==activeRow().value("trackId")
             &&data.value("sourceVideoId")==selectedTrack(activeRow()).value("videoId")
             &&QRegularExpression("^[A-Za-z0-9_-]{11}$").match(id).hasMatch())m_videoCandidate=data;
-        publishState();return;
+        publishState();maybePrefetchVideo();return;
     }
     if(request!=m_videoRequest)return;
     m_videoRequest=-1;
+    if (data.value("errorCode") == "yt_dlp_required") {
+        m_videoBusy = false;
+        m_videoError = error;
+        if (m_startingExactVideo) fail(error);
+        else publishState();
+        emit resolverInstallationRequired();
+        return;
+    }
     if(!error.isEmpty()||data.value("trackId")!=activeRow().value("trackId")||!commitVideoMode(m_targetVideo,data)) {
+        if(m_startingExactVideo){fail({});return;}
+        if(m_state=="error")return;
         m_videoBusy=false;
         m_videoError=m_targetVideo?"The video is unavailable. Audio is still playing.":"Audio could not be restored. Try again.";
         publishState();
@@ -661,26 +722,97 @@ void VinylBackendSession::toggleVideo() {
     }
     if((m_videoBusy&&!videoSwitchCancellable())||(!m_videoBusy&&!m_loaded)
         ||(!m_videoActive&&!hasVideo()))return;
+    QVariantMap prefetched;
     if(m_videoActive&&!m_audioResource.isEmpty()&&!resourceExpired(m_audioResource.value("url").toString()))
         commitVideoMode(false,m_audioResource);
-    else resolveVideoMode(!m_videoActive);
+    else if(!m_videoActive&&m_prefetchRequest>=0&&m_prefetchKey==prefetchKey()) {
+        // The background resolve is already running: the click adopts it.
+        m_targetVideo=true;m_videoBusy=true;m_videoError.clear();
+        m_videoRequest=m_prefetchRequest;m_prefetchRequest=-1;
+        armVideoTimeout();publishState();
+    }else if(!m_videoActive&&takeFreshPrefetch(prefetched)&&(m_targetVideo=true,m_videoError.clear(),commitVideoMode(true,prefetched)))
+        return;
+    else {
+        if(!m_videoActive)clearVideoPrefetch();
+        resolveVideoMode(!m_videoActive);
+    }
+}
+QString VinylBackendSession::prefetchKey() const {
+    const auto id=m_videoCandidate.value("videoId").toString();
+    return id.isEmpty()||m_videoOccurrence.isEmpty() ? QString() : m_videoOccurrence+"|"+id;
+}
+bool VinylBackendSession::prefetchAllowed() const {
+    // Only for a loaded catalogue song playing from YouTube audio, with the video lane idle.
+    return !m_shutdown&&m_profileActive&&m_source&&m_loaded&&!m_videoActive&&!m_videoBusy&&m_videoRequest<0
+        &&m_prefetchRequest<0&&m_request<0&&!m_startingExactVideo&&!torrentBusy()&&m_sourceKind=="youtube"
+        &&activeIndex()>=0&&!prefetchKey().isEmpty()
+        &&activeRow().value("edition").toMap().value("origin","local").toString()!="local";
+}
+void VinylBackendSession::maybePrefetchVideo() {
+    const auto key=prefetchKey();
+    if(key==m_prefetchTried||!prefetchAllowed())return;
+    m_prefetchTried=key;
+    const auto generation=m_epoch;
+    // Low priority: wait a beat after audio is up, and re-check everything first.
+    QTimer::singleShot(400,this,[this,generation,key] {
+        if(generation!=m_epoch||key!=prefetchKey()||!prefetchAllowed())return;
+        QVariantMap options{{"videoId",m_videoCandidate.value("videoId")}};
+        m_prefetchKey=key;
+        m_prefetchRequest=requestSource("video-stream","resolveVideo",activeRow().value("trackId").toString(),options);
+    });
+}
+void VinylBackendSession::prefetchCompleted(const QVariantMap &data,const QString &error) {
+    m_prefetchRequest=-1;
+    // Failure is silent: the click simply resolves as it always did.
+    if(!error.isEmpty()||m_shutdown||m_prefetchKey!=prefetchKey()||data.value("version").toInt()!=1
+        ||data.value("trackId")!=activeRow().value("trackId")
+        ||data.value("videoId")!=m_videoCandidate.value("videoId")
+        ||!data.value("hasVideo").toBool()||!data.value("hasAudio").toBool()
+        ||!videoResourceUrl(data.value("url").toString()))return;
+    m_videoPrefetch=data;m_prefetchAtMs=monotonicMs();
+}
+bool VinylBackendSession::takeFreshPrefetch(QVariantMap &resource) {
+    constexpr qint64 lifetimeMs=2*60*60*1000;
+    const auto key=prefetchKey();
+    const auto audio=m_videoPrefetch.value("audioUrl").toString();
+    // videoResourceUrl() also rejects a URL past its own expiry.
+    const bool fresh=!key.isEmpty()&&key==m_prefetchKey&&!m_videoPrefetch.isEmpty()
+        &&monotonicMs()-m_prefetchAtMs<lifetimeMs&&m_videoPrefetch.value("trackId")==activeRow().value("trackId")
+        &&videoResourceUrl(m_videoPrefetch.value("url").toString())&&(audio.isEmpty()||videoResourceUrl(audio));
+    if(fresh)resource=m_videoPrefetch;
+    else clearVideoPrefetch();
+    return fresh;
+}
+void VinylBackendSession::clearVideoPrefetch() {
+    m_videoPrefetch.clear();m_prefetchKey.clear();
 }
 void VinylBackendSession::resolveVideoMode(bool video) {
     if(m_shutdown||!m_profileActive||activeIndex()<0)return;
     m_targetVideo=video;m_videoBusy=true;m_videoError.clear();
-    const auto value=activeRow().value("trackId").toString();
-    m_videoRequest=requestSource("video-stream",video?"resolveVideo":"resolveFallback",value,
-        video?QVariantMap{{"videoId",m_videoCandidate.value("videoId")}}:QVariantMap{});
-    if(m_videoRequest<0){m_videoBusy=false;m_videoError="This source cannot play the video.";}
+    const auto row=activeRow();
+    QVariantMap options;
+    if(video)options["videoId"]=m_videoCandidate.value("videoId");
     else {
-        const auto generation=m_epoch;const auto request=m_videoRequest;
-        QTimer::singleShot(95000,this,[this,generation,request] {
-            if(generation!=m_epoch||request!=m_videoRequest)return;
-            QMetaObject::invokeMethod(m_source,"cancel",Qt::DirectConnection,Q_ARG(QString,QString("video-stream")));
-            m_videoRequest=-1;m_videoBusy=false;m_videoError="The source did not respond. Try again.";publishState();
-        });
+        const auto browseId=playbackBrowseId(row);
+        if(!browseId.isEmpty())options["browseId"]=browseId;
     }
+    m_prefetchRequest=-1;
+    m_videoRequest=requestSource("video-stream",video?"resolveVideo":"resolveFallback",row.value("trackId").toString(),options);
+    if(m_videoRequest<0) {
+        if(m_startingExactVideo){fail({});return;}
+        m_videoBusy=false;m_videoError="This source cannot play the video.";
+    }else armVideoTimeout();
     publishState();
+}
+void VinylBackendSession::armVideoTimeout() {
+    const auto generation=m_epoch;const auto request=m_videoRequest;
+    QTimer::singleShot(95000,this,[this,generation,request] {
+        if(generation!=m_epoch||request!=m_videoRequest)return;
+        QMetaObject::invokeMethod(m_source,"cancel",Qt::DirectConnection,Q_ARG(QString,QString("video-stream")));
+        m_videoRequest=-1;
+        if(m_startingExactVideo){fail({});return;}
+        m_videoBusy=false;m_videoError="The source did not respond. Try again.";publishState();
+    });
 }
 bool VinylBackendSession::commitVideoMode(bool video,const QVariantMap &resource) {
     const auto *active=m_backend->queue.activeOccurrence();if(!active)return false;
@@ -710,31 +842,61 @@ bool VinylBackendSession::commitVideoMode(bool video,const QVariantMap &resource
     if(!result.ok){m_videoBusy=false;fail("The source could not be switched.");return false;}
     emit discontinuity(m_resume);publishState();return true;
 }
-void VinylBackendSession::retirePlayer() {
+void VinylBackendSession::destroyParkedPlayer() {
+    ++m_parkSerial;
+    auto *parked=m_parkedPlayer.data();
+    m_parkedPlayer=nullptr;
+    if(parked)parked->deleteLater();
+}
+void VinylBackendSession::retirePlayer(bool park) {
     const bool wasLoaded=m_loaded;
     m_loaded=false;m_backend->entries.clear();m_backend->seeks.clear();m_backend->physicalSeek.reset();m_backend->earlySeekRestart.reset();m_seekAccepted=false;
     m_backend->listenRecorder.reset();m_backend->listens.reset();
+    // Every timer and callback of the retired load is fenced by this serial,
+    // because a parked core keeps the same object identity across loads.
+    ++m_loadSerial;
     auto *old=m_player.data();m_player=nullptr;
+    // Video cores own a render surface and are never reused.
+    const bool keep=park&&!m_shutdown&&m_profileActive&&!m_playerVideo&&!m_videoActive;
+    if(!keep)destroyParkedPlayer();
     if(old){
         // A new core still reports constructor defaults until its observers run.
         if(wasLoaded){m_playerVolume=old->volume();m_playerMute=old->mute();m_playerSpeed=old->speed();}
-        disconnect(old,nullptr,this,nullptr);old->setPause(true);old->stopPlayback();old->deleteLater();}
+        disconnect(old,nullptr,this,nullptr);old->setPause(true);old->stopPlayback();
+        if(keep){
+            destroyParkedPlayer();
+            m_parkedPlayer=old;
+            // A parked core that is never reused must not linger.
+            const auto serial=m_parkSerial;
+            QTimer::singleShot(120000,this,[this,serial]{
+                if(serial==m_parkSerial)destroyParkedPlayer();
+            });
+        }else old->deleteLater();
+    }
+    m_playerVideo=false;
 }
 void VinylBackendSession::loadFile(const PlaybackWorkToken &token,const QString &resource,const QString &options) {
     loadFileWithHeaders(token,resource,{},options);
 }
 void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,const QString &resource,
     const QVector<PlaybackRequestHeader> &headers,const QString &options) {
-    retirePlayer();
-    auto *item=new MpvItem(qobject_cast<QQuickItem *>(m_surface.data()));
-    if(!item->parent())item->setParent(this);
-    item->setObjectName("vinylMpvPlayer");item->setSize({1,1});item->setVisible(false);m_player=item;
+    retirePlayer(true);
+    if(m_videoActive)destroyParkedPlayer();
+    auto *item=m_parkedPlayer.data();
+    m_parkedPlayer=nullptr;++m_parkSerial;
+    if(!item){
+        item=new MpvItem(qobject_cast<QQuickItem *>(m_surface.data()));
+        if(!item->parent())item->setParent(this);
+        item->setObjectName("vinylMpvPlayer");item->setSize({1,1});item->setVisible(false);
+    }
+    m_player=item;m_playerVideo=m_videoActive;
     attachVideoSurface();
     m_backend->seeks.bindWork(token);
     const auto generation=m_epoch;
-    connect(item,&MpvItem::nativePlaybackEvent,this,[this,item,token,generation](
+    const auto serial=m_loadSerial;
+    connect(item,&MpvItem::nativePlaybackEvent,this,[this,item,token,generation,serial](
         const QString &kind,qint64 entry,double position,double duration,quint64 load,qint64 observedMs,quint64 observationSerial) {
-        if(m_shutdown||!m_profileActive||m_player!=item||generation!=m_epoch||load!=item->playbackGeneration())return;
+        if(m_shutdown||!m_profileActive||m_player!=item||serial!=m_loadSerial||generation!=m_epoch||load!=item->playbackGeneration())return;
         if(kind=="loaded") {
             if(!m_backend->entries.bind(entry,token)){fail("The playback identity could not be confirmed.");return;}
             if(m_sourceKind=="torrent") {
@@ -750,20 +912,22 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
                     ||(!album.isEmpty()&&musicIdentity(album)!=musicIdentity(edition.value("name").toString()))||artistMismatch
                     ||(duration>0&&row.value("seconds").toDouble()>0&&std::abs(duration-row.value("seconds").toDouble())>2.0);
                 if(mismatch){
-                    QTimer::singleShot(0,this,[this,item,generation]{
-                        if(m_player==item&&generation==m_epoch&&!tryFallback("Torrent audio metadata did not match the requested recording."))
-                            fail("The audio did not match this recording.");
+                    QTimer::singleShot(0,this,[this,item,generation,serial]{
+                        if(m_player==item&&serial==m_loadSerial&&generation==m_epoch&&!tryFallback("Torrent audio metadata did not match the requested recording."))
+                            failTrack("The audio did not match this recording.");
                     });return;
                 }
             }
             if(!m_backend->coordinator.engineLoaded(token).ok)return;
+            m_consecutiveUnavailable=0;
             m_loaded=true;m_state="playing";m_videoBusy=false;m_preparedAudioActive=false;
+            m_startingExactVideo=false;
             m_lastProgress=0;m_lastProgressMs=monotonicMs();
             if(std::isfinite(duration)&&duration>0){m_duration=duration;m_backend->callbacks.durationObserved(token,duration);}
             m_resume=std::clamp(m_resume,0.0,std::max(0.0,m_duration-0.1));
             if(m_resume>0&&!m_backend->physicalSeek)m_backend->adapter.seek(qRound64(m_resume*1000));
             if(m_resumeListeningFacts){m_resumeListeningFacts=false;beginListeningFacts();}
-            publishState();
+            publishState();maybePrefetchVideo();
         }else if(kind=="seek-start"||kind=="seek-loaded") {
             if(observationSerial>m_backend->seekObservationFence) {
                 m_backend->seekStartSerial=observationSerial;
@@ -780,12 +944,12 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
         }else if(kind.startsWith("ended-")){
             auto work=m_backend->entries.tokenFor(entry);if(!work||*work!=token)return;
             if(kind=="ended-eof")naturalEnd(*work);
-            else if(kind=="ended-error"&&!retryPreparedAudio()&&!tryFallback("Torrent audio could not be decoded or played."))fail("The audio could not be decoded or played. Retry this track.");
+            else if(kind=="ended-error"&&!retryPreparedAudio()&&!tryFallback("Torrent audio could not be decoded or played."))failTrack("The audio could not be decoded or played. Retry this track.");
         }
     });
-    connect(item,&MpvItem::trackedSeekReply,this,[this,item,token](quint64 serial,bool success,quint64 load,quint64 observationFence) {
-        if(m_player!=item||load!=item->playbackGeneration()||!m_backend->physicalSeek
-            ||m_backend->physicalSeek->sequence()!=serial||m_backend->physicalSeek->workToken()!=token)return;
+    connect(item,&MpvItem::trackedSeekReply,this,[this,item,token,serial](quint64 seekSerial,bool success,quint64 load,quint64 observationFence) {
+        if(m_player!=item||serial!=m_loadSerial||load!=item->playbackGeneration()||!m_backend->physicalSeek
+            ||m_backend->physicalSeek->sequence()!=seekSerial||m_backend->physicalSeek->workToken()!=token)return;
         if(success){
             m_seekAccepted=true;
             m_backend->seekObservationFence=observationFence;
@@ -802,27 +966,29 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
             if(!tryFallback("Torrent audio seek failed.",target))fail("The seek failed. Retry this track.");
         }
     });
-    connect(item,&MpvItem::positionChanged,this,[this,item,token,generation] {
-        if(m_player!=item||generation!=m_epoch||!m_loaded)return;
+    connect(item,&MpvItem::positionChanged,this,[this,item,token,generation,serial] {
+        if(m_player!=item||serial!=m_loadSerial||generation!=m_epoch||!m_loaded)return;
         const auto at=item->position();
         if(!m_paused&&m_backend->preparationPosition>=0&&at>m_backend->preparationPosition+0.05)
             m_backend->preparationProgressed=true;
         m_backend->preparationPosition=at;
-        m_backend->callbacks.positionObserved(token,at);publishState();
+        m_backend->callbacks.positionObserved(token,at);
+        emit positionChanged();
     });
-    connect(item,&MpvItem::durationChanged,this,[this,item,token,generation] {
-        if(m_player!=item||generation!=m_epoch||!m_loaded||item->duration()<=0)return;
-        m_duration=item->duration();m_backend->callbacks.durationObserved(token,m_duration);publishState();
+    connect(item,&MpvItem::durationChanged,this,[this,item,token,generation,serial] {
+        if(m_player!=item||serial!=m_loadSerial||generation!=m_epoch||!m_loaded||item->duration()<=0)return;
+        m_duration=item->duration();m_backend->callbacks.durationObserved(token,m_duration);
+        emit durationChanged();
     });
-    connect(item,&MpvItem::pauseChanged,this,[this,item,token,generation] {
-        if(m_player!=item||generation!=m_epoch||!m_loaded||m_state!="playing")return;
+    connect(item,&MpvItem::pauseChanged,this,[this,item,token,generation,serial] {
+        if(m_player!=item||serial!=m_loadSerial||generation!=m_epoch||!m_loaded||m_state!="playing")return;
         if(m_backend->callbacks.pauseObserved(token,item->pause()).ok) {
             listeningPauseTransition(item->pause());
             m_paused=item->pause();publishState();
         }
     });
-    connect(item,&MpvItem::playbackError,this,[this,item,generation](const QString &,const QString &) {
-        if(m_player==item&&generation==m_epoch&&!retryPreparedAudio()&&!tryFallback("Torrent audio could not be decoded or played."))fail("The audio could not be decoded or played. Retry this track.");
+    connect(item,&MpvItem::playbackError,this,[this,item,generation,serial](const QString &,const QString &) {
+        if(m_player==item&&serial==m_loadSerial&&generation==m_epoch&&!retryPreparedAudio()&&!tryFallback("Torrent audio could not be decoded or played."))failTrack("The audio could not be decoded or played. Retry this track.");
     });
     QVariantMap fields;for(const auto &header:headers)fields.insert(header.name,header.value);
     // This first host adapter admits whole local files. Never silently discard a
@@ -832,12 +998,15 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
     // shared 32 MiB video setting can therefore read most of a song instead of
     // requesting its target range, and block on missing torrent pieces. Use
     // mpv's ordinary 128 KiB stream buffer in Vinyl's private audio core.
+    // A reused core keeps the last value, so set it for every load.
     if(QUrl(resource).scheme().startsWith("http"))
         item->setProperty(QStringLiteral("stream-buffer-size"),128*1024);
+    else
+        item->setProperty(QStringLiteral("stream-buffer-size"),QStringLiteral("32MiB"));
     item->setProperty(QStringLiteral("audio-files"),m_videoActive&&!m_videoAudioUrl.isEmpty()?QStringList{m_videoAudioUrl}:QStringList{});
     item->setVolume(m_playerVolume);item->setMute(m_playerMute);item->setSpeed(m_playerSpeed);
-    const auto load=[this,item,generation,resource,fields] {
-        if(m_player!=item||generation!=m_epoch||m_shutdown)return;
+    const auto load=[this,item,generation,serial,resource,fields] {
+        if(m_player!=item||serial!=m_loadSerial||generation!=m_epoch||m_shutdown)return;
         item->loadFileWithHeaders(resource,fields);item->setPause(m_paused);
     };
     // libmpv's video output needs the FBO/render context. An invisible audio
@@ -847,8 +1016,8 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
             Qt::ConnectionType(Qt::QueuedConnection|Qt::SingleShotConnection));
         item->update();
     }else load();
-    QTimer::singleShot(15000,this,[this,item,generation] {
-        if(m_player==item&&generation==m_epoch&&!m_loaded&&!tryFallback("Torrent audio did not start in time."))fail("The audio did not start in time. Retry this track.");
+    QTimer::singleShot(15000,this,[this,item,generation,serial] {
+        if(m_player==item&&serial==m_loadSerial&&generation==m_epoch&&!m_loaded&&!tryFallback("Torrent audio did not start in time."))failTrack("The audio did not start in time. Retry this track.");
     });
     publishState();
 }
@@ -859,6 +1028,7 @@ void VinylBackendSession::setPaused(const PlaybackWorkToken &,bool paused) {
     if(m_player)m_player->setPropertyAsync(QStringLiteral("pause"),paused);
 }
 bool VinylBackendSession::tryFallback(const QString &reason,std::optional<double> resume) {
+    if(m_startingExactVideo)return false;
     if(m_videoActive&&!m_shutdown&&m_profileActive&&activeIndex()>=0) {
         m_videoError="The video could not play. Returning to audio.";
         // Repeated errors must not replace an in-flight audio recovery.
@@ -881,7 +1051,7 @@ bool VinylBackendSession::tryFallback(const QString &reason,std::optional<double
     const auto at=resume.value_or(position());const bool play=!m_paused;
     endPlayback("stop");cancelResolution();
     if(!m_backend->coordinator.stop().ok)return false;
-    retirePlayer();m_fallbackAttempted=true;m_fallbackReason=reason;m_sourceKind="youtube";
+    retirePlayer(true);m_fallbackAttempted=true;m_fallbackReason=reason;m_sourceKind="youtube";
     beginActive(at,play,true);return true;
 }
 void VinylBackendSession::seekExact(const PlaybackSeekCommand &command,double) {
@@ -907,7 +1077,20 @@ void VinylBackendSession::observeSeekRestart(const PlaybackWorkToken &token,qint
     if(advance->nextPhysical)dispatchSeek(*advance->nextPhysical);
     publishState();
 }
-void VinylBackendSession::stop(const PlaybackWorkToken &) { retirePlayer(); }
+void VinylBackendSession::stop(const PlaybackWorkToken &) { retirePlayer(true); }
+void VinylBackendSession::setVolume(int value) {
+    value=qBound(0,value,100);
+    if(m_playerVolume==value)return;
+    m_playerVolume=value;
+    if(m_player)m_player->setVolume(value);
+    emit volumeChanged();
+}
+void VinylBackendSession::setMute(bool value) {
+    if(m_playerMute==value)return;
+    m_playerMute=value;
+    if(m_player)m_player->setMute(value);
+    emit volumeChanged();
+}
 void VinylBackendSession::setPaused(bool paused) {
     if(m_shutdown||!m_profileActive||activeIndex()<0)return;
     if(!paused&&!m_loaded&&m_state!="finding"){beginActive(m_state=="ended"?0:position());return;}
@@ -946,15 +1129,48 @@ void VinylBackendSession::naturalEnd(const PlaybackWorkToken &token) {
     if(activeIndex()+1<m_backend->queue.size()||m_repeat=="all"){next(1);return;}
     m_backend->callbacks.ended(token);m_resume=m_duration;m_loaded=false;m_paused=true;m_state="ended";publishState();
 }
+void VinylBackendSession::setSkippedNotice(const QString &notice) {
+    const auto serial=++m_noticeSerial;
+    m_skippedNotice=notice;
+    emit skippedNoticeChanged();
+    if(!notice.isEmpty())QTimer::singleShot(8000,this,[this,serial] {
+        if(serial==m_noticeSerial)setSkippedNotice({});
+    });
+}
+void VinylBackendSession::failTrack(const QString &message) {
+    if(m_shutdown||!m_profileActive||activeIndex()<0)return;
+    const int size=m_backend->queue.size();
+    int index=activeIndex()+m_failureDirection;
+    const bool canAdvance=size>1&&((index>=0&&index<size)||m_repeat=="all");
+    if(m_startingExactVideo||!canAdvance||++m_consecutiveUnavailable>=3){fail(message);return;}
+    index=(index+size)%size;
+    const bool play=!m_paused;
+    const auto title=activeRow().value("title",activeRow().value("track").toMap().value("title")).toString();
+    // Existing "failure" is truthful and understood by Activity's action
+    // contract. Never report a natural EOF or a user skip for unavailable audio.
+    endPlayback("failure");
+    cancelResolution();
+    if(!m_backend->coordinator.stop().ok){fail("The previous queue occurrence could not be retired.");return;}
+    m_backend->queue.activate(m_backend->queue.items()[index].occurrenceId());
+    m_listeningOrigin=m_radioContext.isEmpty()?"album-continuation":"radio";
+    setSkippedNotice(tr("Skipped %1: not available.").arg(title));
+    emit queueChanged();
+    beginActive(0,play);
+}
 void VinylBackendSession::fail(const QString &message) {
-    endPlayback("failure");m_error=message;m_state="error";m_paused=true;
-    if(m_backend->session.activeWorkToken())m_backend->callbacks.failed(*m_backend->session.activeWorkToken(),"host_failure",message);
+    setSkippedNotice({});
+    endPlayback("failure");
+    m_error=m_startingExactVideo?tr("This video could not be played."):message;
+    m_state="error";m_paused=true;
+    if(m_backend->session.activeWorkToken())m_backend->callbacks.failed(*m_backend->session.activeWorkToken(),"host_failure",m_error);
+    if(m_startingExactVideo){resetVideo();retirePlayer();}
     if(m_player)m_player->setPause(true);publishState();
 }
-void VinylBackendSession::retry() { if(activeIndex()>=0){const auto at=position();cancelResolution();
+void VinylBackendSession::retry() { if(activeIndex()>=0){m_consecutiveUnavailable=0;const auto at=position();cancelResolution();
     if(m_state=="error"&&m_sourceKind=="youtube")invalidatePlaybackTransport();
     if(!m_backend->coordinator.stop().ok){fail("The previous queue occurrence could not be retired.");return;}beginActive(at);} }
 void VinylBackendSession::suspend() {
+    m_consecutiveUnavailable=0;m_failureDirection=1;setSkippedNotice({});
     const auto at=position();endPlayback("stop");cancelResolution();m_backend->coordinator.stop();retirePlayer();
     m_resume=at;m_paused=true;m_state=activeIndex()>=0?"paused":"idle";publishState();
 }
@@ -1082,6 +1298,13 @@ void VinylBackendSession::endPlayback(const QString &reason) {
     m_endingReason=reason;emit playbackEnding(reason=="natural-eof");
     endListeningFacts(reason=="natural-eof");
 }
+void VinylBackendSession::setAlbumCorrection(const QString &videoId,const QString &albumName) {
+    const auto name=albumName.trimmed().left(300);
+    if(videoId.isEmpty()||name.isEmpty()||m_albumCorrections.value(videoId)==name)return;
+    if(m_albumCorrections.size()>=256)m_albumCorrections.clear();
+    m_albumCorrections.insert(videoId,name);
+    emit lyricsContextChanged();
+}
 QVariantMap VinylBackendSession::lyricsContext() const {
     if(!m_profileActive||m_shutdown)return {};
     const auto row=activeRow(),edition=row.value("edition").toMap(),album=edition.value("sourceAlbum").toMap();
@@ -1092,7 +1315,9 @@ QVariantMap VinylBackendSession::lyricsContext() const {
     auto artists=track.value("artists").toStringList();
     if(artists.isEmpty())artists=edition.value("artists").toStringList();
     auto albumName=track.value("albumName").toString();
-    if(albumName.isEmpty()&&album.value("type")!="Song"&&album.value("type")!="Playlist")
+    const auto corrected=m_albumCorrections.value(track.value("videoId").toString());
+    if(!corrected.isEmpty())albumName=corrected;
+    else if(albumName.isEmpty()&&album.value("type")!="Song"&&album.value("type")!="Playlist")
         albumName=edition.value("name").toString();
     QVariantMap result{{"recording",recording},{"occurrenceId",row.value("queueId")},{"profileScope",m_profile},
         {"trackName",track.value("title")},{"artistName",artists.join(", ")},{"artistNames",artists},
@@ -1133,14 +1358,31 @@ QVariantMap VinylBackendSession::listeningIdentity() const {
         if(!release.isEmpty())result["releaseRef"]=release;
     }
     QVariantList artists;
-    auto ids=track.value("artistIds").toStringList();if(ids.isEmpty())ids=album.value("artistIds").toStringList();
-    for(const auto &id:ids) {
+    QVariantMap artistNames;
+    const auto albumIds=album.value("artistIds").toStringList();
+    const auto albumNames=album.value("artists").toStringList();
+    const auto trackIds=track.value("artistIds").toStringList();
+    const auto trackNames=track.value("artists").toStringList();
+    const auto &ids=trackIds.isEmpty()?albumIds:trackIds;
+    for(qsizetype i=0;i<ids.size();++i) {
+        const auto &id=ids[i];
         const bool artistYt=id.startsWith("ytm:artist:");
+        const auto itemId=artistYt?id.mid(11):id;
         const auto ref=VinylRecommendationIdentity::fromCatalogue({{"kind","artist"},{"provider",artistYt?"youtube-music":"local"},
-            {"providerId",artistYt?id.mid(11):id}}).value("ref").toMap();
-        if(!ref.isEmpty() && !artists.contains(ref))artists.append(ref);
+            {"providerId",itemId}}).value("ref").toMap();
+        if(ref.isEmpty()||artists.contains(ref))continue;
+        artists.append(ref);
+        if(!artistYt)continue;
+        auto name=VinylRecommendationIdentity::artistDisplayName(trackIds.isEmpty()?QString():trackNames.value(i),itemId);
+        const auto albumIndex=albumIds.indexOf(id);
+        if(name.isEmpty()&&albumIndex>=0)
+            name=VinylRecommendationIdentity::artistDisplayName(albumNames.value(albumIndex),itemId);
+        if(!name.isEmpty())artistNames.insert(itemId,name);
     }
-    result["artistRefs"]=artists;return result;
+    result["artistRefs"]=artists;
+    // Display metadata travels with the local play fact, not inside typed refs.
+    if(!artistNames.isEmpty())result["artistNames"]=artistNames;
+    return result;
 }
 void VinylBackendSession::beginListeningFacts() {
     m_backend->listenRecorder.reset();m_backend->listens.reset();
@@ -1230,8 +1472,17 @@ bool VinylBackendSession::setSavedAlbum(const QVariantMap &input,bool saved) {
     if(entry.value("id").toString().isEmpty()||entry.value("id")!=album.value("id"))return false;
     // Saving changes membership, never deletes the local catalogue/source record.
     payload["saved"]=saved;entry["payload"]=payload;
-    const auto index=m_collection->metaObject()->indexOfMethod("add(QString,QVariantMap)");
-    if(index<0)return false;
+    auto index=m_collection->metaObject()->indexOfMethod("add(QString,QVariantMap)");
+    if(index<0) {
+        // Match the QVariant Collection port accepted by personal mutations.
+        index=m_collection->metaObject()->indexOfMethod("add(QVariant,QVariant)");
+        if(index<0)return false;
+        QVariant value;
+        const bool invoked=m_collection->metaObject()->method(index).invoke(
+            m_collection,Qt::DirectConnection,Q_RETURN_ARG(QVariant,value),
+            Q_ARG(QVariant,QVariant(QStringLiteral("Vinyl"))),Q_ARG(QVariant,QVariant(entry)));
+        return invoked && value.toBool();
+    }
     auto method=m_collection->metaObject()->method(index);
     bool result=false;
     if(method.returnMetaType().id()==QMetaType::QVariant){

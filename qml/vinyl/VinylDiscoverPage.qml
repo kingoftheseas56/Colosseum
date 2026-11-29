@@ -26,36 +26,102 @@ Item {
         profileGeneration: root.session ? root.session.profileGeneration || 0 : 0
         onResetRequested: {
             if(!root.componentReady)return;
+            portraits.clear();
             browser.cancelPageRequest();browser.fetchGen++;
             browser.items=[];browser.typeStates=({});browser.noticeText="";
             Qt.callLater(browser.reloadCurrent);
+        }
+    }
+    // Like Theatre's poster wall, keep the decode in Qt's pixmap cache. A
+    // recycled card drops its reference, so pin the 64 most recent decodes at
+    // the same URL/size. These invisible Images share the existing pixmaps.
+    Item {
+        id: portraits
+        visible: false
+        property var goodSources: new Map()
+        property var pins: new Map()
+        function lastGood(id) { return goodSources.get(id) || ""; }
+        function remember(id, source, size) {
+            goodSources.set(id, String(source));
+            var key = String(source) + "\n" + size.width + "x" + size.height;
+            var pin = pins.get(key);
+            if (pin) {
+                pins.delete(key);
+            } else {
+                pin = pinFactory.createObject(portraits, {source: source, sourceSize: size});
+            }
+            pins.set(key, pin);
+            if (pins.size > 64) {
+                var oldest = pins.keys().next().value;
+                pins.get(oldest).destroy();
+                pins.delete(oldest);
+            }
+        }
+        function clear() {
+            goodSources = new Map();
+            pins.forEach(pin => pin.destroy());
+            pins.clear();
+        }
+        Component {
+            id: pinFactory
+            Image {
+                cache: true
+                asynchronous: true
+                fillMode: Image.PreserveAspectCrop
+            }
         }
     }
     DiscoverBrowser {
         id: browser
         anchors.fill: parent
         automationPrefix: "vinyl"
+        modalFilterPopup: false
+        catalogTitleInByline: true
+        preserveFiltersOnCatalogChange: true
         adapter: music
         active: root.active && root.profileReady
         pageFlick: root.pageFlick
         backdrop: root.backdrop
         fallbackType: "songs"
         posterVisualProfile: "gallery"
+        fixedGalleryWidth: true
+        // Keep the 196 px tile on desktop, shrinking all three columns together in narrow windows.
+        wallPosterWidth: Math.max(1, Math.min(196, Math.floor((width - contentLeft) / 3) - 20))
+        reuseCardDelegates: true
+        cardDelegateCaptionHeight: 55 // 196 × 251 at the standard card width
+        cardDelegateDrawsFocus: true
+        cardDelegate: Component {
+            VinylItemCard {
+                id: widget
+                objectName: parent.objectName + "_widget"
+                item: (parent.modelItem && parent.modelItem.raw) || ({})
+                focusEnabled: false
+                keyboardFocused: parent.keyboardFocused
+                portraitCache: portraits
+                // Grow into the cell gaps, not past the clipped grid's top/left edge.
+                transformOrigin: Item.TopLeft
+                worldData: QtObject {
+                    readonly property var session: root.session
+                    function artwork(cover) { return cover || ""; }
+                    function activate(item) { widget.parent.open(); }
+                }
+            }
+        }
         textNoCatalogue: qsTr("No music charts are available.")
         textCatalogueEmpty: qsTr("This chart returned no music.")
-        textFilterEmpty: qsTr("This chart returned no music.")
+        textFilterEmpty: qsTr("No music matches this genre.")
         onItemOpenRequested: item => root.worldData.activate(item.raw)
-        onFetchGenChanged: music.cancelArt()
-        onActiveChanged: if(!active) music.cancelArt()
-
-        // Preserve the language when the shared picker selects a list.
-        function _applyFilterKey(encoded) {
-            if(!encoded.length) { clearFilter(); return; }
-            var split=encoded.indexOf(_filterSep);
-            var group=encoded.substring(0,split);
-            var key=encoded.substring(split+_filterSep.length);
-            if(group===music.languageGroup && key!==filters[group]) filters=({});
-            setFilter(group,key);
+        onFetchGenChanged: {
+            music.cancelArt();
+            Qt.callLater(music.resumeWeekArt);
         }
+        onActiveChanged: if(active) Qt.callLater(music.resumeWeekArt); else music.cancelArt()
+
+        // A failed catalogue read is the banner's Retry control alone: no sentence is fed to the
+        // house browser (its offline and missing-catalogue banners stay silent for Vinyl).
+        textPageRetry: qsTr("Retry")
+        textPageFailed: ""
+        offlineWarning: ""
+        noticeMissingFormat: ""
     }
 }

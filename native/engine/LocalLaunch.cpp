@@ -34,6 +34,20 @@ QString sourceFileName(const QString& path)
 #endif
     return QFileInfo(path).fileName();
 }
+
+bool canReadComic(const QString& path, MangaTankoban::ComicArchive::Error* error)
+{
+    const auto pages = MangaTankoban::ComicArchive::imageEntries(path, error);
+    if (pages.isEmpty()) return false;
+    if (!MangaTankoban::ComicArchive::isRar(path)) return true;
+    const auto data = MangaTankoban::ComicArchive::readEntry(path, pages.first().name, error);
+    if (!data.isEmpty()) return true;
+    if (error && error->state.isEmpty()) {
+        error->state = QStringLiteral("archive-unreadable");
+        error->detail = QStringLiteral("The first RAR comic page could not be read");
+    }
+    return false;
+}
 }
 
 LocalLaunch::Family LocalLaunch::classify(const QString& path)
@@ -42,6 +56,7 @@ LocalLaunch::Family LocalLaunch::classify(const QString& path)
     case VaultKit::MediaKind::Comic: return Family::Comic;
     case VaultKit::MediaKind::Book:  return Family::Book;
     case VaultKit::MediaKind::Video: return Family::Video;
+    case VaultKit::MediaKind::Audio: return Family::Audio;
     case VaultKit::MediaKind::Unknown: break;
     }
     return Family::Unknown;
@@ -53,6 +68,7 @@ QString LocalLaunch::familyName(Family f)
     case Family::Comic: return QStringLiteral("comic");
     case Family::Book:  return QStringLiteral("book");
     case Family::Video: return QStringLiteral("video");
+    case Family::Audio: return QStringLiteral("audio");
     case Family::Unknown: break;
     }
     return QStringLiteral("unknown");
@@ -73,13 +89,7 @@ QString LocalLaunch::rejectName(Reject r)
 bool LocalLaunch::validateComic(const QString& path)
 {
     const QString ext = QFileInfo(sourceFileName(path)).suffix().toLower();
-    // VaultPageStore and the current comic reader can enumerate CBZ pages only. A CBR is still
-    // classified as comic by VaultKit for shelving, but launch must fail closed until a real CBR
-    // backend exists. Extension-only admission creates a session that cannot render a single page.
-    if (ext != QLatin1String("cbz"))
-        return false;
-    QString err;
-    return !MangaTankoban::CbzArchive::imageEntries(path, &err).isEmpty();
+    return (ext == QLatin1String("cbz") || ext == QLatin1String("cbr")) && canReadComic(path, nullptr);
 }
 
 bool LocalLaunch::validateVideo(const QString& path)
@@ -139,16 +149,16 @@ LocalLaunch::Route LocalLaunch::route(const QString& path)
     r.family = classify(path);
     switch (r.family) {
     case Family::Comic: {
-        const QString ext = QFileInfo(sourceFileName(path)).suffix().toLower();
-        r.accepted = validateComic(path);
+        MangaTankoban::ComicArchive::Error error;
+        r.accepted = canReadComic(path, &error);
         if (r.accepted) {
             r.reject = Reject::None;
-        } else if (ext == QLatin1String("cbr")) {
+        } else if (error.state == QLatin1String("archive-unavailable")) {
             r.reject = Reject::Unsupported;
-            r.detail = QStringLiteral("CBR reading is not available in the current comic reader");
         } else {
             r.reject = Reject::Corrupt;
         }
+        if (error.state.startsWith(QLatin1String("archive-"))) r.detail = error.detail;
         break;
     }
     case Family::Book: {
@@ -168,6 +178,11 @@ LocalLaunch::Route LocalLaunch::route(const QString& path)
     case Family::Video:
         r.accepted = validateVideo(path);
         r.reject = r.accepted ? Reject::None : Reject::NoDecoder;
+        break;
+    case Family::Audio:
+        // The OS audio handler owns decoding. Build a route only for a readable file.
+        r.accepted = fi.isFile() && fi.isReadable();
+        r.reject = r.accepted ? Reject::None : Reject::NotFound;
         break;
     case Family::Unknown:
         r.accepted = false;
@@ -226,6 +241,9 @@ QVariantMap LocalLaunch::routeMap(const QString& path, const Route& r) const
     m[QStringLiteral("vaultId")]  = r.vaultId;
     m[QStringLiteral("detail")]   = r.detail;
     m[QStringLiteral("title")]    = cleanFileTitle(path);
+    if (r.family == Family::Audio && r.accepted)
+        m[QStringLiteral("openUrl")] = path.startsWith(QLatin1String("content://"))
+            ? QUrl(path) : QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath());
     // Identity is a GUI-owned state machine: observeFile() may create aliases,
     // remember a ceremony, and persist identity.json. Keep this small stateful
     // step on the owner thread; only backend admission runs in the worker.

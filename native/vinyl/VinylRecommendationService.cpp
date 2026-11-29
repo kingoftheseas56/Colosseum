@@ -1,4 +1,5 @@
 #include "VinylRecommendationService.h"
+#include "VinylRecommendationIdentity.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMetaMethod>
@@ -23,6 +24,9 @@ VinylRecommendationService::VinylRecommendationService(QObject *parent,std::func
     m_results={{"items",QVariantList()},{"nextCursor",QVariantMap()},{"query",""},{"status","idle"},{"error",""}};
     initializeHome(std::move(clock));
 }
+QString VinylRecommendationService::artistKey(const QString &provider, const QString &id) {
+    return QString::fromUtf8(QJsonDocument(QJsonArray{provider,"artist",id}).toJson(QJsonDocument::Compact));
+}
 QVariantMap VinylRecommendationService::artist(const QVariantMap &raw) {
     QString provider=raw.value("provider").toString(),id=raw.value("providerId").toString();
     const QString oldId=raw.value("id").toString();
@@ -34,11 +38,10 @@ QVariantMap VinylRecommendationService::artist(const QVariantMap &raw) {
     if((id.isEmpty()&&!legacy)||id.size()>4096||id.contains(QChar(0)))return {};
     if(provider=="youtube-music"&&!legacy&&!QRegularExpression("^UC[A-Za-z0-9_-]{22}$").match(id).hasMatch())return {};
     if(provider!="youtube-music"&&provider!="local"&&provider!="musicbrainz")return {};
-    const QString key=QString::fromUtf8(QJsonDocument(QJsonArray{provider,"artist",id}).toJson(QJsonDocument::Compact));
+    const QString key=artistKey(provider,id);
     if(raw.contains("key")&&raw.value("key").toString()!=key)return {};
-    QString name=raw.value("name",raw.value("title",raw.value("artist"))).toString();
-    if(name.isEmpty())name=id;
-    if(name.size()>4096||name.contains(QChar(0)))return {};
+    const auto name=VinylRecommendationIdentity::artistDisplayName(raw.value("name",raw.value("title",raw.value("artist"))),id);
+    if(name.isEmpty())return {};
     const QString image=raw.value("image",raw.value("cover")).toString();
     if(image.size()>16384||image.contains(QChar(0)))return {};
     QVariantMap out{{"key",key},{"id",key},{"kind","artist"},{"provider",provider},{"providerId",id},
@@ -74,8 +77,7 @@ int VinylRecommendationService::uniqueTasteArtistCount(const QVariantList &value
     return identities.size();
 }
 bool VinylRecommendationService::canEnterVinyl() const {
-    return m_active && m_preferences && m_preferences->property("vinylTasteAnswered").toBool()
-        && uniqueTasteArtistCount(m_saved)>=minimumArtists();
+    return m_active && !m_scope.isEmpty();
 }
 int VinylRecommendationService::draftArtistCount() const {
     return uniqueTasteArtistCount(m_draft);
@@ -90,6 +92,7 @@ void VinylRecommendationService::cancelSearch() {
     if(m_results.value("status")=="loading"){m_results["status"]=m_results.value("items").toList().isEmpty()?"idle":"ready";emit resultsChanged();}
 }
 void VinylRecommendationService::invalidate() {
+    invalidateLibraryHistory();
     clearHomeProfile();
     cancelSearch();m_query.clear();m_cursor.clear();m_draft.clear();m_saved.clear();m_state="unanswered";m_error.clear();
     m_results={{"items",QVariantList()},{"nextCursor",QVariantMap()},{"query",""},{"status","idle"},{"error",""}};
@@ -104,6 +107,8 @@ void VinylRecommendationService::setPreferences(QObject *value) {
             connect(value,SIGNAL(vinylFeedbackChanged()),this,SLOT(historyInputsChanged()));
         if(value->metaObject()->indexOfSignal("vinylRecommendationExposureChanged()")>=0)
             connect(value,SIGNAL(vinylRecommendationExposureChanged()),this,SLOT(historyInputsChanged()));
+        if(value->metaObject()->indexOfSignal("vinylCratePinsChanged()")>=0)
+            connect(value,SIGNAL(vinylCratePinsChanged()),this,SLOT(historyInputsChanged()));
     }loadPreferences();
 }
 void VinylRecommendationService::setProfileScope(const QString &value){if(m_scope==value)return;invalidate();m_scope=value;loadPreferences();}
@@ -113,18 +118,16 @@ void VinylRecommendationService::loadPreferences() {
     if(!m_active||m_committing)return;
     m_saved=m_preferences?uniqueArtists(plain(m_preferences->property("vinylTasteArtists")).toList()):QVariantList();
     const bool answered=m_preferences&&m_preferences->property("vinylTasteAnswered").toBool();
-    m_state=answered?(canEnterVinyl()?"answered":"draft"):"unanswered";
+    m_state=answered?"answered":"unanswered";
     m_draft=m_saved;homeSeedsChanged();emit stateChanged();
 }
 void VinylRecommendationService::setSuggestions(const QVariantList &values){m_suggestions=uniqueArtists(values);if(m_query.isEmpty()&&m_results.value("status")!="loading"){m_results["items"]=m_suggestions;emit resultsChanged();}}
 void VinylRecommendationService::beginHomeVisit(){
     if(!m_active||m_scope.isEmpty())return;
     visitHome();
-    if(m_state=="unanswered"){m_state="draft";m_draft=m_saved;emit stateChanged();}
-    if(m_state=="draft"&&m_results.value("status")!="loading")searchArtists("");
 }
 void VinylRecommendationService::beginTasteEdit(){if(!m_active)return;cancelSearch();m_draft=m_saved;m_state="editing";m_error.clear();emit stateChanged();searchArtists("");}
-void VinylRecommendationService::cancelTasteEdit(){if(m_state!="editing")return;cancelSearch();m_draft=m_saved;m_state=canEnterVinyl()?"answered":"draft";m_error.clear();emit stateChanged();}
+void VinylRecommendationService::cancelTasteEdit(){if(m_state!="editing"&&m_state!="draft")return;cancelSearch();m_draft=m_saved;m_state=m_preferences&&m_preferences->property("vinylTasteAnswered").toBool()?"answered":"unanswered";m_error.clear();emit stateChanged();}
 void VinylRecommendationService::toggleDraftArtist(const QVariantMap &value) {
     if(!m_active||(m_state!="draft"&&m_state!="editing"))return;
     const auto row=artist(value);if(row.isEmpty())return;const auto key=row.value("key");
@@ -134,9 +137,10 @@ void VinylRecommendationService::toggleDraftArtist(const QVariantMap &value) {
 }
 bool VinylRecommendationService::commitTaste(bool skip) {
     if(!m_active||!m_preferences||(m_state!="draft"&&m_state!="editing"))return false;
-    auto rows=skip?QVariantList():uniqueArtists(m_draft);
-    if(skip||uniqueTasteArtistCount(rows)<minimumArtists()){
-        m_error=QStringLiteral("Choose at least %1 distinct artists before opening Vinyl.").arg(minimumArtists());
+    if(skip){cancelTasteEdit();return true;}
+    auto rows=uniqueArtists(m_draft);
+    if(uniqueTasteArtistCount(rows)<minimumArtists()){
+        m_error=tr("Choose an artist to save your preferences.");
         emit stateChanged();return false;
     }
     for(auto &value:rows){auto row=value.toMap();row.remove("id");row.remove("title");row.remove("cover");value=row;}

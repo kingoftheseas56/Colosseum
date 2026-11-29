@@ -26,6 +26,15 @@ TestCase {
             property int artistSearchSubmitCalls: 0
             property int refreshCalls: 0
             property var activatedItem: null
+            property var radioItem: null
+            property var feedbackCall: null
+            property bool pinned: false
+            function radioHomeItem(item) { radioItem=item; }
+            function recommendationProfileGeneration() { return 4; }
+            function recommendationArtistRef(item) { return item.ref; }
+            function setRecommendationFeedback(ref,action,generation) { feedbackCall={ref:ref,action:action,generation:generation}; return true; }
+            function pinCrateItem(item,value) { pinned=value; }
+            function isCratePinned(item) { return pinned; }
             function artistOptions(query) { return []; }
             function setArtistSearchQuery(value) { pickerQuery=value; }
             function submitArtistSearch() { artistSearchSubmitCalls++; }
@@ -106,7 +115,8 @@ TestCase {
                 verify(p.y>=host.worldScroll.y-1 && p.y+it.height<=fold+1,name+" must lie fully inside the visible page")
             })
             verify(item("vinylPickerSkip")===null,"artist onboarding has no Skip action")
-            verify(!item("vinylPickerDone").enabled,"Done stays disabled until five artists are selected")
+            verify(!item("vinylPickerDone").enabled,"An empty draft cannot be saved")
+            verify(item("vinylPickerCancel").visible)
         }
         tryVerify(function(){return Math.abs(host.worldScroll.contentY-world.pickerParkY)<1})
         verify(item("vinylTastePicker").visible)
@@ -115,20 +125,23 @@ TestCase {
         tryVerify(function(){return Math.abs(host.worldScroll.contentY-world.pickerParkY)<1})
         checkAll()
     }
-    function test_fiveArtistDoneRemainsReachableWhileArtistsScroll() {
-        verify(host.worldData!==undefined)
-        var fold=host.worldScroll.y+host.worldScroll.height
+    function test_fiveArtistDoneIsReachableAfterScrollingArtists() {
+        var page=host.worldScroll
+        var world=item("vinylWorld")
         var picker=item("vinylTastePicker")
-        var scroll=item("vinylPickerScroll")
-        verify(scroll!==null)
-        tryVerify(function(){return scroll.contentHeight>scroll.height+200})
         var done=selectFiveArtists(picker)
-        scroll.contentY=scroll.contentHeight-scroll.height
-        waitForRendering(host.contentItem)
-        verify(Math.abs(scroll.contentY-(scroll.contentHeight-scroll.height))<1,"artists must actually be scrolled")
-        var p=done.mapToItem(host.contentItem,0,0)
-        verify(p.y>=host.worldScroll.y-1 && p.y+done.height<=fold+1,
-            "Done must stay fully inside the visible page while artists are scrolled")
+        function fitsDone() {
+            var y=done.mapToItem(page,0,0).y
+            return done.visible && y>=-1 && y+done.height<=page.height+1
+        }
+        tryVerify(function(){return Math.abs(page.contentY-world.pickerParkY)<1 && fitsDone()})
+        verify(waitForRendering(picker))
+        var startY=page.contentY
+        // Artist cards use the outer page scroller, not an independent inner viewport.
+        mouseWheel(page,page.width/2,page.height/2,0,-240)
+        tryVerify(function(){return page.contentY>startY+200 && !fitsDone()})
+        mouseWheel(page,page.width/2,page.height/2,0,240)
+        tryVerify(function(){return Math.abs(page.contentY-startY)<1 && fitsDone()})
         mouseClick(done)
         compare(host.worldData.picks.length,5,"Done saves the five selected artists")
     }
@@ -157,7 +170,7 @@ TestCase {
         search.text=""
         host.worldData.setPickerQuery("")
         var status=item("vinylPickerStatus")
-        compare(status.text,"0 of 5 artists selected.","the picker shows progress below its five artist minimum")
+        compare(status.text,"0 artists selected.")
         var done=selectFiveArtists(picker)
         compare(status.text,"5 artists selected.")
         var extra=uniqueOfferedArtists(picker).find(function(artist) {
@@ -167,7 +180,7 @@ TestCase {
         picker.toggleArtist(extra)
         compare(picker.selected.length,6)
         compare(status.text,"6 artists selected.","the picker does not imply five is a selection cap")
-        verify(done.enabled,"Done stays enabled above the five artist minimum")
+        verify(done.enabled,"The optional picker also accepts larger selections")
         picker.toggleArtist(extra)
         compare(picker.selected.length,5)
         mouseClick(done)
@@ -206,17 +219,19 @@ TestCase {
         compare(picker.selected.length,0)
         compare(host.worldData.picks.length,0,"draft selections do not cross profiles")
     }
-    function test_doneRequiresFiveAndDiscoverRemainsAccessible() {
+    function test_doneAcceptsOneAndDiscoverRemainsAccessible() {
         verify(host.worldData!==undefined)
-        var world=item("vinylWorld");verify(item("vinylTastePicker").visible)
+        var world=item("vinylWorld"), picker=item("vinylTastePicker")
+        verify(picker.visible)
         var done=item("vinylPickerDone")
-        verify(done!==null && !done.enabled,"Done is gated below five artists")
+        verify(done!==null && !done.enabled,"An empty draft cannot be saved")
         world.setTab("discover");compare(world.currentTab,"discover")
         world.setTab("home");host.worldScroll.contentY=world.contentTop
-        selectFiveArtists(item("vinylTastePicker"))
+        picker.toggleArtist(uniqueOfferedArtists(picker)[0])
+        tryCompare(done,"enabled",true)
         mouseClick(done)
-        compare(host.worldData.picks.length,5)
-        verify(host.worldData.pickerAnswered,"selecting five artists completes onboarding")
+        compare(host.worldData.picks.length,1)
+        verify(host.worldData.pickerAnswered)
     }
     function test_seasonedRowsAndOffline() {
         verify(host.worldData!==undefined)
@@ -231,26 +246,55 @@ TestCase {
         host.worldData.openList(page.rowKeys[1],true)
         compare(item("vinylListPage").itemCount,host.worldData.row(page.rowKeys[1],true).items.length)
     }
+    function test_artistShelfPlayAndContextKeepNavigationSeparate() {
+        var artist={id:"cepia",kind:"artists",title:"Cepia",ref:{itemId:"cepia"}};
+        var probe=createHomeProbe([{key:"adjacent-artists",kind:"artists",title:"Artists like the ones you love",
+            recommendation:true,profileGeneration:4,items:[artist]}]);
+        var card=findChild(probe.home,"vinylCard_adjacent-artists_0");
+        verify(card);
+        mouseMove(card,30,40);
+        var play=findChild(card,card.objectName+"_artistRadio");
+        verify(play);
+        tryCompare(play,"opacity",1);
+        compare(findChild(card,"vinylTileHint").item,null,"No second opening hint beside radio");
+        mouseClick(play);
+        compare(probe.data.radioItem,artist);
+        compare(probe.data.activatedItem,null);
+        card.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_F10,Qt.ShiftModifier);
+        var menu=findChild(card,"vinylCardContextMenu");
+        verify(menu); tryCompare(menu,"opened",true);
+        compare(Array.from({length:menu.count}, (_, index) => menu.itemAt(index).text),["Keep","Not for me","Pin"]);
+        keyClick(Qt.Key_Down); keyClick(Qt.Key_Return);
+        tryCompare(menu,"opened",false);
+        compare(probe.data.feedbackCall,{ref:artist.ref,action:"like",generation:4});
+        compare(probe.data.activatedItem,null);
+        mouseClick(card,30,40);
+        compare(probe.data.activatedItem,artist);
+    }
     function test_dataFedHomeRowsRenderAndActivateGenerically() {
         var mix={id:"mix-a",kind:"mixes",title:"Supplied mix",subtitle:"Made for you",cover:""}
-        var radio={id:"radio-a",kind:"radio",title:"Artist radio",subtitle:"Based on your artists",cover:""}
+        var radio={id:"radio-a",kind:"radio",title:"Artist radio",subtitle:"Radio",cover:""}
         var rows=[
-            {key:"quick-picks",title:"Quick Picks",kind:"songs",items:[{id:"song-a",kind:"songs",title:"Supplied song",subtitle:"Artist",cover:""}]},
-            {key:"made-for-you",title:"Made for you",kind:"mixes",items:[mix,{id:"mix-b",kind:"mixes",title:"Second mix",cover:""},radio]},
+            {key:"quick-picks",title:"Quick Picks",kind:"songs",items:["a","b","c","d"].map(id=>({
+                id:"song-"+id,kind:"songs",title:"Supplied song "+id,subtitle:"Artist",cover:""
+            }))},
+            {key:"mixes-radio",title:"Mixes & radio",kind:"mixes-radio",items:[mix,{id:"mix-b",kind:"mixes",title:"Second mix",cover:""},radio]},
             {key:"from-your-artists",title:"From your artists",kind:"artists",items:[{id:"artist-a",kind:"artists",title:"Supplied artist",cover:"",round:true}]},
             {key:"adjacent-albums",title:"Albums near your artists",kind:"albums",items:[{id:"album-a",kind:"albums",title:"Adjacent album",cover:""}]},
             {key:"adjacent-artists",title:"Artists near your artists",kind:"artists",items:[{id:"artist-b",kind:"artists",title:"Adjacent artist",cover:"",round:true}]},
             {key:"new-releases",title:"New releases",kind:"albums",items:[{id:"album-b",kind:"albums",title:"New release",cover:""}]},
             {key:"rediscovery",title:"Rediscovery",kind:"songs",items:[{id:"song-b",kind:"songs",title:"Rediscovered song",cover:""}]},
             {key:"less-played",title:"Less played",kind:"songs",items:[{id:"song-c",kind:"songs",title:"Less played song",cover:""}]},
+            {key:"continue-listening",title:"Continue listening",kind:"resume",items:[{id:"resume-a",kind:"resume",title:"Resume song",cover:""}]},
             {key:"regional-charts",title:"Regional charts",kind:"songs",items:[{id:"region-a",kind:"songs",title:"Regional item",cover:""}]},
             {key:"trending",title:"Trending",kind:"songs",items:[{id:"trend-a",kind:"songs",title:"Trending item",cover:""}]},
             {key:"saved-playlists",title:"Saved playlists",kind:"playlists",items:[{id:"saved-a",kind:"mixes",title:"Saved playlist",cover:""}]},
             {key:"owned-playlists",title:"Owned playlists",kind:"playlists",items:[{id:"owned-a",kind:"mixes",title:"Owned playlist",cover:""}]}
         ]
         var probe=createHomeProbe(rows),page=probe.home
-        var expected=["quick-picks","made-for-you","from-your-artists","adjacent-albums",
-            "adjacent-artists","new-releases","rediscovery","less-played"]
+        var expected=["quick-picks","mixes-radio","from-your-artists","adjacent-albums",
+            "adjacent-artists","new-releases","rediscovery","less-played","continue-listening"]
         compare(JSON.stringify(page.rowKeys),JSON.stringify(expected))
         expected.forEach(function(key) {
             var shelf=findChild(page,"vinylHomeRow_"+key)
@@ -267,10 +311,56 @@ TestCase {
         compare(refresh.accessibleName,"Refresh Home")
         mouseClick(refresh)
         compare(probe.data.refreshCalls,1)
-        var mixCard=findChild(page,"vinylCard_made-for-you_0")
-        verify(mixCard!==null)
+        var quick=findChild(page,"vinylCard_quick-picks_0")
+        verify(quick.songLine)
+        compare(quick.height,56)
+        compare(findChild(quick,quick.objectName+"_lineHighlight"),null)
+        quick.forceActiveFocus(Qt.TabFocusReason)
+        var highlight=findChild(quick,quick.objectName+"_lineHighlight")
+        verify(highlight!==null)
+        compare(highlight.color,Qt.rgba(1,1,1,0.06))
+        compare(highlight.border.width,1)
+        compare(highlight.border.color,"#f0c44a")
+        keyClick(Qt.Key_Return)
+        compare(probe.data.activatedItem.id,"song-a")
+        var nextLine=findChild(page,"vinylCard_quick-picks_1")
+        var nextColumn=findChild(page,"vinylCard_quick-picks_3")
+        keyClick(Qt.Key_Down)
+        tryCompare(nextLine,"activeFocus",true)
+        compare(findChild(quick,quick.objectName+"_lineHighlight"),null)
+        keyClick(Qt.Key_Right)
+        tryCompare(nextColumn,"activeFocus",true)
+        var resume=findChild(page,"vinylCard_continue-listening_0")
+        verify(resume.songLine)
+        compare(resume.height,56)
+        compare(findChild(resume,resume.objectName+"_lineHighlight"),null)
+        var mixCard=findChild(page,"vinylCard_mixes-radio_0")
+        var stationCard=findChild(page,"vinylCard_mixes-radio_2")
+        verify(mixCard!==null && stationCard!==null)
+        verify(!stationCard.wide, "Stations are square, self-contained cards")
+        compare(stationCard.captionDetail,"")
+        var stationFace=findChild(stationCard,stationCard.objectName+"_cover")
+        compare(String(stationFace.source).split("/").pop(),"vinyl-radio-face.png")
+        // Self-contained: the face fills the card width and the caption sits under it.
+        compare(stationFace.width,stationCard.width)
+        compare(stationFace.height,stationCard.width)
+        var stationCaption=findChild(stationCard,stationCard.objectName+"_caption")
+        compare(stationCaption.x,2)
+        verify(stationCaption.y>=stationFace.height)
+        compare(findChild(stationCard,stationCard.objectName+"_tile") instanceof Rectangle,false)
+        tryCompare(stationFace,"status",Image.Ready)
+        var mixFace=findChild(mixCard,mixCard.objectName+"_cover")
+        compare(String(mixFace.source).split("/").pop(),"vinyl-cassette-face.png")
+        tryCompare(mixFace,"status",Image.Ready)
         mouseClick(mixCard)
-        compare(probe.data.activatedItem.id,"mix-a",
+        compare(probe.data.activatedItem.id,"mix-a")
+        stationCard.forceActiveFocus()
+        tryCompare(stationCard,"activeFocus",true)
+        var ring=findChild(stationCard,stationCard.objectName+"_artRing")
+        compare([ring.width,ring.height,ring.border.width],[stationCard.width,stationCard.width,2])
+        compare(ring.border.color,"#f0c44a")
+        keyClick(Qt.Key_Return)
+        compare(probe.data.activatedItem.id,"radio-a",
             "mixes and radio cards must use the same worldData.activate path")
     }
 }

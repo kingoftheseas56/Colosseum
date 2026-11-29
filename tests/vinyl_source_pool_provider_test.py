@@ -34,8 +34,10 @@ class Transport:
     def __init__(self, *responses):
         self.responses = list(responses)
         self.calls = []
+        self.languages = []
     def open(self, request, timeout):
         self.calls.append((request.full_url, timeout))
+        self.languages.append(request.get_header("Accept-language"))
         if not self.responses: raise AssertionError("Unexpected transport call")
         response = self.responses.pop(0)
         if isinstance(response, Exception): raise response
@@ -103,6 +105,35 @@ class SourcePoolProviderTest(unittest.TestCase):
                     self.assertEqual(item["hints"]["releaseDate"],"2026-03")
                     self.assertEqual(len(t.calls),1)
                     self.assertEqual(t.calls[0],("https://rss.marketingtools.apple.com/api/v2/"+cc+"/music/most-played/50/"+kind+".json",4))
+    def test_compilation_releases_do_not_head_apple_chart_inputs(self):
+        for kind in ("albums", "songs"):
+            with self.subTest(kind=kind):
+                transport = Transport({"feed": {"country": "fr", "results": [
+                    dict(apple_row(kind), name="Grand Theft Auto VI", artistName="Multi-interprètes"),
+                    dict(apple_row(kind, 2), artistName="Various Artists"),
+                    dict(apple_row(kind, 3), artistName="Various Artists Quartet"),
+                ]}})
+                result = self.chart("apple:fr:" + kind, transport)
+                self.assertEqual(result["status"], "ready")
+                self.assertEqual([(row["artist"], row["rank"]) for row in result["items"]],
+                                 [("Various Artists Quartet", 3)])
+                self.assertEqual(transport.languages, ["en-US,en;q=0.9"])
+
+    def test_pseudo_artists_are_removed_from_lastfm_chart_inputs(self):
+        transport = Transport({"artists": {"artist": [dict(lastfm_row(True), name=name) for name in (
+            "Various Artists", "Multi‑Interprètes", "Grand Theft Auto VI", "Artist Ensemble")]}})
+        result = self.chart("lastfm:artists", transport)
+        self.assertEqual([(row["title"], row["rank"]) for row in result["items"]], [("Artist Ensemble", 4)])
+        self.assertEqual(transport.languages, ["en-US,en;q=0.9"])
+
+    def test_itunes_art_search_explicitly_requests_english(self):
+        transport = Transport({"results": []})
+        with mock.patch.object(p, "_ITUNES_NEXT_REQUEST", 0):
+            p._discover_http("itunes", "search", {"term": "Fixture"}, transport=transport)
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(transport.calls[0][0]).query)
+        self.assertEqual(query, {"term": ["Fixture"], "country": ["US"], "lang": ["en_us"]})
+        self.assertEqual(transport.languages, ["en-US,en;q=0.9"])
+
     def test_lastfm_both_charts_use_existing_key_reader(self):
         for leaf,kind,method in (("tracks","songs","chart.getTopTracks"),("artists","artists","chart.getTopArtists")):
             with self.subTest(leaf=leaf):
@@ -117,6 +148,33 @@ class SourcePoolProviderTest(unittest.TestCase):
                 self.assertNotIn("country",query)
                 self.assertEqual(t.calls[0][1],4)
                 self.assertEqual(len(t.calls),1)
+    def test_artist_top_tracks_is_bound_limited_and_sorted_by_play_count(self):
+        channel = "UC" + "0" * 22
+        request = dict(operation="artistTopTracks", value=channel,
+                       seed=dict(kind="artist", provider="youtube-music", providerId=channel, name="50 Cent"))
+        rows = [{"name":f"Track {i}", "artist":{"name":"50 Cent"}, "playcount":str(i)} for i in range(50)]
+        rows[-1]["name"] = "In Da Club"
+        transport = Transport({"toptracks":{"track":rows,"@attr":{"artist":"50 Cent","total":"90"}}})
+        result = p.handle(request, source_pool_transport=transport)
+        self.assertEqual((result["status"], result["complete"], len(result["items"])), ("ready", True, 50))
+        self.assertEqual(result["seed"], request["seed"])
+        self.assertEqual(result["items"][0], {"title":"In Da Club", "artist":"50 Cent"})
+        self.assertEqual(result["items"][-1]["title"], "Track 0")
+        self.assertNotIn(os.environ["COLOSSEUM_VINYL_LASTFM_API_KEY"], json.dumps(result))
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(transport.calls[0][0]).query)
+        self.assertEqual([query[key] for key in ("method", "artist", "limit", "page", "autocorrect")],
+                         [["artist.getTopTracks"], ["50 Cent"], ["50"], ["1"], ["0"]])
+        self.assertEqual(len(transport.calls), 1)
+
+        for reply in ({"error":6}, {"toptracks":{"track":rows[:1],"@attr":{"artist":"50 Cent","total":"90"}}},
+                      {"toptracks":{"track":rows,"@attr":{"artist":"Other artist"}}}):
+            failed = p.handle(request, source_pool_transport=Transport(reply))
+            self.assertEqual((failed["status"], failed["complete"], failed["items"]), ("unavailable", False, []))
+        unused = Transport()
+        invalid = p.handle(dict(request, value="UC" + "1" * 22), source_pool_transport=unused)
+        self.assertEqual(invalid["status"], "unavailable")
+        self.assertFalse(unused.calls)
+
     def test_missing_lastfm_key_is_unavailable_without_transport(self):
         os.environ.pop("COLOSSEUM_VINYL_LASTFM_API_KEY")
         for request in ({"operation":"chartCandidates","value":"lastfm:tracks","seed":{}},

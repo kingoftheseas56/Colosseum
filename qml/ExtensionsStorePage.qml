@@ -63,18 +63,22 @@ Item {
     readonly property var directoryEntries: root.catalogue.filter(function(a) {
         return StoreApi.visible(a, root.showExplicit)
     })
-    readonly property var essentials: StoreApi.essentialsPreview(root.catalogue)
+    readonly property var vinylPackage: typeof VinylResolverAddon !== "undefined" ? VinylResolverAddon : null
+    readonly property var ytDlpCard: root.vinylPackage ? StoreApi.vinylResolver(root.vinylPackage.address) : null
+    readonly property var turntableCard: root.vinylPackage ? StoreApi.turntable() : null
+    readonly property var essentials: StoreApi.essentialsPreview(root.catalogue).concat(root.ytDlpCard ? [root.ytDlpCard] : [])
     readonly property var moreSources: StoreApi.curated(directoryEntries, StoreApi.MORE_SOURCES)
     readonly property var enrichment: StoreApi.curated(directoryEntries, StoreApi.ENRICHMENT)
     readonly property var searchPool: {
-        const pinned = root.essentials.concat(root.moreSources, root.enrichment)
+        const pinned = root.essentials.concat(root.moreSources, root.enrichment,
+                                            root.turntableCard ? [root.turntableCard] : [])
         return pinned.concat(root.directoryEntries.filter(function(a) {
             return !pinned.some(function(item) { return item.id === a.id || item.slug === a.slug })
         }))
     }
     readonly property var categories: StoreApi.supportedCategories(directoryEntries)
     readonly property var selectedCategory: root.categories.find(category => category.name === root.categoryName) || null
-    readonly property var catalogues: StoreApi.catalogues().concat(enrichment.filter(function(a) {
+    readonly property var catalogues: StoreApi.catalogues().concat(root.turntableCard ? [root.turntableCard] : [], enrichment.filter(function(a) {
         return a.title === "Streaming Catalogs"
     }))
     readonly property var rows: StoreApi.rows(root.catalogue, root.showExplicit)
@@ -243,7 +247,7 @@ Item {
         }
         // Configurable add-ons open their setup in-app.
         if (a.configurable) { root.openSetup(a, null); return }
-        if (root.isInstalled(a)) {
+        if (root.isInstalled(a) && !a.localPackage) {
             if (root.isDisabled(a)) root.enableAddon(a)
             return
         }
@@ -326,6 +330,13 @@ Item {
         root.seeAllRow = null
         root.searching = false
         root.openSetup(addon, null)
+    }
+    function openVinylResolver() {
+        if (!root.ytDlpCard) return
+        root.managingInstalled = false
+        root.categoryName = ""
+        root.searching = false
+        root.seeAllRow = { title: qsTr("Essentials"), items: [root.ytDlpCard] }
     }
     function openPlaySources() {
         root.managingInstalled = false
@@ -555,7 +566,11 @@ Item {
         return false
     }
 
-    Component.onCompleted: root.load()
+    Component.onCompleted: {
+        root.load()
+        if (root.vinylPackage) root.vinylPackage.checkForUpdate()
+    }
+
     onConfiguringExtensionIdChanged: Qt.callLater(root.takeKeyboardFocus)
 
     Connections {

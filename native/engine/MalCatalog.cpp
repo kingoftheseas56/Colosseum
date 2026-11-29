@@ -135,6 +135,7 @@ MalCatalog::MalCatalog(const QString& dbPath, QObject* parent)
 {
     m_remote = new CatalogRemote(QStringLiteral("mal"), this);
     connect(m_remote, &CatalogRemote::changed, this, &MalCatalog::revisionChanged);
+    connect(m_remote, &CatalogRemote::sourceChanged, this, &MalCatalog::catalogueSourceChanged);
     connect(m_remote, &CatalogRemote::failed, this, &MalCatalog::requestFailed);
     connect(m_remote, &CatalogRemote::queryChanged, this, &MalCatalog::remoteQueryChanged);
     m_ok = openAt(dbPath);
@@ -410,6 +411,12 @@ QVariantList MalCatalog::animeCatalog(const QVariantMap& query, int offset, int 
         out.append(m);
     }
     return out;
+}
+
+QVariantMap MalCatalog::matchByTitleState(const QString& title, int year, const QString& medium) const
+{
+    return m_ok ? QVariantMap{} : m_remote->queryState(QStringLiteral("matchByTitle"),
+        {MediaTitleNormalization::normalizedTitle(title), year, medium}, QVariantList{});
 }
 
 QVariantList MalCatalog::matchByTitle(const QString& title, int year,

@@ -4,11 +4,18 @@
 #include "third_party/miniz/miniz.h"
 
 #include <QCollator>
+#include <QCache>
+#include <QDateTime>
+#include <QDeadlineTimer>
 #include <QLocale>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
+#include <QProcess>
 #include <QSet>
+#include <QStandardPaths>
+#include <QStringDecoder>
 #include <QTemporaryFile>
 
 #include <algorithm>
@@ -393,6 +400,300 @@ CbzProbeResult CbzArchive::probe(const QString& archivePath, QString* error)
     setError(error, QString());
     result.nativelyReadable = true;
     return result;
+}
+
+namespace {
+
+void setComicArchiveError(ComicArchive::Error* error, const QString& state, const QString& detail)
+{
+    if (error) *error = {state, detail};
+}
+
+QString rarReader()
+{
+#ifdef Q_OS_ANDROID
+    return {};
+#elif defined(Q_OS_WIN)
+    const QString systemTar = qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"))
+        + QStringLiteral("/System32/tar.exe");
+    if (QFileInfo::exists(systemTar)) return systemTar;
+#elif defined(Q_OS_MACOS)
+    if (QFileInfo::exists(QStringLiteral("/usr/bin/tar"))) return QStringLiteral("/usr/bin/tar");
+#endif
+    return QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+}
+
+QString sevenZipReader()
+{
+#ifdef Q_OS_WIN
+    const QString installed = QStringLiteral("C:/Program Files/7-Zip/7z.exe");
+    return QFileInfo::exists(installed) ? installed : QString();
+#elif !defined(Q_OS_ANDROID)
+    const QString modern = QStandardPaths::findExecutable(QStringLiteral("7zz"));
+    return modern.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("7z")) : modern;
+#else
+    return {};
+#endif
+}
+
+QByteArray runRarReader(const QString& reader, const QStringList& arguments,
+                        qsizetype outputLimit, ComicArchive::Error* error)
+{
+    if (reader.isEmpty()) {
+        setComicArchiveError(error, QStringLiteral("archive-unavailable"),
+                             QStringLiteral("No supported RAR reader is available on this device"));
+        return {};
+    }
+    QProcess proc;
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.remove(QStringLiteral("TAR_READER_OPTIONS"));
+    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    proc.setProcessEnvironment(environment);
+    proc.setStandardInputFile(QProcess::nullDevice());
+    proc.setProgram(reader);
+    proc.setArguments(arguments);
+    const QDeadlineTimer deadline(8000);
+    proc.start();
+    if (!proc.waitForStarted(1500)) {
+        if (proc.state() != QProcess::NotRunning) {
+            proc.kill();
+            proc.waitForFinished(500);
+            setComicArchiveError(error, QStringLiteral("archive-timeout"),
+                                 QStringLiteral("The RAR reader did not start in time"));
+        } else {
+            setComicArchiveError(error, QStringLiteral("archive-unavailable"),
+                                 QStringLiteral("The RAR reader could not start"));
+        }
+        return {};
+    }
+    QByteArray output;
+    QByteArray diagnostic;
+    bool tooLarge = false;
+    for (;;) {
+        output += proc.readAllStandardOutput();
+        const QByteArray errors = proc.readAllStandardError();
+        if (diagnostic.size() < 1024) diagnostic += errors.left(1024 - diagnostic.size());
+        tooLarge = output.size() > outputLimit;
+        if (tooLarge || proc.state() == QProcess::NotRunning || deadline.hasExpired()) break;
+        proc.waitForReadyRead(qMin<qint64>(deadline.remainingTime(), 100));
+    }
+    const bool timedOut = proc.state() != QProcess::NotRunning;
+    if (timedOut) {
+        proc.kill();
+        proc.waitForFinished(500);
+    }
+    if (tooLarge) {
+        setComicArchiveError(error, QStringLiteral("archive-unreadable"),
+                             QStringLiteral("RAR output exceeds the size limit"));
+    } else if (timedOut) {
+        setComicArchiveError(error, QStringLiteral("archive-timeout"),
+                             QStringLiteral("Reading the RAR archive timed out"));
+    } else if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        const QString detail = QString::fromLocal8Bit(diagnostic).simplified();
+        setComicArchiveError(error, QStringLiteral("archive-unreadable"),
+                             detail.isEmpty() ? QStringLiteral("The RAR reader could not open the archive or page") : detail);
+    } else {
+        return output;
+    }
+    return {};
+}
+
+bool safePageName(const QString& name)
+{
+    if (name.isEmpty() || name.size() > 4096 || name.endsWith(QLatin1Char('/'))
+        || QDir::isAbsolutePath(name) || name.contains(QLatin1Char('\\')) || name.contains(QLatin1Char(':'))
+        || std::any_of(name.cbegin(), name.cend(), [](QChar c) { return !c.isPrint() && !c.isSurrogate(); }))
+        return false;
+    const auto parts = name.split(QLatin1Char('/'));
+    return !parts.contains(QStringLiteral("..")) && !parts.contains(QStringLiteral("."))
+        && !parts.contains(QString()) && CbzArchive::isAcceptedImageEntryName(name);
+}
+
+QString literalTarPattern(const QString& name)
+{
+    // bsdtar inclusion patterns are start-anchored. --no-recursion makes a
+    // prefix match insufficient, and escapes disable the only glob operators.
+    QString escaped;
+    escaped.reserve(name.size());
+    for (const QChar c : name) {
+        if (c == QLatin1Char('[') || c == QLatin1Char('*') || c == QLatin1Char('?'))
+            escaped += QLatin1Char('\\');
+        escaped += c;
+    }
+    return escaped;
+}
+
+struct RarPageList {
+    QVector<CbzPageEntry> entries;
+    QString reader;
+    bool sevenZip = false;
+};
+
+QStringList sevenZipPaths(const QString& listing)
+{
+    QStringList paths;
+    QString path;
+    bool regularFile = false;
+    bool namedLink = false;
+    const auto lines = listing.split(QLatin1Char('\n'));
+    for (QString line : lines) {
+        if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+        if (line.isEmpty()) {
+            if (regularFile && !namedLink) paths.append(QDir::fromNativeSeparators(path));
+            path.clear();
+            regularFile = namedLink = false;
+        } else if (line.startsWith(QLatin1String("Path = "))) {
+            path = line.mid(7);
+        } else if (line == QLatin1String("Folder = -")) {
+            regularFile = true;
+        } else if (line.startsWith(QLatin1String("Symbolic Link = "))
+                   || line.startsWith(QLatin1String("Hard Link = "))
+                   || line.startsWith(QLatin1String("Copy Link = "))) {
+            namedLink = namedLink || line.indexOf(QLatin1String(" = ")) + 3 < line.size();
+        }
+    }
+    if (regularFile && !namedLink) paths.append(QDir::fromNativeSeparators(path));
+    return paths;
+}
+
+RarPageList rarPageList(const QString& path, ComicArchive::Error* error)
+{
+    // A successfully listed archive can be launched on a worker and then
+    // opened by the existing synchronous page-store contract without listing again.
+    static QMutex cacheMutex;
+    static QCache<QString, RarPageList> pagesByVersion(8192);
+    const QFileInfo info(path);
+    const QString key = info.absoluteFilePath() + QChar::Null + QString::number(info.size()) + QChar::Null
+        + QString::number(info.lastModified().toMSecsSinceEpoch());
+    {
+        QMutexLocker locker(&cacheMutex);
+        if (const auto* entries = pagesByVersion.object(key)) return *entries;
+    }
+    RarPageList result;
+    result.reader = rarReader();
+    const QString localPath = QDir::toNativeSeparators(info.absoluteFilePath());
+    auto output = runRarReader(result.reader, {QStringLiteral("-tf"), localPath}, 2 * 1024 * 1024, error);
+    // Windows bsdtar can reject Unicode names it cannot express in the
+    // system code page. Retry via the known 7-Zip executable and its UTF-8 listing.
+    if (output.isEmpty() && error->state != QLatin1String("archive-timeout")) {
+        const QString fallback = sevenZipReader();
+        if (!fallback.isEmpty()) {
+            *error = {};
+            result.reader = fallback;
+            result.sevenZip = true;
+            output = runRarReader(fallback, {QStringLiteral("l"), QStringLiteral("-slt"), QStringLiteral("-ba"),
+                                             QStringLiteral("-sccUTF-8"), QStringLiteral("--"), localPath},
+                                  2 * 1024 * 1024, error);
+        }
+    }
+    if (output.isEmpty() && !error->state.isEmpty()) return {};
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    const QString listing = decoder.decode(output);
+    if (decoder.hasError()) {
+        setComicArchiveError(error, QStringLiteral("archive-unreadable"),
+                             QStringLiteral("The RAR reader returned an invalid page listing"));
+        return {};
+    }
+    auto& entries = result.entries;
+    QSet<QString> names;
+    const auto lines = result.sevenZip ? sevenZipPaths(listing) : listing.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    for (QString name : lines) {
+        if (name.endsWith(QLatin1Char('\r'))) name.chop(1);
+        while (name.startsWith(QStringLiteral("./"))) name.remove(0, 2);
+        if (!safePageName(name)) continue;
+        if (names.contains(name)) {
+            setComicArchiveError(error, QStringLiteral("archive-unreadable"),
+                                 QStringLiteral("The RAR archive contains duplicate page names"));
+            return {};
+        }
+        names.insert(name);
+        entries.append({name, 0});
+    }
+    if (entries.isEmpty()) {
+        setComicArchiveError(error, QStringLiteral("archive-unreadable"),
+                             QStringLiteral("The RAR archive contains no supported image entries"));
+        return {};
+    }
+    QCollator collator(QLocale(QLocale::English, QLocale::UnitedStates));
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(entries.begin(), entries.end(), [&collator](const auto& a, const auto& b) {
+        const int comparison = collator.compare(a.name, b.name);
+        return comparison == 0 ? a.name < b.name : comparison < 0;
+    });
+    {
+        QMutexLocker locker(&cacheMutex);
+        pagesByVersion.insert(key, new RarPageList(result), qMax<qsizetype>(1, entries.size()));
+    }
+    return result;
+}
+
+} // namespace
+
+bool ComicArchive::isRar(const QString& archivePath)
+{
+    QFile file(archivePath);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const QByteArray signature = file.read(8);
+    return signature.startsWith(QByteArrayLiteral("Rar!\x1a\x07\x00"))
+        || signature == QByteArrayLiteral("Rar!\x1a\x07\x01\x00");
+}
+
+QVector<CbzPageEntry> ComicArchive::imageEntries(const QString& archivePath, Error* error)
+{
+    Error unused;
+    if (!error) error = &unused;
+    *error = {};
+    if (isRar(archivePath)) {
+        if (QFileInfo(archivePath).isAbsolute()) return rarPageList(archivePath, error).entries;
+        setComicArchiveError(error, QStringLiteral("archive-unavailable"),
+                             QStringLiteral("RAR pages require a local filesystem path"));
+        return {};
+    }
+    QString detail;
+    const auto entries = CbzArchive::imageEntries(archivePath, &detail);
+    if (entries.isEmpty()) {
+        const bool cbr = QFileInfo(archivePath).suffix().compare(QLatin1String("cbr"), Qt::CaseInsensitive) == 0;
+        setComicArchiveError(error, cbr ? QStringLiteral("archive-unreadable") : QStringLiteral("corrupt"),
+                             cbr ? QStringLiteral("No readable RAR or ZIP comic archive was found")
+                                 : detail.isEmpty() ? QStringLiteral("The comic archive has no readable pages") : detail);
+    }
+    return entries;
+}
+
+QByteArray ComicArchive::readEntry(const QString& archivePath, const QString& entryName, Error* error)
+{
+    Error unused;
+    if (!error) error = &unused;
+    *error = {};
+    if (!isRar(archivePath)) {
+        QString detail;
+        const auto bytes = CbzArchive::readEntry(archivePath, entryName, &detail);
+        if (bytes.isEmpty()) setComicArchiveError(error, QStringLiteral("corrupt"), detail);
+        return bytes;
+    }
+    if (!QFileInfo(archivePath).isAbsolute()) {
+        setComicArchiveError(error, QStringLiteral("archive-unavailable"),
+                             QStringLiteral("RAR pages require a local filesystem path"));
+        return {};
+    }
+    const auto listing = rarPageList(archivePath, error);
+    const auto& entries = listing.entries;
+    if (entries.isEmpty()) return {};
+    if (std::none_of(entries.cbegin(), entries.cend(), [&entryName](const auto& entry) {
+            return entry.name == entryName;
+        })) {
+        setComicArchiveError(error, QStringLiteral("archive-unreadable"),
+                             QStringLiteral("The requested RAR page was not listed"));
+        return {};
+    }
+    const QString localPath = QDir::toNativeSeparators(archivePath);
+    const QStringList arguments = listing.sevenZip
+        ? QStringList{QStringLiteral("x"), QStringLiteral("-so"), QStringLiteral("-spd"), QStringLiteral("-bd"),
+                      QStringLiteral("-sccUTF-8"), QStringLiteral("--"), localPath, entryName}
+        : QStringList{QStringLiteral("-xOf"), localPath, QStringLiteral("--no-recursion"),
+                      QStringLiteral("--fast-read"), QStringLiteral("--"), literalTarPattern(entryName)};
+    return runRarReader(listing.reader, arguments, 64 * 1024 * 1024, error);
 }
 
 } // namespace MangaTankoban

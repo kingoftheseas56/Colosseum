@@ -32,6 +32,7 @@
 #include <QTcpSocket>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScreen>
 #include <qqml.h>
 #include <QStandardPaths>
 #include <QString>
@@ -137,7 +138,6 @@
 #include "dlna/DlnaLibrary.h"
 #include "dlna/DlnaServer.h"
 #endif
-#include "player/MediaAdmissionProbe.h"
 #include "net/LoopbackPinProxy.h"
 #include "net/Ipv4PinStore.h"
 #include "net/PinProxyFactory.h"
@@ -159,6 +159,7 @@
 #include "comicreader/ComicReaderProvider.h"
 #include "engine/ComicCoverProvider.h"
 #include "engine/VaultBookCoverProvider.h"
+#include "engine/VaultShelfEnrichment.h"
 #include "player/caststore.h"
 #include "player/downloadstore.h"
 #include "player/livestore.h"
@@ -178,6 +179,7 @@
 #include "player/streamserver.h"
 #include "torrent/TankorentSearchService.h"
 #include "vinyl/VinylTorrentProvider.h"
+#include "vinyl/VinylAlbumTorrents.h"
 #include "torrent/BookTorrentDownloader.h"
 #include "torrent/BookTorrents.h"
 #include "torrent/AudiobookTorrents.h"
@@ -192,6 +194,7 @@
 #include "feria/FeriaBrowserRuntime.h"
 #include "feria/FeriaAccountStore.h"
 #include "vinyl/VinylProvider.h"
+#include "vinyl/VinylResolverAddon.h"
 #include "vinyl/VinylCatalogueSource.h"
 #include "vinyl/VinylLocalSource.h"
 #include "vinyl/VinylBackendSession.h"
@@ -411,6 +414,8 @@ int main(int argc, char *argv[]) {
     const QString instanceAppData =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QString vinylV1FixtureHelper;
+    QString vinylV1FixtureViewport;
+    QRect vinylV1FixtureScreen;
 #if defined(COLOSSEUM_ENABLE_VINYL_TEST_FIXTURES) && !defined(Q_OS_ANDROID)
     // Check both fixture routes before opening any personal stores or the app log.
     if (vinylV1OfflineBoot) {
@@ -438,6 +443,20 @@ int main(int argc, char *argv[]) {
         }
         vinylV1FixtureHelper = helper.canonicalFilePath();
         qputenv("COLOSSEUM_VINYL_PYTHON", python.canonicalFilePath().toUtf8());
+        // Consume this optional request only after the full fixture identity and
+        // containment checks. Reject malformed/unsupported dimensions before any
+        // settings, store or rolling log is opened.
+        vinylV1FixtureViewport = qEnvironmentVariable("COLOSSEUM_VINYL_FIXTURE_VIEWPORT");
+        if (!vinylV1FixtureViewport.isEmpty()) {
+            QScreen *screen = QGuiApplication::primaryScreen();
+            vinylV1FixtureScreen = screen ? screen->geometry() : QRect();
+            QRect viewport;
+            if (!WindowModeStore::startupViewportGeometry(
+                    vinylV1FixtureViewport, vinylV1FixtureScreen, &viewport)) {
+                qCritical("Vinyl V1 fixture viewport requires a strict WxH request, at least 1024x640, at most 16384 per dimension, fitting the full screen.");
+                return 2;
+            }
+        }
     } else if (qEnvironmentVariable("COLOSSEUM_VINYL_TEST_FIXTURES") == QLatin1String("1")
                && !VinylTestProfileController(instanceAppData, {}, {}).enabled()) {
         qCritical("Vinyl synthetic fixture launch containment check failed.");
@@ -1061,6 +1080,7 @@ int main(int argc, char *argv[]) {
     auto *vaultIdentity = new VaultIdentity(vaultDir, &backendServices);
     localLaunch->setIdentity(vaultIdentity);
     auto *vaultScanner = new VaultScanner(vaultIndex, vaultIdentity, &backendServices);
+    vaultScanner->setDeferComicArchives(true); // Vault 1.6 scopes its library to Theatre and Biblio.
     // Slice 15: VaultLibrary OWNS the VaultWatcher (per-root QFileSystemWatcher + debounce);
     // it needs the identity to build arrival rows identical to the census's.
     // Browse-artwork execution plan, Slice 3 part 2: `vaultDir` is reused as-is — the SAME
@@ -1092,15 +1112,20 @@ int main(int argc, char *argv[]) {
     // enrich() itself runs on a worker.
     auto *vaultEnricher = new VaultEnricher(vaultIndex, vaultDir, &backendServices);
 
-    // The video duration + local-artwork pass. Chained AFTER the census-enrichment
-    // lambda below completes (its finished handler / empty-todo return), so admission
-    // verdicts are already durable and the enricher's probe-if-empty branch stays
-    // cold. Row selection mirrors the census pass's video filter (present, not away,
-    // not rejected); the work condition is the missing fact itself. Immersive gate
-    // (VaultWatcher's debounceExpired pattern): never start while a player/reader is
-    // open, cancel an in-flight pass between files, rerun the remainder on close.
-    // Build both passes from owner-thread snapshots. Roots and file paths may point to
-    // unplugged, sleeping, or network drives, so probe their eligibility on the worker.
+    auto* vaultShelfEnrichment = new VaultShelfEnrichment(vaultIndex, vaultConfig, vaultLibrary);
+    QObject::connect(vaultScanner, &VaultScanner::scanBatchPublished, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::enqueue);
+    QObject::connect(vaultLibrary, &VaultLibrary::shelfArtworkDemand, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::prioritize);
+    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::pause);
+    QObject::connect(vaultShelfEnrichment, &VaultShelfEnrichment::videoReady, vaultLibrary,
+                     &VaultLibrary::enqueueProgressiveVideoMatch);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::stop);
+
+    // Duration and audio tags remain a separate pass after scan and artwork work.
+    // While the player/reader is open, defer disk-heavy work until it closes.
     auto vaultSyntheticRoots = [vaultConfig] {
         QSet<QString> paths;
         for (const auto& value : vaultConfig->roots()) {
@@ -1123,15 +1148,16 @@ int main(int argc, char *argv[]) {
     bool vaultVideoEnrichRerun = false;
     std::shared_ptr<VaultKit::CancellationToken> vaultVideoEnrichCancel;
     auto runVaultVideoEnrichment = [vaultIndex, vaultEnricher, vaultLibrary, vaultSyntheticRoots,
-                                    isVaultRootAvailable,
+                                    isVaultRootAvailable, vaultShelfEnrichment,
                                     &vaultVideoEnrichInFlight, &vaultVideoEnrichRerun,
                                     &vaultVideoEnrichCancel]() {
         if (vaultVideoEnrichInFlight) {
             vaultVideoEnrichRerun = true; // one pass at a time; coalesce the later trigger
             return;
         }
-        if (vaultIndex->isPreparingPersonalPaths())
-            return; // the current policy's completion restarts enrichment
+        if (vaultIndex->isPreparingPersonalPaths() || vaultLibrary->scanning()
+            || vaultShelfEnrichment->busy())
+            return; // the current scan or artwork pass restarts enrichment
         if (vaultLibrary->immersive()) {
             vaultVideoEnrichRerun = true; // deferred until the immersive surface closes
             return;
@@ -1139,10 +1165,16 @@ int main(int argc, char *argv[]) {
         vaultVideoEnrichRerun = false;
         QList<VaultIndex::FileRow> todo;
         for (const VaultIndex::FileRow& r : vaultIndex->rowsForKind(QStringLiteral("video"))) {
-            if (!r.away && r.errorState != QLatin1String("rejected")
-                && (r.durationSec <= 0.0 || r.coverRef.isEmpty()))
+            if (!r.away && r.admissionVerdict == QLatin1String("Admitted")
+                && r.durationSec <= 0.0)
                 todo.append(r);
         }
+#ifndef Q_OS_ANDROID
+        for (const VaultIndex::FileRow& row : vaultIndex->rowsForKind(QStringLiteral("audio"))) {
+            if (!row.away && row.metadataSource.isEmpty())
+                todo.append(row);
+        }
+#endif
         if (todo.isEmpty())
             return;
         vaultVideoEnrichInFlight = true;
@@ -1188,14 +1220,23 @@ int main(int argc, char *argv[]) {
             }
         });
 
-    // Vault cover enrichment (execution plan Slice 12): after a publish, read each comic's
-    // CBZ cover ENTRY off the GUI thread (pure file I/O — VaultEnricher::readComicFacts, no
-    // SQLite), then write the enriched rows back in ONE batch on the GUI thread so the shelf
-    // tiles paint real covers via the already-registered image://comiccover provider. Video
-    // durations + local artwork run in the instance-level VaultEnricher pass chained AFTER
-    // this one (runVaultVideoEnrichment above) — never ffprobe on the GUI thread. An
-    // index-revision guard drops stale enrichment after ANY superseding index mutation, so
-    // scanner and watcher changes cannot be resurrected.
+    QObject::connect(vaultShelfEnrichment, &VaultShelfEnrichment::drained, vaultLibrary,
+                     runVaultVideoEnrichment);
+    QObject::connect(vaultLibrary, &VaultLibrary::scanningChanged, vaultLibrary,
+                     [vaultLibrary, vaultShelfEnrichment, runVaultVideoEnrichment,
+                      &vaultVideoEnrichCancel, &vaultVideoEnrichRerun]() {
+        if (vaultLibrary->scanning()) {
+            vaultShelfEnrichment->beginScan();
+            if (vaultVideoEnrichCancel) {
+                vaultVideoEnrichRerun = true;
+                vaultVideoEnrichCancel->cancel();
+            }
+        } else {
+            runVaultVideoEnrichment();
+        }
+    });
+
+    // Comic covers still run after the census using the original batch path.
     auto *vaultCoverRetry = new QTimer(vaultLibrary);
     vaultCoverRetry->setSingleShot(true);
     vaultCoverRetry->setInterval(250);
@@ -1203,13 +1244,13 @@ int main(int argc, char *argv[]) {
     bool vaultCoverRerun = false;
     std::shared_ptr<VaultKit::CancellationToken> vaultCoverCancel;
     auto runVaultCoverEnrichment = [vaultIndex, runVaultVideoEnrichment, vaultSyntheticRoots,
-                                    isVaultRootAvailable, vaultCoverRetry, &vaultCoverInFlight,
-                                    &vaultCoverRerun, &vaultCoverCancel]() {
+                                    vaultShelfEnrichment, isVaultRootAvailable, vaultCoverRetry,
+                                    &vaultCoverInFlight, &vaultCoverRerun, &vaultCoverCancel]() {
         if (vaultCoverInFlight) {
             vaultCoverRerun = true;
             return;
         }
-        if (vaultIndex->isPreparingPersonalPaths())
+        if (vaultIndex->isPreparingPersonalPaths() || vaultShelfEnrichment->busy())
             return;
         vaultCoverRerun = false;
         // Capture the exact index snapshot this async work is derived from. Any successful
@@ -1223,22 +1264,8 @@ int main(int argc, char *argv[]) {
             if (!r.away && r.errorState.isEmpty() && r.coverRef.isEmpty())
                 todo.append(r);
         }
-        for (const VaultIndex::FileRow& r : vaultIndex->rowsForKind(QStringLiteral("video"))) {
-            if (!r.away && r.errorState != QLatin1String("rejected")
-                && r.admissionVerdict.isEmpty())
-                todo.append(r);
-        }
-        for (const VaultIndex::FileRow& r : vaultIndex->rowsForKind(QStringLiteral("book"))) {
-            if (!r.away && r.path.endsWith(QLatin1String(".epub"), Qt::CaseInsensitive)
-                && r.errorState.isEmpty()
-                && (r.metadataSource.isEmpty()
-                    || (r.embeddedTitle.isEmpty() && r.identitySource == QLatin1String("EPUB")
-                        && r.identityId.startsWith(QStringLiteral("epub:vault:")))))
-                todo.append(r);
-        }
         if (todo.isEmpty()) {
-            // A zero-work newer publication still advanced VaultIndex::revision(); the
-            // video duration/artwork pass still owes its chained turn (S5).
+            // Duration and audio tags can proceed even if there are no comic covers to read.
             runVaultVideoEnrichment();
             return;
         }
@@ -1262,8 +1289,7 @@ int main(int argc, char *argv[]) {
                 vaultCoverCancel.reset();
                 if (!committed || vaultCoverRerun)
                     vaultCoverRetry->start();
-                // S5: video durations + local artwork run only after this census commit
-                // landed, so admission verdicts are durable before the enricher re-reads.
+                // Run duration and audio tags after the comic cover commit.
                 if (committed) runVaultVideoEnrichment();
             });
         watcher->setFuture(QtConcurrent::run([rows = std::move(todo), personal, syntheticRoots,
@@ -1281,57 +1307,23 @@ int main(int argc, char *argv[]) {
                     continue;
                 if (cancel->isCancelled())
                     break;
-                if (r.kind == QLatin1String("comic")) {
-                    const VaultEnricher::ComicFacts cf = VaultEnricher::readComicFacts(r.path);
-                    if (cf.ok) {
-                        r.pages = cf.pages;
-                        r.coverRef = cf.coverEntry;
-                        r.errorState.clear();
-                        r.errorDetail.clear();
-                    } else {
-                        r.errorState = QStringLiteral("corrupt");
-                        r.errorDetail = cf.errorDetail;
-                    }
-                }
-                else if (r.kind == QLatin1String("video")) {
-                    const MediaAdmissionProbe::Result admission =
-                        MediaAdmissionProbe::probe(r.path);
-                    switch (admission.verdict) {
-                    case MediaAdmissionProbe::Verdict::Admitted:
-                        r.admissionVerdict = QStringLiteral("Admitted");
-                        break;
-                    case MediaAdmissionProbe::Verdict::RejectedNoVideo:
-                        r.admissionVerdict = QStringLiteral("RejectedNoVideo");
-                        break;
-                    case MediaAdmissionProbe::Verdict::RejectedError:
-                        r.admissionVerdict = QStringLiteral("RejectedError");
-                        break;
-                    case MediaAdmissionProbe::Verdict::RejectedTimeout:
-                        r.admissionVerdict = QStringLiteral("RejectedTimeout");
-                        break;
-                    }
-                    r.admissionDetail = admission.detail;
-                    if (admission.verdict == MediaAdmissionProbe::Verdict::Admitted) {
-                        r.errorState.clear();
-                        r.errorDetail.clear();
-                    } else {
-                        r.errorState = QStringLiteral("rejected");
-                        r.errorDetail = admission.detail;
-                    }
-                }
-                else if (r.kind == QLatin1String("book")) {
-                    r.format = QFileInfo(r.path).suffix().toLower();
-                    VaultEnricher::applyBookFacts(r, VaultEnricher::readBookFacts(r.path));
-                }
+                VaultEnricher::applyComicFacts(r, VaultEnricher::readComicFacts(r.path));
                 out.append(r);
             }
             return out;
         }));
     };
-    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultCoverRetry,
-                     [&vaultCoverCancel, &vaultVideoEnrichCancel]() {
+    const auto cancelVaultEnrichment = [&vaultCoverCancel, &vaultVideoEnrichCancel]() {
         if (vaultCoverCancel) vaultCoverCancel->cancel();
         if (vaultVideoEnrichCancel) vaultVideoEnrichCancel->cancel();
+    };
+    QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanging, vaultCoverRetry,
+                     cancelVaultEnrichment);
+    // Leave at most the current file probe in flight during normal shutdown.
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, vaultCoverRetry,
+                     [vaultCoverRetry, cancelVaultEnrichment]() {
+        vaultCoverRetry->stop();
+        cancelVaultEnrichment();
     });
     QObject::connect(vaultLibrary, &VaultLibrary::personalPathsChanged, vaultCoverRetry,
                      [vaultCoverRetry]() { vaultCoverRetry->start(); });
@@ -1339,13 +1331,20 @@ int main(int argc, char *argv[]) {
                      [vaultCoverRetry](bool success) {
         if (success) vaultCoverRetry->start();
     });
+    QObject::connect(vaultScanner, &VaultScanner::publicationFinished, vaultShelfEnrichment,
+                     [vaultShelfEnrichment](bool, bool, bool) { vaultShelfEnrichment->refresh(); });
+    QObject::connect(vaultLibrary, &VaultLibrary::liveArrival, vaultShelfEnrichment,
+                     &VaultShelfEnrichment::refresh);
     QObject::connect(vaultScanner, &VaultScanner::indexPublished, vaultLibrary,
                      [runVaultCoverEnrichment]() { runVaultCoverEnrichment(); });
+    QObject::connect(vaultShelfEnrichment, &VaultShelfEnrichment::drained, vaultLibrary,
+                     runVaultCoverEnrichment);
     QObject::connect(vaultCoverRetry, &QTimer::timeout, vaultLibrary, runVaultCoverEnrichment);
     QObject::connect(vaultLibrary, &VaultLibrary::liveArrival, vaultCoverRetry,
                      [vaultCoverRetry]() { vaultCoverRetry->start(); });
     // Enrich an already-indexed library once at boot too, so covers appear on a relaunch
     // without re-adding the folder (a fresh index published this run enriches via the signal).
+    vaultShelfEnrichment->refresh();
     runVaultCoverEnrichment();
 
     // Torrent stream engine (Stremio sidecar) exposed to QML as `Stream`. Lazy: the
@@ -1885,6 +1884,11 @@ int main(int argc, char *argv[]) {
     audiobooks->setTankorentEnabledCheck([sourceEnabled] {
         return sourceEnabled(QStringLiteral("colosseum.well.indexers"));
     });
+    auto *vinylAlbumTorrents = new VinylAlbumTorrents(new TankorentSearchService(searchNam, &backendServices),
+        torrentEngine, download, [sourceEnabled] { return sourceEnabled(QStringLiteral("colosseum.well.indexers")); },
+        &backendServices);
+    vinylAlbumTorrents->setLedgerPath(instanceAppData + QStringLiteral("/vinyl/album-downloads.json"));
+    engine.rootContext()->setContextProperty(QStringLiteral("VinylAlbumTorrents"), vinylAlbumTorrents);
 #ifdef COLOSSEUM_NUVIO_PLUGINS
     const QString nuvioDirectory = instanceAppData + QStringLiteral("/extensions/nuvio");
     auto *nuvioRepos = new NuvioRepositoryStore(nuvioDirectory, NuvioNetwork::getRepositoryAsset,
@@ -2031,6 +2035,11 @@ int main(int argc, char *argv[]) {
 
 #if !defined(Q_OS_ANDROID)
     auto *windowMode = new WindowModeStore(&app);
+    if (vinylV1OfflineBoot && !vinylV1FixtureViewport.isEmpty()
+        && !windowMode->configureStartupViewport(vinylV1FixtureViewport, vinylV1FixtureScreen)) {
+        qCritical("Vinyl V1 fixture viewport could not be configured before shell initialization.");
+        return 2;
+    }
     engine.rootContext()->setContextProperty(QStringLiteral("WindowMode"), windowMode);
 #endif
 
@@ -2103,6 +2112,26 @@ int main(int argc, char *argv[]) {
                     .absoluteFilePath("scripts/vinyl/provider.py")), &backendServices);
     QObject::connect(&app, &QCoreApplication::aboutToQuit,
                      vinylProvider, &VinylProvider::shuttingDown);
+    VinylResolverAddon *vinylResolver = nullptr;
+    if (Colosseum::vinylLiveEnabled() && VinylResolverAddon::supported()) {
+        vinylResolver = new VinylResolverAddon(
+            dlNam, QDir(instanceAppData).filePath(QStringLiteral("extensions/yt-dlp")),
+            VinylResolverAddon::manifestUrl(), VinylResolverAddon::publicKey(), &backendServices);
+        extensions->registerVinylPackages(VinylResolverAddon::manifestUrl().toString(),
+            [vinylResolver] { return vinylResolver->version(); },
+            [vinylResolver] { vinylResolver->install(); },
+            [vinylResolver] { vinylResolver->uninstall(); });
+        QObject::connect(vinylResolver, &VinylResolverAddon::changed,
+                         extensions, &ExtensionsStore::vinylPackageChanged);
+        QObject::connect(vinylResolver, &VinylResolverAddon::installationFinished,
+                         extensions, &ExtensionsStore::vinylInstallationFinished);
+        if (!vinylV1OfflineBoot) vinylResolver->startAutoUpdates();
+    }
+    if (!vinylV1OfflineBoot) {
+        vinylProvider->setResolverArchive([vinylResolver] {
+            return vinylResolver ? vinylResolver->archivePath() : QString();
+        });
+    }
     auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
 #endif
     auto *accountRuntime = new AccountRuntime(&backendServices);
@@ -2479,14 +2508,49 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("VinylCatalogueSource"), vinylCatalogueSource);
     vinylCatalogueSource->setArtworkNetworkManager(engine.networkAccessManager());
     vinylCatalogueSource->setTorrentProvider(new VinylTorrentProvider(engine.networkAccessManager(),stream,&backendServices));
-    const auto bindVinylScope = [&engine, accountRuntime] {
+    vinylCatalogueSource->setDownloadedMusicResolver([download, accountRuntime](const QString &videoId) {
+        return download->musicResource(accountRuntime->profileStores()->activeProfile().profileId(), videoId);
+    });
+    const auto bindVinylScope = [&engine, accountRuntime, download] {
+        const auto scope = accountRuntime->profileStores()->activeProfile().profileId();
         engine.rootContext()->setContextProperty(QStringLiteral("VinylProfileScope"),
-            accountRuntime->profileStores()->activeProfile().profileId());
+            scope);
+        download->setMusicProfileScope(scope);
     };
+    struct MusicDownloadResolution { QString jobId; int requestId=-1; };
+    const auto musicDownload = std::make_shared<MusicDownloadResolution>();
+    QObject::connect(download, &DownloadStore::needResolve, vinylCatalogueSource,
+        [download, vinylCatalogueSource, musicDownload](const QString &id, const QString &trackId, const QString &kind) {
+            if (kind != QStringLiteral("music")) return;
+            const auto request = download->musicRequest(id);
+            if (request.isEmpty()) return;
+            vinylCatalogueSource->registerRemoteAlbum(request.value("music").toMap().value("album").toMap());
+            musicDownload->jobId=id;
+            musicDownload->requestId=vinylCatalogueSource->request("download", "resolve", trackId, {{"source", "youtube"}});
+            if (musicDownload->requestId < 0) {
+                musicDownload->jobId.clear();
+                download->failJob(id, QStringLiteral("The music download source is unavailable."));
+            }
+        });
+    QObject::connect(vinylCatalogueSource, &VinylCatalogueSource::completed, download,
+        [download, musicDownload](const QString &lane, int requestId, const QVariant &data, const QString &error) {
+            if (lane != "download" || musicDownload->requestId != requestId || musicDownload->jobId.isEmpty()) return;
+            const auto id=musicDownload->jobId;musicDownload->jobId.clear();musicDownload->requestId=-1;
+            if (!error.isEmpty()) download->failJob(id, error);
+            else download->feedMusicSource(id, data.toMap());
+        });
+    QObject::connect(download, &DownloadStore::changed, vinylCatalogueSource,
+        [download, vinylCatalogueSource, musicDownload] {
+            if (musicDownload->jobId.isEmpty() || !download->musicRequest(musicDownload->jobId).isEmpty()) return;
+            vinylCatalogueSource->cancel("download");musicDownload->jobId.clear();musicDownload->requestId=-1;
+        });
+    QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesAboutToChange,
+                     download, [download] { download->setMusicProfileScope({}); });
     bindVinylScope();
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesChanged,
                      &engine, bindVinylScope);
     engine.rootContext()->setContextProperty(QStringLiteral("VinylProvider"), vinylProvider);
+    engine.rootContext()->setContextProperty(QStringLiteral("VinylResolverAddon"), vinylResolver);
     engine.rootContext()->setContextProperty(QStringLiteral("VinylLiveEnabled"),
         Colosseum::vinylLiveEnabled());
     engine.rootContext()->setContextProperty(QStringLiteral("FeriaLiveEnabled"),

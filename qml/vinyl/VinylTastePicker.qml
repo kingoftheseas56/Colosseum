@@ -8,16 +8,13 @@ Item {
     required property var worldData
     required property Item backdrop
     required property Flickable pageFlick
+    property string pendingMusicTitle: ""
     readonly property string query: worldData.pickerQuery
     readonly property var selected: worldData.pickerDraft
-    readonly property int minimumArtistCount: Number(worldData.minimumArtistCount) || 5
     readonly property var offered: worldData.artistOptions(query)
-    readonly property bool editing: worldData.onboardingState === "editing"
-    readonly property int minimumArtists: worldData.recommendationService
-        ? Number(worldData.recommendationService.minimumArtists) || 5 : 5
     readonly property int selectedArtistCount: worldData.usesRecommendationService
         ? Number(worldData.recommendationService.draftArtistCount) || 0 : selected.length
-    implicitHeight: pageFlick ? pageFlick.height : header.height + 30 + grid.implicitHeight
+    implicitHeight: header.height + 30 + grid.implicitHeight
     Theme { id: theme }
     property int currentIndex: 0
     Keys.onPressed: event => { if (!artistSearch.activeFocus) nav.handle(event) }
@@ -31,8 +28,15 @@ Item {
         positionIndexFn: function(index) {
             var card = artistCards.itemAt(index);
             if (!card) return;
-            artistScroll.contentY = Math.max(0, Math.min(
-                Math.max(0, artistScroll.contentHeight - artistScroll.height), card.y));
+            if (root.pageFlick) {
+                var at = card.mapToItem(root.pageFlick.contentItem, 0, 0);
+                var top = root.pageFlick.contentY;
+                var nextY = at.y < top + 12 ? at.y - 12
+                    : at.y + card.height > top + root.pageFlick.height
+                        ? at.y + card.height - root.pageFlick.height : top;
+                root.pageFlick.contentY = Math.max(0, Math.min(
+                    root.pageFlick.contentHeight - root.pageFlick.height, nextY));
+            }
             Qt.callLater(function() {
                 var next = artistCards.itemAt(index);
                 if (next) next.forceActiveFocus();
@@ -66,7 +70,10 @@ Item {
 
         Text {
             objectName: "vinylPickerQuestion"
-            text: "Choose at least " + root.minimumArtistCount + " artists"
+            text: root.gated && root.pendingMusicTitle.length
+                  ? qsTr("Pick %1 artists to open %2").arg(root.minimumArtists).arg(root.pendingMusicTitle)
+                  : qsTr("Pick a few artists you love")
+            textFormat: Text.PlainText
             width: Math.max(0, parent.width - actions.width - 24)
             elide: Text.ElideRight
             fontSizeMode: Text.Fit
@@ -125,9 +132,7 @@ Item {
 
             VinylWorldButton {
                 objectName: "vinylPickerCancel"
-                visible: root.editing
-                enabled: visible
-                label: "Cancel taste editing"
+                label: qsTr("Cancel taste editing")
                 accessibleName: label
                 symbol: "cancel"
                 backdrop: root.backdrop
@@ -135,7 +140,7 @@ Item {
             }
             VinylWorldButton {
                 objectName: "vinylPickerDone"
-                enabled: root.selectedArtistCount >= root.minimumArtists
+                enabled: root.selectedArtistCount > 0
                 label: qsTr("Save artist choices")
                 accessibleName: label
                 symbol: "check"
@@ -150,16 +155,15 @@ Item {
         objectName: "vinylPickerStatus"
         y: 112
         width: Math.max(0, parent.width - 96)
-        text: root.worldData.artistSearchError
-            ? root.worldData.artistSearchError
+        // A failed artist search shows no sentence: the Retry control beside this line is its state.
+        text: root.worldData.artistSearchError ? ""
             : root.worldData.artistSearchLoading
                 ? "Searching artists…"
                 : root.offered.length === 0
                     ? (root.query ? qsTr("No artists found.") : qsTr("Search for artists or choose from your library."))
-                    : root.selectedArtistCount >= root.minimumArtists
-                        ? qsTr("%1 artists selected.").arg(root.selectedArtistCount)
-                        : qsTr("%1 of %2 artists selected.").arg(root.selectedArtistCount).arg(root.minimumArtists)
-        color: root.worldData.artistSearchError ? theme.ink : theme.inkDim
+                    : root.selectedArtistCount === 1 ? qsTr("1 artist selected.")
+                        : qsTr("%1 artists selected.").arg(root.selectedArtistCount)
+        color: theme.inkDim
         font.family: theme.ui
         font.pixelSize: 12
         elide: Text.ElideRight
@@ -200,6 +204,7 @@ Item {
         height: Math.max(0, parent.height - y)
         contentWidth: width
         contentHeight: grid.implicitHeight
+        interactive: false
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 

@@ -12,6 +12,7 @@ Item {
     property int currentIndex: 0
     property string selectedId: ""
     property bool addingSongs: false
+    property bool detailOnly: false
 
     readonly property string section: String(libraryData.section || "albums")
     readonly property string selectedPlaylistId: String(libraryData.selectedPlaylistId || "")
@@ -30,7 +31,7 @@ Item {
     readonly property real sideInset: Math.max(0, Math.min(52, (width - 1120) / 2))
     readonly property real contentWidth: Math.max(0, width - sideInset * 2)
 
-    implicitHeight: pageError.y + (pageError.visible ? pageError.height : 0) + 30
+    implicitHeight: content.y + content.height + 34
     Theme { id: theme }
 
     function displayTitle(item) { return String((item && (item.title || item.name)) || ""); }
@@ -129,6 +130,7 @@ Item {
     WorldTabBar {
         id: sectionTabs
         objectName: "vinylLibrarySections"
+        visible: !root.detailOnly
         x: root.sideInset; y: 0; width: root.contentWidth
         backdrop: root.backdrop
         tabPrefix: "vinylLibrarySection"
@@ -144,7 +146,7 @@ Item {
     Item {
         id: content
         x: root.sideInset
-        y: sectionTabs.y + sectionTabs.height + 24
+        y: root.detailOnly ? 0 : sectionTabs.y + sectionTabs.height + 24
         width: root.contentWidth
         height: root.hasDetail ? detailContent.height
             : root.section === "albums" ? albumsContent.height
@@ -422,7 +424,6 @@ Item {
             id: detailContent
             width: parent.width
             height: detailHeading.height + actionRow.height + 16
-                + (detailError.visible ? detailError.height + 12 : 0)
                 + (addSongsPanel.visible ? addSongsPanel.height + 18 : 0)
                 + Math.max(playlistItems.height, (root.selectedPlaylist.items || []).length ? 0 : emptyPlaylist.height + 16)
             visible: root.hasDetail
@@ -529,21 +530,9 @@ Item {
                     VinylControlIcon { anchors.centerIn: parent; symbol: "trash"; color: theme.inkDim }
                 }
             }
-            Text {
-                id: detailError
-                y: actionRow.y + actionRow.height + 10
-                width: parent.width
-                visible: root.dataError.length > 0
-                text: root.dataError
-                textFormat: Text.PlainText
-                color: theme.gold
-                font.family: theme.ui
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
-            }
             Column {
                 id: addSongsPanel
-                y: actionRow.y + actionRow.height + (detailError.visible ? detailError.height + 18 : 12)
+                y: actionRow.y + actionRow.height + 12
                 width: parent.width
                 height: implicitHeight
                 visible: root.addingSongs
@@ -577,7 +566,7 @@ Item {
             }
             Column {
                 id: playlistItems
-                y: Math.max(actionRow.y + actionRow.height + (detailError.visible ? detailError.height + 18 : 12),
+                y: Math.max(actionRow.y + actionRow.height + 12,
                     addSongsPanel.visible ? addSongsPanel.y + addSongsPanel.height + 16 : 0)
                 width: parent.width
                 height: playlistItemRows.count * (root.contentWidth < 430 ? 103 : 65)
@@ -708,13 +697,6 @@ Item {
 
     }
 
-    Text {
-        id: pageError
-        x: root.sideInset; y: content.y + content.height + 4; width: root.contentWidth
-        visible: root.dataError.length > 0 && !root.hasDetail
-        text: root.dataError; textFormat: Text.PlainText
-        color: theme.gold; font.family: theme.ui; font.pixelSize: 12; wrapMode: Text.WordWrap
-    }
 
     property string dialogMode: "create"
     property Item dialogReturnFocus: null
@@ -744,12 +726,6 @@ Item {
                 width: parent.width
                 text: root.dialogMode === "create" ? "Create an empty playlist." : "Choose a new name for this playlist."
                 color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12; wrapMode: Text.WordWrap
-            }
-            Text {
-                width: parent.width
-                visible: root.dataError.length > 0
-                text: root.dataError; textFormat: Text.PlainText
-                color: theme.gold; font.family: theme.ui; font.pixelSize: 11; wrapMode: Text.WordWrap
             }
             TextField {
                 id: nameField

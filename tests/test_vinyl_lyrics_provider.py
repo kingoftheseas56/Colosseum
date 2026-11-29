@@ -30,9 +30,9 @@ REQUEST = {
 }
 RECORD = {
     "id": 32557,
-    "trackName": "Without Me",
-    "artistName": "Eminem",
-    "albumName": "The Eminem Show",
+    "trackName": REQUEST["trackName"],
+    "artistName": REQUEST["artistName"],
+    "albumName": REQUEST["albumName"],
     "duration": 290,
     "instrumental": False,
     "plainLyrics": "plain fixture",
@@ -71,6 +71,23 @@ class Opener:
         if self.error:
             raise self.error
         return self.response
+
+
+class LookupFixture(Opener):
+    def __init__(self, *responses):
+        super().__init__()
+        self.responses = iter(responses)
+
+    def __call__(self, request, timeout=None):
+        self.calls.append((request, timeout))
+        response = next(self.responses)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def queries(self):
+        urls = [urllib.parse.urlparse(call[0].full_url) for call in self.calls]
+        return [(url.path, urllib.parse.parse_qs(url.query)) for url in urls]
 
 
 def request_for(**changes):
@@ -143,6 +160,65 @@ class VinylLyricsProviderTest(unittest.TestCase):
         self.assertEqual(result["status"], "not_found")
         self.assertIsNone(result["record"])
         datetime.datetime.fromisoformat(result["fetchedAt"].replace("Z", "+00:00"))
+
+    def test_single_retries_without_album_and_rejects_a_different_primary_artist(self):
+        request = request_for(trackName="In the End", artistName="Linkin Park",
+                              albumName="In the End", duration=216)
+        record = dict(RECORD, trackName="In the End", artistName="Linkin Park",
+                      albumName="Hybrid Theory", duration=216)
+        wrong = dict(record, artistName="Cover Band feat. Linkin Park")
+        missing = json_response({}, status=404)
+        opener = LookupFixture(missing, json_response(record))
+        self.assertEqual(provider.fetch_lyrics(request, opener)["record"]["albumName"], "Hybrid Theory")
+        self.assertEqual(opener.queries(), [
+            ("/api/get", {"track_name": ["In the End"], "artist_name": ["Linkin Park"],
+                          "album_name": ["In the End"], "duration": ["216"]}),
+            ("/api/get", {"track_name": ["In the End"], "artist_name": ["Linkin Park"], "duration": ["216"]}),
+        ])
+        opener = LookupFixture(json_response(wrong), json_response(wrong), json_response([wrong]))
+        self.assertEqual(provider.fetch_lyrics(request, opener)["status"], "not_found")
+        self.assertEqual([path for path, _ in opener.queries()], ["/api/get", "/api/get", "/api/search"])
+
+    def test_search_ranks_qualified_lyrics_and_never_uses_nearby_wrong_recordings(self):
+        request = request_for(trackName="Till I Collapse (feat. Nate Dogg) - 2002 Remaster",
+                              artistName="Eminem", albumName="The Eminem Show (Expanded Edition)", duration=294)
+        record = dict(RECORD, id=98, trackName="'Till I Collapse, ft. Nate Dogg [Explicit Version]",
+                      artistName="Eminem, Nate Dogg", albumName="The Eminem Show", duration=298)
+        wrong = [dict(record, duration=299.01), dict(record, duration=294, instrumental=True),
+                 dict(record, duration=294, artistName="Nate Dogg feat. Eminem"),
+                 dict(record, duration=294, trackName="Till I Collapse (Live Version)"),
+                 dict(record, duration=294, plainLyrics=None, syncedLyrics=" "), {"id": 1}]
+        other = [dict(record, id=10, duration=299), dict(record, id=20, syncedLyrics=None)]
+        missing = json_response({}, status=404)
+        opener = LookupFixture(missing, missing, json_response(wrong + other + [record]))
+        self.assertEqual(provider.fetch_lyrics(request, opener)["record"]["id"], 98)
+        self.assertNotIn("album_name", opener.queries()[1][1])
+        self.assertEqual(opener.queries()[2], ("/api/search", {"track_name": ["Till I Collapse"],
+                                                               "artist_name": ["Eminem"]}))
+        opener = LookupFixture(missing, missing, json_response(wrong))
+        self.assertEqual(provider.fetch_lyrics(request, opener)["status"], "not_found")
+
+    def test_albumless_miss_does_not_repeat_get_and_search_honors_transport_limits(self):
+        request = request_for(albumName="")
+        miss = json_response({}, status=404)
+        for error, expected in [
+            (urllib.error.HTTPError("https://lrclib.net/api/search", 429, "private", {"Retry-After": "7"}, None),
+             provider.RateLimitError),
+            (socket.timeout("private"), provider.ProviderTimeoutError),
+            (FakeResponse(b" " * (provider.LRCLIB_MAX_RESPONSE_BYTES + 1)), provider.ProviderUnavailableError),
+        ]:
+            with self.subTest(expected=expected.__name__):
+                opener = LookupFixture(miss, error)
+                with self.assertRaises(expected) as caught:
+                    provider.fetch_lyrics(request, opener)
+                self.assertNotIn("private", str(caught.exception))
+                if expected is provider.RateLimitError:
+                    self.assertEqual(caught.exception.retry_after, 7)
+                self.assertEqual([path for path, _ in opener.queries()], ["/api/get", "/api/search"])
+        opener = LookupFixture(miss, json_response([RECORD]))
+        with mock.patch.object(provider.time, "monotonic", side_effect=[0, 0, 9]):
+            self.assertEqual(provider.fetch_lyrics(request, opener)["status"], "found")
+        self.assertEqual([timeout for _, timeout in opener.calls], [8, 1])
 
     def test_optional_album_and_value_are_not_sent_as_provider_overrides(self):
         request = request_for(albumName="")

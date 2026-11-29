@@ -8,6 +8,7 @@
 #include "VaultDownloadsRoot.h"
 #include "ComicCoverId.h"
 #include "VaultIdentifier.h"
+#include "VaultInterpretation.h"
 #include "VaultKit.h"
 #include "VaultBrowseAway.h"
 #include "VaultBrowseDetail.h"
@@ -19,6 +20,7 @@
 #include "DownloadMediaPaths.h"
 
 #include <QCollator>
+#include <QDebug>
 #include <QDir>
 #include <QDirIterator>
 #include <QFuture>
@@ -149,6 +151,22 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                            VaultIdentity* identity, QString cacheDir, QObject* parent)
     : QObject(parent), m_index(index), m_scanner(scanner), m_config(config), m_identity(identity)
 {
+    // Upgrade derived groups from the available index before the first shelf reads it.
+    // The archive contents, catalogue matches and exact file IDs remain intact.
+    if (m_index && m_config) {
+        QSet<QString> syntheticRoots;
+        for (const auto& value : m_config->roots()) {
+            const auto root = value.toMap();
+            if (root.value(QStringLiteral("synthetic")).toBool())
+                syntheticRoots.insert(normPath(root.value(QStringLiteral("path")).toString()));
+        }
+        if ((!m_scanner || !m_scanner->defersComicArchives())
+            && !VaultInterpretation::refreshIndexedComicGroups(*m_index, m_config->kindOverrides(), syntheticRoots))
+            qWarning() << "Vault could not refresh indexed comic groups";
+        if (!VaultInterpretation::refreshIndexedAudiobookGroups(*m_index, syntheticRoots))
+            qWarning() << "Vault could not refresh indexed audiobook groups";
+    }
+
     // Browse-artwork execution plan, Slice 3 part 2 — owned, parented to `this` (same lifetime
     // discipline as m_watcher below). artResolved(rowKey) re-fires as the narrow
     // browseArtResolved(rowKey) signal (see its own doc in VaultLibrary.h) rather than touching
@@ -224,8 +242,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     setScanning(false);
                     setFirstFolderIndexing(false);
                     m_revivalRescanInFlight = false;
-                    if (published)
+                    if (published) {
                         m_pendingReviveRoots.clear();
+                        scheduleAutoIdentify();
+                    }
                     if (cancelled)
                         emit indexingCancelled();
                     else if (!published || !completionSaved || (first && !scannedUserRoot))
@@ -237,6 +257,7 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
     // VaultLibrary relays landings to the door (arrivalTick/liveArrival) and new-kind arrivals
     // to the one-slice confirmation card (S11 law). Watch the confirmed roots present at boot.
     m_watcher = new VaultWatcher(index, identity, config, this);
+    m_watcher->setDeferComicArchives(m_scanner && m_scanner->defersComicArchives());
     connect(m_watcher, &VaultWatcher::landed, this, &VaultLibrary::onWatcherLanded);
     connect(m_watcher, &VaultWatcher::newKindArrival, this, &VaultLibrary::onWatcherNewKind);
     connect(m_watcher, &VaultWatcher::rootAvailabilityChanged, this,
@@ -264,7 +285,15 @@ QVariantList VaultLibrary::identityCeremonies() const
 {
     if (!m_identity || (m_index && m_index->isPreparingPersonalPaths()))
         return {};
-    return m_identity->pendingCeremonies();
+    auto ceremonies = m_identity->pendingCeremonies();
+    if (m_scanner && m_scanner->defersComicArchives()) {
+        ceremonies.removeIf([](const QVariant& value) {
+            const auto row = value.toMap();
+            return VaultScanner::comicArchive(row.value(QStringLiteral("oldPath")).toString())
+                || VaultScanner::comicArchive(row.value(QStringLiteral("newPath")).toString());
+        });
+    }
+    return ceremonies;
 }
 
 bool VaultLibrary::decideIdentityCeremony(const QString& relationship, const QString& choice)
@@ -283,11 +312,78 @@ void VaultLibrary::setIdentifier(VaultIdentifier* identifier)
     scheduleAutoIdentify();
 }
 
-void VaultLibrary::scheduleAutoIdentify()
+void VaultLibrary::prioritizeShelfArtwork(const QStringList& groupKeys)
 {
-    if (!m_identifier) {
+    const auto keys = groupKeys.mid(0, 20);
+    if (m_shelfArtworkPriority == keys || !m_index || m_index->isPreparingPersonalPaths())
+        return;
+    m_shelfArtworkPriority = keys;
+    emit shelfArtworkDemand(keys);
+
+    QStringList identities;
+    for (const auto& key : keys) {
+        for (const auto& row : m_index->rowsForGroup(key)) {
+            if (row.kind == QLatin1String("video") && !row.identityId.isEmpty()
+                && !identities.contains(row.identityId))
+                identities.append(row.identityId);
+        }
+    }
+    m_posterFetcher->prioritize(identities);
+}
+
+void VaultLibrary::enqueueProgressiveVideoMatch(const QStringList& groupKeys)
+{
+    for (const auto& key : groupKeys) {
+        if (!m_progressiveVideoQueued.contains(key)) {
+            m_progressiveVideoQueued.insert(key);
+            m_progressiveVideoQueue.append(key);
+        }
+    }
+    scheduleProgressiveVideoMatch();
+}
+
+void VaultLibrary::scheduleProgressiveVideoMatch()
+{
+    if (m_progressiveVideoScheduled || m_progressiveVideoQueue.isEmpty())
+        return;
+    m_progressiveVideoScheduled = true;
+    QTimer::singleShot(60, this, &VaultLibrary::runProgressiveVideoMatch);
+}
+
+void VaultLibrary::runProgressiveVideoMatch()
+{
+    m_progressiveVideoScheduled = false;
+    if (m_progressiveVideoQueue.isEmpty())
+        return;
+    if (!m_identifier || immersive() || m_index->isPreparingPersonalPaths()
+        || (m_imdbCatalog && m_imdbCatalog->remotePendingCount() >= 4)) {
+        m_progressiveVideoScheduled = true;
+        QTimer::singleShot(200, this, &VaultLibrary::runProgressiveVideoMatch);
         return;
     }
+
+    QString key;
+    for (const auto& priority : m_shelfArtworkPriority) {
+        if (m_progressiveVideoQueued.contains(priority)) {
+            key = priority;
+            break;
+        }
+    }
+    if (key.isEmpty())
+        key = m_progressiveVideoQueue.takeFirst();
+    else
+        m_progressiveVideoQueue.removeOne(key);
+    m_progressiveVideoQueued.remove(key);
+    tryAutoIdentifyGroup(key, true);
+    scheduleProgressiveVideoMatch();
+}
+
+void VaultLibrary::scheduleAutoIdentify()
+{
+    // Once the active local pass settles, catalogue work sees the committed
+    // membership without racing each provisional insert during a long import.
+    if (!m_identifier || m_scanning)
+        return;
     if (m_autoIdentifyScheduled) {
         m_autoIdentifyDirty = true;
         return;
@@ -309,7 +405,7 @@ void VaultLibrary::refreshBookCatalog()
 
 void VaultLibrary::runAutoIdentifySlice()
 {
-    if (!m_identifier) {
+    if (!m_identifier || m_scanning) {
         m_autoIdentifyScheduled = false;
         return;
     }
@@ -320,8 +416,9 @@ void VaultLibrary::runAutoIdentifySlice()
         return;
     }
     if (!m_autoIdentifyKeysReady) {
-        const QStringList kinds = {QStringLiteral("comic"), QStringLiteral("book"),
-                                   QStringLiteral("video")};
+        QStringList kinds = {QStringLiteral("video"), QStringLiteral("book")};
+        if (!m_scanner || !m_scanner->defersComicArchives())
+            kinds.append(QStringLiteral("comic"));
         for (const QString& kind : kinds) {
             for (const QVariant& value : m_index->groupsForKind(kind)) {
                 const QString key = value.toMap().value(QStringLiteral("groupKey")).toString();
@@ -344,20 +441,33 @@ void VaultLibrary::runAutoIdentifySlice()
         return;
     }
 
-    const QString groupKey = m_autoIdentifyKeys.at(m_autoIdentifyCursor++);
-    const QList<VaultIndex::FileRow> rows = m_index->rowsForGroup(groupKey);
-    if (m_identifier->shouldAutoIdentify(rows)) {
-        const VaultIdentifier::Match match = m_identifier->matchGroup(groupKey);
-        if (match.adopted && !(match.source == QLatin1String("EPUB") && rows.first().identityId == match.sourceId))
-            m_identifier->applyGroup(groupKey, match);
-        else if (match.candidateCount > 1)
-            // Ambiguous, not absent: record it durably so a tile can wear "Vault isn't sure"
-            // instead of looking merely unscanned (browse-face execution plan, Slice 2).
-            m_identifier->recordAmbiguous(groupKey, match.candidateCount);
+    if (m_imdbCatalog && m_imdbCatalog->remotePendingCount() >= 4) {
+        QTimer::singleShot(200, this, &VaultLibrary::runAutoIdentifySlice);
+        return;
     }
-    // Give QML incubation and rendering a frame between groups even when a
-    // long queue of unmatched titles is ready to inspect.
+    tryAutoIdentifyGroup(m_autoIdentifyKeys.at(m_autoIdentifyCursor++), false);
+    // Give QML incubation and rendering a frame between groups.
     QTimer::singleShot(16, this, &VaultLibrary::runAutoIdentifySlice);
+}
+
+void VaultLibrary::tryAutoIdentifyGroup(const QString& groupKey, bool standaloneVideoOnly)
+{
+    const auto rows = m_index->rowsForGroup(groupKey);
+    if (standaloneVideoOnly) {
+        if (rows.size() != 1)
+            return;
+        const auto& row = rows.first();
+        if (row.kind != QLatin1String("video") || row.admissionVerdict != QLatin1String("Admitted")
+            || !row.subfolder.isEmpty() || VaultKit::videoEpisodeContext(row.path, {row.path}).number.matched)
+            return;
+    }
+    if (!m_identifier->shouldAutoIdentify(rows))
+        return;
+    const auto match = m_identifier->matchGroup(groupKey);
+    if (match.adopted && !(match.source == QLatin1String("EPUB") && rows.first().identityId == match.sourceId))
+        m_identifier->applyGroup(groupKey, match);
+    else if (match.candidateCount > 1)
+        m_identifier->recordAmbiguous(groupKey, match.candidateCount);
 }
 
 void VaultLibrary::fileFolderExtras()
@@ -431,7 +541,8 @@ void VaultLibrary::setImdbCatalog(ImdbCatalog* catalog)
 
 QVariantList VaultLibrary::series(const QString& kind) const
 {
-    if (!m_index)
+    const bool deferComicArchives = m_scanner && m_scanner->defersComicArchives();
+    if (!m_index || (deferComicArchives && kind == QLatin1String("comic")))
         return {};
     // groupsForKind → [{groupKey, subtreePath, groupTitle, kind, count}]. Normalize to the
     // shelf's series shape { key, title, kind, count, subtreePath } (key == groupKey).
@@ -443,6 +554,8 @@ QVariantList VaultLibrary::series(const QString& kind) const
     if (countSupplemental) m_supplementalCounts.clear();
     QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
     for (const auto& row : kindRows) {
+        if (deferComicArchives && VaultScanner::comicArchive(row.path, row.kind))
+            continue;
         rowsByGroup[row.groupKey].append(row);
         if (countSupplemental && m_config && !m_config->isHidden(row.id)) {
             const auto parent = m_config->extrasParent(row.id);
@@ -459,6 +572,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
         const QVariantMap m = g.toMap();
         const QString groupKey = m.value(QStringLiteral("groupKey")).toString();
         const QList<VaultIndex::FileRow> groupRows = rowsByGroup.value(groupKey);
+        if (deferComicArchives && groupRows.isEmpty()) continue;
         bool allHidden = !groupRows.isEmpty();
         if (m_config) {
             for (const VaultIndex::FileRow& row : groupRows) {
@@ -482,14 +596,31 @@ QVariantList VaultLibrary::series(const QString& kind) const
             continue;
         QVariantMap s;
         s.insert(QStringLiteral("key"), groupKey);
+        s.insert(QStringLiteral("localTitle"), m.value(QStringLiteral("groupTitle")));
         const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
         s.insert(QStringLiteral("title"), identityTitle.isEmpty()
                  ? m.value(QStringLiteral("groupTitle")) : identityTitle);
         s.insert(QStringLiteral("kind"), m.value(QStringLiteral("kind")));
-        s.insert(QStringLiteral("count"), m.value(QStringLiteral("count")));
-        s.insert(QStringLiteral("awayCount"), m.value(QStringLiteral("awayCount")));
-        s.insert(QStringLiteral("errorCount"), m.value(QStringLiteral("errorCount")));
+        s.insert(QStringLiteral("count"), groupRows.size());
+        s.insert(QStringLiteral("awayCount"), std::count_if(groupRows.cbegin(), groupRows.cend(),
+            [](const auto& row) { return row.away; }));
+        s.insert(QStringLiteral("errorCount"), std::count_if(groupRows.cbegin(), groupRows.cend(),
+            [](const auto& row) {
+                return !row.errorState.isEmpty() || (row.kind == QLatin1String("video")
+                    && !row.admissionVerdict.isEmpty() && row.admissionVerdict != QLatin1String("Admitted"));
+            }));
         s.insert(QStringLiteral("subtreePath"), m.value(QStringLiteral("subtreePath")));
+        if (kind == QLatin1String("audio"))
+            s.insert(QStringLiteral("audiobook"),
+                     std::any_of(groupRows.cbegin(), groupRows.cend(), VaultInterpretation::isAudiobook));
+        if (kind == QLatin1String("video")) {
+            const bool localSeries = std::any_of(groupRows.cbegin(), groupRows.cend(), [](const auto& row) {
+                return row.groupKey != row.path && (!VaultKit::episodeSeriesTitle(row.realName).isEmpty()
+                    || (!row.subfolder.isEmpty()
+                        && VaultKit::isSeasonLikeDirName(row.subfolder.section(QLatin1Char('/'), 0, 0))));
+            });
+            s.insert(QStringLiteral("localVideoSeries"), localSeries);
+        }
         // Cover projection through the resolver ladder (browse-artwork execution plan, Slice 3
         // part 2) — mirrors browseAt()'s Film-branch decoration exactly: walk the group's OWN
         // rows (already fetched above for the allHidden check, so no extra query) for a local ref
@@ -539,6 +670,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
             facts.size = factSize;
             facts.mtimeMs = factMtimeMs;
             facts.durationSec = factDurationSec;
+            facts.priority = m_shelfArtworkPriority.contains(groupKey);
             coverUrl = m_artworkResolver->resolve(facts);
         }
         s.insert(QStringLiteral("coverUrl"), coverUrl);
@@ -654,6 +786,117 @@ QVariantList VaultLibrary::shelfItems(const QString& kind, const QString& series
     return projectItems(kind, seriesKey, true);
 }
 
+static bool biblioFileAvailable(const VaultIndex::FileRow& row)
+{
+    if (row.away || row.errorState == QLatin1String("rejected"))
+        return false;
+    const QFileInfo file(row.path);
+    return file.isFile() && file.isReadable() && file.size() == row.size;
+}
+
+QVariantList VaultLibrary::ebookCopies(const QString& identityId, const QString& selectedFileId) const
+{
+    if (!m_index || m_index->isPreparingPersonalPaths() || (identityId.isEmpty() && selectedFileId.isEmpty()))
+        return {};
+    QString canonical = identityId;
+    if (!canonical.isEmpty() && !canonical.startsWith(QLatin1String("biblio:"))
+        && !canonical.startsWith(QLatin1String("epub:")))
+        canonical.prepend(QLatin1String("biblio:"));
+    QList<VaultIndex::FileRow> rows;
+    if (!selectedFileId.isEmpty()) {
+        const auto selected = m_index->rowForId(selectedFileId);
+        if (selected.id.isEmpty() || selected.kind != QLatin1String("book")
+            || (!canonical.isEmpty() && (selected.identitySuppressed || selected.identityId != canonical)))
+            return {};
+        if (canonical.isEmpty())
+            rows.append(selected);
+    }
+    if (!canonical.isEmpty())
+        rows = m_index->rowsForIdentity(canonical);
+
+    QVariantList copies;
+    for (const auto& row : rows) {
+        if (row.kind != QLatin1String("book") || (m_config && m_config->isHidden(row.id)))
+            continue;
+        const QFileInfo file(row.path);
+        const auto format = file.suffix().toLower();
+#ifdef Q_OS_ANDROID
+        const bool supported = format == QLatin1String("epub");
+#else
+        const bool supported = format != QLatin1String("djvu");
+#endif
+        const QVariantMap entry{
+            {QStringLiteral("id"), row.id}, {QStringLiteral("path"), row.path},
+            {QStringLiteral("folder"), file.absolutePath()}, {QStringLiteral("name"), file.fileName()},
+            {QStringLiteral("supported"), supported},
+            {QStringLiteral("available"), supported && biblioFileAvailable(row)}
+        };
+        if (row.id == selectedFileId)
+            copies.prepend(entry);
+        else
+            copies.append(entry);
+    }
+    return copies;
+}
+
+QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
+{
+    if (fileId.isEmpty() || !m_index || m_index->isPreparingPersonalPaths())
+        return {};
+    const auto selected = m_index->rowForId(fileId);
+    if (!VaultInterpretation::isAudiobook(selected) || (m_config && m_config->isHidden(fileId)))
+        return {};
+
+    const QFileInfo file(selected.path);
+    // Shelf, local copy and the native player consume the same indexed membership and order.
+    const auto tracks = m_index->rowsForGroup(selected.groupKey);
+    if (tracks.isEmpty())
+        return {};
+    QStringList files;
+    bool available = true;
+    for (const auto& track : tracks) {
+        if (track.kind != QLatin1String("audio") || (m_config && m_config->isHidden(track.id))
+            || !biblioFileAvailable(track))
+            available = false;
+        files.append(track.path);
+    }
+    return {
+        {QStringLiteral("fileId"), selected.id},
+        {QStringLiteral("recordingKey"), QStringLiteral("vault-audiobook:") + tracks.first().id},
+        {QStringLiteral("title"), !selected.identitySuppressed && !selected.identityTitle.isEmpty()
+             ? selected.identityTitle : selected.groupTitle},
+        {QStringLiteral("author"), selected.author},
+        {QStringLiteral("folder"), selected.subtreePath == selected.path ? file.absolutePath() : selected.subtreePath},
+        {QStringLiteral("name"), tracks.size() == 1 ? file.fileName() : QString()},
+        {QStringLiteral("fileCount"), tracks.size()}, {QStringLiteral("files"), files},
+        {QStringLiteral("workEvidence"), VaultInterpretation::audiobookWorkEvidence(tracks.first())},
+        {QStringLiteral("available"), available}
+    };
+}
+
+QVariantList VaultLibrary::audiobookCopiesForTitle(const QString& title) const
+{
+    QVariantList copies;
+    if (!m_index || m_index->isPreparingPersonalPaths() || title.trimmed().isEmpty()) return copies;
+    const QString titleKey = VaultKit::normalizedTitle(title);
+    if (titleKey.isEmpty()) return copies;
+    QSet<QString> seen;
+    const auto rows = m_index->rowsForKind(QStringLiteral("audio"));
+    for (const auto& row : rows) {
+        if (seen.contains(row.groupKey) || !VaultInterpretation::isAudiobook(row)
+            || (m_config && m_config->isHidden(row.id)))
+            continue;
+        seen.insert(row.groupKey);
+        const auto evidence = VaultInterpretation::audiobookWorkEvidence(row);
+        if (evidence.value(QStringLiteral("suppressed")).toBool()) continue;
+        const auto localTitle = evidence.value(QStringLiteral("title")).toString();
+        if (VaultKit::normalizedTitle(localTitle) != titleKey) continue;
+        const auto copy = audiobookCopy(row.id);
+        if (!copy.isEmpty()) copies.append(copy);
+    }
+    return copies;
+}
+
 QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seriesKey, bool shelf) const
 {
     if (!m_index)
@@ -671,6 +914,13 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
         for (const auto& value : m_index->filesInSubtree(seriesKey))
             if (value.toMap().value(QStringLiteral("kind")).toString() == kind)
                 rows.append(value);
+    }
+    if (m_scanner && m_scanner->defersComicArchives()) {
+        rows.removeIf([](const QVariant& value) {
+            const auto file = value.toMap();
+            return VaultScanner::comicArchive(file.value(QStringLiteral("path")).toString(),
+                                              file.value(QStringLiteral("kind")).toString());
+        });
     }
     for (QVariant& v : rows) {
         QVariantMap m = v.toMap();
@@ -711,6 +961,11 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
             m.insert(QStringLiteral("extra"), VaultKit::isExtrasDirName(topFolder));
             m.insert(QStringLiteral("seriesKey"), seriesKey);
         }
+        if (rowKind == QLatin1String("comic")) {
+            const auto units = VaultInterpretation::readingUnits(path);
+            m.insert(QStringLiteral("comicIssue"), !units.issue.isEmpty());
+            m.insert(QStringLiteral("comicSpecial"), units.special);
+        }
         const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
         if (kind == QLatin1String("book") && m_bookIdentityDisplay && !identityId.isEmpty()) {
             const auto display = m_bookIdentityDisplay(identityId, identityTitle);
@@ -739,11 +994,16 @@ QVariantList VaultLibrary::hiddenSeries() const
     QVariantList out;
     if (!m_index || !m_config)
         return out;
-    for (const QString& kind : {QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("video")}) {
+    const bool deferComicArchives = m_scanner && m_scanner->defersComicArchives();
+    for (const QString& kind : {QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("video"), QStringLiteral("audio")}) {
+        if (deferComicArchives && kind == QLatin1String("comic")) continue;
         const QVariantList groups = m_index->groupsForKind(kind);
         QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
-        for (const auto& row : m_index->rowsForKind(kind))
+        for (const auto& row : m_index->rowsForKind(kind)) {
+            if (deferComicArchives && VaultScanner::comicArchive(row.path, row.kind))
+                continue;
             rowsByGroup[row.groupKey].append(row);
+        }
         for (const QVariant& value : groups) {
             const QVariantMap group = value.toMap();
             const QString key = group.value(QStringLiteral("groupKey")).toString();
@@ -765,7 +1025,7 @@ QVariantList VaultLibrary::hiddenSeries() const
             s.insert(QStringLiteral("title"), identityTitle.isEmpty()
                      ? group.value(QStringLiteral("groupTitle")) : identityTitle);
             s.insert(QStringLiteral("kind"), kind);
-            s.insert(QStringLiteral("count"), group.value(QStringLiteral("count")));
+            s.insert(QStringLiteral("count"), rows.size());
             s.insert(QStringLiteral("awayCount"), group.value(QStringLiteral("awayCount")));
             s.insert(QStringLiteral("errorCount"), group.value(QStringLiteral("errorCount")));
             s.insert(QStringLiteral("subtreePath"), group.value(QStringLiteral("subtreePath")));
@@ -1196,8 +1456,13 @@ QVariantList VaultLibrary::rootsDetail() const
         const QString name = VaultLocation::isContentUri(path)
             ? QString() : QFileInfo(path).fileName();
         row.insert(QStringLiteral("name"), name.isEmpty() ? path : name);
-        const QList<VaultIndex::FileRow> rootRows
+        auto rootRows
             = m_index ? m_index->rowsForRoot(path) : QList<VaultIndex::FileRow>();
+        if (m_scanner && m_scanner->defersComicArchives()) {
+            rootRows.removeIf([](const VaultIndex::FileRow& file) {
+                return VaultScanner::comicArchive(file.path, file.kind);
+            });
+        }
         const bool accessOff = VaultScanner::storageAccessDenied()
             && !m.value(QStringLiteral("synthetic")).toBool() && !VaultLocation::isContentUri(path);
         const bool available = m.value(QStringLiteral("synthetic")).toBool() || (VaultLocation::isContentUri(path)
@@ -1594,7 +1859,7 @@ bool VaultLibrary::identifyGroup(const QString& groupKey)
 {
     if (!m_identifier)
         return false;
-    const VaultIdentifier::Match match = m_identifier->matchGroup(groupKey);
+    const VaultIdentifier::Match match = m_identifier->matchGroup(groupKey, true);
     if (match.adopted)
         return m_identifier->applyGroup(groupKey, match);
     if (match.candidateCount > 1)
@@ -2073,9 +2338,10 @@ bool VaultLibrary::confirmFolderSelection()
         emit folderSelectionChanged();
         return false;
     }
-    m_offeredThisRun.insert(m_selectionRoot);
+    const QString confirmed = m_selectionRoot;
+    m_offeredThisRun.insert(confirmed);
     cancelFolderSelection();
-    publishAllConfirmed();
+    publishAllConfirmed({confirmed});
     return true;
 }
 
@@ -2186,7 +2452,7 @@ void VaultLibrary::confirmRoot(const QString& root, const QVariantMap& kindOverr
     m_candidateRoot.clear();
     emit candidateChanged();
 
-    publishAllConfirmed();
+    publishAllConfirmed({root});
 }
 
 void VaultLibrary::republishAtBoot()
@@ -2212,13 +2478,13 @@ void VaultLibrary::republishAtBoot()
         publishAllConfirmed();
 }
 
-void VaultLibrary::publishAllConfirmed()
+void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots)
 {
     if (!m_scanner || !m_config)
         return;
 
-    // Publish the UNION of ALL confirmed roots — never one root alone (whole-index replace).
-    // A hidden root (the removed synthetic downloads root) is excluded from the census list.
+    // Plan against all confirmed owners, even for a targeted scan. A parent
+    // cannot claim a descendant root just because the latter is not on this run.
     QStringList confirmed;
     const QVariantList roots = m_config->roots();
     for (const QVariant& r : roots) {
@@ -2272,7 +2538,8 @@ void VaultLibrary::publishAllConfirmed()
     if (m_watcher)
         m_watcher->refresh();
     const auto personal = m_index ? m_index->personalPaths() : m_config->personalPaths();
-    m_scanner->publishConfirmed(confirmed, m_config->scanIgnore(), overrides, extraRows, personal);
+    m_scanner->publishConfirmed(confirmed, m_config->scanIgnore(), overrides, extraRows, personal,
+                                requestedRoots, m_downloadsRootPath);
 }
 
 void VaultLibrary::ensureDownloadsRoot()
@@ -2463,11 +2730,8 @@ void VaultLibrary::rescanRoot(const QString& path)
         || !(m_config->isRootConfirmed(n) || m_config->isSyntheticRoot(n))) {
         return;
     }
-    // Silent union republish (no card — a confirmed root's rescan never re-ceremonies).
-    // publishAllConfirmed() re-censuses EVERY confirmed root: the whole-index replace
-    // means publishing one root alone would wipe its siblings, so "rescan this root"
-    // rides the same union path confirm/boot/watcher already use.
-    publishAllConfirmed();
+    // A rail rescan visits only the requested owner; its siblings stay published.
+    publishAllConfirmed({n});
 }
 
 void VaultLibrary::forgetRoot(const QString& path)
@@ -2490,6 +2754,8 @@ void VaultLibrary::forgetRoot(const QString& path)
     // while every surviving root's rows + identity state come through untouched. Files
     // on disk are never touched by either half.
     m_config->removeRootCompletely(n);
+    if (m_config->hasRoot(n)) return;
+    if (m_index) m_index->forgetScanVolume(n);
     m_offeredThisRun.remove(n);
     m_pendingReviveRoots.remove(n);
     publishAllConfirmed();

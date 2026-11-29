@@ -44,8 +44,12 @@ QVariantMap convert(const QVariantMap &item,bool includeArtists) {
     auto p=ProviderId::parse(provider);auto i=ProviderItemId::parse(id);
     if(!p.ok() || !i.ok() || p.value->value()!=provider)return failure("Missing or malformed provider identity.");
     if(provider=="youtube-music") {
-        const QString pattern=destinationKind=="artist"?"^UC[A-Za-z0-9_-]{22}$":destinationKind=="song"?"^[A-Za-z0-9_-]{11}$":"^[A-Za-z0-9_-]{1,256}$";
-        if(!QRegularExpression(pattern).match(id).hasMatch())return failure("Malformed YouTube Music entity ID.");
+        // Cache validation and Home ranking reuse these for every item and credit.
+        static thread_local const QRegularExpression artistId("^UC[A-Za-z0-9_-]{22}$");
+        static thread_local const QRegularExpression songId("^[A-Za-z0-9_-]{11}$");
+        static thread_local const QRegularExpression albumId("^[A-Za-z0-9_-]{1,256}$");
+        const auto &pattern=destinationKind=="artist"?artistId:destinationKind=="song"?songId:albumId;
+        if(!pattern.match(id).hasMatch())return failure("Malformed YouTube Music entity ID.");
     }
     RecommendationEntityRef ref=RecommendationEntityRef::fromProvider(entityKind,ProviderItemRef(*p.value,*i.value));
     const auto mapping=item.value("mapping").toMap();QString status=text(mapping,"status");
@@ -82,7 +86,10 @@ QVariantMap convert(const QVariantMap &item,bool includeArtists) {
                 auto artist=value.toMap();artist["kind"]="artist";
                 auto converted=convert(artist,false);if(!converted.value("ok").toBool())continue;
                 const auto key=converted.value("key").toString();if(seen.contains(key))continue;
-                seen.insert(key);converted["name"]=artist.value("name",artist.value("title"));artists.append(converted);
+                seen.insert(key);
+                converted["name"]=VinylRecommendationIdentity::artistDisplayName(
+                    artist.value("name",artist.value("title")),converted.value("destination").toMap().value("providerId").toString());
+                artists.append(converted);
             }
         }
     }
@@ -90,6 +97,14 @@ QVariantMap convert(const QVariantMap &item,bool includeArtists) {
         {"destination",destination},{"artists",artists},{"mappingStatus",status},{"error",""}};
 }
 }
+QString VinylRecommendationIdentity::artistDisplayName(const QVariant &value, const QString &providerItemId) {
+    if(value.metaType().id()!=QMetaType::QString)return {};
+    const auto name=value.toString().trimmed();
+    static const QRegularExpression channelId("^(?:ytm:artist:)?UC[A-Za-z0-9_-]{22}$");
+    if(name.size()>4096||name.contains(QChar::Null)||name==providerItemId||channelId.match(name).hasMatch())return {};
+    return name;
+}
+
 QVariantMap VinylRecommendationIdentity::fromCatalogue(const QVariantMap &item) {
     return convert(item,true);
 }

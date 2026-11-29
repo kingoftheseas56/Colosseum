@@ -11,8 +11,13 @@ TestCase {
     when: windowShown
     property var page
     property var model
-    property var film: ({id:"film", title:"Dunkirk", kind:"movie", copies:[],items:[], identified:true, year:2017, progressFraction:0.62, progressText:"40 min left", identity:{identityId:"imdb:tt5013056"}})
-    property var book: ({id:"book", title:"Dune", kind:"book", copies:[],items:[], identified:true, path:"/fixture/dune.epub", year:1965})
+    readonly property url heroBackdrop: Qt.resolvedUrl("../vault_library_views/artwork/backdrop.png")
+    readonly property url heroBookCover: Qt.resolvedUrl("../vault_library_views/artwork/portrait.png")
+    readonly property url heroAudioCover: Qt.resolvedUrl("../vault_library_views/artwork/square.png")
+    readonly property string shelfCover: String(Qt.resolvedUrl("../../comicreader_fixtures/page-150x300.png"))
+    readonly property string secondShelfCover: String(Qt.resolvedUrl("../../comicreader_fixtures/page-200x300.png"))
+    property var film: ({id:"film", title:"Dunkirk", kind:"movie", backdrop:heroBackdrop, copies:[],items:[], identified:true, year:2017, progressFraction:0.62, progressText:"40 min left", identity:{identityId:"imdb:tt5013056"}})
+    property var book: ({id:"book", title:"Dune", kind:"book", cover:heroBookCover, copies:[],items:[], identified:true, path:"/fixture/dune.epub", year:1965})
     Component { id: adapterComponent; App.VaultLibraryAdapter { library: null; progressStore: null; homeServers: null } }
     Component {
         id: admissionLibraryComponent
@@ -108,18 +113,21 @@ TestCase {
             signal changed()
             signal browseArtworkReady(string rowKey, string coverUrl)
             property int revision: 1
+            property bool scanning: false
+            property string scanPhase: "processing"
             property bool cardVisible: false
             property var identityCeremonies: []
             property var reads: ({})
             property var extrasReads: ({count:0})
             property var counts: [0,1,2]
+            property string firstCover: suite.shelfCover
             function count(name) { reads[name]=(reads[name] || 0)+1 }
             function rootsDetail() { count("roots"); return [{path:"/fixture",available:true,fileCount:3,itemCount:3}] }
             function series(kind) {
                 count("series")
                 return kind === "video" ? counts.map(function(n,i) {
                     return {key:"show-"+i,kind:"video",identityId:"imdb:tt"+(1000+i),identityTitle:"Show "+i,
-                        identityType:"series",supplementalCount:n,coverUrl:"file:///show.jpg"}
+                        identityType:"series",supplementalCount:n,coverUrl:i === 0 ? firstCover : suite.shelfCover}
                 }) : []
             }
             function items(kind,key) { count("items"); return [{id:key+"-file",kind:kind,path:"/fixture/"+key}] }
@@ -147,13 +155,33 @@ TestCase {
     SignalSpy { id: world; signalName:"viewWorldRequested" }
     SignalSpy { id: addFolder; signalName:"addFolderRequested" }
     SignalSpy { id: connect; signalName:"connectServerRequested" }
+    Component {
+        id: localVideoLibrary
+        QtObject {
+            property var movies: [{id:"movie",path:"/fixture/movie.mkv"},
+                {id:"trailer",path:"/fixture/trailer.mkv",extra:true}]
+            readonly property var episodes: [{id:"later",path:"/fixture/episode-3.mkv",season:1,episode:3},
+                {id:"earlier",path:"/fixture/episode-2.mkv",season:1,episode:2},
+                {id:"away",path:"/offline/episode-1.mkv",season:1,episode:1,away:true}]
+            function series(kind) {
+                return kind === "video" ? [{key:"movie",identityId:"imdb:tt1"},{key:"show",identityId:"imdb:tt2"}] : []
+            }
+            function items(kind, key) { return key === "movie" ? movies : episodes }
+            function browseDetail(key) { return {copies: movies.filter(file => !file.extra)} }
+            function seasonFactsForShow(key) { return {seasons: [{key:"season",episodes:episodes}]} }
+            function admissionById() {
+                const result = {}
+                for (const file of movies.concat(episodes)) result[file.id] = "Admitted"
+                return result
+            }
+        }
+    }
     function init() {
         model = createTemporaryObject(adapterComponent, suite)
         model.movies = [film]
         model.shows = [{id:"show",title:"The Wire",kind:"show",copies:[],items:[], identified:true}]
         model.books = [book]
-        model.comics = [{id:"comic",title:"Saga",kind:"comic",copies:[],items:[], identified:true,path:"/fixture/saga.cbz"}]
-        model.allItems = model.movies.concat(model.shows, model.books, model.comics)
+        model.allItems = model.movies.concat(model.shows, model.books)
         model.heroItems = [film]; model.continueItems = [film]
         model.roots = [{name:"Stories",path:"/fixture/media",subtitle:"4 titles · 12 files",state:"Watching",available:true}]
         model.servers = [{id:"offline",name:"Family Jellyfin",provider:"jellyfin",count:1,offline:true}]
@@ -167,6 +195,97 @@ TestCase {
     }
     function cleanup() { playback.clear(); world.clear(); connect.clear(); addFolder.clear(); page.destroy(); wait(0) }
     function content() { return findChild(page,"vaultLibraryContent").item }
+    function test_heroPrimaryStartsLocalAudioAndBookWhileDetailsOpenCatalogue() {
+        const audio = {id:"audio",kind:"audio",nativeKind:"audio",audiobook:true,title:"A recording",
+            items:[{id:"track-1",path:"/fixture/track-1.mp3"}],cover:heroAudioCover}
+        const ebook = {id:"ebook",kind:"book",nativeKind:"book",title:"A book",
+            items:[{id:"book-1",path:"/fixture/book-1.epub"}], cover:heroBookCover}
+        model.heroItems = [audio]
+        const hero = findChild(content(), "vaultHomeBillboard")
+        tryVerify(() => hero.row.id === "audio" && !!findChild(hero, "featuredPrimaryAction_0"))
+        wait(100)
+        mouseClick(findChild(hero, "featuredPrimaryAction_0"))
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].fileId, "track-1")
+        verify(world.signalArguments[0][0].listen)
+        world.clear()
+        mouseClick(findChild(hero, "featuredSecondaryAction_0"))
+        compare(world.count, 1)
+        verify(!world.signalArguments[0][0].listen)
+        world.clear()
+        model.heroItems = [ebook]
+        tryVerify(() => hero.row.id === "ebook" && !!findChild(hero, "featuredPrimaryAction_0"))
+        wait(100)
+        mouseClick(findChild(hero, "featuredPrimaryAction_0"))
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/book-1.epub")
+        compare(world.count, 0)
+        mouseClick(findChild(hero, "featuredSecondaryAction_0"))
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].fileId, "book-1")
+    }
+    function test_heroVideoWatchPrefersLocalAndLeavesAmbiguousCopyChoiceInTheatre() {
+        const library = createTemporaryObject(localVideoLibrary, suite)
+        model.library = library
+        model.admission = library.admissionById()
+        const movie = {kind:"movie",nativeKind:"video",title:"A movie",identity:{world:"Theatre",identityId:"imdb:tt1"}}
+        page.playRow(movie)
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/movie.mkv")
+        compare(world.count, 0)
+        playback.clear()
+        library.movies = library.movies.concat([{id:"second-copy",path:"/fixture/other.mkv"}])
+        page.playRow(movie)
+        compare(playback.count, 0)
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].resumeSources.id, "tt1")
+        world.clear()
+        const show = {kind:"show",nativeKind:"video",title:"A show",identity:{world:"Theatre",identityId:"imdb:tt2"},
+            copies:[{key:"show"}],items:library.episodes}
+        page.playRow(show)
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/episode-2.mkv")
+        playback.clear()
+        page.playRow(Object.assign({}, show, {progressFraction:0.4,resumePath:"/fixture/episode-3.mkv"}))
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/episode-3.mkv")
+    }
+    function test_multiFormatBookOpensBiblioWithoutAFilePopup() {
+        const ebook = {
+            id: "book", kind: "book", nativeKind: "book", title: "A Clash of Kings", identified: true, cover:heroBookCover,
+            identity: {identityId: "biblio:work"},
+            items: [
+                {id: "epub", path: "/fixture/Clash.epub"},
+                {id: "mobi", path: "/fixture/Clash.mobi"},
+                {id: "pdf", path: "/fixture/Clash.pdf"}
+            ]
+        }
+        model.heroItems = [ebook]
+        const hero = findChild(content(), "vaultHomeBillboard")
+        tryVerify(() => hero.row.id === "book" && !!findChild(hero, "featuredPrimaryAction_0"))
+        wait(100)
+        mouseClick(findChild(hero, "featuredPrimaryAction_0"))
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+        compare(playback.count, 0)
+        compare(world.count, 1)
+        const destination = world.signalArguments[0][0]
+        compare(destination.world, "Biblio")
+        compare(destination.identityId, "biblio:work")
+        compare(destination.fileIds, ["epub", "mobi", "pdf"])
+        mouseClick(findChild(hero, "featuredSecondaryAction_0"))
+        compare(world.count, 2)
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+    }
+    function test_unmatchedVideoWithMultipleFilesOpensMatchingView() {
+        const row = Object.assign({}, model.unmatchedItems[0], {
+            items: [{path: "/fixture/one.mkv"}, {path: "/fixture/two.mkv"}]
+        })
+        page.openRow(row)
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+        compare(playback.count, 0)
+        compare(world.count, 0)
+        compare(page.currentView, "match")
+    }
     function countMatchButtons(item) {
         if (item.objectName === "vaultMatchTitle") return 1
         return (item.children || []).reduce((count, child) => count + countMatchButtons(child), 0)
@@ -197,13 +316,13 @@ TestCase {
     function test_navigationAllViewsAndEscape() {
         compare(page.currentView,"home")
         compare(content().heroRows[0].title,"Dunkirk")
-        const views = ["home","movies","shows","books","comics","match"]
+        const views = ["home","movies","shows","books","match"]
         for (let i = 0; i < views.length; ++i) {
             const destination=findChild(page,"vaultNav_"+views[i])
             verify(destination.visible)
             mouseClick(destination)
             compare(page.currentView,views[i])
-            if (i > 0 && i < 5) { compare(content().rows.length,1); verify(content().rows[0].identified) }
+            if (i > 0 && i < 4) { compare(content().rows.length,1); verify(content().rows[0].identified) }
             page.forceActiveFocus(); keyClick(Qt.Key_Escape)
             compare(page.currentView,"home")
         }
@@ -233,13 +352,13 @@ TestCase {
         page.openRow(content().rows[0]); verify(page.notice.indexOf("Reconnect") >= 0)
         compare(world.count,0)
         page.openRow(book); compare(playback.count,1); compare(playback.signalArguments[0][0],"/fixture/dune.epub")
-        page.openRow(film); compare(world.count,1)
+        page.openRow(Object.assign({}, film, {nativeKind: "video"})); compare(world.count,1)
         content().reconnectRequested(); compare(page.providerConnectionOpen,true)
         compare(page.connectionProvider,"jellyfin")
         page.handleBack(); compare(page.providerConnectionOpen,false)
     }
     function clearLibrary() {
-        model.movies=[]; model.shows=[]; model.books=[]; model.comics=[]; model.allItems=[]
+        model.movies=[]; model.shows=[]; model.books=[]; model.allItems=[]
         model.roots=[]; model.servers=[]; model.unmatchedItems=[]; model.heroItems=[]; model.continueItems=[]; model.hiddenItems=[]
     }
     function test_emptyAndSourceBounds() {
@@ -250,7 +369,7 @@ TestCase {
         compare(sidebar.y,68); compare(sidebar.y+sidebar.height,696)
         verify(sidebar.x+sidebar.width < pane.x)
         verify(pane.x+pane.width <= 1240)
-        verify(pane.y+pane.height <= 676)
+        verify(Math.abs(pane.y+pane.height-page.height)<0.1)
         verify(content().heroRows === undefined)
     }
     function test_folderPickerUsesContentPaneAndBackRestoresTheShelf() {
@@ -289,14 +408,11 @@ TestCase {
         compare(library.confirmed, true)
         compare(page.cardVisible, false)
         compare(page.vaultState, "scanning")
-        tryCompare(content(), "objectName", "vaultFirstScan")
-        verify(!findChild(page, "vaultScanStrip").visible)
-        const progress = findChild(content(), "vaultFirstScanProgress")
+        tryCompare(content(), "objectName", "vaultHomeView")
+        verify(findChild(page, "vaultScanStrip").visible)
+        const progress = findChild(page, "vaultScanStripProgress")
         verify(progress.indeterminate)
-        compare(progress.Accessible.name, "Finding media")
-        library.scanDone = 7
-        compare(findChild(content(), "vaultFirstScanStage").text, "Finding media · 7 files found")
-        compare(progress.Accessible.name, "Finding media · 7 files found")
+        compare(progress.Accessible.name, "Scanning folders…")
 
         mouseClick(findChild(page, "vaultNav_books"))
         compare(page.currentView, "books")
@@ -304,19 +420,24 @@ TestCase {
         verify(findChild(page, "vaultScanStrip").visible)
         library.scanPhase = "processing"
         library.scanDone = 2
-        compare(findChild(page, "vaultScanStripProgress").Accessible.name, "Preparing files · 2 files prepared")
+        compare(progress.Accessible.name, "Scanning folders…")
         mouseClick(findChild(page, "vaultNav_home"))
-        tryCompare(content(), "objectName", "vaultFirstScan")
-        compare(findChild(content(), "vaultFirstScanStage").text, "Preparing files · 2 files prepared")
+        tryCompare(content(), "objectName", "vaultHomeView")
+        const home = content()
         library.scanPhase = "publishing"
         library.scanCanCancel = false
-        compare(findChild(content(), "vaultFirstScanStage").text, "Updating shelves")
-        verify(!findChild(content(), "vaultCancelIndexing").enabled)
+        compare(progress.Accessible.name, "Scanning folders…")
+        verify(!findChild(page, "vaultScanStripStop").enabled)
         model.books = [book]
         model.allItems = [book]
+        compare(content(), home)
+        compare(home.kindRows.book[0], book)
+        verify(!!findChild(home, "vaultShelfRail_book"))
+        compare(progress.Accessible.name, "Scanning folders…")
+        tryCompare(progress.Accessible, "name", "Scanning folders · 1 title ready", 1500)
         library.finishIndexing()
         compare(page.vaultState, "populated")
-        compare(content().kindRows.book[0], book)
+        compare(content(), home)
         verify(!findChild(page, "vaultScanStrip").visible)
     }
     function test_scanCancellationAndFailedRetry() {
@@ -325,18 +446,148 @@ TestCase {
         model.library = library
         model.roots = [{ path: "/private/stories", available: true }]
         library.startIndexing(true)
-        mouseClick(findChild(content(), "vaultCancelIndexing"))
+        mouseClick(findChild(page, "vaultScanStripStop"))
         compare(library.stops, 1)
         verify(page.notice.indexOf("Scan stopped") >= 0)
-        verify(!findChild(content(), "vaultFirstScanProgress"))
+        verify(!findChild(page, "vaultScanStripProgress").visible)
         mouseClick(findChild(page, "vaultrescanTile"))
         compare(library.retries, 1)
-        tryCompare(content(), "objectName", "vaultFirstScan")
+        tryCompare(content(), "objectName", "vaultHomeView")
         library.finishIndexing()
         library.indexingFailed()
         verify(page.notice.indexOf("Select Rescan in Sources") >= 0)
-        verify(!findChild(content(), "vaultFirstScanProgress"))
+        verify(!findChild(page, "vaultScanStripProgress").visible)
         verify(!findChild(page, "vaultScanStrip").visible)
+    }
+    function test_scanBatchesKeepHomeShelfAndHeroSelection() {
+        clearLibrary()
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        model.roots = [{ path: "/private/stories", available: true }]
+        library.startIndexing(true)
+        const firstBooks = Array.from({length: 12}, (_, i) =>
+            Object.assign({}, book, {id: "book-" + i, seriesKey: "book-" + i, title: "Book " + i}))
+        model.books = firstBooks
+        model.allItems = firstBooks
+        model.heroItems = firstBooks.slice(0, 3)
+        const home = content()
+        const hero = findChild(home, "vaultHomeBillboard")
+        const shelf = findChild(home, "vaultShelfRail_book")
+        tryCompare(shelf, "count", 12)
+        tryVerify(() => hero.rows.length === 3)
+        hero.currentIndex = 1
+        tryCompare(hero, "currentIndex", 1)
+        shelf.currentIndex = 5
+        shelf.positionViewAtIndex(4, ListView.Beginning)
+        home.contentY = 140
+        wait(0)
+        const contentX = shelf.contentX
+        const contentY = home.contentY
+        const selection = shelf.currentItem
+        const movie = Object.assign({}, film, {id: "film-new", seriesKey: "film-new"})
+        model.movies = [movie]
+        model.books = firstBooks.map(row => Object.assign({}, row, {subtitle: "Updated"})).concat(
+            [Object.assign({}, book, {id: "book-new", seriesKey: "book-new"})])
+        model.allItems = model.books.concat(model.movies)
+        model.heroItems = model.books.slice(0, 3).concat([movie])
+        tryCompare(shelf, "count", 13)
+        tryVerify(() => hero.rows.length === 4)
+        compare(content(), home)
+        compare(hero.currentIndex, 1)
+        compare(hero.row.id, "book-1")
+        compare(hero.row.subtitle, "Updated")
+        compare(shelf.currentIndex, 5)
+        compare(shelf.currentItem, selection)
+        compare(shelf.contentX, contentX)
+        compare(home.contentY, contentY)
+        library.finishIndexing()
+        compare(content(), home)
+        compare(home.contentY, contentY)
+    }
+    function test_scanPublishesBeforeLargeProjectionFinishes() {
+        clearLibrary()
+        const library = createTemporaryObject(projectionLibraryComponent, suite, {
+            counts: []
+        })
+        model.library = library
+        library.scanning = true
+        library.counts = Array.from({length: 120}, () => 0)
+        model.refreshLocal()
+        verify(model.indexing)
+        verify(model.localShelvesUpdating)
+        tryVerify(() => model.shows.length > 0)
+        verify(model.localShelvesUpdating)
+        verify(model.shows.length < 120)
+        compare(content().kindRows.show.length, model.shows.length)
+        tryCompare(model, "localShelvesUpdating", false)
+        compare(model.shows.length, 120)
+    }
+    function test_scanPublishesNewTitlesAndArtworkAcrossRevisionBursts() {
+        clearLibrary()
+        const library = createTemporaryObject(projectionLibraryComponent, suite, { counts: [] })
+        model.library = library
+        library.scanning = true
+        library.counts = Array.from({length: 240}, () => 0)
+        model.refreshLocal()
+        tryVerify(() => model.shows.length > 0)
+        const initialCount = model.shows.length
+        library.firstCover = suite.secondShelfCover
+        for (let number = 0; number < 4; ++number) {
+            library.revision++
+            library.changed()
+            model.refreshLocal()
+        }
+        tryVerify(() => model.shows.length > initialCount)
+        verify(model.localShelvesUpdating)
+        verify(model.shows.length < 240)
+        tryVerify(() => model.shows[0].cover === library.firstCover)
+        compare(model.shows[0].seriesKey, "show-0")
+        tryCompare(model, "localShelvesUpdating", false)
+        compare(model.shows.length, 240)
+    }
+    function test_scanGeometryStaysStable_data() {
+        return [
+            { tag: "first-scan", first: true, width: 1280 },
+            { tag: "populated-scan", first: false, width: 1280 },
+            { tag: "first-scan-narrow", first: true, width: 580 },
+            { tag: "populated-scan-narrow", first: false, width: 580 }
+        ]
+    }
+    function test_scanGeometryStaysStable(data) {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        model.books = [book]
+        model.allItems = [book]
+        page.width = data.width
+        library.startIndexing(data.first)
+        library.scanPhase = "processing"
+        library.scanDone = 13269
+        const loader = findChild(page, "vaultLibraryContent")
+        const progress = findChild(page, "vaultScanStripProgress")
+        const stop = findChild(page, "vaultScanStripStop")
+        wait(20)
+        verify(progress.visible)
+        verify(stop.visible && stop.enabled)
+        const progressPosition = progress.mapToItem(page, 0, 0)
+        const progressWidth = progress.width
+        const stopPosition = stop.mapToItem(page, 0, 0)
+        const contentY = loader.y
+        const phases = ["publishing", "processing", "publishing", "processing"]
+        for (const phase of phases) {
+            library.scanPhase = phase
+            library.scanCanCancel = phase === "processing"
+            wait(0)
+            compare(progress.Accessible.name, "Scanning folders · 1 title ready")
+            compare(stop.visible, phase === "processing")
+            compare(stop.enabled, phase === "processing")
+            compare(stop.mapToItem(page, 0, 0), stopPosition)
+            compare(progress.mapToItem(page, 0, 0), progressPosition)
+            compare(progress.width, progressWidth)
+            compare(loader.y, contentY)
+        }
+        stop.forceActiveFocus()
+        keyClick(Qt.Key_Space)
+        compare(library.stops, 1)
     }
     function test_rescanWithNoShelvesUsesHomeUntilProjectionFinishes() {
         clearLibrary()
@@ -345,21 +596,104 @@ TestCase {
         model.roots = [{ path: "/private/stories", available: true }]
         library.startIndexing(false)
         library.scanDone = 852
-        tryCompare(content(), "objectName", "vaultFirstScan")
-        compare(findChild(content(), "vaultFirstScanStage").text, "Finding media · 852 files found")
-        verify(!findChild(page, "vaultScanStrip").visible)
+        tryCompare(content(), "objectName", "vaultHomeView")
+        const home = content()
+        const loader = findChild(page, "vaultLibraryContent")
+        const strip = findChild(page, "vaultScanStrip")
+        const progress = findChild(page, "vaultScanStripProgress")
+        const loading = findChild(page, "vaultLibraryLoadingIndicator")
+        compare(progress.Accessible.name, "Scanning folders…")
+        verify(progress.visible)
+        verify(!loading.visible)
+        verify(loader.y + loader.height < strip.y)
+        compare(strip.color.a, 1)
+        const loaderHeight = loader.height
+        const stripPosition = strip.y
 
         model.projectionBuild = ({})
         library.finishIndexing()
-        compare(content().objectName, "vaultFirstScan")
-        compare(findChild(content(), "vaultFirstScanStage").text, "Updating shelves")
-        verify(!findChild(content(), "vaultCancelIndexing").visible)
+        compare(content(), home)
+        compare(loading.Accessible.name, "Loading Vault library…")
+        verify(loading.visible && loading.running)
+        verify(!progress.visible)
+        verify(!findChild(page, "vaultScanStripStop").visible)
+        compare(strip.y, stripPosition)
+        compare(loader.height, loaderHeight)
         model.books = [book]
         model.allItems = [book]
         model.projectionBuild = null
         compare(content().kindRows.book[0], book)
+        verify(!loading.running)
+        tryCompare(findChild(page, "vaultScanStrip"), "visible", false)
+        const idleBottom = page.height
+        verify(loader.height > loaderHeight,
+               "completed projection returns the shelf height after the status strip hides")
+        verify(Math.abs(loader.y + loader.height - idleBottom) < 0.1,
+               "completed projection returns the shelves to the page bottom")
     }
-    function test_populatedRescanKeepsControlsAboveShelvesWhenReopened() {
+    function test_backRestoresPreviousViewSearchScrollAndSelection() {
+        model.books = Array.from({length: 84}, (_, index) => Object.assign({}, book, {
+            id: "book-" + index, title: "Dune " + String(index).padStart(2, "0")
+        }))
+        model.allItems = model.movies.concat(model.books)
+        page.showView("books", "")
+        const grid = findChild(content(), "vaultKindGrid")
+        tryCompare(grid, "count", 84)
+        wait(0)
+        grid.currentIndex = 42
+        grid.positionViewAtIndex(42, GridView.Center)
+        const offset = grid.contentY - grid.originY
+        verify(offset > 0)
+        findChild(page, "vaultBrowseSearchInput").text = "Dune 42"
+        tryCompare(findChild(content(), "vaultKindGrid"), "count", 1)
+        page.showView("movies", "")
+        compare(page.currentView, "movies")
+        page.handleBack()
+        compare(page.currentView, "books")
+        compare(findChild(page, "vaultBrowseSearchInput").text, "Dune 42")
+        page.handleBack()
+        const returned = findChild(content(), "vaultKindGrid")
+        tryCompare(returned, "currentIndex", 42)
+        compare(returned.contentY - returned.originY, offset)
+        page.handleBack()
+        compare(page.currentView, "home")
+    }
+    function test_matchedTheatreCardsOpenDirectly() {
+        const movie = Object.assign({}, film, {
+            title: "2001: A Space Odyssey", nativeKind: "video",
+            identity: {world: "Theatre", identityId: "imdb:tt0062622", type: "movie"},
+            items: [{path: "/fixture/movie.mkv"}]
+        })
+        const show = {
+            id: "series", kind: "show", title: "The Sopranos", nativeKind: "video",
+            identity: {world: "Theatre", identityId: "imdb:tt0141842", type: "series"},
+            items: [{path: "/fixture/episode1.mkv"}, {path: "/fixture/episode2.mkv"}]
+        }
+        model.movies = [movie]
+        model.shows = [show]
+        model.allItems = [movie, show]
+        model.heroItems = []
+        model.continueItems = []
+        const shelf = findChild(content(), "vaultShelfRail_movie")
+        tryCompare(shelf, "count", 1)
+        shelf.forceActiveFocus()
+        shelf.currentIndex = 0
+        keyClick(Qt.Key_Return)
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].identityId, "imdb:tt0062622")
+        verify(!findChild(page, "vaultExtrasDialog").visible)
+
+        page.showView("shows", "")
+        const grid = findChild(content(), "vaultKindGrid")
+        tryCompare(grid, "count", 1)
+        tryVerify(() => grid.activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(world.count, 2)
+        compare(world.signalArguments[1][0].identityId, "imdb:tt0141842")
+        verify(!findChild(page, "vaultExtrasDialog").visible)
+        compare(playback.count, 0)
+    }
+    function test_populatedRescanKeepsControlsWithShelvesWhenReopened() {
         clearLibrary()
         const server = createTemporaryObject(serverComponent, suite, { busy: true })
         model.homeServers = server
@@ -372,13 +706,28 @@ TestCase {
         model.library = library
         model.books = [book]
         model.allItems = [book]
+        page.height = 420
+        page.desktopDockInset = 80
+        const idleLoader = findChild(page, "vaultLibraryContent")
+        const idlePageBottom = page.height
+        verify(!findChild(page, "vaultScanStrip").visible)
+        verify(Math.abs(idleLoader.y + idleLoader.height - idlePageBottom) < 0.1,
+               "idle shelves use the full page height with a dock present")
+        const idleHeight = idleLoader.height
         library.startIndexing(false)
         const progress = findChild(page, "vaultScanStripProgress")
+        const startingStrip = findChild(page, "vaultScanStrip")
+        verify(startingStrip.visible)
+        verify(idleLoader.height < idleHeight,
+               "the visible scan strip reserves room below the shelves")
+        verify(Math.abs(idleLoader.y + idleLoader.height - (startingStrip.y - 8)) < 0.1,
+               "shelves end above the visible scan strip")
+        const scanHeight = idleLoader.height
         verify(progress.visible)
         compare(content().kindRows.book[0], book)
         verify(progress.indeterminate)
         library.scanDone = 1
-        compare(progress.Accessible.name, "Finding media · 1 file found")
+        compare(progress.Accessible.name, "Scanning folders · 1 title ready")
 
         page.destroy()
         wait(0)
@@ -390,10 +739,13 @@ TestCase {
         const strip = findChild(page, "vaultScanStrip")
         const loader = findChild(page, "vaultLibraryContent")
         verify(reopenedProgress.visible)
-        compare(reopenedProgress.Accessible.name, "Finding media · 1 file found")
+        compare(reopenedProgress.Accessible.name, "Scanning folders · 1 title ready")
         verify(strip.x >= sidebar.x + sidebar.width)
-        verify(strip.y + strip.height < loader.y)
+        verify(strip.y >= loader.y)
+        verify(strip.y + strip.height <= page.height - page.desktopDockInset)
         verify(loader.height > 100)
+        compare(loader.height, scanHeight,
+                "reopening during a scan preserves its reserved viewport with the dock inset")
         library.scanPhase = "privacy"
         compare(reopenedProgress.Accessible.name, "Applying exclusions")
         const stop = findChild(page, "vaultScanStripStop")
@@ -406,6 +758,12 @@ TestCase {
         library.scanCanCancel = false
         verify(!stop.visible)
         library.finishIndexing()
+        tryCompare(strip, "visible", false)
+        const idleBottom = page.height
+        verify(loader.height > scanHeight,
+               "finishing the scan restores the height while the dock inset remains")
+        verify(Math.abs(loader.y + loader.height - idleBottom) < 0.1,
+               "idle shelves extend back to the page bottom")
         compare(model.busy, true)
         verify(!reopenedProgress.visible)
     }
@@ -432,7 +790,11 @@ TestCase {
         const input=findChild(page,"vaultIgnorePatterns")
         input.text="*.tmp"
         mouseClick(findChild(sheet,"vaultCancelIgnorePatterns")); compare(sheet.editingIgnore,false)
-        mouseClick(findChild(sheet,"vaultSourcesConnectServer")); compare(connect.count,1); compare(page.sourcesOpen,false)
+        mouseClick(findChild(sheet,"vaultSourcesConnectServer"))
+        compare(connect.count,1)
+        verify(page.sourcesOpen)
+        page.handleBack()
+        verify(!page.sourcesOpen)
     }
     function test_forgetConfirmationEscapeStaysInSources() {
         mouseClick(findChild(page,"vaultsourcesTile")); wait(260)
@@ -503,13 +865,13 @@ TestCase {
     function test_extrasExplicitTargetAndSupplementalOpen() {
         const library=createTemporaryObject(admissionLibraryComponent,suite,{cardVisible:false})
         model.library=library
-        model.shows=[{seriesKey:"show-group",kind:"show",title:"The Wire"}]
+        model.allItems=[{seriesKey:"show-group",kind:"show",title:"The Wire",items:[]}]
         page.fileExtras({seriesKey:"extra-group",nativeKind:"video"})
         const dialog=findChild(page,"vaultExtrasDialog")
         tryCompare(dialog,"opened",true)
         mouseClick(findButton(dialog.contentItem,"The Wire"))
         compare(library.attached.length,2); compare(library.attached[0],"extra-group"); compare(library.attached[1],"show-group")
-        compare(dialog.supplemental.length,1); verify(dialog.supplemental[0].supplemental)
+        compare(dialog.listRows.length,1); verify(dialog.listRows[0].supplemental)
         mouseClick(findButton(dialog.contentItem,"Featurette"))
         compare(playback.count,1); compare(playback.signalArguments[0][0],"/fixture/extra.mkv")
         page.handleBack(); tryCompare(dialog,"opened",false)
@@ -521,9 +883,9 @@ TestCase {
             "show-attached":[{id:"supplement",title:"Featurette",path:"/fixture/extra.mkv",supplemental:true,away:false}]
         }
         model.library=library
-        model.shows=[
-            {id:"empty",seriesKey:"show-empty",title:"Empty Show",kind:"show",supplementalCount:0},
-            {id:"attached",seriesKey:"show-attached",title:"The Wire",kind:"show",supplementalCount:1}
+        model.allItems=[
+            {id:"empty",seriesKey:"show-empty",title:"Empty Show",kind:"show",supplementalCount:0,items:[]},
+            {id:"attached",seriesKey:"show-attached",title:"The Wire",kind:"show",supplementalCount:1,items:[]}
         ]
         page.showView("match","")
         verify(findChild(page,"vaultShowExtras_empty") === null,"Empty shows have no supplemental-files entry")
@@ -533,7 +895,7 @@ TestCase {
         mouseClick(entry)
         const dialog=findChild(page,"vaultExtrasDialog")
         tryCompare(dialog,"opened",true)
-        compare(dialog.supplemental.length,1)
+        compare(dialog.listRows.length,1)
         mouseClick(findButton(dialog.contentItem,"Featurette"))
         compare(playback.count,1)
         compare(playback.signalArguments[0][0],"/fixture/extra.mkv")
@@ -549,10 +911,12 @@ TestCase {
         compare(findChild(page,"vaultShowExtras_imdb:tt1002").accessibleName,"2 supplemental files for Show 2")
         library.reads=({});library.extrasReads.count=0
         for(let i=0;i<20;++i) {
-            library.browseArtworkReady("show-1","file:///ready-"+i+".jpg")
+            library.browseArtworkReady("show-1", i < 19 ? suite.shelfCover : suite.secondShelfCover)
             progress.changed()
         }
-        tryVerify(function() { return model.shows[1].cover === "file:///ready-19.jpg" })
+        tryVerify(function() {
+            return model.shows.some(row => row.seriesKey === "show-1" && row.cover === suite.secondShelfCover)
+        })
         compare(Object.keys(library.reads).length,0)
         compare(library.extrasReads.count,0)
         verify(!!findChild(page,"vaultShowExtras_imdb:tt1001"))
@@ -563,18 +927,40 @@ TestCase {
         compare(findChild(page,"vaultShowExtras_imdb:tt1002").accessibleName,"1 supplemental file for Show 2")
         compare(library.extrasReads.count,0)
         library.reads=({})
-        progress.changed();library.browseArtworkReady("show-2","file:///remaining.jpg")
-        tryVerify(function() { return model.shows[2].cover === "file:///remaining.jpg" })
+        progress.changed();library.browseArtworkReady("show-2",suite.secondShelfCover)
+        tryVerify(function() {
+            return model.shows.some(row => row.seriesKey === "show-2" && row.cover === suite.secondShelfCover)
+        })
         compare(Object.keys(library.reads).length,0)
         compare(library.extrasReads.count,0)
         mouseClick(findChild(page,"vaultShowExtras_imdb:tt1002"))
         const dialog=findChild(page,"vaultExtrasDialog")
         tryCompare(dialog,"opened",true)
         compare(library.extrasReads.count,1)
-        compare(dialog.supplemental.length,1)
+        compare(dialog.listRows.length,1)
         mouseClick(findButton(dialog.contentItem,"Featurette 0"))
         compare(playback.count,1)
         compare(playback.signalArguments[0][0],"/fixture/extra-0.mkv")
+    }
+    function test_comicSeriesHasNoVaultEntryPoint() {
+        const row = { id: "comic-series", nativeKind: "comic", kind: "comic", title: "Night Signal",
+            items: [
+                { id: "issue-2", path: "/fixture/Night Signal 002.cbr", realName: "Night Signal 002.cbr", comicIssue: true },
+                { id: "issue-47", path: "/fixture/Night Signal 047.cbr", realName: "Night Signal 047.cbr", comicIssue: true },
+                { id: "special", path: "/fixture/Special/Guest.cbr", realName: "Guest.cbr", comicSpecial: true }
+            ] }
+        verify(!findChild(page, "vaultNav_comics"))
+        verify(!findChild(page, "vaultShelfRail_comic"))
+        compare(model.counts.comics, undefined)
+        page.showView("comics", "")
+        compare(page.currentView, "home")
+        page.openRow(row)
+        page.resumeRow(row)
+        page.matchRow(row)
+        compare(playback.count, 0)
+        compare(world.count, 0)
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+        verify(!findChild(page, "vaultIdentifyDialog").opened)
     }
     function test_hoverFocusAndPress() {
         const nav=findChild(page,"vaultNav_books")

@@ -42,6 +42,14 @@
 // opens a real universe page. All ride the generic name/query-driven template except Marvel
 // (cinematic = the MCU Fandom-wiki phase template).
 var universes = [
+    { name: "Dexter", category: "saga", standardPage: "wizarding",
+      banner: "https://images.metahub.space/background/medium/tt0773262/img",
+      blurb: "The television saga, Jeff Lindsay’s novels and the Marvel comics.",
+      chips: ["TV Shows", "Books", "Audiobooks", "Comics"] },
+    { name: "Slow Horses", category: "saga", standardPage: "wizarding",
+      banner: "https://images.metahub.space/background/medium/tt5875444/img",
+      blurb: "Mick Herron’s Slough House novels, their screen adaptation, and the Oxford companion series.",
+      chips: ["TV Shows", "Books", "Audiobooks"] },
     // ── ONE PIECE — the bespoke GRAND LINE page (category "onepiece" → OnePieceUniversePage,
     //    Agent 5, 2026-07-15, Hemanth free-reign commission). Unlike Dragon Ball's seven
     //    separate anime, One Piece is ONE continuous voyage — so the signature is the Grand
@@ -483,7 +491,7 @@ var universes = [
       shows:  [ { t: "Harry Potter", id: "tt13918446", releaseDate: "2026-12-25" } ],
       movieQueries: [ "Harry Potter", "Fantastic Beasts" ],
       chips: [ { t: "10 Books", ic: "books" }, { t: "11 Films", ic: "movies" }, { t: "1 Show", ic: "movies" } ] },
-    { name: "Lord of the Rings", c1: "#1c2414", category: "saga",
+    { name: "Lord of the Rings", standardPage: "wizarding", c1: "#1c2414", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/lord-of-the-rings.jpg",
       sagaBranches: [{ title: "More of Middle-earth", books: [4], films: [6, 7, 8], shows: [0] }],
       sagaGrid: { stories: [
@@ -509,7 +517,7 @@ var universes = [
       seriesQueries: [ "The Lord of the Rings" ],
       readQueries: [ "The Hobbit Tolkien" ],
       chips: [ { t: "5 Novels", ic: "books" }, { t: "9 Films", ic: "movies" }, { t: "1 Show", ic: "movies" } ] },
-    { name: "A Song of Ice and Fire", c1: "#1f2429", category: "saga",
+    { name: "A Song of Ice and Fire", standardPage: "wizarding", c1: "#1f2429", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/ice-and-fire.jpg",
       sagaBranches: [{ title: "Histories of Westeros", books: [5, 6, 7, 8], shows: [1, 2] }],
       // one show covers all five books — it stretches across them
@@ -821,7 +829,7 @@ var universes = [
                        "clone wars", "tales of the jedi", "tales of the empire",
                        "tales of the underworld", "young jedi adventures" ],
       chips: [ { t: "20 Films", ic: "movies" }, { t: "29 Series", ic: "movies" }, { t: "72 Books", ic: "books" }, { t: "53 Comics", ic: "comics" }, { t: "1 Manga", ic: "manga" } ] },
-    { name: "Dune", c1: "#3a2a18", category: "saga",
+    { name: "Dune", standardPage: "wizarding", c1: "#3a2a18", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/dune.jpg",
       sagaBranches: [{ title: "Dune on television", shows: [0, 1, 2] }],
       // Villeneuve's films pair to the books; the 1984 Lynch film stays unpaired (On screen)
@@ -907,7 +915,7 @@ var universes = [
       movieQueries: [ "jurassic" ],
       seriesQueries: [ "jurassic" ],
       chips: [ { t: "2 Novels", ic: "books" }, { t: "7 Films", ic: "movies" }, { t: "2 Shows", ic: "movies" } ] },
-    { name: "Percy Jackson", c1: "#1a2430", category: "saga",
+    { name: "Percy Jackson", standardPage: "wizarding", c1: "#1a2430", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/percy-jackson.jpg",
       sagaBranches: [{ title: "Senior Year", books: [5, 6] }],
       // films and the series both adapt the books: a row each. The series has aired two
@@ -1038,7 +1046,7 @@ var universes = [
       seriesQueries: [ "avatar the last airbender", "the legend of korra" ],
       movieQueries: [ "the last airbender" ],
       chips: [ { t: "3 Shows", ic: "movies" }, { t: "2 Films", ic: "movies" }, { t: "6 Novels", ic: "books" }, { t: "Comics", ic: "comics" } ] },
-    { name: "Attack on Titan", c1: "#2a2018", category: "anime",
+    { name: "Attack on Titan", standardPage: "animeUniverse", c1: "#2a2018", category: "anime",
       archived: true,   // benched 2026-07-18 — returns when custom-made
       // PINNED 2026-10-04 (Arc 58-D, Preflight; every id re-verified live by Agent 0 against
       // Cinemeta and AniList the same day). Whole works only: the anime is ONE series
@@ -1169,7 +1177,10 @@ var MARKS = {
     "Star Wars":                  ["star-wars.png", "wide"],
     "Studio Ghibli":              ["studio-ghibli.svg", "wide"],
     "Weekly Shonen Jump":         ["shonen-jump.png", "wide"],
-    "The Witcher":                ["the-witcher.png", "wide"]
+    "The Witcher":                ["the-witcher.png", "wide"],
+    // Series title marks, restored from the Arc 58 Dexter + Slow Horses polish pack.
+    "Dexter":                     ["dexter.svg", "wide"],
+    "Slow Horses":                ["slow-horses.png", "wide"]
 };
 // WHAT A UNIVERSE PRIMARILY IS (Hemanth 2026-10-05): the filter strip in the Universes world
 // classifies, it does not inventory. "I click books and I see Avatar ... it is primarily a TV
@@ -1178,6 +1189,8 @@ var MARKS = {
 // anime). What else a universe happens to hold stays on its banner and inside its page; it does
 // not put the universe under that tab. A curated judgment, like the pairing tables: edit here.
 var PRIMARY = {
+    "Dexter": ["series", "books"],
+    "Slow Horses": ["series", "books"],
     "Attack on Titan":            ["manga", "anime"],
     "Avatar: The Last Airbender": ["series"],
     "DC Animated Universe":       ["series"],
@@ -1202,14 +1215,15 @@ var PRIMARY = {
 
 // The content bundle can replace MARKS at runtime. Colour follows the actual artwork file.
 var COLORED_MARKS = new Set([
-    "dc.png", "dragon-ball.png", "jurassic-park.png", "marvel.png",
+    "dc.png", "dexter.svg", "dragon-ball.png", "jurassic-park.png", "marvel.png",
     "one-piece.png", "shonen-jump.png", "star-trek.png"
 ]);
 
 function markFor(name) {
     var m = MARKS[name];
     var rawLogo = m ? ("../assets/universes/marks/" + m[0]) : "";
-    return m ? { logo: /^https:\/\//.test(m[0]) ? m[0] : (typeof ContentApi !== "undefined" ? ContentApi.asset(rawLogo) : rawLogo),
+    // A published content package may not carry a newly bundled mark yet: use the app's own file.
+    return m ? { logo: /^https:\/\//.test(m[0]) ? m[0] : ((typeof ContentApi !== "undefined" ? ContentApi.asset(rawLogo) : rawLogo) || rawLogo),
                  shape: m[1], colored: COLORED_MARKS.has(m[0]) } : { logo: "", shape: "", colored: false };
 }
 
@@ -1229,7 +1243,8 @@ function worldRoster(installed) {
                       logoColored: !!mark.logo && mark.colored,
                       primary: PRIMARY[shelf[i].name] || null,
                       blurb: cfg.blurb || "", chips: cfg.chips || [] };
-        if (cfg.shelves || cfg.manga) entry.page = "shelves";
+        if (cfg.standardPage) entry.page = cfg.standardPage;
+        else if (cfg.shelves || cfg.manga) entry.page = "shelves";
         else if (cfg.sagaGrid) entry.page = "saga";
         if (entry.page) roster.push(entry);      // no standard page = Tribute only (the carousel)
     }
@@ -1237,7 +1252,7 @@ function worldRoster(installed) {
     var curated = universes.concat(archive);
     for (var j = 0; j < curated.length; j++) {
         var c = curated[j];
-        var page = (c.shelves || c.manga) ? "shelves" : (c.sagaGrid ? "saga" : (opensPage[c.category] ? c.category : null));
+        var page = c.standardPage || ((c.shelves || c.manga) ? "shelves" : (c.sagaGrid ? "saga" : (opensPage[c.category] ? c.category : null)));
         if (!page || seen[c.name]) continue;
         seen[c.name] = true;
         var cmark = markFor(c.name);
@@ -1699,6 +1714,12 @@ var shelfOverlays = {
 // ═══ END GENERATED: THE SHELVES ═══
 
 // Bundled values above are the offline starter snapshot.
+var bundledNativePages = universes.concat(archive).filter(function(entry) { return !!entry.standardPage; });
+var bundledPrimary = PRIMARY;
+var bundledMarks = MARKS;
+// Published stand-ins the app has since replaced with the real mark.
+var RETIRED_MARKS = ["slow-horses.svg"];
+
 function syncContent() {
     if (typeof ContentApi === "undefined") return;
     var data = ContentApi.document("universes-roster");
@@ -1712,5 +1733,20 @@ function syncContent() {
     if (data.FACETS !== undefined && (Array.isArray(FACETS) ? Array.isArray(data.FACETS) : typeof data.FACETS === typeof FACETS)) FACETS = data.FACETS;
     if (data.TRIBUTE_ORDER !== undefined && (Array.isArray(TRIBUTE_ORDER) ? Array.isArray(data.TRIBUTE_ORDER) : typeof data.TRIBUTE_ORDER === typeof TRIBUTE_ORDER)) TRIBUTE_ORDER = data.TRIBUTE_ORDER;
     if (data.shelfOverlays !== undefined && (Array.isArray(shelfOverlays) ? Array.isArray(data.shelfOverlays) : typeof data.shelfOverlays === typeof shelfOverlays)) shelfOverlays = data.shelfOverlays;
+
+    // The app owns its native page routes. Older bundles can still supply artwork
+    // and metadata, including for entries that previously used the story grid.
+    for (var i = 0; i < bundledNativePages.length; i++) {
+        var bundled = bundledNativePages[i];
+        var published = configFor(bundled.name);
+        if (published.name) published.standardPage = bundled.standardPage;
+        else universes.push(bundled);
+        if (!PRIMARY[bundled.name] && bundledPrimary[bundled.name])
+            PRIMARY[bundled.name] = bundledPrimary[bundled.name];
+        var publishedMark = MARKS[bundled.name];
+        if (bundledMarks[bundled.name]
+                && (!publishedMark || RETIRED_MARKS.indexOf(publishedMark[0]) >= 0))
+            MARKS[bundled.name] = bundledMarks[bundled.name];
+    }
 }
 if (typeof ContentApi !== "undefined") ContentApi.register(syncContent);

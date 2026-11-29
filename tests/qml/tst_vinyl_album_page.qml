@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import "../../qml/vinyl" as Vinyl
 
@@ -7,6 +8,23 @@ TestCase {
     when: windowShown
     property var host
     Component { id: isolatedBackdrop; Vinyl.VinylBackdrop { contentStore: null } }
+    Component {
+        id: albumWithActions
+        Vinyl.VinylAlbumPage {
+            backdrop: host.contentItem
+            width: host.width
+            height: host.height
+            tankorentEnabled: true
+            queueActionsEnabled: true
+            pageData: Vinyl.VinylPageData {
+                snapshotEdition: Object.assign({}, host.pageData.shownEdition, { sourceAlbum: { type: "album" } })
+                property bool personalEnabled: true
+                function enqueueAlbum() {}
+                function shownAlbumRows() { return [{}] }
+                function addRowsToPlaylist() {}
+            }
+        }
+    }
     function item(name) {
         function walk(o) {
             if (o.objectName === name)
@@ -96,11 +114,149 @@ TestCase {
         compare(host.page, "album");
         compare(host.pageData.playingIndex, index + 1);
     }
+    function test_headerActionsAlign_data() {
+        return [
+            { tag: "laptop", width: 1280, queue: true, rows: [1, 7] },
+            { tag: "narrow", width: 820, queue: true, rows: [1, 4, 3] },
+            { tag: "one-row", width: 1600, queue: false, rows: [6] }
+        ];
+    }
+    function test_headerActionsAlign(data) {
+        host.width = data.width;
+        const page = createTemporaryObject(albumWithActions, host.contentItem, { queueActionsEnabled: data.queue });
+        verify(page);
+        const group = findChild(page, "vinylAlbumActions");
+        const title = findChild(page, "vinylAlbumTitle");
+        verify(group && title);
+        const names = ["AddToCollections", "Play", "Shuffle", "Save"];
+        if (data.queue)
+            names.push("Next", "Queue");
+        names.push("Playlist", "Tankorent");
+        const buttons = names.map(name => findChild(group, "vinylAlbum" + name));
+        verify(buttons.every(button => button && button.visible));
+        const pill = buttons[0];
+        verify(pill.width > buttons[1].width && !pill.iconOnly);
+        compare(pill.mapToItem(page, 0, 0).x, title.mapToItem(page, 0, 0).x);
+        verify(waitForRendering(group));
+        const gap = buttons[2].mapToItem(group, 0, 0).x - buttons[1].mapToItem(group, 0, 0).x - buttons[1].width;
+        verify(gap > 0);
+        let offset = 0;
+        for (let row = 0; row < data.rows.length; ++row) {
+            let x = 0;
+            for (let col = 0; col < data.rows[row]; ++col) {
+                const button = buttons[offset++];
+                const at = button.mapToItem(group, 0, 0);
+                compare(button.height, pill.height);
+                verify(Math.abs(at.y - row * (pill.height + gap)) <= 1);
+                verify(Math.abs(at.x - x) <= 1);
+                verify(at.x + button.width <= group.width + 1);
+                x += button.width + gap;
+            }
+        }
+        compare(offset, buttons.length);
+    }
+    function test_tankorentHeaderActionShowsLogoAndRequestsSources() {
+        const page = createTemporaryObject(albumWithActions, host.contentItem);
+        verify(page);
+        const tankorent = findChild(page, "vinylAlbumTankorent");
+        verify(tankorent && tankorent.visible);
+        const logo = findChild(tankorent, "vinylAlbumTankorentIcon");
+        verify(logo && String(logo.source).endsWith("/tankorent.png"), "Tankorent must have its own logo");
+        tryCompare(logo, "status", Image.Ready);
+        verify(!tankorent.children.some(child => child.visible && typeof child.text === "string" && child.text.length),
+               "Tankorent must not show a text label");
+        compare(tankorent.ToolTip.text, "Find on Tankorent");
+        let invoker = null;
+        page.tankorentRequested.connect(item => invoker = item);
+        verify(tankorent.activate());
+        compare(invoker, tankorent);
+    }
+    function test_downloadedAlbumShowsInertDownloadedStateInPlaceOfTankorent() {
+        const page = createTemporaryObject(albumWithActions, host.contentItem);
+        verify(page);
+        const slot = findChild(page, "vinylAlbumTankorent");
+        verify(slot && slot.visible);
+        verify(!page.albumDownloaded, "an undownloaded album keeps its Tankorent action");
+        compare(slot.ToolTip.text, "Find on Tankorent");
+        const edition = page.pageData.shownEdition;
+        page.downloadedAlbumKeys = [page.downloadedKey((edition.artists || []).join(", ") || edition.artist, edition.name)];
+        verify(page.albumDownloaded, "ledger match marks the album downloaded");
+        compare(slot.ToolTip.text, "Downloaded");
+        compare(slot.accessibleName, "Downloaded");
+        verify(findChild(slot, "vinylAlbumDownloadedIcon").visible);
+        verify(!findChild(slot, "vinylAlbumTankorentIcon").visible, "the Tankorent logo yields to the state");
+        verify(!slot.children.some(child => child.visible && typeof child.text === "string" && child.text.length),
+               "Downloaded is an icon state, never a sentence");
+        let requests = 0;
+        page.tankorentRequested.connect(() => requests++);
+        slot.activate();
+        compare(requests, 0, "Downloaded is inert: it must not reopen the sources sheet");
+        page.downloadedAlbumKeys = [];
+        verify(!page.albumDownloaded, "a local library album is not 'downloaded' unless the ledger says so");
+    }
+    function backdropNode(node, name) {
+        if (node.objectName === name)
+            return node;
+        for (var i = 0; i < node.children.length; ++i) {
+            var found = backdropNode(node.children[i], name);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+    // Hemanth 2026-11-29 (Dexter: Season 1): light text vanished over a near-white cover. The
+    // backdrop measures the cover and deepens its wash on bright art; dark art keeps the baseline.
+    function test_brightCoverDeepensWashDarkCoverKeepsBaseline() {
+        var backdrop = createTemporaryObject(isolatedBackdrop, host.contentItem, { width: 640, height: 480 });
+        verify(backdrop !== null);
+        var wash = backdropNode(backdrop, "vinylBackdropWash");
+        var luma = backdropNode(backdrop, "vinylBackdropLuma");
+        verify(wash !== null && luma !== null);
+        backdrop.source = Qt.resolvedUrl("fixtures/backdrop/white-cover.png");
+        tryVerify(function() { return luma.luma > 0.9; }, 5000, "the white cover is measured as bright");
+        tryVerify(function() { return wash.topAlpha >= 0.77 && wash.bottomAlpha >= 0.89; }, 3000,
+                  "a bright cover gets the deep wash so light text keeps contrast");
+        backdrop.source = Qt.resolvedUrl("fixtures/backdrop/dark-cover.png");
+        tryVerify(function() { return luma.luma < 0.15; }, 5000, "the dark cover is measured as dark");
+        tryVerify(function() { return Math.abs(wash.topAlpha - 0.42) < 0.001
+                                  && Math.abs(wash.bottomAlpha - 0.76) < 0.001; }, 3000,
+                  "a dark cover keeps the baseline wash exactly");
+    }
+    // The dock and player bar float over the page bottom; the title block must clear them.
+    function test_albumTextClearsFloatingDockAndBar_data() {
+        return [
+            { tag: "short-desktop", width: 1280, height: 672 },
+            { tag: "large-desktop", width: 1600, height: 900 },
+            { tag: "full-hd", width: 1920, height: 1040 }
+        ];
+    }
+    function test_albumTextClearsFloatingDockAndBar(data) {
+        host.width = data.width;
+        host.height = data.height;
+        var page = item("vinylAlbumPage");
+        // Full-window details: the real page spans the window (y 0, height = window); the prototype
+        // anchors it between its own chrome, so release those anchors here.
+        page.anchors.top = undefined;
+        page.anchors.bottom = undefined;
+        page.y = 0;
+        page.height = data.height;
+        page.titleBarHeight = 76;       // the full-window DetailBar (TitlePageBar) height
+        page.contentEndPadding = 124;   // dock + player bar footprint + gap, as VinylScrollInsets reports it
+        page.contentY = 0;
+        var cover = item("vinylAlbumCover");
+        verify(waitForRendering(cover));
+        verify(page.coverSize >= 220 && page.coverSize <= 440, "the cover stays between its 220 floor and 440");
+        var actions = item("vinylAlbumActions");
+        verify(page.albumDetailsFit, "cover, title, artist, facts and actions fit above the dock and bar");
+        verify(actions.mapToItem(page, 0, 0).y + actions.height <= page.visibleHeight,
+               "nothing in the info column sits under the dock or bar at first load");
+    }
     function test_coverKeepsScaleInShortViewport() {
         var page=item("vinylAlbumPage");
         page.height=390;
         wait(0);
-        verify(page.coverSize>=320, "Album artwork must retain its large desktop scale.");
+        // Agent 0 2026-11-29: on short windows the cover shrinks (floor 220) so the info column clears the dock.
+        verify(page.coverSize>=220, "Album artwork keeps at least its 220 short-window floor.");
         verify(page.contentHeight>=page.coverSize+page.albumMetadataHeight+48,
             "Scrolling must keep artwork and metadata reachable in a short viewport.");
     }
@@ -117,16 +273,10 @@ TestCase {
         host.pageData.setFixture("mounamela");
         verify(!item("vinylBarVideo").enabled);
         host.pageData.setSourceState("finding");
-        var youtube = item("vinylBarYouTube");
-        verify(youtube.pending);
-        verify(youtube.selected, "The fixture retains YouTube as its default source choice");
-        compare(youtube.accessibleName, "Use YouTube audio");
-        compare(youtube.accessibleDescription,
-                "YouTube is the default choice; current playback source is not confirmed");
+        compare(item("vinylBarYouTube"), null, "The song bar no longer has a source switch");
+        compare(item("vinylBarTankorent"), null, "Tankorent is an album action, not a song source");
         verify(bar.busy);
         host.pageData.setSourceState("playing");
-        verify(!youtube.pending);
-        verify(youtube.selected);
         verify(!bar.busy);
         host.pageData.position = host.pageData.duration / 2;
         compare(bar.seekFraction, 0.5);
@@ -172,8 +322,8 @@ TestCase {
         page.contentY = 0;
         verify(waitForRendering(cover));
         compare(cover.width, cover.height, "Album artwork must stay square");
-        verify(cover.width >= 320 && cover.width <= 440,
-               "Album artwork must retain its desktop scale at every viewport height");
+        verify(cover.width >= 220 && cover.width <= 440,
+               "Album artwork stays between its 220 short-window floor and 440");
         var at = cover.mapToItem(page, 0, 0);
         verify(at.y >= 0 && at.y < page.height,
                "The top of the cover must be visible before scrolling");

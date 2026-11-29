@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -99,6 +100,40 @@ class MusicDiscoverTest(unittest.TestCase):
         self.assertEqual(set(art["covers"]), {song["id"], artist["id"]})
         with self.assertRaises(p.InvalidArgumentError):
             browse("lastfm", "albums", "chart")
+
+    def test_popular_artists_exclude_compilation_credits_but_continue_paging(self):
+        self.http.return_value = response({"artists": {"artist": [
+            {"name": "Multi-interprètes"}, {"name": "Grand Theft Auto VI"}]}})
+        page = browse("vinyl", "artists", "popular", pageSize=2)
+        self.assertEqual(page["items"], [])
+        self.assertEqual(page["nextCursor"]["page"], 2)
+
+    def test_weekly_charts_filter_junk_in_already_cached_kworb_rows(self):
+        for kind, path in (("albums", "/aww/"), ("songs", "/spotify/country/global_weekly.html"),
+                           ("artists", "/itunes/")):
+            with self.subTest(kind=kind):
+                rows = [p._chart_card("kworb", kind, "Grand Theft Auto VI", ["Various Artists"], 1),
+                        p._chart_card("kworb", kind, "Real music", ["Artist Ensemble"], 2)]
+                p._discover_write(["chart-week", "kworb", path],
+                                  dict(time=p.time.time(), ttl=p._CHART_TTL, staleAllowed=True, value=rows))
+                result = p.fetch_chart_week(dict(value=kind))
+                self.assertEqual([(row["title"], row["rank"]) for row in result["items"]], [("Real music", 2)])
+        self.http.assert_not_called()
+
+    def test_youtube_new_skips_compilations_before_loading_tracks_or_minting_artist_cards(self):
+        youtube = Mock()
+        youtube.get_explore.return_value = {"new_releases": [
+            {"title": "Grand Theft Auto VI", "browseId": "MPRE_junk",
+             "artists": [{"name": "Multi-interprètes", "id": CHANNEL}]},
+            {"title": "Real release", "browseId": "MPRE_real",
+             "artists": [{"name": "Actual Artist", "id": CHANNEL}]},
+        ]}
+        youtube.get_album.return_value = {"tracks": [{"title": "Real song", "videoId": VIDEO}]}
+        for kind, title in (("artists", "Actual Artist"), ("albums", "Real release"), ("songs", "Real song")):
+            result = p.handle(dict(operation="browseCatalogue", catalogueSource="vinyl", value=kind, list="new"),
+                              client=youtube)
+            self.assertEqual([row["title"] for row in result["items"]], [title])
+        youtube.get_album.assert_called_once_with("MPRE_real")
 
     def test_lastfm_fresh_and_original_stale_copy(self):
         feed = fixture("lastfm-track")
@@ -207,31 +242,369 @@ class MusicDiscoverTest(unittest.TestCase):
         self.assertEqual(self.tap("song", client, duration=191), result)
         client.search.assert_called_once_with("Artist, Jr. Song", filter="songs", limit=6)
 
-    def test_tap_rejects_ambiguity_editions_videos_and_changed_credits(self):
+    def test_wikipedia_card_uses_exact_tap_resolver(self):
+        card = p._discover_card("wikipedia", "songs", "wiki-song", "Song", ["Artist, Jr."], "", "2025")
         client = Mock()
-        client.search.return_value = [hit(), hit(videoId="9cMCPsUpD3w")]
-        ambiguous = self.tap("ambiguous", client)
-        self.assertFalse(ambiguous["matched"])
-        self.assertIn("Ambiguous", ambiguous["reason"])
-        self.assertEqual(self.tap("ambiguous", client), ambiguous)
-        client.search.assert_called_once()
+        client.search.return_value = [hit()]
+        result = p.handle(dict(operation="resolveCatalogueItem", value=card["id"], item=card), client=client)
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["record"]["providerIds"]["youtube-music"], VIDEO)
+        client.search.assert_called_once_with("Artist, Jr. Song", filter="songs", limit=6)
+
+    def test_tap_olimpo_accepts_combined_credit_and_duplicate_results(self):
+        client = Mock()
         client.search.return_value = [
-            hit(title="Song (Live)"), hit(title="Song (Remastered)"),
-            hit(videoType="MUSIC_VIDEO_TYPE_OMV"),
-            hit(artists=[{"name": "Artist"}]), hit(duration_seconds=220)]
-        self.assertFalse(self.tap("versions", client, duration=190)["matched"])
+            hit(title="Olimpo", artists=[{"name": "Neton Vega & Fuerza Regida"}], duration_seconds=150),
+            hit(title="Olimpo", videoId="9cMCPsUpD3w", artists=[{"name": "Neton Vega"}], duration_seconds=151),
+        ]
+        card = p._discover_card("jiosaavn", "songs", "olimpo", "Olimpo", ["Netón Vega"], "", duration=150)
+        result = p.resolve_catalogue_item({"value": card["id"], "item": card}, client)
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["record"]["providerIds"]["youtube-music"], VIDEO)
+        client.search.assert_called_once_with("Netón Vega Olimpo", filter="songs", limit=6)
+
+    def test_tap_tries_video_after_rejecting_wrong_recordings(self):
+        client = Mock()
+        client.search.side_effect = [[hit(title="Song (Live)"), hit(title="Song (Remastered)"),
+            hit(artists=[{"name": "Unrelated Artist"}]), hit(duration_seconds=220)],
+            [hit(title="Song (Official Music Video)", videoType="MUSIC_VIDEO_TYPE_OMV")]]
+        with patch.object(p, "_catalogue_youtube_search") as youtube:
+            self.assertTrue(self.tap("versions", client, duration=190)["matched"])
+        youtube.assert_not_called()
+        self.assertEqual([call.kwargs["filter"] for call in client.search.call_args_list], ["songs", "videos"])
         self.assertEqual(p._catalogue_match_title("Song (Live) [Tamil]"), "Song (Live)")
+
+    def test_tap_plain_youtube_search_and_total_miss(self):
+        client = Mock()
+        client.search.return_value = []
+        with patch.object(p, "_youtube_dl") as resolver:
+            extract = resolver.return_value.__enter__.return_value.extract_info
+            extract.return_value = {"entries": [
+                {"id": "9cMCPsUpD3w", "title": "Unrelated - Song", "duration": 190, "channel": "Unrelated"},
+                {"id": VIDEO, "title": "Artist, Jr. - Song (Official Video)", "duration": 190, "channel": "Artist, Jr. - Topic"}]}
+            match = self.tap("fallback", client, duration=190)
+            extract.assert_called_once_with("ytsearch6:Artist, Jr. Song", download=False)
+            self.assertEqual(match["record"]["providerIds"]["youtube-music"], VIDEO)
+            extract.return_value = {"entries": []}
+            miss = self.tap("miss", client)
+            self.assertFalse(miss["matched"])
+            self.assertEqual(self.tap("miss", client), miss)
+            self.assertEqual(extract.call_count, 2)
 
     def test_tap_uses_album_hint_to_disambiguate_and_does_not_cache_transient_error(self):
         client = Mock()
-        client.search.side_effect = [
-            p.ProviderUnavailableError(),
-            [hit(album={"name": "Film"}), hit(videoId="9cMCPsUpD3w", album={"name": "Compilation"})],
-        ]
-        with self.assertRaises(p.ProviderUnavailableError):
-            self.tap("albumhint", client, album="Film")
-        self.assertTrue(self.tap("albumhint", client, album="Film")["matched"])
-        self.assertEqual(client.search.call_count, 2)
+        client.search.side_effect = [p.ProviderUnavailableError(), [],
+            [hit(videoId="9cMCPsUpD3w", album={"name": "Compilation"}), hit(album={"name": "Film"})]]
+        with patch.object(p, "_catalogue_youtube_search", return_value=[]):
+            with self.assertRaises(p.ProviderUnavailableError):
+                self.tap("albumhint", client, album="Film")
+            match = self.tap("albumhint", client, album="Film")
+        self.assertEqual(match["record"]["providerIds"]["youtube-music"], VIDEO)
+        self.assertEqual(client.search.call_count, 3)
+
+
+class WeeklyArtworkTest(unittest.TestCase):
+    def setUp(self):
+        cache = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"COLOSSEUM_VINYL_DISCOVER_CACHE_DIR": cache}))
+        self.key = self.enterContext(patch.object(p, "_lastfm_key", return_value="0" * 32))
+        self.http = self.enterContext(patch.object(p, "_discover_http"))
+        self.youtube = Mock()
+        self.make_youtube = self.enterContext(patch.object(p, "_ytmusic_client", return_value=self.youtube))
+        self.enterContext(patch.object(p, "_ENRICHMENT_RATE_LIMITS", {}))
+        self.enterContext(patch.object(p, "_GENRE_RETRY_AT", 0))
+        self.addCleanup(self.drain)
+
+    def drain(self):
+        with p._GENRE_LOCK:
+            worker = p._GENRE_WORKER
+        if worker is not None:
+            worker.join(5)
+            self.assertFalse(worker.is_alive())
+
+    def card(self, kind="songs", **hints):
+        title = {"songs": "Song", "albums": "Release", "artists": "Artist"}[kind]
+        card = p._chart_card("kworb", kind, title, ["Artist"], 1)
+        card["hints"].update(hints)
+        return card
+
+    def art(self, card):
+        request = dict(operation="resolveCatalogueArt", value="kworb", items=[card])
+        answer = p._wire_answer(json.dumps(request).encode())
+        self.assertTrue(answer["ok"], answer)
+        return answer["data"]
+
+    def test_art_poll_starts_worker_and_next_poll_returns_cover(self):
+        card = self.card()
+        image = "https://is1-ssl.mzstatic.com/song/100x100bb.jpg"
+        started = threading.Event()
+        release = threading.Event()
+
+        def lookup(*args, **kwargs):
+            started.set()
+            if not release.wait(5):
+                raise p.ProviderTimeoutError()
+            return response({"results": [{"artistName": "Artist", "trackName": "Song",
+                                          "collectionName": "Release", "artworkUrl100": image}]})
+
+        self.http.side_effect = lookup
+        try:
+            cold = self.art(card)
+            self.assertEqual(cold["covers"], {})
+            self.assertEqual(cold["settled"], [])
+            self.assertTrue(started.wait(2), "A cold art poll never enqueued work")
+            self.assertEqual(self.art(card)["settled"], [])  # In-flight polls must not duplicate work.
+        finally:
+            release.set()
+        self.drain()
+        warm = self.art(card)
+        self.assertEqual(warm["covers"], {card["id"]: image.replace("100x100bb", "600x600bb")})
+        self.assertEqual(warm["albums"], {card["id"]: "Release"})
+        self.assertEqual(warm["settled"], [card["id"]])
+        self.http.assert_called_once()
+        self.make_youtube.assert_not_called()
+
+
+    def test_home_lastfm_artist_uses_deezer_and_shares_discover_cache(self):
+        artist = self.card("artists")
+        home = p._discover_card("lastfm", "artists", "https://www.last.fm/music/Artist", "Artist", ["Artist"], "")
+        image = "https://cdn-images.dzcdn.net/images/artist/fixture/1000x1000.jpg"
+        self.http.return_value = response({"data": [{"name": "Artist", "picture_xl": image}]})
+        request = dict(operation="resolveCatalogueArt", value="hero", items=[home])
+        p.handle(request)
+        self.drain()
+        self.assertEqual(p.handle(request)["covers"], {home["id"]: image})
+        self.assertEqual(self.art(artist)["covers"], {artist["id"]: image})
+        self.http.assert_called_once_with("deezer", "search/artist", {"q": "Artist", "limit": 5}, timeout=4)
+        self.make_youtube.assert_not_called()
+        with self.assertRaises(p.InvalidArgumentError):
+            p.handle(dict(request, items=[artist]))
+
+    def test_home_art_accepts_blank_recommendation_and_chart_items(self):
+        recommendation = dict(id="ytm:album:MPREfixture", source="youtube-music", providerId="MPREfixture",
+                              kind="albums", title="Release", artist="Artist", album="")
+        similar = p._discover_card("listenbrainz", "artists", "f013ab21-daa5-4aa5-98bc-efd6208e06b6",
+                                   "Artist", ["Artist"], "")
+        chart = p._discover_card("lastfm", "songs", "https://www.last.fm/music/Artist/_/Song",
+                                 "Song", ["Artist"], "")
+        image = "https://is1-ssl.mzstatic.com/song/100x100bb.jpg"
+        portrait = "https://cdn-images.dzcdn.net/images/artist/fixture/1000x1000.jpg"
+
+        def lookup(source, method, params, **kwargs):
+            if source == "deezer":
+                return response({"data": [{"name": "Artist", "picture_xl": portrait}]})
+            return response({"results": [{"artistName": "Artist", "collectionName": "Release",
+                                          "trackName": "Song", "artworkUrl100": image}]})
+
+        self.http.side_effect = lookup
+        items = [recommendation, similar, chart]
+        request = dict(operation="resolveCatalogueArt", value="hero", items=items)
+        p.handle(request)
+        self.drain()
+        result = p.handle(request)
+        self.assertEqual(result["settled"], [item["id"] for item in items])
+        resized = image.replace("100x100bb", "600x600bb")
+        self.assertEqual(result["covers"], {recommendation["id"]: resized,
+                                            similar["id"]: portrait, chart["id"]: resized})
+        self.assertEqual(self.http.call_count, 3)
+        self.make_youtube.assert_not_called()
+        with self.assertRaises(p.InvalidArgumentError):
+            p.handle(dict(request, items=[dict(recommendation, id="ytm:album:unrelated")]))
+        with self.assertRaises(p.InvalidArgumentError):
+            p.handle(dict(request, value="kworb", items=[recommendation]))
+
+    def test_cached_browse_replies_while_itunes_enrichment_is_blocked(self):
+        now = p.time.time()
+        cards = [p._chart_card("kworb", "albums", f"Release {i}", ["Artist"], i + 1) for i in range(100)]
+        p._discover_write(["chart-week", "kworb", "/aww/"],
+                          dict(time=now, ttl=p._CHART_TTL, staleAllowed=True, value=cards))
+        started, release = threading.Event(), threading.Event()
+
+        def blocked_itunes(source, method, params, **kwargs):
+            self.assertEqual(source, "itunes")
+            started.set()
+            if not release.wait(5):
+                raise AssertionError("Cached browse waited for enrichment")
+            return response({"results": [{"artistName": "Artist", "collectionName": "Background",
+                                          "artworkUrl100": "https://is1-ssl.mzstatic.com/100x100bb.jpg"}]})
+
+        self.http.side_effect = blocked_itunes
+        title, kind = "Background", "albums"
+        params = p._vinyl_genre_lookup(kind, title, ["Artist"])
+        p._vinyl_queue_enrichment({p._kworb_art_key(kind, params): (kind, params, "")})
+        try:
+            self.assertTrue(started.wait(5))
+            # Only the background request may use HTTP. The cached browse
+            # still projects the complete page and reports cold art as pending.
+            with patch.object(p, "_lastfm_key", return_value=""):
+                result = browse("vinyl", kind, "chartWeek", pageSize=50)
+            self.assertEqual([row["id"] for row in result["items"]], [row["id"] for row in cards[:50]])
+            self.assertTrue(result["artPending"])
+            self.http.assert_called_once()
+        finally:
+            # No fake transport is needed for the pending artwork after the assertion.
+            with p._GENRE_LOCK:
+                p._GENRE_QUEUE.clear()
+            release.set()
+
+    def test_editorial_art_uses_discover_cache_across_kworb_and_wikipedia(self):
+        week = self.card()
+        wiki = p._discover_card("wikipedia", "songs", "wiki-song", "Song", ["Artist"], "", "2025")
+        self.http.return_value = response({"results": [{"artistName": "Artist", "trackName": "Song",
+            "artworkUrl100": "https://is1-ssl.mzstatic.com/song/100x100bb.jpg"}]})
+        request = dict(operation="resolveCatalogueArt", value="editorial", items=[wiki, week])
+        p.handle(request)
+        self.drain()
+        cover = "https://is1-ssl.mzstatic.com/song/600x600bb.jpg"
+        self.assertEqual(p.handle(request)["covers"], {wiki["id"]: cover, week["id"]: cover})
+        self.assertEqual(self.art(week)["covers"], {week["id"]: cover})
+        self.http.assert_called_once()
+        with self.assertRaises(p.InvalidArgumentError):
+            p.handle(dict(request, value="kworb"))
+
+    def test_youtube_song_and_album_fallback_choose_largest_exact_thumbnail(self):
+        best = "https://lh3.googleusercontent.com/large"
+        for kind, title, entity in (("songs", "Song", "song"), ("albums", "Release", "album")):
+            with self.subTest(kind=kind):
+                self.http.reset_mock()
+                self.http.side_effect = p.ProviderTimeoutError()
+                image_options = [{"url": best, "width": 600},
+                                 {"url": "https://lh3.googleusercontent.com/small", "width": 120},
+                                 {"url": "https://unrelated.invalid/image", "width": 800}]
+                self.youtube.search.return_value = [
+                    {"title": title, "artists": [{"name": "Different Artist"}], "thumbnails": image_options[1:]},
+                    {"title": title, "artists": [{"name": "Artist"}], "thumbnails": image_options,
+                     "album": {"name": "Release"}}]
+                card = self.card(kind)
+                self.art(card)
+                self.drain()
+                self.assertEqual(self.art(card)["covers"], {card["id"]: best})
+                self.http.assert_called_once_with("itunes", "search", {"term": "Artist " + title,
+                                                   "media": "music", "entity": entity, "limit": 5}, timeout=4)
+                self.youtube.search.assert_called_with("Artist " + title, filter=kind, limit=6)
+                self.make_youtube.assert_called_with("", bounded=True, user_agent=p._CHART_USER_AGENT, reuse=False)
+
+    def test_itunes_chart_hits_match_title_and_artist_and_rewrite_size(self):
+        samples = {
+            "songs": [("Tate McRae", "Housewife", "housewife"), ("KAROL G", "BbY WOW", "bby-wow"),
+                      ("sombr", "back to friends", "back-to-friends"), ("Olivia Rodrigo", "the cure", "the-cure"),
+                      ("ADÉLA", "Nicole Kidman", "nicole-kidman")],
+            "albums": [("Stray Kids", "SUIATSU", "suiatsu"), ("Duran Duran", "Greatest", "greatest")],
+        }
+        for kind, cases in samples.items():
+            responses = fixture("itunes-" + kind)
+            for artist, title, slug in cases:
+                with self.subTest(title=title):
+                    self.http.reset_mock()
+                    self.http.return_value = response(responses[artist + " " + title])
+                    params = p._vinyl_genre_lookup(kind, title, [artist])
+                    art = p._kworb_art(kind, params, self.make_youtube)
+                    self.assertEqual(art["source"], "itunes")
+                    self.assertEqual(art["cover"], f"https://is1-ssl.mzstatic.com/{slug}/600x600bb.jpg")
+                    self.http.assert_called_once_with("itunes", "search", {"term": artist + " " + title,
+                                                      "media": "music", "entity": kind[:-1], "limit": 5}, timeout=4)
+        self.make_youtube.assert_not_called()
+        self.key.assert_not_called()
+
+    def test_itunes_rejects_carnaval_de_luz_wrong_album(self):
+        self.http.return_value = response(fixture("itunes-wrong-album"))
+        params = p._vinyl_genre_lookup("albums", "Carnaval De Luz", ["U2"])
+        self.assertEqual(p._kworb_itunes_art("albums", params), ("", ""))
+        image = "https://lh3.googleusercontent.com/carnaval.jpg"
+        self.youtube.search.return_value = [{"title": "Carnaval De Luz", "artists": [{"name": "U2"}],
+                                              "thumbnails": [{"url": image, "width": 600}]}]
+        art = p._kworb_art("albums", params, self.make_youtube)
+        self.assertEqual(art, {"source": "youtube-music", "cover": image, "album": ""})
+
+    def test_deezer_exact_artist_prefers_xl_then_big(self):
+        responses = fixture("deezer-artists")
+        for name, slug in [("Bad Bunny", "bad-bunny"), ("Olivia Rodrigo", "olivia-rodrigo"), ("Drake", "drake"),
+                           ("The Weeknd", "the-weeknd"), ("KAROL G", "karol-g"), ("Taylor Swift", "taylor-swift")]:
+            with self.subTest(name=name):
+                self.http.reset_mock()
+                self.http.return_value = response(responses[name])
+                art = p._kworb_art("artists", {"artist": name.upper()}, self.make_youtube)
+                size = 500 if name == "Drake" else 1000
+                self.assertEqual(art, {"source": "deezer", "album": "",
+                                       "cover": f"https://cdn-images.dzcdn.net/{slug}/{size}x{size}.jpg"})
+                self.http.assert_called_once_with("deezer", "search/artist", {"q": name.upper(), "limit": 5}, timeout=4)
+        self.make_youtube.assert_not_called()
+        self.key.assert_not_called()
+
+    def test_deezer_miss_uses_youtube_artist_thumbnail(self):
+        calls = Mock()
+        calls.attach_mock(self.http, "http")
+        calls.attach_mock(self.youtube.search, "search")
+        tribute = fixture("deezer-artists")["Bad Bunny"]["data"][0]
+        self.http.return_value = response({"data": [tribute]})
+        image = "https://lh3.googleusercontent.com/artist.jpg"
+        self.youtube.search.return_value = [{"artist": "Bad Bunny", "browseId": CHANNEL,
+                                              "thumbnails": [{"url": image, "width": 600}]}]
+        art = p._kworb_art("artists", {"artist": "Bad Bunny"}, self.make_youtube)
+        self.assertEqual(art, {"source": "youtube-music", "cover": image, "album": ""})
+        self.assertEqual([call[0] for call in calls.mock_calls], ["http", "search"])
+
+    def test_leading_the_portrait_retries_after_old_negative_cache(self):
+        name = "The Lizard Wizard"
+        card = p._chart_card("kworb", "artists", name, [name], 1)
+        params = p._vinyl_genre_lookup("artists", name, [name])
+        old_key = p._discover_hash(["kworb-art-v3", p._vinyl_genre_cache_key("artists", params)])
+        p._discover_write(old_key, dict(time=p.time.time(), ttl=p._LASTFM_TTL, staleAllowed=False,
+                                       value=dict(cover="", album="", source="")), bucket=p._art_bucket(old_key))
+        portrait = "https://cdn-images.dzcdn.net/lizard/1000x1000.jpg"
+        wrong = {"name": "King Gizzard & the Lizard Wizard", "picture_xl": portrait.replace("lizard/", "wrong/")}
+        self.http.side_effect = [response({"data": [wrong]}),
+                                 response({"data": [wrong, {"name": "Lizard Wizard", "picture_xl": portrait}]})]
+        self.assertEqual(self.art(card)["settled"], [])
+        self.drain()
+        self.assertEqual(self.art(card)["covers"], {card["id"]: portrait})
+        self.assertEqual([call.args[2]["q"] for call in self.http.call_args_list], [name, "Lizard Wizard"])
+        self.make_youtube.assert_not_called()
+
+    def test_timeout_in_genre_does_not_suppress_art_without_a_lastfm_key(self):
+        entered, release = threading.Event(), threading.Event()
+        image = "https://lh3.googleusercontent.com/new-cover"
+        self.youtube.search.return_value = [{"title": "Release", "artists": [{"name": "Artist"}],
+                                              "thumbnails": [{"url": image, "width": 600}]}]
+
+        def timeout(*args, **kwargs):
+            entered.set()
+            release.wait(5)
+            raise p.ProviderTimeoutError()
+
+        self.http.side_effect = timeout
+        card = self.card("albums")
+        params = {"artist": "Artist", "album": "Release", "autocorrect": 1}
+        p._vinyl_queue_enrichment({p._vinyl_genre_cache_key("albums", params): ("albums", params, None)})
+        try:
+            self.assertTrue(entered.wait(2))
+            self.key.return_value = ""
+            self.assertEqual(self.art(card)["settled"], [])
+        finally:
+            release.set()
+        self.drain()
+        self.assertEqual(self.art(card)["covers"], {card["id"]: image})
+        self.assertEqual([call.args[:2] for call in self.http.call_args_list],
+                         [("lastfm", "album.getTopTags"), ("itunes", "search")])
+
+    def test_miss_is_settled_for_one_day_then_retried(self):
+        card = p._chart_card("kworb", "albums", "Live in Mexico City", ["Rammstein"], 1)
+        self.http.return_value = response(fixture("itunes-albums")["Rammstein Live in Mexico City"])
+        self.youtube.search.return_value = []
+        clock = Mock(return_value=2000000000)
+        with patch.object(p.time, "time", clock):
+            self.art(card)
+            self.drain()
+            self.assertEqual(self.art(card)["settled"], [card["id"]])
+            self.assertEqual(self.art(card)["covers"], {})
+            clock.return_value += 86399
+            self.assertEqual(self.art(card)["settled"], [card["id"]])
+            self.assertEqual(self.http.call_count, 1)
+            clock.return_value += 1
+            self.assertEqual(self.art(card)["settled"], [])
+            self.drain()
+            self.assertEqual(self.http.call_count, 2)
+        self.assertEqual(self.youtube.search.call_count, 2)
 
 
 if __name__ == "__main__":

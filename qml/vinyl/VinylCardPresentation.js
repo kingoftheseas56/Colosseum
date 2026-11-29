@@ -21,12 +21,35 @@ function artist(item) {
     return names(track.artists) || names(item.artistRefs) || names(album.artists)
         || String(item.row && item.row.artist || "");
 }
+// "Listeners of X also play Y" is evidence copy, never shown on a card.
+function reason(item) {
+    var value = String(item.reason || "");
+    return /^Listeners of /.test(value) ? "" : value;
+}
+function albumDetail(item, artistText) {
+    var record = item.record || item.album || {};
+    var hints = item.hints || {};
+    var year = String(item.year || record.year || hints.year || "");
+    if (!year) return artistText || String(item.subtitle || "");
+    return artistText ? artistText + " \u00b7 " + year : year;
+}
+function isCurrentSong(item, session) {
+    if (!session || !session.playingTrack) return false;
+    var playing = session.playingTrack;
+    var track = item.song && item.song.track || item.track
+        || ((item.record || {}).tracks || [])[item.trackIndex] || {};
+    var id = item.trackId || track.id || item.id;
+    var videoId = item.videoId || track.videoId;
+    return (!!id && String(id) === String(playing.id || ""))
+        || (!!videoId && String(videoId) === String(playing.videoId || ""));
+}
 function secondary(item, artistText) {
     var values = [];
     if (item.unavailable) values.push("Unavailable");
-    if (item.reason) values.push(String(item.reason));
+    var reasonText = reason(item);
+    if (reasonText) values.push(reasonText);
     var subtitle = String(item.subtitle || "");
-    if (subtitle && subtitle !== item.reason
+    if (subtitle && subtitle !== reasonText
         && !(kind(item) === "songs" && subtitle === artistText)) values.push(subtitle);
     return values.join("\n");
 }

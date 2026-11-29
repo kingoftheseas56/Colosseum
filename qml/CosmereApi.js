@@ -91,10 +91,12 @@ function loadAtlas(name, push) {
     function emit() { push(snapshot(cfg, resolved)); }
     emit();
     queriesFor(cfg).forEach(function(query) {
-        Biblio.lookupBook(query, function(book) {
+        var author = "Brandon Sanderson";
+        var title = query.replace(/\s+Brandon Sanderson$/i, "");
+        Biblio.lookupBook(title, function(book) {
             if (isBook(book)) resolved[query] = book;
             emit();
-        });
+        }, author, query);
     });
 }
 

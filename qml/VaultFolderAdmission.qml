@@ -21,6 +21,7 @@ Item {
     }
     VaultConfirmCard {
         objectName: "vaultCard"; anchors.fill: parent; visible: root.cardVisible
+        offerComicKind: false
         model: root.library ? root.library.candidate || [] : []
         rootPath: root.library ? root.library.candidateRoot || "" : ""
         onShelveRequested: overrides => root.library.confirmRoot(rootPath, overrides)

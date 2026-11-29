@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../../qml/vinyl/VinylLibraryProjection.js" as LibraryProjection
 
 TestCase {
     id: test
@@ -62,6 +63,18 @@ TestCase {
         }
     }
 
+    Component {
+        id: preferencesFactory
+        QtObject {
+            property bool vinylTasteAnswered: true
+            property var vinylTasteArtists: ["a","b","c","d","e"].map(letter => ({id:"ytm:artist:UC"+letter.repeat(22),title:letter}))
+            signal vinylTasteChanged()
+            function setVinylTasteSelections(answered, artists) {
+                vinylTasteAnswered=answered;vinylTasteArtists=artists;vinylTasteChanged();return true;
+            }
+        }
+    }
+
     function albumFor(path) {
         return {
             id: "personal-test-album",
@@ -105,7 +118,10 @@ TestCase {
         compare(component.status, Component.Ready, component.errorString());
         world = component.createObject(host.contentItem, {width:960, height:720});
         verify(world !== null);
+        world.worldData.preferencesStore = createTemporaryObject(preferencesFactory,test);
         world.session.source = NativeSource;
+        tryCompare(world,"canEnterVinyl",true);
+        world.showLibrary();
         world.session.collectionStore = collection;
         world.session.refreshLibrary();
         world.personalLibrary.refreshModels();
@@ -133,10 +149,256 @@ TestCase {
         rawAlbum = null;
     }
 
+    function openAlbumFixture(album) {
+        world.session.shownEdition = world.session.normalize(album);
+        world.page = "album";
+        const page = findChild(host.contentItem, "vinylAlbumPage");
+        tryCompare(page, "visible", true);
+        return page;
+    }
+
+    function clickAlbumAction(page, name) {
+        const action = findChild(page, name);
+        verify(action && action.visible && action.enabled, name);
+        verify(waitForRendering(page));
+        const bottom = action.mapToItem(page.contentItem, 0, action.height).y;
+        page.contentY = Math.max(0, Math.min(page.contentHeight - page.height, bottom - page.height + 36));
+        verify(waitForRendering(action));
+        const at = action.mapToItem(page, action.width / 2, action.height / 2);
+        verify(at.y >= 0 && at.y < page.height,
+               name + " must be reachable: y=" + at.y + " height=" + page.height + " scroll=" + page.contentY + " bottom=" + bottom);
+        mouseClick(page, Math.round(at.x), Math.round(at.y));
+    }
+
+    function test_albumPlaylistIconAndPicker_data() {
+        return [{tag: "first-playlist", existing: false, partial: false},
+                {tag: "existing-playlist-with-unavailable-track", existing: true, partial: true}];
+    }
+
+    function test_albumPlaylistIconAndPicker(data) {
+        if (data.existing) verify(world.personalLibrary.createPlaylist("Existing", []) !== "");
+        if (data.partial) rawAlbum.tracks[1].available = false;
+        const page = openAlbumFixture(rawAlbum);
+        const playlistIcon = findChild(page, "vinylAlbumPlaylistIcon");
+        const queueIcon = findChild(page, "vinylAlbumQueueIcon");
+        verify(playlistIcon && queueIcon);
+        verify(playlistIcon.iconMarkup !== queueIcon.iconMarkup, "Playlist and queue glyphs must differ");
+        clickAlbumAction(page, "vinylAlbumPlaylist");
+        const picker = findChild(world, "vinylPlaylistPicker");
+        tryCompare(picker, "opened", true);
+        compare(picker.pendingRows.length, data.partial ? 1 : 2);
+        compare(picker.playlists.length, data.existing ? 1 : 0);
+        if (data.existing) {
+            const target = findChild(host.contentItem, "vinylPlaylistPickerPlaylist_0");
+            verify(target);
+            verify(target.activate(Qt.TabFocusReason));
+        } else {
+            const input = findChild(host.contentItem, "vinylPlaylistPickerName");
+            tryCompare(input, "activeFocus", true);
+            compare(input.placeholderText, "New playlist");
+            input.text = "First album playlist";
+            input.accepted();
+        }
+        tryCompare(picker, "opened", false);
+        const records = world.session.personalRecords.playlists;
+        compare(records.length, 1);
+        compare(records[0].payload.occurrences.length, data.partial ? 1 : 2);
+    }
+
+    Component {
+        id: albumTorrentsFixture
+        QtObject {
+            property var requests: []
+            property var picks: []
+            property var cancelled: []
+            property bool allowDownload: true
+            property string lastError: ""
+            signal rowsReady(string handle, var rows)
+            signal searchFinished(string handle, string error)
+            signal albumReady(string profileScope, var paths)
+            signal albumFailed(string profileScope, string error)
+            signal albumDeleted(string folder)
+            signal downloadedChanged()
+            property var downloadedRows: []
+            property var marked: []          // markImported(paths) calls: the ledger's imported:true
+            property var pending: []         // pendingImports(scope): ledger rows still imported:false
+            function downloadedAlbums() { return downloadedRows; }
+            function markImported(paths) { marked = marked.concat([Array.from(paths)]); }
+            function pendingImports(scope) { return pending; }
+            function startSearch(category, query) {
+                requests = requests.concat([[category, query]]);
+                return "search-" + requests.length;
+            }
+            function cancelSearch(handle) { cancelled = cancelled.concat([handle]); }
+            function downloadAlbum(row, scope) {
+                picks = picks.concat([[row, scope]]);
+                if (!allowDownload) lastError = "Fixture refused the album.";
+                return allowDownload;
+            }
+        }
+    }
+
+    function test_albumTankorentOpensSourcesAndDownloadsPickedRow() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        rawAlbum.title = "Personal Test Album (Deluxe Edition)";
+        const page = openAlbumFixture(rawAlbum);
+        clickAlbumAction(page, "vinylAlbumTankorent");
+        tryCompare(world, "albumSourcesOpen", true);
+        const sheet = findChild(world, "sourcesSheet");
+        verify(sheet && sheet.visible);
+        compare(sheet.subType, "music");
+        compare(sheet.mode, "download");
+        compare(service.requests, [["music", "Personal Test Artist Personal Test Album (Deluxe Edition)"]]);
+        compare(service.picks.length, 0);
+        service.searchFinished("search-1", "");
+        compare(service.requests[1], ["music", "Personal Test Artist Personal Test Album"]);
+        const result = { infoHash: "a".repeat(40), addonName: "Fixture", release: "Test album torrent",
+                         seeders: 17, size: "200 MB", quality: "", streamKind: "Torrent" };
+        service.rowsReady("search-1", [result]);
+        compare(sheet.rowCount, 0, "Ignore stale results from the original query");
+        service.rowsReady("search-2", [result]);
+        tryCompare(sheet, "rowCount", 1);
+        const row = findChild(sheet, "sourceRow_0");
+        verify(row && waitForRendering(row));
+        mouseClick(row);
+        tryCompare(world, "albumSourcesOpen", false);
+        compare(service.picks.length, 1);
+        compare(service.picks[0][0].infoHash, result.infoHash);
+        compare(service.picks[0][1], world.session.profileScope);
+        compare(service.picks[0][0].albumTitle, "Personal Test Album (Deluxe Edition)",
+                "the Downloads row is named after the album, not the torrent release");
+        compare(service.picks[0][0].albumArtist, "Personal Test Artist");
+        compare(service.cancelled, ["search-2"]);
+        compare(world.page, "album");
+        verify(world.session.notice === undefined, "Vinyl has no notice state: the dock pop and chip are the feedback");
+        verify(world.importStatus === undefined);
+        service.albumReady(world.session.profileScope, [audioPath]);
+        tryVerify(() => world.session.library.some(entry => entry.id !== rawAlbum.id), 5000,
+                  "A completed album is imported via Vinyl's existing local library path");
+        compare(world.page, "album", "A background import must not replace the album route");
+        tryCompare(world.session, "importing", false);
+        wait(50);
+        // R1: the import's success is a durable ledger fact (the album stays "Downloaded" either way).
+        tryCompare(service.marked, "length", 1);
+        compare(service.marked[0], [audioPath]);
+        verify(!world.session.browseError.length, "and nothing leaked into the error line: " + world.session.browseError);
+    }
+
+    function test_failedLibraryImportKeepsTheDownloadAndIsRetriedWhenVinylOpens() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        // The download finished, but its files cannot be filed in the Library.
+        const missingPath = "Z:/nowhere/never-existed.flac";
+        service.albumReady(world.session.profileScope, [missingPath]);
+        tryCompare(world.session, "importing", false);
+        wait(50);
+        compare(service.marked.length, 0, "a failed import is not marked filed: the ledger keeps imported:false");
+        compare(world.pendingAlbumImports.length, 0, "nothing loops in this session");
+        verify(world.importStatus === undefined, "and says nothing in words");
+        // Next time Vinyl opens, the ledger's pending rows are queued and imported again.
+        service.pending = [{id: "p".repeat(40), paths: [audioPath]}];
+        world.queuePendingAlbumImports();
+        tryVerify(() => service.marked.length === 1, 5000, "the durable retry files the album");
+        compare(service.marked[0], [audioPath]);
+    }
+
+    function test_failedAlbumDownloadAddsNoPlayerBarNotice() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        service.albumFailed(world.session.profileScope, "The album download failed.");
+        wait(20);
+        verify(world.session.notice === undefined, "a failed album shows on its Downloads row, not in the bar");
+    }
+
+    function test_localTracksPlayAsDownloaded() {
+        verify(world.session.isSongDownloaded(rawAlbum, 0), "a local-file track is on this device");
+        verify(!world.session.isSongDownloaded(rawAlbum, 9), "no such track");
+        verify(!world.session.isSongDownloaded({origin: "youtube-music", tracks: [{videoId: "abcdefghijk"}]}, 0),
+               "a streamed catalogue track is not");
+        const gone = Object.assign({}, rawAlbum, {tracks: [Object.assign({}, rawAlbum.tracks[0], {available: false})]});
+        verify(!world.session.isSongDownloaded(gone, 0), "an unavailable local track is not");
+    }
+
+    function test_deletingADownloadForgetsTheLibraryAlbumsItBacked() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        const folder = audioPath.replace(/[\\/][^\\/]*$/, "");
+        const keeper = {id: "elsewhere-album", title: "Elsewhere", origin: "local", artists: ["Else"], artistIds: ["else"], cover: "",
+            tracks: [{id: "elsewhere-track", title: "E1", artists: ["Else"], seconds: 10, disc: 1, number: 1, available: true,
+                      localPath: "D:/Music/Elsewhere/e1.flac"},
+                     {id: "mixed-track", title: "E2", artists: ["Else"], seconds: 10, disc: 1, number: 2, available: true,
+                      localPath: audioPath}]};
+        collection.seed([albumEntry(rawAlbum), albumEntry(keeper)]);
+        world.session.libraryDirty = true;
+        world.session.refreshLibrary();
+        compare(world.session.library.length, 2);
+        service.albumDeleted(folder);
+        tryCompare(world.session.library, "length", 1);
+        compare(world.session.library[0].id, "elsewhere-album", "an album with files elsewhere is kept");
+        compare(world.session.forgetLocalAlbumsUnder(folder), 0, "idempotent");
+    }
+
+    function test_openInVinylOpensTheLibraryAlbumOfTheDownload() {
+        verify(!world.openDownloadedAlbum({paths: ["Z:/nowhere/x.flac"]}), "unknown download falls back to the library shelf");
+        verify(world.openDownloadedAlbum({paths: [audioPath.replace(/\//g, "\\")]}), "matches by file path, any separator");
+        tryCompare(world, "page", "album");
+        compare(world.session.shownAlbumId, rawAlbum.id);
+    }
+
+    function test_importedDownloadIsRecognisedByItsFiles() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        const page = openAlbumFixture(rawAlbum);
+        compare(page.albumDownloaded, false, "an own-folder local album stays a normal album");
+        service.downloadedRows = [{id: "b".repeat(40), title: "Different Name", artist: "Other", missing: false, paths: [audioPath]}];
+        service.downloadedChanged();
+        tryCompare(page, "albumDownloaded", true);
+    }
+
+    function test_albumPageShowsDownloadedOnceTheLedgerHasTheAlbum() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        rawAlbum.title = "Personal Test Album";
+        const page = openAlbumFixture(Object.assign({}, rawAlbum, {origin: "youtube-music", id: "MPREb_dl", browseId: "MPREb_dl"}));
+        compare(page.albumDownloaded, false);
+        service.downloadedRows = [{id: "a".repeat(40), title: "Personal Test Album", artist: "Personal Test Artist", missing: false}];
+        service.downloadedChanged();
+        tryCompare(page, "albumDownloaded", true);
+        service.downloadedRows = [{id: "a".repeat(40), title: "Personal Test Album", artist: "Personal Test Artist", missing: true}];
+        service.downloadedChanged();
+        tryCompare(page, "albumDownloaded", false, 2000, "a vanished download no longer counts");
+    }
+
+    function test_albumDownloadFailureKeepsSheetOpenWithoutASentence() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        service.allowDownload = false;
+        world.albumTorrentService = service;
+        const page = openAlbumFixture(rawAlbum);
+        clickAlbumAction(page, "vinylAlbumTankorent");
+        tryCompare(world, "albumSourcesOpen", true);
+        const sheet = findChild(world, "sourcesSheet");
+        service.rowsReady("search-1", [{ infoHash: "c".repeat(40), addonName: "Fixture", release: "Bad torrent",
+                                         seeders: 1, size: "1 MB", quality: "", streamKind: "Torrent" }]);
+        tryCompare(sheet, "rowCount", 1);
+        const row = findChild(sheet, "sourceRow_0");
+        verify(row && waitForRendering(row));
+        mouseClick(row);
+        compare(service.picks.length, 1);
+        wait(50);
+        verify(world.albumSourcesOpen, "a failed start must not close the sheet");
+        const message = findChild(sheet, "sourcesDownloadErrorText");
+        verify(!message || !message.visible, "Vinyl feeds the sheet no reason sentence");
+        service.allowDownload = true;
+        mouseClick(row);
+        tryCompare(world, "albumSourcesOpen", false);
+        compare(service.picks.length, 2);
+    }
+
     function test_savedSongCanBeSavedAndUnsavedThroughLibraryAdapter() {
         var row = rowAt(0);
         verify(world.personalLibrary.toggleSong({row:row}));
-        compare(world.personalLibrary.savedSongs.length, 1);
+        tryVerify(()=>world.personalLibrary.savedSongs.length===1);
         verify(world.session.songSaved(row));
 
         var saved = world.personalLibrary.savedSongs[0];
@@ -146,7 +408,7 @@ TestCase {
         compare(saved.ref.discIndex, row.discIndex);
         compare(saved.ref.trackIndex, row.trackIndex);
         verify(world.personalLibrary.toggleSong(saved));
-        compare(world.personalLibrary.savedSongs.length, 0);
+        tryVerify(()=>world.personalLibrary.savedSongs.length===0);
         verify(!world.session.songSaved(row));
         compare(collection.entries.filter(function(entry) { return entry.type === "song"; }).length, 0);
     }
@@ -155,6 +417,7 @@ TestCase {
         var first = rowAt(0), second = rowAt(1);
         var playlistId = world.personalLibrary.createPlaylist("Repeated tracks", [first, second, first]);
         verify(playlistId.length > 0);
+        wait(0);
         verify(world.personalLibrary.openPlaylist(playlistId));
         var items = world.personalLibrary.selectedPlaylist.items;
         compare(items.length, 3);
@@ -168,10 +431,12 @@ TestCase {
         var originalIds = items.map(function(item) { return item.itemId; });
         var movedId = items[0].itemId;
         verify(world.personalLibrary.movePlaylistItem(playlistId, movedId, 2));
+        wait(0);
         items = world.personalLibrary.selectedPlaylist.items;
         compare(JSON.stringify(items.map(function(item) { return item.ref.trackId; })),
             JSON.stringify([second.trackId, first.trackId, first.trackId]));
         verify(world.personalLibrary.removePlaylistItem(playlistId, movedId));
+        wait(0);
         items = world.personalLibrary.selectedPlaylist.items;
         compare(JSON.stringify(items.map(function(item) { return item.ref.trackId; })),
             JSON.stringify([second.trackId, first.trackId]));
@@ -192,7 +457,7 @@ TestCase {
     function test_unavailableSavedSongCanBeRemovedWhileAlbumMetadataRemains() {
         var row = rowAt(1);
         verify(world.personalLibrary.toggleSong({row:row}));
-        compare(world.personalLibrary.savedSongs.length, 1);
+        tryVerify(()=>world.personalLibrary.savedSongs.length===1);
 
         var retained = JSON.parse(JSON.stringify(collection.entries.find(function(entry) {
             return entry.id === rawAlbum.id;
@@ -206,7 +471,7 @@ TestCase {
         compare(unavailable.unavailable, true);
         compare(unavailable.row, null);
         verify(world.personalLibrary.toggleSong(unavailable), "Unavailable saved songs must still be removable.");
-        compare(world.personalLibrary.savedSongs.length, 0);
+        tryVerify(()=>world.personalLibrary.savedSongs.length===0);
         verify(collection.entries.some(function(entry) { return entry.id === rawAlbum.id && entry.type === "album"; }),
             "Removing a saved song must retain its source album record.");
     }
@@ -216,6 +481,7 @@ TestCase {
         verify(world.personalLibrary.toggleSong({row:row}));
         var playlistId = world.personalLibrary.createPlaylist("Profile-only playlist", [row]);
         verify(playlistId.length > 0);
+        wait(0);
         compare(world.personalLibrary.savedSongs.length, 1);
         compare(world.personalLibrary.playlists.length, 1);
 
@@ -245,6 +511,7 @@ TestCase {
         verify(world.personalLibrary.toggleSong({row:row}));
         var playlistId = world.personalLibrary.createPlaylist("Back target", [row]);
         verify(playlistId.length > 0);
+        wait(0);
         verify(world.personalLibrary.openPlaylist(playlistId));
         compare(world.personalLibrary.captureViewState().selectedPlaylistId, playlistId);
 
@@ -277,6 +544,7 @@ TestCase {
         var exact = world.session.rowFor(edition, 0, 0);
         compare(exact.trackId, "disc-one-track");
         verify(world.personalLibrary.toggleSong({row:exact}));
+        wait(0);
         var saved = world.personalLibrary.savedSongs.find(function(song) {
             return song.ref.albumId === interleaved.id;
         });
@@ -289,6 +557,23 @@ TestCase {
         compare(songPage.pageData.personalRow.trackId, exact.trackId);
         compare(songPage.pageData.personalRow.discIndex, exact.discIndex);
         compare(songPage.pageData.personalRow.trackIndex, exact.trackIndex);
+    }
+
+    function test_recentLocalSongOpensAndUsesItsOriginalFile() {
+        var row=rowAt(1);
+        var id=JSON.stringify([row.albumId,row.editionId,row.discIndex,row.trackIndex,row.trackId]);
+        var rows=LibraryProjection.project(world.personalLibrary,{ok:false},{ok:true,enabled:true,
+            chronology:[{kind:"music",id:id,lastActivityAt:100}]});
+        var recent=rows.find(r=>r.key==="recently-played");
+        verify(recent);compare(recent.items.length,1);
+        world.worldData.openHomeItem(recent.items[0]);
+        tryCompare(world,"page","song");
+        var song=findChild(world,"vinylSongPage");
+        compare(song.pageData.rawTrack.id,row.trackId);
+        compare(song.pageData.rawTrack.localPath,audioPath);
+        song.pageData.play();
+        tryCompare(world.session,"queueIndex",1);
+        compare(world.session.queue[1].trackId,row.trackId);
     }
 
     function test_appendRowsRejectsRowsBeyondRemainingQueueCapacity() {

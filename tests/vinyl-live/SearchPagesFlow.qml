@@ -97,7 +97,7 @@ Main {
             if(root.stage==="song-open") {root.activate("vinylListCard_"+root.firstIds.length);root.next("song");return;}
             if(root.stage==="song" && root.ticks>4) {
                 if(!root.check(w.page==="song" && w.browsingSong && JSON.stringify(s.queue.map(r=>r.queueId))===root.priorQueue,"Search card replaced queue or opened wrong page"))return;
-                if(!w.personalLibrary.savedSongs.some(song=>song.row.trackId===root.expectedTrack))root.activate("vinylSongSave");
+                if(!w.personalLibrary.savedSongs.some(song=>song.row.trackId===root.expectedTrack))root.activate("vinylBarLike");
                 root.activate("vinylSongPlay");root.next("song-playing");return;
             }
             if(root.stage==="song-playing") {

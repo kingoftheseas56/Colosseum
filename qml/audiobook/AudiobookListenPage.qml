@@ -14,6 +14,7 @@ Item {
     property bool ebookAvailable: false
     property bool saved: false
     property bool saveAvailable: true
+    property bool backToVault: false
     property bool androidHost: Qt.platform.os === "android"
     // Inset from the top of the viewport to the content below the shell's top bar.
     property real contentTop: 138
@@ -139,7 +140,8 @@ Item {
         width: Math.max(92, implicitWidth)
         height: 44
         labelSize: 13
-        label: qsTr("Back")
+        label: root.backToVault ? qsTr("Vault") : qsTr("Back")
+        tip: root.backToVault ? qsTr("Back to Vault") : ""
         focusOnPointer: false
         onTriggered: root.backRequested()
     }

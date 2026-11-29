@@ -236,9 +236,9 @@ WorldPage {
                                           item.resume.unitId,
                                           item.kind === "tankoban" ? "tankoban" : "")
             else
-                tanko.seriesRequested(item.title)   // not on disk → series page, go download it
+                tanko.continueDetailRequested(item)
         }
-        onDetailRequested: (item) => tanko.seriesRequested(item.title)
+        onDetailRequested: (item) => tanko.continueDetailRequested(item)
         onSeeAllRequested: tanko.continueSeeAllRequested()
     }
 

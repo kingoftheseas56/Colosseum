@@ -20,8 +20,11 @@ Item {
     property string backObjectName: ""        // keeps each page's historical Back automation name
     property bool solid: false                // true once the page has scrolled under the bar
     property bool searchVisible: true
+    property bool inlineWindowControls: false
     readonly property bool menuOpen: systemMenu.visible
     readonly property Item backItem: backAction
+    // Optional page-specific actions belong next to, not in, the app system menu.
+    readonly property alias pageActionsHost: pageActionsSlot
 
     signal backRequested()
     signal worldRequested(string world)
@@ -33,9 +36,14 @@ Item {
     height: 76
 
     function openMenu() {
+        if (bar.inlineWindowControls)
+            return
         bar.quitArmed = false
         systemMenu.visible = true
-        Qt.callLater(function() { if (bar.menuMinimize) bar.menuMinimize.forceActiveFocus(Qt.PopupFocusReason) })
+        Qt.callLater(function() {
+            if (bar.menuOpen)
+                menuMinimizeRow.action.forceActiveFocus(Qt.PopupFocusReason)
+        })
     }
     function closeMenu(restoreFocus) {
         systemMenu.visible = false
@@ -121,6 +129,12 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 10
         Item {
+            id: pageActionsSlot
+            visible: width > 0
+            width: children.length ? children[0].width : 0
+            height: 40
+        }
+        Item {
             visible: bar.searchVisible
             width: 40; height: 40
             Rectangle { anchors.fill: parent; radius: 20; color: searchAction.interactionActive ? Qt.rgba(1, 1, 1, 0.12) : "transparent" }
@@ -142,6 +156,7 @@ Item {
             }
         }
         Item {
+            visible: !bar.inlineWindowControls
             width: 40; height: 40
             Rectangle { anchors.fill: parent; radius: 20
                         color: (menuButtonAction.interactionActive || bar.menuOpen) ? Qt.rgba(1, 1, 1, 0.12) : "transparent" }
@@ -161,6 +176,17 @@ Item {
                 focusRadius: 20
                 focusColor: bar.focusGold
                 onTriggered: bar.menuOpen ? bar.closeMenu(true) : bar.openMenu()
+            }
+        }
+        Loader {
+            active: bar.inlineWindowControls && Qt.platform.os !== "android"
+            visible: active
+            anchors.verticalCenter: parent.verticalCenter
+            sourceComponent: HouseWindowControls {
+                objectPrefix: "titleBarWindow"
+                onMinimizeRequested: bar.minimizeRequested()
+                onFullscreenRequested: bar.fullscreenRequested()
+                onQuitRequested: bar.quitRequested()
             }
         }
     }
@@ -191,16 +217,18 @@ Item {
                 width: parent.width
                 MenuRow {
                     id: menuMinimizeRow
+                    objectName: "titleBarMinimize"
                     label: "Minimize"
                     onChosen: { bar.closeMenu(false); bar.minimizeRequested() }
-                    Component.onCompleted: bar.menuMinimize = action
                 }
                 MenuRow {
+                    objectName: "titleBarFullscreen"
                     label: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed) ? "Fullscreen" : "Exit fullscreen"
                     onChosen: { bar.closeMenu(false); bar.fullscreenRequested() }
                 }
                 Rectangle { width: parent.width - 24; x: 12; height: 1; color: theme.edge }
                 MenuRow {
+                    objectName: "titleBarQuit"
                     label: "Quit Colosseum…"
                     danger: true
                     onChosen: {
@@ -235,6 +263,5 @@ Item {
             }
         }
     }
-    property Item menuMinimize: null
     property Item quitNo: null
 }

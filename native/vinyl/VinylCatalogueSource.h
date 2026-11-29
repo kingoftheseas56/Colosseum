@@ -30,7 +30,11 @@ class VinylCatalogueSource final : public QObject,
     Q_PROPERTY(QString artistError READ artistError NOTIFY artistChanged)
     Q_PROPERTY(bool cached READ cached NOTIFY artistChanged)
     Q_PROPERTY(QObject* canonicalArtistService READ canonicalArtistService CONSTANT)
+    Q_PROPERTY(QString recommendationCacheRoot READ recommendationCacheRoot CONSTANT)
+    Q_PROPERTY(qint64 recommendationCacheNow READ recommendationCacheNow)
 public:
+    QString recommendationCacheRoot() const {return m_provider->recommendationCacheRoot();}
+    qint64 recommendationCacheNow() const {return m_provider->recommendationCacheNow();}
     Q_INVOKABLE QVariantMap cachedRecommendation(const QString &operation,const QString &value,const QVariantMap &options) const {return m_provider->cachedRecommendation(operation,value,options);}
     VinylCatalogueSource(VinylLocalSource *,VinylProvider *,CollectionStore *,QObject *parent=nullptr);
     int cataloguePageVersion() const {return 1;}
@@ -47,12 +51,14 @@ public:
     Q_INVOKABLE void cancelImport(){m_local->cancelImport();}
     Q_INVOKABLE bool decideImportIdentity(const QString &relationship,const QString &choice){return m_local->decideImportIdentity(relationship,choice);}
     Q_INVOKABLE void setAlbums(const QVariantList &);
+    void registerRemoteAlbum(const QVariantMap &album);
     Q_INVOKABLE void setCollectionStore(QObject *);
     Q_INVOKABLE void openArtist(const QVariantMap &);
     Q_INVOKABLE void leaveArtist();
     Q_INVOKABLE void retryArtist();
     void setArtworkNetworkManager(QNetworkAccessManager *manager){m_artworkNam=manager;}
     void setTorrentProvider(QObject *provider);
+    void setDownloadedMusicResolver(std::function<QVariantMap(const QString &)> resolver) { m_downloadedMusicResolver=std::move(resolver); }
     QVariantMap artistArtwork() const{return m_artwork;}
     QVariantMap artist() const{return m_artist;}
     QVariantList artistAlbums() const{return m_artistAlbums;}
@@ -81,8 +87,9 @@ private:
     };
     VinylLocalSource *m_local;VinylProvider *m_provider;QPointer<CollectionStore> m_collection;
     int m_serial=0;QHash<QString,Pending> m_pending;
-    QHash<QString,QVariantMap> m_albums;QHash<QString,QString> m_videos;
+    QHash<QString,QVariantMap> m_albums,m_playbackTracks;
     QHash<QString,QVariantMap> m_remoteTracks;
+    std::function<QVariantMap(const QString &)> m_downloadedMusicResolver;
     QPointer<QObject> m_torrent;
     QVariantMap m_artist,m_artistMedia,m_identity,m_artistIntent;
     QVariantList m_artistAlbums,m_artistSingles;

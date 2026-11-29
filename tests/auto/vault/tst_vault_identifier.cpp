@@ -11,6 +11,15 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QPointer>
+#include <QTimer>
+#include <algorithm>
 
 namespace {
 
@@ -71,6 +80,14 @@ bool buildMalFixture(const QString& path, bool ambiguous)
                 "type TEXT, score REAL, year INTEGER, cover TEXT, synopsis TEXT, "
                 "credits TEXT, tags TEXT, episodes INTEGER)"));
             if (ok) {
+                ok = execSql(q, QStringLiteral(
+                    "CREATE TABLE manga ("
+                    "mal_id INTEGER PRIMARY KEY, title TEXT, title_english TEXT, "
+                    "norm_title TEXT NOT NULL, norm_title_english TEXT NOT NULL, "
+                    "type TEXT, score REAL, year INTEGER, cover TEXT, synopsis TEXT, "
+                    "credits TEXT, tags TEXT, volumes INTEGER, chapters INTEGER)"));
+            }
+            if (ok) {
                 // norm_title is 'matrix', NOT 'the matrix' — VaultKit::normalizedTitle() strips a
                 // leading "the"/"a"/"an" article (VaultIdentifier's own lookup path), so a fixture
                 // row storing the un-stripped article would silently never match ANY real lookup
@@ -78,13 +95,27 @@ bool buildMalFixture(const QString& path, bool ambiguous)
                 // vacuous-fixture gap fixed here so the ambiguity path is genuinely exercised).
                 const QString rows = ambiguous
                     ? QStringLiteral(
-                        "INSERT INTO anime VALUES "
-                        "(1,'The Matrix','','matrix','', 'TV',8.0,1999,'cover-1','synopsis-1','[]','[]',1),"
-                        "(2,'The Matrix','','matrix','', 'TV',7.0,2003,'cover-2','synopsis-2','[]','[]',1)")
+                        "INSERT INTO manga VALUES "
+                        "(1,'The Matrix','','matrix','', 'Manga',8.0,1999,'cover-1','synopsis-1','[]','[]',1,0),"
+                        "(2,'The Matrix','','matrix','', 'Manga',7.0,2003,'cover-2','synopsis-2','[]','[]',1,0)")
                     : QStringLiteral(
-                        "INSERT INTO anime VALUES "
-                        "(3,'Cowboy Bebop','','cowboy bebop','', 'TV',8.8,1998,'cover-3','synopsis-3','[]','[]',26)");
+                        "INSERT INTO manga VALUES "
+                        "(3,'Cowboy Bebop','','cowboy bebop','', 'Manga',8.8,1998,'cover-3','synopsis-3','[]','[]',3,0),"
+                        "(75989,'Boku no Hero Academia','My Hero Academia','boku no hero academia','my hero academia',"
+                        "'Manga',8,2014,'','','[]','[]',42,0),"
+                        "(16765,'Kingdom','','kingdom','','Manga',8,2006,'','','[]','[]',0,0),"
+                        "(1,'Monster','','monster','','Manga',8,1994,'','','[]','[]',18,0),"
+                        "(13,'One Piece','','one piece','','Manga',8,1997,'','','[]','[]',0,0)");
                 ok = execSql(q, rows);
+                if (ok && !ambiguous) {
+                    ok = execSql(q, QStringLiteral(
+                        "INSERT INTO anime VALUES "
+                        "(31964,'Boku no Hero Academia','My Hero Academia','boku no hero academia','my hero academia',"
+                        "'TV',8,2016,'','','[]','[]',13),"
+                        "(12031,'Kingdom','','kingdom','','TV',8,2012,'','','[]','[]',38),"
+                        "(19,'Monster','','monster','','TV',8,2004,'','','[]','[]',74),"
+                        "(44,'TV Only','','tv only','','TV',8,2004,'','','[]','[]',24)"));
+                }
             }
             db.close();
         }
@@ -110,6 +141,97 @@ VaultIndex::FileRow fixtureRow(const QString& id, const QString& title)
     return row;
 }
 
+bool buildWalkingDeadComicsFixture(const QString& path)
+{
+    const QString connection = QStringLiteral("vault_identifier_comics_%1")
+        .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    bool ok = false;
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        db.setDatabaseName(path);
+        if (db.open()) {
+            QSqlQuery q(db);
+            ok = execSql(q, QStringLiteral("CREATE TABLE series ("
+                "gcd_id INTEGER PRIMARY KEY, title TEXT, year INTEGER, year_ended INTEGER, publisher TEXT, cover TEXT)"))
+                && execSql(q, QStringLiteral("CREATE TABLE series_stats (series_id INTEGER, downloads INTEGER)"))
+                && execSql(q, QStringLiteral("INSERT INTO series VALUES "
+                    "(15174,'The Walking Dead',2003,2019,'Image',''),"
+                    "(40361,'The Walking Dead',1989,1989,'', ''),"
+                    "(15337,'The Walking Dead',2004,2004,'', '')"));
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return ok;
+}
+
+class FixtureReply final : public QNetworkReply
+{
+public:
+    FixtureReply(const QNetworkRequest& request, int status, const QJsonObject& result, QObject* parent)
+        : QNetworkReply(parent), m_body(QJsonDocument(result).toJson(QJsonDocument::Compact))
+    {
+        setRequest(request);
+        setUrl(request.url());
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
+        open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+    }
+
+    void complete()
+    {
+        if (isFinished()) return;
+        setFinished(true);
+        emit readyRead();
+        emit finished();
+    }
+    void abort() override { complete(); }
+    qint64 bytesAvailable() const override { return m_body.size() - m_offset + QNetworkReply::bytesAvailable(); }
+
+protected:
+    qint64 readData(char* data, qint64 max) override
+    {
+        const qint64 remaining = m_body.size() - m_offset;
+        if (remaining == 0) return -1;
+        const qint64 length = qMin(max, remaining);
+        std::copy_n(m_body.constData() + m_offset, length, data);
+        m_offset += length;
+        return length;
+    }
+
+private:
+    QByteArray m_body;
+    qint64 m_offset = 0;
+};
+
+class DeferredMangaCatalogue final : public QNetworkAccessManager
+{
+public:
+    QHash<QString, QPointer<FixtureReply>> pending;
+    QSet<QString> requestedMedia;
+
+protected:
+    QNetworkReply* createRequest(Operation, const QNetworkRequest& request, QIODevice* data) override
+    {
+        const QString path = request.url().path();
+        if (path == QLatin1String("/v1/catalogue/mal/matchByTitle")) {
+            const auto args = QJsonDocument::fromJson(data->readAll()).object().value("args").toArray();
+            requestedMedia.insert(args.at(2).toString());
+            const QString title = args.at(0).toString();
+            const QJsonObject candidate{{"mal_id", title == QLatin1String("kingdom") ? 16765 : 1},
+                {"title", title}, {"type", "Manga"}, {"medium", "manga"}};
+            const QJsonObject payload{{"apiVersion", 1}, {"method", "matchByTitle"},
+                {"revision", QString(64, QLatin1Char('a'))}, {"result", QJsonArray{candidate}}};
+            auto* reply = new FixtureReply(request, title == QLatin1String("error") ? 503 : 200, payload, this);
+            pending.insert(title, reply);
+            return reply;
+        }
+        const bool guest = path == QLatin1String("/v1/guest/session");
+        auto* reply = new FixtureReply(request, guest ? 200 : 404,
+            guest ? QJsonObject{{"token", "guest"}, {"expiresAt", "2099-01-01T00:00:00Z"}} : QJsonObject{}, this);
+        QTimer::singleShot(0, reply, &FixtureReply::complete);
+        return reply;
+    }
+};
+
 } // namespace
 
 class VaultIdentifierTest final : public QObject
@@ -129,6 +251,14 @@ private slots:
     void reshelveChangesKindWithoutChangingFileId();
     // ── browse-face execution plan, Slice 2: durable identityState ──
     void identityStateRecordsAdoptedAmbiguousNoneAndSuppressed();
+    void laptop2MangaCandidatesExcludeTv_data();
+    void laptop2MangaCandidatesExcludeTv();
+    void cleanedWorkQueriesKeepEditionsSeparate();
+    void walkingDeadRunAmbiguitySurvivesCleanup();
+    void emptyCacheSettlesDespiteUnrelatedRequests();
+    void capturedMatchCannotReplaceManualChoice();
+    void lateProviderRepliesAttachOnlyToCurrentEligibleGroups();
+    void corruptComicDoesNotVetoReadableSibling();
     // ── Vault ux uplift S16: the census's parsed year disambiguates remakes ──
     void duneRemakeYearAdoptsTheRightRow();
     void yearlessDuneStaysHonestlyAmbiguous();
@@ -366,6 +496,7 @@ void VaultIdentifierTest::manualChosenCandidateWinsAndPreservesProgress()
     chosen.source = QStringLiteral("MAL");
     chosen.sourceId = QStringLiteral("mal:2");
     chosen.title = QStringLiteral("Matrix (2003)");
+    chosen.type = QStringLiteral("Manga");
     chosen.synopsis = QStringLiteral("chosen B");
     chosen.world = QStringLiteral("Tankoban");
     chosen.year = 2003;
@@ -585,6 +716,238 @@ void VaultIdentifierTest::identityStateRecordsAdoptedAmbiguousNoneAndSuppressed(
     // reverts to "ambiguous"/"none" — the user's explicit choice is itself the durable fact).
     QVERIFY(identifier.unidentifyGroup(adopted.groupKey));
     QCOMPARE(index.rowsForGroup(adopted.groupKey).first().identityState, QStringLiteral("suppressed"));
+}
+
+void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv_data()
+{
+    QTest::addColumn<QString>("title");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("my-hero-academia") << QStringLiteral("My Hero Academia") << QStringLiteral("mal:75989");
+    QTest::newRow("kingdom") << QStringLiteral("Kingdom") << QStringLiteral("mal:16765");
+    QTest::newRow("monster") << QStringLiteral("Monster") << QStringLiteral("mal:1");
+    QTest::newRow("tv-only") << QStringLiteral("TV Only") << QString();
+}
+
+void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv()
+{
+    QFETCH(QString, title);
+    QFETCH(QString, expected);
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    const auto row = fixtureRow(QStringLiteral("vault:manga-vs-tv"), title);
+    QVERIFY(index.upsert(row));
+    MalCatalog mal(m_malPath);
+    QCOMPARE(mal.matchByTitle(title).size(), expected.isEmpty() ? 1 : 2);
+    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    const auto match = identifier.matchGroup(row.groupKey);
+    if (expected.isEmpty()) {
+        QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Empty);
+        QVERIFY(match.candidateIds.isEmpty());
+        QVERIFY(!match.adopted);
+    } else {
+        QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Candidates);
+        QCOMPARE(match.candidateIds, QStringList{expected});
+        QVERIFY(match.adopted);
+        QCOMPARE(match.sourceId, expected);
+    }
+}
+
+void VaultIdentifierTest::cleanedWorkQueriesKeepEditionsSeparate()
+{
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    auto color = fixtureRow(QStringLiteral("vault:color"), QStringLiteral("One Piece Color"));
+    auto digital = fixtureRow(QStringLiteral("vault:digital"), QStringLiteral("One Piece Digital 1r0n"));
+    color.progressed = true;
+    color.coverRef = QStringLiteral("cover.png");
+    QVERIFY(index.upsertMany({color, digital}));
+    MalCatalog mal(m_malPath);
+    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    for (const auto& row : {color, digital}) {
+        const auto proposal = identifier.matchGroup(row.groupKey);
+        QCOMPARE(proposal.queryOutcome, VaultIdentifier::QueryOutcome::Candidates);
+        QCOMPARE(proposal.candidateIds, QStringList{QStringLiteral("mal:13")});
+        QVERIFY(!proposal.adopted);
+    }
+    VaultIdentifier::Match choice;
+    choice.adopted = true;
+    choice.source = QStringLiteral("MAL");
+    choice.sourceId = QStringLiteral("mal:13");
+    choice.title = QStringLiteral("One Piece");
+    choice.type = QStringLiteral("Manga");
+    for (const auto& row : {color, digital}) {
+        QVERIFY(identifier.identifyGroupWith(row.groupKey, choice));
+        const auto persisted = index.rowsForGroup(row.groupKey);
+        QCOMPARE(persisted.size(), 1);
+        QCOMPARE(persisted.first().identityId, choice.sourceId);
+        QCOMPARE(persisted.first().id, row.id);
+        QCOMPARE(persisted.first().path, row.path);
+        QCOMPARE(persisted.first().groupTitle, row.groupTitle);
+        QCOMPARE(persisted.first().progressed, row.progressed);
+        QCOMPARE(persisted.first().coverRef, row.coverRef);
+    }
+    QCOMPARE(index.groupsForKind(QStringLiteral("comic")).size(), 2);
+}
+
+void VaultIdentifierTest::walkingDeadRunAmbiguitySurvivesCleanup()
+{
+    QTemporaryDir dir;
+    QVERIFY(buildWalkingDeadComicsFixture(dir.filePath(QStringLiteral("comics.sqlite"))));
+    ComicsCatalog comics(dir.filePath(QStringLiteral("comics.sqlite")));
+    QVERIFY(comics.ready());
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    auto row = fixtureRow(QStringLiteral("vault:walking-dead"), QStringLiteral("The Walking Dead Comics 1-134 Specials"));
+    row.errorState = QStringLiteral("archive-unavailable");
+    QVERIFY(index.upsert(row));
+    VaultIdentifier identifier(&index, &comics, nullptr, nullptr);
+    const auto match = identifier.matchGroup(row.groupKey);
+    QCOMPARE(match.candidateIds, (QStringList{QStringLiteral("comics:15174"), QStringLiteral("comics:15337"),
+                                              QStringLiteral("comics:40361")}));
+    QCOMPARE(match.candidateCount, 3);
+    QVERIFY(!match.adopted);
+    QVERIFY(identifier.recordAmbiguous(row.groupKey, match.candidateCount));
+    QVERIFY(!identifier.shouldAutoIdentify(index.rowsForGroup(row.groupKey)));
+    QCOMPARE(index.rowsForGroup(row.groupKey).first().identityState, QStringLiteral("ambiguous"));
+    QCOMPARE(index.rowsForGroup(row.groupKey).first().errorState, row.errorState);
+}
+
+void VaultIdentifierTest::emptyCacheSettlesDespiteUnrelatedRequests()
+{
+    QTemporaryDir dir;
+    QNetworkAccessManager nam;
+    ComicsCatalog comics(QString{});
+    const QUrl endpoint(QStringLiteral("http://127.0.0.1:1"));
+    const auto key = comics.remoteQueryKey(QStringLiteral("exactMatches"), {QStringLiteral("My Hero Academia")});
+    const QString revision(64, QLatin1Char('a'));
+    const QString cachePath = dir.filePath(QStringLiteral("comics-cache.json"));
+    QFile cache(cachePath);
+    QVERIFY(cache.open(QIODevice::WriteOnly));
+    const QJsonObject entry{{"method", "exactMatches"}, {"revision", revision},
+        {"fetchedAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}, {"result", QJsonArray{}}};
+    const QJsonObject payload{{"apiVersion", 1}, {"dataset", "comics"}, {"endpoint", endpoint.toString()},
+        {"revision", revision}, {"entries", QJsonObject{{key, entry}}}};
+    QVERIFY(cache.write(QJsonDocument(payload).toJson()) > 0);
+    cache.close();
+    comics.configureRemote(&nam, endpoint, cachePath);
+    comics.exactMatches(QStringLiteral("Unrelated Pending Request"));
+    QVERIFY(comics.remoteWaiting());
+
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    const auto row = fixtureRow(QStringLiteral("vault:local-mha"), QStringLiteral("My Hero Academia"));
+    QVERIFY(index.upsert(row));
+    MalCatalog mal(m_malPath);
+    VaultIdentifier identifier(&index, &comics, &mal, nullptr);
+    const auto match = identifier.matchGroup(row.groupKey);
+    QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Candidates);
+    QCOMPARE(match.sourceId, QStringLiteral("mal:75989"));
+    QVERIFY(comics.remoteWaiting());
+
+    // The same cache works without a network manager, but an uncached key stays unavailable.
+    comics.configureRemote(nullptr, endpoint, cachePath);
+    QCOMPARE(identifier.matchGroup(row.groupKey).sourceId, QStringLiteral("mal:75989"));
+    const auto uncached = fixtureRow(QStringLiteral("vault:uncached-kingdom"), QStringLiteral("Kingdom"));
+    QVERIFY(index.upsert(uncached));
+    const auto unavailable = identifier.matchGroup(uncached.groupKey);
+    QCOMPARE(unavailable.queryOutcome, VaultIdentifier::QueryOutcome::Unavailable);
+    QVERIFY(!unavailable.adopted);
+    QCOMPARE(index.rowsForGroup(uncached.groupKey).first().id, uncached.id);
+}
+
+void VaultIdentifierTest::capturedMatchCannotReplaceManualChoice()
+{
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    auto row = fixtureRow(QStringLiteral("vault:late-id"), QStringLiteral("My Hero Academia"));
+    row.progressed = true;
+    QVERIFY(index.upsert(row));
+    MalCatalog mal(m_malPath);
+    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    const auto late = identifier.matchGroup(row.groupKey);
+    QVERIFY(late.adopted);
+
+    auto manual = late;
+    manual.sourceId = QStringLiteral("mal:31964");
+    manual.type = QStringLiteral("TV");
+    QVERIFY(!identifier.identifyGroupWith(row.groupKey, manual));
+    manual.source = QStringLiteral("COMICS");
+    manual.sourceId = QStringLiteral("comics:5");
+    manual.title = QStringLiteral("My chosen title");
+    QVERIFY(identifier.identifyGroupWith(row.groupKey, manual));
+    QVERIFY(!identifier.applyGroup(row.groupKey, late));
+    QCOMPARE(index.rowsForGroup(row.groupKey).first().identityId, manual.sourceId);
+    QCOMPARE(index.rowsForGroup(row.groupKey).first().id, row.id);
+    QVERIFY(index.rowsForGroup(row.groupKey).first().progressed);
+
+    QVERIFY(identifier.unidentifyGroup(row.groupKey));
+    QVERIFY(!identifier.applyGroup(row.groupKey, late));
+    QVERIFY(!identifier.matchGroup(row.groupKey).adopted);
+    QVERIFY(identifier.applyGroup(row.groupKey, identifier.matchGroup(row.groupKey, true)));
+}
+
+void VaultIdentifierTest::lateProviderRepliesAttachOnlyToCurrentEligibleGroups()
+{
+    QTemporaryDir dir;
+    DeferredMangaCatalogue network;
+    MalCatalog mal(QString{});
+    mal.configureRemote(&network, QUrl(QStringLiteral("http://127.0.0.1:1")));
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    const auto kingdom = fixtureRow(QStringLiteral("vault:kingdom"), QStringLiteral("Kingdom"));
+    const auto monster = fixtureRow(QStringLiteral("vault:monster"), QStringLiteral("Monster"));
+    const auto failure = fixtureRow(QStringLiteral("vault:error"), QStringLiteral("Error"));
+    QVERIFY(index.upsertMany({kingdom, monster, failure}));
+    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    for (const auto& row : {kingdom, monster, failure}) {
+        QCOMPARE(identifier.matchGroup(row.groupKey).queryOutcome, VaultIdentifier::QueryOutcome::Pending);
+        QVERIFY(!identifier.shouldAutoIdentify(index.rowsForGroup(row.groupKey)));
+        QCOMPARE(index.rowsForGroup(row.groupKey).first().id, row.id);
+    }
+    QTRY_COMPARE(network.pending.size(), 3);
+    QCOMPARE(network.requestedMedia, QSet<QString>{QStringLiteral("manga")});
+
+    VaultIdentifier::Match manual;
+    manual.adopted = true;
+    manual.source = QStringLiteral("COMICS");
+    manual.sourceId = QStringLiteral("comics:7");
+    manual.title = QStringLiteral("My Monster");
+    QVERIFY(identifier.identifyGroupWith(monster.groupKey, manual));
+    network.pending.value(QStringLiteral("monster"))->complete();
+    network.pending.value(QStringLiteral("error"))->complete();
+    network.pending.value(QStringLiteral("kingdom"))->complete();
+
+    QTRY_COMPARE(index.rowsForGroup(kingdom.groupKey).first().identityId, QStringLiteral("mal:16765"));
+    QCOMPARE(index.rowsForGroup(monster.groupKey).first().identityId, manual.sourceId);
+    QCOMPARE(index.rowsForGroup(monster.groupKey).first().id, monster.id);
+    QCOMPARE(identifier.matchGroup(failure.groupKey).queryOutcome, VaultIdentifier::QueryOutcome::Failed);
+    QVERIFY(index.rowsForGroup(failure.groupKey).first().identityId.isEmpty());
+}
+
+void VaultIdentifierTest::corruptComicDoesNotVetoReadableSibling()
+{
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    auto broken = fixtureRow(QStringLiteral("vault:bad-volume"), QStringLiteral("Monster"));
+    broken.errorState = QStringLiteral("corrupt");
+    auto readable = fixtureRow(QStringLiteral("vault:good-volume"), broken.groupTitle);
+    readable.realName = QStringLiteral("Vol 2.cbz");
+    readable.path = readable.subtreePath + QLatin1Char('/') + readable.realName;
+    readable.errorState = QStringLiteral("cover-unreadable");
+    QVERIFY(index.upsert(broken));
+    MalCatalog mal(m_malPath);
+    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    const auto proposed = identifier.matchGroup(broken.groupKey);
+    QCOMPARE(proposed.candidateIds, QStringList{QStringLiteral("mal:1")});
+    QVERIFY(!proposed.adopted);
+
+    QVERIFY(index.upsert(readable));
+    const auto match = identifier.matchGroup(readable.groupKey);
+    QVERIFY(match.adopted);
+    QVERIFY(identifier.applyGroup(readable.groupKey, match));
+    const auto rows = index.rowsForGroup(readable.groupKey);
+    QCOMPARE(rows.size(), 2);
+    for (const auto& row : rows) {
+        QCOMPARE(row.identityId, QStringLiteral("mal:1"));
+        QCOMPARE(row.errorState, row.id == broken.id ? broken.errorState : readable.errorState);
+    }
 }
 
 QTEST_MAIN(VaultIdentifierTest)

@@ -9,6 +9,7 @@ Flickable {
     objectName: "vinylAlbumPage"
     required property var pageData
     required property Item backdrop
+    property bool opening: false
     property bool artistNavigationEnabled: true
     property bool shuffleEnabled: true
     property bool saveEnabled: true
@@ -35,8 +36,18 @@ Flickable {
     readonly property real usable: width - 2 * inset
     readonly property real albumMetadataHeight: albumTitle.height + albumArtist.height
         + albumFacts.height + albumActionsRow.height + albumInfoColumn.spacing * 4
-    readonly property real coverSize: Math.min(440, albumInfoColumn.width)
-    readonly property bool albumDetailsFit: albumInfoColumn.height + 48 <= height
+    // The dock and player bar float over the page bottom (contentEndPadding is their footprint),
+    // so the info column measures against what stays visible above them. Agent 0 2026-11-29: nothing
+    // may sit under the dock at first load, so on short windows the cover gives up scale (floor 220;
+    // it stays 320-440 wherever that already fits) and the title keeps its size.
+    readonly property real visibleHeight: Math.max(0, height - contentEndPadding)
+    readonly property real albumTextBlockHeight: albumTitle.height + albumArtist.height + albumFacts.height
+        + albumActionsRow.height + 4 * albumInfoColumn.spacing
+    readonly property real coverSize: Math.min(440, albumInfoColumn.width,
+        Math.max(220, visibleHeight - heroContentTop - 24 - albumTextBlockHeight))
+    property real titleBarHeight: 0
+    readonly property real heroContentTop: titleBarHeight + 24
+    readonly property bool albumDetailsFit: albumInfoColumn.height + 48 + titleBarHeight <= visibleHeight
     readonly property bool trackSaveAvailable: !!pageData
         && typeof pageData.personalEnabled === "boolean"
         && typeof pageData.shownTrackRow === "function"
@@ -50,6 +61,26 @@ Flickable {
         && typeof pageData.personalEnabled === "boolean"
         && typeof pageData.shownAlbumRows === "function"
         && typeof pageData.addRowsToPlaylist === "function"
+    property bool tankorentEnabled: false
+    readonly property bool tankorentAvailable: tankorentEnabled && !!sourceAlbum
+        && ["song", "playlist"].indexOf(String(sourceAlbum.type || "").toLowerCase()) < 0
+        && !!pageData.shownEdition.artist && !!pageData.shownEdition.name
+    signal tankorentRequested(Item invoker)
+    // Keys ("artist|title", lower-cased) of albums already downloaded through Tankorent. The host
+    // fills it from the download ledger. A downloaded album that was imported into the library is a
+    // local release, so its files (downloadedPaths, lower-case, "/") identify it as well.
+    property var downloadedAlbumKeys: []
+    property var downloadedPaths: []
+    function downloadedPathKey(path) { return String(path || "").replace(/\\/g, "/").toLowerCase(); }
+    function downloadedKey(artist, title) {
+        return (String(artist || "") + "|" + String(title || "")).replace(/\s+/g, " ").trim().toLowerCase();
+    }
+    readonly property bool albumDownloaded: tankorentAvailable && (
+        (pageData.shownEdition.origin === "local" && (pageData.shownEdition.discs || []).some(disc =>
+            (disc || []).some(track => downloadedPaths.indexOf(downloadedPathKey(track.localPath)) >= 0)))
+        || downloadedAlbumKeys.indexOf(downloadedKey(
+               (pageData.shownEdition.artists || []).join(", ") || pageData.shownEdition.artist,
+               pageData.shownEdition.name)) >= 0)
     readonly property bool personalTrackActionsVisible: trackSaveAvailable || trackPlaylistAvailable
     readonly property real personalTrackActionsWidth: personalTrackActionsVisible ? 80 : 0
     readonly property var albumActionModel: {
@@ -58,6 +89,22 @@ Flickable {
             actions.push("Next", "Queue");
         if (albumPlaylistAvailable) actions.push("Playlist");
         return actions;
+    }
+    component AlbumIconAction: KeyboardAction {
+        property bool primary: false
+        focusOnPointer: false
+        width: albumActionsRow.buttonSize
+        height: albumActionsRow.buttonSize
+        focusPrimary: primary
+        ToolTip.text: accessibleName
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        Rectangle {
+            anchors.fill: parent
+            radius: 10
+            color: parent.primary ? theme.gold : theme.glassTint
+            border.color: theme.edge
+        }
     }
     signal videoRequested(int track)
     signal songRequested(int track)
@@ -92,9 +139,12 @@ Flickable {
     }
     clip: true
     contentWidth: width
-    contentHeight: sections.y + sections.height + height * 0.85
+    property real contentEndPadding: 0
+    contentHeight: sections.y + sections.height + Math.max(height * 0.85, contentEndPadding)
     boundsBehavior: Flickable.StopAtBounds
+    interactive: !opening
     Keys.onPressed: event => {
+        if (opening) return;
         var target = contentY;
         if (event.key === Qt.Key_PageDown) target += height * 0.8;
         else if (event.key === Qt.Key_PageUp) target -= height * 0.8;
@@ -121,16 +171,25 @@ Flickable {
             root.contentY = 0;
         }
     }
+    BusyIndicator {
+        objectName: "vinylAlbumLoadingIndicator"
+        x: (root.width - width) / 2
+        y: root.contentY + (root.height - height) / 2
+        running: root.opening && visible
+        visible: root.opening
+    }
     Item {
         id: hero
+        visible: !root.opening
         x: root.inset
         width: root.usable
-        height: Math.max(root.height, trackList.height + 30, albumInfoColumn.height + 48)
+        height: Math.max(root.height, root.titleBarHeight + Math.max(trackList.height + 30, albumInfoColumn.height + 48))
         Column {
             id: albumInfoColumn
             y: root.albumDetailsFit
-                ? Math.min(Math.max(24, root.contentY + 24), Math.max(24, hero.height - height - 20))
-                : 24
+                ? Math.min(Math.max(root.heroContentTop, root.contentY + root.heroContentTop),
+                           Math.max(root.heroContentTop, hero.height - height - 20))
+                : root.heroContentTop
             width: root.usable * 0.4
             spacing: 14
             RoundedPosterImage {
@@ -174,69 +233,109 @@ Flickable {
                 font.family: theme.ui
                 font.pixelSize: 12
             }
-            Flow {
+            Item {
                 id: albumActionsRow
+                objectName: "vinylAlbumActions"
                 width: parent.width
-                height: implicitHeight
-                spacing: 10
+                height: iconGrid.y + iconGrid.height
+                readonly property int buttonSize: 42
+                readonly property int spacing: 10
+                readonly property int iconCount: root.albumActionModel.length + (root.tankorentAvailable ? 1 : 0)
+                readonly property int step: buttonSize + spacing
+                readonly property bool wrapped: collectionsAction.implicitWidth + iconCount * step > width
+                readonly property int capacity: Math.max(1, Math.floor((width + spacing) / step))
+
                 CollectionsUi.AddToCollectionsButton {
+                    id: collectionsAction
                     objectName: "vinylAlbumAddToCollections"
+                    width: Math.max(implicitWidth, albumActionsRow.wrapped ? iconGrid.width : 0)
+                    height: albumActionsRow.buttonSize
                     reference: CollectionsReferences.album(root.pageData)
                 }
-                Repeater {
-                    id: albumActions
-                    model: root.albumActionModel
-                    delegate: KeyboardAction {
-                        focusOnPointer: false
-                        required property string modelData
-                        objectName: "vinylAlbum" + modelData
-                        width: 40
-                        height: 36
-                        accessibleName: modelData === "Save" && root.pageData.saved ? "Saved"
-                            : modelData === "Playlist" ? "Add album to playlist"
-                            : modelData === "Next" ? "Play album next"
-                            : modelData === "Queue" ? "Add album to queue" : modelData
-                        enabled: modelData === "Play" ? root.trackCount > 0
-                            : modelData === "Shuffle" ? root.shuffleEnabled
-                            : (modelData === "Next" || modelData === "Queue")
-                                ? root.trackCount > 0 && typeof root.pageData.enqueueAlbum === "function"
-                            : modelData === "Playlist" ? root.pageData.personalEnabled
-                                && !root.partialPlaylist && root.albumRowsForPlaylist().length > 0
-                            : root.saveEnabled
-                        opacity: enabled ? 1 : 0.35
-                        onTriggered: {
-                            if (modelData === "Play") {
-                                if (typeof root.pageData.playShownAlbum === "function")
-                                    root.pageData.playShownAlbum();
-                                else
-                                    root.pageData.playTrack(0);
-                            } else if (modelData === "Shuffle") {
-                                root.pageData.shuffle();
-                            } else if (modelData === "Next") {
-                                root.pageData.enqueueAlbum(root.pageData.shownAlbumId, true);
-                            } else if (modelData === "Queue") {
-                                root.pageData.enqueueAlbum(root.pageData.shownAlbumId,false);
-                            } else if (modelData === "Playlist") {
-                                root.pageData.addRowsToPlaylist(root.albumRowsForPlaylist());
-                            } else {
-                                root.pageData.toggleSaved();
+                Grid {
+                    id: iconGrid
+                    // Keep the wide pill intact. When it can't sit beside the icons,
+                    // let it span the grid instead of pushing a few icons onto a tail row.
+                    x: albumActionsRow.wrapped ? 0 : collectionsAction.width + spacing
+                    y: albumActionsRow.wrapped ? collectionsAction.height + spacing : 0
+                    spacing: albumActionsRow.spacing
+                    columns: Math.ceil(albumActionsRow.iconCount
+                                       / Math.ceil(albumActionsRow.iconCount / albumActionsRow.capacity))
+                    Repeater {
+                        id: albumActions
+                        model: root.albumActionModel
+                        delegate: AlbumIconAction {
+                            required property string modelData
+                            objectName: "vinylAlbum" + modelData
+                            primary: modelData === "Play"
+                            accessibleName: modelData === "Save" ? (root.pageData.saved ? qsTr("Unlike album") : qsTr("Like album"))
+                                : modelData === "Playlist" ? qsTr("Add album to playlist")
+                                : modelData === "Next" ? qsTr("Play album next")
+                                : modelData === "Queue" ? qsTr("Add album to queue")
+                                : primary ? qsTr("Play album") : qsTr("Shuffle album")
+                            enabled: modelData === "Play" ? root.trackCount > 0
+                                : modelData === "Shuffle" ? root.shuffleEnabled
+                                : (modelData === "Next" || modelData === "Queue")
+                                    ? root.trackCount > 0 && typeof root.pageData.enqueueAlbum === "function"
+                                : modelData === "Playlist" ? root.pageData.personalEnabled
+                                    && !root.partialPlaylist && root.albumRowsForPlaylist().length > 0
+                                : root.saveEnabled
+                            opacity: enabled ? 1 : 0.35
+                            onTriggered: {
+                                if (modelData === "Play") {
+                                    if (typeof root.pageData.playShownAlbum === "function")
+                                        root.pageData.playShownAlbum();
+                                    else
+                                        root.pageData.playTrack(0);
+                                } else if (modelData === "Shuffle") {
+                                    root.pageData.shuffle();
+                                } else if (modelData === "Next") {
+                                    root.pageData.enqueueAlbum(root.pageData.shownAlbumId, true);
+                                } else if (modelData === "Queue") {
+                                    root.pageData.enqueueAlbum(root.pageData.shownAlbumId,false);
+                                } else if (modelData === "Playlist") {
+                                    root.pageData.addRowsToPlaylist(root.albumRowsForPlaylist(), true);
+                                } else {
+                                    root.pageData.toggleSaved();
+                                }
+                            }
+                            VinylControlIcon {
+                                objectName: parent.objectName + "Icon"
+                                anchors.centerIn: parent
+                                symbol: parent.modelData === "Play" ? "play"
+                                    : parent.modelData === "Shuffle" ? "shuffle"
+                                    : parent.modelData === "Save" ? (root.pageData.saved ? "saved" : "save")
+                                    : parent.modelData === "Next" ? "playNext"
+                                    : parent.modelData === "Playlist" ? "playlistAdd" : "queue"
+                                color: parent.primary ? theme.biblioWashBottom
+                                    : parent.modelData === "Save" && root.pageData.saved ? theme.gold
+                                    : theme.inkDim
                             }
                         }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 10
-                            color: parent.modelData === "Play" ? theme.gold : theme.glassTint
-                            border.color: theme.edge
-                        }
-                        VinylControlIcon {
+                    }
+                    AlbumIconAction {
+                        id: tankorentAction
+                        objectName: "vinylAlbumTankorent"
+                        accessibleName: root.albumDownloaded ? qsTr("Downloaded") : qsTr("Find on Tankorent")
+                        visible: root.tankorentAvailable
+                        // Downloaded is a state: drawn like the player bar's mark, inert when pressed.
+                        onTriggered: if (!root.albumDownloaded) root.tankorentRequested(tankorentAction)
+                        Image {
+                            objectName: "vinylAlbumTankorentIcon"
                             anchors.centerIn: parent
-                            symbol: parent.modelData === "Play" ? "play"
-                                : parent.modelData === "Shuffle" ? "shuffle"
-                                : parent.modelData === "Save" ? (root.pageData.saved ? "saved" : "save")
-                                : parent.modelData === "Next" ? "playNext" : "queue"
-                            color: parent.modelData === "Play" ? theme.biblioWashBottom
-                                : parent.modelData === "Save" && root.pageData.saved ? theme.gold
-                                : theme.inkDim
+                            width: 24; height: 24
+                            fillMode: Image.PreserveAspectFit
+                            visible: !root.albumDownloaded
+                            source: "../../assets/addon-logos/tankorent.png"
+                        }
+                        Image {
+                            objectName: "vinylAlbumDownloadedIcon"
+                            anchors.centerIn: parent
+                            width: 20; height: 20
+                            visible: root.albumDownloaded
+                            source: visible ? "data:image/svg+xml," + encodeURIComponent(
+                                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="' + theme.gold
+                                + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m6.800 10.200 2.300 2.300 4.200-4.600"/></svg>') : ""
                         }
                     }
                 }
@@ -245,7 +344,7 @@ Flickable {
         Column {
             id: trackList
             x: root.usable * 0.46
-            y: 24
+            y: root.heroContentTop
             width: root.usable * 0.54
             Row {
                 visible: root.discSwitchVisible
@@ -322,7 +421,7 @@ Flickable {
                         }
                         VinylControlIcon {
                             anchors.centerIn: parent
-                            symbol: "queue"
+                            symbol: "playlistAdd"
                             color: theme.inkDim
                         }
                     }
@@ -345,7 +444,7 @@ Flickable {
             Row {
                 visible: root.showPlaylistMore
                 width: trackList.width
-                height: visible ? Math.max(40, playlistMoreStatus.implicitHeight) + 10 : 0
+                height: visible ? 50 : 0
                 spacing: 10
                 KeyboardAction {
                     id: playlistMoreAction
@@ -368,25 +467,21 @@ Flickable {
                         anchors.centerIn: parent
                         symbol: "arrowDown"
                         color: theme.inkDim
+                        visible: !root.playlistPageLoading
                     }
-                }
-                Text {
-                    id: playlistMoreStatus
-                    width: Math.max(0, parent.width - playlistMoreAction.width - parent.spacing)
-                    anchors.verticalCenter: playlistMoreAction.verticalCenter
-                    visible: root.playlistPageLoading || root.playlistPageError.length > 0
-                    text: root.playlistPageLoading ? "Loading tracks…" : root.playlistPageError
-                    color: root.playlistPageError.length > 0 && !root.playlistPageLoading
-                        ? theme.gold : theme.inkDimmer
-                    font.family: theme.ui
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                    BusyIndicator {
+                        anchors.centerIn: parent
+                        width: 24; height: 24
+                        running: root.playlistPageLoading && visible
+                        visible: root.playlistPageLoading
+                    }
                 }
             }
         }
     }
     VinylAlbumSections {
         id: sections
+        visible: !root.opening
         x: root.inset + sidebar.contentLeft
         y: hero.height + 50
         width: root.usable - sidebar.contentLeft
@@ -404,7 +499,8 @@ Flickable {
         worldName: "Vinyl"
         automationPrefix: "vinylRowIndex"
         rows: sections.sectionRows
-        currentOffset: 12
+        pinLine: root.titleBarHeight + 12
+        currentOffset: pinLine
         onRowRequested: target => {
             root.cancelFlick();
             root.contentY = Math.max(0, target.mapToItem(root.contentItem, 0, 0).y - sidebar.pinLine);

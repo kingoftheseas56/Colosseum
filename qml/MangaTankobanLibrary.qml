@@ -1,49 +1,4 @@
-// MangaTankobanLibrary - the Pages/Flow-derived volume continuum for a Tankoban series.
-//
-// v2.3 adoption (arc-08, 2026-08-21, re-derived against the LANDED catalogue-independence
-// tree — Slices 2-5 + R1 are all in on master by the time this landed). Supersedes the
-// 2026-08-14 vertical bookshelf. Governing docs, in force order: POLISH-DELTA.md (the
-// amending contract) over DESIGN-CONTRACT.md (v1), both against the approved v2.3 oracle
-// reference/visual/colosseum-manga-series-volume-flow-mock-v2.html (Preflight arc-08).
-// Eyes-on verdict on the v2.3 direction: "perfect" (Hemanth, 2026-08-20).
-//
-// Reconciled against LIVE drift the arc's own candidate could not see (STATUS.md Adoption
-// risk #1, ground-truthed live during this adoption):
-//   - coverFor() is the LIVE ladder, not the candidate's — catalogue-independence Slice 3
-//     already deleted the WeebCentral thumb-scrape machinery and CuratedVolumeCovers.js
-//     entirely (Qt6 blocks file XHR; that lookup was dead code). A row's cover is either
-//     already baked into it (TankobanCatalog, via MangaSeries.qml's _prepareTankoban) or,
-//     once the volume is on disk, its own first extracted page. Ladder: catalogue cover ->
-//     localPages() first page when ready -> NO COVER glass. `chapters`, `curatedCovers`,
-//     `requestCovers`/`visibleRowsForCovers`/`visibleGridRows`/`_firstChapterIdIn`/
-//     `_thumbWanted`/`coverByVolume`/the cover-prefetch timer/the onThumbReady Connections
-//     do not exist in this file — tests/manga_reading_room_harness.qml asserts their
-//     absence by typeof, not just their being unused.
-//   - Range captions are dead (POLISH-DELTA ruling #1): the caption slot reads the volume's
-//     real catalogue name via volumeNameFor() (a redundant "Volume N" name collapses to
-//     nothing) and an in-flight/failed state line via stateLineFor().
-//   - The Select-mode header toggle ("Hemanth greenlit KEEP-IT", 2026-08-14 handoff) is
-//     LIVE, separately-approved work the v2.3 candidate never saw (it was authored against
-//     an earlier header shape) — it is preserved here, transplanted onto the new flow's
-//     lane header, rather than silently dropped.
-//   - The per-volume card keeps its LIVE automation name (`tankobanVolumeCard_<token>`,
-//     catalogue-independence Slice 3/4's own naming law — the committed Lanista scenarios
-//     click it directly) instead of the candidate's bare `volumeFlowTile` name.
-//   - `tankobanShelfState` (rowCount/coveredCount bridge scalars) is preserved unchanged —
-//     the committed cover-ladder harness assertion depends on it.
-//
-// What the v2.3 pass itself changes (from the pre-arc vertical grid, POLISH-DELTA rulings):
-// no strict division lines (#11) — a whisper "VOLUMES" label, no bordered header/select-bar;
-// dynamic never-cropped cover clamp measured from the actual flow viewport (#10); 2px gold
-// owned mark, label-free (#6); NO COVER fallback matches the app's existing glass language
-// (#5); Get/Read/Retry/percent state vocabulary lives on one shallow action bar tied to the
-// centred volume (never a second acquisition path); long-series PageUp/PageDown/Home/End and
-// Shift+wheel jump 10, plain wheel/arrow keys step 1 (#7); resume-centering on the existing
-// auto-land cursor (#8).
-//
-// `focusIndex`/`focusToken` and their small `focusAtNumber`/`focusAtIndex`/`jumpToNumber` API
-// now drive the flow's own centring (scaleForIndex/centreFlow) — a real visual job, not the
-// inert-cursor status they carried in the pre-v2.3 vertical grid.
+// Tankoban series volumes: shared glass-table flow, with existing reader and batch actions.
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
@@ -115,7 +70,7 @@ Item {
     // `liveVolumeTiles` is the real delegate count and proves the flow is virtualized.
     // `flowCurrentIndex` mirrors the ListView's own currentIndex.
     readonly property int renderedCount: root.volumeRows.length
-    property int liveVolumeTiles: 0
+    readonly property int liveVolumeTiles: volumeFlow.shortSeries ? volumeFlow.count : volumeFlow.liveCount
     readonly property int flowCurrentIndex: volumeFlow ? volumeFlow.currentIndex : -1
 
     // Arc 19: foreground Read intent is owned one level up by MangaSeries.
@@ -597,25 +552,9 @@ Item {
     readonly property real flowViewportHeight: flowViewport.height
     readonly property real maxScaledVolumeHeight: (root.bookHeight + root.captionHeight) * root.currentItemScale
 
-    function scaleForIndex(index) {
-        var d = Math.abs(Math.round(index) - root.focusIndex)
-        if (d === 0) return root.currentItemScale
-        if (d === 1) return 1.00
-        if (d === 2) return 0.95
-        if (d === 3) return 0.90
-        return 0.86
-    }
-
     function centreFlow(keepVisible) {
-        if (!volumeFlow || root.focusIndex < 0 || volumeFlow.count <= 0) return
-        volumeFlow.currentIndex = root.focusIndex
-        volumeFlow.forceLayout()
-        // Alpha's Contain policy keeps an already-visible card under the finger.
-        // Auto-land and keyboard/programmatic navigation retain beta's centered flow.
-        const position = keepVisible === true ? ListView.Contain : ListView.Center
-        volumeFlow.positionViewAtIndex(root.focusIndex, position)
-        volumeFlow.forceLayout()
-        volumeFlow.positionViewAtIndex(root.focusIndex, position)
+        if (root.focusIndex >= 0 && volumeFlow.currentIndex !== root.focusIndex)
+            volumeFlow.selectIndex(root.focusIndex, true)
     }
 
     function activateCurrent() {
@@ -715,237 +654,39 @@ Item {
         visible: root.showVolumes
         clip: true
 
-        ListView {
+        MangaCoverFlow {
             id: volumeFlow
             objectName: "volumeFlow"
-            anchors.fill: parent
-            orientation: ListView.Horizontal
-            spacing: 18
-            model: root.volumeRows
-            cacheBuffer: Math.max(root.bookWidth * 4, 720)
-            boundsBehavior: Flickable.StopAtBounds
-            highlightFollowsCurrentItem: false
-            clip: true
-            currentIndex: -1
-            focusPolicy: root.volumeRows.length > 0 ? Qt.TabFocus : Qt.NoFocus
-            Keys.onPressed: (event) => volumeKeys.handle(event)
-            KeyboardCollectionController {
-                id: volumeKeys; view: volumeFlow; orientation: "horizontal"
-                count: root.volumeRows.length; pageStep: 10
-                positionIndexFn: function(index) { root.focusAtIndex(index) }
-                onActivated: (index) => root.pressVolume(index)
+            anchors.centerIn: parent
+            width: parent.width
+            height: Math.min(implicitHeight, parent.height)
+            volumes: root.volumeRows
+            gold: theme.gold
+            allowCoverEdgeSpine: /(^|:)(23390|53390)$/.test(root.seriesId)
+            coverFor: row => root.coverFor(row)
+            tokenFor: row => Vol.volumeToken(row)
+            stateFor: row => root.effectiveState(row)
+            inFlight: row => root._inFlight(root.effectiveState(row))
+            downloadFor: row => root.progressFraction(row)
+            progressFor: row => {
+                if (String(row.id) !== root.continueVolumeId || root.continueMax <= 0) return -1
+                return root.continuePage / root.continueMax
             }
-            onWidthChanged: Qt.callLater(root.centreFlow)
-
-            // ADOPTION RISK (STATUS.md #4, unresolved by this adoption — needs a real mouse
-            // to confirm): a WheelHandler with target:null layered on the Flickable-derived
-            // ListView, so a plain notch steps one volume and Shift+notch steps ten, per
-            // POLISH-DELTA #7 - instead of letting QQuickFlickable's own built-in wheel
-            // scrolling free-flick the content. Qt6 pointer handlers get first look at an
-            // event before an item's legacy wheelEvent(), which is the mechanism this relies
-            // on.
-            WheelHandler {
-                id: flowWheel
-                target: null
-                onWheel: (event) => {
-                    var step = (event.modifiers & Qt.ShiftModifier) ? 10 : 1
-                    var dy = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
-                    if (dy < 0) root.jumpBy(step)
-                    else if (dy > 0) root.jumpBy(-step)
+            selectedFor: row => root.selecting && root.selectedNumbers.indexOf(String(row.number)) !== -1
+            selecting: root.selecting
+            reducedMotion: !!(root.Window.window && root.Window.window.reducedMotion)
+            onCentered: index => { if (index >= 0 && index !== root.focusIndex) root.focusAtIndex(index) }
+            onOpened: index => root.pressVolume(index)
+            pressHandler: (index, touch) => {
+                if (touch && root.touchInput && !root.selecting && !volumeFlow.shortSeries) {
+                    // Preserve the existing Android one-tap reader route without shifting
+                    // the books underneath a finger on press or on a drag.
+                    root.primaryAction(root.volumeRows[index])
+                } else if (root.selecting) {
+                    root.pressVolume(index)
+                } else {
+                    volumeFlow.defaultPress(index)
                 }
-            }
-
-            header: Item {
-                width: Math.max(0, volumeFlow.width / 2 - root.bookWidth / 2 - 9)
-                height: 1
-            }
-            footer: Item {
-                width: Math.max(0, volumeFlow.width / 2 - root.bookWidth / 2 - 9)
-                height: 1
-            }
-
-            delegate: Item {
-                id: card
-                // world-namespaced per-volume name (catalogue-independence Slice 3,
-                // 2026-08-20; the committed Lanista scenarios click this exact stem) - never
-                // the arc candidate's bare "volumeFlowTile".
-                objectName: "tankobanVolumeCard_" + Vol.volumeToken(card.modelData)
-                required property var modelData
-                required property int index
-                width: root.bookWidth + 18
-                height: root.bookHeight + root.captionHeight
-                y: Math.round((volumeFlow.height - height) / 2)
-                scale: root.scaleForIndex(card.index)
-                opacity: card.index === root.focusIndex ? 1.0 : 0.80
-                z: card.index === root.focusIndex ? 4 : Math.max(0, 3 - Math.abs(card.index - root.focusIndex))
-                transformOrigin: Item.Bottom
-                Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: 160 } }
-
-                readonly property string cardState: root.effectiveState(card.modelData)
-                readonly property real fraction: root.progressFraction(card.modelData)
-                readonly property bool live: root._inFlight(card.cardState)
-                readonly property string nameText: root.volumeNameFor(card.modelData)
-                readonly property string stateText: root.stateLineFor(card.modelData)
-
-                Accessible.role: Accessible.Button
-                Accessible.name: "Volume " + Vol.volumeToken(card.modelData)
-
-                Rectangle {
-                    id: coverBox
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: root.bookWidth
-                    height: root.bookHeight
-                    radius: 6
-                    clip: true
-                    color: theme.glassTint
-                    border.width: card.index === root.focusIndex ? 2 : 1
-                    border.color: card.index === root.focusIndex ? theme.gold
-                        : (cardMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.34) : theme.edge)
-
-                    Image {
-                        id: coverImage
-                        anchors.fill: parent
-                        source: root.coverFor(card.modelData)
-                        sourceSize: Qt.size(Math.ceil(width * 1.6), Math.ceil(height * 1.6))
-                        asynchronous: true
-                        cache: true
-                        retainWhileLoading: true
-                        fillMode: Image.PreserveAspectCrop
-                        visible: status === Image.Ready
-                    }
-                    // NO COVER fallback (ruling #5): the app's existing glass language - a
-                    // centred Fraunces numeral over a small letterspaced whisper.
-                    Column {
-                        anchors.centerIn: parent
-                        visible: coverImage.status !== Image.Ready
-                        spacing: 8
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: Vol.volumeToken(card.modelData)
-                            color: theme.inkDimmer
-                            font.family: theme.display
-                            font.pixelSize: 30
-                        }
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "NO COVER"
-                            color: theme.inkDimmer
-                            font.family: theme.ui; font.pixelSize: 9; font.letterSpacing: 1.6
-                        }
-                    }
-
-                    // Owned mark (ruling #6): 2px gold on the cover's own bottom edge,
-                    // label-free, only when this card is not the one already carrying the
-                    // gold focus border.
-                    Rectangle {
-                        visible: card.cardState === "ready" && card.index !== root.focusIndex
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 2
-                        color: theme.gold
-                    }
-                    Rectangle {
-                        visible: card.live
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 3
-                        color: Qt.rgba(1, 1, 1, 0.13)
-                        Rectangle {
-                            width: card.fraction >= 0 ? parent.width * card.fraction : parent.width * 0.15
-                            height: parent.height
-                            color: theme.gold
-                        }
-                    }
-                }
-
-                // Caption: VOL N, the real volume name when the catalogue has one (never a
-                // redundant restatement of the number), and the acquisition state line.
-                Column {
-                    anchors.top: coverBox.bottom
-                    anchors.topMargin: 9
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: root.bookWidth
-                    spacing: 3
-
-                    Text {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "VOL " + Vol.volumeToken(card.modelData)
-                        color: card.index === root.focusIndex ? theme.gold : theme.inkDimmer
-                        font.family: theme.ui
-                        font.pixelSize: 10
-                        font.letterSpacing: 1.8
-                    }
-                    Text {
-                        width: parent.width
-                        visible: card.nameText.length > 0
-                        // A fixed height (not implicitHeight) avoids a layout binding loop:
-                        // Text's implicit height recomputes during the same pass an
-                        // elide-driven height change would trigger, oscillating forever.
-                        // 15px comfortably fits this font's single line.
-                        height: visible ? 15 : 0
-                        horizontalAlignment: Text.AlignHCenter
-                        text: card.nameText
-                        color: theme.inkDim
-                        font.family: theme.ui
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                    }
-                    Text {
-                        width: parent.width
-                        height: 12
-                        horizontalAlignment: Text.AlignHCenter
-                        text: card.stateText
-                        color: card.live ? theme.gold : "#e6a3a3"
-                        font.family: theme.ui
-                        font.pixelSize: 10
-                    }
-                }
-
-                MouseArea {
-                    id: cardMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onPressed: function(mouse) {
-                        volumeFlow.currentIndex = card.index
-                        root.focusAtIndex(card.index,
-                            root.touchInput && mouse.source !== Qt.MouseEventNotSynthesized)
-                        volumeFlow.forceActiveFocus(Qt.MouseFocusReason)
-                    }
-                    onClicked: root.pressVolume(card.index)
-                }
-
-                Component.onCompleted: root.liveVolumeTiles += 1
-                Component.onDestruction: root.liveVolumeTiles -= 1
-            }
-        }
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 120
-            z: 8
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "#050608" }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-        Rectangle {
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 120
-            z: 8
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: "#050608" }
             }
         }
     }

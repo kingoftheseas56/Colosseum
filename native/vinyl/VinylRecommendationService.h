@@ -31,6 +31,7 @@ class VinylRecommendationService : public QObject {
     Q_PROPERTY(QString homeError READ homeError NOTIFY homeChanged)
     Q_PROPERTY(int homeRevision READ homeRevision NOTIFY homeChanged)
     Q_PROPERTY(QVariantMap homeSnapshot READ homeSnapshot NOTIFY homeChanged)
+    Q_PROPERTY(QVariantMap homeSourcePool READ homeSourcePool NOTIFY homeChanged)
     Q_PROPERTY(QVariantList homeCarouselItems READ homeCarouselItems NOTIFY homeChanged)
     Q_PROPERTY(QVariantList homeListeningCards READ homeListeningCards NOTIFY listeningChanged)
     Q_PROPERTY(QVariantList homeQuickPicks READ homeQuickPicks NOTIFY listeningChanged)
@@ -42,8 +43,10 @@ class VinylRecommendationService : public QObject {
     Q_PROPERTY(QObject* historyStore READ historyStore WRITE setHistoryStore NOTIFY stateChanged)
     Q_PROPERTY(bool keepHistory READ keepHistory WRITE setKeepHistory NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap historySnapshot READ historySnapshot NOTIFY homeChanged)
+    Q_PROPERTY(QVariantMap libraryHistorySnapshot READ libraryHistorySnapshot NOTIFY libraryHistoryChanged)
+    Q_PROPERTY(bool libraryHistoryActive READ libraryHistoryActive WRITE setLibraryHistoryActive NOTIFY libraryHistoryActiveChanged)
 public:
-    static constexpr int MinimumArtistCount = 5;
+    static constexpr int MinimumArtistCount = 1;
     int minimumArtistCount() const { return MinimumArtistCount; }
     explicit VinylRecommendationService(QObject *parent=nullptr,std::function<qint64()> clock={});
     ~VinylRecommendationService() override;
@@ -81,6 +84,7 @@ public:
     QString homeError() const;
     int homeRevision() const;
     QVariantMap homeSnapshot() const;
+    QVariantMap homeSourcePool() const;
     QVariantList homeCarouselItems() const;
     QVariantList homeListeningCards() const;
     QVariantList homeQuickPicks() const;
@@ -95,6 +99,7 @@ public:
     Q_INVOKABLE void stopHomeRadio();
     Q_INVOKABLE void restoreHomeRadio(const QVariantMap &context, const QStringList &queuedTracks);
     Q_INVOKABLE void refreshHome(bool force=false);
+    Q_INVOKABLE void leaveHome();
     QObject *activityStore() const{return m_activityStore;}
     QObject *historyStore() const{return m_historyStore;}
     bool keepHistory() const{return m_keepHistory;}
@@ -102,12 +107,19 @@ public:
     void setHistoryStore(QObject*);
     void setKeepHistory(bool);
     QVariantMap historySnapshot() const;
+    QVariantMap libraryHistorySnapshot() const {return m_libraryHistorySnapshot;}
+    bool libraryHistoryActive() const {return m_libraryHistoryActive;}
+    void setLibraryHistoryActive(bool);
     Q_INVOKABLE bool setFeedback(const QVariantMap &ref,const QString &action,int expectedGeneration);
+    Q_INVOKABLE bool setCratePin(const QVariantMap &item,bool pinned,int expectedGeneration);
+    Q_INVOKABLE bool isCratePinned(const QVariantMap &item,int expectedGeneration) const;
     Q_INVOKABLE bool recordVisibleItems(const QString &shelf,const QString &snapshot,const QVariantList &refs,int expectedGeneration);
 signals:
     void stateChanged();
     void resultsChanged();
     void homeChanged();
+    void libraryHistoryChanged();
+    void libraryHistoryActiveChanged();
     void listeningChanged();
     void homeRadioBatchReady(const QVariantList &songs, bool append);
 private slots:
@@ -118,6 +130,12 @@ private:
     QPointer<QObject> m_source,m_preferences;
     QPointer<QObject> m_activityStore,m_historyStore;
     bool m_keepHistory=true;
+    QVariantMap m_libraryHistorySnapshot;
+    bool m_libraryHistoryActive=false,m_libraryHistoryDirty=true,m_libraryHistoryQueued=false,m_libraryHistoryLoading=false;
+    quint64 m_libraryHistoryEpoch=0;
+    void invalidateLibraryHistory();
+    void scheduleLibraryHistory();
+    void refreshLibraryHistory();
     QString m_scope="local",m_state="unanswered",m_error,m_query;
     int m_generation=0,m_request=-1;
     bool m_active=true,m_committing=false;
@@ -126,6 +144,7 @@ private:
     QVariantMap m_results,m_cursor;
     void invalidate();
     void dispatch();
+    static QString artistKey(const QString &provider, const QString &id);
     static QVariantMap artist(const QVariantMap&);
     static QVariantList uniqueArtists(const QVariantList&);
     static int uniqueTasteArtistCount(const QVariantList&);
@@ -134,11 +153,18 @@ private:
     void initializeHome(std::function<qint64()>);
     void cancelHome(bool clear);
     void clearHomeProfile();
-    void homeSeedsChanged();
+    void homeSeedsChanged(bool refresh=true, bool playedOnly=false);
+    void markHomeDirty();
+    void flushHomeInputs();
     void visitHome();
-    void rebuildHome();
+    void finishHomeRefresh(bool force);
+    struct HomeComposition;
+    static HomeComposition composeHome(HomeComposition);
+    void publishHome(HomeComposition);
+    void rebuildHome(bool immediate=false);
     void selectHomeCarousel(bool refresh=false);
-    void pumpHome();
+    void pumpHome(bool publishNow=false);
+    void queueHomeEnrichment();
     bool acceptHome(const QString&,int,const QVariant&,const QString&);
     void cancelSongCandidates(bool clear);
     void queueSongCandidates();

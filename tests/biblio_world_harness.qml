@@ -234,18 +234,13 @@ Item {
         ok(opens === 2 && lastBook === fullExploreCard,
            "a full-metadata Explore card ALSO routes directly through bookRequested, opens=" + opens)
 
-        // a bare title-only object (no author) never carries enough to open directly — it falls
-        // back to the old BiblioApi.lookupBook path, which is async and network-bound, so
-        // bookRequested must NOT fire synchronously for it.
+        var sparseCard = { id: "exact-book", title: "Same Title" }
+        world._discoverPageForTest.itemOpenRequested(sparseCard)
+        ok(opens === 3 && lastBook === sparseCard, "a missing author must never discard the known ID")
+
         var bareCard = { title: "Bare Title Only" }
         world._discoverPageForTest.itemOpenRequested(bareCard)
-        ok(opens === 2, "a bare title-only card does NOT synchronously fire bookRequested (falls to the async lookup path), opens=" + opens)
-
-        // the heuristic itself, directly: presence of a non-empty `author` field.
-        ok(world._hasFullMetadata({ title: "T", author: "A" }) === true, "_hasFullMetadata: non-empty author -> true")
-        ok(world._hasFullMetadata({ title: "T", author: "" }) === false, "_hasFullMetadata: empty author -> false")
-        ok(world._hasFullMetadata({ title: "T" }) === false, "_hasFullMetadata: missing author -> false")
-        ok(world._hasFullMetadata("Bare Title String") === false, "_hasFullMetadata: a bare string -> false")
+        ok(opens === 4 && lastBook === bareCard, "title-only cards reach the host's shared resolution route")
 
         // ═══════════════════════ Featured carousel: static fallback while no native catalog exists ═══════════════════════
         ok(Array.isArray(world.featuredRows) && world.featuredRows.length > 0,

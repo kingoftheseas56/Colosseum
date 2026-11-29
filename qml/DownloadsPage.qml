@@ -34,6 +34,7 @@ Item {
     signal openRequested(var item)           // completed row → host routes by world/kind
     signal redownloadRequested(var item)     // file absent here → fetch the same logical item
     signal openWorldRequested(string world)  // empty-lane CTA → host opens that world
+    signal openVinylAlbumRequested(var album) // finished Vinyl album → host opens it in the Vinyl library
     signal playArrivingRequested(var job)    // live theatre job → host streams the same url
     signal listenAudiobookRequested(var item)
     signal openAudiobookRequested(var item)
@@ -46,6 +47,7 @@ Item {
     readonly property var locationApi: downloadsApi && downloadsApi.location ? downloadsApi.location : null
     property var audiobooksApi: (typeof Audiobooks !== "undefined") ? Audiobooks : null
     property var vaultApi: (typeof VaultLibrary !== "undefined") ? VaultLibrary : null
+    property var vinylApi: (typeof VinylAlbumTorrents !== "undefined") ? VinylAlbumTorrents : null
     property var jobs: []
     property var jobGroups: []
     readonly property var jobCounts: {
@@ -58,6 +60,10 @@ Item {
         for (var key in abActive) {
             if (isLiveState(abActive[key].state)) live++;
             else if (abActive[key].state === "failed") attention++;
+        }
+        for (var v = 0; v < vnActive.length; v++) {
+            if (isLiveState(vnActive[v].state)) live++;
+            else if (vnActive[v].state === "failed") attention++;
         }
         return { live: live, attention: attention };
     }
@@ -111,6 +117,11 @@ Item {
             else
                 audiobooksApi.cancelDownload(audioJobs[a].id);
         }
+        var vinylJobs = vinylApi ? vinylApi.activeDownloads() : [];
+        for (var vj = vinylJobs.length - 1; vj >= 0; vj--) {
+            if (vinylJobs[vj].state === "failed") vinylApi.dismissFailure(vinylJobs[vj].id);
+            else vinylApi.cancelDownload(vinylJobs[vj].id);
+        }
         waitingForDownloadCancellation = true;
         downloadCancellationDeadline = Date.now() + 30000;
         deleteAllTimer.start();
@@ -157,6 +168,9 @@ Item {
             var audioFiles = audiobooksApi ? audiobooksApi.downloadedAudiobooks() : [];
             for (var a = 0; a < audioFiles.length; a++)
                 queue.push({ world: "audiobook", id: audioFiles[a].id });
+            var vinylFiles = vinylApi ? vinylApi.downloadedAlbums() : [];
+            for (var va = 0; va < vinylFiles.length; va++)
+                queue.push({ world: "vinyl", id: vinylFiles[va].id });
             downloadDeletionQueue = queue;
             waitingForDownloadCancellation = false;
         }
@@ -180,7 +194,9 @@ Item {
         try {
             var result = entry.world === "audiobook"
                     ? audiobooksApi.deleteAudiobook(entry.id)
-                    : downloadsApi.remove(entry.world, entry.id);
+                    : entry.world === "vinyl"
+                        ? vinylApi.deleteAlbum(entry.id)
+                        : downloadsApi.remove(entry.world, entry.id);
             if (!result || result.success !== true)
                 downloadDeletionErrors.push((result && result.message) || qsTr("A downloaded file could not be deleted."));
         } catch (error) {
@@ -320,6 +336,38 @@ Item {
         }
         abActive = m;
     }
+    // Vinyl album downloads ride VinylAlbumTorrents (shared torrent engine), like audiobooks ride theirs.
+    property var vnActive: []          // activeDownloads(): {id,title,artist,state,ratio,received,total,speed,etaSec,error,canPause,canResume,canDismiss}
+    property var vnDone: []            // downloadedAlbums(): {id,title,artist,bytes,addedAt,trackCount,missing}
+    function vnRefresh() {
+        vnActive = vinylApi && vinylApi.activeDownloads ? (vinylApi.activeDownloads() || []) : [];
+        vnDone = vinylApi && vinylApi.downloadedAlbums ? (vinylApi.downloadedAlbums() || []) : [];
+        var bytes = 0;
+        for (var i = 0; i < vnDone.length; i++) bytes += (vnDone[i].bytes || 0);
+        var t = {};
+        for (var k in totalsMap) t[k] = totalsMap[k];
+        t.vinyl = vnDone.length;
+        t.items = (t.items || 0) + vnDone.length - (totalsMap.vinyl || 0);
+        t.bytes = (t.bytes || 0) + bytes - (totalsMap.vinylBytes || 0);
+        t.vinylBytes = bytes;
+        totalsMap = t;
+    }
+    function vinylJobText(job) {
+        if (job.state === "failed") return qsTr("Vinyl · failed");
+        if (job.state === "paused") return qsTr("Vinyl · paused — holds its place");
+        if (!(job.total > 0)) return qsTr("Vinyl · resolving — reading the torrent");
+        var parts = [qsTr("Vinyl · %1 of %2").arg(fmtBytes(job.received) || qsTr("0 bytes")).arg(fmtBytes(job.total))];
+        var sp = fmtSpeed(job.speed || 0);
+        if (sp) parts.push(sp);
+        var eta = (job.speed || 0) > 0 ? fmtEta(job.etaSec) : "";
+        if (eta) parts.push(eta);
+        return parts.join(" · ");
+    }
+    Connections {
+        target: root.vinylApi
+        ignoreUnknownSignals: true
+        function onChanged() { root.vnRefresh() }
+    }
     function audiobookJobText(job) {
         const progress = job.total > 0
             ? qsTr("%1 of %2").arg(job.received > 0 ? fmtBytes(job.received) : qsTr("0 bytes")).arg(fmtBytes(job.total))
@@ -362,6 +410,7 @@ Item {
 
     function refresh() {
         abRefresh();                       // audiobooks ride their own engine, not LocalDownloads
+        if (!downloadsApi) vnRefresh();
         if (!downloadsApi) return;
         jobs = downloadsApi.activeJobs();
         jobGroups = groupJobs(jobs);
@@ -383,6 +432,7 @@ Item {
             theatre: baseTotals.theatre || 0,
             audiobook: abDone.length
         };
+        vnRefresh();
         var lanes = {};
         for (var i = 0; i < worlds.length; i++)
             lanes[worlds[i].key] = downloadsApi.series(worlds[i].key);
@@ -783,6 +833,7 @@ Item {
                     parts.push("Biblio <font color='#c9c8d0'>" + (t.biblio || 0) + "</font>");
                     parts.push("Theatre <font color='#c9c8d0'>" + (t.theatre || 0) + "</font>");
                     parts.push("Audiobooks <font color='#c9c8d0'>" + (t.audiobook || 0) + "</font>");
+                    parts.push("Vinyl <font color='#c9c8d0'>" + (t.vinyl || 0) + "</font>");
                     if (root.liveJobCount) parts.push("<b><font color='#f0c44a'>" + root.liveJobCount + " arriving</font></b>");
                     if (root.attentionCount) parts.push("<b><font color='#c98b8b'>" + root.attentionCount + " need attention</font></b>");
                     return parts.join("  ·  ");
@@ -817,7 +868,7 @@ Item {
             // ETA, size — our files arrive over plain HTTP from our own engine.
             Column {
                 width: col.width
-                visible: root.jobGroups.length > 0 || Object.keys(root.abActive).length > 0
+                visible: root.jobGroups.length > 0 || Object.keys(root.abActive).length > 0 || root.vnActive.length > 0
                 topPadding: 40
                 spacing: 16
 
@@ -1410,6 +1461,107 @@ Item {
                                 }
                             }
                         }
+
+                        Repeater {
+                            model: root.vnActive
+                            delegate: Item {
+                                id: managerVinylRow
+                                required property var modelData
+                                objectName: "downloadsVinylRow_" + modelData.id
+                                width: groupsCol.width
+                                height: 62
+
+                                Rectangle {
+                                    anchors.left: parent.left; anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    height: 1; color: Qt.rgba(1, 1, 1, 0.06)
+                                }
+                                Column {
+                                    anchors.left: parent.left; anchors.leftMargin: 52
+                                    anchors.right: managerVinylActions.left; anchors.rightMargin: 18
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 3
+                                    Text {
+                                        width: parent.width
+                                        objectName: "downloadsVinylTitle_" + managerVinylRow.modelData.id
+                                        textFormat: Text.PlainText
+                                        text: managerVinylRow.modelData.artist
+                                              ? managerVinylRow.modelData.title + " — " + managerVinylRow.modelData.artist
+                                              : managerVinylRow.modelData.title
+                                        color: theme.ink
+                                        font.family: theme.ui; font.pixelSize: 14; font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        width: parent.width
+                                        objectName: "downloadsVinylStatus_" + managerVinylRow.modelData.id
+                                        text: root.vinylJobText(managerVinylRow.modelData)
+                                        textFormat: Text.PlainText
+                                        color: managerVinylRow.modelData.state === "failed" ? "#c98b8b" : theme.inkDimmer
+                                        font.family: theme.ui; font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                Row {
+                                    id: managerVinylActions
+                                    anchors.right: parent.right; anchors.rightMargin: 26
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 18
+                                    Text {
+                                        visible: managerVinylRow.modelData.canPause === true || managerVinylRow.modelData.canResume === true
+                                        text: managerVinylRow.modelData.canResume === true ? qsTr("Resume") : qsTr("Pause")
+                                        color: vinylPauseInput.interactionActive ? "#ffd968" : theme.gold
+                                        font.family: theme.ui; font.pixelSize: 12
+                                        KeyboardAction {
+                                            id: vinylPauseInput
+                                            objectName: "downloadsVinylPause_" + managerVinylRow.modelData.id
+                                            anchors.fill: parent
+                                            accessibleName: managerVinylRow.modelData.canResume === true ? qsTr("Resume") : qsTr("Pause")
+                                            showFocusFrame: false
+                                            onTriggered: {
+                                                if (managerVinylRow.modelData.canResume === true)
+                                                    root.vinylApi.resumeDownload(managerVinylRow.modelData.id);
+                                                else
+                                                    root.vinylApi.pauseDownload(managerVinylRow.modelData.id);
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: managerVinylRow.modelData.state === "failed" ? qsTr("Dismiss") : qsTr("Cancel")
+                                        color: vinylCancelInput.interactionActive ? theme.ink : theme.inkDimmer
+                                        font.family: theme.ui; font.pixelSize: 12
+                                        KeyboardAction {
+                                            id: vinylCancelInput
+                                            objectName: "downloadsVinylCancel_" + managerVinylRow.modelData.id
+                                            anchors.fill: parent
+                                            accessibleName: managerVinylRow.modelData.state === "failed" ? qsTr("Dismiss") : qsTr("Cancel")
+                                            showFocusFrame: false
+                                            onTriggered: {
+                                                var vnId = managerVinylRow.modelData.id;
+                                                if (managerVinylRow.modelData.state === "failed") {
+                                                    root.vinylApi.dismissFailure(vnId);
+                                                    return;
+                                                }
+                                                root.confirmAction(
+                                                    "Cancel album download?",
+                                                    "The partial files will be deleted.",
+                                                    "Cancel download",
+                                                    function() { root.vinylApi.cancelDownload(vnId); });
+                                            }
+                                        }
+                                    }
+                                }
+                                Rectangle { // per-row progress on the bottom edge
+                                    anchors.left: parent.left; anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 52
+                                    objectName: "downloadsVinylProgress_" + managerVinylRow.modelData.id
+                                    width: (parent.width - 78) * (managerVinylRow.modelData.ratio || 0)
+                                    height: 2; color: theme.gold
+                                    visible: managerVinylRow.modelData.state === "downloading"
+                                             && (managerVinylRow.modelData.total || 0) > 0
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1936,6 +2088,197 @@ Item {
                                                     function() {
                                                         var result = root.audiobooksApi.deleteAudiobook(abDoneId);
                                                         root.finishMutation(result, "The audiobook could not be deleted.");
+                                                    });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============ VINYL SHELF (VinylAlbumTorrents - shared torrent engine, own ledger) ============
+            Column {
+                id: vnLane
+                objectName: "downloadsVinylLane"
+                width: col.width
+                topPadding: 48
+                spacing: 16
+
+                Row {
+                    spacing: 14
+                    Text { text: "Vinyl"; color: theme.ink
+                           font.family: theme.display; font.pixelSize: 28; font.letterSpacing: -0.2 }
+                    Text {
+                        objectName: "downloadsVinylCount"
+                        anchors.baseline: parent.children[0].baseline
+                        textFormat: Text.StyledText
+                        text: {
+                            var bytes = 0;
+                            for (var i = 0; i < root.vnDone.length; i++) bytes += (root.vnDone[i].bytes || 0);
+                            var s = "<b><font color='#f7f7f5'>" + root.vnDone.length + "</font></b> albums";
+                            if (bytes) s += " · " + root.fmtBytes(bytes);
+                            return s;
+                        }
+                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    implicitHeight: vnShelfCol.implicitHeight + 52
+                    radius: 18
+                    color: Qt.rgba(0.04, 0.045, 0.065, 0.48)
+                    border.width: 1; border.color: theme.edge
+
+                    Column {
+                        id: vnShelfCol
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 26
+                        spacing: 0
+
+                        // honest empty lane
+                        Column {
+                            objectName: "downloadsVinylEmpty"
+                            visible: root.vnDone.length === 0 && root.vnActive.length === 0
+                            spacing: 12
+                            Text {
+                                text: "Nothing from Vinyl lives here yet."
+                                color: theme.inkDim
+                                font.family: theme.display; font.italic: true; font.pixelSize: 19
+                            }
+                            Text {
+                                text: "Open Vinyl and pick something ›"
+                                color: emptyVinylInput.interactionActive ? "#ffd968" : theme.gold
+                                font.family: theme.ui; font.pixelSize: 14
+                                KeyboardAction {
+                                    id: emptyVinylInput
+                                    objectName: "downloadsVinylOpenEmpty"
+                                    anchors.fill: parent
+                                    accessibleName: "Open Vinyl"
+                                    showFocusFrame: false
+                                    onTriggered: root.openWorldRequested("vinyl")
+                                }
+                            }
+                        }
+
+                        // albums still arriving (also listed under Now arriving)
+                        Text {
+                            visible: root.vnActive.length > 0 && root.vnDone.length === 0
+                            width: parent.width
+                            text: root.vnActive.length === 1
+                                  ? qsTr("1 album is arriving - see Now arriving above.")
+                                  : qsTr("%1 albums are arriving - see Now arriving above.").arg(root.vnActive.length)
+                            color: theme.inkDim
+                            font.family: theme.ui; font.pixelSize: 13
+                            bottomPadding: 4
+                        }
+
+                        // finished albums
+                        Repeater {
+                            model: root.vnDone
+                            delegate: Item {
+                                id: vnDoneRow
+                                required property var modelData
+                                objectName: "downloadsVinylDone_" + modelData.id
+                                width: vnShelfCol.width; height: 54
+                                Text {
+                                    id: vnMark
+                                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                    width: 22
+                                    text: vnDoneRow.modelData.missing ? "✕" : "✓"
+                                    color: vnDoneRow.modelData.missing ? theme.inkDimmer : theme.inkDim
+                                    font.family: theme.ui; font.pixelSize: 13
+                                }
+                                Column {
+                                    anchors.left: vnMark.right; anchors.leftMargin: 14
+                                    anchors.right: vnDoneActions.left; anchors.rightMargin: 16
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 3
+                                    Text {
+                                        width: parent.width
+                                        textFormat: Text.PlainText
+                                        text: vnDoneRow.modelData.title
+                                        color: vnDoneRow.modelData.missing ? theme.inkDim : theme.ink
+                                        font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        width: parent.width
+                                        textFormat: Text.PlainText
+                                        text: {
+                                            if (vnDoneRow.modelData.missing)
+                                                return "the files left the disk outside the app — delete the entry";
+                                            var parts = [];
+                                            if (vnDoneRow.modelData.artist) parts.push(vnDoneRow.modelData.artist);
+                                            if (vnDoneRow.modelData.trackCount)
+                                                parts.push(vnDoneRow.modelData.trackCount + (vnDoneRow.modelData.trackCount === 1 ? " track" : " tracks"));
+                                            var b = root.fmtBytes(vnDoneRow.modelData.bytes || 0);
+                                            if (b) parts.push(b);
+                                            var w = root.fmtWhen(vnDoneRow.modelData.addedAt || 0);
+                                            if (w) parts.push(w);
+                                            return parts.join(" · ");
+                                        }
+                                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                Row {
+                                    id: vnDoneActions
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 20
+                                    Text {
+                                        // A finished album whose Library import has not gone through stays Downloaded;
+                                        // Retry files it again (Vinyl also retries on its own whenever it opens).
+                                        visible: vnDoneRow.modelData.canRetry === true
+                                        text: "Retry"
+                                        color: vnRetryInput.interactionActive ? "#ffd968" : theme.gold
+                                        font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+                                        KeyboardAction {
+                                            id: vnRetryInput
+                                            objectName: "downloadsVinylRetry_" + vnDoneRow.modelData.id
+                                            anchors.fill: parent
+                                            accessibleName: "Retry download"
+                                            showFocusFrame: false
+                                            onTriggered: root.vinylApi.retryImport(vnDoneRow.modelData.id)
+                                        }
+                                    }
+                                    Text {
+                                        visible: !vnDoneRow.modelData.missing
+                                        text: qsTr("Open in Vinyl")
+                                        color: vnOpenInput.interactionActive ? "#ffd968" : theme.gold
+                                        font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
+                                        KeyboardAction {
+                                            id: vnOpenInput
+                                            objectName: "downloadsVinylOpen_" + vnDoneRow.modelData.id
+                                            anchors.fill: parent
+                                            accessibleName: qsTr("Open in Vinyl")
+                                            showFocusFrame: false
+                                            onTriggered: root.openVinylAlbumRequested(vnDoneRow.modelData)
+                                        }
+                                    }
+                                    Text {
+                                        text: "Delete local copy"
+                                        color: vnDeleteInput.interactionActive ? theme.ink : theme.inkDimmer
+                                        font.family: theme.ui; font.pixelSize: 13
+                                        KeyboardAction {
+                                            id: vnDeleteInput
+                                            objectName: "downloadsVinylDelete_" + vnDoneRow.modelData.id
+                                            anchors.fill: parent
+                                            accessibleName: "Delete local album copy"
+                                            showFocusFrame: false
+                                            onTriggered: {
+                                                var vnDoneId = vnDoneRow.modelData.id;
+                                                root.confirmAction(
+                                                    "Delete local album?",
+                                                    "The downloaded album files will be deleted.",
+                                                    "Delete local copy",
+                                                    function() {
+                                                        var result = root.vinylApi.deleteAlbum(vnDoneId);
+                                                        root.finishMutation(result, "The album could not be deleted.");
                                                     });
                                             }
                                         }

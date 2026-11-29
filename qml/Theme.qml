@@ -28,6 +28,10 @@ QtObject {
     readonly property color edge: Qt.rgba(1, 1, 1, 0.18)
     readonly property color glassTint: Qt.rgba(1, 1, 1, 0.10)
     readonly property color glassHi: Qt.rgba(1, 1, 1, 0.14)
+    readonly property color glassSubtle: Qt.rgba(1, 1, 1, 0.06)
+    readonly property color edgeSubtle: Qt.rgba(1, 1, 1, 0.12)
+    readonly property color edgeHi: Qt.rgba(1, 1, 1, 0.44)
+    readonly property color vinylBackground: "#000000"
 
     // Biblio world wash — the guide HTML's --biblio-top/--bottom navy stage
     // behind book-detail surfaces (pages 12 / 31). A wash, not chrome gold.
@@ -37,12 +41,13 @@ QtObject {
     // type
     // Android has no Segoe UI; use bundled Selawik (SIL OFL, metric-compatible, assets/fonts/selawik).
     // Other platforms unchanged. `hud` reuses the same face so the player HUD matches.
-    readonly property FontLoader _selawikRegular: FontLoader { source: "../assets/fonts/selawik/Selawik-Regular.ttf" }
-    readonly property FontLoader _selawikLight: FontLoader { source: "../assets/fonts/selawik/Selawik-Light.ttf" }
-    readonly property FontLoader _selawikSemilight: FontLoader { source: "../assets/fonts/selawik/Selawik-Semilight.ttf" }
-    readonly property FontLoader _selawikSemibold: FontLoader { source: "../assets/fonts/selawik/Selawik-Semibold.ttf" }
-    readonly property FontLoader _selawikBold: FontLoader { source: "../assets/fonts/selawik/Selawik-Bold.ttf" }
-    readonly property string _androidUiFont: Qt.platform.os === "android" && _selawikRegular.name !== "" ? _selawikRegular.name : "Segoe UI"
+    readonly property bool _useSelawik: Qt.platform.os === "android"
+    readonly property FontLoader _selawikRegular: FontLoader { source: _useSelawik ? "../assets/fonts/selawik/Selawik-Regular.ttf" : "" }
+    readonly property FontLoader _selawikLight: FontLoader { source: _useSelawik ? "../assets/fonts/selawik/Selawik-Light.ttf" : "" }
+    readonly property FontLoader _selawikSemilight: FontLoader { source: _useSelawik ? "../assets/fonts/selawik/Selawik-Semilight.ttf" : "" }
+    readonly property FontLoader _selawikSemibold: FontLoader { source: _useSelawik ? "../assets/fonts/selawik/Selawik-Semibold.ttf" : "" }
+    readonly property FontLoader _selawikBold: FontLoader { source: _useSelawik ? "../assets/fonts/selawik/Selawik-Bold.ttf" : "" }
+    readonly property string _androidUiFont: _useSelawik && _selawikRegular.name !== "" ? _selawikRegular.name : "Segoe UI"
     readonly property string ui: _androidUiFont
     readonly property string display: "Fraunces"   // editorial serif — bundled at assets/fonts, loaded in Main.qml
     // player HUD face: Segoe UI — Harbor's EFFECTIVE Windows face. Harbor declares Switzer/Inter

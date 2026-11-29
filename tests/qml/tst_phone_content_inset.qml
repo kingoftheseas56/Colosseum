@@ -61,7 +61,8 @@ TestCase {
             verify(scroll !== null)
             compare(scroll.y + scroll.height, world.height)
             world.androidHost = false
-            compare(scroll.y + scroll.height, world.height - world.contentBottomInset)
+            // desktop runs behind the dock too (no band beside it, Hemanth 2026-11-30)
+            compare(scroll.y + scroll.height, world.height)
             world.destroy()
         }
     }

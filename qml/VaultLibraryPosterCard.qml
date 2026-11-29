@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "VaultLibraryData.js" as VaultData
 
 // Compose the catalogue's title/activation grammar with Vault-owned state and cover treatment.
 FocusScope {
@@ -7,6 +8,8 @@ FocusScope {
     property var row: ({})
     property bool keyboardFocused: activeFocus
     property bool hideAllowed: true
+    readonly property bool requireArtwork: !!row.shelfArtworkSize
+    visible: !requireArtwork || artwork.ready
     property bool dimmed: row.dimmed === true || row.offline === true
     readonly property bool reading: row.kind === "book" || row.kind === "comic"
     readonly property real progress: Math.max(0, Math.min(1, Number(row.progressFraction || 0)))
@@ -22,6 +25,8 @@ FocusScope {
         anchors.fill: parent
         item: card.row
         visualProfile: "classic"
+        artworkEnabled: !card.requireArtwork
+        showRating: VaultData.imdbRating(card.row) > 0
         keyboardFocused: card.keyboardFocused
         onActivated: card.activated(card.row)
     }
@@ -31,7 +36,14 @@ FocusScope {
         scale: action.pressed ? 0.98 : 1
         Behavior on y { NumberAnimation { duration: theme.vaultMotionDuration; easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: theme.vaultMotionDuration; easing.type: Easing.OutCubic } }
-        VaultArt { anchors.fill: parent; row: card.row; radius: card.reading ? 5 : 10; hovered: hover.hovered }
+        VaultArt {
+            id: artwork
+            anchors.fill: parent
+            row: card.row
+            radius: card.reading ? 5 : 10
+            hovered: hover.hovered
+            decodeSize: card.requireArtwork ? card.row.shelfArtworkSize : Qt.size(0, 0)
+        }
         Rectangle {
             visible: card.reading; x: 4; width: 4; height: parent.height - 4; y: 2
             color: theme.vaultScrim; opacity: 0.65

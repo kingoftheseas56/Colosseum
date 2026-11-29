@@ -11,6 +11,7 @@
 // the seeded four installed this behaves exactly as the old Torrentio-only sheet.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtCore
 import "AddonClient.js" as AddonClient
 import "Magnet.js" as Magnet
@@ -181,6 +182,8 @@ Item {
     property var homeServerRows: []
     property var vaultLibraryService: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
     property var vaultLocalRows: []
+    property bool showLocalLocations: false
+    property bool otherSourcesOnly: false
     property var homeServerProfileGeneration: -1
     property int nuvioRequestId: 0
     readonly property bool nuvioPending: nuvioRequestId !== 0
@@ -210,6 +213,7 @@ Item {
     property int sourceContextChoice: 0
     readonly property var qualityOptions: ["all", "4K", "1080p", "720p", "SD"].filter(function(q) { return q === "all" || sheet.countFor(q) > 0 })
     property var visibleRows: filteredRows()
+    readonly property int visibleLocalCount: visibleRows.filter(row => row.vaultLocal).length
     // Slice-2 automation surface (no visual effect): row counts read by the bridge via
     // `qml-get sourcesSheet.*`. `loading` (below) is the sheet's own state; these count what shows.
     property int rowCount: sheet.visibleRows.length
@@ -233,6 +237,10 @@ Item {
     // would be silently ignored — every row's button shows the tick instead of
     // offering a choice that can't be honored.
     property bool titleQueued: false
+    property string downloadError: ""
+    // A world that reports a refused start by state alone (Vinyl) keeps the sheet open (any non-empty
+    // downloadError does) but turns the sentence off. Default true: every other world is unchanged.
+    property bool showDownloadError: true
 
     function activateSource(index, sourceRows) {
         var available = sourceRows || sheet.visibleRows
@@ -251,7 +259,14 @@ Item {
             sheet.localMediaRequested(path)
             return
         }
-        if (sheet.mode !== "play") { if (row.homeServer) return; sheet.downloadRequested(row); sheet.hide() }
+        if (sheet.mode !== "play") {
+            if (row.homeServer) return
+            // A host that cannot start the download sets downloadError from its handler:
+            // the sheet then stays open and says why, instead of closing on a failure.
+            sheet.downloadError = ""
+            sheet.downloadRequested(row)
+            if (sheet.downloadError.length === 0) sheet.hide()
+        }
         else {
             var candidates = sheet.baseRows().filter(function(candidate) { return !candidate.vaultLocal })
             if (row.nuvio) {
@@ -333,6 +348,17 @@ Item {
         }
         sheet.closeExtMenu(true)
     }
+    function toggleOtherSources() {
+        sheet.closeExtMenu(false)
+        sheet.closeSourceContext(false)
+        sheet.otherSourcesOnly = !sheet.otherSourcesOnly
+        sheet.extFilter = "all"
+        sheet.qualityFilter = "all"
+        pills.currentIndex = 0
+        list.currentIndex = 0
+        list.positionViewAtBeginning()
+        sheet.warmTopRow()
+    }
     function sourceContextOptions() {
         if (sheet.sourceContextRow && (sheet.sourceContextRow.homeServer || sheet.sourceContextRow.vaultLocal)) return [qsTr("Play")]
         var out=[sheet.mode === "play" ? "Play" : "Choose source", "Copy link"]
@@ -349,7 +375,57 @@ Item {
         if (restore!==false) Qt.callLater(function(){ if(list.visible) list.forceActiveFocus(Qt.PopupFocusReason) })
     }
 
-    function show(type, id, lbl, context, pickMode) {
+    // An explicit query uses a native search adapter instead of the ID-based
+    // stream providers. The same table, focus and row actions still apply.
+    property var querySource: null
+    property string sourceQuery: ""
+    property string fallbackQuery: ""
+    property string queryHandle: ""
+    property string queryError: ""
+    function cancelQuery() {
+        const handle = sheet.queryHandle;
+        sheet.queryHandle = "";
+        if (handle && sheet.querySource) sheet.querySource.cancelSearch(handle);
+    }
+    function startQuery(query) {
+        sheet.sourceQuery = query;
+        sheet.queryHandle = sheet.querySource.startSearch(sheet.subType, query);
+        if (!sheet.queryHandle) {
+            sheet.queryError = qsTr("No search source is enabled. Check Tankorent in Extensions.");
+            sheet.loading = false;
+        }
+    }
+    Connections {
+        target: sheet.querySource
+        function onRowsReady(handle, rows) {
+            if (handle !== sheet.queryHandle || !sheet.open) return;
+            const byHash = new Map(sheet.rows.map(row => [row.infoHash, row]));
+            for (const row of rows) {
+                const prior = byHash.get(row.infoHash);
+                if (!prior || row.seeders > prior.seeders) byHash.set(row.infoHash, row);
+            }
+            sheet.rows = Array.from(byHash.values()).sort((a, b) => b.seeders - a.seeders);
+        }
+        function onSearchFinished(handle, error) {
+            if (handle !== sheet.queryHandle || !sheet.open) return;
+            sheet.queryHandle = "";
+            if (!sheet.rows.length && sheet.fallbackQuery && !error) {
+                const fallback = sheet.fallbackQuery;
+                sheet.fallbackQuery = "";
+                sheet.startQuery(fallback);
+                return;
+            }
+            sheet.queryError = error;
+            sheet.loading = false;
+        }
+    }
+    function show(type, id, lbl, context, pickMode, query) {
+        sheet.cancelQuery();
+        sheet.sourceQuery = "";
+        sheet.fallbackQuery = "";
+        sheet.queryError = "";
+        sheet.showLocalLocations = false
+        sheet.otherSourcesOnly = false
         sheet.vaultLocalRows = [];
         sheet.homeServerProfileGeneration = -1;
         sheet.homeServerRows = [];
@@ -380,12 +456,23 @@ Item {
         sheet.extFilter = "all";
         sheet.extMenuOpen = false;
         sheet.timedOut = false;
+        sheet.downloadError = "";
         sheet.refreshTitleQueued();
         sheet.loading = true;
         sheet.smartPlayCancelled = false;
         sheet.smartPickInPlayer = sheet.smartPlayEnabled;
         sheet.open = true;
         sheet.gen += 1;
+        if (query && sheet.querySource) {
+            timeout.stop();
+            smartGraceTimer.stop();
+            smartCapTimer.stop();
+            sheet.askedNames = [query.provider];
+            sheet.fallbackQuery = query.fallback || "";
+            Qt.callLater(function(){ if (sheet.open) sourcesBack.forceActiveFocus(Qt.PopupFocusReason) });
+            sheet.startQuery(query.text);
+            return;
+        }
         sheet.homeServerProfileGeneration = sheet.homeServerSourceService ? sheet.homeServerSourceService.profileGeneration : -1;
         sheet.refreshHomeServerRows();
         sheet.refreshVaultLocalRows();
@@ -531,7 +618,10 @@ Item {
         sheet.homeServerRows = [];
         sheet.homeServerProfileGeneration = -1;
     }
-    Component.onDestruction: sheet.cancelNuvio()
+    Component.onDestruction: {
+        sheet.cancelNuvio()
+        sheet.cancelQuery()
+    }
 
     // Torrent warm-up (2026-07-31). The 2026-07-30 server warm-up starts the ENGINE
     // early but not the TORRENT: /create — join the DHT for THIS infohash, announce to
@@ -544,7 +634,8 @@ Item {
     property string warmedHash: ""
     function warmTopRow() {
         if (!sheet.open) return;
-        if (sheet.mode === "play" && sheet.vaultLocalRows.length && (sheet.extFilter === "all" || sheet.extFilter === "vault-local")) return;
+        if (sheet.mode === "play" && sheet.vaultLocalRows.length && !sheet.otherSourcesOnly
+                && (sheet.extFilter === "all" || sheet.extFilter === "vault-local")) return;
         if (typeof Stream === "undefined" || sheet.mode === "download") return;
         var rows = sheet.smartPlayRow ? [sheet.smartPlayRow] : sheet.filteredRows();
         for (var i = 0; i < rows.length; ++i) {
@@ -585,6 +676,7 @@ Item {
     }
 
     function hide() {
+        sheet.cancelQuery();
         sheet.gen += 1;
         if (sheet.smartPickInPlayer) sheet.cancelNuvio();
         sheet.closeSourceContext(false);
@@ -605,7 +697,9 @@ Item {
     function baseRows() {
         if (sheet.mode !== "season") {
             var providers = sheet.nuvioRows.length ? sheet.rows.concat(sheet.nuvioRows) : sheet.rows;
-            return sheet.mode === "play" ? sheet.vaultLocalRows.concat(sheet.homeServerRows, providers) : providers;
+            if (sheet.mode !== "play") return providers;
+            return sheet.otherSourcesOnly ? sheet.homeServerRows.concat(providers)
+                : sheet.vaultLocalRows.concat(sheet.homeServerRows, providers);
         }
         var out = [];
         for (var i = 0; i < sheet.rows.length; ++i)
@@ -642,7 +736,7 @@ Item {
             var row = base[i];
             var key = providerKey(row);
             if (!byKey[key]) {
-                var option = { key: key, label: row.addonName || "?", count: 0 };
+                var option = { key: key, label: row.vaultLocal ? qsTr("Your Copy") : row.addonName || "?", count: 0 };
                 byKey[key] = option;
                 if (row.vaultLocal) localCopies.push(option);
                 else if (row.homeServer) homeServers.push(option);
@@ -675,8 +769,17 @@ Item {
 
     function chipText(q) { return q === "all" ? "All" : q; }
 
+    function sourceCountText() {
+        const local = sheet.visibleLocalCount
+        const providers = sheet.visibleRows.length - local
+        const providerText = providers === 1 ? qsTr("1 source") : qsTr("%1 sources").arg(providers)
+        if (!local)
+            return sheet.otherSourcesOnly && !providers ? qsTr("Other sources") : providerText
+        const localText = local === 1 ? qsTr("1 local copy") : qsTr("%1 local copies").arg(local)
+        return providers ? qsTr("%1 · %2").arg(localText).arg(providerText) : localText
+    }
+
     function streamTypeText(row) {
-        if (row.vaultLocal) return "Local · Your copy";
         return (row.streamKind || "Torrent") + " · " + (row.streamLabel || "P2P stream");
     }
 
@@ -904,6 +1007,28 @@ Item {
         }
     }
 
+    // Inline failure of a download pick (hosts set downloadError; the sheet stays open).
+    Rectangle {
+        objectName: "sourcesDownloadError"
+        visible: sheet.open && sheet.downloadError.length > 0 && sheet.showDownloadError
+        z: 5
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 28
+        width: Math.min(parent.width - 32, errorText.implicitWidth + 40)
+        height: errorText.implicitHeight + 24; radius: 14
+        color: Qt.rgba(0.10, 0.07, 0.07, 0.94)
+        border.width: 1; border.color: "#c98b8b"
+        Text {
+            id: errorText
+            objectName: "sourcesDownloadErrorText"
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 40)
+            wrapMode: Text.Wrap
+            text: sheet.downloadError
+            color: "#e6a3a3"; font.family: theme.ui; font.pixelSize: 14
+        }
+    }
+
     // quality quick-filter pills (active = gold fill)
     Flow {
         id: pills
@@ -981,18 +1106,23 @@ Item {
             id: tableHead
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             height: sheet.phoneLayout ? 70 : (sheet.compactControls ? 44 : 52)
-            visible: sheet.visibleRows.length > 0
+            visible: sheet.visibleRows.length > 0 || sheet.vaultLocalRows.length > 0
             Text {
+                objectName: "sourcesSheetCount"
                 anchors.left: parent.left; anchors.leftMargin: sheet.phoneLayout ? 14 : 26
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: sheet.phoneLayout && !sheet.smartPlayStatus.length ? -13 : 0
-                width: parent.width - (sheet.phoneLayout ? 28 : 52)
-                text: sheet.smartPlayStatus || sheet.visibleRows.length + (sheet.visibleRows.length === 1 ? " source" : " sources")
-                      + (sheet.loading ? "  ·  still asking…" : "")
-                      + (sheet.nuvioPending ? qsTr("  ·  asking Nuvio…") : "")
+                anchors.verticalCenterOffset: sheet.phoneLayout && !sheet.smartPlayStatus.length
+                    && !otherSourcesButton.visible ? -13 : 0
+                width: otherSourcesButton.visible ? Math.max(0, otherSourcesButton.x - x - 8)
+                    : parent.width - (sheet.phoneLayout ? 28 : 52)
+                text: sheet.smartPlayStatus || sheet.sourceCountText()
+                    + (!sheet.visibleLocalCount && sheet.loading ? "  ·  still asking…" : "")
+                    + (!sheet.visibleLocalCount && sheet.nuvioPending ? qsTr("  ·  asking Nuvio…") : "")
                 color: theme.ink; font.family: theme.display; font.pixelSize: 16; font.weight: Font.DemiBold
-                wrapMode: sheet.smartPlayStatus.length ? Text.WordWrap : Text.NoWrap
-                elide: sheet.phoneLayout && !sheet.smartPlayStatus.length ? Text.ElideRight : Text.ElideNone
+                wrapMode: sheet.smartPlayStatus.length || otherSourcesButton.visible ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: otherSourcesButton.visible ? 2 : 2147483647
+                elide: (sheet.phoneLayout && !sheet.smartPlayStatus.length) || otherSourcesButton.visible
+                    ? Text.ElideRight : Text.ElideNone
             }
             Text {
                 anchors.right: parent.right; anchors.rightMargin: sheet.phoneLayout ? 14 : 26
@@ -1001,12 +1131,22 @@ Item {
                 width: sheet.phoneLayout ? parent.width - 28 : implicitWidth
                 horizontalAlignment: sheet.phoneLayout ? Text.AlignLeft : Text.AlignRight
                 elide: sheet.phoneLayout ? Text.ElideRight : Text.ElideNone
-                visible: sheet.askedNames.length > 0 && !sheet.smartPlayStatus.length
+                visible: sheet.askedNames.length > 0 && !sheet.smartPlayStatus.length && !otherSourcesButton.visible
                 text: sheet.askedNames.length > 2
                       ? "via " + sheet.askedNames.length + " extensions"
                       : "via " + sheet.askedNames.join(" · ")
                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                 font.letterSpacing: sheet.phoneLayout ? 0 : 1
+            }
+            ExtensionsActionButton {
+                id: otherSourcesButton
+                objectName: "theatreOtherSources"
+                visible: sheet.vaultLocalRows.length > 0
+                anchors.right: parent.right; anchors.rightMargin: sheet.phoneLayout ? 14 : 26
+                anchors.verticalCenter: parent.verticalCenter
+                height: sheet.phoneLayout ? 44 : implicitHeight
+                text: sheet.otherSourcesOnly ? qsTr("Your Copy") : qsTr("Other sources")
+                onClicked: sheet.toggleOtherSources()
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
         }
@@ -1018,7 +1158,7 @@ Item {
             namePrefix: "sourcesSheet"
             androidHost: sheet.androidHost
             phoneLayout: sheet.phoneLayout
-            message: sheet.smartPlayStatus || (sheet.loading ? "Finding sources…"
+            message: sheet.smartPlayStatus || sheet.queryError || (sheet.loading ? "Finding sources…"
                   : sheet.nuvioPending ? qsTr("Finding Nuvio sources…")
                   : (sheet.timedOut ? "Sources timed out. Try again."
                      : (sheet.askedCount === 0 && !sheet.nuvioAsked
@@ -1048,6 +1188,39 @@ Item {
             enabled: !sheet.smartPicking
             model: sheet.visibleRows
             boundsBehavior: Flickable.StopAtBounds
+            header: sheet.visibleRows.length > 0 && sheet.visibleRows[0].vaultLocal ? localHeader : null
+            Component {
+                id: localHeader
+                RowLayout {
+                    width: list.width
+                    height: implicitHeight
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: sheet.phoneLayout ? 14 : 26
+                        text: qsTr("Your Copy")
+                        color: theme.ink
+                        font.family: theme.ui
+                        font.pixelSize: theme.fontSize(15)
+                        font.weight: Font.DemiBold
+                    }
+                    Button {
+                        objectName: "theatreVaultCopyLocations"
+                        Layout.rightMargin: sheet.phoneLayout ? 14 : 26
+                        flat: true
+                        checkable: true
+                        checked: sheet.showLocalLocations
+                        onToggled: sheet.showLocalLocations = checked
+                        text: checked ? qsTr("Hide locations") : qsTr("Show locations")
+                        palette.buttonText: theme.inkDim
+                        palette.windowText: theme.inkDim
+                        palette.brightText: theme.ink
+                        palette.dark: theme.vaultSurfaceHi
+                        palette.highlight: theme.gold
+                        font.family: theme.ui
+                        font.pixelSize: theme.fontSize(12)
+                    }
+                }
+            }
             focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
             Keys.onPressed: (event) => sourceKeys.handle(event)
             KeyboardCollectionController {
@@ -1081,6 +1254,15 @@ Item {
                 // quality tag (e.g. "1080p"/"2160p"), a same-pattern size proxy
                 // when no raw byte count is available on the model.
                 readonly property string automationQuality: row.modelData && row.modelData.quality ? row.modelData.quality : ""
+                readonly property bool localCopy: !!row.modelData.vaultLocal
+                readonly property string localCopyName: localCopy
+                    ? (sheet.vaultLocalRows.some(copy => copy.vaultId !== row.modelData.vaultId
+                        && copy.release === row.modelData.release)
+                        ? qsTr("Copy %1 · %2").arg(
+                            sheet.vaultLocalRows.findIndex(copy => copy.vaultId === row.modelData.vaultId) + 1)
+                            .arg(row.modelData.release)
+                        : row.modelData.release)
+                    : ""
                 property string streamKind: row.modelData.streamKind || "Torrent"
                 property string providerName: row.modelData.addonName || row.modelData.sourceName || ""
                 // WT-03 advisory decoder evidence: only an explicit "unsupported" is shown;
@@ -1103,7 +1285,8 @@ Item {
                     color: theme.gold; font.family: theme.ui; font.pixelSize: 11
                 }
                 width: ListView.view.width
-                height: sheet.phoneLayout ? Math.max(44, mobileContent.implicitHeight + 28 + (row.index === sheet.smartPlayVisibleIndex ? 20 : 0))
+                height: row.localCopy ? Math.max(64, localContent.implicitHeight + 20)
+                        : sheet.phoneLayout ? Math.max(44, mobileContent.implicitHeight + 28 + (row.index === sheet.smartPlayVisibleIndex ? 20 : 0))
                         : row.modelData.nuvio ? Math.max(96, desktopContent.implicitHeight + 20)
                         : 150
 
@@ -1114,7 +1297,7 @@ Item {
                 // provider logo
                 Rectangle {
                     id: logo
-                    visible: !sheet.phoneLayout
+                    visible: !sheet.phoneLayout && !row.localCopy
                     anchors.left: parent.left; anchors.leftMargin: 26
                     anchors.verticalCenter: parent.verticalCenter
                     width: 54; height: 54; radius: 12
@@ -1128,7 +1311,7 @@ Item {
                 // copy column — every element, clean hierarchy
                 Column {
                     id: desktopContent
-                    visible: !sheet.phoneLayout
+                    visible: !sheet.phoneLayout && !row.localCopy
                     anchors.left: logo.right; anchors.leftMargin: 24
                     anchors.right: dlBtn.visible ? dlBtn.left : copyBtn.visible ? copyBtn.left : play.left
                     anchors.rightMargin: 20
@@ -1160,7 +1343,7 @@ Item {
                         width: parent.width
                         text: row.modelData.release
                         objectName: "sourceReleaseWide_" + row.index
-                        textFormat: (row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
+                        textFormat: (sheet.sourceQuery.length || row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
                         color: theme.ink; font.family: theme.ui; font.pixelSize: 14; elide: Text.ElideRight
                     }
                     Text {
@@ -1216,13 +1399,59 @@ Item {
                     }
                 }
 
+                Column {
+                    id: localContent
+                    visible: row.localCopy
+                    anchors.left: parent.left
+                    anchors.leftMargin: sheet.phoneLayout ? 14 : 26
+                    anchors.right: play.left
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
+
+                    Text {
+                        objectName: "theatreVaultCopyLabel_" + row.index
+                        width: parent.width
+                        text: [row.modelData.qualityLine, row.modelData.format].filter(Boolean).join(" · ")
+                            || qsTr("Video file")
+                        textFormat: Text.PlainText
+                        color: theme.ink
+                        font.family: theme.ui
+                        font.pixelSize: theme.fontSize(14)
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        text: [row.localCopyName, row.modelData.sizeText].filter(Boolean).join(" · ")
+                        textFormat: Text.PlainText
+                        color: theme.inkDim
+                        font.family: theme.ui
+                        font.pixelSize: theme.fontSize(12)
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        objectName: "theatreVaultCopyPath_" + row.index
+                        visible: sheet.showLocalLocations && text.length > 0
+                        width: parent.width
+                        text: row.modelData.localPath || ""
+                        textFormat: Text.PlainText
+                        color: theme.inkDim
+                        font.family: theme.ui
+                        font.pixelSize: theme.fontSize(12)
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
+
                 // always-visible action button — solid gold, real triangle glyph
                 Rectangle {
                     id: play
-                    visible: !sheet.phoneLayout
-                    anchors.right: parent.right; anchors.rightMargin: 30
+                    objectName: row.localCopy ? "sourcePlay_" + row.index : ""
+                    visible: !sheet.phoneLayout || row.localCopy
+                    anchors.right: parent.right; anchors.rightMargin: sheet.phoneLayout ? 14 : 30
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 56; height: 56; radius: 28; color: theme.gold
+                    width: row.localCopy ? 44 : 56
+                    height: width; radius: width / 2; color: theme.gold
                     scale: rowMa.containsMouse ? 1.05 : 1.0
                     Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                     Text { anchors.centerIn: parent
@@ -1317,7 +1546,7 @@ Item {
                 }
                 Column {
                     id: mobileContent
-                    visible: sheet.phoneLayout
+                    visible: sheet.phoneLayout && !row.localCopy
                     x: 14; y: row.index === sheet.smartPlayVisibleIndex ? 34 : 14
                     width: Math.max(0, row.width - 28)
                     spacing: 8
@@ -1372,7 +1601,7 @@ Item {
                         width: parent.width
                         text: row.modelData.release || ""
                         objectName: "sourceReleasePhone_" + row.index
-                        textFormat: (row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
+                        textFormat: (sheet.sourceQuery.length || row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
                         color: theme.ink; font.family: theme.ui; font.pixelSize: 14
                         wrapMode: Text.WrapAnywhere
                         maximumLineCount: 2; elide: Text.ElideRight

@@ -1,17 +1,21 @@
 import QtQuick
 import "VaultLibraryData.js" as Data
 import "CatalogDelivery.js" as CatalogDelivery
+import "AudiobookBridgeData.js" as AudiobookBridge
+import "PosterSourcePolicy.js" as PosterPolicy
 
 // Read-model only. No persistence, filesystem parsing, or parallel identity store.
 QtObject {
     id: adapter
     property var library: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    property var audiobookCatalog: typeof AudiobookCatalog !== "undefined" ? AudiobookCatalog : null
     property var progressStore: typeof Progress !== "undefined" ? Progress : null
     property var homeServers: typeof HomeServers !== "undefined" ? HomeServers : null
     property var movies: []
     property var shows: []
     property var books: []
-    property var comics: []
+    property var audio: []
+    property var audiobooks: []
     property var continueItems: []
     property var heroItems: []
     property var unmatchedItems: []
@@ -22,31 +26,53 @@ QtObject {
     property var serverGroups: ({})
     readonly property var providers: providerProjection()
     property var allItems: []
-    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length, comics: comics.length,
+    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length,
+                              audio: audio.length, audiobooks: audiobooks.length,
                               unmatched: unmatchedItems.length, hidden: hiddenItems.length })
     readonly property bool indexing: !!(library && library.scanning)
     readonly property bool firstFolderIndexing: indexing && !!library.firstFolderIndexing
     readonly property bool indexingCancellable: indexing && !!library.scanCanCancel
     readonly property bool localShelvesUpdating: projectionBuild !== null || !!(metadataTimer && metadataTimer.running)
-    readonly property bool busy: localShelvesUpdating || indexing || !!(homeServers && homeServers.busy)
+    readonly property bool busy: localShelvesUpdating || indexing || shelfArtworkChecking || !!(homeServers && homeServers.busy)
+    readonly property int readyShelfTitleCount: movies.length + shows.length + books.length + audiobooks.length + audio.length
+    readonly property string shelfArtworkStatus: shelfArtworkChecking ? qsTr("Preparing artwork…") : ""
+    property bool shelfArtworkChecking: false
+    readonly property size shelfArtworkSize: Qt.size(280, 420)
+    property var shelfArtworkPlans: []
+    property var shelfArtworkResults: new Map()
+    property var shelfArtworkActive: new Set()
     readonly property bool empty: roots.length === 0 && servers.length === 0 && allItems.length === 0 && unmatchedItems.length === 0
     readonly property string indexingPhase: indexing ? (library.scanPhase || "discovering") : ""
-    readonly property string indexingStage: {
+    readonly property string indexingStatus: {
+        if (!indexing) return ""
         if (indexingPhase === "privacy") return qsTr("Applying exclusions")
-        if (indexingPhase === "publishing") return qsTr("Updating shelves")
-        if (indexingPhase === "processing") return qsTr("Preparing files")
-        return indexing ? qsTr("Finding media") : ""
+        const scanned = displayedScanTitleCount
+        if (scanned === 0) return qsTr("Scanning folders…")
+        return scanned === 1 ? qsTr("Scanning folders · 1 title ready")
+            : qsTr("Scanning folders · %L1 titles ready").arg(scanned)
     }
-    readonly property string indexingCount: {
-        if (indexingPhase !== "discovering" && indexingPhase !== "processing") return ""
-        const files = Number(library.scanDone) || 0
-        if (files <= 0) return ""
-        if (indexingPhase === "processing")
-            return files === 1 ? qsTr("1 file prepared") : qsTr("%L1 files prepared").arg(files)
-        return files === 1 ? qsTr("1 file found") : qsTr("%L1 files found").arg(files)
+    property int displayedScanTitleCount: 0
+    property bool preserveScanOrder: false
+    property bool scanPreviewPending: false
+    property var projectedGroups: new Map()
+    onIndexingChanged: {
+        if (indexing) {
+            preserveScanOrder = true
+            scanPreviewPending = true
+            displayedScanTitleCount = readyShelfTitleCount
+            shelfArtworkResults.forEach((ready, url) => {
+                if (ready) return
+                shelfArtworkResults.delete(url)
+                shelfArtworkTimer.start()
+            })
+        } else if (!localShelvesUpdating) scanPreviewPending = false
     }
-    readonly property string indexingStatus: indexingCount
-        ? qsTr("%1 · %2").arg(indexingStage).arg(indexingCount) : indexingStage
+    property var scanStatusTimer: Timer {
+        interval: 750
+        repeat: true
+        running: adapter.indexing
+        onTriggered: adapter.displayedScanTitleCount = adapter.readyShelfTitleCount
+    }
     readonly property string status: {
         if (indexingStatus.length) return indexingStatus
         var offline = roots.filter(function(r) { return r.available === false }).length
@@ -64,15 +90,49 @@ QtObject {
     property var admission: ({})
     property var projectionBuild: null
     property int projectionGeneration: 0
+    property var audiobookArtwork: new Map()
     property var metadataTimer: Timer { interval: 0; onTriggered: adapter.refreshLocal() }
     property var buildTimer: Timer { interval: 16; onTriggered: adapter.buildNext() }
+    property var scanPreviewTimer: Timer { interval: 120; onTriggered: adapter.publishScanPreview() }
     property var artworkTimer: Timer { interval: 0; onTriggered: adapter.flushArtwork() }
+    property var audiobookArtworkTimer: Timer {
+        interval: 40
+        onTriggered: if (adapter.allItems.some(row => row.audiobook)) adapter.publishLocal(adapter.allItems)
+    }
+    property var shelfArtworkTimer: Timer { interval: 16; onTriggered: adapter.publishReadyShelves() }
+    // Small bounded batches keep full-size local files and remote cover candidates off the GUI thread.
+    property var shelfArtworkProbes: Item {
+        visible: false
+        Repeater {
+            id: artworkProbes
+            model: 4
+            onItemAdded: if (adapter.shelfArtworkPlans.length) adapter.shelfArtworkTimer.start()
+            delegate: Image {
+                id: probe
+                property string requestUrl: ""
+                asynchronous: true
+                cache: true
+                sourceSize: adapter.shelfArtworkSize
+                onStatusChanged: adapter.finishShelfArtwork(probe)
+                Timer {
+                    interval: 12000
+                    running: probe.requestUrl.length > 0
+                    onTriggered: adapter.finishShelfArtwork(probe, true)
+                }
+            }
+        }
+    }
     property var progressTimer: Timer { interval: 0; onTriggered: adapter.rejoinProgress() }
     property var libraryConnection: Connections {
         target: adapter.library
         ignoreUnknownSignals: true
         function onChanged() { adapter.invalidateProjection() }
         function onPersonalPathsChanged() {
+            adapter.preserveScanOrder = adapter.indexing
+            adapter.scanPreviewTimer.stop()
+            adapter.projectedGroups.clear()
+            adapter.clearShelfArtwork()
+            adapter.audiobookArtwork.clear()
             adapter.unmatchedItems = []
             adapter.hiddenItems = []
             adapter.admission = ({})
@@ -83,6 +143,12 @@ QtObject {
             adapter.pendingArtwork[rowKey] = coverUrl
             adapter.artworkTimer.start()
         }
+    }
+    property var audiobookCatalogConnection: Connections {
+        target: adapter.audiobookCatalog
+        ignoreUnknownSignals: true
+        function onRevisionChanged() { adapter.invalidateAudiobookArtwork() }
+        function onReadyChanged() { adapter.invalidateAudiobookArtwork() }
     }
     property var progressConnection: Connections {
         target: adapter.progressStore
@@ -95,7 +161,14 @@ QtObject {
         function onChanged() { adapter.refreshServers() }
         function onProfileChanged() { adapter.refreshServers() }
     }
-    onLibraryChanged: if (ready) refreshLocal()
+    onLibraryChanged: if (ready) {
+        scanPreviewTimer.stop()
+        projectedGroups.clear()
+        clearShelfArtwork()
+        audiobookArtwork.clear()
+        refreshLocal()
+    }
+    onAudiobookCatalogChanged: if (ready) invalidateAudiobookArtwork()
     onProgressStoreChanged: if (ready) progressTimer.start()
     onHomeServersChanged: if (ready) refreshServers()
     Component.onCompleted: { ready = true; refresh() }
@@ -137,13 +210,29 @@ QtObject {
         })
         var projectedAdmission = call("admissionById", [], {})
         var groups = []
-        ;["video", "book", "comic"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
-        var hidden = call("hiddenSeries", [], [])
+        ;["video", "book", "audio"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
+        if (scanPreviewPending) {
+            const newGroups = [], changedArt = [], currentGroups = []
+            for (const group of groups) {
+                const previous = projectedGroups.get(projectionKey(group.kind, group.key))
+                if (!previous) newGroups.push(group)
+                else if (previous.payload.coverUrl !== group.coverUrl || previous.payload.backdropUrl !== group.backdropUrl)
+                    changedArt.push(group)
+                else currentGroups.push(group)
+            }
+            groups = changedArt.concat(newGroups, currentGroups)
+        }
+        var hidden = call("hiddenSeries", [], []).filter(group => group.kind !== "comic")
         if (!sourceIsCurrent(source, revision, generation)) { metadataTimer.start(); return }
         roots = projectedRoots; admission = projectedAdmission
         projectionBuild = {source:source, revision:revision, generation:generation,
-            groups:groups, hidden:hidden, cursor:0, local:[], unmatched:[], hiddenRows:[]}
+            groups:groups, hidden:hidden, cursor:0, published:0, local:[], unmatched:[], hiddenRows:[]}
         buildNext()
+    }
+    function projectionKey(kind, key) { return kind + ":" + key }
+    function publishScanPreview() {
+        publishLocal(Data.deduplicate(Array.from(projectedGroups.values(), Data.copy)).map(joinProgress))
+        indexArtwork()
     }
     function buildNext() {
         var build = projectionBuild
@@ -166,14 +255,42 @@ QtObject {
             if (!buildIsCurrent(build)) { rejectBuild(build); return }
             var row = Data.normalize(group, files, structure, hidden, detail, useShelfItems)
             row.supplementalCount = Number(group.supplementalCount) || 0
+            if (!hidden && row.audiobook && files.length) {
+                const first = files[0]
+                const previous = projectedGroups.get(projectionKey(group.kind, group.key))
+                row.audiobookEvidenceKey = JSON.stringify([first.id, first.path, first.realName,
+                    first.author, first.identitySuppressed, group.subtreePath, group.localTitle])
+                row.audiobookEvidence = previous && previous.audiobookEvidence
+                    && previous.audiobookEvidenceKey === row.audiobookEvidenceKey
+                    ? previous.audiobookEvidence : call("audiobookCopy", [first.id], {}).workEvidence
+            }
             if (hidden) build.hiddenRows.push(row)
-            else if (row.identified && row.kind !== "unknown") build.local.push(row)
-            else build.unmatched.push(row)
+            else {
+                build.local.push(row)
+                if (!row.identified && row.kind !== "audio") build.unmatched.push(row)
+            }
             if (Date.now() >= deadline) { ++build.cursor; break }
         }
-        if (build.cursor < total) { buildTimer.start(); return }
-        const local = Data.deduplicate(build.local).map(joinProgress)
+        if (build.cursor < total) {
+            // Each completed slice is valid for this revision. Carry it across revision bursts.
+            // Only the complete projection may remove titles absent from its snapshot.
+            if (scanPreviewPending && build.local.length > build.published) {
+                if (!buildIsCurrent(build)) { rejectBuild(build); return }
+                for (; build.published < build.local.length; ++build.published) {
+                    const row = build.local[build.published]
+                    projectedGroups.set(projectionKey(row.nativeKind, row.seriesKey), row)
+                }
+                if (allItems.length === 0) publishScanPreview()
+                else scanPreviewTimer.start()
+            }
+            buildTimer.start()
+            return
+        }
+        const local = Data.deduplicate(build.local.map(Data.copy)).map(joinProgress)
         if (!buildIsCurrent(build)) { rejectBuild(build); return }
+        scanPreviewTimer.stop()
+        projectedGroups = new Map(build.local.map(row => [projectionKey(row.nativeKind, row.seriesKey), row]))
+        if (!indexing) scanPreviewPending = false
         projectionBuild = null
         unmatchedItems = build.unmatched; hiddenItems = build.hiddenRows
         publishLocal(local)
@@ -188,15 +305,135 @@ QtObject {
         })
     }
     function publishLocal(rows) {
+        const decorated = rows.map(joinAudiobookArtwork)
+        if (rows === allItems && decorated.every((row, index) => row === rows[index])) return
+        rows = decorated
         allItems = rows
-        publishShelf("movies", rows.filter(function(r) { return r.kind === "movie" }))
-        publishShelf("shows", rows.filter(function(r) { return r.kind === "show" }))
-        publishShelf("books", rows.filter(function(r) { return r.kind === "book" }))
-        publishShelf("comics", rows.filter(function(r) { return r.kind === "comic" }))
+        const shelves = {movie: "movies", show: "shows", book: "books"}
+        const previous = new Map(shelfArtworkPlans.map(plan => [plan.row.id, plan]))
+        shelfArtworkPlans = rows.map(row => {
+            const existing = previous.get(row.id)
+            if (existing && existing.row === row) return existing
+            const shelf = row.audiobook ? "audiobooks" : shelves[row.kind]
+            const alternatives = (row.coverCandidates || []).concat((row.copies || []).map(copy => copy.coverUrl))
+            return {row: row, shelf: shelf, sources: shelf ? PosterPolicy.candidates(row.cover, alternatives) : [],
+                display: null}
+        })
+        publishReadyShelves()
         updateHighlights()
+    }
+    function clearShelfArtwork() {
+        shelfArtworkTimer.stop()
+        shelfArtworkPlans = []
+        shelfArtworkActive.clear()
+        shelfArtworkResults.clear()
+        shelfArtworkChecking = false
+        for (let i = 0; i < artworkProbes.count; ++i) {
+            const probe = artworkProbes.itemAt(i)
+            if (!probe) continue
+            probe.requestUrl = ""
+            probe.source = ""
+        }
+    }
+    function finishShelfArtwork(probe, timedOut) {
+        const url = probe.requestUrl
+        if (!url || (!timedOut && probe.status !== Image.Ready && probe.status !== Image.Error)) return
+        shelfArtworkResults.set(url, probe.status === Image.Ready)
+        shelfArtworkActive.delete(url)
+        probe.requestUrl = ""
+        if (timedOut) probe.source = ""
+        shelfArtworkTimer.start()
+    }
+    function publishReadyShelves() {
+        const shelves = {movies: [], shows: [], books: [], audiobooks: [], audio: []}
+        const pending = new Set()
+        const previous = new Map(movies.concat(shows, books, audiobooks).map(row => [row.id, row]))
+        for (const plan of shelfArtworkPlans) {
+            if (!plan.shelf) {
+                if (plan.row.kind === "audio") shelves.audio.push(plan.row)
+                continue
+            }
+            let cover = ""
+            for (const url of plan.sources) {
+                if (!shelfArtworkResults.has(url)) {
+                    pending.add(url)
+                    break
+                }
+                if (shelfArtworkResults.get(url)) {
+                    cover = url
+                    break
+                }
+            }
+            const old = previous.get(plan.row.id)
+            if (!cover && plan.sources.length && old && old.seriesKey === plan.row.seriesKey
+                    && shelfArtworkResults.get(old.cover))
+                cover = old.cover
+            if (!cover) continue
+            if (!plan.display || plan.display.cover !== cover)
+                plan.display = Object.assign({}, plan.row, {cover: cover, coverUrl: cover, poster: cover,
+                    coverCandidates: [], shelfArtworkSize: shelfArtworkSize,
+                    identity: Object.assign({}, plan.row.identity, {coverUrl: cover})})
+            shelves[plan.shelf].push(plan.display)
+        }
+        for (const name of Object.keys(shelves)) publishShelf(name, shelves[name])
+        shelfArtworkChecking = pending.size > 0 || shelfArtworkActive.size > 0
+        for (const url of shelfArtworkActive) pending.delete(url)
+        const queue = pending.values()
+        for (let i = 0; i < artworkProbes.count; ++i) {
+            const probe = artworkProbes.itemAt(i)
+            if (!probe || probe.requestUrl) continue
+            const request = queue.next()
+            if (request.done) break
+            const url = request.value
+            shelfArtworkActive.add(url)
+            probe.requestUrl = url
+            probe.source = url
+            // A cache hit may preserve a probe's previous Ready status.
+            finishShelfArtwork(probe)
+        }
+    }
+    function invalidateAudiobookArtwork() {
+        audiobookArtwork.clear()
+        audiobookArtworkTimer.start()
+    }
+    function joinAudiobookArtwork(row) {
+        if (!row.audiobook) return row
+        const localCover = row.payload.coverUrl || (row.items[0] || {}).coverUrl || ""
+        const evidence = row.audiobookEvidence
+        let sources = AudiobookBridge.vaultCoverSources(null, null, localCover)
+        if (!sources.length && audiobookCatalog && evidence) {
+            const key = JSON.stringify(evidence)
+            if (!audiobookArtwork.has(key)) {
+                const copy = {workEvidence: evidence}
+                const work = AudiobookBridge.findVaultWork(audiobookCatalog, copy)
+                audiobookArtwork.set(key, AudiobookBridge.vaultCoverSources(work, copy))
+            }
+            sources = audiobookArtwork.get(key)
+        }
+        const cover = sources[0] || ""
+        const candidates = sources.slice(1)
+        const previous = row.coverCandidates || []
+        if (row.cover === cover && candidates.length === previous.length
+                && candidates.every((url, index) => url === previous[index])) return row
+        return Object.assign({}, row, {cover: cover, coverUrl: cover, poster: cover,
+            coverCandidates: candidates, identity: Object.assign({}, row.identity, {coverUrl: cover})})
+    }
+    function retainRowOrder(previous, rows) {
+        const remaining = new Map(rows.map(row => [row.seriesKey || row.id, row]))
+        const ordered = []
+        for (const row of previous) {
+            const key = row.seriesKey || row.id
+            if (remaining.has(key)) {
+                ordered.push(remaining.get(key))
+                remaining.delete(key)
+            }
+        }
+        return ordered.concat(Array.from(remaining.values()))
     }
     function publishShelf(name, rows) {
         const previous = adapter[name]
+        if (preserveScanOrder && (name === "movies" || name === "shows" || name === "books" || name === "audiobooks"))
+            rows = retainRowOrder(previous, rows)
         if (rows.length !== previous.length || rows.some((row, index) => row !== previous[index]))
             adapter[name] = rows
     }
@@ -247,6 +484,8 @@ QtObject {
         var updates = pendingArtwork, affected = {}
         pendingArtwork = ({})
         Object.keys(updates).forEach(function(key) {
+            const source = PosterPolicy.candidates(updates[key])[0]
+            if (shelfArtworkResults.get(source) === false) shelfArtworkResults.delete(source)
             var targets = artworkTargets[key] || {}
             Object.keys(targets).forEach(function(target) { affected[target] = targets[target] })
         })
@@ -296,18 +535,18 @@ QtObject {
         var local = allItems, remote = []
         Object.keys(serverRows).forEach(function(id) { remote = remote.concat(serverRows[id]) })
         continueItems = Data.continuing(local.concat(remote))
-        var heroes = continueItems.slice(0, 5), seen = {}
-        heroes.forEach(function(r) { seen[r.id] = true })
-        var newest = local.slice().sort(function(a,b) { return b.addedAt - a.addedAt })
-        for (var n = 0; n < newest.length && heroes.length < 5; ++n)
-            if (!seen[newest[n].id]) { heroes.push(newest[n]); seen[newest[n].id] = true }
-        heroItems = heroes
+        const keyFor = row => row.kind + ":" + (row.seriesKey || row.id)
+        const resumable = new Set(continueItems.filter(row => !row.serverId).map(keyFor))
+        const recent = local.filter(row => Data.heroMedium(row) && !resumable.has(keyFor(row)))
+        recent.sort((a, b) => b.addedAt - a.addedAt)
+        heroItems = continueItems.filter(Data.heroMedium).concat(recent)
     }
     function rowsForKind(kind) {
         if (kind === "movie" || kind === "movies") return movies
         if (kind === "show" || kind === "shows" || kind === "series") return shows
         if (kind === "book" || kind === "books") return books
-        if (kind === "comic" || kind === "comics") return comics
+        if (kind === "audio") return audio
+        if (kind === "audiobooks") return audiobooks
         if (kind === "hidden") return hiddenItems
         if (kind === "unmatched" || kind === "needs-match") return unmatchedItems
         return allItems
@@ -405,7 +644,6 @@ QtObject {
     function matchingCandidates(query, kind) {
         var provider = null
         if (kind === "video" || kind === "movie" || kind === "show") provider = typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null
-        else if (kind === "comic") provider = typeof ComicsCatalog !== "undefined" ? ComicsCatalog : null
         return provider && CatalogDelivery.available(provider) ? provider.search(query, 20) : []
     }
     function addFolder(path) { call("addFolder", [path], null) }

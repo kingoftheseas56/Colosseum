@@ -185,7 +185,7 @@ Item {
         var gen = ++_bakedGen
         var ids = []
         for (var i = 0; i < releases.length; i++)
-            if (!releases[i].cover || !releases[i].sizeMB) ids.push(releases[i].id)
+            if (!releases[i].catalogueUrl && (!releases[i].cover || !releases[i].sizeMB)) ids.push(releases[i].id)
         if (!ids.length) return
         Api.postsById(ids, function(map) {
             if (gen !== page._bakedGen || page.bakedReleases === null) return
@@ -658,7 +658,7 @@ Item {
             SourceExtensionPrompt {
                 x: theme.margin
                 width: Math.max(0, parent.width - 2 * theme.margin)
-                visible: !page.getComicsEnabled
+                visible: !page.getComicsEnabled && page.releases.some(release => !release.catalogueUrl)
                 namePrefix: "comicSource"
                 message: qsTr("No comic download source is enabled for this title. Enable one in Extensions.")
                 onOpenExtensionsRequested: page.openExtensionsRequested()
@@ -809,6 +809,7 @@ Item {
                                         objectName: "comicReleaseRow_" + String(row.modelData.id || "")
                                         width: tableInner.width; height: 96
 
+                                        readonly property bool catalogueOnly: !!row.modelData.catalogueUrl
                                         property string relId: String(row.modelData.id || "")
                                         property string dlState: "none"   // none|resolving|queued|downloading|extracting|done|error
                                         property real dlDone: 0
@@ -816,6 +817,7 @@ Item {
                                         readonly property bool inFlight: dlState === "downloading" || dlState === "queued"
                                                                        || dlState === "resolving" || dlState === "extracting"
                                         function statusLine() {
+                                            if (catalogueOnly) return qsTr("Grand Comics Database")
                                             if (dlState === "done") {
                                                 var reading = page.readStatusLine(row.modelData, dlState)
                                                 return reading.length ? reading : "● Downloaded"
@@ -834,6 +836,10 @@ Item {
                                             return bits.join(" · ")
                                         }
                                         function primary() {
+                                            if (row.catalogueOnly) {
+                                                Qt.openUrlExternally(row.modelData.catalogueUrl)
+                                                return
+                                            }
                                             if (row.dlState === "dead") return
                                             page.readRelease(row.modelData, row.dlState)
                                             Qt.callLater(row.refreshDl)
@@ -851,7 +857,7 @@ Item {
                                         }
                                         function refreshDl() {
                                             var service = page.comicsRef
-                                            if (!service || !service.statusOf) return
+                                            if (row.catalogueOnly || !service || !service.statusOf) return
                                             var st = service.statusOf(row.relId) || ({})
                                             row.dlState = String(st.state || "none")
                                             row.dlDone = Number(st.done || 0); row.dlTotal = Number(st.total || 0)
@@ -884,7 +890,8 @@ Item {
                                             anchors.fill: parent
                                             pointerEnabled: false
                                             focusEnabled: row.dlState !== "dead"
-                                            accessibleName: "Read " + String(row.modelData.name || "release")
+                                            accessibleName: row.catalogueOnly ? qsTr("Open catalogue record for %1").arg(row.modelData.name)
+                                                : "Read " + String(row.modelData.name || "release")
                                             onTriggered: row.primary()
                                         }
 
@@ -945,7 +952,7 @@ Item {
                                             }
                                             Text {
                                                 id: readText; anchors.centerIn: parent
-                                                text: page.readActionLabel(row.modelData, row.dlState)
+                                                text: row.catalogueOnly ? qsTr("Catalogue") : page.readActionLabel(row.modelData, row.dlState)
                                                 color: page.pendingReadReleaseId === row.relId ? theme.gold : "#171205"
                                                 font.family: theme.ui; font.pixelSize: 11; font.weight: Font.DemiBold
                                             }
@@ -960,6 +967,7 @@ Item {
                                         // trailing acquire-only utility: ✓→✕ delete · ✕ cancel · ↓/↻ download/retry
                                         Item {
                                             id: trailing
+                                            visible: !row.catalogueOnly
                                             objectName: "comicDownloadAction_" + row.relId
                                             anchors.right: parent.right; anchors.rightMargin: 22
                                             anchors.verticalCenter: parent.verticalCenter

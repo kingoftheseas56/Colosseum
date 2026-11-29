@@ -1,4 +1,5 @@
 import QtQuick
+import "PosterSourcePolicy.js" as PosterPolicy
 
 // Shared Vault artwork: bounded existing art plus an intentional typographic fallback.
 Item {
@@ -7,6 +8,8 @@ Item {
     property bool landscape: false
     property real radius: 10
     property bool hovered: false
+    property size decodeSize: Qt.size(0, 0)
+    readonly property bool ready: image.ready
     readonly property string title: String(row.title || "Untitled")
     Theme { id: theme }
     RoundedPosterImage {
@@ -14,8 +17,10 @@ Item {
         anchors.fill: parent
         radius: art.radius
         hovered: art.hovered
-        revealDuration: theme.vaultMotionDuration
-        sources: art.landscape
+        revealDuration: art.decodeSize.width > 0 ? 0 : theme.vaultMotionDuration
+        decodeSize: art.decodeSize
+        sources: art.decodeSize.width > 0 ? [art.row.cover] : art.row.audiobook ? PosterPolicy.candidates(art.row.cover, art.row.coverCandidates)
+            : art.landscape
             ? [art.row.backdrop || art.row.art || art.row.cover || art.row.poster || "", art.row.cover || art.row.poster || ""]
             : [art.row.cover || art.row.poster || "", art.row.backdrop || art.row.thumbnail || ""]
     }

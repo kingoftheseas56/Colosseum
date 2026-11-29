@@ -11,6 +11,8 @@ Item {
     property var annotationSources: []
     property var contributors: []
     property string contextKey: ""
+    property bool compact: false
+    property Item popupAvoidItem: null
     property alias sourcesPopupControl: sourcesPopup
     property alias contributorsPopupControl: contributorsPopup
 
@@ -157,9 +159,21 @@ Item {
         var marginX = Math.min(8, maxX / 2);
         popup.x = Math.max(marginX, Math.min(maxX - marginX,
             topLeft.x + root.width / 2 - popup.width / 2));
+        var besideArtwork = false;
+        if (popupAvoidItem) {
+            var coverLeft = popupAvoidItem.mapToItem(host, 0, 0).x;
+            var coverRight = popupAvoidItem.mapToItem(host, popupAvoidItem.width, 0).x;
+            if (coverRight + 8 <= maxX - marginX) {
+                popup.x = Math.max(popup.x, coverRight + 8);
+                besideArtwork = true;
+            } else if (coverLeft - 8 - popup.width >= marginX) {
+                popup.x = Math.min(popup.x, coverLeft - 8 - popup.width);
+                besideArtwork = true;
+            }
+        }
         var maxY = Math.max(0, root.popupViewportHeight - popup.height);
         var marginY = Math.min(8, maxY / 2);
-        var desiredY = bottomLeft.y + 8;
+        var desiredY = besideArtwork ? topLeft.y - popup.height - 8 : bottomLeft.y + 8;
         if (desiredY + popup.height > root.popupViewportHeight - marginY)
             desiredY = topLeft.y - popup.height - 8;
         popup.y = Math.max(marginY, Math.min(maxY - marginY, desiredY));
@@ -234,6 +248,10 @@ Item {
     onVisibleChanged: if (!visible) dismissPopupsWithoutFocus()
     onPopupViewportWidthChanged: Qt.callLater(repositionOpenPopups)
     onPopupViewportHeightChanged: Qt.callLater(repositionOpenPopups)
+    Connections {
+        target: root.compact ? root.parent : null
+        function onYChanged() { if (sourcesPopup.visible || contributorsPopup.visible) Qt.callLater(root.repositionOpenPopups); }
+    }
 
     Theme { id: theme }
 
@@ -243,14 +261,18 @@ Item {
         property string symbol: ""
         property color symbolColor: "white"
         property bool isLink: false
-        width: visible ? 32 : 0
-        height: 32
-        focusRadius: 16
+        width: visible ? (root.compact ? 34 : 32) : 0
+        height: root.compact ? 34 : 32
+        focusRadius: root.compact ? 10 : 16
+        opacity: enabled ? 1 : 0.34
         Accessible.role: isLink ? Accessible.Link : Accessible.Button
         Rectangle {
             anchors.fill: parent
-            radius: 16
-            color: action.interactionActive ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+            radius: action.focusRadius
+            color: root.compact ? (action.interactionActive ? theme.glassHi : theme.glassTint)
+                : (action.interactionActive ? Qt.rgba(1, 1, 1, 0.14) : "transparent")
+            border.width: root.compact ? 1 : 0
+            border.color: theme.edge
         }
         Image {
             objectName: action.objectName + "Image"
@@ -280,43 +302,51 @@ Item {
         anchors.fill: parent
         spacing: 4
 
-        AttributionAction {
-            id: lyricsAction
-            objectName: "vinylSourceAttributionLrclibAction"
-            visible: root.validatedLyricsSourceUrl.length > 0
-            accessibleName: "Open lyrics source on LRCLIB"
-            isLink: true
-            iconSource: "../../assets/icons/providers/lrclib.ico"
-            onTriggered: root.requestLyricsSource(root.lyricsSourceUrl)
+        Loader {
+            active: !root.compact
+            visible: active && root.validatedLyricsSourceUrl.length > 0
+            sourceComponent: AttributionAction {
+                objectName: "vinylSourceAttributionLrclibAction"
+                accessibleName: "Open lyrics source on LRCLIB"
+                isLink: true
+                iconSource: "../../assets/icons/providers/lrclib.ico"
+                onTriggered: root.requestLyricsSource(root.lyricsSourceUrl)
+            }
         }
 
-        AttributionAction {
-            id: geniusAction
-            objectName: "vinylSourceAttributionGeniusAction"
-            visible: root.validatedAnnotationSourceUrl.length > 0
-            accessibleName: "Open annotation source on Genius"
-            isLink: true
-            iconSource: "../../assets/icons/providers/genius.png"
-            onTriggered: root.requestAnnotationSource(root.annotationSourceUrl)
+        Loader {
+            active: !root.compact
+            visible: active && root.validatedAnnotationSourceUrl.length > 0
+            sourceComponent: AttributionAction {
+                objectName: "vinylSourceAttributionGeniusAction"
+                accessibleName: "Open annotation source on Genius"
+                isLink: true
+                iconSource: "../../assets/icons/providers/genius.png"
+                onTriggered: root.requestAnnotationSource(root.annotationSourceUrl)
+            }
         }
 
         AttributionAction {
             id: sourcesAction
             objectName: "vinylSourceAttributionSourcesAction"
-            visible: root.sourceEntries.length > 0
+            visible: root.compact || root.sourceEntries.length > 0
+            enabled: root.sourceEntries.length > 0 || (root.compact && root.displayedContributors.length > 0)
             accessibleName: "Show music sources"
             iconSource: "../../assets/icons/lucide/info.svg"
             onTriggered: root.openPopup(sourcesPopup, sourcesAction)
         }
 
-        AttributionAction {
-            id: contributorsAction
-            objectName: "vinylSourceAttributionContributorsAction"
-            visible: root.displayedContributors.length > 0
-            accessibleName: "Show annotation contributors"
-            onTriggered: root.openPopup(contributorsPopup, contributorsAction)
-            symbol: "credits"
-            symbolColor: theme.inkDim
+        Loader {
+            active: !root.compact
+            visible: active && root.displayedContributors.length > 0
+            sourceComponent: AttributionAction {
+                id: contributorsAction
+                objectName: "vinylSourceAttributionContributorsAction"
+                accessibleName: "Show annotation contributors"
+                onTriggered: root.openPopup(contributorsPopup, contributorsAction)
+                symbol: "credits"
+                symbolColor: theme.inkDim
+            }
         }
     }
 
@@ -353,7 +383,8 @@ Item {
                 id: sourceScroll
                 objectName: "vinylSourceAttributionSourcesScroll"
                 width: parent.width
-                height: Math.max(0, parent.height - sourcesTitle.implicitHeight - 10)
+                height: Math.max(0, parent.height - sourcesTitle.implicitHeight - 10
+                    - (contributorsLink.visible ? contributorsLink.height + 10 : 0))
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 focus: true
@@ -406,6 +437,30 @@ Item {
                         font.pixelSize: 13
                         elide: Text.ElideRight
                     }
+                }
+            }
+            KeyboardAction {
+                id: contributorsLink
+                objectName: "vinylSourceAttributionContributorsLink"
+                width: parent.width
+                height: 36
+                visible: root.compact && root.displayedContributors.length > 0
+                focusRadius: 8
+                accessibleName: qsTr("Show annotation contributors")
+                onTriggered: root.openPopup(contributorsPopup, sourcesAction)
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 8
+                    color: contributorsLink.interactionActive ? theme.glassHi : Qt.rgba(1, 1, 1, 0.035)
+                }
+                Text {
+                    anchors.fill: parent
+                    leftPadding: 10
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Annotation contributors")
+                    font.family: theme.ui
+                    font.pixelSize: 13
+                    color: theme.ink
                 }
             }
         }

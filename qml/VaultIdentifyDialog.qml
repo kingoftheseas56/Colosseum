@@ -102,7 +102,7 @@ Popup {
             ? ComicsCatalog.search(text, 20) : []
         if (comicRows.length) { setRows(comicRows, "COMICS"); return }
         var malRows = (typeof MalCatalog !== "undefined" && CatalogDelivery.available(MalCatalog))
-            ? MalCatalog.search(text, 20, "") : []
+            ? MalCatalog.search(text, 20, "manga") : []
         setRows(malRows, "MAL")
     }
 

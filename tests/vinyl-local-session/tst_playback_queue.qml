@@ -233,30 +233,36 @@ TestCase {
                     provider:"youtube-music",providerId:id,name:"Fixture artist " + letter};
             })
             signal vinylTasteChanged()
+            function setVinylTasteSelections(answered, artists) {
+                vinylTasteAnswered = answered;
+                vinylTasteArtists = artists;
+                vinylTasteChanged();
+                return true;
+            }
         }
     }
 
-    function test_dismissBrowsingHudClearsPendingPlaybackAndCanReopen() {
+    function test_minimiseBrowsingHudPreservesPendingPlaybackAndCanReopen() {
         world.worldData.preferencesStore = createTemporaryObject(hudPreferencesFactory,test);
         tryCompare(world,"canEnterVinyl",true);
         world.showHome();
-        var bar = findChild(world,"vinylPlayerBar"), close = findChild(bar,"vinylBarClose");
+        var bar = findChild(world, "vinylPlayerBar");
         verify(!bar.visible);
-        startStalled([queueRows[0]],0);
-        tryCompare(close,"visible",true);
-        var request = stalledSource.requests.filter(call=>call.lane==="play").slice(-1)[0];
-        close.triggered();
-        compare(world.session.queue.length,0);
-        compare(world.session.playingIndex,-1);
-        compare(world.session.sourceState,"idle");
-        verify(!bar.visible);
-        verify(stalledSource.cancellations.indexOf("play")>=0);
-        stalledSource.completed("play",request.id,{},"Late resolve");
-        compare(world.session.sourceState,"idle");
-        compare(world.session.error,"");
-        verify(!bar.visible);
-        startStalled([queueRows[0]],0);
-        tryCompare(close,"visible",true);
+        startStalled([queueRows[0]], 0);
+        compare(world.hudOpen, true);
+        tryCompare(bar, "visible", true);
+        const minimise = findChild(bar, "vinylBarMinimise");
+        const cancellations = stalledSource.cancellations.length;
+        minimise.activate(Qt.MouseFocusReason);
+        compare(world.hudOpen, false);
+        tryCompare(bar, "visible", false);
+        verify(world.hudHasMedia);
+        compare(world.session.queue.length, 1);
+        compare(world.session.playingIndex, 0);
+        compare(world.session.sourceState, "finding");
+        compare(stalledSource.cancellations.length, cancellations);
+        world.toggleHud();
+        tryCompare(bar, "visible", true);
     }
 
     function test_clearCancelsPendingNativeSourceResolution() {

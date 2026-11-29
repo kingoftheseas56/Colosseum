@@ -165,8 +165,10 @@ Item {
     readonly property real pageMargin: adaptive.pageMargin
     readonly property real outerPageMargin: adaptive.outerPageMargin
     readonly property real headerOuterMargin: adaptive.headerMargin
-    // Host-owned chrome can reserve the bottom of the viewport without changing desktop layout.
+    property real headerTopInset: adaptive.topInset
+    // Host-owned chrome (the dock, phone tabs) that floats over the bottom of the board.
     property real contentBottomInset: 0
+    property real contentEndPadding: 0       // Extra scroll room for floating chrome, without clipping the viewport.
     property bool prominentScrollBar: false
     property bool glassScrollBar: false
 
@@ -262,7 +264,7 @@ Item {
         pageSubtitle: world.topBarSubtitle
         lifecycleActive: world.lifecycleActive
         androidHost: world.androidHost
-        x: world.headerOuterMargin; y: adaptive.topInset
+        x: world.headerOuterMargin; y: world.headerTopInset
         width: world.width - world.headerOuterMargin * 2
         onHomeRequested: world.homeRequested()
         onMediumSelected: (m) => world.mediumSelected(m)
@@ -293,7 +295,7 @@ Item {
     // The one vertical scroller itself, for content that must scroll WITH the page rather than
     // inside its own box (the Discover walls, world-feel Slice 7).
     readonly property Flickable pageFlickable: page
-    readonly property real boardTopPadding: board.topPadding
+    property real boardTopPadding: 12
     readonly property real boardSectionSpacing: board.spacing
 
     // ---- the widget board (scrolls vertically) ----
@@ -305,9 +307,12 @@ Item {
         objectName: world.medium.length > 0 ? world.medium.toLowerCase() + "WorldScroll" : "worldPageScroll"
         anchors.left: parent.left; anchors.right: parent.right
         y: topbar.y + topbar.height + (world.televisionMode ? 18 : (adaptive.compactChrome ? 8 : 10))
-        height: Math.max(0, world.height - y - (world.androidHost ? 0 : world.contentBottomInset))
+        // The board runs to the window's bottom edge, behind and beside the dock; the dock's
+        // height comes back as scroll room so the last row can still be lifted clear of it
+        // (Hemanth 2026-11-30: no dark band beside the dock).
+        height: Math.max(0, world.height - y)
         contentWidth: width
-        contentHeight: board.implicitHeight + 50 + (world.androidHost ? world.contentBottomInset : 0)
+        contentHeight: board.implicitHeight + 50 + world.contentEndPadding + world.contentBottomInset
         clip: true
         pixelAligned: false
         flickableDirection: Flickable.VerticalFlick
@@ -337,7 +342,7 @@ Item {
             id: board
             x: world.outerPageMargin
             width: world.width - world.outerPageMargin * 2
-            topPadding: 12; bottomPadding: 24
+            topPadding: world.boardTopPadding; bottomPadding: 24
             spacing: adaptive.sectionSpacing
         }
     }

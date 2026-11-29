@@ -55,8 +55,12 @@ TestCase {
         const dock = findChild(taskbar, "taskbarDock")
         const details = findChild(hero, "featuredSecondaryAction_0")
         verify(dock && details)
-        tryVerify(function() { return page.y + page.height <= dock.y },
-                  1000, "the world viewport must end above the dock")
+        // the board runs behind the dock to the window edge (no band beside it), and the
+        // dock's height comes back as scroll room so anything can be lifted clear of it
+        tryVerify(function() { return page.y + page.height >= shell.height - 1 },
+                  1000, "the world viewport must reach the window's bottom edge")
+        verify(page.contentHeight >= world.pageFlickable.contentItem.childrenRect.height
+               + taskbar.contentBottomInset - 1, "the dock's height is returned as scroll room")
 
         const detailsBottom = details.mapToItem(shell.contentItem, 0, details.height).y
         page.contentY = Math.max(0, detailsBottom - dock.y + 4)

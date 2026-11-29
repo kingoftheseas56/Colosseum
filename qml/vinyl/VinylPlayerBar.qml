@@ -11,28 +11,56 @@ Item {
     readonly property var songData: songPageData || pageData
     property bool videoFullscreen: false
     property bool showSongPlay: false
-    property bool allowDismiss: false
     readonly property int playingTrackIndex: pageData.playingIndex === undefined ? -1 : pageData.playingIndex
-    readonly property bool hasPlayingSong: pageData.playingIndex === undefined || pageData.playingIndex >= 0
+    property var pendingSong: null
+    readonly property bool hasPlayingSong: !pendingSong && (pageData.playingIndex === undefined || pageData.playingIndex >= 0)
     readonly property var displayedSong: pageData
+    readonly property string displayedTitle: pendingSong ? pendingSong.title : displayedSong.playingTrack.title
+    readonly property string displayedArtist: pendingSong ? String(pendingSong.artist || "") : displayedSong.playingEdition.artist
     property string page: "album"
     property bool queueEnabled: true
     property bool trackNavigationEnabled: true
-    readonly property real transportCenter: narrow ? width - 18 - transport.width / 2 : width / 2
-    readonly property bool busy: pageData.sourceState === "finding" || pageData.sourceState === "retrying" || pageData.sourceState === "resolving"
-    readonly property bool narrow: width < 900
-    readonly property bool torrentBusy: pageData.torrentBusy === true
-    readonly property bool videoBusy: pageData.videoBusy === true
+    property bool shellControls: false
+    readonly property bool slim: page !== "song"
+    readonly property bool narrow: width < 700
+    readonly property bool slimTight: slim && width < 440
+    readonly property real songHeight: narrow ? 164 : 104
+    readonly property real identityLeft: slimTight ? 10 : 18
+    readonly property real identityTop: slim ? (height - identitySize) / 2 : 13
+    readonly property real identitySize: 44
+    readonly property real toolsStep: slimTight ? 34 : 45
+    readonly property real toolWidth: slimTight ? 32 : 40
+    readonly property bool showVideoTool: !shellControls && (!slim || pageData.hasVideo === true || videoShown || videoBusy)
+    readonly property real slimIdentityWidth: Math.max(0,
+        Math.min(260, volumeLeft - transport.width - nowPlaying.x - (slimTight ? 8 : 24)))
+    readonly property real transportCenter: slim
+        ? nowPlaying.x + slimIdentityWidth + (slimTight ? 4 : 12) + transport.width / 2
+        : narrow ? width - 18 - transport.width / 2
+        : Math.min(width / 2, songToolsLeft - transport.width / 2 - 5)
+    readonly property bool busy: !!pendingSong || pageData.sourceState === "finding" || pageData.sourceState === "retrying"
+        || pageData.sourceState === "resolving" || (slim && pageData.sourceState === "buffering")
+    readonly property bool videoBusy: !pendingSong && pageData.videoBusy === true
     readonly property bool videoShown: pageData.videoShown === true
-    readonly property bool localSong: pageData.sourceKind === "local"
-        || pageData.playingEdition.origin === "local" || !!pageData.playingTrack.localPath
-    readonly property bool defaultYouTubeChoice: hasPlayingSong && !localSong && !videoShown
-        && !videoBusy && !pageData.sourceKind
-    readonly property bool sourceReady: pageData.sourceState === "playing" && pageData.loaded !== false && !videoShown && !videoBusy
-    readonly property bool sourceSelectionEnabled: hasPlayingSong && !localSong && !videoShown && !videoBusy && (sourceReady || torrentBusy)
-    readonly property bool showDismiss: allowDismiss && page !== "song" && hasPlayingSong
-    readonly property real toolsLeft: width - 281 - (showDismiss ? 32 : 0)
-    readonly property real toolsTop: narrow ? 74 : 14
+    readonly property real minimiseLeft: width - identityLeft - toolWidth
+    readonly property real toolsLeft: slim ? minimiseLeft - toolsStep * (shellControls ? 0 : showVideoTool ? 2 : 1) : width - 281
+    // A phone-narrow slim bar has no room for it (phones have hardware volume keys).
+    readonly property bool showVolumeTool: !slim || width >= 340
+    // Download and Like sit just left of the video tool on the full song bar only.
+    readonly property real songToolsLeft: slim ? toolsLeft : toolsLeft - 2 * toolsStep
+    readonly property bool downloadSupported: !!songData && songData.canDownloadPlayingSong === true
+        && typeof songData.downloadPlayingSong === "function"
+        && !!songData.playingTrack && songData.playingTrack.available !== false
+    readonly property bool songDownloaded: !!songData && songData.downloadedPlayingSong === true
+    readonly property bool canToggleSaved: !!songData && songData.personalEnabled === true
+        && typeof songData.togglePlayingSongSaved === "function"
+    readonly property bool songSaved: {
+        if (!songData) return false
+        var state = songData.songIsSaved
+        return typeof state === "function" ? !!state.call(songData) : state === true
+    }
+    readonly property real volumeLeft: slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + 95
+    readonly property bool volumeMuted: pageData.mute === true || Number(pageData.volume) <= 0
+    readonly property real toolsTop: slim ? (height - 40) / 2 : narrow ? 74 : 14
     property bool scrubbing: false
     property real previewPosition: 0
     property string scrubTrackKey: ""
@@ -47,8 +75,8 @@ Item {
         return [String(occurrence), String(editionKey || ""), String(trackKey || "")].join("\u001f")
     }
     readonly property real displayedPosition: scrubbing ? clampSeek(previewPosition) : clampSeek(pageData.position)
-    readonly property real seekFraction: pageData.duration > 0 ? displayedPosition / pageData.duration : 0
-    signal closeRequested()
+    readonly property real seekFraction: !pendingSong && pageData.duration > 0 ? displayedPosition / pageData.duration : 0
+    signal minimiseRequested(bool viaPointer)
     signal songRequested
     signal videoRequested()
     signal videoFullscreenRequested()
@@ -56,13 +84,16 @@ Item {
     Theme {
         id: theme
     }
-    height: narrow ? 164 : 104
+    height: slim ? 72 : songHeight
     Glass {
         anchors.fill: parent
         backdrop: root.backdrop
         radius: root.narrow ? 18 : 21
         tint: 0.10
         scrim: 0.08
+    }
+    function focusPlayback() {
+        if (play.enabled) play.forceActiveFocus(Qt.TabFocusReason);
     }
     function iconSvg(key, selected) {
         var paths = {
@@ -73,7 +104,10 @@ Item {
             "☷": "<path d=\"M3.400 5.400h9.200M3.400 10h9.200M3.400 14.600h5.600M13.600 12v5.200l3.800-2.600z\"/>",
             "torrent": "<path d=\"M4 3v7a6 6 0 0 0 12 0V3h-4v7a2 2 0 0 1-4 0V3z\"/><path d=\"M4 6h4M12 6h4\"/>",
             "youtube": "<rect x=\"2\" y=\"4\" width=\"16\" height=\"12\" rx=\"3\"/><path d=\"m8 7 5 3-5 3z\"/>",
+            "down": "<path d=\"m5 8 5 5 5-5\"/>",
             "local": "<circle cx=\"10\" cy=\"10\" r=\"7\"/><circle cx=\"10\" cy=\"10\" r=\"1.7\"/><path d=\"M5 10a5 5 0 0 1 5-5\"/>",
+            "download": "<path d=\"M10 3.500v9M6.200 9l3.800 3.800L13.800 9M4 16.200h12\"/>",
+            "downloaded": "<circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"m6.800 10.200 2.300 2.300 4.200-4.600\"/>",
             "unknown": "<path d=\"M8 14V4l8-1v9M8 7l8-1\"/><ellipse cx=\"5.5\" cy=\"14\" rx=\"2.5\" ry=\"2\"/><ellipse cx=\"13.5\" cy=\"12\" rx=\"2.5\" ry=\"2\"/>"
         };
         return "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="' + (selected ? theme.gold : theme.inkDim) + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + paths[key] + '</svg>');
@@ -131,7 +165,7 @@ Item {
         property bool loading: false
         property bool selected: false
         focusOnPointer: false
-        width: 40
+        width: root.toolWidth
         height: 40
         opacity: enabled ? 1 : 0.34
         Rectangle {
@@ -159,10 +193,10 @@ Item {
     KeyboardAction {
         objectName: "vinylBarOpenSong"
         focusOnPointer: false
-        x: 18
-        y: 13
-        width: 44
-        height: 44
+        x: root.identityLeft
+        y: root.identityTop
+        width: root.identitySize
+        height: width
         focusRadius: 6
         enabled: root.hasPlayingSong
         accessibleName: "Open playing song"
@@ -170,26 +204,33 @@ Item {
         RoundedPosterImage {
             anchors.fill: parent
             radius: 7
-            sources: [root.displayedSong.artwork(root.displayedSong.playingEdition.cover)]
+            sources: [root.displayedSong.artwork(root.pendingSong ? root.pendingSong.cover : root.displayedSong.playingEdition.cover)]
         }
     }
     Item {
         id: nowPlaying
         objectName: "vinylBarNowPlaying"
-        readonly property string accessibleName: qsTr("Now playing: %1").arg(root.displayedSong.playingTrack.title)
+        readonly property string accessibleName: root.pendingSong ? qsTr("Waiting to play: %1").arg(root.displayedTitle)
+            : qsTr("Now playing: %1").arg(root.displayedTitle)
         Accessible.role: Accessible.StaticText
         Accessible.name: accessibleName
-        x: 74
-        y: 13
-        width: Math.max(0, root.transportCenter - transport.width / 2 - 16 - x)
-        height: 44
+        x: root.identityLeft + root.identitySize + (root.slimTight ? 8 : 12)
+        y: root.identityTop
+        width: root.slim ? root.slimIdentityWidth
+            : Math.max(0, root.transportCenter - transport.width / 2 - 16 - x)
+        height: root.identitySize
+        TapHandler {
+            enabled: root.shellControls && root.hasPlayingSong
+            onTapped: root.songRequested()
+        }
         Column {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
             spacing: 3
             Text {
+                objectName: "vinylBarTitle"
                 width: parent.width
-                text: root.displayedSong.playingTrack.title
+                text: root.displayedTitle
                 color: theme.ink
                 font.family: theme.ui
                 font.pixelSize: 12
@@ -197,8 +238,10 @@ Item {
                 elide: Text.ElideRight
             }
             Text {
+                objectName: "vinylBarArtist"
                 width: parent.width
-                text: root.displayedSong.playingEdition.artist + (root.page === "song" ? "" : " · " + root.displayedSong.playingEdition.name)
+                text: root.displayedArtist + (root.slim && !root.pendingSong
+                    ? " · " + elapsedLabel.text + " / " + totalTimeLabel.text : "")
                 color: theme.inkDimmer
                 font.family: theme.ui
                 font.pixelSize: 10
@@ -210,32 +253,37 @@ Item {
         id: transport
         objectName: "vinylBarTransport"
         x: root.transportCenter - width / 2
-        y: 15.5
-        spacing: 12
+        y: root.identityTop + (root.identitySize - height) / 2
+        spacing: root.slimTight ? 3 : 12
         KeyboardAction {
             objectName: "vinylBarPrev"
             focusOnPointer: false
-            enabled: root.trackNavigationEnabled && (root.pageData.canPrevious === undefined || root.pageData.canPrevious)
+            enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canPrevious === undefined || root.pageData.canPrevious)
             opacity: enabled ? 1 : 0.35
-            width: 32
+            width: root.slimTight ? 26 : 32
             height: 39
             accessibleName: "Previous track"
             onTriggered: root.pageData.next(-1)
             VinylControlIcon { anchors.centerIn: parent; width: 21; height: 21; symbol: "previous"; color: theme.ink }
         }
         KeyboardAction {
+            id: play
             objectName: "vinylBarPlay"
             focusOnPointer: false
             focusRadius: 18
             focusPrimary: true
-            width: 39
-            height: 39
+            width: root.slimTight ? 36 : 39
+            height: width
+            y: (transport.height - height) / 2
             accessibleName: root.busy ? "Waiting for source" : "Play or pause"
             enabled: !root.busy && root.hasPlayingSong
-            onTriggered: root.pageData.paused = !root.pageData.paused
+            onTriggered: {
+                if (typeof root.pageData.togglePause === "function") root.pageData.togglePause();
+                else root.pageData.paused = !root.pageData.paused;
+            }
             Rectangle {
                 anchors.fill: parent
-                radius: 19.5
+                radius: width / 2
                 color: theme.gold
             }
             VinylControlIcon {
@@ -256,9 +304,9 @@ Item {
         KeyboardAction {
             objectName: "vinylBarNext"
             focusOnPointer: false
-            enabled: root.trackNavigationEnabled && (root.pageData.canNext === undefined || root.pageData.canNext)
+            enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canNext === undefined || root.pageData.canNext)
             opacity: enabled ? 1 : 0.35
-            width: 32
+            width: root.slimTight ? 26 : 32
             height: 39
             accessibleName: "Next track"
             onTriggered: root.pageData.next(1)
@@ -291,25 +339,27 @@ Item {
             event.accepted = true;
         }
         FocusRing { anchors.fill: parent; shown: seek.activeFocus; radius: 5 }
-        x: 18 + Math.max(26, elapsedLabel.implicitWidth) + 11
-        y: root.narrow ? 128 : 69
-        width: Math.max(0, root.width - x - 18 - Math.max(26, totalTimeLabel.implicitWidth) - 11)
-        height: 22
+        x: root.slim ? (root.narrow ? 18 : 21) : 18 + Math.max(26, elapsedLabel.implicitWidth) + 11
+        y: root.slim ? 0 : root.narrow ? 128 : 69
+        width: Math.max(0, root.slim ? root.width - 2 * x
+            : root.width - 18 - x - Math.max(26, totalTimeLabel.implicitWidth) - 11)
+        height: root.slim ? 14 : 22
         Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
+            objectName: "vinylBarProgressTrack"
+            y: root.slim ? 0 : (parent.height - height) / 2
             width: parent.width
-            height: 3
-            radius: 1.5
+            height: root.slim && (seekPointer.containsMouse || root.scrubbing) ? 6 : 3
+            radius: height / 2
             color: theme.edge
+            Rectangle {
+                width: parent.width * root.seekFraction
+                height: parent.height
+                radius: parent.radius
+                color: theme.gold
+            }
         }
         Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width * root.seekFraction
-            height: 3
-            radius: 1.5
-            color: theme.gold
-        }
-        Rectangle {
+            visible: !root.slim
             x: parent.width * root.seekFraction - width / 2
             anchors.verticalCenter: parent.verticalCenter
             width: 8; height: 8
@@ -318,8 +368,10 @@ Item {
             Accessible.ignored: true
         }
         MouseArea {
+            id: seekPointer
             objectName: "vinylBarSeekPointer"
             anchors.fill: parent
+            hoverEnabled: root.slim
             cursorShape: Qt.PointingHandCursor
             onEnabledChanged: if (!enabled) root.cancelScrub()
             onPressed: mouse => root.beginScrub(mouse.x)
@@ -330,6 +382,7 @@ Item {
         Text {
             id: elapsedLabel
             objectName: "vinylBarElapsed"
+            visible: !root.slim
             anchors.right: parent.left
             anchors.rightMargin: 11
             anchors.verticalCenter: parent.verticalCenter
@@ -341,6 +394,7 @@ Item {
         Text {
             id: totalTimeLabel
             objectName: "vinylBarDuration"
+            visible: !root.slim
             anchors.left: parent.right
             anchors.leftMargin: 11
             anchors.verticalCenter: parent.verticalCenter
@@ -351,146 +405,164 @@ Item {
         }
     }
     Tool {
+        objectName: "vinylBarDownload"
+        visible: !root.slim
+        x: root.songToolsLeft
+        y: root.toolsTop
+        // Downloaded is a state, not a dimmed action: it stays fully drawn (and hoverable for its
+        // tooltip) but does nothing when pressed.
+        enabled: root.songDownloaded || (root.downloadSupported && !root.pendingSong)
+        glyph: root.songDownloaded ? "downloaded" : "download"
+        selected: root.songDownloaded
+        accessibleName: root.songDownloaded ? qsTr("Downloaded") : qsTr("Download")
+        ToolTip.text: accessibleName
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        onTriggered: if (!root.songDownloaded && typeof root.songData.downloadPlayingSong === "function") root.songData.downloadPlayingSong()
+    }
+    Tool {
+        objectName: "vinylBarLike"
+        visible: !root.slim
+        x: root.songToolsLeft + root.toolsStep
+        y: root.toolsTop
+        enabled: root.canToggleSaved && !root.pendingSong
+        symbol: root.songSaved ? "saved" : "save"
+        selected: root.songSaved
+        accessibleName: root.songSaved ? qsTr("Unsave") : qsTr("Save")
+        ToolTip.text: root.songSaved ? qsTr("Unlike") : qsTr("Like")
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        onTriggered: if (typeof root.songData.togglePlayingSongSaved === "function") root.songData.togglePlayingSongSaved()
+    }
+    Tool {
         objectName: "vinylBarVideo"
+        visible: root.showVideoTool
         x: root.toolsLeft
         y: root.toolsTop
-        enabled: !root.torrentBusy && (root.videoBusy ? root.pageData.videoSwitchCancellable === true
+        enabled: !root.pendingSong && (root.videoBusy ? root.pageData.videoSwitchCancellable === true
             : root.pageData.hasVideo === true || root.videoShown)
         selected: root.videoShown
-        loading: root.videoBusy && root.pageData.videoSwitchCancellable !== true
-        symbol: root.videoBusy && root.pageData.videoSwitchCancellable === true ? "cancel" : "video"
+        // The spinner shows for the whole load so the click visibly did something;
+        // while it can be cancelled, hovering swaps it for the cancel cross.
+        readonly property bool cancelOffered: root.videoBusy && root.pageData.videoSwitchCancellable === true && (hovered || activeFocus)
+        loading: root.videoBusy && !cancelOffered
+        symbol: cancelOffered ? "cancel" : "video"
         accessibleName: root.videoBusy
-            ? (root.pageData.videoSwitchCancellable === true ? qsTr("Cancel audio/video switch") : qsTr("Switching playback mode"))
+            ? (root.pageData.videoSwitchCancellable === true ? qsTr("Loading video... click to cancel") : qsTr("Switching playback mode"))
             : root.videoShown ? qsTr("Turn video off and return to original song audio") : qsTr("Switch to video")
+        ToolTip.text: accessibleName
+        ToolTip.visible: hovered && root.videoBusy
+        ToolTip.delay: 300
         onTriggered: root.videoRequested()
         BusyIndicator {
+            objectName: "vinylBarVideoLoading"
+            palette.dark: "#f7f7f5"
             anchors.centerIn: parent
             width: 22; height: 22
-            running: root.videoBusy && root.pageData.videoSwitchCancellable !== true
+            running: root.videoBusy && !parent.cancelOffered
             visible: running
         }
     }
     Tool {
         objectName: "vinylBarQueue"
-        x: root.toolsLeft + 45
+        visible: !root.shellControls
+        x: root.slim ? root.minimiseLeft - root.toolsStep : root.toolsLeft + 45
         y: root.toolsTop
-        enabled: root.queueEnabled
+        enabled: !root.pendingSong && root.queueEnabled
         symbol: "queueOpen"
         accessibleName: qsTr("Open queue")
         onTriggered: root.pageData.queueRequested()
     }
-    Item {
-        id: sourcePill
-        objectName: "vinylBarSources"
-        x: root.toolsLeft + 95
-        y: root.toolsTop + 3
-        width: 168
-        height: 34
-        Rectangle {
-            objectName: "vinylBarSourceCapsule"
-            anchors.fill: parent
-            radius: 17
-            color: "transparent"
-            border.color: theme.edge
-        }
-        component Source: KeyboardAction {
-            id: sourceControl
-            required property string kind
-            required property string label
-            required property url logo
-            readonly property bool selected: (root.sourceReady && root.pageData.sourceKind === kind)
-                || (kind === "youtube" && root.defaultYouTubeChoice)
-            readonly property bool pending: kind === "torrent" ? root.torrentBusy || (root.busy && root.pageData.sourceKind === "torrent")
-                : root.busy && !root.torrentBusy && root.pageData.sourceKind !== "torrent"
-            x: kind === "youtube" ? 0 : width
-            width: 84; height: 34
-            focusOnPointer: false
-            enabled: root.sourceSelectionEnabled && (kind === "torrent"
-                ? !root.torrentBusy && root.pageData.torrentAvailable === true && typeof root.pageData.findTorrent === "function"
-                : typeof root.pageData.selectYouTube === "function")
-            accessibleName: kind === "torrent" ? qsTr("Use Tankorent audio") : qsTr("Use YouTube audio")
-            accessibleDescription: root.localSong ? qsTr("Local audio is playing")
-                : root.videoShown || root.videoBusy ? qsTr("Audio source selection is unavailable during video")
-                : root.defaultYouTubeChoice && kind === "youtube" ? qsTr("YouTube is the default choice; current playback source is not confirmed")
-                : pending ? qsTr("Finding this source; selection changes only when audio is ready")
-                : selected ? qsTr("Current audio source") : qsTr("Audio source is not selected")
-            Accessible.checkable: true
-            Accessible.checked: selected
-            opacity: enabled || selected || pending ? 1 : 0.4
-            Rectangle {
-                objectName: sourceControl.objectName + "Selection"
-                anchors.fill: parent
-                radius: 17
-                color: theme.gold
-                border.width: 0
-                visible: sourceControl.selected
-            }
-            Rectangle {
-                x: sourceControl.kind === "youtube" ? parent.width / 2 : 0
-                width: parent.width / 2
-                height: parent.height
-                color: theme.gold
-                visible: sourceControl.selected
-            }
-            Image {
-                x: 8; anchors.verticalCenter: parent.verticalCenter
-                width: sourceControl.kind === "youtube" ? 18 : 16
-                height: 16
-                sourceSize: Qt.size(36, 32)
-                source: sourceControl.logo
-                visible: !sourceControl.pending
-                fillMode: Image.PreserveAspectFit
-            }
-            BusyIndicator {
-                x: 6; anchors.verticalCenter: parent.verticalCenter
-                width: 24; height: 24
-                running: sourceControl.pending
-                visible: running
-            }
-            Text {
-                objectName: sourceControl.objectName + "Label"
-                x: 29; anchors.verticalCenter: parent.verticalCenter
-                text: sourceControl.label
-                color: sourceControl.selected ? theme.biblioWashBottom : theme.inkDim
-                font.family: theme.ui
-                font.pixelSize: 10
-            }
-            onTriggered: {
-                if (kind === "youtube") root.pageData.selectYouTube()
-                else root.pageData.findTorrent()
+    component VolumeSlider: Slider {
+        id: volumeSlider
+        objectName: "vinylBarVolumeSlider"
+        Accessible.name: qsTr("Volume")
+        from: 0; to: 100; stepSize: 5
+        value: Number(root.pageData.volume)
+        onMoved: { root.pageData.volume = value; root.pageData.mute = false }
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                root.pageData.volume = event.key === Qt.Key_Home ? 0 : 100
+                root.pageData.mute = false
+                event.accepted = true
             }
         }
-        Source {
-            objectName: "vinylBarYouTube"
-            kind: "youtube"; label: "YouTube"
-            logo: "../../assets/icons/providers/youtube.svg"
+        background: Rectangle {
+            y: (volumeSlider.height - height) / 2
+            x: 4
+            width: volumeSlider.width - 8
+            height: 3
+            radius: 2
+            color: theme.edge
+            Rectangle { width: parent.width * volumeSlider.position; height: 3; radius: 2; color: theme.gold }
         }
-        Source {
-            objectName: "vinylBarTankorent"
-            kind: "torrent"; label: "Tankorent"
-            logo: "../../assets/addon-logos/tankorent.png"
+        handle: Rectangle {
+            x: volumeSlider.visualPosition * (volumeSlider.width - width)
+            y: (volumeSlider.height - height) / 2
+            width: 9; height: 9; radius: 4.5
+            color: theme.gold
+            border.width: volumeSlider.activeFocus ? 2 : 0
+            border.color: theme.ink
         }
     }
     Tool {
-        objectName: "vinylBarClose"
-        visible: root.showDismiss
-        x: root.width - width - 8
+        id: muteTool
+        objectName: "vinylBarMute"
+        visible: root.showVolumeTool
+        x: root.volumeLeft
         y: root.toolsTop
-        width: 36
-        symbol: "cancel"
-        accessibleName: qsTr("Close player and stop playback")
-        onTriggered: root.closeRequested()
+        enabled: !root.pendingSong
+        symbol: root.volumeMuted ? "mute" : "volume"
+        accessibleName: root.pageData.mute === true ? qsTr("Unmute") : qsTr("Mute")
+        onTriggered: root.pageData.mute = !(root.pageData.mute === true)
+        Keys.onUpPressed: if (root.slim) { volumePopup.open(); slimVolume.forceActiveFocus(Qt.TabFocusReason) }
+        onActiveFocusChanged: if (root.slim) { if (activeFocus) { volumeClose.stop(); volumePopup.open() } else volumeClose.restart() }
+        HoverHandler {
+            id: muteHover
+            enabled: root.slim
+            onHoveredChanged: { if (hovered) { volumeClose.stop(); volumePopup.open() } else volumeClose.restart() }
+        }
     }
-    Text {
-        objectName: "vinylBarSourceError"
-        x: root.toolsLeft
-        y: root.toolsTop + 42
-        width: 263; height: 12
-        text: root.pageData.torrentError || root.pageData.videoError || ""
-        color: theme.inkDim
-        font.family: theme.ui
-        font.pixelSize: 10
-        elide: Text.ElideRight
-        Accessible.name: text
+    VolumeSlider {
+        objectName: "vinylBarVolumeInline"
+        visible: !root.slim
+        x: root.volumeLeft + root.toolWidth + 5
+        y: root.toolsTop + 3
+        width: 123; height: 34
+        enabled: !root.pendingSong
+    }
+    Popup {
+        id: volumePopup
+        objectName: "vinylBarVolumePopup"
+        parent: muteTool
+        x: muteTool.width - width + 4
+        y: -height - 4
+        width: 117; height: 34
+        padding: 8
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius: 12; color: "#f011151e"; border.width: 1; border.color: "#33ffffff" }
+        HoverHandler { id: popupHover; onHoveredChanged: { if (hovered) volumeClose.stop(); else volumeClose.restart() } }
+        VolumeSlider { id: slimVolume; objectName: "vinylBarVolumeSlider"; anchors.fill: parent }
+    }
+    Timer {
+        id: volumeClose
+        interval: 180
+        onTriggered: if (!muteHover.hovered && !popupHover.hovered && !slimVolume.activeFocus && !muteTool.activeFocus) volumePopup.close()
+    }
+    Loader {
+        x: root.minimiseLeft
+        y: root.toolsTop
+        active: root.slim
+        sourceComponent: Component {
+            Tool {
+                objectName: "vinylBarMinimise"
+                glyph: "down"
+                accessibleName: qsTr("Minimise")
+                ToolTip.text: accessibleName
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                onTriggered: root.minimiseRequested(activationFocusReason === Qt.MouseFocusReason)
+            }
+        }
     }
 }

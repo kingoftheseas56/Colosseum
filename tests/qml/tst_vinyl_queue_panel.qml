@@ -72,22 +72,21 @@ TestCase {
     function cleanup() { host.close();host.destroy();panel=null;host=null }
     function test_trueSuccessInsertsViewedSongAtRequestedPosition() {
         item("vinylSongNext").activate();compare(host.session.queue[1].title,"Viewed song")
-        compare(panel.actionFeedback,"Viewed song will play next.")
+        compare(findChild(panel,"vinylQueueActionFeedback"),null,"the queue itself shows the result: no sentence")
         item("vinylSongQueue").activate();compare(host.session.queue[host.session.queue.length-1].title,"Viewed song")
-        compare(panel.actionFeedback,"Viewed song added to the queue.")
         compare(host.session.playingTrack.title,"Playing song");compare(panel.pageData,host.session)
     }
     function test_falseAndVoidCallsNeverShowSuccess() {
         host.viewed.accept=false;var count=host.session.queue.length
         item("vinylSongNext").activate();compare(host.session.queue.length,count)
-        compare(panel.actionFeedback,"The song could not be added to the queue.")
+        // a refused add leaves the queue as it was and says nothing
         panel.actionData={playingTrack:{id:"void",title:"Void song",available:true},enqueuePlayingSong:function(){}}
-        item("vinylSongQueue").activate();compare(panel.actionFeedback,"The song could not be added to the queue.")
+        item("vinylSongQueue").activate();compare(host.session.queue.length,count)
     }
-    function test_contextChangeClearsFeedbackAndUnavailableCannotAdd() {
-        item("vinylSongNext").activate();verify(panel.actionFeedback.length>0)
+    function test_unavailableCannotAdd() {
+        item("vinylSongNext").activate();compare(host.viewed.requests,1)
         host.viewed.playingTrack={id:"other",title:"Unavailable song",available:false}
-        compare(panel.actionFeedback,"");verify(!item("vinylSongNext").enabled)
+        verify(!item("vinylSongNext").enabled)
         item("vinylSongNext").activate();compare(host.viewed.requests,1)
     }
     function test_inlineRowControlsAndKeyboardReorderRemovePlay() {

@@ -33,6 +33,7 @@ Popup {
         returnFocus = window ? window.activeFocusItem : null;
     }
     onOpened: {
+        nameField.clear();
         if (playlistList.count > 0) {
             playlistList.currentIndex = 0;
             playlistList.forceActiveFocus(Qt.PopupFocusReason);
@@ -85,7 +86,7 @@ Popup {
                 width: Math.max(0, parent.width - 48)
                 height: parent.height
                 maximumLength: 80
-                placeholderText: "Create a new playlist"
+                placeholderText: qsTr("New playlist")
                 color: theme.ink
                 placeholderTextColor: theme.inkDimmer
                 font.family: theme.ui
@@ -112,17 +113,6 @@ Popup {
             }
         }
 
-        Text {
-            id: errorMessage
-            visible: root.dataError.length > 0
-            width: parent.width
-            text: root.dataError
-            textFormat: Text.PlainText
-            color: theme.gold
-            font.family: theme.ui
-            font.pixelSize: 12
-            wrapMode: Text.WordWrap
-        }
 
         Text {
             id: noPlaylistsMessage
@@ -139,7 +129,7 @@ Popup {
             id: playlistList
             objectName: "vinylPlaylistPickerList"
             width: parent.width
-            height: root.playlists.length ? Math.max(0, parent.height - 46 - 40 - 24 - (errorMessage.visible ? errorMessage.implicitHeight + 12 : 0)) : 0
+            height: root.playlists.length ? Math.max(0, parent.height - 46 - 40 - 24) : 0
             clip: true
             spacing: 3
             model: root.playlists

@@ -1,0 +1,25 @@
+{
+  "version": "2026.11.23.1",
+  "wheels": [
+    {
+      "name": "yt-dlp",
+      "version": "2026.11.23",
+      "sha256": "e9188e0c559905f7ee05acc1ba0b6fb3f310e7565bf6dea5f62b5300e0775e35"
+    },
+    {
+      "name": "yt-dlp-ejs",
+      "version": "0.8.0",
+      "sha256": "79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4"
+    }
+  ],
+  "quickjs": {
+    "tag": "v0.18.0",
+    "assets": {
+      "qjs-darwin-arm64": "91fe89916d3b0a6c01c4dc8382a99c3c1fd91ecfc214aa81ca051902bcce590d",
+      "qjs-darwin-x86_64": "fa2c5dc78095daff566b32fab995ced12927875253b84216b91b834af2ef2b74",
+      "qjs-linux-aarch64": "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c",
+      "qjs-linux-x86_64": "85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d",
+      "qjs-windows-x86_64.exe": "ff03398d74ea6e6bd3a8e58058f7003225abcac229d7d57775b7aaae812a49c7"
+    }
+  }
+}

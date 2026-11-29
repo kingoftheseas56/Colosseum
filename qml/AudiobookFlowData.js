@@ -20,12 +20,14 @@ function pairFor(work) {
 
 function recordingsFor(work, selectedId, chosen, owned, useSnapshot) {
     var pairKey = pairFor(work)
+    var workId = work.id || work.workId
     var records = Array.prototype.slice.call(work.recordings || []).map(function(recording) {
         var key = recording.id && pairKey ? pairKey + "#as:" + recording.id : ""
         return Object.assign({}, recording, { recordingKey: key })
     })
     function mergeSource(source) {
-        if (!source || source.bundle || !source.recordingKey) return
+        if (!source || source.bundle || !source.recordingKey
+                || (workId && source.workId && source.workId !== workId)) return
         var match = records.findIndex(function(record) { return record.recordingKey === source.recordingKey })
         if (match < 0 && source.audiosiloRecordingId)
             match = records.findIndex(function(record) {
@@ -74,8 +76,9 @@ function playerBook(item, work) {
     var recordingId = item.audiosiloRecordingId || item.recordingId
     var recording = (work.recordings || []).find(function(record) { return record.id === recordingId }) || {}
     var series = work.series && work.series[0]
-    var cover = recording.coverUrl || work.coverUrl || work.cover || item.coverUrl || item.cover
-    if (!cover && work.recordings)
+    var cover = item.vaultFileId ? item.coverUrl
+        : recording.coverUrl || work.coverUrl || work.cover || item.coverUrl || item.cover
+    if (!cover && !item.vaultFileId && work.recordings)
         cover = (work.recordings.find(function(edition) { return edition.coverUrl }) || {}).coverUrl
     return {
         id: work.id || item.workId || item.recordingKey,

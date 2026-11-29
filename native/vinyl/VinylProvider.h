@@ -19,12 +19,15 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <QElapsedTimer>
+#include <QUuid>
 #include <QDebug>
 #include <QMutex>
 #include <QMutexLocker>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <memory>
+#include "VinylBackgroundRead.h"
 #include "VinylRecommendationIdentity.h"
 #include "VinylSourcePool.h"
 #include "RecommendationEntityRef.h"
@@ -33,7 +36,11 @@
 class VinylProvider : public QObject {
     Q_OBJECT
     Q_PROPERTY(int annotationsVersion READ annotationsVersion CONSTANT)
+    Q_PROPERTY(QString recommendationCacheRoot READ recommendationCacheRoot CONSTANT)
+    Q_PROPERTY(qint64 recommendationCacheNow READ recommendationCacheNow)
 public:
+    QString recommendationCacheRoot() const {return m_cacheRoot;}
+    qint64 recommendationCacheNow() const {return m_clock();}
     int annotationsVersion() const { return 1; }
     explicit VinylProvider(QString helper,QObject *parent=nullptr,qint64 cacheBudgetBytes=128LL*1024*1024,
         std::function<qint64()> clock={},QString cacheRoot={},int mediaIdleMs=600000,int catalogueIdleMs=180000):QObject(parent),m_helper(std::move(helper)),
@@ -152,25 +159,32 @@ public:
         }
         data["items"]=normalized;*out=data;return true;
     }
+    void setResolverArchive(std::function<QString()> archive) { m_resolverArchive = std::move(archive); }
     Q_INVOKABLE void warmPlayback(){
-        if(!reuseHelpers()||m_mediaWarm.process||m_active.contains("media-warmup"))return;
+        if((m_resolverArchive && m_resolverArchive().isEmpty()) || !reuseHelpers()||m_mediaWarm.process||m_active.contains("media-warmup"))return;
         requestPayload("media-warmup","mediaWarmup",{},{});
     }
     Q_INVOKABLE void invalidatePlaybackTransport(){
+        m_suppressReplacement=true;
+        ++m_mediaWarm.idleGeneration;
         for(const auto &lane:m_active.keys())if(m_active.value(lane)==m_mediaWarm.process)cancel(lane);
         if(auto *process=m_mediaWarm.process.data()){
             m_mediaWarm.process=nullptr;m_mediaWarm.busy=false;++m_mediaWarm.idleGeneration;
             retireProcess(process);
         }
+        m_suppressReplacement=false;
     }
     Q_INVOKABLE int request(const QString &lane,const QString &operation,const QString &value){return requestPayload(lane,operation,value,{});}
     Q_INVOKABLE QVariantMap cachedRecommendation(const QString &operation,const QString &value,const QVariantMap &payload) const {
+        return cachedRecommendationAt(m_cacheRoot,m_clock(),operation,value,payload);
+    }
+    static QVariantMap cachedRecommendationAt(const QString &root,qint64 now,const QString &operation,const QString &value,const QVariantMap &payload) {
         if(!homeOperation(operation))return {};
         auto input=QJsonObject::fromVariantMap(payload);input.remove("refresh");input["operation"]=operation;input["value"]=value;input["cacheSchema"]=2;
         const auto key=QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(input).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex());
-        const auto path=m_cacheRoot+"/"+key+".json";
-        auto data=readCache(path,key,operation,value,payload,true,true);
-        if(data.isEmpty()){data=readCache(path,key,operation,value,payload,true,false);if(!data.isEmpty())data["_stale"]=true;}
+        const auto path=root+"/"+key+".json";
+        auto data=readCacheAt(path,key,operation,value,payload,true,true,now);
+        if(data.isEmpty()){data=readCacheAt(path,key,operation,value,payload,true,false,now);if(!data.isEmpty())data["_stale"]=true;}
         if(!data.isEmpty())data["_cached"]=true;return data;
     }
     Q_INVOKABLE QVariantMap annotationCache(const QString &key) const {
@@ -189,18 +203,36 @@ public:
         prune();
     }
     Q_INVOKABLE int requestPayload(const QString &lane,const QString &operation,const QString &value,const QVariantMap &payload){
-        static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","recordingMatch","populationCandidates","lyrics"};
-        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics"};
+        static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","artistTopTracks","recordingMatch","populationCandidates","lyrics","songAlbum"};
+        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics","song-album"};
+        static const QStringList chartKinds{"songs","albums","artists"};
+        static const QStringList wikiLists{"hot100-2025","global-200-2025","year-end-100-2025",
+                                         "mainstream-rock-2020s","hot100-1990s"};
+        const bool editorial=operation=="chartWeek"||operation=="wikipediaList"||operation=="mostStreamed";
+        const bool editorialArt=operation=="resolveCatalogueArt"&&value=="editorial";
+        const bool exploreArt=editorialArt||(operation=="resolveCatalogueArt"&&value=="lastfm"&&lane=="explore-art-lastfm");
+        const bool heroArt=operation=="resolveCatalogueArt"&&value=="hero";
+        const bool exploreBrowse=operation=="browseCatalogue"&&value=="songs"
+            &&payload.value("catalogueSource")=="lastfm"&&lane=="explore-tag-"+payload.value("list").toString();
+        const bool exploreLane=lane.startsWith("explore-");
+        if((editorial||exploreArt||exploreBrowse)!=exploreLane)return -1;
+        if(editorial){
+            if(!payload.isEmpty())return -1;
+            if(operation=="chartWeek"&&(!chartKinds.contains(value)||lane!="explore-week-"+value))return -1;
+            if(operation=="wikipediaList"&&(!wikiLists.contains(value)||lane!="explore-"+value))return -1;
+            if(operation=="mostStreamed"&&(value!="songs"||lane!="explore-most-streamed"))return -1;
+        }
         const bool songLane=lane=="home-song-0"||lane=="home-song-1";
+        const bool downloadLane=lane=="download"&&operation=="resolve"&&payload.value("source")=="youtube";
         const bool metadataLane=lane=="home-metadata-0"||lane=="home-metadata-1";
         const bool metadata=VinylSourcePool::metadataOperation(operation);
-        if(!operations.contains(operation)||(!lanes.contains(lane)&&!songLane&&!metadataLane)||value.size()>300)return -1;
+        if(!operations.contains(operation)||(!lanes.contains(lane)&&!songLane&&!metadataLane&&!downloadLane&&!exploreLane&&!heroArt)||value.size()>300)return -1;
         // Reject malformed enrichment before it can cancel an accepted request.
         if(metadata!=metadataLane||(metadata&&!VinylSourcePool::validMetadataRequest(operation,value,payload)))return -1;
         if(operation=="browseCategories"){
             if(lane!="catalogue-categories"||!value.isEmpty())return -1;
         }else if(operation=="browseCatalogue"){
-            if(!QStringList{"songs","albums","artists"}.contains(value)||lane!="catalogue-"+value)return -1;
+            if(!exploreBrowse&&(!QStringList{"songs","albums","artists"}.contains(value)||lane!="catalogue-"+value))return -1;
         }else if(operation=="resolveCatalogueItem"){
             const auto item=payload.value("item");
             if(lane!="catalogue-item"||value.isEmpty()||payload.size()!=1
@@ -208,9 +240,10 @@ public:
                 ||!QStringList{"songs","albums","artists"}.contains(item.toMap().value("kind").toString()))return -1;
         }else if(operation=="resolveCatalogueArt"){
             const auto items=payload.value("items");
-            if(lane!="catalogue-art"||value!="lastfm"||payload.size()!=1
-                ||items.metaType().id()!=QMetaType::QVariantList||items.toList().size()>12)return -1;
-        }else if(lane.startsWith("catalogue-"))return -1;
+            if((exploreArt ? lane!=(editorialArt ? "explore-art" : "explore-art-lastfm") : heroArt ? lane!="home-hero-art"
+                         : lane!="catalogue-art"||(value!="lastfm"&&value!="kworb"))
+                ||payload.size()!=1||items.metaType().id()!=QMetaType::QVariantList||items.toList().size()>12)return -1;
+        }else if(lane.startsWith("catalogue-")||lane=="home-hero-art")return -1;
         const bool warming=operation=="mediaWarmup";
         if(warming!=(lane=="media-warmup")||(warming&&(!value.isEmpty()||!payload.isEmpty()||!reuseHelpers())))return -1;
         if(lane=="prepare-next"&&(operation!="resolve"||payload.value("source")!="youtube"))return -1;
@@ -220,11 +253,14 @@ public:
         // Collections may read exact album metadata, never resolve playback or
         // take ownership of an existing browse/play/queue request.
         if(lane=="named-collections" && operation!="album")return -1;
+        // The corrected album of the playing song is one read-only lookup on its own lane.
+        if((lane=="song-album")!=(operation=="songAlbum")||(operation=="songAlbum"&&!payload.isEmpty()))return -1;
         cancel(lane);const int id=++m_serial;const bool home=homeOperation(operation);
         const bool discoverBrowse=operation=="browseCatalogue"
-            &&QStringList{"lastfm","jiosaavn"}.contains(payload.value("catalogueSource").toString());
+            &&QStringList{"vinyl","lastfm","jiosaavn"}.contains(payload.value("catalogueSource").toString());
         const bool discoverResolver=operation=="resolveCatalogueItem"||operation=="resolveCatalogueArt";
-        const bool cacheable=!warming&&operation!="resolve"&&operation!="resolveVideo"&&!discoverBrowse&&!discoverResolver;
+        const bool chartArt=operation=="resolveCatalogueArt"&&(value=="kworb"||editorialArt||heroArt);
+        const bool cacheable=!warming&&!editorial&&operation!="resolve"&&operation!="resolveVideo"&&!discoverBrowse&&!discoverResolver;
         if(home&&!metadata){
             const QSet<QString> allowed{"seed","recording","refresh","region","fetchedAt","limit"};
             for(auto it=payload.cbegin();it!=payload.cend();++it)if(!allowed.contains(it.key()))return -1;
@@ -234,19 +270,46 @@ public:
         QJsonObject input=QJsonObject::fromVariantMap(payload);input["operation"]=operation;input["value"]=value;
         const auto requestBytes=QJsonDocument(input).toJson(QJsonDocument::Compact);if(requestBytes.size()>(home?256*1024:1024*1024))return -1;
         // Only accepted foreground work may preempt optional startup preparation.
-        if(!warming&&(operation=="resolve"||operation=="resolveVideo"))cancel("media-warmup");
+        if(!warming&&(operation=="resolve"||operation=="resolveVideo")){
+            m_suppressReplacement=true;
+            cancel("media-warmup");
+            m_suppressReplacement=false;
+        }
         auto cacheInput=input;cacheInput.remove("refresh");if(home)cacheInput["cacheSchema"]=2;
         const auto key=QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(cacheInput).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex());
         const auto path=m_cacheRoot+"/"+key+".json";
         WarmSlot *warm=nullptr;
-        if(warming||operation=="resolve"||operation=="resolveVideo")warm=&m_mediaWarm;
-        else if(QStringList{"browseCategories","browseCatalogue","resolveCatalogueItem","cataloguePage","catalogueSearch","album","relatedVideo"}.contains(operation))
+        const bool usesResolver = warming || operation == "resolve" || operation == "resolveVideo";
+        const QString mediaArchive = usesResolver && m_resolverArchive ? m_resolverArchive() : QString();
+        const bool missingResolver = usesResolver && m_resolverArchive && mediaArchive.isEmpty();
+        if(usesResolver && !missingResolver)warm=&m_mediaWarm;
+        else if(operation=="lyrics")warm=&m_lyricsWarm;
+        else if(home)warm=homeWorker();
+        else if(lane.startsWith("home-listening-"))warm=&m_homeListeningWarm;
+        else if(QStringList{"search","catalogueSearch","artist","artistReleases","artistVideos","artistArtwork"}.contains(operation))
+            warm=&m_browseWarm;
+        else if(chartArt||QStringList{"browseCategories","browseCatalogue","resolveCatalogueItem","cataloguePage","album","relatedVideo"}.contains(operation))
             warm=&m_catalogueWarm;
-        // Only one worker per group can be reused. Overlapping ordinary
-        // search/play requests still launch directly; Home's existing cap is
-        // independent and unchanged.
-        // External/fake transport helpers keep the original one-shot contract.
+        // Catalogue workers can use the optional resolver for a flat YouTube search.
+        // Missing yt-dlp is not an admission failure for metadata requests.
+        const QString archive = warm == &m_catalogueWarm && m_resolverArchive ? m_resolverArchive() : mediaArchive;
+        // Home cannot occupy a foreground warm worker. Overlap beyond the
+        // warm pool and external helpers retain the one-shot contract.
+        if ((warm == &m_mediaWarm || warm == &m_catalogueWarm) && !warm->busy && warm->process
+            && warm->process->property("resolverArchive").toString() != archive) {
+            retireProcess(warm->process.data());
+            warm->process = nullptr;
+        }
         const bool server=warm&&!warm->busy&&reuseHelpers();
+        // Bundled enrichment can outlive the reply even without a free warm slot.
+        // While a transient art worker drains, later one-shot polls only read,
+        // rather than replacing that worker on every timer tick.
+        const bool artReader=!server&&chartArt&&m_tagging.contains(lane);
+        const bool snapshotEnrichment=discoverBrowse&&payload.value("catalogueSource")=="vinyl"
+            &&QStringList{"chartWeek","new"}.contains(payload.value("list").toString());
+        const bool transientTagger=!server&&(snapshotEnrichment||(chartArt&&!artReader))
+            &&QFileInfo(m_helper).fileName()=="provider.py";
+        const bool lineProtocol=server||transientTagger;
         QProcess *process=nullptr;
         if(server){
             if(warm->process&&warm->process->state()==QProcess::Running){
@@ -260,10 +323,20 @@ public:
         if(process->state()!=QProcess::Running){
             auto environment=QProcessEnvironment::systemEnvironment();
             environment.insert("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR",QDir(m_cacheRoot).filePath("discover-v1"));
+            if(artReader)environment.insert("COLOSSEUM_VINYL_ART_POLL_ONLY","1");
+            environment.remove("COLOSSEUM_VINYL_RESOLVER_ARCHIVE");
+            if (!archive.isEmpty()) environment.insert("COLOSSEUM_VINYL_RESOLVER_ARCHIVE", archive);
+            process->setProperty("resolverArchive", archive);
             process->setProcessEnvironment(environment);
         }
         m_active.insert(lane,process);auto output=std::make_shared<QByteArray>();
-        auto elapsed=std::make_shared<QElapsedTimer>();elapsed->start();
+        struct Timing {
+            QElapsedTimer elapsed;
+            qint64 dispatch=-1, started=-1;
+            QJsonObject helper;
+        };
+        auto timing=std::make_shared<Timing>();
+        timing->elapsed.start();
         auto *deadline=new QTimer(process);deadline->setSingleShot(true);
         const bool reused=server&&process->state()==QProcess::Running;
         const bool traceEnabled=qEnvironmentVariableIntValue("COLOSSEUM_CATALOGUE_TRACE")==1;
@@ -272,38 +345,45 @@ public:
             qInfo().noquote()<<"[vinyl-provider]"<<QJsonDocument(QJsonObject{{"phase",phase},{"operation",operation},
                 {"lane",lane},{"requestId",id},{"reused",reused}}).toJson(QJsonDocument::Compact);
         };
-        auto finish=[guard=QPointer<VinylProvider>(this),this,process,lane,id,home,cacheable,path,key,operation,value,payload,elapsed,warm,server,deadline,reused](QVariant data,QString error){
+        const bool homeLane=home||lane.startsWith("home-listening-");
+        const auto incompleteChart=[operation](const QVariantMap &map,const QString &error){
+            return operation=="chartCandidates"&&(!error.isEmpty()||map.value("status")!="ready"
+                ||!map.value("complete").toBool()||map.value("items").toList().isEmpty());
+        };
+        auto publish=[guard=QPointer<VinylProvider>(this),this,process,lane,id,home,homeLane,cacheable,path,key,operation,value,payload,timing,warm,server,deadline,reused,warming,traceEnabled,incompleteChart,transientTagger]
+            (QVariant data,QString error,bool cleanReply,bool invalidEnvelope,QVariantMap fallback){
             if(!guard||m_active.value(lane)!=process)return;
-            const bool ran=m_running.contains(process);
+            const auto received=timing->elapsed.elapsed();
+            const bool ran=timing->dispatch>=0;
             releaseMusicBrainz(process);
             deadline->stop();deadline->deleteLater();
-            m_active.remove(lane);m_running.remove(process);process->disconnect(this);
+            m_active.remove(lane);m_homeRunning.remove(process);process->disconnect(this);
             if(server){
                 warm->busy=false;++warm->idleGeneration;
-                if(error.isEmpty()&&process->state()==QProcess::Running){
-                    const auto idleGeneration=warm->idleGeneration;
-                    connect(process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,
-                        [this,warm,process](int,QProcess::ExitStatus){
-                            if(warm->process==process&&!warm->busy){
-                                warm->process=nullptr;++warm->idleGeneration;process->deleteLater();
-                            }
-                        });
-                    QTimer::singleShot(warm==&m_mediaWarm?m_mediaIdleMs:m_catalogueIdleMs,this,[this,warm,process,idleGeneration]{
-                        if(warm->process!=process||warm->busy||warm->idleGeneration!=idleGeneration)return;
-                        warm->process=nullptr;++warm->idleGeneration;
-                        retireProcess(process);
-                    });
+                if((cleanReply||error.isEmpty())&&process->state()==QProcess::Running){
+                    idleWorker(warm,process);
                 }else{
                     if(warm->process==process)warm->process=nullptr;
                     retireProcess(process);
+                    if(!warming&&(!error.isEmpty()||cleanReply))replaceWorker(warm);
                 }
+            }else if(transientTagger&&cleanReply&&process->state()==QProcess::Running
+                     &&(data.toMap().value("genresPending").toBool()||data.toMap().value("artPending").toBool())){
+                if(auto *previous=m_tagging.take(lane))retireProcess(previous);
+                m_tagging.insert(lane,process);
+                connect(process,&QProcess::readyReadStandardError,process,[process]{process->readAllStandardError();});
+                connect(process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this,process,lane]{
+                    if(m_tagging.value(lane)==process)m_tagging.remove(lane);
+                    process->deleteLater();
+                });
+                QTimer::singleShot(m_catalogueIdleMs,this,[this,tagger=QPointer<QProcess>(process),lane]{
+                    if(tagger&&m_tagging.value(lane)==tagger.data()){
+                        m_tagging.remove(lane);
+                        retireProcess(tagger.data());
+                    }
+                });
             }else{
                 retireProcess(process);
-            }
-            if(home&&error.isEmpty()){
-                QVariantMap normalized;
-                if(!normalizeHome(operation,value,payload,data,&normalized)){data={};error="The recommendation response is invalid.";}
-                else data=normalized;
             }
             const auto map=data.toMap();
             if(home&&ran&&map.value("sourceStatus")=="rate_limited"){
@@ -312,63 +392,127 @@ public:
             }
             const bool unavailable=home&&map.value("status")=="unavailable";
             if(cacheable){
-                const bool incompleteChart=operation=="chartCandidates"&&(!error.isEmpty()||map.value("status")!="ready"
-                    ||!map.value("complete").toBool()||map.value("items").toList().isEmpty());
-                if(incompleteChart){
+                if(incompleteChart(map,error)){
                     // A failed, empty or truncated refresh cannot replace a good
                     // chart week. Its original timestamp remains authoritative.
-                    auto cached=readCache(path,key,operation,value,payload,true,false);
+                    auto cached=std::move(fallback);
                     if(!cached.value("items").toList().isEmpty()){
                         cached["_cached"]=true;cached["_stale"]=true;
                         cached["_cacheError"]=error.isEmpty()?map.value("error","The chart refresh was incomplete.").toString():error;
                         data=cached;error.clear();
                     }
                 }else if(error.isEmpty()&&!unavailable&&!map.value("_cached").toBool()){
-                    const bool positive=!map.value("items").toList().isEmpty()||map.value("status")=="verified"
-                        ||!map.value("artist").toMap().value("releaseGroups").toList().isEmpty();
-                    if(!home||positive||(map.value("complete").toBool()&&map.value("status")!="partial")){
-                        QJsonObject wire=QJsonObject::fromVariantMap(map);
-                        if(home)wire={{"version",2},{"requestKey",key},{"storedAtMs",m_clock()},{"ttlMs",ttl(operation,map)},{"data",wire}};
-                        const auto bytes=home?QJsonDocument(wire).toJson(QJsonDocument::Compact):QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact);
-                        if(bytes.size()<=4*1024*1024){QDir().mkpath(m_cacheRoot);QSaveFile file(path);if(file.open(QIODevice::WriteOnly)){file.write(bytes);file.commit();}prune();}
-                    }
+                    // Home writes and the accompanying directory scan have
+                    // already run in the reply worker.
+                    if(!homeLane)writeProviderCache(m_cacheRoot,m_cacheBudget,path,QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact));
                 }else if(!error.isEmpty()||unavailable){
-                    auto cached=readCache(path,key,operation,value,payload,home,false);
+                    auto cached=homeLane?std::move(fallback):readCache(path,key,operation,value,payload,home,false);
                     if(!cached.isEmpty()){cached["_cached"]=true;cached["_stale"]=true;cached["_cacheError"]=error.isEmpty()?map.value("error","The source is unavailable.").toString():error;data=cached;error.clear();}
                 }
             }
             const auto result=data.toMap();
-            const auto count=data.metaType().id()==QMetaType::QVariantList?data.toList().size()
+            const auto count=operation=="resolveCatalogueArt"?result.value("covers").toMap().size()
+                :data.metaType().id()==QMetaType::QVariantList?data.toList().size()
                 :result.value("items",result.value("tracks",result.value("albums"))).toList().size();
-            qInfo().noquote()<<"[vinyl-provider]"<<QJsonDocument(QJsonObject{{"operation",operation},{"lane",lane},
+            QJsonObject replyTrace{{"operation",operation},{"lane",lane},
                 {"requestId",id},{"cacheHit",result.value("_cached").toBool()},{"stale",result.value("_stale").toBool()},
-                {"workerReused",reused},{"elapsedMs",elapsed->elapsed()},{"count",count},{"ok",error.isEmpty()&&result.value("status")!="unavailable"}}).toJson(QJsonDocument::Compact);
+                {"workerReused",reused},{"elapsedMs",timing->elapsed.elapsed()},{"count",count},{"ok",error.isEmpty()&&result.value("status")!="unavailable"}};
+            if(operation=="browseCatalogue"&&payload.value("catalogueSource")=="vinyl"){
+                replyTrace["source"]="vinyl";
+                replyTrace["stale"]=result.value("stale").toBool();
+            }
+            if(operation=="resolveCatalogueArt")replyTrace["source"]=value;
+            if(traceEnabled){
+                replyTrace["dispatched"]=ran;
+                if(ran){
+                    replyTrace["queueMs"]=timing->dispatch;
+                    replyTrace["dispatchToReplyMs"]=received-timing->dispatch;
+                    if(timing->started>=0)replyTrace["processStartMs"]=timing->started-timing->dispatch;
+                    for(const auto &field:{"helperMs","httpMs","providerCallMs","musicBrainzSleepMs"}){
+                        const auto n=timing->helper.value(field).toInteger(-1);
+                        if(n>=0)replyTrace[field]=n;
+                    }
+                }
+                if(home){
+                    // Report the failure class before stale-cache fallback, never the upstream message or seed.
+                    replyTrace["invalidEnvelope"]=invalidEnvelope;
+                    replyTrace["rateLimited"]=map.value("sourceStatus")=="rate_limited";
+                }
+            }
+            qInfo().noquote()<<"[vinyl-provider]"<<QJsonDocument(replyTrace).toJson(QJsonDocument::Compact);
             emit completed(lane,id,data,error);
             if(guard)QTimer::singleShot(0,this,[this]{startWaiting();});
         };
+        auto finishing=std::make_shared<bool>(false);
+        auto finish=[this,process,lane,deadline,home,homeLane,cacheable,path,key,operation,value,payload,publish,incompleteChart,finishing]
+            (QVariant data,QString error,bool cleanReply=false){
+            if(m_active.value(lane)!=process||*finishing)return;
+            *finishing=true;deadline->stop();
+            if(!homeLane){publish(data,error,cleanReply,false,{});return;}
+            struct Reply {QVariant data;QString error;bool invalid=false;QVariantMap fallback;};
+            vinyl::backgroundRead(process,
+                [data=std::move(data),error=std::move(error),home,cacheable,path,key,operation,value,payload,incompleteChart,
+                 now=m_clock(),root=m_cacheRoot,budget=m_cacheBudget]() mutable {
+                    Reply reply{std::move(data),std::move(error)};
+                    if(home&&reply.error.isEmpty()){
+                        QVariantMap normalized;
+                        if(!normalizeHome(operation,value,payload,reply.data,&normalized)){
+                            reply.data={};reply.error="The recommendation response is invalid.";reply.invalid=true;
+                        }else reply.data=normalized;
+                    }
+                    const auto map=reply.data.toMap();
+                    if(!cacheable)return reply;
+                    const bool unavailable=home&&map.value("status")=="unavailable";
+                    if(incompleteChart(map,reply.error)||!reply.error.isEmpty()||unavailable)
+                        reply.fallback=readCacheAt(path,key,operation,value,payload,home,false,now);
+                    else if(!map.value("_cached").toBool()){
+                        const bool positive=!map.value("items").toList().isEmpty()||map.value("status")=="verified"
+                            ||!map.value("artist").toMap().value("releaseGroups").toList().isEmpty();
+                        if(!home||positive||(map.value("complete").toBool()&&map.value("status")!="partial")){
+                            auto wire=QJsonObject::fromVariantMap(map);
+                            if(home)wire={{"version",2},{"requestKey",key},{"storedAtMs",now},{"ttlMs",ttl(operation,map)},{"data",wire}};
+                            const auto bytes=home?QJsonDocument(wire).toJson(QJsonDocument::Compact):QJsonDocument::fromVariant(reply.data).toJson(QJsonDocument::Compact);
+                            writeProviderCache(root,budget,path,bytes);
+                        }
+                    }
+                    return reply;
+                },[publish,cleanReply](Reply reply){publish(reply.data,reply.error,cleanReply,reply.invalid,std::move(reply.fallback));});
+        };
+        if (missingResolver) {
+            QTimer::singleShot(0, process, [finish] {
+                finish(QVariantMap{{"errorCode", "yt_dlp_required"}}, tr("Install yt-dlp to play music"));
+            });
+            return id;
+        }
         connect(deadline,&QTimer::timeout,this,[finish]{finish({},"The music catalogue took too long. Retry when connected.");});
         connect(process,&QProcess::errorOccurred,this,[finish](QProcess::ProcessError error){
             finish({},error==QProcess::FailedToStart?"The music catalogue runtime is unavailable. Local music is still available.":"The music catalogue helper failed.");
         });
         connect(process,&QProcess::readyReadStandardError,this,[process]{process->readAllStandardError();});
-        auto parseReply=[this,finish,operation](const QByteArray &bytes){
+        auto parseReply=[this,finish,operation,timing,traceEnabled,discoverBrowse](const QByteArray &bytes){
             QJsonParseError parse;
             const auto doc=QJsonDocument::fromJson(bytes,&parse);
             const auto object=doc.object();
-            if(parse.error!=QJsonParseError::NoError||!object.value("ok").isBool())
+            if(traceEnabled)timing->helper=object.value("timing").toObject();
+            if(parse.error!=QJsonParseError::NoError||!object.value("ok").isBool()
+                ||(object.value("ok").toBool()?!object.contains("data"):!object.value("error").isString()))
                 finish({},"The music catalogue helper failed.");
             else if(!object.value("ok").toBool()){
                 if(operation=="lyrics"&&object.value("errorCode")=="rate_limited")
                     m_deferred["lrclib"]=m_clock()+qint64(qBound(1,object.value("retryAfterSeconds").toInt(60),3600))*1000;
-                finish({},object.value("error").toString("The music catalogue is unavailable."));
-            }else finish(object.value("data").toVariant(),{});
+                if(discoverBrowse&&object.value("errorCode")=="catalogue_key_missing"&&!m_catalogueKeyMissingLogged){
+                    m_catalogueKeyMissingLogged=true;
+                    qWarning("Vinyl's catalogue key is missing");
+                }
+                finish({},object.value("error").toString("The music catalogue is unavailable."),true);
+            }else finish(object.value("data").toVariant(),{},true);
         };
-        connect(process,&QProcess::readyReadStandardOutput,this,[process,output,finish,parseReply,server]{
+        connect(process,&QProcess::readyReadStandardOutput,this,[process,output,finish,parseReply,lineProtocol]{
             output->append(process->readAllStandardOutput());
-            if(output->size()>4*1024*1024+(server?1:0)){
+            if(output->size()>4*1024*1024+(lineProtocol?1:0)){
                 finish({},"The catalogue response exceeded its limit.");return;
             }
-            if(server){
+            if(lineProtocol){
                 const auto newline=output->indexOf('\n');
                 if(newline>=0){
                     if(newline!=output->size()-1)finish({},"The music catalogue helper failed.");
@@ -377,30 +521,32 @@ public:
             }
         });
         connect(process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,
-            [process,output,finish,parseReply,server](int code,QProcess::ExitStatus status){
+            [process,output,finish,parseReply,lineProtocol](int code,QProcess::ExitStatus status){
                 output->append(process->readAllStandardOutput());
-                if(code!=0||status!=QProcess::NormalExit||output->size()>4*1024*1024+(server?1:0)){
+                if(code!=0||status!=QProcess::NormalExit||output->size()>4*1024*1024+(lineProtocol?1:0)){
                     finish({},"The music catalogue helper failed.");return;
                 }
-                if(server){
+                if(lineProtocol){
                     const auto newline=output->indexOf('\n');
                     if(newline<0||newline!=output->size()-1)finish({},"The music catalogue helper failed.");
                     else parseReply(output->left(newline));
                 }else parseReply(*output);
             });
-        connect(process,&QProcess::started,this,[trace]{trace("process-started");});
-        const bool catalogueObject=QStringList{"browseCategories","browseCatalogue","cataloguePage","catalogueSearch","artist","artistReleases","album","artistVideos"}.contains(operation);
-        if(cacheable&&(home||operation=="discover"||operation=="lyrics"||catalogueObject)&&!payload.value("refresh").toBool()){
+        connect(process,&QProcess::started,this,[trace,timing]{
+            timing->started=timing->elapsed.elapsed();
+            trace("process-started");
+        });
+        const bool catalogueObject=QStringList{"browseCategories","browseCatalogue","cataloguePage","catalogueSearch","artist","artistReleases","album","artistVideos","artistIdentity"}.contains(operation);
+        const bool checkCache=cacheable&&(home||operation=="discover"||operation=="lyrics"||catalogueObject)&&!payload.value("refresh").toBool();
+        if(checkCache&&!homeLane){
             const auto cached=readCache(path,key,operation,value,payload,home,true);
-            if(!cached.isEmpty()){QTimer::singleShot(0,process,[finish,cached]{auto map=cached;map["_cached"]=true;finish(map,{});});return id;}
+            const bool usable=!cached.isEmpty()&&(operation!="artistIdentity"
+                ||(cached.value("source")=="musicbrainz"&&cached.value("complete").toBool()
+                    &&!QUuid(cached.value("mbid").toString()).isNull()));
+            if(usable){QTimer::singleShot(0,process,[finish,cached]{auto map=cached;map["_cached"]=true;finish(map,{});});return id;}
         }
         if(operation=="lyrics"&&m_deferred.value("lrclib")>m_clock()){
             QTimer::singleShot(0,process,[finish]{finish({},"Lyrics are temporarily rate limited. Retry later.");});return id;
-        }
-        const auto deferred=home?deferredHome(operation,value,payload):QVariantMap();
-        if(!deferred.isEmpty()){
-            const auto data=deferred;
-            QTimer::singleShot(0,process,[finish,data]{finish(data,{});});return id;
         }
 #ifdef Q_OS_WIN
         const auto bundled=QFileInfo(m_helper).absolutePath()+"/runtime/python.exe";
@@ -409,48 +555,80 @@ public:
 #endif
         const auto python=qEnvironmentVariable("COLOSSEUM_VINYL_PYTHON",bundled);
         const bool musicBrainz=QStringList{"artistIdentity","recommendationIdentity","recommendationDiscography"}.contains(operation);
-        auto launch=[guard=QPointer<VinylProvider>(this),this,process,deadline,lane,python,requestBytes,operation,value,payload,home,musicBrainz,server,trace,finish]{
+        auto launch=[guard=QPointer<VinylProvider>(this),this,process,deadline,lane,python,requestBytes,operation,value,payload,home,lineProtocol,transientTagger,trace,finish,timing,reused]{
             if(!guard||m_active.value(lane)!=process)return;
             // A source may enter backoff while this accepted request waits for
             // a worker slot. Recheck at the point of actual dispatch as well.
             const auto deferred=home?deferredHome(operation,value,payload):QVariantMap();
             if(!deferred.isEmpty()){finish(deferred,{});return;}
+            timing->dispatch=timing->elapsed.elapsed();
+            if(reused)timing->started=timing->dispatch;
             trace("dispatch");
-            if(home||musicBrainz)m_running.insert(process);
+            if(home)m_homeRunning.insert(process);
             if(home)deadline->start(operation=="artistCandidates"?8000:operation=="recommendationDiscography"?30000
                 :operation=="recommendationIdentity"||operation=="songCandidates"?20000:12000);
             else deadline->start(operation=="lyrics"?12000:operation=="discover"?18000:operation=="artistIdentity"?180000:90000);
-            if(server){
+            if(lineProtocol){
                 if(process->state()!=QProcess::Running)process->start(python,{"-I",m_helper,"--serve"});
-                if(guard&&m_active.value(lane)==process)process->write(requestBytes+"\n");
+                if(guard&&m_active.value(lane)==process){
+                    process->write(requestBytes+"\n");
+                    if(transientTagger)process->closeWriteChannel();
+                }
             }else{
                 process->start(python,{"-I",m_helper});
                 if(guard&&m_active.value(lane)==process){process->write(requestBytes);process->closeWriteChannel();}
             }
         };
-        if(home||musicBrainz){m_waiting.enqueue({QPointer<QProcess>(process),launch,musicBrainz});QTimer::singleShot(0,this,[this]{startWaiting();});}
-        else QTimer::singleShot(0,process,launch);
+        auto dispatch=[this,process,lane,launch,finish,home,musicBrainz,operation,value,payload](QVariantMap cached){
+            if(m_active.value(lane)!=process)return;
+            if(!cached.isEmpty()){cached["_cached"]=true;finish(cached,{});return;}
+            const auto deferred=home?deferredHome(operation,value,payload):QVariantMap();
+            if(!deferred.isEmpty()){QTimer::singleShot(0,process,[finish,deferred]{finish(deferred,{});});return;}
+            if(home||musicBrainz){
+                QueuedWork job{QPointer<QProcess>(process),launch,musicBrainz,home};
+                // Foreground identity gets the next eligible MusicBrainz slot.
+                if(home)m_waiting.enqueue(std::move(job));
+                else m_waiting.prepend(std::move(job));
+                QTimer::singleShot(0,this,[this]{startWaiting();});
+            }else QTimer::singleShot(0,process,launch);
+        };
+        if(checkCache&&homeLane){
+            vinyl::backgroundRead(process,[path,key,operation,value,payload,home,now=m_clock()]{
+                return readCacheAt(path,key,operation,value,payload,home,true,now);
+            },std::move(dispatch));
+        }else dispatch({});
         return id;
     }
     Q_INVOKABLE void cancel(const QString &lane){
-        auto *process=m_active.take(lane);if(!process)return;m_running.remove(process);releaseMusicBrainz(process);
-        for(auto *slot:{&m_mediaWarm,&m_catalogueWarm}){
-            if(slot->process==process){slot->process=nullptr;slot->busy=false;++slot->idleGeneration;}
+        auto *process=m_active.take(lane);if(!process)return;m_homeRunning.remove(process);releaseMusicBrainz(process);
+        for(auto *slot:warmSlots()){
+            if(slot->process==process){
+                slot->process=nullptr;
+                slot->busy=false;
+                ++slot->idleGeneration;
+                replaceWorker(slot);
+            }
         }
         retireProcess(process);QTimer::singleShot(0,this,[this]{startWaiting();});
     }
     Q_INVOKABLE void cancelAll(){
+        m_suppressReplacement=true;
         m_waiting.clear();m_waitingWake->stop();for(const auto &lane:m_active.keys())cancel(lane);
-        for(auto *slot:{&m_mediaWarm,&m_catalogueWarm}){
+        for(auto *process:m_tagging)retireProcess(process);
+        m_tagging.clear();
+        for(auto *slot:warmSlots()){
             auto *process=slot->process.data();
             slot->process=nullptr;slot->busy=false;++slot->idleGeneration;
             if(process)retireProcess(process);
         }
+        m_suppressReplacement=false;
     }
 signals:
     void completed(const QString &lane,int requestId,const QVariant &data,const QString &error);
     void profileLeaving();void profileEntered();void checkpointRequested();void shuttingDown();
 private:
+    QHash<QString,QProcess*> m_tagging;
+    bool m_catalogueKeyMissingLogged=false;
     bool reuseHelpers() const {
         return qEnvironmentVariable("COLOSSEUM_VINYL_REUSE_HELPERS")!="0"&&QFileInfo(m_helper).fileName()=="provider.py";
     }
@@ -471,6 +649,64 @@ private:
         bool busy=false;
         quint64 idleGeneration=0;
     };
+    std::array<WarmSlot*,7> warmSlots(){
+        return {&m_mediaWarm,&m_lyricsWarm,&m_catalogueWarm,&m_browseWarm,&m_homeListeningWarm,&m_homeWarm[0],&m_homeWarm[1]};
+    }
+    WarmSlot *homeWorker(){
+        for(auto &slot:m_homeWarm)
+            if(!slot.busy&&slot.process&&slot.process->state()==QProcess::Running)return &slot;
+        for(auto &slot:m_homeWarm)
+            if(!slot.busy)return &slot;
+        return nullptr;
+    }
+    void idleWorker(WarmSlot *slot,QProcess *process,bool replaceOnExit=true){
+        const auto generation=slot->idleGeneration;
+        connect(process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,
+            [this,slot,process,replaceOnExit](int,QProcess::ExitStatus){
+                if(slot->process!=process||slot->busy)return;
+                slot->process=nullptr;
+                ++slot->idleGeneration;
+                process->deleteLater();
+                if(replaceOnExit)replaceWorker(slot);
+            });
+        QTimer::singleShot(slot==&m_mediaWarm?m_mediaIdleMs:m_catalogueIdleMs,this,[this,slot,process,generation]{
+            if(slot->process!=process||slot->busy||slot->idleGeneration!=generation)return;
+            slot->process=nullptr;
+            ++slot->idleGeneration;
+            retireProcess(process);
+        });
+    }
+    void replaceWorker(WarmSlot *slot){
+        // Restart Home on demand, not after a cancelled/failed background job.
+        if(m_suppressReplacement||!reuseHelpers()||slot==&m_homeWarm[0]||slot==&m_homeWarm[1]||slot==&m_homeListeningWarm)return;
+        const auto generation=slot->idleGeneration;
+        QTimer::singleShot(0,this,[this,slot,generation]{
+            if(slot->idleGeneration!=generation||slot->process||m_suppressReplacement||!reuseHelpers())return;
+            if(slot==&m_mediaWarm){
+                warmPlayback();
+                return;
+            }
+            auto *process=new QProcess(this);
+            slot->process=process;
+            auto environment=QProcessEnvironment::systemEnvironment();
+            environment.insert("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR",QDir(m_cacheRoot).filePath("discover-v1"));
+            process->setProcessEnvironment(environment);
+            connect(process,&QProcess::errorOccurred,this,[this,slot,process](QProcess::ProcessError){
+                if(slot->process!=process||slot->busy)return;
+                slot->process=nullptr;
+                ++slot->idleGeneration;
+                retireProcess(process);
+            });
+            connect(process,&QProcess::readyReadStandardError,this,[process]{process->readAllStandardError();});
+            idleWorker(slot,process,false);
+#ifdef Q_OS_WIN
+            const auto bundled=QFileInfo(m_helper).absolutePath()+"/runtime/python.exe";
+#else
+            const auto bundled=QFileInfo(m_helper).absolutePath()+"/runtime/bin/python3";
+#endif
+            process->start(qEnvironmentVariable("COLOSSEUM_VINYL_PYTHON",bundled),{"-I",m_helper,"--serve"});
+        });
+    }
     static QString service(const QString &op,const QString &value,const QVariantMap &payload){
         return VinylSourcePool::metadataOperation(op)?VinylSourcePool::metadataSource(op,value,payload)
             :op=="recommendationIdentity"?"musicbrainz":op=="populationCandidates"?"listenbrainz":"youtube-music";
@@ -493,21 +729,34 @@ private:
         return op=="recommendationIdentity"?7LL*86400000:op=="populationCandidates"?86400000:6LL*3600000;
     }
     QVariantMap readCache(const QString &path,const QString &key,const QString &op,const QString &value,const QVariantMap &payload,bool home,bool fresh)const{
+        return readCacheAt(path,key,op,value,payload,home,fresh,home?m_clock():0);
+    }
+    static QVariantMap readCacheAt(const QString &path,const QString &key,const QString &op,const QString &value,const QVariantMap &payload,bool home,bool fresh,qint64 now){
         QFile file(path);const QFileInfo info(file);if(info.size()>4*1024*1024||!file.open(QIODevice::ReadOnly))return {};
         const auto doc=QJsonDocument::fromJson(file.readAll());if(!doc.isObject())return {};
         if(!home){const auto age=info.lastModified().secsTo(QDateTime::currentDateTime());if(fresh&&(age<0||age>900))return {};return doc.object().toVariantMap();}
         const auto wire=doc.object();if(wire.value("version").toInt()!=2||wire.value("requestKey")!=key||!wire.value("data").isObject())return {};
         if(!wire.value("storedAtMs").isDouble()||wire.value("storedAtMs").toInteger()<=0||!wire.value("ttlMs").isDouble())return {};
-        const auto age=m_clock()-wire.value("storedAtMs").toInteger();
+        const auto age=now-wire.value("storedAtMs").toInteger();
         if(fresh&&(age<0||age>wire.value("ttlMs").toInteger()))return {};
         QVariantMap data;if(!normalizeHome(op,value,payload,wire.value("data").toVariant(),&data)||wire.value("ttlMs").toInteger()!=ttl(op,data))return {};return data;
     }
-    void prune(){
-        QDir root(m_cacheRoot);auto files=root.entryInfoList({"*.json"},QDir::Files|QDir::NoSymLinks,QDir::Time|QDir::Reversed);
-        qint64 total=0;for(const auto &file:files)total+=file.size();int remaining=files.size();
-        for(const auto &file:files){if(total<=m_cacheBudget&&remaining<=4096)break;if(QFile::remove(file.absoluteFilePath())){total-=file.size();--remaining;}}
+    static void writeProviderCache(const QString &root,qint64 budget,const QString &path,const QByteArray &bytes){
+        if(bytes.size()>4*1024*1024)return;
+        QDir().mkpath(root);QSaveFile file(path);
+        if(file.open(QIODevice::WriteOnly)){file.write(bytes);file.commit();}
+        pruneCache(root,budget);
     }
-    struct QueuedWork {QPointer<QProcess> process;std::function<void()> launch;bool musicBrainz=false;};
+    void prune(){pruneCache(m_cacheRoot,m_cacheBudget);}
+    static void pruneCache(const QString &path,qint64 budget){
+        QDir root(path);auto files=root.entryInfoList({"*.json"},QDir::Files|QDir::NoSymLinks,QDir::Time|QDir::Reversed);
+        qint64 total=0;for(const auto &file:files)total+=file.size();int remaining=files.size();
+        for(const auto &file:files){if(total<=budget&&remaining<=4096)break;
+            // Another reply may have already pruned this entry.
+            if(QFile::remove(file.absoluteFilePath())||!QFileInfo::exists(file.absoluteFilePath())){total-=file.size();--remaining;}
+        }
+    }
+    struct QueuedWork {QPointer<QProcess> process;std::function<void()> launch;bool musicBrainz;bool home;};
     struct MusicBrainzGate {QMutex mutex;QProcess *active=nullptr;qint64 notBefore=0;};
     static MusicBrainzGate &musicBrainzGate(){static MusicBrainzGate gate;return gate;}
     static qint64 monotonicMs(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();}
@@ -522,22 +771,33 @@ private:
     }
     void startWaiting(){
         QPointer<VinylProvider> guard(this);int retry=0;
-        const int attempts=m_waiting.size();
-        for(int index=0;index<attempts&&m_running.size()<2&&!m_waiting.isEmpty();++index){
-            auto job=m_waiting.dequeue();
-            if(!job.process||!m_active.values().contains(job.process.data()))continue;
-            int delay=0;
-            if(job.musicBrainz&&!claimMusicBrainz(job.process.data(),&delay)){
-                m_waiting.enqueue(std::move(job));retry=retry?qMin(retry,delay):delay;continue;
+        for(qsizetype index=0;index<m_waiting.size();) {
+            const auto &job=m_waiting.at(index);
+            if(!job.process||!m_active.values().contains(job.process.data())){
+                m_waiting.removeAt(index);
+                continue;
             }
-            job.launch();if(!guard)return;
+            // The two-job budget is for Home, not foreground artist identity.
+            // Foreground still waits for an in-flight MusicBrainz job and its
+            // cooldown; no queued Home identity can jump ahead of it.
+            if(job.home&&m_homeRunning.size()>=2)break; // Foreground is prepended.
+            // Leave gated jobs in order while unrelated Home work can run.
+            if(job.musicBrainz&&(retry||!claimMusicBrainz(job.process.data(),&retry))){
+                ++index;
+                continue;
+            }
+            auto ready=m_waiting.takeAt(index);
+            ready.launch();if(!guard)return;
         }
         if(retry&&!m_waiting.isEmpty()&&(!m_waitingWake->isActive()||m_waitingWake->remainingTime()>retry))m_waitingWake->start(qMax(1,retry));
     }
+    std::function<QString()> m_resolverArchive;
     QString m_helper;int m_serial=0;QHash<QString,QProcess*> m_active;
     qint64 m_cacheBudget;std::function<qint64()> m_clock;QString m_cacheRoot;
-    QSet<QProcess*> m_running;QQueue<QueuedWork> m_waiting;QHash<QString,qint64> m_deferred;
+    QSet<QProcess*> m_homeRunning;QQueue<QueuedWork> m_waiting;QHash<QString,qint64> m_deferred;
     QTimer *m_waitingWake=nullptr;
-    WarmSlot m_mediaWarm,m_catalogueWarm;
+    WarmSlot m_mediaWarm,m_lyricsWarm,m_catalogueWarm,m_browseWarm,m_homeListeningWarm;
+    std::array<WarmSlot,2> m_homeWarm;
+    bool m_suppressReplacement=false;
     const int m_mediaIdleMs,m_catalogueIdleMs;
 };

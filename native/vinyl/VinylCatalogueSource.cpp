@@ -16,6 +16,56 @@
 using namespace vinyl::artist;
 
 namespace {
+// Artist names reach Vinyl as credits ("Nick Cave & The Bad Seeds") and as catalogue titles
+// ("Nick Cave and The Bad Seeds"). Compare them on one plain form: accents stripped, case folded,
+// "&" and "+" read as "and", punctuation and spacing collapsed, a leading "the" ignored.
+QStringList artistNameTokens(const QString &name){
+    QString decomposed=name.normalized(QString::NormalizationForm_KD);
+    QString plain;plain.reserve(decomposed.size());
+    for(const QChar ch:decomposed){
+        if(ch.category()==QChar::Mark_NonSpacing)continue;
+        if(ch==u'&'||ch==u'+')plain+=QStringLiteral(" and ");
+        else if(ch.isLetterOrNumber())plain+=ch.toCaseFolded();
+        else plain+=u' ';
+    }
+    auto tokens=plain.split(u' ',Qt::SkipEmptyParts);
+    if(tokens.size()>1&&tokens.first()==QLatin1String("the"))tokens.removeFirst();
+    return tokens;
+}
+// Picks the catalogue artist an opened-by-name page should show. Never asks the user:
+// exact (normalised) name first, the top-ranked such result when several share it; otherwise the
+// top result when its name clearly overlaps the wanted one; otherwise nothing.
+QVariantMap bestArtistCandidate(const QString &wanted,const QVariantList &all){
+    const auto want=artistNameTokens(wanted);
+    if(want.isEmpty())return {};
+    // Only a result that carries a real catalogue channel can be opened (opening one without would
+    // search by name again).
+    QVariantList rows;
+    for(const auto &row:all){
+        const auto map=row.toMap();
+        auto id=map.value("channelId",map.value("id")).toString();
+        if(id.startsWith(QLatin1String("ytm:artist:")))id=id.mid(11);
+        if(QRegularExpression("^UC[A-Za-z0-9_-]{22}$").match(id).hasMatch())rows.append(row);
+    }
+    for(const auto &row:rows){
+        const auto map=row.toMap();
+        if(artistNameTokens(map.value("name").toString())==want)return map;
+    }
+    if(rows.isEmpty())return {};
+    const auto top=rows.first().toMap();
+    const auto got=artistNameTokens(top.value("name").toString());
+    if(got.isEmpty())return {};
+    // "and" carries no identity of its own.
+    QSet<QString> a,b;
+    for(const auto &t:want)if(t!=QLatin1String("and"))a.insert(t);
+    for(const auto &t:got)if(t!=QLatin1String("and"))b.insert(t);
+    if(a.isEmpty()||b.isEmpty())return {};
+    auto common=a;common.intersect(b);
+    const double overlap=double(common.size())/double(std::min(a.size(),b.size()));
+    return !common.isEmpty()&&overlap>=0.75?top:QVariantMap{};
+}
+}
+namespace {
 QVariantMap musicIntent(const QVariantMap &album,const QVariantMap &track,int number){
     const auto artists=track.value("artists",album.value("artists")).toStringList();
     const auto type=album.value("type").toString();
@@ -77,7 +127,7 @@ VinylCatalogueSource::VinylCatalogueSource(VinylLocalSource *local,VinylProvider
     });
     connect(local,&VinylLocalSource::importCompleted,this,&VinylCatalogueSource::importCompleted);
     connect(local,&VinylLocalSource::importProgress,this,&VinylCatalogueSource::importProgress);
-    connect(local,&VinylLocalSource::profileLeaving,this,[this]{cancelAll();m_albums.clear();m_videos.clear();m_remoteTracks.clear();emit profileLeaving();});
+    connect(local,&VinylLocalSource::profileLeaving,this,[this]{cancelAll();m_albums.clear();m_playbackTracks.clear();m_remoteTracks.clear();emit profileLeaving();});
     connect(local,&VinylLocalSource::profileEntered,this,&VinylCatalogueSource::profileEntered);
     connect(local,&VinylLocalSource::checkpointRequested,this,&VinylCatalogueSource::checkpointRequested);
     connect(local,&VinylLocalSource::shuttingDown,this,[this]{cancelAll();emit shuttingDown();});
@@ -93,10 +143,22 @@ void VinylCatalogueSource::setAlbums(const QVariantList &entries){
     m_local->setAlbums(entries);
     for(const auto &entry:entries){auto album=entry.toMap().value("payload").toMap().value("album").toMap();if(album.isEmpty())album=entry.toMap();if(!album.isEmpty())remember(album);}
 }
+void VinylCatalogueSource::registerRemoteAlbum(const QVariantMap &album){
+    if(album.value("origin")=="youtube-music")remember(album);
+}
 QVariantMap VinylCatalogueSource::remember(QVariantMap album){
     const auto id=album.value("id").toString();if(id.isEmpty())return album;
     auto prior=m_albums.value(id);
     if(prior.isEmpty())prior=m_albums.value(album.value("browseId").toString());
+    const bool historyPreview=album.value("historyPreview").toBool();
+    if(historyPreview && !prior.value("historyPreview").toBool() && !prior.value("tracks").toList().isEmpty()) {
+        // A history card is just one track; don't replace known release data.
+        for(const auto &value:album.value("tracks").toList()) {
+            const auto track=value.toMap();const auto key=track.value("id").toString();
+            if(!m_playbackTracks.contains(key))m_playbackTracks.insert(key,track);
+        }
+        return album;
+    }
     // Search summaries must not erase the release context of queued tracks.
     if(album.value("tracks").toList().isEmpty()&&!prior.value("tracks").toList().isEmpty()){
         auto complete=prior;
@@ -118,7 +180,7 @@ QVariantMap VinylCatalogueSource::remember(QVariantMap album){
         ++trackNumber;
         const auto track=item.toMap();const auto video=track.value("videoId").toString();
         if(QRegularExpression("^[A-Za-z0-9_-]{11}$").match(video).hasMatch()){
-            const auto key=track.value("id").toString();m_videos.insert(key,video);
+            const auto key=track.value("id").toString();m_playbackTracks.insert(key,track);
             m_remoteTracks.insert(key,musicIntent(album,track,trackNumber));
         }
     }
@@ -144,7 +206,40 @@ int VinylCatalogueSource::request(const QString &lane,const QString &operation,c
     // Recommendation destinations use the same provider namespace as search.
     // A summary need not have been opened (and registered) before navigation.
     if(operation=="album"&&!local&&remoteValue.startsWith("ytm:album:"))remoteValue=remoteValue.mid(10);
-    if((operation=="resolve"||operation=="resolveFallback"||operation=="relatedVideo")&&!local){remoteValue=m_videos.value(value);}
+    auto remoteOptions=options;
+    if((resolving||operation=="relatedVideo")&&!local){
+        remoteOptions.remove("audioTrack");remoteOptions.remove("musicVideoId");
+        auto track=m_playbackTracks.value(value);
+        const auto browseId=options.value("browseId").toString();
+        if(!browseId.isEmpty())for(const auto &entry:m_albums.value(browseId).value("tracks").toList()){
+            const auto contextual=entry.toMap();
+            if(contextual.value("id")==value){track=contextual;break;}
+        }
+        remoteValue=track.value("videoId").toString();
+        static const QRegularExpression youtubeId(QStringLiteral("^[A-Za-z0-9_-]{11}$"));
+        if(operation=="relatedVideo"){
+            const auto video=track.value("musicVideoId").toString();
+            if(youtubeId.match(video).hasMatch())remoteOptions["musicVideoId"]=video;
+        }else if(lane!="download"&&!value.startsWith("ytm:video:")&&!track.isEmpty()){
+            const auto audio=track.value("audioVideoId").toString();
+            if(youtubeId.match(audio).hasMatch())remoteValue=audio;
+            else if(track.value("seconds").toDouble()>0||track.value("videoType")=="MUSIC_VIDEO_TYPE_OMV")
+                remoteOptions["audioTrack"]=QVariantMap{{"title",track.value("title")},{"artists",track.value("artists")},
+                    {"artistIds",track.value("artistIds")},{"seconds",track.value("seconds")}};
+        }
+    }
+    if(resolving&&!local&&lane!="download"&&m_downloadedMusicResolver) {
+        auto downloaded=m_downloadedMusicResolver(remoteValue);
+        if(!downloaded.isEmpty()) {
+            downloaded["trackId"]=value;downloaded["provider"]="local";
+            m_pending.insert(lane,{id,-1,false,operation,value});
+            QTimer::singleShot(0,this,[this,lane,id,downloaded] {
+                if(!m_pending.contains(lane)||m_pending.value(lane).id!=id)return;
+                m_pending.remove(lane);emit completed(lane,id,downloaded,{});
+            });
+            return id;
+        }
+    }
     if(operation=="resolveVideo") {
         local=false;remoteValue=options.value("videoId").toString();
         if(!QRegularExpression("^[A-Za-z0-9_-]{11}$").match(remoteValue).hasMatch())return -1;
@@ -165,14 +260,14 @@ int VinylCatalogueSource::request(const QString &lane,const QString &operation,c
         m_pending.insert(lane,{id,transport,false,operation,value,true,{}});
         // Resolve, but do not play, YouTube while the preferred torrent gets its
         // short head start. Playback URLs remain ephemeral and request-scoped.
-        const int fallback=m_provider->request("playFallback","resolve",remoteValue);
+        const int fallback=m_provider->requestPayload("playFallback","resolve",remoteValue,remoteOptions);
         auto &pending=m_pending[lane];pending.fallbackTransportId=fallback;
         if(fallback<0){pending.fallbackReady=true;pending.fallbackError="The fallback source is unavailable.";}
         return id;
     }
     auto localOptions=options;
     if(local&&resolving)localOptions.remove("source");
-    const int transport=local?m_local->request(lane,operation,value,localOptions):m_provider->requestPayload(lane,operation=="resolveFallback"?"resolve":remoteOperation,remoteValue,options);
+    const int transport=local?m_local->request(lane,operation,value,localOptions):m_provider->requestPayload(lane,operation=="resolveFallback"?"resolve":remoteOperation,remoteValue,remoteOptions);
     if(transport<0)return -1;
     m_pending.insert(lane,{id,transport,local,operation,value});m_pending[lane].options=options;return id;
 }
@@ -308,9 +403,16 @@ void VinylCatalogueSource::acceptArtist(const QString &lane,const QVariant &data
     if(map.value("_stale").toBool())m_cached=true;
     if(lane=="artist-artwork"){loadArtwork(map);return;}
     if(lane=="artist"&&m_channel.isEmpty()){
-        QVariantList exact;for(const auto &row:map.value("artists").toList())if(row.toMap().value("name").toString().compare(m_artistIntent.value("name").toString(),Qt::CaseInsensitive)==0)exact.append(row);
-        if(exact.size()==1){openArtist(exact.first().toMap());return;}
-        m_artistError="Choose an artist from catalogue search to disambiguate this name.";emit artistChanged();return;
+        // Opened by name only: take the best catalogue match (see bestArtistCandidate). If nothing is
+        // plausible the page keeps its empty state; it never asks the listener to choose and says nothing.
+        const auto picked=bestArtistCandidate(m_artistIntent.value("name").toString(),map.value("artists").toList());
+        if(!picked.isEmpty()){
+            auto next=picked;
+            // Keep the credited name the listener opened, the catalogue supplies identity and cover.
+            if(next.value("name").toString().isEmpty())next["name"]=m_artistIntent.value("name");
+            openArtist(next);return;
+        }
+        emit artistChanged();return;
     }
     if(lane=="artist"){
         if(map.value("requestedChannelId").toString()!=m_channel){m_artistError="The catalogue returned a different artist.";emit artistChanged();return;}

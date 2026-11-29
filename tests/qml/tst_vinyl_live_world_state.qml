@@ -19,6 +19,7 @@ TestCase {
         property bool searchComplete: false
         property string searchQuery: ""
         property var results: []
+        property var activeQueueRow: null
         property int playingIndex: -1
         property var playingTrack: ({})
         property var playingEdition: ({})
@@ -39,6 +40,8 @@ TestCase {
     QtObject {
         id: fakeRecommendationService
         property int minimumArtists: 5
+        property bool profileActive: true
+        property string profileScope: "local"
         property var selectedArtists: []
         property var draftArtists: []
         property int beginTasteEditCalls: 0
@@ -52,6 +55,7 @@ TestCase {
         property var homeSections: []
         property var homeQuickPicks: []
         property var homeListeningCards: []
+        property var homeSourcePool: ({})
         property var homeCarouselItems: []
         property var artistResults: ({})
         function beginHomeVisit() {}
@@ -60,6 +64,7 @@ TestCase {
             draftArtists=selectedArtists.slice();
             onboardingState="editing";
         }
+        function cancelTasteEdit() { onboardingState = selectedArtists.length ? "answered" : "unanswered"; }
         function refreshHomeSelection() {}
     }
     QtObject {
@@ -110,6 +115,15 @@ TestCase {
     function album(id, title, origin) {
         return {id:id,title:title,origin:origin || "local",artists:["Artist"],artistIds:["artist"],year:2000,genre:"Jazz",tracks:[{id:id+"-song",title:"Song",artists:["Artist"],disc:1,number:1}]};
     }
+    function test_positionTickKeepsHomeRowsStable() {
+        // The array identity detects the expensive projection, not just equal output.
+        fakeSession.activeQueueRow={queueId:"q",editionId:"e",title:"Song"};
+        fakeSession.duration=120;
+        var before=viewData.homeRows;
+        fakeSession.position=1;
+        verify(viewData.homeRows===before);
+        fakeSession.activeQueueRow=null;
+    }
     function fixtureArtists() {
         return ["one","two","three","four","five"].map(function(id) {
             return {provider:"local",providerId:id,localId:id,name:"Artist "+id};
@@ -133,36 +147,70 @@ TestCase {
         fakeRecommendationService.homeQuickPicks=[{id:"quick-one",title:"Quick song",kind:"songs"}];
         fakeRecommendationService.homeListeningCards=[{id:"mix-one",title:"Daily mix",kind:"mixes"},
             {id:"radio-one",title:"Artist radio",kind:"radio"}];
+        fakeRecommendationService.homeSourcePool={};
         fakeRecommendationService.homeCarouselItems=fixtureCarouselItems(6);
         fakeTasteService.draftArtistCount=0;fakePickerData.pickerDraft=[];fakePickerData.pickerQuery="";
         viewData=factory.createObject(test);
         verify(viewData!==null);
     }
     function cleanup() { viewData.destroy();wait(0); }
+    function test_cached_compilation_never_heads_hero() {
+        const real = Array.from({length: 5}, (_, i) => ({id:"real-"+i, title:"Music "+i, artist:"Artist"}));
+        fakeRecommendationService.homeSourcePool = {charts: {
+            albums: [{id:"game", title:"Grand Theft Auto VI", artist:"Multi-interprètes"},
+                     {id:"various", title:"Compilation", artist:"Various Artists"}].concat(real),
+            artists: [{id:"game-artist", title:"Grand Theft Auto VI"}].concat(real)
+        }};
+        const albumHero = viewData.heroSlides.find(slide => slide.kind === "topAlbum");
+        const artistHero = viewData.heroSlides.find(slide => slide.kind === "topArtist");
+        verify(albumHero); compare(albumHero.item.id, "real-0"); compare(albumHero.item.rank, 1);
+        verify(artistHero); compare(artistHero.item.id, "real-0");
+        compare(albumHero.sideItems.map(item => item.id), ["real-1", "real-2", "real-3", "real-4"]);
+    }
     function test_homeDoesNotUseActiveLibraryFilter() {
         viewData.query="missing";
         compare(viewData.row("library",false).items.length,0);
         compare(viewData.homeRows.find(function(row){return row.key==="quick-picks";}).items[0].id,
             fakeRecommendationService.homeQuickPicks[0].id,"Home consumes the supplied quick picks");
-        compare(viewData.homeRows.find(function(row){return row.key==="mixes";}).items[0].id,
-            fakeRecommendationService.homeListeningCards[0].id,"Home consumes the supplied listening cards");
-        compare(viewData.homeRows.find(function(row){return row.key==="radio";}).items[0].id, "radio-one");
-        compare(viewData.homeRows.find(function(row){return row.key==="mixes";}).items.length, 1);
         verify(!viewData.homeRows.some(function(row){return ["library","saved-albums","saved-songs","saved-artists"].indexOf(row.key)>=0;}));
         compare(viewData.catalogue.homeRegion.length,0,"Home has no regional catalogue feed");
         compare(viewData.carouselSlides[0].title,"Spotlight 1");
     }
-    function test_artistPickerRequiresFiveAndHasNoSkip() {
+    function test_homeMixesAndRadioMergesListeningCards() {
+        var mix = fakeRecommendationService.homeListeningCards[0];
+        var station = fakeRecommendationService.homeListeningCards[1];
+        var secondMix = {id:"mix-two",title:"Discovery mix",kind:"mixes"};
+        fakeRecommendationService.homeListeningCards = [station, mix, secondMix];
+        var rows = viewData.homeRows.filter(row => ["mixes", "radio", "mixes-radio"].includes(row.key));
+        compare(rows.map(row => row.key), ["mixes-radio"], "Home must merge the two listening rows");
+        compare(rows[0].title, "Mixes & radio");
+        compare(rows[0].items.map(item => item.id), [mix.id, secondMix.id, station.id]);
+        compare(viewData.row("mixes-radio", true).items.length, 3, "See all resolves the merged row");
+
+        fakeRecommendationService.homeListeningCards = [station];
+        compare(viewData.row("mixes-radio", true).items[0].id, station.id, "The row can start with stations only");
+        fakeRecommendationService.homeListeningCards = [];
+        verify(!viewData.homeRows.some(row => row.key === "mixes-radio"));
+    }
+    function test_houseListeningRowKeepsItsTrackingMetadataWhenOrderingItems() {
+        fakeRecommendationService.homeSourcePool = {rows:[{key:"mixes-radio",title:"Mixes & radio",
+            items:fakeRecommendationService.homeListeningCards.slice().reverse()}]};
+        var row = viewData.v1HomeRows[0];
+        compare(row.key, "v1:mixes-radio");
+        compare(row.sectionId, "mixes-radio");
+        compare(row.profileGeneration, viewData.recommendationProfileGeneration());
+        verify(row.recommendation);
+        compare(row.items.map(item => item.id), ["mix-one", "radio-one"]);
+    }
+    function test_artistPickerSavesOneOrCancelsWithoutSaving() {
         var picker=pickerFactory.createObject(test);
         verify(picker!==null);
         var done=findChild(picker,"vinylPickerDone");
         verify(done!==null);
         verify(!done.enabled);
-        fakeTasteService.draftArtistCount=4;
-        verify(!done.enabled);
-        fakeTasteService.draftArtistCount=5;
+        verify(findChild(picker,"vinylPickerCancel").enabled);
+        fakeTasteService.draftArtistCount=1;
         verify(done.enabled);
-        compare(findChild(picker,"vinylPickerSkip"),null);
         picker.destroy();
     }
     function test_eachTabRestoresOwnQueryKindSortAndMode() {
@@ -231,17 +279,40 @@ TestCase {
         viewData.restoreBrowseState(libraryRoute);compare(viewData.query,"Alpha");
         viewData.selectTab("discover");compare(viewData.query,"Remote");compare(viewData.albums[0].id,"remote");
     }
-    function test_homeGateAndRecommendationsUseSuppliedServiceData() {
+    function test_homeRecommendationsUseSuppliedServiceData() {
         verify(viewData.canEnterVinyl);
         compare(viewData.homeQuickPicks[0].id,"quick-one");
         compare(viewData.homeListeningCards[0].id,"mix-one");
         verify(viewData.homeRows.some(function(row){return row.key==="taste-artists";}));
         fakeRecommendationService.selectedArtists=fixtureArtists().slice(0,4);
-        verify(!viewData.canEnterVinyl,"four saved artists must not pass the five artist gate");
-        compare(viewData.homeRows.length,0);
-        compare(viewData.carouselSlides.length,0);
+        verify(viewData.canEnterVinyl);
+        verify(viewData.homeRows.some(function(row){return row.key==="taste-artists";}));
         fakeRecommendationService.selectedArtists=fixtureArtists();
         verify(viewData.canEnterVinyl);
+    }
+    function test_artistChoicesNeverBlockAccessOrAutomaticallyOpenPicker() {
+        viewData.selectTab("home");
+        fakeRecommendationService.selectedArtists=[];
+        fakeRecommendationService.onboardingState="unanswered";
+        wait(0);
+        verify(viewData.canEnterVinyl);
+        verify(!viewData.tastePickerOpen);
+        compare(fakeRecommendationService.beginTasteEditCalls,0);
+        viewData.beginTasteEdit();
+        verify(viewData.tastePickerOpen);
+        viewData.cancelTasteEdit();
+        verify(!viewData.tastePickerOpen);
+        for (var count of [1,4,5]) {
+            fakeRecommendationService.selectedArtists=fixtureArtists().slice(0,count);
+            fakeRecommendationService.onboardingState="answered";
+            verify(viewData.canEnterVinyl);
+            verify(!viewData.tastePickerOpen);
+            viewData.beginTasteEdit();
+            verify(viewData.tastePickerOpen);
+            viewData.cancelTasteEdit();
+            verify(!viewData.tastePickerOpen);
+            compare(viewData.picks.length,count);
+        }
     }
     function test_yourArtistsSeeAllOpensTasteEditorAndPreservesPicks() {
         viewData.selectTab("home");

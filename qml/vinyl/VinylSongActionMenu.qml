@@ -12,6 +12,12 @@ Item {
     property real spacing: 7
     property Item collectionHost: null
     property Item personalHost: null
+    property Item playHost: null
+    property bool keepTrackActionSlots: false
+    // Hosts that move a group elsewhere (the song page puts Download/Like on its
+    // player bar and drops the collections button) switch it off here.
+    property bool showTrackActions: true
+    property bool showCollections: true
     property Item playlistHost: null
     property Item lyricsHost: null
     property Item notesHost: null
@@ -77,8 +83,12 @@ Item {
             return false
         }
     }
+    readonly property bool downloadSupported: root.songData
+        && root.songData.canDownloadPlayingSong === true && root.hasMethod("downloadPlayingSong")
+        && root.playingTrackAvailable
+    readonly property bool currentSongDownloaded: root.songData && root.songData.downloadedPlayingSong === true
     readonly property bool videoShown: songData && songData.videoShown === true
-    readonly property bool hasActions: root.showPlay || root.canToggleSaved
+    readonly property bool hasActions: root.showPlay || root.canToggleSaved || root.downloadSupported
                                                   || root.canAddToPlaylist
                                                   || root.showReaderTools || root.showLyricsTools
     readonly property bool playEnabled: root.showPlay && root.playingTrackAvailable
@@ -127,6 +137,8 @@ Item {
         property string symbol: ""
         property string label: ""
         property bool selected: false
+        // An unavailable action is quiet glass at 0.34 opacity, never the gold selected state.
+        readonly property bool lit: selected && enabled
         property bool loading: false
         property url iconSource: ""
         width: visible ? (control.label.length ? Math.max(34, caption.implicitWidth + (control.iconSource.toString().length || control.symbol.length ? 40 : 22)) : 34) : 0
@@ -136,10 +148,12 @@ Item {
         accessibleDescription: root.viewedTitle.length > 0
                                ? qsTr("For %1").arg(root.viewedTitle) : ""
         Rectangle {
+            objectName: control.objectName + "Fill"
             anchors.fill: parent
             radius: 10
-            color: control.interactionActive || control.selected ? theme.glassHi : theme.glassTint
-            border.color: theme.edge
+            // House selected treatment (VinylWorldButton): gold fill, dark glyph and text.
+            color: control.lit ? theme.gold : control.interactionActive ? theme.glassHi : theme.glassTint
+            border.color: control.lit ? theme.gold : theme.edge
         }
         VinylControlIcon {
             objectName: control.objectName + "Glyph"
@@ -149,7 +163,7 @@ Item {
             height: 17
             visible: !control.loading && !control.iconSource.toString().length && control.symbol.length > 0
             symbol: control.symbol
-            color: control.selected ? theme.gold : theme.inkDim
+            color: control.lit ? theme.biblioWashBottom : theme.ink
         }
         Image {
             x: control.label.length ? 10 : (parent.width - width) / 2
@@ -159,7 +173,7 @@ Item {
             sourceSize: Qt.size(17, 17)
             visible: !control.loading && control.iconSource.toString().length > 0
             source: control.iconSource
-            opacity: control.selected ? 1 : 0.75
+            opacity: 1
         }
         Text {
             id: caption
@@ -167,9 +181,10 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             x: control.iconSource.toString().length || control.symbol.length ? 34 : 11
             text: control.label
-            color: control.selected ? theme.gold : theme.inkDim
+            color: control.lit ? theme.biblioWashBottom : theme.ink
             font.family: theme.ui
             font.pixelSize: 12
+            font.weight: control.lit ? Font.DemiBold : Font.Normal
         }
         BusyIndicator {
             anchors.centerIn: parent
@@ -188,16 +203,27 @@ Item {
             visible: root.visible
             spacing: root.spacing
             Action {
+                parent: root.playHost || personalActions
                 objectName: "vinylSongPlay"
-                visible: root.showPlay
+                visible: root.showPlay && root.visible
                 enabled: root.playEnabled
                 symbol: "playViewed"
                 accessibleName: qsTr("Play viewed song")
                 onTriggered: root.playRequested()
             }
             Action {
+                objectName: "vinylSongDownload"
+                visible: root.showTrackActions && (root.keepTrackActionSlots || root.downloadSupported || root.currentSongDownloaded)
+                enabled: root.downloadSupported && !root.currentSongDownloaded
+                iconSource: root.currentSongDownloaded ? "../../assets/icons/lucide/circle-check.svg"
+                                                       : "../../assets/icons/download.svg"
+                accessibleName: root.currentSongDownloaded ? qsTr("Downloaded") : qsTr("Download")
+                onTriggered: root.invokeCurrentSong("downloadPlayingSong")
+            }
+            Action {
                 objectName: "vinylSongSave"
-                visible: root.canToggleSaved
+                visible: root.showTrackActions && (root.keepTrackActionSlots || root.canToggleSaved)
+                enabled: root.canToggleSaved
                 symbol: root.currentSongSaved ? "saved" : "save"
                 selected: root.currentSongSaved
                 accessibleName: root.currentSongSaved ? qsTr("Unsave") : qsTr("Save")
@@ -210,16 +236,20 @@ Item {
             visible: root.visible
             Action {
                 objectName: "vinylSongPlaylist"
-                visible: root.canAddToPlaylist
-                iconSource: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#c7c0b4" stroke-width="1.7" stroke-linecap="round"><path d="M3 5h13M3 10h9M3 15h6M17 12v9M12.5 16.5h9"/></svg>')
+                visible: root.keepTrackActionSlots || root.canAddToPlaylist
+                enabled: root.canAddToPlaylist
+                iconSource: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#f7f7f5" stroke-width="1.7" stroke-linecap="round"><path d="M3 5h13M3 10h9M3 15h6M17 12v9M12.5 16.5h9"/></svg>')
                 accessibleName: qsTr("Add to playlist")
+                ToolTip.text: qsTr("Add to playlist")
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
                 onTriggered: root.invokeCurrentSong("addPlayingSongToPlaylist")
             }
         }
         Row {
             id: collectionActions
             parent: root.collectionHost || inlineActions
-            visible: root.visible
+            visible: root.visible && root.showCollections
             AddToCollectionsButton {
                 objectName: "vinylSongAddToCollections"
                 reference: CollectionsReferences.song(root.songData)
@@ -239,7 +269,10 @@ Item {
                 Action {
                     objectName: "vinylBarLyrics"
                     visible: root.showLyricsTools
-                    iconSource: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#c7c0b4" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4zM7 8h10M7 12h7"/></svg>')
+                    iconSource: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="' + (selected ? theme.biblioWashBottom : theme.ink) + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4zM7 8h10M7 12h7"/></svg>')
+                    ToolTip.text: enabled ? qsTr("Lyrics") : qsTr("No lyrics available for this song")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
                     label: qsTr("Lyrics")
                     accessibleName: !root.songData.hasLyrics && root.songData.lyricsError ? qsTr("Retry lyrics") : qsTr("Lyrics")
                     enabled: !!root.songData.hasLyrics || !!root.songData.lyricsError
@@ -259,6 +292,9 @@ Item {
                     accessibleName: root.songData.manualNoteLine >= 0 ? qsTr("Resume automatic annotations") : qsTr("Automatic annotations")
                     enabled: !!root.songData.hasNotes
                     selected: !!root.songData.autoNotes && root.songData.manualNoteLine < 0 && !!root.songData.lyricsShown
+                    ToolTip.text: enabled ? qsTr("Annotations") : qsTr("No annotations available for this song")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
                     onTriggered: root.invokeCurrentSong("toggleNotes")
                 }
             }

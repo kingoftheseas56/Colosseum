@@ -18,6 +18,9 @@
 // "www.YTS.MX.jpg" from the Slice 1 Spider-Man fixture is the guard's proof.
 
 #include "engine/VaultEnricher.h"
+#include "engine/VaultShelfEnrichment.h"
+#include "engine/VaultConfig.h"
+#include "engine/CbzArchive.h"
 #include "engine/ComicCoverId.h"
 #include "engine/VaultBookCoverProvider.h"
 #include "engine/VaultIndex.h"
@@ -27,6 +30,9 @@
 #include <QBuffer>
 #include <QFile>
 #include <QImage>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <QThreadPool>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -145,7 +151,10 @@ private slots:
     void pick_cover_entry_prefers_cover_then_first();
     void read_comic_facts_from_real_cbz();
     void corrupt_cbz_is_error_not_wedge();
+    void rar_pages_survive_bad_cover_and_literal_entry_names();
+    void rar_page_preserves_utf8_and_at_prefix();
     void read_book_facts_and_provider();
+    void progressive_epub_merge_preserves_current_identity_and_omits_removed_rows();
     void coverless_epub_is_valid_gradient_fallback();
     void corrupt_epub_is_error_not_wedge();
     void non_epub_book_stays_filename_honest();
@@ -174,6 +183,67 @@ private slots:
     void enrich_adopts_decodable_poster_jpg_as_group_cover();
 };
 
+void tst_vault_enricher::progressive_epub_merge_preserves_current_identity_and_omits_removed_rows()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    VaultConfig config(tmp.path());
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultShelfEnrichment enrichment(&index, &config, this);
+    auto makeBook = [&](const QString& id) {
+        VaultIndex::FileRow row;
+        row.id = id;
+        row.rootPath = tmp.path();
+        row.path = tmp.filePath(id + QStringLiteral(".epub"));
+        row.groupKey = row.subtreePath = row.path;
+        row.displayTitle = id;
+        row.kind = QStringLiteral("book");
+        if (!writeEpub(row.path, true))
+            return VaultIndex::FileRow{};
+        const QFileInfo file(row.path);
+        row.size = file.size();
+        row.mtimeMs = file.lastModified().toMSecsSinceEpoch();
+        return row;
+    };
+    auto first = makeBook(QStringLiteral("book1"));
+    const auto removed = makeBook(QStringLiteral("book2"));
+    QVERIFY(!first.id.isEmpty());
+    QVERIFY(!removed.id.isEmpty());
+    QVERIFY(index.publish({first, removed}));
+
+    // Keep the disk job queued while the owner commits newer facts.
+    auto* pool = QThreadPool::globalInstance();
+    const int previous = pool->maxThreadCount();
+    pool->setMaxThreadCount(1);
+    QSemaphore active, release;
+    pool->start([&] { active.release(); release.acquire(); });
+    const auto restore = qScopeGuard([&] {
+        release.release();
+        pool->waitForDone();
+        pool->setMaxThreadCount(previous);
+    });
+    QVERIFY(active.tryAcquire(1, 1000));
+    QSignalSpy drained(&enrichment, &VaultShelfEnrichment::drained);
+    enrichment.enqueue({first, removed});
+    QTest::qWait(250);
+
+    first.identityId = QStringLiteral("biblio:manual");
+    first.identitySource = QStringLiteral("BIBLIO");
+    first.identityState = QStringLiteral("manual");
+    first.identityTitle = QStringLiteral("Retain this identity");
+    first.progressed = true;
+    QVERIFY(index.publish({first}));
+    release.release();
+
+    QTRY_VERIFY_WITH_TIMEOUT(!drained.isEmpty(), 5000);
+    const auto updated = index.rowForId(first.id);
+    QCOMPARE(updated.coverRef, QStringLiteral("OPS/images/cover.png"));
+    QCOMPARE(updated.identityId, first.identityId);
+    QCOMPARE(updated.identityTitle, first.identityTitle);
+    QVERIFY(updated.progressed);
+    QVERIFY(index.rowForId(removed.id).id.isEmpty());
+}
+
 void tst_vault_enricher::pick_cover_entry_prefers_cover_then_first()
 {
     QCOMPARE(VaultEnricher::pickCoverEntry(
@@ -198,6 +268,55 @@ void tst_vault_enricher::corrupt_cbz_is_error_not_wedge()
     QVERIFY(!f.ok); // honest error state, no crash, no hang
     QCOMPARE(f.pages, 0);
     QVERIFY(!f.errorDetail.isEmpty());
+}
+
+void tst_vault_enricher::rar_pages_survive_bad_cover_and_literal_entry_names()
+{
+    const QString rar = mediaFixture(QStringLiteral("rar-pages.cbr"));
+    const auto facts = VaultEnricher::readComicFacts(rar);
+    if (facts.errorState == QLatin1String("archive-unavailable"))
+        QSKIP("No supported RAR helper on this host");
+    QVERIFY2(facts.ok, qPrintable(facts.errorDetail));
+    QCOMPARE(facts.pages, 5);
+    QCOMPARE(facts.errorState, QStringLiteral("cover-unreadable"));
+    QVERIFY(facts.coverEntry.isEmpty());
+
+    MangaTankoban::ComicArchive::Error error;
+    const auto literal = MangaTankoban::ComicArchive::readEntry(rar, QStringLiteral("nested/page[2].png"), &error);
+    QVERIFY2(!literal.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(QImage::fromData(literal).size(), QSize(4, 6));
+    const auto other = MangaTankoban::ComicArchive::readEntry(rar, QStringLiteral("nested/page2.png"), &error);
+    QVERIFY2(!other.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(QImage::fromData(other).size(), QSize(8, 9));
+
+    VaultIndex::FileRow rarRow;
+    rarRow.id = "rar-id";
+    rarRow.groupKey = "comic-group";
+    VaultEnricher::applyComicFacts(rarRow, facts);
+    QCOMPARE(rarRow.id, "rar-id");
+    QCOMPARE(rarRow.groupKey, "comic-group");
+    QCOMPARE(rarRow.pages, 5);
+    QCOMPARE(rarRow.errorState, QStringLiteral("cover-unreadable"));
+    QVERIFY(VaultEnricher::readComicFacts(tinyCbz()).ok);
+}
+
+void tst_vault_enricher::rar_page_preserves_utf8_and_at_prefix()
+{
+#ifdef Q_OS_WIN
+    if (!QFileInfo::exists(QStringLiteral("C:/Program Files/7-Zip/7z.exe")))
+        QSKIP("The Windows UTF-8 fallback is unavailable on this host");
+#endif
+    const QString rar = mediaFixture(QStringLiteral("rar-utf8-page.cbr"));
+    MangaTankoban::ComicArchive::Error error;
+    const auto pages = MangaTankoban::ComicArchive::imageEntries(rar, &error);
+    if (error.state == QLatin1String("archive-unavailable"))
+        QSKIP("No supported RAR helper on this host");
+    QVERIFY2(!pages.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(pages.size(), 1);
+    QCOMPARE(pages.first().name, QString::fromUtf8("@\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x9a\x80.png"));
+    const auto data = MangaTankoban::ComicArchive::readEntry(rar, pages.first().name, &error);
+    QVERIFY2(!data.isEmpty(), qPrintable(error.detail));
+    QCOMPARE(QImage::fromData(data).size(), QSize(2, 3));
 }
 
 void tst_vault_enricher::read_book_facts_and_provider()

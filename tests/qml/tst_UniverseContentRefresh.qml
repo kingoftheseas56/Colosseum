@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../qml/UniverseContentApi.js" as ContentApi
+import "../../qml/Universes.js" as Universes
 import "../../qml/OnePieceEastBlueData.js" as Story
 import "../../qml/OnePieceEastBlueAtlasData.js" as Atlas
 import "../../qml/UniverseExtApi.js" as Extension
@@ -53,6 +54,37 @@ TestCase {
         Extension.load("com.colosseum.universe.onepiece", function(value) { result = value })
         compare(result.title, "Revision B")
         compare(result.sections[0].entries[0].id, "tt0814243")
+    }
+    function test_nativePageRoutesSurviveOlderRoster() {
+        documents = { "universes-roster": {
+            universes: [{ name: "One Piece", category: "onepiece", sagaGrid: { works: [] } }],
+            archive: [
+                { name: "Percy Jackson", category: "saga", sagaGrid: { works: [] }, blurb: "Refreshed description" },
+                { name: "Dune", category: "saga", sagaGrid: { works: [] } },
+                { name: "Lord of the Rings", category: "saga", sagaGrid: { works: [] } },
+                { name: "A Song of Ice and Fire", category: "saga", sagaGrid: { works: [] } }
+            ],
+            PRIMARY: { "Percy Jackson": ["books", "series"] },
+            MARKS: { "Slow Horses": ["slow-horses.svg", "wide"], "Dune": ["dune.png", "wide"] }
+        } }
+        ContentApi.reload()
+        var roster = Universes.worldRoster([{ extensionId: "fixture.percy", name: "Percy Jackson" }])
+        var nativeNames = ["Dexter", "Slow Horses", "Percy Jackson", "Dune", "Lord of the Rings", "A Song of Ice and Fire"]
+        for (var i = 0; i < nativeNames.length; i++) {
+            var name = nativeNames[i]
+            var matches = roster.filter(function(entry) { return entry.name === name })
+            compare(matches.length, 1, name)
+            compare(matches[0].page, "wizarding", name)
+            compare(Universes.configFor(name).standardPage, "wizarding", name)
+        }
+        compare(Universes.configFor("Percy Jackson").blurb, "Refreshed description")
+        compare(Universes.configFor("Attack on Titan").standardPage, "animeUniverse")
+        compare(roster.find(function(entry) { return entry.name === "Attack on Titan" }).page, "animeUniverse")
+        // an older package neither drops a bundled mark nor brings the retired stand-in back
+        verify(Universes.markFor("Dexter").logo.indexOf("marks/dexter.svg") >= 0)
+        verify(Universes.markFor("Slow Horses").logo.indexOf("marks/slow-horses.png") >= 0)
+        verify(Universes.filterRoster(roster, "books").some(function(entry) { return entry.name === "Slow Horses" }))
+        compare(roster.find(function(entry) { return entry.name === "One Piece" }).page, "saga")
     }
     function test_changedTemplatesCompile() {
         var files = ["CosmereUniversePage", "DCAUUniversePage", "DCAUWorldPage", "GalaxyUniversePage",

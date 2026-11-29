@@ -790,6 +790,8 @@ qt_add_executable(colosseum
     torrent/BookTorrents.h
     torrent/AudiobookTorrents.cpp
     torrent/AudiobookTorrents.h
+    vinyl/VinylAlbumTorrents.cpp
+    vinyl/VinylAlbumTorrents.h
     torrent/ComicTorrentRanker.cpp
     torrent/ComicTorrentRanker.h
     torrent/ComicEditionIdentity.cpp
@@ -981,6 +983,8 @@ target_sources(colosseum PRIVATE
         engine/VaultConfig.h
         engine/VaultScanner.cpp        # cancellable off-thread census + aggregate publish (Slice 4/11)
         engine/VaultScanner.h
+        engine/VaultInterpretation.cpp
+        engine/VaultInterpretation.h
         engine/VaultLibrary.cpp        # thin QML read-model over VaultIndex — the Vault presentation seam (Slice 10)
         engine/VaultLibrary.h
         engine/VaultBrowseAway.cpp     # browse-projection away propagation + offline fallback (browse-face execution plan Slice 6)
@@ -995,7 +999,8 @@ target_sources(colosseum PRIVATE
         engine/VaultWatcher.h
         engine/VaultDownloadsRoot.cpp  # synthetic downloads root — derives FileRows from backbones (Slice 18)
         engine/VaultDownloadsRoot.h
-        engine/VaultEnricher.cpp       # cover/duration enrichment — app-wired for comic covers (Slice 12)
+        engine/VaultEnricher.cpp       # cover/duration enrichment
+        engine/VaultShelfEnrichment.cpp # progressive EPUB and video artwork
         engine/VaultEnricher.h
         # ── Vault browse artwork (browse-artwork execution plan, Slices 1-3, 2026-08-13): the
         # resolver ladder VaultLibrary now composes for browseAt()/items()/series() cover projection ──
@@ -2841,6 +2846,8 @@ add_executable(lanista_harness
     engine/VaultIndex.h
     engine/VaultScanner.cpp
     engine/VaultScanner.h
+    engine/VaultInterpretation.cpp
+    engine/VaultInterpretation.h
     engine/VaultConfig.cpp
     engine/VaultConfig.h
     engine/VaultIdentity.cpp
@@ -3398,6 +3405,7 @@ target_sources(colosseum PRIVATE
     vinyl/VinylMusicMetadata.h vinyl/VinylMusicMetadata.cpp
     vinyl/VinylCatalogueSource.h vinyl/VinylCatalogueSource.cpp
     vinyl/VinylProvider.h
+    vinyl/VinylResolverAddon.h vinyl/VinylResolverAddon.cpp
     vinyl/VinylTorrentProvider.h vinyl/VinylTorrentProvider.cpp
     torrent/MusicTorrentMatcher.h torrent/MusicTorrentMatcher.cpp
     torrent/MusicTorrentQueryPlanner.h torrent/MusicTorrentQueryPlanner.cpp)
@@ -3426,10 +3434,15 @@ add_custom_command(TARGET colosseum POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/vinyl/provider.py" "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl/provider.py"
     VERBATIM)
 if(COLOSSEUM_VINYL_RUNTIME_DIR)
+    set(vinyl_runtime_guard "${CMAKE_CURRENT_SOURCE_DIR}/bootstrap/verify_vinyl_catalogue_runtime.cmake")
+    include("${vinyl_runtime_guard}")
+    colosseum_assert_split_vinyl_runtime("${COLOSSEUM_VINYL_RUNTIME_DIR}")
     if(NOT EXISTS "${COLOSSEUM_VINYL_RUNTIME_DIR}/python.exe" AND WIN32)
         message(FATAL_ERROR "COLOSSEUM_VINYL_RUNTIME_DIR must contain the prepared python.exe")
     endif()
     add_custom_command(TARGET colosseum POST_BUILD
+        COMMAND ${CMAKE_COMMAND} "-DVINYL_RUNTIME_TREE=${COLOSSEUM_VINYL_RUNTIME_DIR}" -P "${vinyl_runtime_guard}"
+        COMMAND ${CMAKE_COMMAND} "-DVINYL_RUNTIME_TREE=$<TARGET_FILE_DIR:colosseum>/scripts/vinyl/runtime" -P "${vinyl_runtime_guard}"
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${COLOSSEUM_VINYL_RUNTIME_DIR}" "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl/runtime"
         VERBATIM)
 endif()

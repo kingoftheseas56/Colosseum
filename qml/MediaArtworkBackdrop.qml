@@ -8,14 +8,18 @@ Item {
     property bool tallFixture: false
     property url source
     property bool wallpaperFallbackEnabled: true
+    // Optional flat color when neither artwork nor wallpaper is supplied.
+    property color emptyColor: "transparent"
+    readonly property bool flatBackdrop: root.emptyColor.a > 0 && !root.artistSkinActive
+        && root.source.toString() === "" && root.fallbackSource === ""
     property bool recoverMissingArtwork: false
     property var contentStore: typeof Content !== "undefined" ? Content : null
-    readonly property string bundledFallbackSource: Qt.resolvedUrl("../assets/wallpaper/cold-ripple.jpg")
+    readonly property string bundledFallbackSource: Qt.resolvedUrl("../assets/wallpaper/colosseum-tide.jpg")
     readonly property string fallbackSource: {
         if (!root.wallpaperFallbackEnabled) return ""
         if (root.contentStore) {
             const remote = (root.contentStore.generation,
-                            root.contentStore.assetUrl("assets/wallpaper/cold-ripple.jpg"))
+                            root.contentStore.assetUrl("assets/wallpaper/colosseum-tide.jpg"))
             if (remote) return remote
         }
         return root.bundledFallbackSource
@@ -38,14 +42,14 @@ Item {
     }
     Rectangle {
         anchors.fill: parent
-        color: "#05060a"
+        color: root.flatBackdrop ? root.emptyColor : "#05060a"
     }
 
     // Standard Album / Song / World single-source backdrop
     Item {
         id: standardBackdrop
         anchors.fill: parent
-        visible: !root.artistSkinActive
+        visible: !root.artistSkinActive && !root.flatBackdrop
         readonly property bool useFallback: root.recoverMissingArtwork && root.wallpaperFallbackEnabled
             && (!root.source.toString() || art.status === Image.Error)
         readonly property bool softwareRendering: (root.recoverMissingArtwork || !root.wallpaperFallbackEnabled)
@@ -88,16 +92,32 @@ Item {
             brightness: 0
             saturation: root.tallFixture ? -0.12 : -0.24
         }
+        // Same rule as the wallpaper vignette (Main.qml WallpaperVeil): measure the artwork's
+        // brightness and deepen the wash on bright covers so the page's light text stays readable
+        // (Hemanth 2026-11-29, Dexter: Season 1 on a near-white cover). Dark covers (luma <= 0.40)
+        // keep the baseline wash exactly; the extra ramps to full at luma 0.75.
+        WallpaperLuma {
+            id: artLuma
+            objectName: "vinylBackdropLuma"
+            visible: false
+            source: standardBackdrop.visible ? standardBackdrop.shownArt.source : ""
+        }
         Rectangle {
+            id: wash
+            objectName: "vinylBackdropWash"
+            property real extra: 0.36 * Math.max(0, Math.min(1, (artLuma.luma - 0.40) / 0.35))
+            Behavior on extra { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+            readonly property real topAlpha: Math.min(0.80, (root.wordsShown ? 0.60 : 0.42) + extra)
+            readonly property real bottomAlpha: Math.min(0.90, (root.wordsShown ? 0.84 : 0.76) + extra)
             anchors.fill: parent
             gradient: Gradient {
                 GradientStop {
                     position: 0
-                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, root.wordsShown ? 0.60 : 0.42)
+                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, wash.topAlpha)
                 }
                 GradientStop {
                     position: 1
-                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, root.wordsShown ? 0.84 : 0.76)
+                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, wash.bottomAlpha)
                 }
             }
         }

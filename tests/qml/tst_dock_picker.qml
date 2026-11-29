@@ -47,6 +47,7 @@ Item {
         SignalSpy { id: wallpapers; target: suite.bar; signalName: "pickerWallpaperRequested" }
         SignalSpy { id: files; target: suite.bar; signalName: "openMediaClicked" }
         SignalSpy { id: sessions; target: suite.bar; signalName: "switchRequested" }
+        SignalSpy { id: vinylHud; target: suite.bar; signalName: "vinylHudClicked" }
 
         function init() {
             root.width = 1280
@@ -552,10 +553,58 @@ Item {
             verify(findChild(bar, "taskbarToggleAction").activeFocus)
         }
 
+        function test_vinylPlayerContext() {
+            const dock = findChild(bar, "taskbarDock")
+            const closedWidth = bar.closedWidth
+            verify(!findChild(bar, "taskbarVinylHud"))
+            bar.vinylHudAvailable = true
+            const button = findChild(bar, "taskbarVinylHud")
+            verify(button && button.visible)
+            const action = findChild(button, "taskbarVinylHudAction")
+            const underline = findChild(button, "taskbarVinylHudUnderline")
+            const dot = findChild(button, "taskbarVinylHudPlayingDot")
+            compare(bar.closedWidth, closedWidth + 60)
+            tryCompare(dock, "width", closedWidth + 60)
+            compare(button.width, 46)
+            compare(button.height, 46)
+            const downloads = findChild(bar, "taskbarDownloads")
+            compare(button.x, downloads.x + downloads.width + 14)
+
+            compare(button.opacity, 0.4)
+            compare(action.accessibleName, "Player, nothing playing")
+            verify(!button.enabled && !underline.visible && !dot.visible)
+            vinylHud.clear()
+            mouseClick(button)
+            compare(vinylHud.count, 0)
+
+            bar.vinylHasMedia = true
+            compare(button.opacity, 1)
+            compare(action.accessibleName, "Player")
+            bar.vinylPlaying = true
+            compare(action.accessibleName, "Player, playing")
+            verify(dot.visible && !underline.visible)
+            mouseClick(button)
+            compare(vinylHud.count, 1)
+            bar.vinylHudOpen = true
+            verify(underline.visible && !dot.visible)
+            action.forceActiveFocus(Qt.TabFocusReason)
+            verify(action.activeFocus)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Enter)
+            keyClick(Qt.Key_Space)
+            compare(vinylHud.count, 4)
+
+            bar.vinylHudAvailable = false
+            verify(!button.visible && !findChild(bar, "taskbarVinylHud"))
+            compare(bar.closedWidth, closedWidth)
+            tryCompare(dock, "width", closedWidth)
+        }
+
         function test_downloadsDockCloseRespectsInput() {
             const button = findChild(bar, "taskbarDownloads")
             const action = findChild(button, "taskbarDownloadsAction")
-            const ring = findChild(button, "focusRingStroke")
+            // KeyboardAction builds its ring only while shown: look it up live.
+            const ring = { get visible() { const r = findChild(button, "focusRingStroke"); return !!r && r.visible } }
             verify(button.visible && action && ring)
             verify(waitForRendering(bar))
             bar.downloadsClicked.connect(() => { bar.downloadsActive = !bar.downloadsActive })
@@ -588,7 +637,8 @@ Item {
             const panel = createTemporaryObject(collectionsComponent, scene)
             verify(panel)
             const action = findChild(bar, "taskbarCollectionsAction")
-            const ring = findChild(action, "focusRingStroke")
+            // KeyboardAction builds its ring only while shown: look it up live.
+            const ring = { get visible() { const r = findChild(action, "focusRingStroke"); return !!r && r.visible } }
             verify(waitForRendering(bar))
             bar.collectionsActive = Qt.binding(() => panel.showing)
             bar.collectionsClicked.connect(viaPointer => {

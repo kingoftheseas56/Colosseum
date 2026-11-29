@@ -2,6 +2,8 @@
 
 This file guides contributors and coding agents working in Colosseum. The instructions are self-contained and do not require access to private tools, accounts, or project memory.
 
+> **UI work on every platform:** **The first rule is to reuse, repurpose, or extend existing Colosseum QML wherever it fits.** Every agent and contributor must read the [Colosseum UI Manifesto](docs/ui-manifesto.md) in full before working on UI.
+
 ## Authority
 - Follow the current task and repository contribution requirements first.
 - Use repository files, current source, and documented decisions as shared evidence. Consult relevant documentation, issues, pull requests, or Git history when earlier decisions materially affect the task; do not require private memory integrations.
@@ -49,7 +51,13 @@ This file guides contributors and coding agents working in Colosseum. The instru
 - Prefer C++ for durable backend/business machinery and QML for presentation and interaction, while respecting current ownership where migration has not occurred.
 - Reuse house QML for every new or reworked page (Hemanth, 2026-11-17: "always reuse, repurpose and rework established and existing QML"). Use the existing page shell, grid (`CataloguePosterGrid`), tile (`CataloguePosterCard`), filter/dropdown (`DiscoverPicker`) and scroll bar (`HouseScrollBar`) instead of hand-rolled equivalents. When one lacks something, add a small generic opt-in property whose default leaves every other world unchanged; never fork a parallel component.
 
+## UI design
+- Reuse established Colosseum QML controls for visible actions. When a stock Qt Quick Control supplies the interaction, give its visible surface Colosseum styling for typography, shape, spacing, and interaction states.
+- Match the surrounding world's action hierarchy. Give the primary action the strongest emphasis and use quieter house controls for secondary actions such as switching sources. Keep keyboard focus and touch targets clear.
+- Check the rendered control on its actual page, at the supported widths the change affects. For a toggle, check both labels and verify that focus and activation work in both states.
+
 ## Read only when relevant
+- Native Universes and Dots QML assignments: `docs/UNIVERSE_PAGE_LAW.md`.
 - Windows build/setup: `docs/build/windows.md`.
 - Repository terminology: `docs/terminology.md`.
 - Verification references: `docs/README.md`.

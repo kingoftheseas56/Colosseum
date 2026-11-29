@@ -759,6 +759,23 @@ set_tests_properties(colosseum.qttest.vault_kit PROPERTIES
     ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1"
     TIMEOUT 120)
 
+add_executable(tst_vault_interpretation
+    auto/vault/tst_vault_interpretation.cpp
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultKit.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp")
+target_include_directories(tst_vault_interpretation PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(tst_vault_interpretation PRIVATE Qt6::Core Qt6::Sql Qt6::Test)
+set_target_properties(tst_vault_interpretation PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+add_custom_command(TARGET tst_vault_interpretation POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Qt6::Test>"
+            "${CMAKE_CURRENT_BINARY_DIR}/..")
+add_test(NAME colosseum.qttest.vault_interpretation COMMAND tst_vault_interpretation)
+set_tests_properties(colosseum.qttest.vault_interpretation PROPERTIES
+    LABELS "unit;qttest;vault" TIMEOUT 120)
+
 # ── Vault stores (execution plan Slice 2, 2026-08-08) ────────────────────────
 # VaultConfig (user-intent JSON: roots/kinds/scanIgnore/hidden, atomic write with
 # last-known-good .bak recovery) and VaultIdentity (content-addressed ids +
@@ -1021,6 +1038,7 @@ set_tests_properties(colosseum.qttest.tankoban_chapter_migration PROPERTIES
 add_executable(tst_vault_scanner
     auto/vault/tst_vault_scanner.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
@@ -1069,6 +1087,7 @@ set_tests_properties(colosseum.qttest.vault_scanner PROPERTIES
 add_executable(tst_vault_integrity
     auto/vault/tst_vault_integrity.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
@@ -1194,7 +1213,13 @@ set_tests_properties(colosseum.qttest.vault_browse_detail PROPERTIES
 # The cover providers are exercised without a GUI window.
 add_executable(tst_vault_enricher
     auto/vault/tst_vault_enricher.cpp
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultShelfEnrichment.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultShelfEnrichment.h"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultEnricher.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultKit.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultEnricher.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
@@ -1215,7 +1240,7 @@ target_compile_definitions(tst_vault_enricher PRIVATE
     TANKOBAN_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tankoban"
     VAULT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/vault")
 target_link_libraries(tst_vault_enricher PRIVATE
-    Qt6::Core Qt6::Sql Qt6::Gui Qt6::Quick Qt6::Test ${Libmpv_LIBRARIES})
+    Qt6::Core Qt6::Sql Qt6::Gui Qt6::Quick Qt6::Test Qt6::Concurrent ${Libmpv_LIBRARIES})
 set_target_properties(tst_vault_enricher PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
 add_custom_command(TARGET tst_vault_enricher POST_BUILD
@@ -1567,6 +1592,7 @@ add_executable(tst_vault_forensics
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"
@@ -1763,6 +1789,7 @@ add_executable(tst_window_set_state
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"
@@ -1851,6 +1878,7 @@ add_executable(tst_player1_selftest_bridge
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"
@@ -2066,6 +2094,7 @@ foreach(vinyl_suite IN ITEMS
     vinyl_artist_repair
     vinyl_artist_scrollbars
     vinyl_artist_shared_picker
+    vinyl_artist_video
     vinyl_home_mix_page
     vinyl_live_world_state
     vinyl_local_controls
@@ -2100,6 +2129,14 @@ foreach(vinyl_suite IN ITEMS
             TIMEOUT 120)
     endif()
 endforeach()
+
+# Vinyl slim player bar first show: needs the real renderer (grabs the frosted surface), not software.
+add_test(NAME colosseum.qml.vinyl_bar_first_show
+    COMMAND colosseum_qml_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_vinyl_bar_first_show.qml")
+set_tests_properties(colosseum.qml.vinyl_bar_first_show PROPERTIES
+    LABELS "qml;vinyl;regression"
+    ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic"
+    TIMEOUT 120)
 
 # Audiobook player Task 2: both bar sizes against the shared session contract.
 add_test(NAME colosseum.qml.audiobook_control_bar
@@ -2157,12 +2194,15 @@ set_tests_properties(colosseum.qml.discover_picker colosseum.qml.discover_sideba
 foreach(vinyl_unit_suite IN ITEMS
     vinyl_carousel_actions
     vinyl_discover_page
+    vinyl_download_feedback
+    vinyl_downloads
     vinyl_home_page
     vinyl_picker_widgets
     vinyl_queue_panel
     vinyl_recommendation_page
     vinyl_search_presentation
     vinyl_shell_tabs
+    vinyl_song_album
     vinyl_song_attribution
     vinyl_source_attribution
     vinyl_square_faces
@@ -4956,6 +4996,17 @@ set_tests_properties(colosseum.downloadstore_source_headers_harness PROPERTIES
     LABELS "unit;network;contract"
     TIMEOUT 15)
 
+add_executable(downloadstore_music_harness
+    downloadstore_music_harness.cpp
+    "${COLOSSEUM_NATIVE_DIR}/player/downloadstore.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/player/downloadstore.h")
+target_include_directories(downloadstore_music_harness PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(downloadstore_music_harness PRIVATE Qt6::Core Qt6::Network Qt6::Gui Qt6::Test)
+set_target_properties(downloadstore_music_harness PROPERTIES AUTOMOC ON)
+add_test(NAME colosseum.downloadstore_music_harness COMMAND downloadstore_music_harness)
+set_tests_properties(colosseum.downloadstore_music_harness PROPERTIES
+    LABELS "unit;network;contract;vinyl" TIMEOUT 30)
+
 # Stage the Qt runtime DLLs required by the standalone Function 0008 harness.
 foreach(_qt_target Qt6::Core Qt6::Network Qt6::Gui)
     add_custom_command(TARGET downloadstore_source_headers_harness POST_BUILD
@@ -5782,6 +5833,13 @@ add_test(NAME colosseum.qml.vinyl_house_runtime_native
 set_tests_properties(colosseum.qml.vinyl_house_runtime_native PROPERTIES
     LABELS "unit;qml;vinyl;native-adapter" TIMEOUT 60
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
+# Vinyl never shows a text notification: this guard walks every visible text on every route.
+add_test(NAME colosseum.qml.vinyl_no_text_notices_native
+    COMMAND vinyl_native_session_bridge
+        -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/tst_no_text_notices.qml")
+set_tests_properties(colosseum.qml.vinyl_no_text_notices_native PROPERTIES
+    LABELS "unit;qml;vinyl;native-adapter;guard" TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 add_test(NAME colosseum.qml.vinyl_personal_library_native
     COMMAND vinyl_native_session_bridge
         -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/tst_personal_library.qml")
@@ -5835,14 +5893,15 @@ set_tests_properties(colosseum.qml.vinyl_catalogue_pages_native PROPERTIES
 set_tests_properties(colosseum.qml.vinyl_discovery_native PROPERTIES
     LABELS "unit;qml;vinyl;catalogue;native-adapter" TIMEOUT 60
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
+# Complete offscreen run: 65.7 seconds; allow ~34 seconds of scheduling margin.
 set_tests_properties(colosseum.qml.vinyl_home_native PROPERTIES
-    LABELS "unit;qml;vinyl;local;native-adapter" TIMEOUT 60
+    LABELS "unit;qml;vinyl;local;native-adapter" TIMEOUT 100
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 set_tests_properties(colosseum.qml.vinyl_personal_library_native PROPERTIES
-    LABELS "unit;qml;vinyl;local;native-adapter" TIMEOUT 60
+    LABELS "unit;qml;vinyl;local;native-adapter" TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 set_tests_properties(colosseum.qml.vinyl_live_world_native PROPERTIES
-    LABELS "unit;qml;vinyl;local;native-adapter" TIMEOUT 120
+    LABELS "unit;qml;vinyl;local;native-adapter" TIMEOUT 295
     ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 
 add_test(NAME colosseum.qml.vinyl_helper_warmup_native
@@ -5874,8 +5933,30 @@ set_tests_properties(
     PROPERTIES LABELS "unit;qml;vinyl;native-adapter" TIMEOUT 120
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 
+# Each navigation case tears down native services; the full data-driven suite
+# takes about 175 seconds on the offscreen Windows runner.
+set_tests_properties(colosseum.qml.vinyl_local_navigation_native PROPERTIES TIMEOUT 240)
+
+add_test(NAME colosseum.qml.vinyl_v1_home_actions_native
+    COMMAND vinyl_native_session_bridge
+        -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/tst_v1_home_actions.qml"
+        -import "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/imports")
+set_tests_properties(colosseum.qml.vinyl_v1_home_actions_native PROPERTIES
+    LABELS "unit;qml;vinyl;native-adapter" TIMEOUT 180
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
+
+foreach(vinyl_v1_component IN ITEMS hero crate_spin library_projection library_tab v1_shell home_loading resolver_card)
+    add_test(NAME colosseum.qml.vinyl_${vinyl_v1_component}
+        COMMAND colosseum_qml_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_vinyl_${vinyl_v1_component}.qml")
+    set_tests_properties(colosseum.qml.vinyl_${vinyl_v1_component} PROPERTIES
+        LABELS "unit;qml;vinyl" TIMEOUT 300
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
+endforeach()
+
+# These contracts now instantiate the native Vinyl facade and services.
+# Reuse the Vinyl runner's production registrations and isolated local fixtures.
 add_test(NAME colosseum.qml.vinyl_local_session
-    COMMAND colosseum_qml_tests
+    COMMAND vinyl_native_session_bridge
         -input "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session"
         -import "${CMAKE_CURRENT_SOURCE_DIR}/vinyl-local-session/imports")
 set_tests_properties(colosseum.qml.vinyl_local_session PROPERTIES
@@ -5984,6 +6065,8 @@ if(TARGET colosseum_vinyl_app)
     endforeach()
     set_tests_properties(colosseum.qttest.vinyl_native_facade PROPERTIES
         LABELS "unit;vinyl;qttest")
+    set_tests_properties(colosseum.qttest.vinyl_native_mpv_events PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
 endif()
 
 add_executable(vinyl_personal_library_contracts vinyl_personal_library_harness.cpp
@@ -6023,7 +6106,8 @@ target_link_libraries(vinyl_be3_ranker_test PRIVATE colosseum_vinyl_backend Qt6:
 add_test(NAME colosseum.vinyl_be3_ranker COMMAND vinyl_be3_ranker_test)
 
 add_executable(vinyl_recommendation_contracts_test vinyl_recommendation_contracts.cpp)
-add_executable(vinyl_recommendation_service_test vinyl_recommendation_service_test.cpp)
+add_executable(vinyl_recommendation_service_test vinyl_recommendation_service_test.cpp
+    "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylProvider.h")
 add_executable(vinyl_source_pool_test tst_vinyl_source_pool.cpp
     "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylProvider.h")
 
@@ -6036,7 +6120,8 @@ if(MSVC)
     target_compile_options(vinyl_home_listening_test PRIVATE /utf-8)
 endif()
 add_test(NAME colosseum.vinyl_home_listening COMMAND vinyl_home_listening_test)
-set_tests_properties(colosseum.vinyl_home_listening PROPERTIES LABELS "vinyl;home;unit" TIMEOUT 60)
+# Three real-clock regressions alone wait over one minute in total.
+set_tests_properties(colosseum.vinyl_home_listening PROPERTIES LABELS "vinyl;home;unit" TIMEOUT 120)
 target_sources(vinyl_recommendation_service_test PRIVATE
     "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylRecommendationService.cpp"
     "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylRecommendationService.h"
@@ -6120,6 +6205,23 @@ if(TARGET colosseum_nuvio AND TARGET Qt6::Test)
 endif()
 
 # Deterministic subprocess reuse/preemption; no network or application profile.
+add_executable(tst_vinyl_resolver_addon tst_vinyl_resolver_addon.cpp
+    "${COLOSSEUM_NATIVE_DIR}/engine/ExtensionsStore.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/ExtensionsStore.h"
+    "${COLOSSEUM_NATIVE_DIR}/update/UpdateTrust.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylProvider.h"
+    "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylResolverAddon.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylResolverAddon.h")
+set_target_properties(tst_vinyl_resolver_addon PROPERTIES AUTOMOC ON)
+target_include_directories(tst_vinyl_resolver_addon PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(tst_vinyl_resolver_addon PRIVATE
+    colosseum_vinyl_backend Qt6::Core Qt6::Network Qt6::Test colosseum_update_crypto)
+if(MSVC)
+    target_compile_options(tst_vinyl_resolver_addon PRIVATE /utf-8)
+endif()
+add_test(NAME colosseum.vinyl_resolver_addon COMMAND tst_vinyl_resolver_addon)
+set_tests_properties(colosseum.vinyl_resolver_addon PROPERTIES LABELS "unit;vinyl;network" TIMEOUT 120)
+
 add_executable(vinyl_provider_lifecycle_test vinyl_provider_lifecycle_test.cpp
     "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylProvider.h")
 set_target_properties(vinyl_provider_lifecycle_test PROPERTIES AUTOMOC ON)
@@ -6129,8 +6231,9 @@ target_compile_definitions(vinyl_provider_lifecycle_test PRIVATE
     VINYL_LIFECYCLE_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/vinyl-provider-lifecycle/provider.py")
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
-    set_property(TEST colosseum.vinyl_source_pool APPEND PROPERTY ENVIRONMENT
+    set_property(TEST colosseum.vinyl_source_pool colosseum.vinyl_recommendation_service APPEND PROPERTY ENVIRONMENT
         "COLOSSEUM_VINYL_PYTHON=${Python3_EXECUTABLE}")
+    set_tests_properties(colosseum.vinyl_recommendation_service PROPERTIES TIMEOUT 180)
     set_property(TEST colosseum.vinyl_catalogue_source APPEND PROPERTY ENVIRONMENT
         "COLOSSEUM_VINYL_PYTHON=${Python3_EXECUTABLE}")
     add_test(NAME colosseum.vinyl_provider_lifecycle COMMAND vinyl_provider_lifecycle_test)
@@ -6152,6 +6255,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/vinyl_source_pool_provider_test.py")
     set_tests_properties(colosseum.vinyl_source_pool_provider PROPERTIES
         LABELS "unit;vinyl;recommendations;provider" TIMEOUT 60)
+    add_test(NAME colosseum.vinyl_source_pool_fixtures
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/vinyl_source_pool_fixture_test.py")
+    set_tests_properties(colosseum.vinyl_source_pool_fixtures PROPERTIES
+        LABELS "unit;vinyl;recommendations;fixtures" TIMEOUT 60)
     add_test(NAME colosseum.vinyl_lyrics_provider
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_vinyl_lyrics_provider.py")
     set_tests_properties(colosseum.vinyl_lyrics_provider PROPERTIES

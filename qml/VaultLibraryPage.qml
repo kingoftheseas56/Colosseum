@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtCore
 import "VaultLibraryData.js" as Data
+import "LocalLibrarySources.js" as LocalSources
 
 FocusScope {
     id: root
@@ -18,20 +19,26 @@ FocusScope {
     property string connectionProvider: "jellyfin"
     property Item connectionInvoker: null
     property string notice: ""
+    property var viewHistory: []
+    property var searchOrigin: null
+    property string searchQuery: ""
+    property bool restoringView: false
+    property int viewGeneration: 0
+    property Item navigationFocus: null
     readonly property int itemCount: adapter.allItems.length
     readonly property string vaultState: adapter.indexing ? "scanning" : adapter.empty ? "empty" : "populated"
     readonly property bool cardVisible: admission.modalOpen
     readonly property bool sourcesOpen: sources.open
-    readonly property bool searchViewActive: bar.query.trim().length > 0
-    readonly property bool hasHomeShelves: itemCount > 0 || adapter.heroItems.length > 0 || adapter.continueItems.length > 0
+    readonly property bool searchViewActive: searchQuery.trim().length > 0
+    readonly property bool hasHomeShelves: (adapter.readyShelfTitleCount ?? itemCount) > 0
+        || adapter.heroItems.length > 0 || adapter.continueItems.length > 0
+    readonly property var allShows: adapter.allItems.filter(row => row.kind === "show")
     readonly property bool updatingEmptyShelves: !hasHomeShelves
         && adapter.roots.length > 0 && adapter.localShelvesUpdating
-    readonly property string localScanStatus: adapter.indexingStatus
-        || (updatingEmptyShelves ? qsTr("Updating shelves") : "")
-    readonly property bool scanOnHome: currentView === "home" && !searchViewActive
-        && localScanStatus.length > 0 && (adapter.firstFolderIndexing || !hasHomeShelves)
-    readonly property bool scanAboveContent: localScanStatus.length > 0 && !scanOnHome && !folderPicker.active
-    readonly property var searchRows: adapter.search(bar.query, "all", currentView === "server" ? currentServer : "")
+    readonly property string libraryStatus: adapter.indexingStatus || adapter.shelfArtworkStatus
+        || (updatingEmptyShelves ? qsTr("Loading Vault library…") : "")
+    readonly property bool scanStripVisible: libraryStatus.length > 0 && !folderPicker.active
+    readonly property var searchRows: adapter.search(searchQuery, "all", currentView === "server" ? currentServer : "")
     readonly property var selectedServer: adapter.providers.find(s => s.id === currentServer) || ({})
     signal backRequested()
     signal addFolderRequested()
@@ -49,11 +56,66 @@ FocusScope {
     }
     VaultLibraryAdapter { id: ownedAdapter }
     function showView(view, serverId) {
-        currentView = ({ movie: "movies", show: "shows", book: "books", comic: "comics" })[view] || view
-        currentServer = view === "server" ? root.adapter.providerKey(serverId || "") : (serverId || "")
-        bar.query = ""
+        const nextView = ({ movie: "movies", show: "shows", book: "books" })[view] || view
+        if (nextView === "comic" || nextView === "comics" || nextView === "manga") return
+        const nextServer = view === "server" ? adapter.providerKey(serverId || "") : ""
+        if (nextView === currentView && nextServer === currentServer && !searchViewActive) return
+        viewHistory.push({view: currentView, server: currentServer, query: searchQuery,
+                          state: captureViewState(), searchOrigin: searchOrigin})
+        restoreView({view: nextView, server: nextServer})
+    }
+    function captureViewState() {
+        if (content.status !== Loader.Ready) return null
+        const item = content.item
+        if (item.captureNavigation) return item.captureNavigation()
+        return (item as Flickable) ? {y: item.contentY - item.originY, index: item.currentIndex} : null
+    }
+    function focusView(state, takeFocus = true) {
+        const generation = ++viewGeneration
+        Qt.callLater(function() {
+            if (generation !== viewGeneration || content.status !== Loader.Ready) return
+            const item = content.item
+            if (item.restoreNavigation) item.restoreNavigation(state, takeFocus)
+            else if (item as Flickable) {
+                if (state && state.index !== undefined) item.currentIndex = state.index
+                item.contentY = item.originY + (state ? state.y : 0)
+                item.returnToBounds()
+            }
+            if (takeFocus && !item.activeFocus) item.forceActiveFocus(Qt.OtherFocusReason)
+        })
+    }
+    function restoreView(entry) {
+        restoringView = true
+        currentView = entry.view
+        currentServer = entry.server
+        searchOrigin = entry.searchOrigin || null
+        searchQuery = bar.query = entry.query || ""
+        restoringView = false
         viewReveal.restart()
-        Qt.callLater(function() { if (content.status === Loader.Ready) content.item.forceActiveFocus(Qt.OtherFocusReason) })
+        focusView(entry.state)
+    }
+    function updateSearch(query) {
+        if (restoringView) return
+        const wasSearching = searchViewActive
+        if (!wasSearching && query.trim().length) searchOrigin = captureViewState()
+        searchQuery = query
+        if (wasSearching && !searchViewActive) {
+            focusView(searchOrigin, false)
+            searchOrigin = null
+        }
+    }
+    function rememberNavigationFocus() {
+        navigationFocus = Window.window ? Window.window.activeFocusItem : null
+    }
+    function restoreNavigationFocus() {
+        Qt.callLater(function() {
+            if (!root.visible) return
+            if (navigationFocus && navigationFocus.visible && navigationFocus.enabled)
+                navigationFocus.forceActiveFocus(Qt.BacktabFocusReason)
+            else if (content.status === Loader.Ready && !content.item.activeFocus)
+                content.item.forceActiveFocus(Qt.BacktabFocusReason)
+            navigationFocus = null
+        })
     }
     function selectProvider(provider) {
         const entry = root.adapter.providers.find(row => row.id === provider)
@@ -77,7 +139,7 @@ FocusScope {
     Connections {
         target: root.adapter
         function onProvidersChanged() {
-            if (root.currentView === "server" && !root.selectedServer.connected) root.showView("home", "")
+            if (root.currentView === "server" && !root.selectedServer.connected) root.backToPreviousView()
         }
     }
     function openSearch() { bar.focusSearch() }
@@ -143,28 +205,142 @@ FocusScope {
         if (admission.handleBack()) return
         if (identifyDialog.opened) { identifyDialog.close(); return }
         if (sources.open) { sources.close(); return }
-        if (bar.query.length) { bar.query = ""; return }
-        if (currentView !== "home") { showView("home", ""); return }
+        if (bar.query.length) {
+            const origin = searchOrigin
+            bar.query = ""
+            focusView(origin)
+            return
+        }
+        if (viewHistory.length) { backToPreviousView(); return }
         backRequested()
     }
-    function openRow(row) {
-        if (!row) return
+    function backToPreviousView() {
+        let entry = viewHistory.pop()
+        while (entry && entry.view === "server"
+               && !adapter.providers.some(provider => provider.id === entry.server && provider.connected))
+            entry = viewHistory.pop()
+        restoreView(entry || {view: "home", server: ""})
+    }
+    function openRow(row, listen = false) {
+        if (!row || row.nativeKind === "comic" || row.kind === "comic") return
+        const items = row.items || []
+        const firstFile = items[0]
+        if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
+            const identityId = row.identified && row.identity ? row.identity.identityId : ""
+            const book = row.nativeKind === "book"
+            const selectedFile = book && identityId
+                ? items.find(file => file.identityId === identityId && !file.identitySuppressed) || firstFile
+                : firstFile
+            viewWorldRequested({
+                world: "Biblio", medium: row.nativeKind, fileId: selectedFile.id,
+                fileIds: book && items.length > 1 ? items.map(file => file.id).filter(Boolean) : [],
+                audiobook: row.audiobook, listen: listen,
+                path: selectedFile.path, offline: row.offline, title: row.title, author: row.author,
+                coverUrl: row.coverUrl, synopsis: row.synopsis, identityId: identityId
+            })
+            return
+        }
+        if (!row.serverId && row.nativeKind === "video" && row.identity && row.identity.identityId) {
+            viewWorldRequested(row.identity)
+            return
+        }
         if (row.offline) { flash(row.serverId ? "Reconnect this server in the Sync Center." : "Drive not connected. Reconnect it to open this title."); return }
         if (row.serverId) {
             if (!adapter.homeServers || row.profileGeneration !== adapter.homeServers.profileGeneration) { flash("The server connection changed. Choose the title again."); adapter.refresh(); return }
             if (row.identity && row.identity.identityId) viewWorldRequested(row.identity)
             return
         }
-        if (row.kind === "book" || row.kind === "comic") {
-            if (row.resumePath && row.resumeOffline) { flash("Drive not connected. Reconnect it to open this title."); return }
-            var path = row.resumePath || row.path
-            if (path) openMediaRequested(path)
-            else flash("No readable copy is available. Reconnect its source.")
-        } else if (row.identity && row.identity.identityId) viewWorldRequested(row.identity)
-        else matchRow(row)
+        openLocalCopy(row)
+    }
+    function openLocalCopy(row) {
+        const items = row.items || []
+        const files = items.filter(file => file.path && !file.away && !file.extra)
+        if (files.length === 1) {
+            openMediaRequested(files[0].path)
+        } else if (!items.length && row.path) {
+            openMediaRequested(row.path)
+        } else if (files.length > 1 && row.nativeKind === "book") {
+            openRow(row)
+        } else if (files.length > 1) {
+            showView("match", "")
+            flash(qsTr("Match this title to open its copies."))
+        } else {
+            flash(qsTr("No local copy is available. Reconnect its source."))
+        }
+    }
+    function firstLocalEpisode(row) {
+        const files = new Set((row.items || []).filter(file => !file.away && !file.identitySuppressed
+            && root.adapter.admission[file.id] === "Admitted").map(file => file.path))
+        let first = null
+        for (const group of row.copies || []) {
+            const facts = root.adapter.call("seasonFactsForShow", [group.key], {})
+            for (const season of facts.seasons || []) {
+                if (season.supplemental) continue
+                for (const episode of season.episodes || []) {
+                    const s = Number(episode.season)
+                    const e = Number(episode.episode)
+                    if (!files.has(episode.path) || !(s >= 0 && e > 0)) continue
+                    if (!first || (s > 0 && (first.season === 0 || s < first.season))
+                            || (s === first.season && e < first.episode))
+                        first = { season: s, episode: e }
+                }
+            }
+        }
+        return first
+    }
+    function playRow(row) {
+        if (!row || row.nativeKind === "comic" || row.kind === "comic") return
+        const resuming = Data.canResume(row)
+        if (row.serverId) {
+            if (resuming) resumeRow(row)
+            else openRow(row)
+            return
+        }
+        if (row.offline || (resuming && row.resumeOffline)) {
+            flash(qsTr("Drive not connected. Reconnect it to open this title."))
+            return
+        }
+        if (row.nativeKind === "audio" && row.audiobook) {
+            openRow(row, true)
+            return
+        }
+        if (resuming && row.resumePath) {
+            openMediaRequested(row.resumePath)
+            return
+        }
+        const identity = row.identity || {}
+        if (row.nativeKind === "video" && identity.identityId) {
+            const show = row.kind === "show"
+            const episode = show ? firstLocalEpisode(row) : {}
+            const id = LocalSources.canonical(identity.identityId)
+            const type = show ? "series" : "movie"
+            const local = episode ? LocalSources.sources(root.adapter.library, type, id, episode) : []
+            if (local.length === 1) {
+                openMediaRequested(local[0].localPath)
+                return
+            }
+            if (local.length > 1) {
+                const playbackId = show ? id + ":" + episode.season + ":" + episode.episode : id
+                viewWorldRequested(Object.assign({}, identity, { resumeSources: {
+                    id: playbackId, type: type, title: row.title,
+                    context: Object.assign(Data.canonicalContext(playbackId), episode,
+                        { title: row.title, backdrop: row.backdrop || row.coverUrl || "" })
+                } }))
+                return
+            }
+            flash(qsTr("No local copy is available. Reconnect its source."))
+            return
+        }
+        openLocalCopy(row)
     }
     function resumeRow(row) {
+        if (row && (row.nativeKind === "comic" || row.kind === "comic")) return
         if (!row || row.offline) { openRow(row); return }
+        if (!row.serverId && row.nativeKind === "audio") {
+            if (row.audiobook) playRow(row)
+            else openRow(row)
+            return
+        }
         if (!row.serverId && row.resumeOffline) {
             flash("Drive not connected. Reconnect it to open this title."); return
         }
@@ -193,6 +369,7 @@ FocusScope {
         else { showView("match", ""); flash("This title needs a match before it can open in Theatre.") }
     }
     function matchRow(row) {
+        if (row.nativeKind === "comic" || row.kind === "comic") return
         identifyDialog.groupKey = row.seriesKey || row.key || ""
         var raw = row.payload || ({})
         var filePath = String(row.path || "")
@@ -205,7 +382,7 @@ FocusScope {
         var fileStem = fileName.replace(/\.[^.]+$/, "")
         identifyDialog.titleText = fileStem || raw.title || raw.displayTitle || row.matchTitle
             || String(row.seriesKey || "").split(/[\\/]/).pop()
-        identifyDialog.kind = row.nativeKind || (row.kind === "book" ? "book" : row.kind === "comic" ? "comic" : "video")
+        identifyDialog.kind = row.kind === "book" ? "book" : "video"
         identifyDialog.embeddedIdentity = row.kind === "book" && row.items && row.items.length ? row.items[0] : ({})
         identifyDialog.feedback = ""
         identifyDialog.open()
@@ -215,7 +392,7 @@ FocusScope {
     function showExtras(show) { extrasDialog.sourceRow = null; extrasDialog.show = show; extrasDialog.open() }
     function showsWithSupplementalFiles() {
         const result = []
-        const shows = root.adapter.shows || []
+        const shows = root.allShows
         for (let i = 0; i < shows.length; ++i) {
             const show = shows[i]
             const count = Number(show.supplementalCount) || 0
@@ -229,7 +406,9 @@ FocusScope {
                 extrasDialog.sourceRow = null
                 extrasDialog.show = item
             } else root.flash("These files could not be filed as extras.")
-        } else if (item.path) root.openMediaRequested(item.path)
+        } else if (item.path) {
+            root.openMediaRequested(item.path)
+        }
     }
     Keys.onEscapePressed: event => { handleBack(); event.accepted = true }
     Component.onCompleted: { forceActiveFocus(); Qt.callLater(root.openRoutine) }
@@ -239,48 +418,68 @@ FocusScope {
     ShaderEffectSource { anchors.fill: parent; sourceItem: root.backdrop; live: true; hideSource: false }
     Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: theme.vaultVeilTop } GradientStop { position: 1; color: theme.vaultVeilBottom } } }
     MouseArea { anchors.fill: parent }
-    Glass {
+    Rectangle {
         id: scanStrip
         objectName: "vaultScanStrip"
         x: content.x
-        y: theme.vaultSidebarTop + 12
+        y: Math.max(content.y, root.height - height - Math.max(24, root.desktopDockInset + 8))
         width: content.width
-        height: scanStripRow.implicitHeight + 24
-        visible: root.scanAboveContent
-        backdrop: root.backdrop
+        height: Math.max(scanStopSlot.implicitHeight,
+            scanStripStatus.reservedHeight + scanStripProgress.implicitHeight + scanStripStatusColumn.spacing) + 16
+        visible: root.scanStripVisible
+        color: theme.vaultSurface
+        border.color: theme.edge
         radius: theme.vaultRadius
+        PlayerIcon {
+            id: libraryOpeningIndicator
+            objectName: "vaultLibraryLoadingIndicator"
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30; height: 30
+            visible: !root.adapter.indexing
+            readonly property bool running: visible
+            iconSize: 18
+            kind: "retry"
+            ink: theme.inkDim
+            accessibleName: root.libraryStatus
+            Accessible.role: Accessible.Indicator
+            RotationAnimator on rotation {
+                running: libraryOpeningIndicator.running && !(root.Window.window && root.Window.window.reducedMotion)
+                from: 0; to: 360
+                duration: 1400
+                loops: Animation.Infinite
+            }
+        }
         RowLayout {
             id: scanStripRow
             anchors.fill: parent
-            anchors.leftMargin: 16
+            anchors.leftMargin: root.adapter.indexing ? 16 : 50
             anchors.rightMargin: 16
-            anchors.topMargin: 12
-            anchors.bottomMargin: 12
+            anchors.topMargin: 8
+            anchors.bottomMargin: 8
             spacing: 16
             ColumnLayout {
+                id: scanStripStatusColumn
                 Layout.fillWidth: true
                 spacing: 7
-                Text {
-                    Layout.fillWidth: true
-                    text: root.localScanStatus
-                    color: theme.ink
-                    font.family: theme.ui
-                    font.pixelSize: theme.vaultBody
-                    wrapMode: Text.Wrap
-                    Accessible.ignored: true
+                ScanStatusText {
+                    id: scanStripStatus
+                    readonly property real availableWidth: scanStrip.width - 32 - scanStopSlot.implicitWidth - scanStripRow.spacing
+                    maximumLineCount: availableWidth < 180 ? 3 : availableWidth < 360 ? 2 : 1
                 }
                 VaultScanProgress {
+                    id: scanStripProgress
                     objectName: "vaultScanStripProgress"
+                    visible: root.adapter.indexing
                     Layout.fillWidth: true
                     Layout.maximumWidth: 360
-                    Accessible.name: root.localScanStatus
+                    Accessible.name: root.libraryStatus
                 }
             }
-            VaultLibraryButton {
-                objectName: "vaultScanStripStop"
-                text: qsTr("Stop scan")
-                visible: root.adapter.indexingCancellable
-                onClicked: root.adapter.cancelScan()
+            ScanStopSlot {
+                id: scanStopSlot
+                visible: root.adapter.indexing
+                buttonName: "vaultScanStripStop"
             }
         }
     }
@@ -288,14 +487,14 @@ FocusScope {
         id: content
         objectName: "vaultLibraryContent"
         x: sidebar.x + sidebar.width + (theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
-        y: scanStrip.visible ? scanStrip.y + scanStrip.height + 12 : theme.vaultSidebarTop
+        y: theme.vaultSidebarTop
         width: Math.max(240, root.width - x - theme.vaultContentRight)
-        height: Math.max(100, root.height - y - 24)
+        height: Math.max(0, (root.scanStripVisible ? scanStrip.y - 8 : root.height) - y)
         visible: !folderPicker.active
         sourceComponent: {
             if (root.searchViewActive) return searchComponent
-            if (root.scanOnHome) return scanComponent
-            if (root.currentView === "home") return root.adapter.empty ? emptyComponent : homeComponent
+            if (root.currentView === "home")
+                return root.adapter.empty && !root.libraryStatus.length ? emptyComponent : homeComponent
             if (root.currentView === "server") return serverComponent
             if (root.currentView === "match" || root.currentView === "hidden") return listComponent
             return kindComponent
@@ -331,8 +530,8 @@ FocusScope {
         expanded: root.sidebarSettings.railExpanded
         enabled: !folderPicker.active
         backdrop: root.backdrop; counts: root.adapter.counts; servers: root.adapter.providers; currentView: root.currentView; currentServer: root.currentServer
-        unmatchedCount: root.adapter.unmatchedItems.length; status: root.localScanStatus || root.adapter.status; busy: root.adapter.busy
-        showingScanProgress: root.localScanStatus.length > 0
+        unmatchedCount: root.adapter.unmatchedItems.length; status: root.libraryStatus || root.adapter.status; busy: root.adapter.busy
+        showingScanProgress: root.scanStripVisible
         onSelected: (view, serverId) => view === "server" ? root.selectProvider(serverId) : root.showView(view, serverId)
         onSourcesRequested: sources.show(sidebar)
         onAddFolderRequested: root.addFolderRequested()
@@ -346,6 +545,7 @@ FocusScope {
         searchEnabled: !folderPicker.active
         scrollOffset: content.status === Loader.Ready && (content.item as Flickable) ? (content.item as Flickable).contentY : 0
         onBackRequested: root.handleBack()
+        onQueryChanged: root.updateSearch(query)
         onMinimizeRequested: root.minimizeRequested()
         onFullscreenRequested: root.fullscreenRequested()
         onCloseRequested: root.closeRequested()
@@ -431,26 +631,29 @@ FocusScope {
         id: extrasDialog; objectName: "vaultExtrasDialog"
         property var sourceRow: null
         property var show: null
-        readonly property var supplemental: show ? root.adapter.extrasForShow(show) : []
+        readonly property var listRows: sourceRow ? root.allShows : show ? root.adapter.extrasForShow(show) : []
         anchors.centerIn: parent; width: Math.min(560, root.width - 48); height: Math.min(440, root.height - 48)
-        modal: true; title: sourceRow ? "File as extras under a show" : "Supplemental files · " + (show ? show.title : "")
+        modal: true
+        title: sourceRow ? qsTr("File as extras under a show") : qsTr("Supplemental files · %1").arg(show ? show.title : "")
         standardButtons: Dialog.Close
         ScrollView {
             anchors.fill: parent; contentWidth: availableWidth
             Column {
                 width: parent.width; spacing: 10
-                Text { width: parent.width; visible: extrasDialog.sourceRow && !root.adapter.shows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
+                Text { width: parent.width; visible: extrasDialog.sourceRow && !root.allShows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
                 Repeater {
-                    model: extrasDialog.sourceRow ? root.adapter.shows : extrasDialog.supplemental
+                    model: extrasDialog.listRows
                     delegate: VaultLibraryButton {
                         required property var modelData
                         width: parent.width
-                        text: extrasDialog.sourceRow ? modelData.title : (modelData.title || modelData.path) + (modelData.away ? " · Drive not connected" : "")
+                        text: extrasDialog.sourceRow ? modelData.title
+                            : (modelData.title || modelData.path)
+                            + (modelData.away ? qsTr(" · Drive not connected") : "")
                         enabled: !!extrasDialog.sourceRow || !modelData.away
                         onClicked: root.activateExtras(modelData)
                     }
                 }
-                Text { visible: !!extrasDialog.show && !extrasDialog.supplemental.length; text: "No supplemental files filed here."; color: theme.inkDim }
+                Text { visible: !!extrasDialog.show && !extrasDialog.listRows.length; text: "No supplemental files filed here."; color: theme.inkDim }
             }
         }
     }
@@ -460,69 +663,43 @@ FocusScope {
         Text { id: noticeText; anchors.fill: parent; anchors.margins: 12; text: root.notice; color: theme.ink; font.family: theme.ui; font.pixelSize: theme.vaultBody; wrapMode: Text.Wrap }
     }
     Timer { id: noticeTimer; interval: 5000; onTriggered: root.notice = "" }
-    Component {
-        id: scanComponent
-        Flickable {
-            id: firstScan
-            objectName: "vaultFirstScan"
-            contentWidth: width
-            contentHeight: panel.y + panel.height + 24
-            boundsBehavior: Flickable.StopAtBounds
-            clip: true
-            ScrollBar.vertical: HouseScrollBar { flick: firstScan }
-            Glass {
-                id: panel
-                y: 28
-                width: parent.width
-                height: Math.max(300, details.implicitHeight + 64)
-                backdrop: root.backdrop
-                radius: theme.vaultRadius
-                ColumnLayout {
-                    id: details
-                    anchors.centerIn: parent
-                    width: Math.min(540, parent.width - 48)
-                    spacing: 16
-                    Text {
-                        objectName: "vaultFirstScanHeading"
-                        Layout.fillWidth: true
-                        text: root.adapter.indexing ? qsTr("Vault is scanning your folders") : qsTr("Getting your library ready")
-                        color: theme.ink
-                        font.family: theme.display
-                        font.pixelSize: theme.vaultPageTitle
-                        wrapMode: Text.Wrap
-                    }
-                    Text {
-                        objectName: "vaultFirstScanStage"
-                        Layout.fillWidth: true
-                        text: root.localScanStatus
-                        color: theme.ink
-                        font.family: theme.ui
-                        font.pixelSize: theme.vaultBody
-                        wrapMode: Text.Wrap
-                        Accessible.ignored: true
-                    }
-                    VaultScanProgress {
-                        objectName: "vaultFirstScanProgress"
-                        Layout.fillWidth: true
-                        Accessible.name: root.localScanStatus
-                    }
-                    VaultLibraryButton {
-                        objectName: "vaultCancelIndexing"
-                        text: qsTr("Stop scan")
-                        visible: root.adapter.indexingCancellable
-                        enabled: root.adapter.indexingCancellable
-                        onClicked: root.adapter.cancelScan()
-                    }
-                }
-            }
+    component ScanStatusText: Text {
+        id: status
+        readonly property real reservedHeight: Math.ceil(metrics.height + (maximumLineCount - 1) * metrics.lineSpacing)
+        Layout.fillWidth: true
+        Layout.preferredHeight: reservedHeight
+        text: root.libraryStatus
+        color: theme.ink
+        font.family: theme.ui
+        font.pixelSize: theme.vaultBody
+        wrapMode: Text.Wrap
+        elide: Text.ElideRight
+        Accessible.ignored: true
+        FontMetrics { id: metrics; font: status.font }
+    }
+    component ScanStopSlot: Item {
+        property alias buttonName: button.objectName
+        implicitWidth: button.implicitWidth
+        implicitHeight: button.implicitHeight
+        VaultLibraryButton {
+            id: button
+            anchors.fill: parent
+            text: qsTr("Stop scan")
+            visible: root.adapter.indexingCancellable
+            enabled: visible
+            onClicked: root.adapter.cancelScan()
         }
     }
     Component {
         id: homeComponent
         VaultHomeView {
+            scanActive: root.adapter.indexing
             heroRows: root.adapter.heroItems; continueRows: root.adapter.continueItems
-            kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books, comic: root.adapter.comics })
+            kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books,
+                audiobooks: root.adapter.audiobooks, audio: root.adapter.audio })
+            onArtworkDemand: keys => root.adapter.call("prioritizeShelfArtwork", [keys], null)
             onActivated: row => root.openRow(row)
+            onPlayRequested: row => root.playRow(row)
             onDetailsRequested: row => root.openRow(row)
             onResumeRequested: row => root.resumeRow(row)
             onShowKind: kind => root.showView(kind, "")
@@ -531,7 +708,7 @@ FocusScope {
                 Column {
                     visible: root.adapter.unmatchedItems.length > 0; spacing: 12
                     Text { text: "Unmatched"; color: theme.ink; font.family: theme.display; font.pixelSize: theme.vaultSectionTitle }
-                    Text { width: parent.width; text: "Files Vault couldn't name. Search once and they join the shelves."; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; wrapMode: Text.Wrap }
+                    Text { width: parent.width; text: qsTr("Add a catalogue match to a local title."); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; wrapMode: Text.Wrap }
                     VaultMatchList { width: parent.width; rows: root.adapter.unmatchedItems; compact: true; onMatchRequested: row => root.matchRow(row); onExtrasRequested: row => root.fileExtras(row) }
                     VaultLibraryButton { visible: root.adapter.unmatchedItems.length > 3; text: "See all unmatched files ›"; quiet: true; onClicked: root.showView("match", "") }
                 }
@@ -541,8 +718,8 @@ FocusScope {
     Component {
         id: kindComponent
         VaultKindView {
-            kind: ({ movies: "movie", shows: "show", books: "book", comics: "comic" })[root.currentView] || "movie"
-            title: ({ movies: "Movies", shows: "Shows", books: "Books", comics: "Comics" })[root.currentView] || "Library"
+            kind: ({ movies: "movie", shows: "show", books: "book", audiobooks: "audiobooks", audio: "audio" })[root.currentView] || "movie"
+            title: ({ movies: "Movies", shows: "Shows", books: "Books", audiobooks: qsTr("Audiobooks"), audio: qsTr("Audio") })[root.currentView] || "Library"
             rows: root.adapter.rowsForKind(kind)
             onActivated: row => root.openRow(row)
             onHideRequested: row => root.adapter.hide(row)
@@ -577,7 +754,7 @@ FocusScope {
             header: Column {
                 width: listScroll.width - 12; spacing: 18; bottomPadding: 18
                 Text { text: listScroll.hiddenMode ? "Hidden" : "Unmatched"; color: theme.ink; font.family: theme.display; font.pixelSize: theme.vaultPageTitle }
-                Text { width: parent.width; text: listScroll.hiddenMode ? "Titles you have hidden. Restore one to return it to your library." : "Choose the title these files belong to. Unmatched files stay off the shelves."; wrapMode: Text.Wrap; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: theme.vaultBody }
+                Text { width: parent.width; text: listScroll.hiddenMode ? "Titles you have hidden. Restore one to return it to your library." : qsTr("Choose a catalogue match for these local titles."); wrapMode: Text.Wrap; color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: theme.vaultBody }
                 Text {
                     visible: listScroll.count === 0; width: parent.width
                     text: listScroll.hiddenMode ? "Nothing hidden. Restored titles return to their shelves." : "Everything has a match."

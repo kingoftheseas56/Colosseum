@@ -55,9 +55,11 @@ TestCase {
             property var vinylTasteArtists: []
             property string vinylPersistenceError: ""
             property bool failWrites: false
+            property int writeCalls: 0
             signal vinylTasteChanged()
 
             function setVinylTasteSelections(answered, artists) {
+                writeCalls++;
                 if (failWrites) {
                     vinylPersistenceError = "Synthetic preference write failure.";
                     return false;
@@ -69,6 +71,25 @@ TestCase {
                 vinylTasteChanged();
                 return true;
             }
+        }
+    }
+
+    Component {
+        id: soundtrackSourceFactory
+        QtObject {
+            property var record: ({id:"fixture:aot:ost", origin:"online", title:"Attack on Titan Original Soundtrack",
+                artists:["Hiroyuki Sawano"], tracks:[
+                    {id:"fixture:aot:vogel-im-kafig", title:"Vogel im Käfig", seconds:380},
+                    {id:"fixture:aot:ətˈæk", title:"ətˈæk 0N tάɪtn", seconds:257}
+                ]})
+            property var requests: []
+            signal completed(string lane, int requestId, var data, string error)
+            function request(lane, operation, value, options) {
+                requests = requests.concat([{lane:lane, operation:operation, value:value}]);
+                return requests.length;
+            }
+            function cancel(lane: string): void {}
+            function setAlbums(albums) {}
         }
     }
 
@@ -88,6 +109,15 @@ TestCase {
     }
 
     function picker() { return findChild(world, "vinylTastePicker"); }
+    function pickArtists(count) {
+        var rows = [];
+        for (var i = 0; i < count; ++i) {
+            var ref = artist("UC" + String.fromCharCode(97 + i).repeat(22), "Native Artist " + i);
+            rows.push(ref);
+            service.toggleDraftArtist(ref);
+        }
+        return rows;
+    }
     function artistKeys(values) { return values.map(function(value) { return value.key; }).sort(); }
     function typeText(value) {
         for (var i = 0; i < value.length; ++i) {
@@ -107,7 +137,7 @@ TestCase {
         progress = progressFactory.createObject(test);
         preferences = preferencesFactory.createObject(test);
 
-        var component = Qt.createComponent("../../qml/vinyl/VinylLiveWorld.qml");
+        var component = Qt.createComponent("../../qml/vinyl/VinylAppWorld.qml");
         compare(component.status, Component.Ready, component.errorString());
         world = component.createObject(host.contentItem, {width:960, height:720});
         verify(world !== null);
@@ -122,7 +152,6 @@ TestCase {
         verify(service && typeof service.beginHomeVisit === "function",
             "LiveWorld must own the native recommendation service.");
         service.suggestions = [artist("UCaaaaaaaaaaaaaaaaaaaaaa", "Native Artist"), artist("UCbbbbbbbbbbbbbbbbbbbbbb", "Second Artist")];
-        world.showLibrary();
         wait(0);
     }
 
@@ -144,45 +173,158 @@ TestCase {
         service = null;
     }
 
-    function test_allRoutesRequireArtistSetup() {
-        tryCompare(service, "onboardingState", "draft");
-        verify(picker() !== null && picker().visible);
-        verify(!world.canEnterVinyl);
-        compare(world.page, "home", "Library cannot bypass artist setup.");
-
-        world.worldView.setTab("discover");
-        wait(0);
-        compare(service.onboardingState, "draft");
-        compare(world.worldView.currentTab, "home");
-        verify(picker().visible, "Discover cannot bypass artist setup.");
-
-        world.worldView.setTab("home");
-        wait(0);
-        compare(service.onboardingState, "draft");
-        verify(picker() !== null && picker().visible,
-            "Artist setup remains visible until five artists are saved.");
+    function test_freshProfileCanOpenHomeBeforeMakingAnyPicks() {
+        world.showHome();
+        verify(world.canEnterVinyl);
+        compare(world.page, "home");
+        compare(service.selectedArtists.length, 0);
+        compare(service.onboardingState, "unanswered");
+        verify(!picker().visible);
+        verify(findChild(world, "vinylCrateTasteSetup").visible);
+        verify(findChild(world, "vinylSpin").visible);
+        verify(findChild(world, "vinylFlowTabs").visible);
+        world.enterDiscoverSearch(true, false);
+        tryCompare(world, "searchOpen", true);
+        world.closeSearch();
+        for (var tab of ["discover", "explore", "library", "home"]) {
+            world.worldView.setTab(tab);
+            compare(world.page, tab);
+        }
+        compare(preferences.writeCalls, 0);
     }
 
-    function test_blockedNavigationKeepsDraft() {
+    function test_externalDetailOpensWithoutPlayback_data() {
+        return [
+            {tag:"cold-song", kind:"song", editing:false},
+            {tag:"cold-album", kind:"album", editing:false},
+            {tag:"warm-song-while-editing", kind:"song", editing:true},
+            {tag:"warm-album-while-editing", kind:"album", editing:true},
+            {tag:"warm-artist-while-editing", kind:"artist", editing:true}
+        ];
+    }
+
+    function test_externalDetailOpensWithoutPlayback(data) {
+        var source = createTemporaryObject(soundtrackSourceFactory, test);
+        world.session.source = source;
+        var record = source.record;
+        var track = record.tracks[1];
+        var artistId = "ytm:artist:UCaaaaaaaaaaaaaaaaaaaaaa";
+        if (data.editing) {
+            world.showHome();
+            findChild(world, "vinylCrateTasteSetup").activate(Qt.MouseFocusReason);
+            tryVerify(function() { return picker().visible; });
+        }
+        compare(service.selectedArtists.length, 0);
+        world.openNamedCollectionReference({route:"vinyl-" + data.kind + "-detail",
+            source:"youtube-music", title:data.kind === "artist" ? record.artists[0] : "",
+            sourceId:data.kind === "song" ? track.id : data.kind === "artist" ? artistId : record.id,
+            editionId:record.id, payload:{albumId:record.id, browseId:"fixture:aot:browse"}});
+        if (data.kind !== "artist") {
+            var request = source.requests.find(req => req.lane === "named-collections");
+            verify(!!request, "The external album lookup must run without any picks.");
+            compare(request.operation, "album");
+            compare(request.value, "fixture:aot:browse");
+            source.completed(request.lane, world.namedCollectionRequestId, record, "");
+        }
+        tryCompare(world, "page", data.kind);
+        verify(world.detailView.visible);
+        if (data.kind === "song") {
+            compare(world.detailView.pageData.rawTrack.id, track.id);
+            compare(world.detailView.pageData.rawTrack.title, track.title);
+        } else if (data.kind === "album") {
+            compare(world.session.shownEditionId, record.id);
+            compare(world.session.shownEdition.name, record.title);
+        } else {
+            compare(world.artistData.artistId, artistId);
+        }
+        verify(!picker().visible);
+        compare(world.session.queue.length, 0);
+        compare(world.session.playingIndex, -1);
+        compare(preferences.writeCalls, 0);
+        world.session.source = NativeSource;
+    }
+
+    function test_optionalPickerSavesOneArtist() {
         world.showHome();
-        tryCompare(service, "onboardingState", "draft");
+        findChild(world, "vinylCrateTasteSetup").activate(Qt.MouseFocusReason);
+        tryVerify(function() { return picker().visible; });
+        var done = findChild(world, "vinylPickerDone");
+        verify(!done.enabled);
+        var chosen = pickArtists(1);
+        tryCompare(done, "enabled", true);
+        done.activate(Qt.MouseFocusReason);
+        compare(preferences.writeCalls, 1);
+        compare(artistKeys(service.selectedArtists), artistKeys(chosen));
+        verify(world.canEnterVinyl);
+        verify(!picker().visible);
+    }
+
+    function test_profilesWithOneToFourSavedArtistsStayPrefilled() {
+        var legacyArtists = [];
+        for (var i = 0; i < 4; ++i)
+            legacyArtists.push(artist("UC" + String.fromCharCode(97 + i).repeat(22), "Legacy Artist " + i));
+
+        preferences.vinylTasteAnswered = true;
+        for (var count = 1; count <= 4; ++count) {
+            var saved = legacyArtists.slice(0, count);
+            preferences.vinylTasteArtists = saved;
+            preferences.vinylTasteArtistIds = saved.map(function(value) { return value.providerId; });
+            preferences.vinylTasteChanged();
+            world.showHome();
+
+            verify(world.canEnterVinyl);
+            verify(!picker().visible);
+            world.worldData.beginTasteEdit();
+            tryCompare(service, "onboardingState", "editing");
+            tryCompare(service, "draftArtistCount", count);
+            tryVerify(function() { return picker().visible; });
+            compare(artistKeys(service.draftArtists), artistKeys(saved),
+                "Existing selections remain prefilled when editing.");
+            compare(picker().selectedArtistCount, count);
+            verify(findChild(world, "vinylPickerDone").enabled);
+            world.worldData.cancelTasteEdit();
+            verify(world.canEnterVinyl);
+        }
+    }
+
+    function test_profileWithFiveSavedArtistsKeepsItsChoices() {
+        world.worldData.beginTasteEdit();
+        tryCompare(service, "onboardingState", "editing");
+        pickArtists(5);
+        verify(service.commitTaste(false));
+        world.showHome();
+        verify(world.canEnterVinyl);
+        compare(service.selectedArtists.length, 5);
+        verify(!picker().visible);
+        tryVerify(function() { return findChild(world, "vinylCrateTasteSetup") === null; });
+        world.worldView.setTab("discover");
+        tryCompare(world.worldView, "currentTab", "discover");
+    }
+
+    function test_optionalDraftSurvivesTabRoundTripAndCancelWritesNothing() {
+        world.showHome();
+        world.worldData.beginTasteEdit();
+        tryCompare(service, "onboardingState", "editing");
         var selected = artist("UCaaaaaaaaaaaaaaaaaaaaaa", "Native Artist");
         service.toggleDraftArtist(selected);
         compare(artistKeys(service.draftArtists), [selected.key]);
-
         world.worldView.setTab("discover");
-        wait(0);
-        compare(world.worldView.currentTab, "home");
-        verify(picker().visible);
+        compare(world.worldView.currentTab, "discover");
+        verify(!picker().visible);
         world.worldView.setTab("home");
-        wait(0);
         verify(picker().visible);
         compare(artistKeys(service.draftArtists), [selected.key]);
+        world.worldData.cancelTasteEdit();
+        compare(service.onboardingState, "unanswered");
+        compare(preferences.writeCalls, 0);
+        compare(preferences.vinylTasteAnswered, false);
+        verify(world.canEnterVinyl);
     }
 
     function test_searchPagesKeepSelection() {
         world.showHome();
-        tryCompare(service, "onboardingState", "draft");
+        world.worldData.beginTasteEdit();
+        tryCompare(service, "onboardingState", "editing");
         var selected = artist("UCaaaaaaaaaaaaaaaaaaaaaa", "Native Artist");
         service.toggleDraftArtist(selected);
 
@@ -222,8 +364,8 @@ TestCase {
     }
 
     function test_closingCatalogueBeforeArtistEditKeepsSearchFocus() {
-        for(var i=0;i<5;i++)
-            service.toggleDraftArtist(artist("UC"+String.fromCharCode(97+i).repeat(22), "Native Artist "+i));
+        world.worldData.beginTasteEdit();
+        pickArtists(5);
         verify(service.commitTaste(false));
         world.showHome();
         world.enterDiscoverSearch(true, false);
@@ -232,38 +374,35 @@ TestCase {
 
         world.closeSearch();
         world.worldData.beginTasteEdit();
-        findChild(world, "vinylTopBar").searchClicked();
 
         var field=findChild(world, "vinylPickerArtistSearch");
         verify(field !== null);
         tryCompare(field, "activeFocus", true);
         verify(!world.searchOpen, "A queued catalogue-close focus must not steal artist-search focus.");
         compare(service.draftArtistCount, 5);
+        compare(preferences.writeCalls, 1);
     }
 
     function test_editCancelDoesNotEraseTaste() {
         world.showHome();
-        tryCompare(service, "onboardingState", "draft");
-        var saved = [];
-        for(var i=0;i<5;i++) {
-            var ref=artist("UC"+String.fromCharCode(97+i).repeat(22), "Native Artist "+i);
-            saved.push(ref);
-            service.toggleDraftArtist(ref);
-        }
+        world.worldData.beginTasteEdit();
+        tryCompare(service, "onboardingState", "editing");
+        var saved = pickArtists(5);
         verify(service.commitTaste(false));
         compare(service.onboardingState, "answered");
         compare(artistKeys(service.selectedArtists), artistKeys(saved));
 
         world.showHome();
         wait(0);
-        var edit = findChild(world, "vinylTasteEdit");
-        verify(edit !== null && edit.visible,
-            "The answered Home should expose Edit tastes.");
-        edit.activate(Qt.MouseFocusReason);
+        // The house shell replaced the legacy Home toolbar (051a87f14).
+        // Exercise its shared taste-edit command, not the retired page's button.
+        world.worldData.beginTasteEdit();
+        tryVerify(function() { return picker().visible; });
         compare(service.onboardingState, "editing");
         service.toggleDraftArtist(saved[1]);
         compare(service.draftArtistCount, 4);
-        verify(!service.commitTaste(false), "An edit cannot save fewer than five artists.");
+        verify(findChild(world, "vinylPickerDone").enabled);
+        var writesBeforeCancel = preferences.writeCalls;
         var cancel = findChild(world, "vinylPickerCancel");
         verify(cancel !== null && cancel.visible);
         cancel.activate(Qt.MouseFocusReason);
@@ -271,28 +410,32 @@ TestCase {
         compare(service.onboardingState, "answered");
         compare(artistKeys(service.selectedArtists), artistKeys(saved));
         compare(artistKeys(preferences.vinylTasteArtists), artistKeys(saved));
+        compare(preferences.writeCalls, writesBeforeCancel);
     }
 
-    function test_emptySuggestionsDoNotAllowSkip() {
+    function test_emptySuggestionsCanBeDismissedWithoutAnswerOrWrites() {
         service.suggestions = [];
         world.showHome();
-        tryCompare(service, "onboardingState", "draft");
+        world.worldData.beginTasteEdit();
+        tryCompare(service, "onboardingState", "editing");
         verify(picker().visible);
-
-        var skip = findChild(world, "vinylPickerSkip");
-        compare(skip, null);
-        verify(!service.commitTaste(true));
-        compare(service.onboardingState, "draft");
-        verify(!world.canEnterVinyl);
         verify(!findChild(world, "vinylPickerDone").enabled);
+        verify(!service.commitTaste(false), "An empty draft cannot be saved as artist choices.");
+        compare(preferences.writeCalls, 0);
+        world.worldData.skipPicker();
+        compare(service.onboardingState, "unanswered");
+        verify(!picker().visible);
+        verify(world.canEnterVinyl);
         compare(service.selectedArtists.length, 0);
         compare(preferences.vinylTasteAnswered, false);
         compare(preferences.vinylTasteArtists.length, 0);
+        compare(preferences.writeCalls, 0);
     }
 
     function test_lateSearchCannotChangeAnotherProfile() {
         world.showHome();
-        tryCompare(service, "onboardingState", "draft");
+        world.worldData.beginTasteEdit();
+        tryCompare(service, "onboardingState", "editing");
         var selected = artist("UCaaaaaaaaaaaaaaaaaaaaaa", "Native Artist");
         service.toggleDraftArtist(selected);
         service.searchArtists("old profile", {});

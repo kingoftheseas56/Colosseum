@@ -52,7 +52,7 @@ Main {
             if(root.flowStage==="import-wait") {
                 if(s.importing)return;
                 root.flowAlbum=s.library.map(function(e){return e.payload.album;}).find(function(a){return a.title.indexOf("Illmatic")>=0;});
-                if(!root.check(root.flowAlbum && root.flowAlbum.tracks.length>=10,"tagged Illmatic import: "+w.importStatus))return;
+                if(!root.check(root.flowAlbum && root.flowAlbum.tracks.length>=10,"tagged Illmatic import: "+(w.session.browseError||"")))return;
                 d.skipPicker();
                 root.flowHomeIds=d.homeRows.map(function(row){return row.items.map(function(i){return i.id;}).join("|");});
                 d.setQuery("no-match-navigation-probe");

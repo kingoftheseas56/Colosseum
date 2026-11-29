@@ -47,6 +47,8 @@ Item {
     readonly property bool isExtension: seeAll.pin
         && (seeAll.pin.sourceKind === "extension" || seeAll.pin.sourceKind === "service-extension")
 
+    property string titleFamily: ""
+
     Theme { id: theme }
 
     function _loader() { return seeAll.pageLoader ? seeAll.pageLoader : TheatreApi.loadRowPage; }
@@ -167,7 +169,7 @@ Item {
             Text {
                 text: seeAll.titleText
                 color: theme.ink
-                font.family: theme.display; font.pixelSize: 22; font.weight: Font.DemiBold
+                font.family: seeAll.titleFamily || theme.display; font.pixelSize: 22; font.weight: Font.DemiBold
             }
             Text {
                 visible: seeAll.isExtension && seeAll.sourceLabel.length > 0

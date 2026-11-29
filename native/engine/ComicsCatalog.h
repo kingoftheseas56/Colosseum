@@ -29,6 +29,7 @@ public:
     bool remoteEnabled() const { return m_remote->enabled(); }
     int revision() const { return m_remote->revision(); }
     Q_INVOKABLE bool remotePending() const { return m_remote->pending(); }
+    bool remoteQueryPending(const QString& key) const { return m_remote->pending(key); }
     Q_INVOKABLE QString remoteQueryKey(const QString& method, const QVariantList& args) const { return m_remote->queryKey(method, args); }
     Q_INVOKABLE QVariantMap landing(const QString& tab) const { return m_ok ? QVariantMap{} : m_remote->read(QStringLiteral("landing"), {tab}, QVariantMap{}).toMap(); }
     Q_INVOKABLE QVariantMap landingState(const QString& tab) const { auto state=m_remote->queryState(QStringLiteral("landing"), {tab}, QVariantMap{}); state.insert(QStringLiteral("source"),m_ok?QStringLiteral("local"):QStringLiteral("remote")); return state; }
@@ -44,6 +45,9 @@ public:
     Q_INVOKABLE void closeForSwap();
     // {gcdId,title,year,yearEnded,issueCount,publisher,cover,synopsis,downloads,kinds,latestPost} or {}
     Q_INVOKABLE QVariantMap series(int gcdId) const;
+    QVariantMap seriesState(int gcdId) const {
+        return m_ok ? QVariantMap{} : m_remote->queryState(QStringLiteral("series"), {gcdId}, QVariantMap{});
+    }
     // ranked: exact-title class first, then prefix, then contains; downloads DESC within class
     // rows: {gcdId,title,year,yearEnded,publisher,cover,downloads}
     Q_INVOKABLE QVariantList search(const QString& text, int limit = 30) const;
@@ -53,6 +57,10 @@ public:
     // every series whose title equals text (case-insensitive), downloads DESC —
     // lets QML decide "unambiguous title -> run page, else live franchise shelf"
     Q_INVOKABLE QVariantList exactMatches(const QString& text) const;
+    QVariantMap exactMatchesState(const QString& text) const {
+        return m_ok ? QVariantMap{} : m_remote->queryState(
+            QStringLiteral("exactMatches"), {text}, QVariantList{});
+    }
 
     // --- curated catalog (locg_id-keyed, separate lane from series/download above) ---
     // curated_series table exists and has rows

@@ -1,6 +1,7 @@
 import QtQuick
 import "VinylWorldLists.js" as Lists
 import "VinylRecommendationActions.js" as RecommendationActions
+import "VinylLibraryProjection.js" as LibraryProjection
 
 // Presentation only. Collection records and the music session remain authoritative.
 // Taste is owned by the active profile preferences.
@@ -24,11 +25,9 @@ Item {
     property string artistSearchText: ""
     readonly property bool usesRecommendationService: !!recommendationService && !!preferencesStore
         && typeof preferencesStore.setVinylTasteSelections === "function"
-    readonly property bool canEnterVinyl: usesRecommendationService
-        ? recommendationService.canEnterVinyl === true
-        : fallbackPickerAnswered && fallbackPicks.length >= 5
-    readonly property int minimumArtistCount: usesRecommendationService
-        ? Number(recommendationService.minimumArtistCount) || 5 : 5
+    // Taste is optional and never participates in session admission.
+    property bool canEnterVinyl: session.profileActive !== false && !session.shuttingDown
+    readonly property int savedArtistCount: picks ? picks.length : 0
     readonly property int homeRevision: usesRecommendationService
         ? Number(recommendationService.homeRevision) || 0 : 0
     readonly property bool homePublicDiscovery: false
@@ -38,12 +37,204 @@ Item {
         : usesRecommendationService ? String(recommendationService.homeStatus || "empty") : "empty"
     readonly property string homeError: homePublicDiscovery ? discoveryError
         : usesRecommendationService ? String(recommendationService.homeError || "") : ""
-    readonly property var recommendationHomeSnapshot: {
-        var revision = homeRevision;
-        if(!usesRecommendationService || !recommendationService.homeSnapshot) return ({});
-        var snapshot = session.plainData(recommendationService.homeSnapshot);
-        return snapshot && typeof snapshot === "object" ? snapshot : ({});
+    readonly property var recommendationHomeSnapshot: usesRecommendationService ? recommendationService.homeSnapshot || ({}) : ({})
+    readonly property var homeSourcePool: usesRecommendationService ? recommendationService.homeSourcePool || ({}) : ({})
+    // Keep delegate models intact when only pending work or provenance changes.
+    // Compare before publishing instead of serializing every album and queue payload.
+    QtObject {
+        id: models
+        property var hero: []
+        property var songs: []
+        property var albums: []
+        property var artists: []
+        property var home: []
+        property var crate: []
+        property var library: []
     }
+    function sameData(left,right) {
+        if(left===right)return true;
+        if(!left || !right || typeof left!=="object" || typeof right!=="object")return false;
+        var keys=Object.keys(left);
+        if(keys.length!==Object.keys(right).length)return false;
+        for(var i=0;i<keys.length;++i) {
+            var key=keys[i];
+            if(!Object.prototype.hasOwnProperty.call(right,key) || !sameData(left[key],right[key]))return false;
+        }
+        return true;
+    }
+    function publish(model,next) {
+        var prior=models[model], result=[], changed=prior.length!==next.length;
+        for(var i=0;i<next.length;++i) {
+            var value=next[i];
+            if(i<prior.length && sameData(prior[i],value))result.push(prior[i]);
+            else {result.push(value);changed=true;}
+        }
+        if(changed)models[model]=result;
+    }
+    // Older native chart snapshots can still contain rows ingested before the
+    // provider's chart eligibility filter. Do not promote them while offline.
+    function chartCreditKey(name) {
+        return String(name || "").normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f\s\-‐‑–—]+/g, "");
+    }
+    readonly property var nonPerformerCredits: new Set([
+        "Various Artists", "Various", "Multi-interprètes", "Artistes divers", "Artistes variés",
+        "Varios artistas", "Vários artistas", "Artisti vari", "Verschiedene Interpreten", "Diverse artiesten",
+        "Разные исполнители", "群星", "合輯藝人", "ヴァリアス・アーティスト", "여러 아티스트",
+        "Grand Theft Auto VI", "Grand Theft Auto 6"
+    ].map(chartCreditKey))
+    function eligibleHeroRows(items, artists) {
+        return (items || []).filter(function(item) {
+            if (artists && nonPerformerCredits.has(chartCreditKey(item.title))) return false;
+            var credits = item.catalogueItem?.hints?.artists || [item.artist];
+            return !credits.some(name => nonPerformerCredits.has(chartCreditKey(name)));
+        });
+    }
+    readonly property var heroSlides: models.hero
+    readonly property var heroProjection: {
+        var charts=homeSourcePool.charts || {},result=[];
+        var chartArtists=eligibleHeroRows(charts.artists, true);
+        var groups=[{kind:"topAlbum",items:eligibleHeroRows(charts.albums, false),kicker:qsTr("#1 album in the world this week")},
+            {kind:"topSong",items:eligibleHeroRows(charts.songs, false),kicker:qsTr("#1 song in the world this week")},
+            {kind:"topArtist",items:chartArtists,kicker:qsTr("#1 artist in the world this week")}];
+        groups.forEach(function(group){
+            if(group.items.length<5)return;
+            var items=group.items.slice(0,5).map(function(item,index){return Object.assign({},item,{rank:index+1});});
+            var kind=group.kind==="topAlbum" ? "albums" : group.kind==="topSong" ? "songs" : "artists";
+            result.push({kind:group.kind,item:items[0],sideItems:items.slice(1),kicker:group.kicker,
+                week:(homeSourcePool.chartWeeks || {})[kind] || ""});
+        });
+        var personal=homeSourcePool.forYou || [],picks=[],seen={};
+        function append(item){
+            if(!item)return;var key=String(item.key || item.id || "");
+            if(!key || seen[key])return;seen[key]=true;
+            picks.push(Object.assign({},item,{reason:item.reason || qsTr("Near the artists you picked")}));
+        }
+        append(personal[0]);append((homeSourcePool.songs || [])[0]);append((homeSourcePool.artists || [])[0]);
+        personal.forEach(append);
+        var fallback=picks.length<5;
+        if(fallback && savedArtistCount>0)picks=chartArtists.slice(4,9).map(function(item){return Object.assign({},item,{reason:qsTr("From this week’s charts")});});
+        if(picks.length>=5)result.push({kind:"forYou",item:picks[0],sideItems:picks.slice(1,5),
+            kicker:fallback ? qsTr("For you · from this week’s charts") : qsTr("For you · picked today")});
+        return result;
+    }
+    onHeroProjectionChanged: publish("hero",heroProjection)
+    function spinProjection(kind) {
+        var items=homeSourcePool[kind];
+        return items && items.length ? items : (homeSourcePool.charts || {})[kind] || [];
+    }
+    readonly property var spinSongs: models.songs
+    readonly property var spinAlbums: models.albums
+    readonly property var spinArtists: models.artists
+    readonly property var spinSongsProjection: spinProjection("songs")
+    readonly property var spinAlbumsProjection: spinProjection("albums")
+    readonly property var spinArtistsProjection: spinProjection("artists")
+    onSpinSongsProjectionChanged: publish("songs",spinSongsProjection)
+    onSpinAlbumsProjectionChanged: publish("albums",spinAlbumsProjection)
+    onSpinArtistsProjectionChanged: publish("artists",spinArtistsProjection)
+    readonly property var v1HomeRows: models.home
+    readonly property var homeRowsProjection: {
+        var generation=recommendationProfileGeneration();
+        var aliases={"albums-for-you":"from-your-artists",
+            "artists-like-yours":"related-discoveries","rediscover":"rediscover-library"};
+        var reasons={"new-from-your-artists":qsTr("A recent release near your artists"),"deep-cuts":qsTr("Beyond their top songs"),
+            "artists-like-yours":qsTr("Related to your artists"),"rediscover":qsTr("From your listening history")};
+        return (homeSourcePool.rows || []).map(function(row){
+            var items=(row.items || []).map(function(item){return Object.assign({},item,{reason:item.reason || reasons[row.key] || qsTr("Near the artists you picked")});});
+            if (row.key === "mixes-radio") items = mixesFirst(items);
+            return Object.assign({},row,{key:"v1:"+row.key,homeKey:row.key,sectionId:aliases[row.key] || row.key,items:items,
+                kind:"recommendations",recommendation:true,profileGeneration:generation});
+        });
+    }
+    onHomeRowsProjectionChanged: publish("home",homeRowsProjection)
+    readonly property var crateItems: models.crate
+    readonly property var crateProjection: (homeSourcePool.crate || []).map(function(source){
+        var item=Object.assign({},source);
+        if(item.kind!=="albums" || item.unavailable)return item;
+        var record=item.record || root.findAlbum(item.albumId || item.id);
+        var recent=recentContinue.find(function(entry){return entry.albumId===(record || {}).id || entry.albumId===item.albumId;});
+        if(record && !recent && session.progressStore && typeof session.progressStore.get==="function"
+            && typeof session.checkpointSummary==="function"){
+            var editionId=((record.editions || [])[0] || {}).id || record.id;
+            var checkpoint=session.progressStore.get("music",editionId);
+            var summary=checkpoint && session.checkpointSummary(checkpoint.resume);
+            if(summary && summary.valid && summary.row && summary.row.albumId===record.id)
+                recent={trackId:summary.row.trackId,resumeEntry:checkpoint};
+        }
+        if(!record || !recent)return item;
+        var index=(record.tracks || []).findIndex(function(track){return track.id===recent.trackId;});
+        if(index>=0){item.resumeTrack=index+1;item.totalTracks=record.tracks.length;item.resumeEntry=recent.resumeEntry;}
+        return item;
+    })
+    onCrateProjectionChanged: publish("crate",crateProjection)
+    readonly property var libraryRows: models.library
+    readonly property var libraryProjection: {
+        var downloadsRevision=session ? session.downloadRevision : 0;
+        if(!session || session.profileActive===false || session.shuttingDown)return [];
+        return LibraryProjection.project(personalLibrary,
+            typeof session.feedbackState==="function" ? session.feedbackState() : ({}),
+            recommendationService ? recommendationService.libraryHistorySnapshot : null,
+            session.downloadStore && typeof session.downloadStore.downloadedMusic==="function"
+                ? session.downloadStore.downloadedMusic(session.profileScope) : []);
+    }
+    onLibraryProjectionChanged: publish("library",libraryProjection)
+    readonly property var downloadJobs: {
+        var revision=session ? session.downloadRevision : 0;
+        return session && session.profileActive && session.downloadStore && typeof session.downloadStore.musicJobs==="function"
+            ? session.downloadStore.musicJobs(session.profileScope) : [];
+    }
+    function controlMusicDownload(id,action){
+        if(!session || !session.downloadStore || !downloadJobs.some(function(job){return job.id===id;}))return;
+        var method={pause:"pauseJob",resume:"resumeJob",retry:"retryJob",cancel:"cancelJob"}[action];
+        if(method)session.downloadStore[method](id);
+    }
+    signal homeActionRequested(var item,string action)
+    function playHomeItem(item){homeActionRequested(item,"play");}
+    // The song route validates a JS track array. Materialize only the selected
+    // source record, not the whole card (which may carry a saved queue).
+    function openItemData(item) {
+        if(item && item.destination && item.destination.kind==="song"
+            && item.record && !Array.isArray(item.record.tracks))
+            return Object.assign({},item,{record:session.plainData(item.record)});
+        return item;
+    }
+    function openHomeItem(item){homeActionRequested(openItemData(item),"open");}
+    function saveHomeItem(item){homeActionRequested(item,"save");}
+    function radioHomeItem(item){homeActionRequested(item,"radio");}
+    function crateItem(item){
+        if(!item || item.libraryAction!=="openDownloadedSong")return item;
+        if(!personalLibrary)return null;
+        var album=item.record || (item.libraryItem || {}).album || {};
+        var track=(album.tracks || [])[item.trackIndex] || {};
+        var owned=(personalLibrary.availableSongs || []).find(function(song){
+            return song.album && song.album.id===album.id && song.row && song.row.track
+                && song.row.track.videoId===track.videoId;
+        });
+        return owned ? Object.assign({},owned,{kind:"saved-song"}) : null;
+    }
+    function cratePinIdentity(item){
+        // The native service resolves the canonical card itself. Do not marshal
+        // the entire record, library item and possible resume queue for a lookup.
+        var identity={key:item.key,id:item.id,kind:item.kind};
+        if(item.libraryItem)identity.libraryItem={id:item.libraryItem.id};
+        return identity;
+    }
+    function pinCrateItem(item,pinned){
+        if(!item || !usesRecommendationService || typeof recommendationService.setCratePin!=="function")return false;
+        if(pinned && typeof session.cacheCrateRecord==="function" && !session.cacheCrateRecord(item))return false;
+        if(item.libraryAction==="openDownloadedSong" && personalLibrary){
+            if(typeof personalLibrary.refreshModels==="function")personalLibrary.refreshModels();
+        }
+        item=crateItem(item);if(!item)return false;
+        return recommendationService.setCratePin(cratePinIdentity(item),pinned,recommendationProfileGeneration())===true;
+    }
+    function isCratePinned(item){
+        var revision=homeRevision;
+        item=crateItem(item);if(!item)return false;
+        return usesRecommendationService && typeof recommendationService.isCratePinned==="function"
+            && recommendationService.isCratePinned(cratePinIdentity(item),recommendationProfileGeneration())===true;
+    }
+    function hideHomeItem(item){if(item && item.ref)return setRecommendationFeedback(item.ref,"hide",recommendationProfileGeneration());return false;}
+    function feedbackHomeItem(item,action){if(item && item.ref)return setRecommendationFeedback(item.ref,action,recommendationProfileGeneration());return false;}
     readonly property string homeHistoryFence: JSON.stringify([
         recommendationHomeSnapshot.historyEnabled,
         recommendationHomeSnapshot.activityResetGeneration,
@@ -53,20 +244,15 @@ Item {
         // Public catalogue snapshots remain independent of listening privacy.
         if(homeListSnapshot)homeListSnapshot=null;
     }
-    readonly property var recommendationHomeSections: {
-        var revision = homeRevision;
-        var sections = usesRecommendationService ? recommendationService.homeSections || [] : [];
-        sections = session.plainData(sections);
-        return Array.isArray(sections) ? sections : [];
-    }
+    readonly property var recommendationHomeSections: usesRecommendationService
+        ? recommendationService.homeSections || [] : []
     readonly property string onboardingState: usesRecommendationService
         ? recommendationService.onboardingState
         : fallbackEditing ? "editing" : fallbackTastePickerOpen ? "draft" : fallbackPickerAnswered ? "answered" : "unanswered"
     readonly property bool pickerAnswered: usesRecommendationService
         ? onboardingState === "answered" : fallbackPickerAnswered
-    readonly property bool tastePickerOpen: usesRecommendationService
-        ? activeTab === "home" && (onboardingState === "draft" || onboardingState === "editing")
-        : fallbackTastePickerOpen
+    readonly property bool tastePickerOpen: canEnterVinyl && activeTab === "home" && (usesRecommendationService
+        ? onboardingState === "draft" || onboardingState === "editing" : fallbackTastePickerOpen)
     readonly property var picks: usesRecommendationService
         ? recommendationService.selectedArtists : fallbackPicks
     readonly property var pickerDraft: usesRecommendationService
@@ -87,9 +273,9 @@ Item {
         personalError = "";
         fallbackPicks = preferencesStore ? JSON.parse(JSON.stringify(preferencesStore.vinylTasteArtistIds || [])) : [];
         fallbackPickerAnswered = !!preferencesStore && !!preferencesStore.vinylTasteAnswered
-            && fallbackPicks.length>=minimumArtistCount;
+            && fallbackPicks.length > 0;
         fallbackPickerDraft = fallbackPicks.slice(); fallbackPickerQuery = "";
-        fallbackTastePickerOpen = activeTab==="home" && !fallbackPickerAnswered;
+        fallbackTastePickerOpen = false;
     }
     onPreferencesStoreChanged: loadTaste()
     Component.onCompleted: loadTaste()
@@ -98,6 +284,17 @@ Item {
     // Transient presentation state only: the three destinations do not share
     // filters or search results. Collection and the session still own the data.
     property var catalogueBrowse: null
+    // Runtime supplies actual shell visibility, including list/detail detours.
+    property bool homePageVisible: activeTab === "home"
+    onHomePageVisibleChanged: {
+        if(!usesRecommendationService)return;
+        if(homePageVisible)Qt.callLater(beginVisibleHomeVisit);
+        else if(typeof recommendationService.leaveHome==="function")recommendationService.leaveHome();
+    }
+    function beginVisibleHomeVisit() {
+        if(homePageVisible && usesRecommendationService && session.profileActive!==false && !session.shuttingDown
+            && typeof recommendationService.beginHomeVisit==="function")recommendationService.beginHomeVisit();
+    }
     property string activeTab: "library"
     property var browseStates: initialBrowseStates()
     property bool changingTab: false
@@ -109,13 +306,15 @@ Item {
     property real homeNowMs: Date.now()
     property string homeSelectionDay: ""
     Timer {
-        interval:60000;repeat:true;running:root.activeTab==="home" && root.canEnterVinyl
+        interval:60000;repeat:true;running:root.homePageVisible && root.canEnterVinyl
         onTriggered:root.refreshHome()
     }
     readonly property var homeListeningCards: usesRecommendationService
-        ? session.plainData(recommendationService.homeListeningCards || []) : []
+        ? recommendationService.homeListeningCards || [] : []
     readonly property var homeQuickPicks: usesRecommendationService
-        ? session.plainData(recommendationService.homeQuickPicks || []) : []
+        ? recommendationService.homeQuickPicks || [] : []
+    readonly property var homeCarouselCards: usesRecommendationService && legacyCarouselEnabled
+        ? recommendationService.homeCarouselItems || [] : []
     function refreshHomeSelection() {
         homeNowMs=Date.now();
         if(usesRecommendationService && typeof recommendationService.refreshHomeSelection==="function")
@@ -133,19 +332,28 @@ Item {
         if(!session.profileActive || session.shuttingDown || !session.progressStore
             || typeof session.checkpointSummary!=="function") {recentContinue=[];return;}
         if(typeof session.progressStore.get==="function") {
-            var latest=session.plainData(session.progressStore.get("music-session","vinyl"));
+            var latest=session.progressStore.get("music-session","vinyl");
             var state=session.checkpointSummary(latest && latest.resume);
             if(state.valid && state.empty){recentContinue=[];return;}
         }
-        var values=session.plainData(session.progressStore.recent("music",8)) || [];
-        recentContinue=values.map(function(entry){
-            var summary=session.checkpointSummary(entry.resume),row=summary.row;
-            if(!row || (summary.duration>0 && summary.position>=summary.duration-0.5))return null;
-            return {id:"resume:"+row.editionId,kind:"resume",title:row.title,artist:row.artist,subtitle:row.artist,
-                cover:row.cover || "",editionId:row.editionId,trackId:row.trackId,
+        var values=session.progressStore.recent("music",8) || [], seen=new Set(), result=[];
+        function append(entry,summary) {
+            var row=summary.row;
+            if(!row || (summary.duration>0 && summary.position>=summary.duration-0.5))return;
+            var key=JSON.stringify([row.albumId,row.editionId,row.trackId]);
+            if(seen.has(key))return;
+            seen.add(key);
+            result.push({id:"resume:"+row.editionId,kind:"resume",title:row.title,artist:row.artist,subtitle:row.artist,
+                cover:row.cover || "",albumId:row.albumId,editionId:row.editionId,trackId:row.trackId,
                 lastPlaybackAtMs:Number(summary.lastPlaybackAtMs)||0,
-                unavailable:!session.personalRowAvailable(row),resumeEntry:entry};
-        }).filter(item=>!!item).slice(0,6);
+                unavailable:!session.personalRowAvailable(row),resumeEntry:entry});
+        }
+        if(latest && state && state.valid && state.row)append(latest,state);
+        for(var i=0;i<values.length && result.length<6;++i) {
+            var entry=values[i];
+            if(entry!==latest)append(entry,session.checkpointSummary(entry.resume));
+        }
+        recentContinue=result;
     }
     function retryHomeRecommendations() {
         if(homePublicDiscovery)return retryDiscovery();
@@ -158,7 +366,7 @@ Item {
         return retryHomeRecommendations();
     }
     function personalizedHomeRow(section, snapshot, generation) {
-        if(!section || section.kind!=="recommendations" || !Array.isArray(section.items)) return null;
+        if(!section || section.kind!=="recommendations" || !section.items || typeof section.items.map!=="function") return null;
         var identity=String(section.id || section.key || "").trim();
         if(!identity) return null;
         var items=section.items.map(function(source) {
@@ -169,7 +377,8 @@ Item {
             if(["albums","artists","songs","saved-song"].indexOf(kind)<0) return null;
             if(kind==="saved-song" && (destination.kind!=="saved-song" || item.unavailable===true || !item.row))return null;
             if(kind==="songs") {
-                var tracks=item.record && Array.isArray(item.record.tracks) ? item.record.tracks : [];
+                var tracks=item.record && item.record.tracks;
+                if(!tracks || typeof tracks.findIndex!=="function")return null;
                 var trackIndex=Number(item.trackIndex);
                 if(!Number.isInteger(trackIndex) || trackIndex<0 || trackIndex>=tracks.length) {
                     var trackIds=[String(item.trackId || ""),String(destination.id || ""),String(destination.providerId || "")];
@@ -235,14 +444,15 @@ Item {
         if(!artistRef || artistRef.identity!=="provider" || artistRef.kind!=="artist"
             || !artistRef.providerId || !artistRef.itemId) return [];
         var snapshot=recommendationHomeSnapshot;
-        var suppressed=snapshot && Array.isArray(snapshot.suppressedItems) ? snapshot.suppressedItems : [];
+        var suppressed=snapshot && snapshot.suppressedItems;
+        if(!suppressed || typeof suppressed.filter!=="function")return [];
         return suppressed.filter(function(entry) {
             if(!entry || typeof entry!=="object"
                 || (entry.hidden!==true && entry.snoozed!==true && entry.excluded!==true)) return false;
             if(recommendationRefsEqual(entry.ref,artistRef)) return true;
             if(recommendationRefsEqual(recommendationArtistRef(entry.seedArtistRef),artistRef)) return true;
-            var credits=Array.isArray(entry.artistRefs) ? entry.artistRefs : [];
-            return credits.some(function(artist) {
+            var credits=entry.artistRefs || [];
+            return typeof credits.some==="function" && credits.some(function(artist) {
                 return recommendationRefsEqual(recommendationArtistRef(artist),artistRef);
             });
         }).slice(0,300);
@@ -289,12 +499,16 @@ Item {
     }
     function recordVisibleRecommendation(row, item, expectedGeneration, actuallyVisible) {
         var generation=Number(expectedGeneration);
+        // Metadata can change provenance while the visible music stays the same.
+        var snapshotId=row && row.homeKey
+            ? String(recommendationHomeSnapshot.exposureSnapshotId || "")
+            : String(row && row.exposureSnapshotId || "");
         if(!actuallyVisible || !row || row.recommendation!==true || !item || !item.ref
             || !usesRecommendationService || typeof recommendationService.recordVisibleItems!=="function"
             || activeTab!=="home" || tastePickerOpen || !session.profileActive || session.shuttingDown
-            || !row.sectionId || !row.exposureSnapshotId
+            || !row.sectionId || !snapshotId
             || !Number.isInteger(generation) || generation!==recommendationProfileGeneration()) return false;
-        return recommendationService.recordVisibleItems(String(row.sectionId),String(row.exposureSnapshotId),
+        return recommendationService.recordVisibleItems(String(row.sectionId),snapshotId,
             [item.ref],generation)===true;
     }
     readonly property bool catalogueReachable: true
@@ -347,26 +561,44 @@ Item {
             albums:{query:"",lens:emptyLens(),sortOrder:"title",onlineMode:false},
             artists:{query:"",lens:emptyLens(),sortOrder:"title",onlineMode:false},home:{query:"",lens:emptyLens(),sortOrder:"title",onlineMode:false},
             discover:{query:"",lens:emptyLens(),sortOrder:"title",onlineMode:true},
+            explore:{query:"",lens:emptyLens(),sortOrder:"title",onlineMode:false},
             library:{query:"",lens:emptyLens(),sortOrder:"title",onlineMode:false}};
     }
     function saveBrowseState() {
         if(changingTab) return;
+        var state={query:query,lens:Object.assign({},lens),sortOrder:sortOrder,onlineMode:activeTab==="discover" && onlineMode};
+        if(sameData(browseStates[activeTab],state))return;
         var next=Object.assign({},browseStates);
-        next[activeTab]={query:query,lens:Object.assign({},lens),sortOrder:sortOrder,onlineMode:activeTab==="discover" && onlineMode};
+        next[activeTab]=state;
         browseStates=next;
     }
     function selectTab(tab) {
-        if(["home","songs","albums","artists","discover","library"].indexOf(tab)<0) return;
-        if(tab==="home" && !usesRecommendationService && !fallbackPickerAnswered)
-            fallbackTastePickerOpen=true;
-        if(tab==="home" && usesRecommendationService && typeof recommendationService.beginHomeVisit==="function")
-            recommendationService.beginHomeVisit();
-        if(tab===activeTab) return;
+        if(["home","songs","albums","artists","discover","explore","library"].indexOf(tab)<0) return;
+        if(tab===activeTab) {
+            // Explicit Home navigation still refreshes an already-visible Home.
+            // Returning from a detail/list/hidden surface is handled by visibility.
+            if(tab==="home")Qt.callLater(beginVisibleHomeVisit);
+            return;
+        }
         saveBrowseState();
-        if(session.browsing && ["search","catalogueSearch"].indexOf(session.browseOperation)>=0) session.cancelBrowse();
         changingTab=true;activeTab=tab;
         var state=browseStates[tab] || {query:"",lens:emptyLens(),sortOrder:"title",onlineMode:false};query=state.query;lens=Object.assign({},state.lens);sortOrder=state.sortOrder;onlineMode=state.onlineMode;
-        changingTab=false;refreshSearch();if(tab==="home"){refreshHome();ensureDiscovery();}
+        changingTab=false;
+        // Publish the selected pill immediately; settle Home/Spin data on the
+        // next turn. Library/Discover still restore their search synchronously.
+        if(["home","songs","albums","artists"].indexOf(tab)>=0)Qt.callLater(settleHomeOrSpin);
+        else {cancelTabSearch();refreshSearch();}
+    }
+    function cancelTabSearch() {
+        if(session.browsing && ["search","catalogueSearch"].indexOf(session.browseOperation)>=0)session.cancelBrowse();
+    }
+    function settleHomeOrSpin() {
+        if(["home","songs","albums","artists"].indexOf(activeTab)<0)return;
+        cancelTabSearch();refreshSelectedHome();
+    }
+    function refreshSelectedHome() {
+        if(activeTab!=="home")return;
+        refreshHome();ensureDiscovery();
     }
     function setQuery(value) {query=String(value || "");}
     function setOnlineMode(value) {
@@ -413,7 +645,7 @@ Item {
         catalogueMatches={query:pendingCatalogueQuery,albums:session.onlineAlbums.slice(),artists:session.onlineArtists.slice()};
     }
     function refreshSearch() {
-        if(changingTab || ["home","songs","albums","artists"].indexOf(activeTab)>=0 || onlineMode) return;
+        if(changingTab || ["home","songs","albums","artists","explore"].indexOf(activeTab)>=0 || onlineMode) return;
         if(!session.pagedSearchSupported) return;
         if(query.trim()) session.search(query);
         else if(session.browseOperation==="search") session.cancelBrowse();
@@ -466,6 +698,13 @@ Item {
         if(state.onlineMode && !state.query.trim())return [];
         return [{key:"local-"+state.lens.kind,title:(state.onlineMode ? "Catalogue " : "Local ")+state.lens.kind,icon:"threads",kind:state.lens.kind,items:project(discoverAlbums,state.lens.kind,state.onlineMode)}];
     }
+    // Only this cheap boolean observes the clock. Shelf projection changes at
+    // the same unfinished boundary, rather than rebuilding at every position tick.
+    readonly property bool playbackUnfinished: session.sourceState!=="ended"
+        && (!(session.duration>0) || session.position<session.duration-0.5)
+    function mixesFirst(items) {
+        return items.filter(item => item.kind === "mixes").concat(items.filter(item => item.kind !== "mixes"));
+    }
     readonly property var homeRows: {
         if(session.profileActive===false || session.shuttingDown || !canEnterVinyl)return [];
         var nativeSections=recommendationHomeSections;
@@ -475,12 +714,10 @@ Item {
         if(homeQuickPicks.length)result.push({key:"quick-picks",title:"Quick picks",kind:"songs",items:homeQuickPicks,
             recommendation:true,sectionId:"quick-picks",profileGeneration:generation,
             exposureSnapshotId:String(snapshot.exposureSnapshotId || "")});
-        var mixes=homeListeningCards.filter(function(item){return item.kind==="mixes";});
-        var radio=homeListeningCards.filter(function(item){return item.kind==="radio";});
-        if(mixes.length)result.push({key:"mixes",title:"Mixes",kind:"mixes",items:mixes});
-        if(radio.length)result.push({key:"radio",title:"Radio",kind:"radio",items:radio});
+        var listeningItems = mixesFirst(homeListeningCards.filter(item => item.kind === "mixes" || item.kind === "radio"));
+        if (listeningItems.length) result.push({key:"mixes-radio",title:qsTr("Mixes & radio"),kind:"mixes-radio",items:listeningItems});
         var continuing=[],active=session.activeQueueRow;
-        if(active && session.sourceState!=="ended" && (!(session.duration>0) || session.position<session.duration-0.5))continuing.push({id:"resume:"+active.queueId,kind:"resume",resumeCurrent:true,
+        if(active && playbackUnfinished)continuing.push({id:"resume:"+active.queueId,kind:"resume",resumeCurrent:true,
             editionId:active.editionId,title:active.title,artist:active.artist,subtitle:active.artist,cover:active.cover || "",
             unavailable:typeof session.personalRowAvailable==="function" && !session.personalRowAvailable(active)});
         continuing=continuing.concat(recentContinue.filter(item=>!active || item.editionId!==active.editionId));
@@ -511,13 +748,14 @@ Item {
     }
     readonly property var coldShelves: []
     readonly property var shelfKeys: shelves.map(function(r){return r.key})
+    // VinylWorld is a legacy consumer; the production HouseShell uses heroSlides.
+    property bool legacyCarouselEnabled: true
     readonly property var carouselSlides: {
-        if(!canEnterVinyl || tastePickerOpen)return [];
+        if(!legacyCarouselEnabled || !canEnterVinyl || tastePickerOpen)return [];
         var result=[];
         var now=Math.max(homeNowMs,Date.now());
         var last=Number(session.lastPlaybackAtMs)||0;
-        var unfinished=session.playingIndex>=0 && session.sourceState!=="ended"
-            && (!(session.duration>0) || session.position<session.duration-0.5);
+        var unfinished=session.playingIndex>=0 && playbackUnfinished;
         if(unfinished && last>0 && now>=last && now-last<=72*3600000)
             result.push({key:"resume",id:"resume:"+session.playingEditionId,title:session.playingTrack.title,
                 blurb:session.playingEdition.artist,art:session.playingEdition.cover || "",artKind:"square",
@@ -528,8 +766,7 @@ Item {
             if(recent)result.push({key:recent.id,id:recent.id,title:recent.title,blurb:recent.subtitle,
                 art:recent.cover,artKind:"square",cta:"Continue listening",kicker:"Continue listening",item:recent});
         }
-        var cards=usesRecommendationService ? session.plainData(recommendationService.homeCarouselItems || []) : [];
-        cards.forEach(function(item){
+        homeCarouselCards.forEach(function(item){
             if(result.length>=5)return;
             var kind=String(item.spotlightKind || "");
             result.push({id:String(item.key || item.id),key:String(item.key || item.id),title:item.title,
@@ -571,9 +808,12 @@ Item {
         });
     }
     function row(key,home) {
+        // History stays live in See all, including after a privacy reset.
+        if(home && key==="recently-played")
+            return libraryRows.find(r=>r.key===key) || {key:key,title:qsTr("Recently played"),items:[]};
         if(home) {
             if(homeListSnapshot && homeListSnapshot.key===key) return homeListSnapshot;
-            return homeRows.find(function(r){return r.key===key}) || {key:key,title:"Collection",items:[]};
+            return v1HomeRows.concat(homeRows).find(function(r){return r.key===key}) || {key:key,title:"Collection",items:[]};
         }
         if(key==="library") return {key:key,title:"Your library",kind:"albums",items:project(filteredLibraryAlbums,"albums")};
         if(key.indexOf("local-")===0) {var kind=key.slice(6),online=browseStates.discover.onlineMode;return {key:key,title:(online ? "Catalogue " : "Local ")+kind,kind:kind,items:project(discoverAlbums,kind,online)};}
@@ -643,9 +883,6 @@ Item {
         }).filter(function(item){return !!item.id && !!item.title;});
     }
     function answerPicker(values) {
-        if(pickerDraft.length<minimumArtistCount) {
-            personalError="Choose at least "+minimumArtistCount+" artists.";return false;
-        }
         if(usesRecommendationService) {
             var committed=recommendationService.commitTaste(false);
             if(!committed) personalError=recommendationService.error || "Taste choices could not be saved.";
@@ -655,14 +892,15 @@ Item {
         var valid=artistOptions("").map(function(a){return a.id});
         values=values || fallbackPickerDraft;
         var selected=values.filter(function(v,i){return valid.indexOf(v)>=0 && values.indexOf(v)===i});
-        if(selected.length<minimumArtistCount) {
-            personalError="Choose at least "+minimumArtistCount+" artists.";return false;
+        if (!selected.length) {
+            personalError = qsTr("Choose an artist to save your preferences.");
+            return false;
         }
         if(!preferencesStore || !preferencesStore.setVinylTaste(true,selected)) {personalError="Taste choices could not be saved.";return false;}
         fallbackPicks=selected;fallbackPickerAnswered=true;fallbackEditing=false;fallbackPickerDraft=selected.slice();fallbackTastePickerOpen=false; return true;
     }
     function skipPicker() {
-        personalError="Choose at least "+minimumArtistCount+" artists.";return false;
+        cancelTasteEdit();personalError="";return true;
     }
     function beginTasteEdit() {
         if(usesRecommendationService) {
@@ -673,13 +911,17 @@ Item {
         fallbackEditing=true;fallbackTastePickerOpen=true;return true;
     }
     function cancelTasteEdit() {
+        personalError = "";
         if(usesRecommendationService) return recommendationService.cancelTasteEdit();
         fallbackPickerDraft=fallbackPicks.slice();fallbackPickerQuery="";fallbackEditing=false;fallbackTastePickerOpen=false;return true;
     }
     function resetPicker() {
         return beginTasteEdit();
     }
-    function activate(item) {itemRequested(item);}
+    function activate(item) {
+        if(item && item.recentlyPlayed)openHomeItem(item);
+        else itemRequested(openItemData(item));
+    }
     function openList(key,home) {
         var sections={"saved-songs":"songs","saved-albums":"albums","saved-artists":"artists","playlists":"playlists"};
         homeListSnapshot=null;
@@ -691,7 +933,7 @@ Item {
             return true;
         }
         if(home) {
-            var selected=homeRows.find(function(r){return r.key===key;});
+            var selected=v1HomeRows.concat(homeRows).find(function(r){return r.key===key;});
             if(selected)
                 homeListSnapshot=JSON.parse(JSON.stringify(selected));
         }
@@ -704,9 +946,9 @@ Item {
         ignoreUnknownSignals:true
         function onLibraryChanged(){root.refreshSearch();}
         function onProfileGenerationChanged(){root.recentContinue=[];root.homeSelectionDay="";root.homeListSnapshot=null;root.loadTaste();root.resetBrowseState();}
-        function onPlayingTrackChanged(){if(root.activeTab==="home")root.refreshHome();}
-        function onPausedChanged(){if(root.activeTab==="home")root.refreshHome();}
-        function onQueueChanged(){if(root.activeTab==="home")Qt.callLater(root.refreshHome);}
+        function onPlayingTrackChanged(){if(root.activeTab==="home")Qt.callLater(root.refreshSelectedHome);}
+        function onPausedChanged(){if(root.activeTab==="home")Qt.callLater(root.refreshSelectedHome);}
+        function onQueueChanged(){if(root.activeTab==="home")Qt.callLater(root.refreshSelectedHome);}
         function onOnlineAlbumsChanged(){root.acceptCatalogueMatches();}
         function onOnlineArtistsChanged(){root.acceptCatalogueMatches();}
         function onCataloguePagesChanged(){root.acceptCatalogueMatches();}

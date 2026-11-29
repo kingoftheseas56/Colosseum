@@ -28,6 +28,10 @@ Item {
     readonly property bool isPoster: slide.artKind !== undefined && slide.artKind === "poster"
     readonly property bool isSquare: slide.artKind !== undefined && slide.artKind === "square"
     readonly property bool hasInsetArt: slideRoot.isPoster || slideRoot.isSquare
+    readonly property bool qualifiedArt: slideRoot.slide.qualifiedArt === true
+    readonly property bool fittedInset: slideRoot.hasInsetArt && slideRoot.qualifiedArt
+    readonly property bool insetVisible: slideRoot.hasInsetArt && (slideRoot.fittedInset || !slideRoot.narrowLayout)
+    readonly property bool directBleed: slideRoot.softwareArtwork && (slideRoot.artworkOnly || slideRoot.qualifiedArt)
     readonly property bool narrowLayout: slideRoot.width < 600
     readonly property bool softwareArtwork: GraphicsInfo.api === GraphicsInfo.Software
     readonly property bool televisionMode: {
@@ -86,13 +90,13 @@ Item {
             anchors.fill: parent
             property string readySource: ""
             onStatusChanged: if (status === Image.Ready) readySource = String(source)
-            source: (!slideRoot.hasInsetArt || (slideRoot.isSquare && slideRoot.narrowLayout))
-                && (slideRoot.visible || readySource === String(slideRoot.slide.art)) && slideRoot.slide.art !== undefined ? slideRoot.slide.art : ""
+            source: (!slideRoot.hasInsetArt || (slideRoot.isSquare && !slideRoot.insetVisible))
+                && (slideRoot.qualifiedArt || slideRoot.visible || readySource === String(slideRoot.slide.art)) ? slideRoot.slide.art || "" : ""
             asynchronous: true; cache: true
             fillMode: slideRoot.artworkOnly || slideRoot.isSquare
                 ? Image.PreserveAspectFit : Image.PreserveAspectCrop
             verticalAlignment: slideRoot.artworkOnly ? Image.AlignVCenter : Image.AlignTop
-            visible: slideRoot.artworkOnly && slideRoot.softwareArtwork
+            visible: slideRoot.directBleed
         }
         Item {
             id: artMask
@@ -104,10 +108,9 @@ Item {
             anchors.fill: parent
             source: artRaw
             maskEnabled: true; maskSource: artMask
-            visible: !(slideRoot.artworkOnly && slideRoot.softwareArtwork)
-                && (!slideRoot.hasInsetArt || slideRoot.narrowLayout)
-            opacity: ((!slideRoot.hasInsetArt || slideRoot.narrowLayout) && artRaw.status === Image.Ready) ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 300 } }
+            visible: !slideRoot.directBleed && !slideRoot.insetVisible
+            opacity: !slideRoot.insetVisible && artRaw.status === Image.Ready ? 1 : 0
+            Behavior on opacity { enabled: !slideRoot.qualifiedArt; NumberAnimation { duration: 300 } }
         }
         // comic poster: native rounded gradient vignette (NO blur → clean corners)…
         Rectangle {
@@ -124,25 +127,29 @@ Item {
         Image {
             id: insetArt
             objectName: slideRoot.slideIndex >= 0 ? "featuredInsetArt_" + slideRoot.slideIndex : ""
-            visible: slideRoot.hasInsetArt && !slideRoot.narrowLayout
+            visible: slideRoot.insetVisible
             property string readySource: ""
             onStatusChanged: if (status === Image.Ready) readySource = String(source)
-            source: slideRoot.hasInsetArt && (slideRoot.visible || readySource === String(slideRoot.slide.art)) && slideRoot.slide.art !== undefined ? slideRoot.slide.art : ""
+            source: slideRoot.hasInsetArt && (slideRoot.qualifiedArt || slideRoot.visible || readySource === String(slideRoot.slide.art)) ? slideRoot.slide.art || "" : ""
             asynchronous: true; cache: true
-            anchors.right: parent.right; anchors.rightMargin: 56
+            anchors.right: parent.right; anchors.rightMargin: slideRoot.fittedInset && slideRoot.narrowLayout ? 20 : 56
             anchors.verticalCenter: parent.verticalCenter
-            height: parent.height - 44
-            width: height * (slideRoot.isSquare ? 1 : 0.66)
+            anchors.verticalCenterOffset: slideRoot.fittedInset ? -10 : 0
+            height: parent.height - (slideRoot.fittedInset ? 80 : 44)
+            width: slideRoot.fittedInset ? Math.min(parent.width * 0.34, height * (slideRoot.isSquare ? 1.12 : 0.88))
+                : height * (slideRoot.isSquare ? 1 : 0.66)
             fillMode: Image.PreserveAspectFit
-            sourceSize.width: slideRoot.isSquare ? 480 : 320; sourceSize.height: 480
+            sourceSize: slideRoot.qualifiedArt
+                ? (String(source).startsWith("image://vaultbookcover/") ? Qt.size(720, 960) : Qt.size(0, 0))
+                : Qt.size(slideRoot.isSquare ? 480 : 320, 480)
             opacity: status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 300 } }
+            Behavior on opacity { enabled: !slideRoot.qualifiedArt; NumberAnimation { duration: 300 } }
         }
 
         // left darkening wash so copy reads over ANY art
         Rectangle {
             anchors.fill: parent; radius: parent.radius
-            visible: !slideRoot.artworkOnly
+            visible: !slideRoot.artworkOnly && !slideRoot.fittedInset
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0;    color: Qt.rgba(0, 0, 0, 0.78) }
@@ -178,7 +185,7 @@ Item {
             anchors.leftMargin: slideRoot.shortAndroid ? adaptive.heroCopyInset : (slideRoot.televisionMode ? 52 : (slideRoot.narrowLayout ? 20 : 42))
             anchors.bottomMargin: slideRoot.shortAndroid ? adaptive.heroCopyInset : (slideRoot.televisionMode ? 48 : (slideRoot.narrowLayout ? 22 : 42))
             width: Math.min(slideRoot.televisionMode ? 680 : 560,
-                            slideRoot.shortAndroid && slideRoot.hasInsetArt && !slideRoot.narrowLayout
+                            (slideRoot.fittedInset || slideRoot.shortAndroid && slideRoot.insetVisible)
                                 ? Math.max(0, insetArt.x - anchors.leftMargin - adaptive.heroCoverCopyGap)
                                 : parent.width - (slideRoot.televisionMode ? 104 : (slideRoot.narrowLayout ? 40 : 84)))
             spacing: slideRoot.compactCopy ? 8 : (slideRoot.televisionMode ? 12 : 10)
@@ -195,12 +202,17 @@ Item {
                 fillMode: Image.PreserveAspectFit
                 horizontalAlignment: Image.AlignLeft
                 asynchronous: true
-                visible: status === Image.Ready
+                visible: status === Image.Ready && (!slideRoot.slide.brightLogo || !slideRoot.softwareArtwork)
+                layer.enabled: visible && !!slideRoot.slide.brightLogo
+                layer.effect: MultiEffect {
+                    colorization: 0.76
+                    colorizationColor: "white"
+                }
                 Accessible.name: slideRoot.slide.title || ""
             }
             Text { id: titleText; text: slideRoot.slide.title !== undefined ? slideRoot.slide.title : ""
                 objectName: "featuredTitle_" + slideRoot.slideIndex
-                visible: titleLogo.status !== Image.Ready
+                visible: !titleLogo.visible
                 height: slideRoot.shortAndroid || slideRoot.extendedCopy ? Math.min(implicitHeight, Math.max(adaptive.heroMinimumTitleSize,
                     slideRoot.height - (slideRoot.shortAndroid ? adaptive.heroCopyTopInset : 20) - copyColumn.anchors.bottomMargin
                     - (kickerText.visible ? kickerText.height : 0) - (blurbText.visible ? blurbText.height : 0)

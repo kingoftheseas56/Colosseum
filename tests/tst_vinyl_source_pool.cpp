@@ -83,6 +83,8 @@ private slots:
     {
         QVERIFY(transportRoot.isValid());
         QVERIFY(!qEnvironmentVariable("COLOSSEUM_VINYL_PYTHON").isEmpty());
+        // This file-backed transport fixture intentionally speaks one-shot JSON.
+        qputenv("COLOSSEUM_VINYL_REUSE_HELPERS","0");
     }
     void init()
     {
@@ -142,6 +144,31 @@ private slots:
         QVERIFY(VinylSourcePool::catalogueCandidate(forged).isEmpty());
         forged=card;forged["playable"]=true;
         QVERIFY(VinylSourcePool::catalogueCandidate(forged).isEmpty());
+    }
+    void songChartMetadataRetainsDisplayArtistWithoutInventingArtistIdentity()
+    {
+        const auto displayArtist = QString::fromUtf8("竹内まりや · Mariya Takeuchi");
+        const QVariantMap card{{"catalogueCard",true},{"source","lastfm"},
+            {"id","lastfm:songs:0123456789abcdef01234567"},{"kind","songs"},
+            {"title","Fixture Song"},{"artist",displayArtist},{"subtitle",displayArtist},
+            {"sourceIds",QVariantMap{{"id","https://www.last.fm/music/Fixture/_/Song"}}},
+            {"hints",QVariantMap{{"artists",QStringList{displayArtist}}}}};
+        const auto candidate = VinylSourcePool::catalogueCandidate(card);
+        QVERIFY(!candidate.isEmpty());
+        QCOMPARE(candidate.value("artist").toString(),displayArtist);
+        QCOMPARE(candidate.value("catalogueItem").toMap(),card);
+        QVERIFY(candidate.value("artistRefs").toList().isEmpty());
+        auto source = feed("lastfm:tracks","",{card});
+        source["source"] = "lastfm"; source["kind"] = "songs";
+        const auto merged = VinylSourcePool::mergeCharts({source},"songs");
+        QCOMPARE(merged.size(),1);
+        const auto song = merged.first().toMap();
+        QCOMPARE(song.value("artist").toString(),displayArtist);
+        QCOMPARE(song.value("catalogueItem").toMap(),card);
+        QVERIFY(song.value("artistRefs").toList().isEmpty());
+        QVERIFY(!song.contains("artistId"));
+        QVERIFY(!song.contains("canonicalMbid"));
+        QVERIFY(!song.contains("albumTitle"));
     }
     void chartsMergeByRankWithOneVotePerStorefront()
     {
@@ -209,27 +236,63 @@ private slots:
         QCOMPARE(selected.last().toMap().value("providerId"),artist(19).value("providerId"));
         QVERIFY(VinylSourcePool::newReleaseNeighbors({seed},bySeed,8).isEmpty());
     }
-    void rowsStayFullAndRediscoverRequiresActualHistory()
+    void homeRowsClaimSharedReleaseAndSongIdsInPriorityOrder()
     {
-        const QStringList keys{"mixes-radio","new-from-your-artists","albums-for-you","because-you-played","deep-cuts","rediscover","artists-like-yours"};
-        QVariantList eight;
-        for(int index=0;index<8;++index)eight.append(item("apple-music",QString::number(100+index),"Fixture Album"));
-        QVariantMap buckets;
-        for(const auto &key:keys)buckets[key]=eight;
-        const auto firstVisit=VinylSourcePool::homeRows(buckets,false);
-        QCOMPARE(firstVisit.size(),6);
-        QStringList actual;
-        for(const auto &value:firstVisit){const auto row=value.toMap();actual.append(row.value("key").toString());QCOMPARE(row.value("items").toList().size(),8);}
-        auto withoutRediscover=keys;withoutRediscover.removeOne("rediscover");
-        QCOMPARE(actual,withoutRediscover);
-        QCOMPARE(firstVisit[3].toMap().value("title").toString(),QString("Because you picked…"));
-        const auto returning=VinylSourcePool::homeRows(buckets,true);
-        QCOMPARE(returning.size(),7);
-        QCOMPARE(returning[3].toMap().value("title").toString(),QString("Because you played…"));
-        buckets["deep-cuts"]=eight.mid(0,7);
-        const auto thin=VinylSourcePool::homeRows(buckets,true);
-        QCOMPARE(thin.size(),6);
-        for(const auto &value:thin)QVERIFY(value.toMap().value("key")!="deep-cuts");
+        auto albums=[](const QString &prefix) {
+            QVariantList result;
+            for(int i=0;i<8;++i)result.append(QVariantMap{{"kind","albums"},{"id",prefix+QString::number(i)}});
+            return result;
+        };
+        const QString group="11111111-1111-4111-8111-111111111111";
+        const QVariantMap song{{"kind","songs"},{"id","deep-song"},{"providerId","deep-video"},
+            {"albumRef",QVariantMap{{"providerId","deep-album"}}},{"releaseGroupMbid",group}};
+        auto newAlbums=albums("new-");
+        newAlbums.prepend(QVariantMap{{"kind","albums"},{"id","deep-album"}});
+        newAlbums.prepend(QVariantMap{{"kind","albums"},{"id","other-edition"},{"releaseGroupMbid",group}});
+        auto forYou=albums("for-you-");
+        const auto played=albums("played-").mid(0,4);
+        forYou.prepend(played.first());forYou.prepend(newAlbums.last());
+        auto alternateSong=song;alternateSong.remove("albumRef");alternateSong.remove("releaseGroupMbid");alternateSong["id"]="other-song-id";
+        const QVariantMap freshSong{{"kind","songs"},{"id","quick-song"}};
+        QVariantMap buckets{{"because-you-played",played},{"deep-cuts",QVariantList{song}},
+            {"new-from-your-artists",newAlbums},{"albums-for-you",forYou},{"rediscover",albums("rediscover-")},
+            {"quick-picks",QVariantList{alternateSong,freshSong}}};
+        auto row=[&](const QString &id,bool history) {
+            for(const auto &value:VinylSourcePool::homeRows(buckets,history))if(value.toMap().value("id")==id)return value.toMap().value("items").toList();
+            return QVariantList();
+        };
+        QCOMPARE(row("because-you-played",true),played);
+        QCOMPARE(row("new-from-your-artists",true),albums("new-"));
+        QCOMPARE(row("albums-for-you",true),albums("for-you-"));
+        QCOMPARE(row("quick-picks",true),QVariantList{freshSong});
+        QVERIFY(row("rediscover",false).isEmpty());QCOMPARE(row("rediscover",true).size(),8);
+        buckets["because-you-played"]=played.mid(0,3);
+        QVERIFY(row("because-you-played",true).isEmpty());
+        QVERIFY(row("albums-for-you",true).contains(played.first())); // Hidden shelves never claim items.
+    }
+    void homeMixesAndRadioKeepOneCardPerStation()
+    {
+        const QString duplicateId="home-radio:shared-artist";
+        QVariantList stations{
+            QVariantMap{{"id","home-mix:personal"},{"kind","mixes"}},
+            QVariantMap{{"id",duplicateId},{"kind","radio"},{"title","Picked artist radio"}},
+            QVariantMap{{"id",duplicateId},{"kind","radio"},{"key","seed-artist-key"},{"title","Related artist radio"}},
+        };
+        for(int index=0;index<6;++index)
+            stations.append(QVariantMap{{"id",QString("home-radio:%1").arg(index)},{"kind","radio"}});
+        const auto rows=VinylSourcePool::homeRows({{"mixes-radio",stations}},false);
+        QCOMPARE(rows.size(),1);
+        const auto items=rows.first().toMap().value("items").toList();
+        QCOMPARE(items.size(),8);
+        const auto picked=items.at(1).toMap();
+        QCOMPARE(picked.value("key").toString(),duplicateId);
+        QCOMPARE(picked.value("title").toString(),QString("Picked artist radio"));
+        QSet<QString> keys;
+        for(const auto &item:items) {
+            const auto key=item.toMap().value("key").toString();
+            QVERIFY(!key.isEmpty()&&!keys.contains(key));
+            keys.insert(key);
+        }
     }
     void providerReceivesRecordedMetadataAndItsCacheRoundTrip()
     {
@@ -459,6 +522,53 @@ private slots:
         for (const auto &entry : log) { running += entry.toMap().value("event") == "start" ? 1 : -1; maximum = qMax(maximum,running); }
         QCOMPARE(maximum,2);
     }
+    void foregroundIdentityDoesNotWaitForBothHomeWorkers()
+    {
+        const QVariantMap options{{"seed",QVariantMap()}};
+        const QString us="apple:us:albums", gb="apple:gb:albums", name="Fixture Artist";
+        const QVariantMap resolved{{"source","musicbrainz"},{"complete",true},
+            {"mbid","b95ce3ff-3d05-4e87-9e01-c97b66af13d4"}};
+        const QVariantMap responses{{us,chart("us")},{gb,chart("gb")},{name,resolved}};
+        QVERIFY(state({{"responses",responses},{"delays",QVariantMap{{us,4000},{gb,4000}}}}));
+        VinylProvider provider(QFINDTESTDATA("fixtures/vinyl-source-pool/provider.py"),nullptr,1024*1024,{},transportRoot.filePath("foreground-queue"));
+        QSignalSpy done(&provider,&VinylProvider::completed);
+        QVERIFY(provider.requestPayload("home-metadata-0","chartCandidates",us,options)>0);
+        QVERIFY(provider.requestPayload("home-metadata-1","chartCandidates",gb,options)>0);
+        QTRY_COMPARE(events().size(),2);
+        QVERIFY(provider.request("artist-identity","artistIdentity",name)>0);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(),3,8000);
+        QCOMPARE(done.at(0).at(0).toString(),QString("artist-identity"));
+        QVERIFY(failure(done,0).isEmpty());
+    }
+    void foregroundIdentityReusesOnlyTheExactFreshRequest()
+    {
+        const QString name="Fixture Artist";
+        const QVariantMap resolved{{"source","musicbrainz"},{"complete",true},
+            {"mbid","b95ce3ff-3d05-4e87-9e01-c97b66af13d4"}};
+        QVERIFY(state({{"response",resolved}}));
+        VinylProvider provider(QFINDTESTDATA("fixtures/vinyl-source-pool/provider.py"),nullptr,1024*1024,{},transportRoot.filePath("artist-cache"));
+        QSignalSpy done(&provider,&VinylProvider::completed);
+        auto fetch=[&](const QVariantMap &payload){return provider.requestPayload("artist-identity","artistIdentity",name,payload);};
+        const QVariantMap original{{"channelId",artist(1).value("providerId")}};
+        QVERIFY(fetch(original)>0);
+        QTRY_COMPARE(done.size(),1);
+        QVERIFY(failure(done).isEmpty());
+        QCOMPARE(events().size(),2);
+        QVERIFY(fetch(original)>0);
+        QTRY_COMPARE(done.size(),2);
+        QVERIFY(reply(done).value("_cached").toBool());
+        QCOMPARE(events().size(),2);
+        auto changed=original;
+        changed["releases"]=QVariantMap{{"albums",QVariantList()}};
+        QVERIFY(fetch(changed)>0);
+        QTRY_COMPARE(done.size(),3);
+        QVERIFY(!reply(done).value("_cached").toBool());
+        changed["refresh"]=true;
+        QVERIFY(fetch(changed)>0);
+        QTRY_COMPARE(done.size(),4);
+        QVERIFY(!reply(done).value("_cached").toBool());
+        QCOMPARE(events().size(),6);
+    }
     void aQueuedRequestRechecksItsSourceCooldownBeforeStartingAProcess()
     {
         auto limited = chart();
@@ -498,6 +608,7 @@ private slots:
         QVERIFY(two.requestPayload("home-metadata-0","recommendationDiscography",second,{{"seed",b.value("seed")}}) > 0);
         QVERIFY(one.request("artist-identity","artistIdentity","artist-fixture") > 0);
         QTRY_COMPARE_WITH_TIMEOUT(doneOne.size()+doneTwo.size(),3,7500);
+        QCOMPARE(doneOne.at(0).at(0).toString(),QString("artist-identity"));
         for (const auto *spy : {&doneOne,&doneTwo})
             for (int index=0;index<spy->size();++index) QVERIFY2(failure(*spy,index).isEmpty(),qPrintable(failure(*spy,index)));
         const auto log = events(); QCOMPARE(log.size(),6);

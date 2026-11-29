@@ -1,2 +1,1 @@
 ytmusicapi==1.12.3
-yt-dlp==2026.8.19

@@ -47,8 +47,12 @@ QStringList artistNames(const QVariantMap &context) {
 bool artistMatches(const QVariantMap &context,const QVariantMap &song) {
     QSet<QString> source;
     auto artists=song.value("primary_artists").toList();
-    if(artists.isEmpty())artists.append(song.value("primary_artist"));
-    for(const auto &artist:artists)source.insert(VinylGeniusService::normalizedText(artist.toMap().value("name").toString()));
+    artists.append(song.value("primary_artist"));
+    for(const auto &artist:artists) {
+        const auto name=VinylGeniusService::normalizedText(artist.toMap().value("name").toString());
+        if(name.startsWith("genius ")&&name.endsWith(" translations"))return false;
+        if(!name.isEmpty())source.insert(name);
+    }
     const auto expected=artistNames(context);
     return !expected.isEmpty()&&!expected.first().isEmpty()
         &&source.contains(VinylGeniusService::normalizedText(expected.first()));
@@ -113,16 +117,34 @@ void VinylGeniusService::begin(){
     QUrlQuery query;query.addQueryItem("q",artistNames(m_context).first()+" "+m_context.value("trackName").toString());query.addQueryItem("per_page","10");
     fetch("search?"+query.toString(QUrl::FullyEncoded),[this](QVariantMap data){
         const auto candidates=matchingSongs(m_context,data);
-        if(candidates.size()!=1){m_status=candidates.isEmpty()?"unavailable":"ambiguous";emit dataChanged();return;}
-        m_songId=numericId(candidates.first().toMap().value("id"));emit dataChanged();
-        fetch("songs/"+m_songId,[this](QVariantMap data){
-            const auto song=data.value("song").toMap();
-            const QVariantMap hit{{"hits",QVariantList{QVariantMap{{"type","song"},{"result",song}}}}};
-            if(numericId(song.value("id"))!=m_songId||matchingSongs(m_context,hit).size()!=1){fail("The Genius song no longer matches this recording.","ambiguous");return;}
-            const auto expected=m_context.value("albumName").toString(),actual=song.value("album").toMap().value("name").toString();
-            if(!expected.isEmpty()&&!actual.isEmpty()&&titleKey(expected)!=titleKey(actual)){fail("The Genius release does not match the selected album.","ambiguous");return;}
-            fetchPage(1);
-        });
+        if(candidates.isEmpty()){m_status="unavailable";emit dataChanged();return;}
+        if(candidates.size()>10||(candidates.size()>1&&titleKey(m_context.value("albumName").toString()).isEmpty())) {
+            fail("Several Genius songs match this recording.","ambiguous");return;
+        }
+        qualifySongs(candidates,0,{});
+    });
+}
+void VinylGeniusService::qualifySongs(const QVariantList &candidates,qsizetype index,const QString &albumMatch) {
+    if(index==candidates.size()) {
+        if(albumMatch.isEmpty()){fail("Several Genius songs match this recording.","ambiguous");return;}
+        m_songId=albumMatch;emit dataChanged();fetchPage(1);return;
+    }
+    const auto id=numericId(candidates.at(index).toMap().value("id"));
+    fetch("songs/"+id,[this,candidates,index,albumMatch,id](QVariantMap data){
+        const auto song=data.value("song").toMap();
+        const QVariantMap hit{{"hits",QVariantList{QVariantMap{{"type","song"},{"result",song}}}}};
+        if(numericId(song.value("id"))!=id||matchingSongs(m_context,hit).size()!=1) {
+            fail("The Genius song no longer matches this recording.","ambiguous");return;
+        }
+        // Search hits need not carry an album. Check song details only to
+        // break a tie, never to veto a unique title/artist match.
+        if(candidates.size()==1){m_songId=id;emit dataChanged();fetchPage(1);return;}
+        const auto expected=titleKey(m_context.value("albumName").toString());
+        const auto actual=titleKey(song.value("album").toMap().value("name").toString());
+        if(expected==actual&&!albumMatch.isEmpty()) {
+            fail("Several Genius songs match this recording.","ambiguous");return;
+        }
+        qualifySongs(candidates,index+1,expected==actual?id:albumMatch);
     });
 }
 void VinylGeniusService::fetch(const QString &path,std::function<void(QVariantMap)> completed){

@@ -65,6 +65,7 @@ function search(catalog, query, done) {
             var work = localDetails ? (catalog.work(row.id) || {}) : row
             var recording = _list(work.recordings).find(function(edition) { return edition.coverUrl })
             return { workId: row.id, title: row.title, author: FlowData.authorFor(work),
+                     year: work.firstYear || row.firstYear || "",
                      cover: work.coverUrl || (recording && recording.coverUrl) || "" }
         }), "")
     }
