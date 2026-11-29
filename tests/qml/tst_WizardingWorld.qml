@@ -14,6 +14,7 @@ Item {
 
     SignalSpy { id: books; target: world; signalName: "bookRequested" }
     SignalSpy { id: films; target: world; signalName: "watchRequested" }
+    SignalSpy { id: comic; target: world; signalName: "comicsArchiveRequested" }
     SignalSpy { id: audio; target: world; signalName: "audioRequested" }
 
     TestCase {
@@ -34,6 +35,68 @@ Item {
             const works = world.books.concat(world.films, world.screens, world.recordings, world.albums, world.music)
             compare(new Set(works.map(work => work.id)).size, works.length)
             verify(works.every(work => String(work.cover).startsWith("file:")))
+        }
+
+        function test_literaryProfiles_data() {
+            return [
+                { tag: "Dexter", universe: "Dexter", wallSize: 12, order: "films" },
+                { tag: "Slow Horses", universe: "Slow Horses", wallSize: 6, order: "films" },
+                { tag: "Percy Jackson", universe: "Percy Jackson", wallSize: 5, order: "novels" },
+                { tag: "Dune", universe: "Dune", wallSize: 7, order: "novels" },
+                { tag: "Middle-earth", universe: "Lord of the Rings", wallSize: 13, order: "novels" }
+            ]
+        }
+
+        function test_literaryProfiles(data) {
+            world.universeName = data.universe
+            try {
+                compare(world.profile.order[0], data.order)
+                compare(world.films.length, data.wallSize)
+                verify(world.films.every(entry => entry.cover))
+                verify(world.narrated.length > 0)
+                verify(world.books.every(entry => /^\d+$/.test(entry.id)))
+
+                const details = world.films.find(entry => entry.requestedSeason === 2) || world.films[0]
+                films.clear()
+                world.activate(details)
+                compare(films.signalArguments[0][0].id, details.seriesId)
+                compare(films.signalArguments[0][0].requestedSeason, details.requestedSeason)
+                if (details.requestedSeason)
+                    compare(films.signalArguments[0][0].type, "series")
+
+                audio.clear()
+                world.activate(world.narrated[0])
+                verify(audio.signalArguments[0][0].workId)
+                verify(audio.signalArguments[0][0].recordingId)
+                verify(String(audio.signalArguments[0][0].cover).startsWith("file:"))
+
+                if (data.universe === "Dexter") {
+                    const original = world.profile.screenGroups[0].items
+                    compare(original[1].seriesId, "tt1595870")
+                    compare(new Set(original.map(entry => entry.cover)).size, 9)
+                    compare(world.profile.screenGroups[1].items[2].requestedSeason, 2)
+                    const artwork = findChild(world, "wizardingFilm_tt0773262:1_art")
+                    verify(artwork !== null)
+                    tryCompare(artwork, "status", Image.Ready)
+                    comic.clear()
+                    world.activate(world.shelves.find(shelf => shelf.key === "comics").items[0])
+                    compare(comic.signalArguments[0][0].gcdId, 75235)
+                    compare(comic.signalArguments[0][0].issueIds[0].id, "1124955")
+                }
+                if (data.universe === "Slow Horses") {
+                    compare(world.shelves.find(shelf => shelf.key === "oxford-audio").items.length, 8)
+                    compare(world.shelves.find(shelf => shelf.key === "oxford-books").items.length, 5)
+                    compare(world.shelves.find(shelf => shelf.key === "oxford-tv").items[0].seriesId, "tt32132630")
+                    const earlier = world.narrated.find(entry => entry.workId === "slow-horses")
+                    compare(earlier.recordingId, "gerard-doyle-2017")
+                    world.stepNarrator(1)
+                    const later = world.narrated.find(entry => entry.workId === "slow-horses")
+                    compare(later.recordingId, "gerard-doyle-2026")
+                    verify(world.narrated.length > 1)
+                }
+            } finally {
+                world.universeName = "Harry Potter"
+            }
         }
 
         function test_galleryEscapeAfterArrowNavigation() {

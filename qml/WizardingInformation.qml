@@ -6,6 +6,9 @@ Rectangle {
 
     required property string textFamily
     required property var facts
+    readonly property string defaultSummary: qsTr("<span style='color:#622f34;font-size:1.4em'>T</span>he Wizarding World — Rowling’s seven novels, the eight films, and the Fantastic Beasts era beyond.")
+    property string summary: defaultSummary
+    property int summaryFormat: Text.RichText
     required property bool compact
     required property real viewportWidth
     required property url appleBooksMark
@@ -51,8 +54,8 @@ Rectangle {
                 id: leftCopy
                 x: root.inset; y: root.inset
                 width: parent.width - 2 * x
-                text: qsTr("<span style='color:#622f34;font-size:1.4em'>T</span>he Wizarding World — Rowling’s seven novels, the eight films, and the Fantastic Beasts era beyond.")
-                textFormat: Text.RichText
+                text: root.summary
+                textFormat: root.summaryFormat
                 color: "#2b2625"
                 font.family: root.textFamily
                 font.pixelSize: Math.min(30, Math.max(20, root.viewportWidth * 0.026))

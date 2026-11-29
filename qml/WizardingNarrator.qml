@@ -7,6 +7,7 @@ Rectangle {
     required property string textFamily
     required property var edition
     required property url portrait
+    property bool canStep: true
     signal stepRequested(int direction)
 
     color: "#292119"
@@ -17,6 +18,7 @@ Rectangle {
     Image {
         anchors.fill: parent
         source: root.portrait
+        asynchronous: true
         sourceSize.width: 440
         fillMode: root.edition.key === "full-cast" ? Image.PreserveAspectFit : Image.PreserveAspectCrop
     }
@@ -59,6 +61,7 @@ Rectangle {
     component NarratorArrow: KeyboardAction {
         id: arrow
         required property int direction
+        visible: root.canStep
         width: Math.min(44, root.width * 0.29)
         height: width
         y: root.height * 0.42 - height / 2

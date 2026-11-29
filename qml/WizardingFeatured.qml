@@ -7,6 +7,8 @@ Item {
     required property string textFamily
     required property string title
     required property url artwork
+    property string credit: qsTr("HBO ORIGINAL SERIES")
+    property string releaseLabel: qsTr("December 25, 2026")
     required property real viewportWidth
     signal trailerRequested()
 
@@ -58,7 +60,8 @@ Item {
         width: Math.min(524, parent.width - 2 * x)
 
         Text {
-            text: qsTr("HBO ORIGINAL SERIES")
+            text: root.credit
+            visible: text.length > 0
             color: theme.inkDim
             font.family: root.textFamily
             font.pixelSize: 11
@@ -78,7 +81,8 @@ Item {
         }
         Item { width: 1; height: 8 }
         Text {
-            text: qsTr("December 25, 2026")
+            text: root.releaseLabel
+            visible: text.length > 0
             color: theme.inkDim
             font.family: root.textFamily
             font.pixelSize: 12

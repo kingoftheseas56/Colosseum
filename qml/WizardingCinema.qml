@@ -6,19 +6,29 @@ Column {
 
     required property string textFamily
     required property var films
+    property var filmGroups: [
+        { title: qsTr("Harry Potter"), items: films.slice(0, 8) },
+        { title: qsTr("Fantastic Beasts"), items: films.slice(8) }
+    ]
     required property url wall
     required property url compactWall
     required property real viewportHeight
     property bool expandedWall: false
     property bool reducedMotion: false
     property int series: 0
-    property var positions: [0, 0]
-    property var selections: [0, 0]
-    readonly property int position: positions[series]
-    readonly property int selected: selections[series]
-    readonly property var posters: series === 0 ? films.slice(0, 8) : films.slice(8)
+    property var positions: []
+    property var selections: []
+    readonly property int position: positions[series] || 0
+    readonly property int selected: selections[series] || 0
+    readonly property var posters: filmGroups[series]?.items || []
     readonly property var selectedFilm: posters[selected]
     signal filmRequested(var film)
+
+    onFilmGroupsChanged: {
+        series = 0
+        positions = []
+        selections = []
+    }
 
     spacing: 16
 
@@ -39,15 +49,17 @@ Column {
 
     Theme { id: theme }
 
-    Row {
+    Flow {
+        width: root.width
+        visible: root.filmGroups.length > 1
         spacing: 4
         Repeater {
-            model: [qsTr("Harry Potter"), qsTr("Fantastic Beasts")]
+            model: root.filmGroups.map(group => group.title)
             delegate: KeyboardAction {
                 id: seriesButton
                 required property string modelData
                 required property int index
-                width: seriesText.implicitWidth + 32
+                width: Math.min(root.width, seriesText.implicitWidth + 32)
                 height: 40
                 accessibleName: seriesButton.modelData
                 objectName: "wizardingFilmSeries_" + seriesButton.index
@@ -63,6 +75,8 @@ Column {
                 Text {
                     id: seriesText
                     anchors.centerIn: parent
+                    width: Math.min(implicitWidth, parent.width - 24)
+                    elide: Text.ElideRight
                     text: seriesButton.modelData
                     color: root.series === seriesButton.index ? theme.ink : theme.inkDim
                     font.family: root.textFamily
@@ -82,10 +96,10 @@ Column {
         clip: true
         pointerEnabled: false
         showFocusFrame: false
-        accessibleName: root.series === 0 ? qsTr("Harry Potter film wall") : qsTr("Fantastic Beasts film wall")
+        accessibleName: qsTr("%1 poster wall").arg(root.filmGroups[root.series]?.title || "")
         accessibleDescription: root.selectedFilm
-            ? qsTr("%1, %2. Use Left and Right to browse, then Enter to open the film in Theatre.")
-                .arg(root.selectedFilm.title).arg(root.selectedFilm.releaseInfo)
+            ? qsTr("%1, %2. Use Left and Right to browse, then Enter to open in Theatre.")
+                .arg(root.selectedFilm.title).arg(root.selectedFilm.releaseInfo || "")
             : ""
         onTriggered: if (root.selectedFilm) root.filmRequested(root.selectedFilm)
         Keys.onLeftPressed: root.turn(-1)

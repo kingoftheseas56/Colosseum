@@ -8,6 +8,7 @@ Item {
     required property url desktopCase
     required property url compactCase
     property bool reducedMotion: false
+    property bool preserveCovers: false
     signal bookRequested(var book)
 
     readonly property bool compact: width < 500
@@ -38,14 +39,16 @@ Item {
             objectName: "wizardingWork_" + book.modelData.id
             width: root.bookWidth
             height: root.bookHeight
-            x: root.cheek + (index < 4 ? index : index - 3.5) * root.cell + (root.cell - width) / 2
+            x: root.cheek + (index % 4 + (4 - Math.min(4, root.books.length - Math.floor(index / 4) * 4)) / 2)
+                * root.cell + (root.cell - width) / 2
             y: root.topInset + (index < 4 ? 0 : root.shelfPitch)
             title: book.modelData.title
             artwork: book.modelData.shelfCover || book.modelData.cover
             treatment: "book"
+            fitArtwork: root.preserveCovers
             pageDepth: Math.min(14, Math.max(6, root.width * 0.013))
-            restingAngle: [-5, -5.3, -4.7, -5, -4.5, -5.1, -4.8][index]
-            bindingColor: ["#80343d", "#a3602e", "#43407d", "#24464f", "#485f52", "#272b66", "#292d3f"][index]
+            restingAngle: [-5, -5.3, -4.7, -5, -4.5, -5.1, -4.8][index % 7]
+            bindingColor: ["#80343d", "#a3602e", "#43407d", "#24464f", "#485f52", "#272b66", "#292d3f"][index % 7]
             reducedMotion: root.reducedMotion
             onTriggered: root.bookRequested(book.modelData)
         }

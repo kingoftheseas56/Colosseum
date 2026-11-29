@@ -42,6 +42,14 @@
 // opens a real universe page. All ride the generic name/query-driven template except Marvel
 // (cinematic = the MCU Fandom-wiki phase template).
 var universes = [
+    { name: "Dexter", category: "saga", standardPage: "wizarding",
+      banner: "https://images.metahub.space/background/medium/tt0773262/img",
+      blurb: "The television saga, Jeff Lindsay’s novels and the Marvel comics.",
+      chips: ["TV Shows", "Books", "Audiobooks", "Comics"] },
+    { name: "Slow Horses", category: "saga", standardPage: "wizarding",
+      banner: "https://images.metahub.space/background/medium/tt5875444/img",
+      blurb: "Mick Herron’s Slough House novels, their screen adaptation, and the Oxford companion series.",
+      chips: ["TV Shows", "Books", "Audiobooks"] },
     // ── ONE PIECE — the bespoke GRAND LINE page (category "onepiece" → OnePieceUniversePage,
     //    Agent 5, 2026-07-15, Hemanth free-reign commission). Unlike Dragon Ball's seven
     //    separate anime, One Piece is ONE continuous voyage — so the signature is the Grand
@@ -483,7 +491,7 @@ var universes = [
       shows:  [ { t: "Harry Potter", id: "tt13918446", releaseDate: "2026-12-25" } ],
       movieQueries: [ "Harry Potter", "Fantastic Beasts" ],
       chips: [ { t: "10 Books", ic: "books" }, { t: "11 Films", ic: "movies" }, { t: "1 Show", ic: "movies" } ] },
-    { name: "Lord of the Rings", c1: "#1c2414", category: "saga",
+    { name: "Lord of the Rings", standardPage: "wizarding", c1: "#1c2414", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/lord-of-the-rings.jpg",
       sagaBranches: [{ title: "More of Middle-earth", books: [4], films: [6, 7, 8], shows: [0] }],
       sagaGrid: { stories: [
@@ -821,7 +829,7 @@ var universes = [
                        "clone wars", "tales of the jedi", "tales of the empire",
                        "tales of the underworld", "young jedi adventures" ],
       chips: [ { t: "20 Films", ic: "movies" }, { t: "29 Series", ic: "movies" }, { t: "72 Books", ic: "books" }, { t: "53 Comics", ic: "comics" }, { t: "1 Manga", ic: "manga" } ] },
-    { name: "Dune", c1: "#3a2a18", category: "saga",
+    { name: "Dune", standardPage: "wizarding", c1: "#3a2a18", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/dune.jpg",
       sagaBranches: [{ title: "Dune on television", shows: [0, 1, 2] }],
       // Villeneuve's films pair to the books; the 1984 Lynch film stays unpaired (On screen)
@@ -907,7 +915,7 @@ var universes = [
       movieQueries: [ "jurassic" ],
       seriesQueries: [ "jurassic" ],
       chips: [ { t: "2 Novels", ic: "books" }, { t: "7 Films", ic: "movies" }, { t: "2 Shows", ic: "movies" } ] },
-    { name: "Percy Jackson", c1: "#1a2430", category: "saga",
+    { name: "Percy Jackson", standardPage: "wizarding", c1: "#1a2430", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/percy-jackson.jpg",
       sagaBranches: [{ title: "Senior Year", books: [5, 6] }],
       // films and the series both adapt the books: a row each. The series has aired two
@@ -1178,6 +1186,8 @@ var MARKS = {
 // anime). What else a universe happens to hold stays on its banner and inside its page; it does
 // not put the universe under that tab. A curated judgment, like the pairing tables: edit here.
 var PRIMARY = {
+    "Dexter": ["series", "books"],
+    "Slow Horses": ["series", "books"],
     "Attack on Titan":            ["manga", "anime"],
     "Avatar: The Last Airbender": ["series"],
     "DC Animated Universe":       ["series"],
@@ -1229,7 +1239,8 @@ function worldRoster(installed) {
                       logoColored: !!mark.logo && mark.colored,
                       primary: PRIMARY[shelf[i].name] || null,
                       blurb: cfg.blurb || "", chips: cfg.chips || [] };
-        if (cfg.shelves || cfg.manga) entry.page = "shelves";
+        if (cfg.standardPage) entry.page = cfg.standardPage;
+        else if (cfg.shelves || cfg.manga) entry.page = "shelves";
         else if (cfg.sagaGrid) entry.page = "saga";
         if (entry.page) roster.push(entry);      // no standard page = Tribute only (the carousel)
     }
@@ -1237,7 +1248,7 @@ function worldRoster(installed) {
     var curated = universes.concat(archive);
     for (var j = 0; j < curated.length; j++) {
         var c = curated[j];
-        var page = (c.shelves || c.manga) ? "shelves" : (c.sagaGrid ? "saga" : (opensPage[c.category] ? c.category : null));
+        var page = c.standardPage || ((c.shelves || c.manga) ? "shelves" : (c.sagaGrid ? "saga" : (opensPage[c.category] ? c.category : null)));
         if (!page || seen[c.name]) continue;
         seen[c.name] = true;
         var cmark = markFor(c.name);

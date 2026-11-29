@@ -2256,7 +2256,41 @@ Window {
     //      (Main.qml:578) — an explicit release list, tagSlug/tagId deliberately empty.
     //      `?p=<id>` is GetComics' permalink; ComicSeries.qml:531 feeds it to downloadIssue.
     //      d: { title, posts:[Number], year?, gcdId? } ----
+    function openUniverseComicCatalogue(entry) {
+        const rows = (entry.issueIds || []).map(issue => ({
+            id: "gcd:" + issue.id, name: issue.title || entry.title,
+            catalogueUrl: "https://www.comics.org/issue/" + issue.id + "/",
+            cover: "", collection: false
+        })).filter(issue => /^gcd:\d+$/.test(issue.id))
+        if (!rows.length)
+            rows.push({ id: entry.id, name: entry.title, catalogueUrl: entry.catalogueUrl,
+                        cover: entry.cover || "", collection: true })
+        westernLayer.baked = { gcdId: Number(entry.gcdId) || 0, packSeriesId: entry.id,
+                               releases: rows, cover: entry.cover || "" }
+        westernLayer.title = entry.title || ""
+        westernLayer.tagSlug = ""
+        westernLayer.tagId = 0
+        westernLayer.resumeChapterId = ""
+        if (westernLayer.active && westernLayer.item) {
+            const page = westernLayer.item
+            page.bakedReleases = null
+            page.openChapterId = ""
+            page.seriesTitle = westernLayer.title
+            page.poster = westernLayer.baked.cover
+            page.packSeriesId = entry.id
+            page.gcdId = westernLayer.baked.gcdId
+            page.tagSlug = ""
+            page.tagId = 0
+            page.bakedReleases = rows
+        } else westernLayer.active = true
+    }
+
     function openUniverseComic(d) {
+        if (d && /^gcd:\d+$/.test(String(d.id || "")) && /^https:\/\/www\.comics\.org\/(issue|series)\/\d+\/$/.test(d.catalogueUrl)) {
+            win.cancelCatalogueRoute()
+            win.openUniverseComicCatalogue(d)
+            return
+        }
         var posts = (d && d.posts) || []
         if (!posts.length) { console.warn("universes: openUniverseComic — no posts for", (d && d.title) || "(untitled)"); return }
         var gcdId = Number((d && d.gcdId) || 0)
@@ -3056,7 +3090,7 @@ Window {
         // same rule as the Universes world's roster: an anime universe (curated manga)
         // opens its shelves page; a curated sagaGrid opens the story grid
         if (cfg && cfg.category)
-            win.openArchivedUniverse(cfg.name, (cfg.shelves || cfg.manga) ? "shelves" : (cfg.sagaGrid ? "saga" : cfg.category))
+            win.openArchivedUniverse(cfg.name, cfg.standardPage || ((cfg.shelves || cfg.manga) ? "shelves" : (cfg.sagaGrid ? "saga" : cfg.category)))
     }
     function closeUniverse() {
         const returnToExtensions = universeLayer.returnToExtensions

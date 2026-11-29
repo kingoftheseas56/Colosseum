@@ -12,6 +12,7 @@ Item {
     property real frameWidth: 7
     property bool reducedMotion: false
     property bool available: true
+    property bool fitArtwork: false
     property bool selected: false
     property bool tabStop: true
     readonly property bool hovered: action.hovered
@@ -142,7 +143,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: root.framed ? root.frameWidth : 0
                 source: root.artwork
-                fillMode: root.framed ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+                fillMode: root.framed || root.fitArtwork ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                 sourceSize.width: 720
                 mipmap: true
             }
