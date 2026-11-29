@@ -208,6 +208,14 @@ private:
     int requestSource(const QString &lane,const QString &operation,const QString &value,const QVariantMap &options={});
     void videoCompleted(const QString &lane,int request,const QVariantMap &data,const QString &error);
     void resolveVideoMode(bool video);
+    void armVideoTimeout();
+    // Background resolve of the matched video's stream so the camera click can commit at once.
+    QString prefetchKey() const;
+    bool prefetchAllowed() const;
+    void maybePrefetchVideo();
+    void prefetchCompleted(const QVariantMap &data,const QString &error);
+    bool takeFreshPrefetch(QVariantMap &resource);
+    void clearVideoPrefetch();
     bool commitVideoMode(bool video,const QVariantMap &resource);
     void attachVideoSurface();
     void fail(const QString &message);
@@ -230,7 +238,10 @@ private:
     QString m_videoError,m_videoAudioUrl,m_videoOccurrence;
     bool m_videoActive=false,m_videoBusy=false,m_targetVideo=false,m_resumeListeningFacts=false;
     bool m_startingExactVideo=false;
-    int m_videoMatchRequest=-1,m_videoRequest=-1;
+    int m_videoMatchRequest=-1,m_videoRequest=-1,m_prefetchRequest=-1;
+    QVariantMap m_videoPrefetch;
+    QString m_prefetchKey,m_prefetchTried;
+    qint64 m_prefetchAtMs=0;
     int m_playerVolume=100;
     bool m_playerMute=false;
     double m_playerSpeed=1;

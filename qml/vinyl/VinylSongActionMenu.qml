@@ -137,6 +137,8 @@ Item {
         property string symbol: ""
         property string label: ""
         property bool selected: false
+        // An unavailable action is quiet glass at 0.34 opacity, never the gold selected state.
+        readonly property bool lit: selected && enabled
         property bool loading: false
         property url iconSource: ""
         width: visible ? (control.label.length ? Math.max(34, caption.implicitWidth + (control.iconSource.toString().length || control.symbol.length ? 40 : 22)) : 34) : 0
@@ -150,8 +152,8 @@ Item {
             anchors.fill: parent
             radius: 10
             // House selected treatment (VinylWorldButton): gold fill, dark glyph and text.
-            color: control.selected ? theme.gold : control.interactionActive ? theme.glassHi : theme.glassTint
-            border.color: control.selected ? theme.gold : theme.edge
+            color: control.lit ? theme.gold : control.interactionActive ? theme.glassHi : theme.glassTint
+            border.color: control.lit ? theme.gold : theme.edge
         }
         VinylControlIcon {
             objectName: control.objectName + "Glyph"
@@ -161,7 +163,7 @@ Item {
             height: 17
             visible: !control.loading && !control.iconSource.toString().length && control.symbol.length > 0
             symbol: control.symbol
-            color: control.selected ? theme.biblioWashBottom : theme.ink
+            color: control.lit ? theme.biblioWashBottom : theme.ink
         }
         Image {
             x: control.label.length ? 10 : (parent.width - width) / 2
@@ -179,10 +181,10 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             x: control.iconSource.toString().length || control.symbol.length ? 34 : 11
             text: control.label
-            color: control.selected ? theme.biblioWashBottom : theme.ink
+            color: control.lit ? theme.biblioWashBottom : theme.ink
             font.family: theme.ui
             font.pixelSize: 12
-            font.weight: control.selected ? Font.DemiBold : Font.Normal
+            font.weight: control.lit ? Font.DemiBold : Font.Normal
         }
         BusyIndicator {
             anchors.centerIn: parent

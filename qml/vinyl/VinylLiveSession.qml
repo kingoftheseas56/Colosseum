@@ -911,7 +911,10 @@ Item {
     }
     property var downloadStore: typeof Download!=="undefined" ? Download : null
     readonly property int downloadRevision: downloadStore ? Number(downloadStore.queueRevision) || 0 : 0
+    // Write-only trigger: a download status is a one-time notice in the bar's
+    // notice slot (it clears itself), never a standing caption.
     property string downloadNotice: ""
+    onDownloadNoticeChanged: if(downloadNotice){showNotice(downloadNotice);downloadNotice="";}
     function canDownloadSong(album,index) {
         var track=(album && album.tracks || [])[index];
         return profileActive && !shuttingDown && !!profileScope && !!downloadStore

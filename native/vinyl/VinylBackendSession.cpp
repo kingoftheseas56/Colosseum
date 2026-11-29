@@ -1,5 +1,4 @@
 #include "VinylBackendSession.h"
-#include <QDebug>
 #include "QueueSessionCoordinator.h"
 #include "ColosseumMpvBridge.h"
 #include "MpvSidecarReference.h"
@@ -450,6 +449,7 @@ void VinylBackendSession::acceptSourceCompleted(const QString &lane,int request,
         emit preparationChanged();return;
     }
     if(lane=="play"&&request>=0&&request==m_torrentRequest) {torrentCompleted(data.toMap(),error);return;}
+    if(lane=="video-stream"&&request>=0&&request==m_prefetchRequest){prefetchCompleted(data.toMap(),error);return;}
     if(lane=="video-match"||lane=="video-stream"){videoCompleted(lane,request,data.toMap(),error);return;}
     if(lane!="play"||request<0||request!=m_request)return;
     m_request=-1;
@@ -639,6 +639,7 @@ void VinylBackendSession::resetVideo() {
     m_videoCandidate.clear();m_audioResource.clear();m_videoAudioUrl.clear();m_videoError.clear();
     m_videoActive=false;m_videoBusy=false;m_targetVideo=false;m_resumeListeningFacts=false;
     m_startingExactVideo=false;
+    m_prefetchRequest=-1;m_videoPrefetch.clear();m_prefetchKey.clear();m_prefetchTried.clear();
     if(m_source)for(const auto &lane:{QString("video-match"),QString("video-stream")})
         QMetaObject::invokeMethod(m_source,"cancel",Qt::DirectConnection,Q_ARG(QString,lane));
     attachVideoSurface();
@@ -685,7 +686,7 @@ void VinylBackendSession::videoCompleted(const QString &lane,int request,const Q
             &&data.value("trackId")==activeRow().value("trackId")
             &&data.value("sourceVideoId")==selectedTrack(activeRow()).value("videoId")
             &&QRegularExpression("^[A-Za-z0-9_-]{11}$").match(id).hasMatch())m_videoCandidate=data;
-        publishState();return;
+        publishState();maybePrefetchVideo();return;
     }
     if(request!=m_videoRequest)return;
     m_videoRequest=-1;
@@ -712,10 +713,6 @@ bool VinylBackendSession::videoSwitchCancellable() const {
         &&!resourceExpired(m_audioResource.value("url").toString());
 }
 void VinylBackendSession::toggleVideo() {
-    // Diagnostic (R3-4): one line per click so a silent no-op names its guard.
-    qInfo().noquote()<<QString("[vinyl-video] toggle shutdown=%1 profile=%2 torrentBusy=%3 busy=%4 request=%5 cancellable=%6 loaded=%7 active=%8 hasVideo=%9")
-        .arg(m_shutdown).arg(m_profileActive).arg(torrentBusy()).arg(m_videoBusy).arg(m_videoRequest)
-        .arg(videoSwitchCancellable()).arg(m_loaded).arg(m_videoActive).arg(hasVideo());
     if(m_shutdown||!m_profileActive||torrentBusy())return;
     if(m_videoBusy&&m_videoRequest>=0) {
         if(!videoSwitchCancellable())return;
@@ -724,9 +721,69 @@ void VinylBackendSession::toggleVideo() {
     }
     if((m_videoBusy&&!videoSwitchCancellable())||(!m_videoBusy&&!m_loaded)
         ||(!m_videoActive&&!hasVideo()))return;
+    QVariantMap prefetched;
     if(m_videoActive&&!m_audioResource.isEmpty()&&!resourceExpired(m_audioResource.value("url").toString()))
         commitVideoMode(false,m_audioResource);
-    else resolveVideoMode(!m_videoActive);
+    else if(!m_videoActive&&m_prefetchRequest>=0&&m_prefetchKey==prefetchKey()) {
+        // The background resolve is already running: the click adopts it.
+        m_targetVideo=true;m_videoBusy=true;m_videoError.clear();
+        m_videoRequest=m_prefetchRequest;m_prefetchRequest=-1;
+        armVideoTimeout();publishState();
+    }else if(!m_videoActive&&takeFreshPrefetch(prefetched)&&(m_targetVideo=true,m_videoError.clear(),commitVideoMode(true,prefetched)))
+        return;
+    else {
+        if(!m_videoActive)clearVideoPrefetch();
+        resolveVideoMode(!m_videoActive);
+    }
+}
+QString VinylBackendSession::prefetchKey() const {
+    const auto id=m_videoCandidate.value("videoId").toString();
+    return id.isEmpty()||m_videoOccurrence.isEmpty() ? QString() : m_videoOccurrence+"|"+id;
+}
+bool VinylBackendSession::prefetchAllowed() const {
+    // Only for a loaded catalogue song playing from YouTube audio, with the video lane idle.
+    return !m_shutdown&&m_profileActive&&m_source&&m_loaded&&!m_videoActive&&!m_videoBusy&&m_videoRequest<0
+        &&m_prefetchRequest<0&&m_request<0&&!m_startingExactVideo&&!torrentBusy()&&m_sourceKind=="youtube"
+        &&activeIndex()>=0&&!prefetchKey().isEmpty()
+        &&activeRow().value("edition").toMap().value("origin","local").toString()!="local";
+}
+void VinylBackendSession::maybePrefetchVideo() {
+    const auto key=prefetchKey();
+    if(key==m_prefetchTried||!prefetchAllowed())return;
+    m_prefetchTried=key;
+    const auto generation=m_epoch;
+    // Low priority: wait a beat after audio is up, and re-check everything first.
+    QTimer::singleShot(400,this,[this,generation,key] {
+        if(generation!=m_epoch||key!=prefetchKey()||!prefetchAllowed())return;
+        QVariantMap options{{"videoId",m_videoCandidate.value("videoId")}};
+        m_prefetchKey=key;
+        m_prefetchRequest=requestSource("video-stream","resolveVideo",activeRow().value("trackId").toString(),options);
+    });
+}
+void VinylBackendSession::prefetchCompleted(const QVariantMap &data,const QString &error) {
+    m_prefetchRequest=-1;
+    // Failure is silent: the click simply resolves as it always did.
+    if(!error.isEmpty()||m_shutdown||m_prefetchKey!=prefetchKey()||data.value("version").toInt()!=1
+        ||data.value("trackId")!=activeRow().value("trackId")
+        ||data.value("videoId")!=m_videoCandidate.value("videoId")
+        ||!data.value("hasVideo").toBool()||!data.value("hasAudio").toBool()
+        ||!videoResourceUrl(data.value("url").toString()))return;
+    m_videoPrefetch=data;m_prefetchAtMs=monotonicMs();
+}
+bool VinylBackendSession::takeFreshPrefetch(QVariantMap &resource) {
+    constexpr qint64 lifetimeMs=2*60*60*1000;
+    const auto key=prefetchKey();
+    const auto audio=m_videoPrefetch.value("audioUrl").toString();
+    // videoResourceUrl() also rejects a URL past its own expiry.
+    const bool fresh=!key.isEmpty()&&key==m_prefetchKey&&!m_videoPrefetch.isEmpty()
+        &&monotonicMs()-m_prefetchAtMs<lifetimeMs&&m_videoPrefetch.value("trackId")==activeRow().value("trackId")
+        &&videoResourceUrl(m_videoPrefetch.value("url").toString())&&(audio.isEmpty()||videoResourceUrl(audio));
+    if(fresh)resource=m_videoPrefetch;
+    else clearVideoPrefetch();
+    return fresh;
+}
+void VinylBackendSession::clearVideoPrefetch() {
+    m_videoPrefetch.clear();m_prefetchKey.clear();
 }
 void VinylBackendSession::resolveVideoMode(bool video) {
     if(m_shutdown||!m_profileActive||activeIndex()<0)return;
@@ -738,21 +795,23 @@ void VinylBackendSession::resolveVideoMode(bool video) {
         const auto browseId=playbackBrowseId(row);
         if(!browseId.isEmpty())options["browseId"]=browseId;
     }
+    m_prefetchRequest=-1;
     m_videoRequest=requestSource("video-stream",video?"resolveVideo":"resolveFallback",row.value("trackId").toString(),options);
     if(m_videoRequest<0) {
         if(m_startingExactVideo){fail({});return;}
         m_videoBusy=false;m_videoError="This source cannot play the video.";
-    }else {
-        const auto generation=m_epoch;const auto request=m_videoRequest;
-        QTimer::singleShot(95000,this,[this,generation,request] {
-            if(generation!=m_epoch||request!=m_videoRequest)return;
-            QMetaObject::invokeMethod(m_source,"cancel",Qt::DirectConnection,Q_ARG(QString,QString("video-stream")));
-            m_videoRequest=-1;
-            if(m_startingExactVideo){fail({});return;}
-            m_videoBusy=false;m_videoError="The source did not respond. Try again.";publishState();
-        });
-    }
+    }else armVideoTimeout();
     publishState();
+}
+void VinylBackendSession::armVideoTimeout() {
+    const auto generation=m_epoch;const auto request=m_videoRequest;
+    QTimer::singleShot(95000,this,[this,generation,request] {
+        if(generation!=m_epoch||request!=m_videoRequest)return;
+        QMetaObject::invokeMethod(m_source,"cancel",Qt::DirectConnection,Q_ARG(QString,QString("video-stream")));
+        m_videoRequest=-1;
+        if(m_startingExactVideo){fail({});return;}
+        m_videoBusy=false;m_videoError="The source did not respond. Try again.";publishState();
+    });
 }
 bool VinylBackendSession::commitVideoMode(bool video,const QVariantMap &resource) {
     const auto *active=m_backend->queue.activeOccurrence();if(!active)return false;
@@ -867,7 +926,7 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
             m_resume=std::clamp(m_resume,0.0,std::max(0.0,m_duration-0.1));
             if(m_resume>0&&!m_backend->physicalSeek)m_backend->adapter.seek(qRound64(m_resume*1000));
             if(m_resumeListeningFacts){m_resumeListeningFacts=false;beginListeningFacts();}
-            publishState();
+            publishState();maybePrefetchVideo();
         }else if(kind=="seek-start"||kind=="seek-loaded") {
             if(observationSerial>m_backend->seekObservationFence) {
                 m_backend->seekStartSerial=observationSerial;

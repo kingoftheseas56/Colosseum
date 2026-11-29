@@ -285,7 +285,6 @@ Item {
         if(!session.videoBusy)cancelPendingVideoOpen(false);
     }
     function requestHudVideo() {
-        console.info("[vinyl-video] request page="+page+" canEnter="+canEnterVinyl+" visible="+visible+" lifecycle="+lifecycleActive+" search="+(searchOpen||artistSearchOpen)+" pending="+!!pendingVideoOpen+" hasVideo="+session.hasVideo+" loaded="+session.loaded)
         if(!canEnterVinyl || !visible || !lifecycleActive || searchOpen || artistSearchOpen)return;
         if(pendingVideoOpen){cancelPendingVideoOpen(true);return;}
         if(session.videoBusy || session.videoShown || (page==="song" && (!browsingSong || browseSong.isCurrent))){
@@ -1298,7 +1297,7 @@ Item {
                 || worldData.persistenceError || root.discoverStatus || session.error || session.browseError
                 || root.homeListeningError || root.homeRadioStatus
                 || (bar.slim && root.hudOpen ? session.notice : "")
-                || (root.page === "artist" ? artistData.catalogueStatus : catalogueNotice || session.downloadNotice || (root.importing ? "" : root.importStatus))
+                || (root.page === "artist" ? artistData.catalogueStatus : catalogueNotice || (root.importing ? "" : root.importStatus))
             color:session.error || session.browseError || catalogueNotice ? theme.gold : theme.inkDim
             font.family:theme.ui;font.pixelSize:12;wrapMode:Text.WordWrap
         }

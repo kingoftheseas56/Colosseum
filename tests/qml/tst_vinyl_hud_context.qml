@@ -184,6 +184,26 @@ TestCase {
         compare(bar.pageData,owner);
         compare(bar.currentSeekTrackKey,key);
     }
+    function test_videoLoadShowsSpinnerOnBarAndCoverAndCancelOnHover() {
+        host.browsingSong=false;
+        var owner=host.pageData, tool=item("vinylBarVideo");
+        waitForRendering(host.contentItem);
+        verify(!item("vinylBarVideoLoading").visible);verify(!item("vinylSongVideoLoading").visible);
+        owner.videoSwitchCancellable=true;owner.videoBusy=true;
+        verify(item("vinylBarVideoLoading").visible,"bar spinner while cancellable");
+        verify(item("vinylSongVideoLoading").visible,"cover spinner until frames appear");
+        verify(tool.enabled);
+        compare(tool.accessibleName,"Loading video... click to cancel");
+        mouseMove(tool,tool.width/2,tool.height/2);
+        tryVerify(function(){return !item("vinylBarVideoLoading").visible;});
+        verify(item("vinylBarVideoGlyph").visible,"cancel cross on hover");
+        mouseMove(host.contentItem,5,5);
+        tryVerify(function(){return item("vinylBarVideoLoading").visible;});
+        owner.videoSwitchCancellable=false;
+        verify(item("vinylBarVideoLoading").visible,"spinner when not cancellable");
+        owner.videoBusy=false;
+        verify(!item("vinylBarVideoLoading").visible);verify(!item("vinylSongVideoLoading").visible);
+    }
     function test_videoRequestsRouteToPlayingSongBeforeToggling() {
         var owner=bar.pageData;
         host.page="album";

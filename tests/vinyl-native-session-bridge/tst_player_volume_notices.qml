@@ -70,4 +70,13 @@ TestCase {
         compare(session.notice,"second","the newer notice has its own full duration");
         tryCompare(session,"notice","",1500);
     }
+    function test_download_notice_is_a_one_time_bar_notice() {
+        session.noticeDuration=300;
+        session.downloadNotice="Added to Downloads";
+        tryCompare(session,"notice","Added to Downloads");
+        compare(session.downloadNotice,"","no standing caption is left behind");
+        tryCompare(session,"notice","",2000);
+        session.downloadNotice="Added to Downloads";
+        tryCompare(session,"notice","Added to Downloads");
+    }
 }

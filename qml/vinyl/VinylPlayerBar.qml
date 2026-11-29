@@ -440,16 +440,24 @@ Item {
         enabled: !root.pendingSong && (root.videoBusy ? root.pageData.videoSwitchCancellable === true
             : root.pageData.hasVideo === true || root.videoShown)
         selected: root.videoShown
-        loading: root.videoBusy && root.pageData.videoSwitchCancellable !== true
-        symbol: root.videoBusy && root.pageData.videoSwitchCancellable === true ? "cancel" : "video"
+        // The spinner shows for the whole load so the click visibly did something;
+        // while it can be cancelled, hovering swaps it for the cancel cross.
+        readonly property bool cancelOffered: root.videoBusy && root.pageData.videoSwitchCancellable === true && (hovered || activeFocus)
+        loading: root.videoBusy && !cancelOffered
+        symbol: cancelOffered ? "cancel" : "video"
         accessibleName: root.videoBusy
-            ? (root.pageData.videoSwitchCancellable === true ? qsTr("Cancel audio/video switch") : qsTr("Switching playback mode"))
+            ? (root.pageData.videoSwitchCancellable === true ? qsTr("Loading video... click to cancel") : qsTr("Switching playback mode"))
             : root.videoShown ? qsTr("Turn video off and return to original song audio") : qsTr("Switch to video")
+        ToolTip.text: accessibleName
+        ToolTip.visible: hovered && root.videoBusy
+        ToolTip.delay: 300
         onTriggered: root.videoRequested()
         BusyIndicator {
+            objectName: "vinylBarVideoLoading"
+            palette.dark: "#f7f7f5"
             anchors.centerIn: parent
             width: 22; height: 22
-            running: root.videoBusy && root.pageData.videoSwitchCancellable !== true
+            running: root.videoBusy && !parent.cancelOffered
             visible: running
         }
     }

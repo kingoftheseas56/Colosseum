@@ -19,6 +19,7 @@ Item {
     readonly property bool lyricsShown: pageData.lyricsShown
     readonly property bool autoNotes: pageData.autoNotes
     readonly property bool videoShown: pageData.videoShown
+    readonly property bool videoLoading: pageData.videoBusy === true && !videoShown
     property alias videoSurface: videoFrame
     readonly property bool stackedReaders: width < 720
     readonly property real sideInset: Math.max(20, Math.min(54, width * 0.034))
@@ -201,6 +202,20 @@ Item {
                 visible: !root.videoShown
                 enabled: !root.videoShown
                 onTriggered: root.albumRequested()
+            }
+            Rectangle {
+                objectName: "vinylSongVideoLoading"
+                anchors.centerIn: parent
+                width: 56; height: 56; radius: 28
+                color: Qt.rgba(0, 0, 0, 0.45)
+                visible: root.videoLoading
+                z: 5
+                BusyIndicator {
+                    anchors.centerIn: parent
+                    width: 32; height: 32
+                    running: parent.visible
+                    palette.dark: "#ffffff"
+                }
             }
             Item {
                 id: videoFrame

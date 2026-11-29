@@ -54,5 +54,74 @@ class ResolverAudioTests(unittest.TestCase):
         factory.assert_called_once_with("audio")
 
 
+def gv(expire=9999999999):
+    return f"https://rr1---sn-x.googlevideo.com/videoplayback?expire={expire}&source=youtube"
+
+
+def video_data():
+    fmt = {"protocol": "https", "url": gv()}
+    return {"id": VIDEO, "_type": "video", "is_live": False, "duration": 200, "url": gv(),
+            "requested_formats": [dict(fmt, format_id="399", vcodec="av01", acodec="none", height=1080, ext="mp4"),
+                                  dict(fmt, format_id="251", vcodec="none", acodec="opus", abr=130, ext="webm")]}
+
+
+class FastVideoTests(unittest.TestCase):
+    def setUp(self):
+        self.errors = types.ModuleType("yt_dlp.utils")
+        self.errors.DownloadError = DownloadError
+        patcher = patch.dict(sys.modules, {"yt_dlp.utils": self.errors})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_first_attempt_has_no_javascript_and_success_stops_there(self):
+        client = Mock()
+        client.extract_info.return_value = video_data()
+        with patch.object(provider, "_youtube_dl", return_value=contextlib.nullcontext(client)) as factory:
+            self.assertEqual(provider.resolve_video(VIDEO)["videoId"], VIDEO)
+        factory.assert_called_once_with("video")
+        client.extract_info.assert_called_once()
+
+    def test_extraction_failure_retries_once_with_javascript(self):
+        fast, slow = Mock(), Mock()
+        fast.extract_info.side_effect = DownloadError("n challenge")
+        slow.extract_info.return_value = video_data()
+        with patch.object(provider, "_youtube_dl", side_effect=[
+                contextlib.nullcontext(fast), contextlib.nullcontext(slow)]) as factory:
+            self.assertEqual(provider.resolve_video(VIDEO)["videoId"], VIDEO)
+        self.assertEqual([c.args for c in factory.call_args_list], [("video",), ("video",)])
+        self.assertEqual(factory.call_args_list[0].kwargs, {})
+        self.assertEqual(factory.call_args_list[1].kwargs, {"javascript_fallback": True})
+        slow.extract_info.assert_called_once()
+
+    def test_no_qualifying_formats_retries_once_with_javascript(self):
+        fast, slow = Mock(), Mock()
+        fast.extract_info.return_value = dict(video_data(), requested_formats=None, url="", vcodec="none")
+        slow.extract_info.return_value = video_data()
+        with patch.object(provider, "_youtube_dl", side_effect=[
+                contextlib.nullcontext(fast), contextlib.nullcontext(slow)]) as factory:
+            provider.resolve_video(VIDEO)
+        self.assertEqual(factory.call_count, 2)
+        self.assertEqual(factory.call_args.kwargs, {"javascript_fallback": True})
+
+    def test_failure_after_fallback_surfaces_and_does_not_loop(self):
+        client = Mock()
+        client.extract_info.side_effect = DownloadError("gone")
+        with patch.object(provider, "_youtube_dl", return_value=contextlib.nullcontext(client)) as factory:
+            with self.assertRaises(DownloadError):
+                provider.resolve_video(VIDEO)
+        self.assertEqual(factory.call_count, 2)
+
+    def test_resolver_options_javascript_only_on_fallback(self):
+        built = []
+        module = types.ModuleType("yt_dlp")
+        module.YoutubeDL = lambda options: built.append(options) or Mock()
+        with patch.dict(sys.modules, {"yt_dlp": module}),                 patch.dict(provider.os.environ, {"COLOSSEUM_VINYL_RESOLVER_ARCHIVE": "C:/none.zip"}),                 patch.object(provider, "_resolver_runtime", return_value="qjs.exe") as runtime,                 patch.object(provider, "_SERVER_MODE", False):
+            provider._youtube_dl("video")
+            self.assertEqual(built[-1]["js_runtimes"], {})
+            runtime.assert_not_called()
+            provider._youtube_dl("video", javascript_fallback=True)
+            self.assertEqual(built[-1]["js_runtimes"], {"quickjs": {"path": "qjs.exe"}})
+
+
 if __name__ == "__main__":
     unittest.main()

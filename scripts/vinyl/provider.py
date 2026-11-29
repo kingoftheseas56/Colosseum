@@ -142,7 +142,7 @@ def _youtube_dl(kind, *, javascript_fallback=False):
     if not archive:
         raise ProviderError("Install yt-dlp to play music", "yt_dlp_required")
     runtimes = {}
-    if kind == "video" or javascript_fallback:
+    if javascript_fallback:
         runtimes["quickjs"] = {"path": _resolver_runtime(Path(archive))}
     if archive not in sys.path:
         sys.path.insert(0, archive)
@@ -1014,9 +1014,34 @@ def resolve_video(video):
     """
     if not isinstance(video, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
         raise InvalidArgumentError("Invalid YouTube video ID")
-    with _youtube_dl("video") as client, _measure("providerCallMs"):
-        data = client.extract_info("https://www.youtube.com/watch?v=" + video, download=False)
+    watch_url = "https://www.youtube.com/watch?v=" + video
+    # Like audio: the reusable no-JS resolver answers in ~1-2 s and still yields
+    # 1080p. QuickJS (10+ s) only runs when that fails or yields nothing usable.
+    data = None
+    try:
+        with _youtube_dl("video") as client, _measure("providerCallMs"):
+            data = client.extract_info(watch_url, download=False)
+        return _validated_video_resolution(video, data)
+    except Exception as failure:
+        # Retry only when a JS solver could plausibly help: extraction failed, or
+        # this exact video came back without qualifying streams. A wrong identity
+        # or a live stream would fail identically, so they surface at once.
+        wrong = isinstance(failure, ProviderError) or not (
+            _is_download_error(failure) or (isinstance(failure, ValueError) and isinstance(data, dict)
+            and data.get("id") == video and not data.get("is_live") and data.get("live_status") != "is_live"))
+        if wrong:
+            raise
+    with _youtube_dl("video", javascript_fallback=True) as fallback, _measure("providerCallMs"):
+        data = fallback.extract_info(watch_url, download=False)
     return _validated_video_resolution(video, data)
+
+
+def _is_download_error(failure):
+    try:
+        from yt_dlp.utils import DownloadError
+    except ImportError:
+        return False
+    return isinstance(failure, DownloadError)
 
 
 def _video_codec(value):
