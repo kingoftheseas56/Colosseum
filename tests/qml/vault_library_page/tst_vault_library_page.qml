@@ -115,13 +115,14 @@ TestCase {
             property var reads: ({})
             property var extrasReads: ({count:0})
             property var counts: [0,1,2]
+            property string firstCover: "file:///show.jpg"
             function count(name) { reads[name]=(reads[name] || 0)+1 }
             function rootsDetail() { count("roots"); return [{path:"/fixture",available:true,fileCount:3,itemCount:3}] }
             function series(kind) {
                 count("series")
                 return kind === "video" ? counts.map(function(n,i) {
                     return {key:"show-"+i,kind:"video",identityId:"imdb:tt"+(1000+i),identityTitle:"Show "+i,
-                        identityType:"series",supplementalCount:n,coverUrl:"file:///show.jpg"}
+                        identityType:"series",supplementalCount:n,coverUrl:i === 0 ? firstCover : "file:///show.jpg"}
                 }) : []
             }
             function items(kind,key) { count("items"); return [{id:key+"-file",kind:kind,path:"/fixture/"+key}] }
@@ -401,6 +402,28 @@ TestCase {
         compare(content().kindRows.show.length, model.shows.length)
         tryCompare(model, "localShelvesUpdating", false)
         compare(model.shows.length, 120)
+    }
+    function test_scanPublishesNewTitlesAndArtworkAcrossRevisionBursts() {
+        clearLibrary()
+        const library = createTemporaryObject(projectionLibraryComponent, suite, { counts: [] })
+        model.library = library
+        library.scanning = true
+        library.counts = Array.from({length: 240}, () => 0)
+        model.refreshLocal()
+        const initialCount = model.shows.length
+        verify(initialCount > 0)
+        library.firstCover = "file:///new-cover.jpg"
+        for (let number = 0; number < 4; ++number) {
+            library.revision++
+            library.changed()
+            model.refreshLocal()
+        }
+        tryVerify(() => model.shows.length > initialCount)
+        verify(model.localShelvesUpdating)
+        verify(model.shows.length < 240)
+        compare(model.shows[0].cover, library.firstCover)
+        tryCompare(model, "localShelvesUpdating", false)
+        compare(model.shows.length, 240)
     }
     function test_scanGeometryStaysStable_data() {
         return [

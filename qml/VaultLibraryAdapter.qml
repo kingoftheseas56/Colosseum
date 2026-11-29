@@ -42,11 +42,14 @@ QtObject {
     }
     property int displayedScanTitleCount: 0
     property bool preserveScanOrder: false
+    property bool scanPreviewPending: false
+    property var projectedGroups: new Map()
     onIndexingChanged: {
         if (indexing) {
             preserveScanOrder = true
+            scanPreviewPending = true
             displayedScanTitleCount = allItems.length
-        }
+        } else if (!localShelvesUpdating) scanPreviewPending = false
     }
     property var scanStatusTimer: Timer {
         interval: 750
@@ -73,6 +76,7 @@ QtObject {
     property int projectionGeneration: 0
     property var metadataTimer: Timer { interval: 0; onTriggered: adapter.refreshLocal() }
     property var buildTimer: Timer { interval: 16; onTriggered: adapter.buildNext() }
+    property var scanPreviewTimer: Timer { interval: 120; onTriggered: adapter.publishScanPreview() }
     property var artworkTimer: Timer { interval: 0; onTriggered: adapter.flushArtwork() }
     property var progressTimer: Timer { interval: 0; onTriggered: adapter.rejoinProgress() }
     property var libraryConnection: Connections {
@@ -81,6 +85,8 @@ QtObject {
         function onChanged() { adapter.invalidateProjection() }
         function onPersonalPathsChanged() {
             adapter.preserveScanOrder = adapter.indexing
+            adapter.scanPreviewTimer.stop()
+            adapter.projectedGroups.clear()
             adapter.unmatchedItems = []
             adapter.hiddenItems = []
             adapter.admission = ({})
@@ -103,7 +109,11 @@ QtObject {
         function onChanged() { adapter.refreshServers() }
         function onProfileChanged() { adapter.refreshServers() }
     }
-    onLibraryChanged: if (ready) refreshLocal()
+    onLibraryChanged: if (ready) {
+        scanPreviewTimer.stop()
+        projectedGroups.clear()
+        refreshLocal()
+    }
     onProgressStoreChanged: if (ready) progressTimer.start()
     onHomeServersChanged: if (ready) refreshServers()
     Component.onCompleted: { ready = true; refresh() }
@@ -146,12 +156,28 @@ QtObject {
         var projectedAdmission = call("admissionById", [], {})
         var groups = []
         ;["video", "book", "comic", "audio"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
+        if (scanPreviewPending) {
+            const newGroups = [], changedArt = [], currentGroups = []
+            for (const group of groups) {
+                const previous = projectedGroups.get(projectionKey(group.kind, group.key))
+                if (!previous) newGroups.push(group)
+                else if (previous.payload.coverUrl !== group.coverUrl || previous.payload.backdropUrl !== group.backdropUrl)
+                    changedArt.push(group)
+                else currentGroups.push(group)
+            }
+            groups = changedArt.concat(newGroups, currentGroups)
+        }
         var hidden = call("hiddenSeries", [], [])
         if (!sourceIsCurrent(source, revision, generation)) { metadataTimer.start(); return }
         roots = projectedRoots; admission = projectedAdmission
         projectionBuild = {source:source, revision:revision, generation:generation,
-            groups:groups, hidden:hidden, cursor:0, local:[], unmatched:[], hiddenRows:[]}
+            groups:groups, hidden:hidden, cursor:0, published:0, local:[], unmatched:[], hiddenRows:[]}
         buildNext()
+    }
+    function projectionKey(kind, key) { return kind + ":" + key }
+    function publishScanPreview() {
+        publishLocal(Data.deduplicate(Array.from(projectedGroups.values(), Data.copy)).map(joinProgress))
+        indexArtwork()
     }
     function buildNext() {
         var build = projectionBuild
@@ -182,19 +208,25 @@ QtObject {
             if (Date.now() >= deadline) { ++build.cursor; break }
         }
         if (build.cursor < total) {
-            // A busy first scan can invalidate a large projection before its last slice.
-            // Show the first usable set immediately, then reconcile from a complete build.
-            if (indexing && allItems.length === 0 && build.local.length) {
-                const firstRows = Data.deduplicate(build.local.map(Data.copy)).map(joinProgress)
+            // Each completed slice is valid for this revision. Carry it across revision bursts.
+            // Only the complete projection may remove titles absent from its snapshot.
+            if (scanPreviewPending && build.local.length > build.published) {
                 if (!buildIsCurrent(build)) { rejectBuild(build); return }
-                publishLocal(firstRows)
-                indexArtwork()
+                for (; build.published < build.local.length; ++build.published) {
+                    const row = build.local[build.published]
+                    projectedGroups.set(projectionKey(row.nativeKind, row.seriesKey), row)
+                }
+                if (allItems.length === 0) publishScanPreview()
+                else scanPreviewTimer.start()
             }
             buildTimer.start()
             return
         }
-        const local = Data.deduplicate(build.local).map(joinProgress)
+        const local = Data.deduplicate(build.local.map(Data.copy)).map(joinProgress)
         if (!buildIsCurrent(build)) { rejectBuild(build); return }
+        scanPreviewTimer.stop()
+        projectedGroups = new Map(build.local.map(row => [projectionKey(row.nativeKind, row.seriesKey), row]))
+        if (!indexing) scanPreviewPending = false
         projectionBuild = null
         unmatchedItems = build.unmatched; hiddenItems = build.hiddenRows
         publishLocal(local)
