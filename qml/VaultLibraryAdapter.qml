@@ -11,7 +11,6 @@ QtObject {
     property var movies: []
     property var shows: []
     property var books: []
-    property var comics: []
     property var audio: []
     property var audiobooks: []
     property var continueItems: []
@@ -24,7 +23,7 @@ QtObject {
     property var serverGroups: ({})
     readonly property var providers: providerProjection()
     property var allItems: []
-    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length, comics: comics.length,
+    property var counts: ({ movies: movies.length, shows: shows.length, books: books.length,
                               audio: audio.length, audiobooks: audiobooks.length,
                               unmatched: unmatchedItems.length, hidden: hiddenItems.length })
     readonly property bool indexing: !!(library && library.scanning)
@@ -157,7 +156,7 @@ QtObject {
         })
         var projectedAdmission = call("admissionById", [], {})
         var groups = []
-        ;["video", "book", "comic", "audio"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
+        ;["video", "book", "audio"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
         if (scanPreviewPending) {
             const newGroups = [], changedArt = [], currentGroups = []
             for (const group of groups) {
@@ -169,7 +168,7 @@ QtObject {
             }
             groups = changedArt.concat(newGroups, currentGroups)
         }
-        var hidden = call("hiddenSeries", [], [])
+        var hidden = call("hiddenSeries", [], []).filter(group => group.kind !== "comic")
         if (!sourceIsCurrent(source, revision, generation)) { metadataTimer.start(); return }
         roots = projectedRoots; admission = projectedAdmission
         projectionBuild = {source:source, revision:revision, generation:generation,
@@ -247,7 +246,6 @@ QtObject {
         publishShelf("movies", rows.filter(function(r) { return r.kind === "movie" }))
         publishShelf("shows", rows.filter(function(r) { return r.kind === "show" }))
         publishShelf("books", rows.filter(function(r) { return r.kind === "book" }))
-        publishShelf("comics", rows.filter(function(r) { return r.kind === "comic" }))
         publishShelf("audiobooks", rows.filter(function(r) { return r.kind === "audio" && r.audiobook }))
         publishShelf("audio", rows.filter(function(r) { return r.kind === "audio" && !r.audiobook }))
         updateHighlights(refreshHighlights)
@@ -385,7 +383,6 @@ QtObject {
         if (kind === "movie" || kind === "movies") return movies
         if (kind === "show" || kind === "shows" || kind === "series") return shows
         if (kind === "book" || kind === "books") return books
-        if (kind === "comic" || kind === "comics") return comics
         if (kind === "audio") return audio
         if (kind === "audiobooks") return audiobooks
         if (kind === "hidden") return hiddenItems
@@ -485,7 +482,6 @@ QtObject {
     function matchingCandidates(query, kind) {
         var provider = null
         if (kind === "video" || kind === "movie" || kind === "show") provider = typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null
-        else if (kind === "comic") provider = typeof ComicsCatalog !== "undefined" ? ComicsCatalog : null
         return provider && CatalogDelivery.available(provider) ? provider.search(query, 20) : []
     }
     function addFolder(path) { call("addFolder", [path], null) }

@@ -103,6 +103,7 @@ private slots:
     void generation_guard_drops_stale_publish();
     void scan_root_async_delivers_candidate_only();
     void publish_confirmed_async_populates_index();
+    void releaseImportDefersArchivesAndPreservesIndexedRows();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
     void progressiveRescanDoesNotAdoptAnotherVolume();
@@ -645,6 +646,60 @@ void tst_vault_scanner::publish_confirmed_async_populates_index()
     sc.publishConfirmed({mixedRoot()}, {}, {}, {});
     QVERIFY(published.wait(10000));
     QCOMPARE(idx.itemCount(), kExpectedItems);
+}
+
+void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto root = tmp.filePath(QStringLiteral("library"));
+    QVERIFY(QDir().mkpath(root));
+    const auto legacy = writeMediaFile(root, QStringLiteral("Previously collected.cbz"));
+    const auto book = writeMediaFile(root, QStringLiteral("An ebook.epub"));
+    QVERIFY(!legacy.isEmpty() && !book.isEmpty());
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy published(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(published.size(), 1, 10000);
+    const auto original = index.rowsForPath(legacy);
+    QCOMPARE(original.size(), 1);
+    QVERIFY(QFile::remove(legacy));
+    const auto deferred = writeMediaFile(root, QStringLiteral("New manga.cbr"));
+    QVERIFY(!deferred.isEmpty());
+
+    scanner.setDeferComicArchives(true);
+    QSignalSpy census(&scanner, &VaultScanner::scanFinished);
+    scanner.scanRoot(root);
+    QTRY_COMPARE_WITH_TIMEOUT(census.size(), 1, 10000);
+    const auto slices = census.first().at(1).toList();
+    QCOMPARE(slices.size(), 1);
+    QCOMPARE(slices.first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("book"));
+    QCOMPARE(slices.first().toMap().value(QStringLiteral("leftoverCount")).toInt(), 0);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(published.size(), 2, 10000);
+    QVERIFY(published.last().first().toBool());
+    QVERIFY(index.rowsForPath(deferred).isEmpty());
+    QCOMPARE(index.rowsForPath(book).size(), 1);
+    const auto preservedAfterScan = index.rowsForPath(legacy);
+    QCOMPARE(preservedAfterScan.size(), 1);
+    QCOMPARE(preservedAfterScan.first().id, original.first().id);
+    QCOMPARE(preservedAfterScan.first().away, original.first().away);
+
+    const auto film = writeMediaFile(root, QStringLiteral("A film (2020).mkv"));
+    QVERIFY(!film.isEmpty());
+    VaultWatcher watcher(&index, &identity, nullptr);
+    watcher.setDeferComicArchives(true);
+    const auto landing = watcher.processRoot(root, {}, {});
+    QCOMPARE(landing.landedCount, 1);
+    QVERIFY(index.rowsForPath(deferred).isEmpty());
+    QCOMPARE(index.rowsForPath(film).size(), 1);
+    const auto preservedAfterWatcher = index.rowsForPath(legacy);
+    QCOMPARE(preservedAfterWatcher.size(), 1);
+    QCOMPARE(preservedAfterWatcher.first().id, original.first().id);
+    QCOMPARE(preservedAfterWatcher.first().away, original.first().away);
 }
 
 void tst_vault_scanner::activeImportCommitsOpenableRowsAndResumesAfterCancellation()

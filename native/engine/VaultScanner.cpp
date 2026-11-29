@@ -50,7 +50,8 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                       const VaultLocation::PersonalPaths& personal,
                       const VaultKit::CancellationToken* cancel,
                       const std::function<bool(const QString&, const QStringList&)>& directoryReady,
-                      const std::function<void(bool)>& onEntry = {})
+                      const std::function<void(bool)>& onEntry = {},
+                      bool deferComicArchives = false)
 {
     struct Scope { QString path; int depth; };
     QList<Scope> pending{{root, 0}};
@@ -89,7 +90,9 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
             }
             if (dir && !VaultKit::isIgnoredDir(entry.fileName()))
                 children.append(path);
-            const bool recognized = entry.isFile() && VaultKit::kindForFile(path) != VaultKit::MediaKind::Unknown;
+            const auto kind = entry.isFile() ? VaultKit::kindForFile(path) : VaultKit::MediaKind::Unknown;
+            const bool recognized = kind != VaultKit::MediaKind::Unknown
+                && (!deferComicArchives || kind != VaultKit::MediaKind::Comic);
             if (recognized) media.append(path);
             if (onEntry) onEntry(recognized);
         }
@@ -119,6 +122,17 @@ bool confirmedAbsent(const QString& path)
         || (!error && state.type() == fs::file_type::not_found);
 }
 
+QMap<QString, QString> applicableKindOverrides(QMap<QString, QString> overrides, bool deferComicArchives)
+{
+    if (deferComicArchives) {
+        for (auto it = overrides.begin(); it != overrides.end();) {
+            if (it.value() == QLatin1String("comic")) it = overrides.erase(it);
+            else ++it;
+        }
+    }
+    return overrides;
+}
+
 std::atomic<bool> g_storageAccessDenied{false};
 bool genericFilmTitle(const QString& title)
 {
@@ -130,6 +144,10 @@ bool genericFilmTitle(const QString& title)
 
 void VaultScanner::setStorageAccessDenied(bool denied) { g_storageAccessDenied.store(denied); }
 bool VaultScanner::storageAccessDenied() { return g_storageAccessDenied.load(); }
+bool VaultScanner::comicArchive(const QString& path, const QString& indexedKind)
+{
+    return indexedKind == QLatin1String("comic") || VaultKit::kindForFile(path) == VaultKit::MediaKind::Comic;
+}
 
 QString VaultScanner::volumeIdentity(const QString& path)
 {
@@ -298,7 +316,7 @@ VaultScanner::RawResult VaultScanner::buildScan(
     const QMap<QString, QString>& kindOverrides,
     const std::function<void(int, int, const QString&)>& onProgress,
     const VaultLocation::PersonalPaths& personal,
-    const std::function<void(bool, int)>& onWork)
+    const std::function<void(bool, int)>& onWork, bool deferComicArchives)
 {
     RawResult r;
     r.root = root;
@@ -340,8 +358,10 @@ VaultScanner::RawResult VaultScanner::buildScan(
     QMap<QString, QStringList> groups;
     r.volume = volumeIdentity(root);
     if (VaultLocation::isContentUri(root)) {
-        groups = VaultKit::groupByFirstLevelSubdir(
-            {root}, VaultKit::allMediaFilters(), c, needles, onProgress, personal, onEntry);
+        const auto filters = deferComicArchives
+            ? VaultKit::bookFilters() + VaultKit::videoFilters() + VaultKit::audioFilters()
+            : VaultKit::allMediaFilters();
+        groups = VaultKit::groupByFirstLevelSubdir({root}, filters, c, needles, onProgress, personal, onEntry);
     } else {
         r.complete = visitDirectories(root, r.volume, needles, personal, c,
             [&](const QString& directory, const QStringList& files) {
@@ -351,10 +371,11 @@ VaultScanner::RawResult VaultScanner::buildScan(
                     : QDir(root).filePath(relative.section(QLatin1Char('/'), 0, 0));
                 groups[key].append(files);
                 return true;
-            }, onEntry);
+            }, onEntry, deferComicArchives);
     }
     if (onWork) onWork(true, 0);
-    return buildRows(std::move(r), std::move(groups), c, kindOverrides, onWork);
+    return buildRows(std::move(r), std::move(groups), c,
+                     applicableKindOverrides(kindOverrides, deferComicArchives), onWork);
 }
 
 VaultScanner::RawResult VaultScanner::buildRows(
@@ -748,6 +769,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
     const quint64 generation = m_asyncGeneration = m_generation;
     const auto cancel = m_cancel = std::make_shared<VaultKit::CancellationToken>();
     const auto activity = beginActivity(targets);
+    const bool deferComicArchives = defersComicArchives();
     const auto previous = m_index->scanLocations();
     QHash<QString, VaultIndex::ScanLocation> priorPaths;
     QHash<QString, VaultIndex::ScanLocation> priorIds;
@@ -786,7 +808,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         }
         return false;
     };
-    auto publishRows = [this, generation, cancel, priorPaths, priorIds](
+    auto publishRows = [this, generation, cancel, priorPaths, priorIds, deferComicArchives](
                            QList<VaultIndex::FileRow> rows, const QHash<QString, QString>& verifiedMissing,
                            const QString& unverifiedRoot) {
         reportActivity(true);
@@ -797,7 +819,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         for (qsizetype i = 0; i < rows.size(); ++i) {
             auto& row = rows[i];
             const auto prior = priorPaths.constFind(VaultLocation::normalize(row.path));
-            if (!unverifiedRoot.isEmpty() && prior != priorPaths.cend() && !prior->unverifiedAddition) {
+            if (deferComicArchives && prior != priorPaths.cend() && comicArchive(prior->path, prior->kind)) {
+                row.id.clear();
+            } else if (!unverifiedRoot.isEmpty() && prior != priorPaths.cend() && !prior->unverifiedAddition) {
                 row.id.clear(); // pre-existing legacy rows stay intact until a verified bind
             } else if (prior != priorPaths.cend() && prior->size == row.size && prior->mtimeMs == row.mtimeMs) {
                 const QString sortKey = row.sortKey.isEmpty() ? VaultIndex::naturalSortKey(row.realName) : row.sortKey;
@@ -878,8 +902,10 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
 
     watcher->setFuture(QtConcurrent::run(&m_scanPool,
         [this, confirmedRoots, targets, requestedRoots, scanIgnore, generation, cancel, kindOverrides,
-         personal, activity, extraRows, previous, priorPaths, syntheticRoot, send, publishRows] {
+         personal, activity, extraRows, previous, priorPaths, syntheticRoot, send, publishRows,
+         deferComicArchives] {
             const auto needles = VaultKit::sanitizeIgnoreNeedles(scanIgnore);
+            const auto scanOverrides = applicableKindOverrides(kindOverrides, deferComicArchives);
             QSet<QString> syntheticPaths;
             for (const auto& row : extraRows)
                 syntheticPaths.insert(VaultLocation::normalize(row.path));
@@ -963,6 +989,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 if (!volume.isEmpty()) {
                     for (const auto& old : previous) {
                         if (old.rootPath == root && !scopePolicy.excludes(old.path)
+                            && (!deferComicArchives || !comicArchive(old.path, old.kind))
                             && !VaultKit::pathHitsNeedle(old.path, needles))
                             possibleMoves[signature(old.size, old.mtimeMs)].append(old);
                     }
@@ -975,12 +1002,13 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     result.root = root;
                     result.generation = generation;
                     const QString scope = path == root ? root + QStringLiteral("::LOOSE") : path;
-                    auto classified = buildRows(std::move(result), {{scope, files}}, cancel.get(), kindOverrides, {});
+                    auto classified = buildRows(std::move(result), {{scope, files}}, cancel.get(), scanOverrides, {});
                     if (classified.cancelled) return false;
                     for (const auto& file : files) seen.insert(VaultLocation::normalize(file));
                     classified.rows.removeIf([&](const VaultIndex::FileRow& row) {
                         const QString filePath = VaultLocation::normalize(row.path);
                         if (syntheticPaths.contains(filePath)) return true;
+                        if (deferComicArchives && comicArchive(row.path, row.kind)) return true;
                         if (priorPaths.contains(filePath)) return false;
                         const auto possible = possibleMoves.constFind(signature(row.size, row.mtimeMs));
                         if (possible == possibleMoves.cend()) return false;
@@ -1004,7 +1032,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     return commit(classified.rows, {}, *trusted ? QString() : root, root, volume);
                 };
                 if (contentUri) {
-                    const auto result = buildScan(root, scanIgnore, generation, cancel, kindOverrides, {}, scopePolicy);
+                    const auto result = buildScan(root, scanIgnore, generation, cancel, kindOverrides,
+                                                  {}, scopePolicy, {}, deferComicArchives);
                     if (!result.cancelled && result.scanned) {
                         activity->discovered += result.rows.size();
                         activity->processing = true;
@@ -1014,7 +1043,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     continue; // a document provider cannot prove a same-volume absence
                 }
                 const bool complete = visitDirectories(root, volume, needles, scopePolicy,
-                                                       cancel.get(), publishDirectory);
+                                                       cancel.get(), publishDirectory, {}, deferComicArchives);
                 if (cancel->isCancelled()) break;
                 if (!complete || (!volume.isEmpty() && volumeIdentity(root) != volume)) {
                     outcome.incomplete = true;
@@ -1032,7 +1061,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         || VaultKit::ownerRootForPath(confirmedRoots, old.path) != root) continue;
                     if (scopePolicy.excludes(old.path) || VaultKit::pathHitsNeedle(old.path, needles)) {
                         excluded.append(old);
-                    } else if (!seen.contains(VaultLocation::normalize(old.path))
+                    } else if ((!deferComicArchives || !comicArchive(old.path, old.kind))
+                               && !seen.contains(VaultLocation::normalize(old.path))
                                && confirmedAbsent(old.path)) {
                         missing.append(old);
                     }
@@ -1069,7 +1099,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             if (requestedRoots.isEmpty() || requestedRoots.contains(syntheticRoot)) {
                 QList<VaultIndex::FileRow> synthetic;
                 for (const auto& row : extraRows)
-                    if (!personal.excludesPhysical(row.path)) synthetic.append(row);
+                    if (!personal.excludesPhysical(row.path)
+                        && (!deferComicArchives || !comicArchive(row.path, row.kind))) synthetic.append(row);
                 activity->discovered += synthetic.size();
                 activity->processing = true;
                 if (!commit(synthetic)) return outcome;
@@ -1116,8 +1147,10 @@ void VaultScanner::scanRoot(const QString& root, const QStringList& scanIgnore)
         watcher->deleteLater();
         applyResult(res);
     });
-    watcher->setFuture(QtConcurrent::run(&m_scanPool, [root, scanIgnore, gen, cancel, personal, onWork]() {
-        return VaultScanner::buildScan(root, scanIgnore, gen, cancel, {}, {}, personal, onWork);
+    const bool deferComicArchives = defersComicArchives();
+    watcher->setFuture(QtConcurrent::run(&m_scanPool, [root, scanIgnore, gen, cancel, personal, onWork,
+                                                       deferComicArchives]() {
+        return VaultScanner::buildScan(root, scanIgnore, gen, cancel, {}, {}, personal, onWork, deferComicArchives);
     }));
 }
 

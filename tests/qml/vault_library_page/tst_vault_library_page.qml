@@ -155,8 +155,7 @@ TestCase {
         model.movies = [film]
         model.shows = [{id:"show",title:"The Wire",kind:"show",copies:[],items:[], identified:true}]
         model.books = [book]
-        model.comics = [{id:"comic",title:"Saga",kind:"comic",copies:[],items:[], identified:true,path:"/fixture/saga.cbz"}]
-        model.allItems = model.movies.concat(model.shows, model.books, model.comics)
+        model.allItems = model.movies.concat(model.shows, model.books)
         model.heroItems = [film]; model.continueItems = [film]
         model.roots = [{name:"Stories",path:"/fixture/media",subtitle:"4 titles · 12 files",state:"Watching",available:true}]
         model.servers = [{id:"offline",name:"Family Jellyfin",provider:"jellyfin",count:1,offline:true}]
@@ -200,13 +199,13 @@ TestCase {
     function test_navigationAllViewsAndEscape() {
         compare(page.currentView,"home")
         compare(content().heroRows[0].title,"Dunkirk")
-        const views = ["home","movies","shows","books","comics","match"]
+        const views = ["home","movies","shows","books","match"]
         for (let i = 0; i < views.length; ++i) {
             const destination=findChild(page,"vaultNav_"+views[i])
             verify(destination.visible)
             mouseClick(destination)
             compare(page.currentView,views[i])
-            if (i > 0 && i < 5) { compare(content().rows.length,1); verify(content().rows[0].identified) }
+            if (i > 0 && i < 4) { compare(content().rows.length,1); verify(content().rows[0].identified) }
             page.forceActiveFocus(); keyClick(Qt.Key_Escape)
             compare(page.currentView,"home")
         }
@@ -242,7 +241,7 @@ TestCase {
         page.handleBack(); compare(page.providerConnectionOpen,false)
     }
     function clearLibrary() {
-        model.movies=[]; model.shows=[]; model.books=[]; model.comics=[]; model.allItems=[]
+        model.movies=[]; model.shows=[]; model.books=[]; model.allItems=[]
         model.roots=[]; model.servers=[]; model.unmatchedItems=[]; model.heroItems=[]; model.continueItems=[]; model.hiddenItems=[]
     }
     function test_emptyAndSourceBounds() {
@@ -786,31 +785,25 @@ TestCase {
         compare(playback.count,1)
         compare(playback.signalArguments[0][0],"/fixture/extra-0.mkv")
     }
-    function test_comicSeriesOpensChosenFile() {
+    function test_comicSeriesHasNoVaultEntryPoint() {
         const row = { id: "comic-series", nativeKind: "comic", kind: "comic", title: "Night Signal",
             items: [
                 { id: "issue-2", path: "/fixture/Night Signal 002.cbr", realName: "Night Signal 002.cbr", comicIssue: true },
                 { id: "issue-47", path: "/fixture/Night Signal 047.cbr", realName: "Night Signal 047.cbr", comicIssue: true },
                 { id: "special", path: "/fixture/Special/Guest.cbr", realName: "Guest.cbr", comicSpecial: true }
             ] }
-        model.comics = [row]
-        compare(model.counts.comics, 1)
+        verify(!findChild(page, "vaultNav_comics"))
+        verify(!findChild(page, "vaultShelfRail_comic"))
+        compare(model.counts.comics, undefined)
         page.showView("comics", "")
-        const grid = findChild(page, "vaultKindGrid")
-        tryVerify(() => !!findChild(grid, "vaultKindPoster_0"))
-        mouseClick(findChild(grid, "vaultKindPoster_0"))
-        const dialog = findChild(page, "vaultExtrasDialog")
-        tryCompare(dialog, "opened", true)
-        const issues = findChild(dialog.contentItem, "vaultComicIssuesSection")
-        const specials = findChild(dialog.contentItem, "vaultComicSpecialsSection")
-        verify(!!issues)
-        verify(!!specials)
-        const issue = findButton(dialog.contentItem, "Night Signal 047.cbr")
-        verify(!!issue)
-        mouseClick(issue)
-        compare(playback.count, 1)
-        compare(playback.signalArguments[0][0], "/fixture/Night Signal 047.cbr")
-        tryCompare(dialog, "opened", false)
+        compare(page.currentView, "home")
+        page.openRow(row)
+        page.resumeRow(row)
+        page.matchRow(row)
+        compare(playback.count, 0)
+        compare(world.count, 0)
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+        verify(!findChild(page, "vaultIdentifyDialog").opened)
     }
     function test_hoverFocusAndPress() {
         const nav=findChild(page,"vaultNav_books")

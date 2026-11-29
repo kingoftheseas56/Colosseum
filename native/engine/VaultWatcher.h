@@ -57,6 +57,7 @@ public:
 
     ~VaultWatcher() override;
     void setPublishing(bool publishing);
+    void setDeferComicArchives(bool defer) { m_deferComicArchives = defer; }
 
     bool immersive() const { return m_immersive; }
     void setImmersive(bool on);
@@ -148,5 +149,6 @@ private:
     QStringList m_scanIgnore;
     std::shared_ptr<VaultKit::CancellationToken> m_arrivalCancel;
     bool m_publishing = false;
+    bool m_deferComicArchives = false;
     bool m_immersive = false;
 };

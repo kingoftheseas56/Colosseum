@@ -106,7 +106,6 @@ FocusScope {
                     { key: "movies", title: qsTr("Movies"), icon: "movies" },
                     { key: "shows", title: qsTr("Shows"), icon: "feria-tv" },
                     { key: "books", title: qsTr("Books"), icon: "books" },
-                    { key: "comics", title: qsTr("Comics"), icon: "comics" },
                     { key: "audiobooks", title: qsTr("Audiobooks"), icon: "books" },
                     { key: "audio", title: qsTr("Audio"), icon: "music" }
                 ].filter(row => row.key !== "audio" || root.counts.audio > 0 || root.currentView === "audio")

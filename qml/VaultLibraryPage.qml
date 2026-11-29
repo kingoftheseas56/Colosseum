@@ -53,7 +53,8 @@ FocusScope {
     }
     VaultLibraryAdapter { id: ownedAdapter }
     function showView(view, serverId) {
-        const nextView = ({ movie: "movies", show: "shows", book: "books", comic: "comics" })[view] || view
+        const nextView = ({ movie: "movies", show: "shows", book: "books" })[view] || view
+        if (nextView === "comic" || nextView === "comics" || nextView === "manga") return
         const nextServer = view === "server" ? adapter.providerKey(serverId || "") : ""
         if (nextView === currentView && nextServer === currentServer && !searchViewActive) return
         viewHistory.push({view: currentView, server: currentServer, query: searchQuery,
@@ -218,7 +219,7 @@ FocusScope {
         restoreView(entry || {view: "home", server: ""})
     }
     function openRow(row) {
-        if (!row) return
+        if (!row || row.nativeKind === "comic" || row.kind === "comic") return
         const firstFile = (row.items || [])[0]
         if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
             viewWorldRequested({
@@ -250,6 +251,7 @@ FocusScope {
         else flash(qsTr("No local copy is available. Reconnect its source."))
     }
     function resumeRow(row) {
+        if (row && (row.nativeKind === "comic" || row.kind === "comic")) return
         if (!row || row.offline) { openRow(row); return }
         if (!row.serverId && row.nativeKind === "audio") { openRow(row); return }
         if (!row.serverId && row.resumeOffline) {
@@ -280,6 +282,7 @@ FocusScope {
         else { showView("match", ""); flash("This title needs a match before it can open in Theatre.") }
     }
     function matchRow(row) {
+        if (row.nativeKind === "comic" || row.kind === "comic") return
         identifyDialog.groupKey = row.seriesKey || row.key || ""
         var raw = row.payload || ({})
         var filePath = String(row.path || "")
@@ -292,7 +295,7 @@ FocusScope {
         var fileStem = fileName.replace(/\.[^.]+$/, "")
         identifyDialog.titleText = fileStem || raw.title || raw.displayTitle || row.matchTitle
             || String(row.seriesKey || "").split(/[\\/]/).pop()
-        identifyDialog.kind = row.nativeKind || (row.kind === "book" ? "book" : row.kind === "comic" ? "comic" : "video")
+        identifyDialog.kind = row.kind === "book" ? "book" : "video"
         identifyDialog.embeddedIdentity = row.kind === "book" && row.items && row.items.length ? row.items[0] : ({})
         identifyDialog.feedback = ""
         identifyDialog.open()
@@ -341,15 +344,25 @@ FocusScope {
         color: theme.vaultSurface
         border.color: theme.edge
         radius: theme.vaultRadius
-        BusyIndicator {
+        PlayerIcon {
             id: libraryOpeningIndicator
             objectName: "vaultLibraryLoadingIndicator"
             x: 12
             anchors.verticalCenter: parent.verticalCenter
             width: 30; height: 30
             visible: !root.adapter.indexing
-            running: visible
-            Accessible.name: root.libraryStatus
+            readonly property bool running: visible
+            iconSize: 18
+            kind: "retry"
+            ink: theme.inkDim
+            accessibleName: root.libraryStatus
+            Accessible.role: Accessible.Indicator
+            RotationAnimator on rotation {
+                running: libraryOpeningIndicator.running && !(root.Window.window && root.Window.window.reducedMotion)
+                from: 0; to: 360
+                duration: 1400
+                loops: Animation.Infinite
+            }
         }
         RowLayout {
             id: scanStripRow
@@ -534,60 +547,20 @@ FocusScope {
         property var sourceRow: null
         property var show: null
         property var localGroup: null
-        readonly property bool comicGroup: !!localGroup && localGroup.nativeKind === "comic"
         readonly property var listRows: localGroup ? localGroup.items.filter(file => !!file.path)
             : sourceRow ? root.adapter.shows : show ? root.adapter.extrasForShow(show) : []
-        readonly property bool hasIssues: comicGroup && listRows.some(file => file.comicIssue)
         anchors.centerIn: parent; width: Math.min(560, root.width - 48); height: Math.min(440, root.height - 48)
         modal: true; title: localGroup ? localGroup.title
             : sourceRow ? qsTr("File as extras under a show") : qsTr("Supplemental files · %1").arg(show ? show.title : "")
         standardButtons: Dialog.Close
-        onOpened: if (comicGroup) comicFiles.positionViewAtBeginning()
         onClosed: localGroup = null
-        ListView {
-            id: comicFiles
-            anchors.fill: parent
-            visible: extrasDialog.comicGroup
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: extrasDialog.comicGroup ? extrasDialog.listRows : []
-            spacing: 8
-            ScrollBar.vertical: HouseScrollBar { flick: comicFiles }
-            delegate: Column {
-                id: comicFile
-                required property var modelData
-                required property int index
-                readonly property bool special: modelData.comicSpecial === true
-                readonly property bool sectionStart: special
-                    ? index === 0 || (!extrasDialog.listRows[index - 1]?.comicSpecial)
-                    : index === 0 && extrasDialog.hasIssues
-                width: ListView.view.width
-                spacing: 6
-                Text {
-                    objectName: !visible ? "" : comicFile.special ? "vaultComicSpecialsSection" : "vaultComicIssuesSection"
-                    visible: comicFile.sectionStart
-                    text: comicFile.special ? qsTr("Specials") : qsTr("Issues")
-                    color: theme.inkDim
-                    font.family: theme.ui
-                    font.pixelSize: theme.vaultBody
-                }
-                VaultLibraryButton {
-                    width: parent.width
-                    text: (comicFile.modelData.realName || comicFile.modelData.title || comicFile.modelData.path)
-                        + (comicFile.modelData.away ? qsTr(" · Drive not connected") : "")
-                    enabled: !comicFile.modelData.away
-                    onClicked: root.activateExtras(comicFile.modelData)
-                }
-            }
-        }
         ScrollView {
             anchors.fill: parent; contentWidth: availableWidth
-            visible: !extrasDialog.comicGroup
             Column {
                 width: parent.width; spacing: 10
                 Text { width: parent.width; visible: extrasDialog.sourceRow && !root.adapter.shows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
                 Repeater {
-                    model: extrasDialog.comicGroup ? [] : extrasDialog.listRows
+                    model: extrasDialog.listRows
                     delegate: VaultLibraryButton {
                         required property var modelData
                         width: parent.width
@@ -642,7 +615,7 @@ FocusScope {
             scanActive: root.adapter.indexing
             heroRows: root.adapter.heroItems; continueRows: root.adapter.continueItems
             kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books,
-                comic: root.adapter.comics, audiobooks: root.adapter.audiobooks, audio: root.adapter.audio })
+                audiobooks: root.adapter.audiobooks, audio: root.adapter.audio })
             onArtworkDemand: keys => root.adapter.call("prioritizeShelfArtwork", [keys], null)
             onActivated: row => root.openRow(row)
             onDetailsRequested: row => root.openRow(row)
@@ -663,8 +636,8 @@ FocusScope {
     Component {
         id: kindComponent
         VaultKindView {
-            kind: ({ movies: "movie", shows: "show", books: "book", comics: "comic", audiobooks: "audiobooks", audio: "audio" })[root.currentView] || "movie"
-            title: ({ movies: "Movies", shows: "Shows", books: "Books", comics: "Comics", audiobooks: qsTr("Audiobooks"), audio: qsTr("Audio") })[root.currentView] || "Library"
+            kind: ({ movies: "movie", shows: "show", books: "book", audiobooks: "audiobooks", audio: "audio" })[root.currentView] || "movie"
+            title: ({ movies: "Movies", shows: "Shows", books: "Books", audiobooks: qsTr("Audiobooks"), audio: qsTr("Audio") })[root.currentView] || "Library"
             rows: root.adapter.rowsForKind(kind)
             onActivated: row => root.openRow(row)
             onHideRequested: row => root.adapter.hide(row)

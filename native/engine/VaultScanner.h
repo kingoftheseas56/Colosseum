@@ -38,6 +38,9 @@ public:
     ~VaultScanner() override;
 
     bool isScanning() const { return m_scanning; }
+    void setDeferComicArchives(bool defer) { m_deferComicArchives = defer; }
+    bool defersComicArchives() const { return m_deferComicArchives; }
+    static bool comicArchive(const QString& path, const QString& indexedKind = {});
 
     // Android "All files access" switched off: every user root reads as unreadable, so a
     // scan keeps the old rows (away) instead of publishing an empty folder. Process-wide.
@@ -90,7 +93,8 @@ public:
                                const QMap<QString, QString>& kindOverrides = {},
                                const std::function<void(int, int, const QString&)>& onProgress = {},
                                const VaultLocation::PersonalPaths& personal = {},
-                               const std::function<void(bool processing, int files)>& onWork = {});
+                               const std::function<void(bool processing, int files)>& onWork = {},
+                               bool deferComicArchives = false);
     // Deliver a candidate census: dropped if its generation is stale; otherwise
     // emits scanFinished with the confirmation-card model. Does NOT publish — a
     // single root's census must never reach VaultIndex::publish() alone. GUI thread.
@@ -154,6 +158,7 @@ private:
     enum class DeferredApplyKind { None, Result, Publish };
     bool m_scanning = false;
     bool m_applySuspended = false;
+    bool m_deferComicArchives = false;
     std::function<void()> m_progressiveApply;
     QStringList m_progressiveRoots;
     DeferredApplyKind m_deferredApplyKind = DeferredApplyKind::None;

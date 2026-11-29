@@ -32,6 +32,10 @@ TestCase {
             function rootsDetail() { count("roots"); return [{path:"/fixture",fileCount:2,itemCount:2,available:true}] }
             function series(kind) {
                 count("series")
+                if (kind === "comic") {
+                    count("requestedComic")
+                    return [{key:"comic",kind:"comic",title:"An indexed comic"}]
+                }
                 return kind === "video" ? [{key:"film",kind:"video",identityId:"imdb:tt1234",identSource:"IMDB",identityTitle:movieTitle,identityType:"movie",identityYear:2020,coverUrl:movieCover,synopsis:"Synopsis"}]
                     : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:"file:///book.jpg"}] : []
             }
@@ -46,7 +50,10 @@ TestCase {
             function seasonFactsForShow(key) { count("seasons"); return {} }
             function browseDetail(key) { count("physical"); return {runtimeText:"10m",ratingText:"IMDb 8.2",genresLine:"Drama",copies:[{path:"/fixture/film"}]} }
             function presentationDetail(key) { count("presentation"); return {runtimeText:"10m",ratingText:"IMDb 8.2",genresLine:"Drama",copies:[{path:"/fixture/film"}]} }
-            function hiddenSeries() { count("hidden"); return [] }
+            function hiddenSeries() {
+                count("hidden")
+                return [{key:"hidden-comic",kind:"comic",title:"A hidden comic"}]
+            }
             function admissionById() { count("admission"); return {"film-file":"Admitted"} }
         }
     }
@@ -82,6 +89,14 @@ TestCase {
         library.reads = ({}); service.reads = 0
     }
     function noLibraryReads() { compare(Object.keys(library.reads).length,0); compare(service.reads,0) }
+    function test_deferredComicsStayOutOfSearchAndHidden() {
+        library.changed()
+        tryCompare(library.reads, "series", 3)
+        compare(library.reads.requestedComic, undefined)
+        compare(adapter.search("comic", "all", "").length, 0)
+        compare(adapter.hiddenItems.length, 0)
+        compare(adapter.unmatchedItems.length, 0)
+    }
     function test_indexingUsesNativeStateWithoutReprojectingShelves() {
         service.busy = true
         library.firstFolderIndexing = true
@@ -153,7 +168,7 @@ TestCase {
         library.movieTitle="Updated film"
         for(let i=0;i<20;++i) library.changed()
         tryVerify(function() { return adapter.movies[0].title === "Updated film" })
-        compare(library.reads.roots,1); compare(library.reads.series,4)
+        compare(library.reads.roots,1); compare(library.reads.series,3)
         compare(library.reads.shelfItems,2)
         compare(library.reads.seasons,undefined)
         compare(library.reads.presentation,undefined)
