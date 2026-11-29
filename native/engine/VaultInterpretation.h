@@ -31,6 +31,7 @@ bool refreshIndexedComicGroups(VaultIndex& index, const QVariantMap& kindOverrid
                                const QSet<QString>& syntheticRoots);
 
 bool isAudiobook(const VaultIndex::FileRow& row);
+QVariantMap audiobookWorkEvidence(const VaultIndex::FileRow& row);
 bool refreshIndexedAudiobookGroups(VaultIndex& index, const QSet<QString>& syntheticRoots);
 
 inline constexpr QLatin1StringView taggedAudiobookPrefix("audiobook::tags::");

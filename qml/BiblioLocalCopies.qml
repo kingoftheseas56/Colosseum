@@ -61,7 +61,11 @@ Column {
                 if (audiobook) {
                     const count = Number(modelData.fileCount)
                     const tracks = count === 1 ? qsTr("1 track") : qsTr("%1 tracks").arg(count)
-                    return modelData.author ? qsTr("%1 · %2").arg(modelData.author).arg(tracks) : tracks
+                    const evidence = modelData.workEvidence || {}
+                    const part = evidence.part > 0 && evidence.part <= evidence.partCount
+                        ? qsTr("Part %1 of %2").arg(evidence.part).arg(evidence.partCount) : ""
+                    return [evidence.narrator || evidence.edition || modelData.author, part, tracks]
+                        .filter(Boolean).join(" · ")
                 }
                 if (!sharedFormat)
                     return ""

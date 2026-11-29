@@ -841,6 +841,7 @@ QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
         files.append(track.path);
     }
     return {
+        {QStringLiteral("fileId"), selected.id},
         {QStringLiteral("recordingKey"), QStringLiteral("vault-audiobook:") + tracks.first().id},
         {QStringLiteral("title"), !selected.identitySuppressed && !selected.identityTitle.isEmpty()
              ? selected.identityTitle : selected.groupTitle},
@@ -848,8 +849,32 @@ QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
         {QStringLiteral("folder"), selected.subtreePath == selected.path ? file.absolutePath() : selected.subtreePath},
         {QStringLiteral("name"), tracks.size() == 1 ? file.fileName() : QString()},
         {QStringLiteral("fileCount"), tracks.size()}, {QStringLiteral("files"), files},
+        {QStringLiteral("workEvidence"), VaultInterpretation::audiobookWorkEvidence(tracks.first())},
         {QStringLiteral("available"), available}
     };
+}
+
+QVariantList VaultLibrary::audiobookCopiesForTitle(const QString& title) const
+{
+    QVariantList copies;
+    if (!m_index || m_index->isPreparingPersonalPaths() || title.trimmed().isEmpty()) return copies;
+    const QString titleKey = VaultKit::normalizedTitle(title);
+    if (titleKey.isEmpty()) return copies;
+    QSet<QString> seen;
+    const auto rows = m_index->rowsForKind(QStringLiteral("audio"));
+    for (const auto& row : rows) {
+        if (seen.contains(row.groupKey) || !VaultInterpretation::isAudiobook(row)
+            || (m_config && m_config->isHidden(row.id)))
+            continue;
+        seen.insert(row.groupKey);
+        const auto evidence = VaultInterpretation::audiobookWorkEvidence(row);
+        if (evidence.value(QStringLiteral("suppressed")).toBool()) continue;
+        const auto localTitle = evidence.value(QStringLiteral("title")).toString();
+        if (VaultKit::normalizedTitle(localTitle) != titleKey) continue;
+        const auto copy = audiobookCopy(row.id);
+        if (!copy.isEmpty()) copies.append(copy);
+    }
+    return copies;
 }
 
 QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seriesKey, bool shelf) const

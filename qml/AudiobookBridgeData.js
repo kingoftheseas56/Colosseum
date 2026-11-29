@@ -22,6 +22,88 @@ function findWork(catalogue, book, pairKey) {
     return exact.length === 1 ? exact[0] : {};
 }
 
+function vaultSeriesKey(name) {
+    return String(name || "").trim().toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ");
+}
+
+function vaultPersonKey(name) {
+    return Biblio.pairKey("", name).slice(1).replace(/(?:\b[a-z] ){1,}(?=[a-z]\b)/g, function(initials) {
+        return initials.replace(/ /g, "");
+    });
+}
+
+function findVaultWork(catalogue, copy) {
+    var evidence = copy && copy.workEvidence;
+    if (!catalogue || !evidence || evidence.suppressed || !evidence.title
+            || !evidence.author && !(evidence.series && evidence.number)) return {};
+    var titleKey = Biblio.pairKey(evidence.title, "");
+    if (titleKey === "|") return {};
+    var authorKey = vaultPersonKey(evidence.author);
+    var seriesKey = vaultSeriesKey(evidence.series);
+    var candidates = catalogue.search(evidence.title, 24) || [];
+    var seen = new Set();
+    var matches = [];
+    for (var i = 0; i < candidates.length; ++i) {
+        var candidate = candidates[i];
+        var id = candidate.id || candidate.workId;
+        if (!id || seen.has(id) || Biblio.pairKey(candidate.title, "") !== titleKey) continue;
+        seen.add(id);
+        var work = catalogue.work(id) || {};
+        // Wait for every exact-title contender before adopting a unique work.
+        if ((!work.id && !work.workId) && typeof catalogue.remoteQueryState === "function") {
+            var state = catalogue.remoteQueryState("work", [id]);
+            if (state && !state.cached) return {};
+        }
+        if (Biblio.pairKey(work.title, "") !== titleKey) continue;
+        var authors = FlowData.names(work.authors);
+        var authorMatches = authorKey && authors.some(function(author) { return vaultPersonKey(author) === authorKey; });
+        if (authorKey && authors.length && !authorMatches) continue;
+        var series = work.series || [];
+        var membership = seriesKey && Number(evidence.number) > 0 && Array.prototype.find.call(series, function(item) {
+            return vaultSeriesKey(item.name) === seriesKey
+                && Number(item.numberText || item.number_text) === Number(evidence.number);
+        });
+        if (!authorMatches && !membership) continue;
+        matches.push(membership ? Object.assign({}, work, {
+            series: [membership].concat(Array.prototype.filter.call(series, function(item) {
+                return item.id !== membership.id;
+            }))
+        }) : work);
+    }
+    return matches.length === 1 ? matches[0] : {};
+}
+
+function vaultCopiesForWork(catalogue, library, work) {
+    var workId = work.id || work.workId;
+    if (!workId || !library || typeof library.audiobookCopiesForTitle !== "function") return [];
+    return Array.prototype.slice.call(library.audiobookCopiesForTitle(work.title) || []).filter(function(copy) {
+        var matched = findVaultWork(catalogue, copy);
+        return (matched.id || matched.workId) === workId;
+    }).sort(function(a, b) {
+        return Number(!!b.available) - Number(!!a.available)
+            || Number(!!a.workEvidence.part) - Number(!!b.workEvidence.part);
+    });
+}
+
+function vaultRecordingFacts(work, copy) {
+    var evidence = copy.workEvidence || {};
+    var narrator = vaultPersonKey(evidence.narrator);
+    var graphicAudio = evidence.edition === "GraphicAudio";
+    var art = new Set();
+    Array.prototype.forEach.call(work.recordings || [], function(recording) {
+        var names = FlowData.names(recording.narrators);
+        var sameNarrator = narrator && !recording.dramatized && names.length === 1
+            && vaultPersonKey(names[0]) === narrator;
+        var samePublisher = graphicAudio && recording.dramatized && /graphic[\s_-]*audio/i.test(recording.publisher || "");
+        if (recording.coverUrl && (sameNarrator || samePublisher)) art.add(recording.coverUrl);
+    });
+    return {
+        recordingKey: copy.recordingKey, local: !!copy.available,
+        narrators: evidence.narrator ? [evidence.narrator] : [],
+        coverUrl: art.size === 1 ? Array.from(art)[0] : ""
+    };
+}
+
 function withPartNumber(recording) {
     var pattern = /(?:^|[^a-z0-9])part[\s_-]+([1-9]\d?)(?=$|[^a-z0-9])/i;
     var part = pattern.exec(recording.title || "") || pattern.exec(recording.sourceRef || "");

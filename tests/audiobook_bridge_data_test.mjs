@@ -40,6 +40,57 @@ test('ambiguous title and authors never choose an unrelated audiobook', () => {
     assert.equal(bridge.describe(catalog, downloader([]), { title: ebook.title }).workId, '');
 });
 
+test('Vault matches exact series and number, and finds the same local edition from its catalogue work', () => {
+    const title = 'A Story';
+    const correct = { id: 'book-two', title, authors: ['A. B. Writer'],
+        series: [{ id: 'extended', name: 'Stories (Extended)', numberText: '2' },
+            { id: 'stories', name: 'The Stories', numberText: '2' }] };
+    const other = { id: 'another-story', title, authors: ['Another Writer'],
+        series: [{ id: 'different', name: 'Stories', numberText: '3' }] };
+    const fixture = { search: () => [other, correct], work: id => id === correct.id ? correct : other };
+    const local = { recordingKey: 'vault:local', available: true,
+        workEvidence: { title, series: 'Stories', number: 2, narrator: 'A Reader' } };
+    const second = { ...local, recordingKey: 'vault:dramatization',
+        workEvidence: { ...local.workEvidence, narrator: '', edition: 'GraphicAudio', part: 1, partCount: 5 } };
+    const library = { audiobookCopiesForTitle: () => [second, local] };
+    const linked = bridge.findVaultWork(fixture, local);
+    assert.equal(linked.id, correct.id);
+    assert.equal(linked.series[0].id, 'stories');
+    assert.deepEqual(Array.from(bridge.vaultCopiesForWork(fixture, library, correct), row => row.recordingKey),
+        ['vault:local', 'vault:dramatization']);
+    assert.equal(bridge.vaultCopiesForWork(fixture, library, other).length, 0);
+    assert.equal(bridge.findVaultWork(fixture, { workEvidence: { title } }).id, undefined);
+    assert.equal(bridge.findVaultWork(fixture, { workEvidence: { title, author: 'AB Writer' } }).id, correct.id);
+    assert.equal(bridge.findVaultWork(fixture, {
+        workEvidence: { ...local.workEvidence, author: 'Different Author' }
+    }).id, undefined);
+    assert.equal(bridge.findVaultWork(fixture, {
+        workEvidence: { ...local.workEvidence, suppressed: true }
+    }).id, undefined);
+    const ambiguous = { ...fixture, work: id => ({ ...correct, id }) };
+    assert.equal(bridge.findVaultWork(ambiguous, local).id, undefined);
+    const pending = { ...fixture, work: id => id === other.id ? {} : correct,
+        remoteQueryState: () => ({ cached: false, pending: true }) };
+    assert.equal(bridge.findVaultWork(pending, local).id, undefined);
+});
+
+test('Vault uses compatible art and credits without assigning a catalogue recording identity', () => {
+    const work = { recordings: [
+        { id: 'else', narrators: ['Another Reader'], coverUrl: 'other.jpg' },
+        { id: 'reader', narrators: [{ name: 'A Reader' }], coverUrl: 'read.jpg' },
+        { id: 'ensemble', publisher: 'GraphicAudio', dramatized: true, coverUrl: 'cast.jpg' }
+    ] };
+    const copy = { available: true, recordingKey: 'vault:local' };
+    const narrated = bridge.vaultRecordingFacts(work, { ...copy, workEvidence: { narrator: 'A Reader' } });
+    assert.equal(narrated.coverUrl, 'read.jpg');
+    assert.deepEqual(Array.from(narrated.narrators), ['A Reader']);
+    assert.equal(narrated.id, undefined);
+    const dramatized = bridge.vaultRecordingFacts(work, { ...copy, workEvidence: { edition: 'GraphicAudio' } });
+    assert.equal(dramatized.coverUrl, 'cast.jpg');
+    assert.equal(dramatized.narrators.length, 0);
+    assert.equal(bridge.vaultRecordingFacts(work, copy).coverUrl, '');
+});
+
 test('local legacy playback remains available, ambiguous downloads wait for a choice', () => {
     const legacy = { recordingKey: pairKey, pairKey };
     assert.equal(bridge.describe(null, downloader([legacy], pairKey), ebook).recordingKey, pairKey);

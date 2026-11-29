@@ -30,6 +30,7 @@ private slots:
     void mixedFilesRemainOpenableGroups();
     void audioChaptersGroupByRecordingInPlaybackOrder();
     void indexedAudioGroupsRefreshWithoutChangingFileFacts();
+    void audioWorkEvidenceDistinguishesAReleaseFromItsBook();
     void audioTagsGroupWithinDiscNeighborhood();
     void audioTagsAbstainOnWeakOrConflictingEvidence();
 };
@@ -323,6 +324,30 @@ void VaultInterpretationTest::indexedAudioGroupsRefreshWithoutChangingFileFacts(
     QVERIFY(refreshed.away);
     QVERIFY(VaultInterpretation::refreshIndexedAudiobookGroups(index, {}));
     QCOMPARE(index.rowForId(rows[0].id).groupKey, refreshed.groupKey);
+}
+
+void VaultInterpretationTest::audioWorkEvidenceDistinguishesAReleaseFromItsBook()
+{
+    QList rows {
+        file("Stories Audio Books 1-7; Read by A Reader [MP3]/Book 02 - A Story/Chapter 01.mp3", "audio"),
+        file("Stories Audio Books 1-7; Read by A Reader [MP3]/Book 02 - A Story/Chapter 02.mp3", "audio"),
+        file("The Stories 2 - A Story (1 of 5)/01 A Story (GraphicAudio) - Chapter 1.mp3", "audio"),
+        file("The Stories 2 - A Story (1 of 5)/02 A Story (GraphicAudio) - Chapter 2.mp3", "audio")
+    };
+    VaultInterpretation::applyGroups(rows);
+    const auto narrated = VaultInterpretation::audiobookWorkEvidence(rows[0]);
+    const auto dramatized = VaultInterpretation::audiobookWorkEvidence(rows[2]);
+    QCOMPARE(narrated.value("title").toString(), QStringLiteral("A Story"));
+    QCOMPARE(narrated.value("series").toString(), QStringLiteral("Stories"));
+    QCOMPARE(narrated.value("number").toInt(), 2);
+    QCOMPARE(narrated.value("narrator").toString(), QStringLiteral("A Reader"));
+    QCOMPARE(dramatized.value("title"), narrated.value("title"));
+    QCOMPARE(dramatized.value("series").toString(), QStringLiteral("The Stories"));
+    QCOMPARE(dramatized.value("number"), narrated.value("number"));
+    QCOMPARE(dramatized.value("edition").toString(), QStringLiteral("GraphicAudio"));
+    QCOMPARE(dramatized.value("part").toInt(), 1);
+    QCOMPARE(dramatized.value("partCount").toInt(), 5);
+    QVERIFY(rows[0].groupKey != rows[2].groupKey);
 }
 
 void VaultInterpretationTest::audioTagsAbstainOnWeakOrConflictingEvidence()

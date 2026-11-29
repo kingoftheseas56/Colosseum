@@ -132,6 +132,7 @@ public:
     Q_INVOKABLE QVariantList shelfItems(const QString& kind, const QString& seriesKey) const;
     Q_INVOKABLE QVariantList ebookCopies(const QString& identityId, const QString& selectedFileId) const;
     Q_INVOKABLE QVariantMap audiobookCopy(const QString& fileId) const;
+    Q_INVOKABLE QVariantList audiobookCopiesForTitle(const QString& title) const;
     Q_INVOKABLE QVariantMap shelfEpisode(const QString& seriesKey, const QString& id) const;
     void refreshBookCatalog();
     Q_INVOKABLE bool attachExtrasToShow(const QString& groupKey, const QString& showGroupKey);

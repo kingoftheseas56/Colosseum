@@ -16,6 +16,7 @@ FocusScope {
     property var seriesWorks: []
     property var local: ({})
     property var localCopies: []
+    property bool localRecordingContext: false
     // {recordingKey (or workId): "none"|"done"|"failed"|{state, progress: 0..1}}
     property var downloadState: ({})
     property bool sourceEnabled: true
@@ -50,8 +51,8 @@ FocusScope {
     readonly property var actionRecording: selectedDownloadKey
         ? { key: selectedDownloadKey, local: false } : shownRecording
     readonly property var primary: {
-        if (localCopies.length)
-            return { kind: "local", label: qsTr("Listen"), enabled: !!localCopies[0].available, progress: -1 }
+        if (localCopies.length || localRecordingContext)
+            return { kind: "local", label: qsTr("Listen"), enabled: !!localCopies[0]?.available, progress: -1 }
         if (lookupPending)
             return { kind: "lookup", label: qsTr("Finding downloads…"), enabled: false, progress: -1 }
         if (smartRecoveryPending)
@@ -286,6 +287,8 @@ FocusScope {
                     topPadding: theme.fontSize(10)
                     visible: text.length > 0
                     text: root.primary.kind === "listen" ? qsTr("Downloaded · Ready to listen")
+                        : root.primary.kind === "local" ? (root.primary.enabled
+                            ? qsTr("Available locally") : qsTr("Local copy unavailable"))
                         : root.primary.kind === "progress" || root.primary.kind === "lookup" ? ""
                         : root.smartRecoveryRequired ? qsTr("The download stalled.")
                         : root.lookupError || root.lookupMessage || qsTr("Not downloaded")
@@ -327,7 +330,8 @@ FocusScope {
                 width: parent.width
                 text: root.built.seriesName ? (root.built.seriesNumber
                     ? qsTr("%1 · Book %2").arg(root.built.seriesName).arg(root.built.seriesNumber)
-                    : root.built.seriesName).toUpperCase() : qsTr("STANDALONE AUDIOBOOK")
+                    : root.built.seriesName).toUpperCase()
+                    : root.localRecordingContext || root.localCopies.length ? qsTr("LOCAL AUDIOBOOK") : qsTr("STANDALONE AUDIOBOOK")
                 color: theme.gold
                 font.family: theme.ui; font.pixelSize: theme.fontSize(11)
                 font.weight: Font.DemiBold; font.letterSpacing: 2.75

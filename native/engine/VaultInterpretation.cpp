@@ -450,6 +450,56 @@ bool isAudiobook(const VaultIndex::FileRow& row)
         || (row.groupKey.startsWith(QLatin1String("audio::")) && audiobookMarker(file.path()));
 }
 
+QVariantMap audiobookWorkEvidence(const VaultIndex::FileRow& row)
+{
+    static const auto option = QRegularExpression::CaseInsensitiveOption;
+    static const QRegularExpression bookNumber(QStringLiteral(R"(^(?:book[ ._-]+)?([0-9]{1,4})[ ._-]+(.+)$)"), option);
+    static const QRegularExpression pack(QStringLiteral(R"(^(.+?)\s+audio[ ._-]*books?\b)"), option);
+    static const QRegularExpression reader(QStringLiteral(R"(\bread by\s+([^;\[]+))"), option);
+    static const QRegularExpression seriesAuthor(QStringLiteral(R"(^(.+?)\s+-\s+(.+)$)"), option);
+    static const QRegularExpression dramatized(QStringLiteral(R"(\bgra(?:ph|hp)ic[ ._-]*audio\b)"), option);
+    static const QRegularExpression multipart(QStringLiteral(
+        R"(^(.+?)\s+([0-9]{1,4})\s+-\s+(.+?)\s+\(([0-9]{1,3}) of ([0-9]{1,3})\)$)"), option);
+    const auto folder = QFileInfo(row.subtreePath == row.path ? QFileInfo(row.path).path() : row.subtreePath);
+    const auto parent = QFileInfo(folder.path()).fileName();
+    QString title = row.groupTitle;
+    QString author = row.author;
+    QString series;
+    QString narrator;
+    QString edition;
+    int number = 0;
+    int part = 0;
+    int partCount = 0;
+    const auto numbered = bookNumber.match(folder.fileName());
+    if (numbered.hasMatch() && row.subtreePath != row.path) {
+        number = numbered.captured(1).toInt();
+        if (const auto release = pack.match(parent); release.hasMatch()) {
+            series = release.captured(1).trimmed();
+            narrator = reader.match(parent).captured(1).trimmed();
+        } else if (const auto credit = seriesAuthor.match(parent); credit.hasMatch()) {
+            series = credit.captured(1).trimmed();
+            if (author.isEmpty()) author = credit.captured(2).trimmed();
+        }
+    }
+    if (dramatized.match(row.realName).hasMatch() || dramatized.match(folder.fileName()).hasMatch()) {
+        edition = QStringLiteral("GraphicAudio");
+        if (const auto release = multipart.match(folder.fileName()); release.hasMatch()) {
+            series = release.captured(1).trimmed();
+            number = release.captured(2).toInt();
+            title = release.captured(3).trimmed();
+            part = release.captured(4).toInt();
+            partCount = release.captured(5).toInt();
+        }
+    }
+    return {
+        {QStringLiteral("title"), title}, {QStringLiteral("author"), author},
+        {QStringLiteral("series"), series}, {QStringLiteral("number"), number},
+        {QStringLiteral("narrator"), narrator}, {QStringLiteral("edition"), edition},
+        {QStringLiteral("part"), part}, {QStringLiteral("partCount"), partCount},
+        {QStringLiteral("suppressed"), row.identitySuppressed}
+    };
+}
+
 bool refreshIndexedAudiobookGroups(VaultIndex& index, const QSet<QString>& syntheticRoots)
 {
     auto rows = index.rowsForKind(QStringLiteral("audio"));
