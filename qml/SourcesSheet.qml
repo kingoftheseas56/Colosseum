@@ -1042,18 +1042,14 @@ Item {
                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                 font.letterSpacing: sheet.phoneLayout ? 0 : 1
             }
-            Button {
+            ExtensionsActionButton {
                 id: otherSourcesButton
                 objectName: "theatreOtherSources"
                 visible: sheet.vaultLocalRows.length > 0
                 anchors.right: parent.right; anchors.rightMargin: sheet.phoneLayout ? 14 : 26
                 anchors.verticalCenter: parent.verticalCenter
+                height: sheet.phoneLayout ? 44 : implicitHeight
                 text: sheet.otherSourcesOnly ? qsTr("Your Copy") : qsTr("Other sources")
-                palette.button: theme.vaultSurfaceHi
-                palette.buttonText: theme.ink
-                palette.highlight: theme.gold
-                font.family: theme.ui
-                font.pixelSize: theme.fontSize(13)
                 onClicked: sheet.toggleOtherSources()
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
