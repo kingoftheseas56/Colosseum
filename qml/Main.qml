@@ -1775,6 +1775,7 @@ Window {
                 audiobookFlow.world.activeTab = "discover"
             audiobookFlow.clear()
             win.openBook({ id: identity.identityId || identity.fileId, vaultFileId: identity.fileId,
+                           vaultFileIds: identity.fileIds,
                            vaultIdentityId: identity.identityId, title: identity.title || "",
                            author: identity.author || "", cover: identity.coverUrl || "",
                            synopsis: identity.synopsis || "" })

@@ -242,6 +242,41 @@ TestCase {
         compare(playback.count, 1)
         compare(playback.signalArguments[0][0], "/fixture/episode-3.mkv")
     }
+    function test_multiFormatBookOpensBiblioWithoutAFilePopup() {
+        const ebook = {
+            id: "book", kind: "book", nativeKind: "book", title: "A Clash of Kings", identified: true,
+            identity: {identityId: "biblio:work"},
+            items: [
+                {id: "epub", path: "/fixture/Clash.epub"},
+                {id: "mobi", path: "/fixture/Clash.mobi"},
+                {id: "pdf", path: "/fixture/Clash.pdf"}
+            ]
+        }
+        model.heroItems = [ebook]
+        const hero = findChild(content(), "vaultHomeBillboard")
+        tryVerify(() => !!findChild(hero, "featuredPrimaryAction_0"))
+        mouseClick(findChild(hero, "featuredPrimaryAction_0"))
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+        compare(playback.count, 0)
+        compare(world.count, 1)
+        const destination = world.signalArguments[0][0]
+        compare(destination.world, "Biblio")
+        compare(destination.identityId, "biblio:work")
+        compare(destination.fileIds, ["epub", "mobi", "pdf"])
+        mouseClick(findChild(hero, "featuredSecondaryAction_0"))
+        compare(world.count, 2)
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+    }
+    function test_unmatchedVideoWithMultipleFilesOpensMatchingView() {
+        const row = Object.assign({}, model.unmatchedItems[0], {
+            items: [{path: "/fixture/one.mkv"}, {path: "/fixture/two.mkv"}]
+        })
+        page.openRow(row)
+        verify(!findChild(page, "vaultExtrasDialog").opened)
+        compare(playback.count, 0)
+        compare(world.count, 0)
+        compare(page.currentView, "match")
+    }
     function countMatchButtons(item) {
         if (item.objectName === "vaultMatchTitle") return 1
         return (item.children || []).reduce((count, child) => count + countMatchButtons(child), 0)
@@ -308,7 +343,7 @@ TestCase {
         page.openRow(content().rows[0]); verify(page.notice.indexOf("Reconnect") >= 0)
         compare(world.count,0)
         page.openRow(book); compare(playback.count,1); compare(playback.signalArguments[0][0],"/fixture/dune.epub")
-        page.openRow(film); compare(world.count,1)
+        page.openRow(Object.assign({}, film, {nativeKind: "video"})); compare(world.count,1)
         content().reconnectRequested(); compare(page.providerConnectionOpen,true)
         compare(page.connectionProvider,"jellyfin")
         page.handleBack(); compare(page.providerConnectionOpen,false)
@@ -823,7 +858,7 @@ TestCase {
         tryCompare(dialog,"opened",true)
         mouseClick(findButton(dialog.contentItem,"The Wire"))
         compare(library.attached.length,2); compare(library.attached[0],"extra-group"); compare(library.attached[1],"show-group")
-        compare(dialog.supplemental.length,1); verify(dialog.supplemental[0].supplemental)
+        compare(dialog.listRows.length,1); verify(dialog.listRows[0].supplemental)
         mouseClick(findButton(dialog.contentItem,"Featurette"))
         compare(playback.count,1); compare(playback.signalArguments[0][0],"/fixture/extra.mkv")
         page.handleBack(); tryCompare(dialog,"opened",false)
@@ -847,7 +882,7 @@ TestCase {
         mouseClick(entry)
         const dialog=findChild(page,"vaultExtrasDialog")
         tryCompare(dialog,"opened",true)
-        compare(dialog.supplemental.length,1)
+        compare(dialog.listRows.length,1)
         mouseClick(findButton(dialog.contentItem,"Featurette"))
         compare(playback.count,1)
         compare(playback.signalArguments[0][0],"/fixture/extra.mkv")
@@ -885,7 +920,7 @@ TestCase {
         const dialog=findChild(page,"vaultExtrasDialog")
         tryCompare(dialog,"opened",true)
         compare(library.extrasReads.count,1)
-        compare(dialog.supplemental.length,1)
+        compare(dialog.listRows.length,1)
         mouseClick(findButton(dialog.contentItem,"Featurette 0"))
         compare(playback.count,1)
         compare(playback.signalArguments[0][0],"/fixture/extra-0.mkv")

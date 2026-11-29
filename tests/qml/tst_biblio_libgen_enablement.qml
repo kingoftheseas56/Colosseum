@@ -62,7 +62,10 @@ TestCase {
         id: vault
         property int revision: 0
         property bool epubAvailable: true
+        property bool mobiAvailable: true
         function ebookCopies(identity, selected) {
+            if (!identity && selected === "vault:mobi")
+                return [{id: selected, name: "Book.mobi", path: "/vault/Book.mobi", available: mobiAvailable}]
             if (identity !== "biblio:work" || (selected && selected !== "vault:epub")) return []
             return [
                 { id: "vault:epub", name: "Book.epub", folder: "/vault",
@@ -144,6 +147,24 @@ TestCase {
         compare(reads.count, 2)
         compare(reads.signalArguments[1][0], "/vault/Book.pdf")
         compare(reads.signalArguments[1][1].id, "vault:pdf")
+    }
+    function test_vault_detail_retains_all_indexed_formats_from_the_shelf() {
+        const item = page(null)
+        vault.mobiAvailable = true
+        item.vaultLibrary = vault
+        item.book = {id: "biblio:work", vaultIdentityId: "biblio:work", vaultFileId: "vault:epub",
+            vaultFileIds: ["vault:epub", "vault:mobi", "vault:pdf"], title: "Book"}
+        compare(item.vaultCopies.map(copy => copy.id), ["vault:epub", "vault:pdf", "vault:mobi"])
+        reads.target = item
+        reads.clear()
+        const mobi = item.vaultCopies[2]
+        item.readVaultCopy(mobi)
+        compare(reads.count, 1)
+        compare(reads.signalArguments[0][0], "/vault/Book.mobi")
+        vault.mobiAvailable = false
+        item.readVaultCopy(mobi)
+        compare(reads.count, 1)
+        verify(item.readError.length > 0)
     }
     function test_apple_and_vault_entry_share_the_owned_work() {
         const lookup = BiblioApi.lookupEbookEdition

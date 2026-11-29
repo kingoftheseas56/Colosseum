@@ -221,13 +221,20 @@ FocusScope {
     }
     function openRow(row, listen = false) {
         if (!row || row.nativeKind === "comic" || row.kind === "comic") return
-        const firstFile = (row.items || [])[0]
+        const items = row.items || []
+        const firstFile = items[0]
         if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
+            const identityId = row.identified && row.identity ? row.identity.identityId : ""
+            const book = row.nativeKind === "book"
+            const selectedFile = book && identityId
+                ? items.find(file => file.identityId === identityId && !file.identitySuppressed) || firstFile
+                : firstFile
             viewWorldRequested({
-                world: "Biblio", medium: row.nativeKind, fileId: firstFile.id,
+                world: "Biblio", medium: row.nativeKind, fileId: selectedFile.id,
+                fileIds: book && items.length > 1 ? items.map(file => file.id).filter(Boolean) : [],
                 audiobook: row.audiobook, listen: listen,
-                path: firstFile.path, offline: row.offline, title: row.title, author: row.author,
-                coverUrl: row.coverUrl, synopsis: row.synopsis, identityId: row.identified ? row.identity.identityId : ""
+                path: selectedFile.path, offline: row.offline, title: row.title, author: row.author,
+                coverUrl: row.coverUrl, synopsis: row.synopsis, identityId: identityId
             })
             return
         }
@@ -241,17 +248,23 @@ FocusScope {
             if (row.identity && row.identity.identityId) viewWorldRequested(row.identity)
             return
         }
-        openLocalFiles(row, (row.items || []).filter(file => !!file.path))
+        openLocalCopy(row)
     }
-    function openLocalFiles(row, files) {
-        if (files.length > 1) {
-            extrasDialog.sourceRow = null
-            extrasDialog.show = null
-            extrasDialog.localGroup = { title: row.title, items: files }
-            extrasDialog.open()
-        } else if (files.length && !files[0].away) openMediaRequested(files[0].path)
-        else if (!files.length && row.path) openMediaRequested(row.path)
-        else flash(qsTr("No local copy is available. Reconnect its source."))
+    function openLocalCopy(row) {
+        const items = row.items || []
+        const files = items.filter(file => file.path && !file.away && !file.extra)
+        if (files.length === 1) {
+            openMediaRequested(files[0].path)
+        } else if (!items.length && row.path) {
+            openMediaRequested(row.path)
+        } else if (files.length > 1 && row.nativeKind === "book") {
+            openRow(row)
+        } else if (files.length > 1) {
+            showView("match", "")
+            flash(qsTr("Match this title to open its copies."))
+        } else {
+            flash(qsTr("No local copy is available. Reconnect its source."))
+        }
     }
     function firstLocalEpisode(row) {
         const files = new Set((row.items || []).filter(file => !file.away && !file.identitySuppressed
@@ -316,9 +329,7 @@ FocusScope {
             flash(qsTr("No local copy is available. Reconnect its source."))
             return
         }
-        const files = (row.items || []).filter(file => file.path && !file.away && !file.extra)
-        if (files.length || (!(row.items || []).length && row.path)) openLocalFiles(row, files)
-        else flash(qsTr("No local copy is available. Reconnect its source."))
+        openLocalCopy(row)
     }
     function resumeRow(row) {
         if (row && (row.nativeKind === "comic" || row.kind === "comic")) return
@@ -375,8 +386,8 @@ FocusScope {
         identifyDialog.open()
     }
     function flash(text) { notice = text; noticeTimer.restart() }
-    function fileExtras(row) { extrasDialog.localGroup = null; extrasDialog.sourceRow = row; extrasDialog.show = null; extrasDialog.open() }
-    function showExtras(show) { extrasDialog.localGroup = null; extrasDialog.sourceRow = null; extrasDialog.show = show; extrasDialog.open() }
+    function fileExtras(row) { extrasDialog.sourceRow = row; extrasDialog.show = null; extrasDialog.open() }
+    function showExtras(show) { extrasDialog.sourceRow = null; extrasDialog.show = show; extrasDialog.open() }
     function showsWithSupplementalFiles() {
         const result = []
         const shows = root.adapter.shows || []
@@ -394,7 +405,6 @@ FocusScope {
                 extrasDialog.show = item
             } else root.flash("These files could not be filed as extras.")
         } else if (item.path) {
-            if (extrasDialog.localGroup) extrasDialog.close()
             root.openMediaRequested(item.path)
         }
     }
@@ -572,7 +582,6 @@ FocusScope {
             extrasDialog.close()
             extrasDialog.show = null
             extrasDialog.sourceRow = null
-            extrasDialog.localGroup = null
         }
     }
     VaultFolderAdmission { id: admission; anchors.fill: parent; z: 25; library: root.adapter.library || null }
@@ -620,14 +629,11 @@ FocusScope {
         id: extrasDialog; objectName: "vaultExtrasDialog"
         property var sourceRow: null
         property var show: null
-        property var localGroup: null
-        readonly property var listRows: localGroup ? localGroup.items.filter(file => !!file.path)
-            : sourceRow ? root.adapter.shows : show ? root.adapter.extrasForShow(show) : []
+        readonly property var listRows: sourceRow ? root.adapter.shows : show ? root.adapter.extrasForShow(show) : []
         anchors.centerIn: parent; width: Math.min(560, root.width - 48); height: Math.min(440, root.height - 48)
-        modal: true; title: localGroup ? localGroup.title
-            : sourceRow ? qsTr("File as extras under a show") : qsTr("Supplemental files · %1").arg(show ? show.title : "")
+        modal: true
+        title: sourceRow ? qsTr("File as extras under a show") : qsTr("Supplemental files · %1").arg(show ? show.title : "")
         standardButtons: Dialog.Close
-        onClosed: localGroup = null
         ScrollView {
             anchors.fill: parent; contentWidth: availableWidth
             Column {
@@ -639,8 +645,7 @@ FocusScope {
                         required property var modelData
                         width: parent.width
                         text: extrasDialog.sourceRow ? modelData.title
-                            : (extrasDialog.localGroup && modelData.subfolder ? modelData.subfolder + " / " : "")
-                            + (extrasDialog.localGroup ? modelData.realName || modelData.title || modelData.path : modelData.title || modelData.path)
+                            : (modelData.title || modelData.path)
                             + (modelData.away ? qsTr(" · Drive not connected") : "")
                         enabled: !!extrasDialog.sourceRow || !modelData.away
                         onClicked: root.activateExtras(modelData)

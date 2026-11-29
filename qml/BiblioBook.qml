@@ -57,8 +57,8 @@ Item {
         const synopsis = BiblioApi.plainBookSynopsis((vaultCatalogueMetadata && vaultCatalogueMetadata.synopsis) || book.synopsis)
         return plainLocalSynopsis ? BiblioApi.clampSynopsis(synopsis, 600) : synopsis
     }
-    readonly property var vaultCopies: vaultLibrary && typeof vaultLibrary.ebookCopies === "function"
-        ? (vaultLibrary.revision, vaultLibrary.ebookCopies(vaultIdentityId, selectedVaultFileId)) : []
+    readonly property var vaultCopies: vaultLibrary
+        ? (vaultLibrary.revision, detail.currentVaultCopies()) : []
     readonly property var preferredVaultCopy: selectedVaultFileId
         ? vaultCopies.find(copy => copy.id === selectedVaultFileId)
         : vaultCopies.find(copy => copy.available)
@@ -705,10 +705,24 @@ Item {
         detail._resolvePendingLookup(gen)
     }
 
+    function currentVaultCopies() {
+        if (!detail.vaultLibrary || typeof detail.vaultLibrary.ebookCopies !== "function") return []
+        const copies = detail.vaultLibrary.ebookCopies(detail.vaultIdentityId, detail.selectedVaultFileId).slice()
+        const ids = new Set(copies.map(copy => copy.id))
+        // Vault can group embedded-metadata copies that have distinct catalogue IDs.
+        for (const id of detail.book.vaultFileIds || []) {
+            if (ids.has(id)) continue
+            const copy = detail.vaultLibrary.ebookCopies("", id)[0]
+            if (copy) {
+                copies.push(copy)
+                ids.add(id)
+            }
+        }
+        return copies
+    }
     function readVaultCopy(copy) {
         if (!copy || !detail.vaultLibrary) return
-        const confirmed = detail.vaultLibrary.ebookCopies(detail.vaultIdentityId, detail.selectedVaultFileId)
-            .find(current => current.id === copy.id && current.available)
+        const confirmed = detail.currentVaultCopies().find(current => current.id === copy.id && current.available)
         if (!confirmed) {
             detail.readError = qsTr("This copy is unavailable. Reconnect its drive and try again.")
             return
