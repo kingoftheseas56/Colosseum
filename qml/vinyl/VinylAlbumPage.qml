@@ -36,10 +36,18 @@ Flickable {
     readonly property real usable: width - 2 * inset
     readonly property real albumMetadataHeight: albumTitle.height + albumArtist.height
         + albumFacts.height + albumActionsRow.height + albumInfoColumn.spacing * 4
-    readonly property real coverSize: Math.min(440, albumInfoColumn.width)
+    // The dock and player bar float over the page bottom (contentEndPadding is their footprint),
+    // so the info column measures against what stays visible above them. Agent 0 2026-11-29: nothing
+    // may sit under the dock at first load, so on short windows the cover gives up scale (floor 220;
+    // it stays 320-440 wherever that already fits) and the title keeps its size.
+    readonly property real visibleHeight: Math.max(0, height - contentEndPadding)
+    readonly property real albumTextBlockHeight: albumTitle.height + albumArtist.height + albumFacts.height
+        + albumActionsRow.height + 4 * albumInfoColumn.spacing
+    readonly property real coverSize: Math.min(440, albumInfoColumn.width,
+        Math.max(220, visibleHeight - heroContentTop - 24 - albumTextBlockHeight))
     property real titleBarHeight: 0
     readonly property real heroContentTop: titleBarHeight + 24
-    readonly property bool albumDetailsFit: albumInfoColumn.height + 48 + titleBarHeight <= height
+    readonly property bool albumDetailsFit: albumInfoColumn.height + 48 + titleBarHeight <= visibleHeight
     readonly property bool trackSaveAvailable: !!pageData
         && typeof pageData.personalEnabled === "boolean"
         && typeof pageData.shownTrackRow === "function"

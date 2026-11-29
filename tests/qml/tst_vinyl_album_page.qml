@@ -194,11 +194,69 @@ TestCase {
         page.downloadedAlbumKeys = [];
         verify(!page.albumDownloaded, "a local library album is not 'downloaded' unless the ledger says so");
     }
+    function backdropNode(node, name) {
+        if (node.objectName === name)
+            return node;
+        for (var i = 0; i < node.children.length; ++i) {
+            var found = backdropNode(node.children[i], name);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+    // Hemanth 2026-11-29 (Dexter: Season 1): light text vanished over a near-white cover. The
+    // backdrop measures the cover and deepens its wash on bright art; dark art keeps the baseline.
+    function test_brightCoverDeepensWashDarkCoverKeepsBaseline() {
+        var backdrop = createTemporaryObject(isolatedBackdrop, host.contentItem, { width: 640, height: 480 });
+        verify(backdrop !== null);
+        var wash = backdropNode(backdrop, "vinylBackdropWash");
+        var luma = backdropNode(backdrop, "vinylBackdropLuma");
+        verify(wash !== null && luma !== null);
+        backdrop.source = Qt.resolvedUrl("fixtures/backdrop/white-cover.png");
+        tryVerify(function() { return luma.luma > 0.9; }, 5000, "the white cover is measured as bright");
+        tryVerify(function() { return wash.topAlpha >= 0.77 && wash.bottomAlpha >= 0.89; }, 3000,
+                  "a bright cover gets the deep wash so light text keeps contrast");
+        backdrop.source = Qt.resolvedUrl("fixtures/backdrop/dark-cover.png");
+        tryVerify(function() { return luma.luma < 0.15; }, 5000, "the dark cover is measured as dark");
+        tryVerify(function() { return Math.abs(wash.topAlpha - 0.42) < 0.001
+                                  && Math.abs(wash.bottomAlpha - 0.76) < 0.001; }, 3000,
+                  "a dark cover keeps the baseline wash exactly");
+    }
+    // The dock and player bar float over the page bottom; the title block must clear them.
+    function test_albumTextClearsFloatingDockAndBar_data() {
+        return [
+            { tag: "short-desktop", width: 1280, height: 672 },
+            { tag: "large-desktop", width: 1600, height: 900 },
+            { tag: "full-hd", width: 1920, height: 1040 }
+        ];
+    }
+    function test_albumTextClearsFloatingDockAndBar(data) {
+        host.width = data.width;
+        host.height = data.height;
+        var page = item("vinylAlbumPage");
+        // Full-window details: the real page spans the window (y 0, height = window); the prototype
+        // anchors it between its own chrome, so release those anchors here.
+        page.anchors.top = undefined;
+        page.anchors.bottom = undefined;
+        page.y = 0;
+        page.height = data.height;
+        page.titleBarHeight = 76;       // the full-window DetailBar (TitlePageBar) height
+        page.contentEndPadding = 124;   // dock + player bar footprint + gap, as VinylScrollInsets reports it
+        page.contentY = 0;
+        var cover = item("vinylAlbumCover");
+        verify(waitForRendering(cover));
+        verify(page.coverSize >= 220 && page.coverSize <= 440, "the cover stays between its 220 floor and 440");
+        var actions = item("vinylAlbumActions");
+        verify(page.albumDetailsFit, "cover, title, artist, facts and actions fit above the dock and bar");
+        verify(actions.mapToItem(page, 0, 0).y + actions.height <= page.visibleHeight,
+               "nothing in the info column sits under the dock or bar at first load");
+    }
     function test_coverKeepsScaleInShortViewport() {
         var page=item("vinylAlbumPage");
         page.height=390;
         wait(0);
-        verify(page.coverSize>=320, "Album artwork must retain its large desktop scale.");
+        // Agent 0 2026-11-29: on short windows the cover shrinks (floor 220) so the info column clears the dock.
+        verify(page.coverSize>=220, "Album artwork keeps at least its 220 short-window floor.");
         verify(page.contentHeight>=page.coverSize+page.albumMetadataHeight+48,
             "Scrolling must keep artwork and metadata reachable in a short viewport.");
     }
@@ -264,8 +322,8 @@ TestCase {
         page.contentY = 0;
         verify(waitForRendering(cover));
         compare(cover.width, cover.height, "Album artwork must stay square");
-        verify(cover.width >= 320 && cover.width <= 440,
-               "Album artwork must retain its desktop scale at every viewport height");
+        verify(cover.width >= 220 && cover.width <= 440,
+               "Album artwork stays between its 220 short-window floor and 440");
         var at = cover.mapToItem(page, 0, 0);
         verify(at.y >= 0 && at.y < page.height,
                "The top of the cover must be visible before scrolling");

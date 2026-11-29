@@ -92,16 +92,32 @@ Item {
             brightness: 0
             saturation: root.tallFixture ? -0.12 : -0.24
         }
+        // Same rule as the wallpaper vignette (Main.qml WallpaperVeil): measure the artwork's
+        // brightness and deepen the wash on bright covers so the page's light text stays readable
+        // (Hemanth 2026-11-29, Dexter: Season 1 on a near-white cover). Dark covers (luma <= 0.40)
+        // keep the baseline wash exactly; the extra ramps to full at luma 0.75.
+        WallpaperLuma {
+            id: artLuma
+            objectName: "vinylBackdropLuma"
+            visible: false
+            source: standardBackdrop.visible ? standardBackdrop.shownArt.source : ""
+        }
         Rectangle {
+            id: wash
+            objectName: "vinylBackdropWash"
+            property real extra: 0.36 * Math.max(0, Math.min(1, (artLuma.luma - 0.40) / 0.35))
+            Behavior on extra { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+            readonly property real topAlpha: Math.min(0.80, (root.wordsShown ? 0.60 : 0.42) + extra)
+            readonly property real bottomAlpha: Math.min(0.90, (root.wordsShown ? 0.84 : 0.76) + extra)
             anchors.fill: parent
             gradient: Gradient {
                 GradientStop {
                     position: 0
-                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, root.wordsShown ? 0.60 : 0.42)
+                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, wash.topAlpha)
                 }
                 GradientStop {
                     position: 1
-                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, root.wordsShown ? 0.84 : 0.76)
+                    color: Qt.rgba(theme.biblioWashBottom.r, theme.biblioWashBottom.g, theme.biblioWashBottom.b, wash.bottomAlpha)
                 }
             }
         }
