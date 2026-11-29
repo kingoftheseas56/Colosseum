@@ -78,6 +78,8 @@ TestCase {
             compare(Universes.configFor(name).standardPage, "wizarding", name)
         }
         compare(Universes.configFor("Percy Jackson").blurb, "Refreshed description")
+        compare(Universes.configFor("Attack on Titan").standardPage, "animeUniverse")
+        compare(roster.find(function(entry) { return entry.name === "Attack on Titan" }).page, "animeUniverse")
         // an older package neither drops a bundled mark nor brings the retired stand-in back
         verify(Universes.markFor("Dexter").logo.indexOf("marks/dexter.svg") >= 0)
         verify(Universes.markFor("Slow Horses").logo.indexOf("marks/slow-horses.png") >= 0)

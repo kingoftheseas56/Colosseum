@@ -1046,7 +1046,7 @@ var universes = [
       seriesQueries: [ "avatar the last airbender", "the legend of korra" ],
       movieQueries: [ "the last airbender" ],
       chips: [ { t: "3 Shows", ic: "movies" }, { t: "2 Films", ic: "movies" }, { t: "6 Novels", ic: "books" }, { t: "Comics", ic: "comics" } ] },
-    { name: "Attack on Titan", c1: "#2a2018", category: "anime",
+    { name: "Attack on Titan", standardPage: "animeUniverse", c1: "#2a2018", category: "anime",
       archived: true,   // benched 2026-07-18 — returns when custom-made
       // PINNED 2026-10-04 (Arc 58-D, Preflight; every id re-verified live by Agent 0 against
       // Cinemeta and AniList the same day). Whole works only: the anime is ONE series

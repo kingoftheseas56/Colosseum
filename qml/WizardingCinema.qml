@@ -15,6 +15,7 @@ Column {
     required property real viewportHeight
     property bool expandedWall: false
     property bool reducedMotion: false
+    property bool reelWear: false          // worn steel frame edges, for TV season reels
     property int series: 0
     property var positions: []
     property var selections: []
@@ -171,6 +172,12 @@ Column {
                         root.filmRequested(slot.modelData)
                     }
                 }
+                Loader {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    active: root.reelWear
+                    sourceComponent: ReelWear { objectName: "wizardingReelWear_" + slot.index }
+                }
             }
         }
 
@@ -227,4 +234,31 @@ Column {
         }
     }
 
+
+    // Static chrome on the frame's edge band only; it never tints the poster.
+    component ReelWear: Canvas {
+        opacity: 0.40
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            for (let d = 0; d < 4; d++) {
+                const len = d < 2 ? width : height
+                for (let n = 0; n < len * .36; n++) {
+                    const u = (n * 23.59 + d * 33.09) % len
+                    const j = (n * 13.71 + d * 7.92) % 2.2
+                    const size = .45 + (n * 11.03) % 3.9
+                    const a = (n * 3.37 + d) % 1
+                    if (a > .69) continue
+                    ctx.globalAlpha = .18 + a * .70
+                    ctx.fillStyle = n % 4 === 0 ? "#e0b88b" : n % 3 === 0 ? "#a06040" : "#6b3224"
+                    if (d === 0) ctx.fillRect(u, 1 + j, size, .8)
+                    if (d === 1) ctx.fillRect(u, height - 3 - j, size, .8)
+                    if (d === 2) ctx.fillRect(1 + j, u, .8, size)
+                    if (d === 3) ctx.fillRect(width - 3 - j, u, .8, size)
+                }
+            }
+        }
+    }
 }

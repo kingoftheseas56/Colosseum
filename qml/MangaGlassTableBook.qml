@@ -1,7 +1,6 @@
 // One book, its two planes and their mirror. No catalogue or route dependencies.
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Effects
 
 Item {
     id: book
@@ -9,11 +8,14 @@ Item {
     property url spine
     property bool rightBound: false
     property bool allowCoverEdgeSpine: false
+    property bool paperForeEdge: false
+    property real paperExposure: 1
     property string label: ""
     property string accessibleLabel: ""
     property real turn: 0
     property real darkness: 0
-    property real blurRadius: 0
+    property real reflectionDepth: height / 2
+    property real reflectionStrength: .40
     property real maxCoverWidth: 200
     property real decodeHeight: 400
     property bool focused: false
@@ -30,9 +32,11 @@ Item {
     readonly property real drawnHeight: Math.min(height, maxCoverWidth / ratio)
     readonly property real drawnWidth: drawnHeight * ratio
     readonly property real faceWidth: drawnWidth * Math.cos(turn * Math.PI / 180)
-    readonly property real spineWidth: drawnWidth * (.035 + .095 * Math.min(1, Math.abs(turn) / 35))
+    readonly property real spineWidth: String(spine).length > 0 ? drawnWidth * (.035 + .095 * Math.min(1, Math.abs(turn) / 35)) : 0
     readonly property bool spineLeft: turn < 0 || (turn === 0 && !rightBound)
-    width: faceWidth + spineWidth
+    readonly property real foreEdgeWidth: paperForeEdge && rightBound && spineWidth === 0
+        ? drawnWidth * (.044 + .024 * Math.min(1, Math.abs(turn) / 45)) * paperExposure : 0
+    width: faceWidth + spineWidth + foreEdgeWidth
     signal activated(bool touch)
 
     Accessible.role: Accessible.Button
@@ -60,55 +64,48 @@ Item {
         property bool marks: false
         anchors.fill: parent
 
-        Rectangle {
-            id: backStrip
-            x: book.spineLeft ? 0 : book.faceWidth - 0.35
+        Image {
+            x: book.spineLeft ? 0 : book.faceWidth - .35
             y: faces.height - height
-            width: book.spineWidth + 0.35
+            width: book.spineWidth
             height: book.drawnHeight
-            color: "#25262b"
-            clip: true
-            Image {
-                id: realSpine
-                anchors.fill: parent
-                source: book.spine
-                sourceSize.height: Math.max(1, Math.ceil(book.decodeHeight))
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-                visible: status === Image.Ready
-            }
-            // Output-only crop. Decode at the same bounded size as the cover, then
-            // stretch its binding-edge slice inside this clipped spine face.
-            Image {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width / .04
-                height: parent.height
-                x: book.rightBound ? parent.width - width : 0
-                source: book.cover
-                sourceSize.height: Math.max(1, Math.ceil(book.decodeHeight))
-                visible: book.allowCoverEdgeSpine && realSpine.status !== Image.Ready && status === Image.Ready
-                asynchronous: true
-            }
-            Rectangle {
-                anchors.fill: parent
-                color: "#33000000"
-                visible: realSpine.status !== Image.Ready
-            }
-            Rectangle {
-                anchors { left: parent.left; right: parent.right; top: parent.top }
-                height: 1
-                color: "#55ffffff"
-            }
+            visible: width > 0 && status === Image.Ready
+            source: book.spine
+            sourceSize.height: Math.max(1, Math.ceil(book.decodeHeight))
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
         }
+        ShaderEffect {
+            id: paper
+            // Project the visible paper face to the printed cover's left ridge,
+            // using the same transform as the book so it stays attached on turns.
+            readonly property point ridgeTop: {
+                const pose = book.turn + plane.x + plane.y + plane.width
+                return plane.mapToItem(faces, 0, 0)
+            }
+            readonly property point ridgeBottom: {
+                const pose = book.turn + plane.x + plane.y + plane.height
+                return plane.mapToItem(faces, 0, plane.height)
+            }
+            x: ridgeTop.x - width + .4
+            y: ridgeTop.y
+            width: book.foreEdgeWidth
+            height: Math.max(1, ridgeBottom.y - ridgeTop.y)
+            visible: width > 0 && book.effects
+            property vector2d inset: Qt.vector2d(width * .43 / height, width * .31 / height)
+            property real grainSeed: Number(book.label) || 1
+            fragmentShader: "shaders/paper-edge.frag.qsb"
+        }
+
         Item {
             id: plane
             width: book.drawnWidth
             height: book.drawnHeight
-            x: (book.spineLeft ? book.spineWidth : 0) + (book.faceWidth - width) / 2
+            x: book.foreEdgeWidth + (book.spineLeft ? book.spineWidth : 0) + (book.faceWidth - width) / 2
             y: faces.height - height
             transform: Rotation {
                 origin.x: plane.width / 2
-                origin.y: plane.height / 2
+                origin.y: plane.height * .72
                 axis.y: 1
                 axis.z: 0
                 angle: -book.turn
@@ -150,24 +147,17 @@ Item {
         }
     }
 
-    Faces {
-        marks: true
-        layer.enabled: book.effects && book.blurRadius > 0
-        layer.effect: MultiEffect {
-            blurEnabled: true
-            blurMax: 8
-            blur: Math.min(1, book.blurRadius / 8)
-        }
-    }
+    Faces { marks: true }
 
     Item {
         id: mirror
         y: book.height
         width: book.width
-        height: book.drawnHeight / 2
+        height: Math.max(1, Math.min(book.drawnHeight / 2, book.reflectionDepth))
         clip: true
-        opacity: book.effects ? .38 : 1
+        opacity: book.effects ? book.reflectionStrength : 1
         layer.enabled: book.effects
+        layer.textureSize: Qt.size(160, 120)
         layer.effect: ShaderEffect {
             property var source
             property vector4d fadeEdges: Qt.vector4d(0, 0, 0, 1)
@@ -175,19 +165,11 @@ Item {
         }
         Item {
             width: mirror.width
-            opacity: book.effects ? 1 : .38
+            opacity: book.effects ? 1 : book.reflectionStrength
             height: book.height
             transform: Scale { yScale: -1; origin.y: 0 }
             y: book.height
-            Faces {
-                layer.enabled: book.effects && book.blurRadius > 0
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blurMax: 8
-                    blur: Math.min(1, book.blurRadius / 8)
-                    autoPaddingEnabled: false
-                }
-            }
+            Faces {}
         }
         Rectangle {
             visible: !book.effects

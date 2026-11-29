@@ -3071,7 +3071,7 @@ Window {
         universeLayer.extensionId = "archive." + page
         universeLayer.universeName = name
         universeLayer.templatePage = page
-        if (page !== "wizarding" && universeLayer.item && universeLayer.status === Loader.Ready
+        if (!universeLayer.nativePage && universeLayer.item && universeLayer.status === Loader.Ready
                 && universeLayer.item.universeName !== undefined)
             universeLayer.item.universeName = name
         universeLayer.active = true
@@ -6852,7 +6852,9 @@ Window {
         anchors.fill: parent
         z: 52
         active: false
-        visible: active && !parkedForVinyl && (templatePage !== "wizarding" || status === Loader.Ready)
+        // Native pages take their Universe name at construction, so they show only once ready.
+        readonly property bool nativePage: templatePage === "wizarding" || templatePage === "animeUniverse"
+        visible: active && !parkedForVinyl && (!nativePage || status === Loader.Ready)
         property var dockPickReturn: null
         readonly property string dockPickAction: "universe"
         readonly property var dockPickFields: ["extensionId", "universeName", "templatePage", "plain"]
@@ -6877,7 +6879,8 @@ Window {
         property bool plain: false
         readonly property string bespokeId: plain ? "" : extensionId
         readonly property var templateSources: ({ "saga": "SagaUniversePage.qml", "shelves": "ShelvesUniversePage.qml",
-                                                  "wizarding": "WizardingWorldPage.qml" })
+                                                  "wizarding": "WizardingWorldPage.qml",
+                                                  "animeUniverse": "AnimeUniversePage.qml" })
         readonly property url routeSource: templatePage.length ? (templateSources[templatePage] || "SagaUniversePage.qml")
               : bespokeId === "com.colosseum.universe.dexter"
                 ? "DexterTributePage.qml"
@@ -6893,13 +6896,14 @@ Window {
                          ? "CosmereUniversePage.qml"
                          : "UniverseExtensionPage.qml")))
         function loadRoute() {
-            if (templatePage === "wizarding") setSource(routeSource, { universeName: universeName })
+            if (templatePage === "wizarding" || templatePage === "animeUniverse")
+                setSource(routeSource, { universeName: universeName })
             else source = routeSource
         }
         Component.onCompleted: loadRoute()
         onRouteSourceChanged: loadRoute()
         onUniverseNameChanged: {
-            if (templatePage !== "wizarding") return
+            if (!nativePage) return
             if (status === Loader.Ready && item) item.universeName = universeName
             else loadRoute()
         }
@@ -6909,7 +6913,7 @@ Window {
             if (universeLayer.templatePage.length) {
                 // Template pages share one contract; a page simply lacks the signals it has no use for.
                 item.backdrop = wall
-                if (universeLayer.templatePage !== "wizarding") item.universeName = universeLayer.universeName
+                if (!universeLayer.nativePage) item.universeName = universeLayer.universeName
                 item.backRequested.connect(win.closeUniverse)
                 item.minimizeRequested.connect(win.minimizeShell)
                 item.fullscreenRequested.connect(win.toggleFullscreenShell)
@@ -6919,11 +6923,11 @@ Window {
                 if (item.bookRequested) item.bookRequested.connect(win.openBook)
                 if (item.audioRequested) {
                     item.musicAvailable = Qt.binding(function() { return win.vinylEnabled && win.vinylProfileActive })
-                    if (universeLayer.templatePage === "wizarding")
+                    if (universeLayer.nativePage)
                         item.audioRequested.connect(function(entry) { win.openUniverseAudio(entry, true) })
                     else item.audioRequested.connect(win.openUniverseAudio)
                 }
-                if (universeLayer.templatePage === "wizarding") {
+                if (universeLayer.nativePage) {
                     item.trailerRequested.connect(win.openUniverseTrailer)
                     item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
                     if (!accountHost.visible && !taskbar.pickerShown)

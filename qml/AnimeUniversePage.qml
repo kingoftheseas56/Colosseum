@@ -1,0 +1,640 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import "AnimeUniverseData.js" as Anime
+
+// The manga/anime Universe template: the glass-table manga flow, season and film walls, the
+// live-action bill, openings and endings, the record shelves, Beyond the Saga, Featured and the
+// author's-note Information page. A franchise supplies its profile in AnimeUniverseData.js; a
+// section without data does not render.
+FocusScope {
+    id: root
+    objectName: "animeUniversePage"
+
+    property Item backdrop
+    required property string universeName
+    property bool musicAvailable: true
+    property bool reducedMotion: false
+    property bool compactIndexOpen: false
+    onCompactChanged: if (!compact && compactIndexOpen) closeOverlay()
+    readonly property bool compact: width < 800
+    readonly property real leftGutter: width <= 480 ? 14 : compact ? 24 : 54
+    readonly property real rightGutter: compact ? 24 : 64
+    readonly property real sectionOffset: compact ? 80 : 96
+    readonly property real titleSize: Math.min(75, Math.max(36, width * 0.06))
+    readonly property real indexGap: Math.min(36, Math.max(24, width * 0.025))
+    readonly property string textFamily: cinzel.status === FontLoader.Ready ? cinzel.name : theme.display
+    property var openShelf: null
+    property Item overlayInvoker: null
+    signal backRequested()
+    signal minimizeRequested()
+    signal fullscreenRequested()
+    signal closeRequested()
+    signal watchRequested(var item)
+    signal bookRequested(var item)
+    signal audioRequested(var item)
+    signal trailerRequested(var video)
+    signal seriesEntryRequested(var entry)
+
+    readonly property var profile: Anime.profiles[universeName] || null
+    onProfileChanged: {
+        openShelf = null
+        compactIndexOpen = false
+        if (page) page.contentY = 0
+    }
+
+    function asset(path) {
+        const source = String(path || "")
+        return source.startsWith("anime/") ? String(Qt.resolvedUrl("../assets/universes/" + source)) : source
+    }
+    function entries(list) {
+        return (list || []).map(entry => Object.assign({}, entry, { cover: asset(entry.cover) }))
+    }
+
+    readonly property var manga: profile?.manga || null
+    readonly property var volumes: (manga?.volumes || []).map(volume => Object.assign({}, volume, { cover: asset(volume.cover) }))
+    readonly property var seasons: entries(profile?.seasons)
+    readonly property var films: entries(profile?.films)
+    readonly property var liveFilms: entries(profile?.live)
+    readonly property var openings: entries(profile?.openings).map(clip => Object.assign(clip, { thumb: clip.cover }))
+    readonly property var endings: entries(profile?.endings).map(clip => Object.assign(clip, { thumb: clip.cover }))
+    readonly property var bookends: profile?.bookends || ({})
+    readonly property var albums: entries(profile?.albums)
+    readonly property var shelves: (profile?.shelves || []).map(group => Object.assign({}, group, { items: entries(group.items) }))
+    readonly property var feature: profile?.feature || null
+    readonly property var information: profile?.information || null
+
+    // Only the catalogues that supply this Universe's entries, with their verified monochrome marks.
+    readonly property var catalogueMarks: ({
+        "MyAnimeList": "myanimelist-black.svg", "Cinemeta": "stremio-black.svg",
+        "YouTube Music": "youtubemusic-black.svg", "Apple Books": "apple-books-black.svg"
+    })
+    readonly property var catalogues: {
+        const works = seasons.concat(films, liveFilms, albums)
+        for (const shelf of shelves) works.push(...shelf.items)
+        const sources = new Set(works.map(work => work.ratingSource))
+        if (manga) sources.add("MyAnimeList")
+        return Object.keys(catalogueMarks).filter(name => sources.has(name))
+            .map(name => ({ name: name, mark: String(Qt.resolvedUrl("../assets/universes/information/" + catalogueMarks[name])) }))
+    }
+
+    function activate(entry) {
+        if (entry.medium === "book") bookRequested(entry)
+        else if (entry.medium === "screen")
+            watchRequested(Object.assign({}, entry, { id: entry.seriesId || entry.id, canonicalSourceId: entry.seriesId || entry.id }))
+        else if (entry.medium === "manga")
+            seriesEntryRequested({ provider: "anilist", title: entry.title, malId: entry.malId })
+        else if (entry.medium === "clip")
+            trailerRequested({ videoId: entry.videoId, title: entry.title, cover: String(entry.cover || "") })
+        else if (musicAvailable) audioRequested(entry)
+    }
+
+    // Opens the exact volume in Tankoban.
+    function openVolume(number) {
+        if (!manga) return
+        seriesEntryRequested({ provider: "anilist", title: manga.title, malId: manga.malId,
+                               requestedVolumeNumber: number })
+    }
+
+    function takeKeyboardFocus() {
+        if (root.visible) backAction.takeKeyboardFocus()
+    }
+
+    function closeOverlay() {
+        compactIndexOpen = false
+        openShelf = null
+        const invoker = overlayInvoker
+        overlayInvoker = null
+        if (invoker) Qt.callLater(function() { invoker.forceActiveFocus(Qt.PopupFocusReason) })
+    }
+
+    function requestEscape() {
+        if (openShelf || compactIndexOpen) {
+            closeOverlay()
+            return true
+        }
+        return false
+    }
+
+    function revealSection(target, smooth) {
+        page.cancelFlick()
+        navigation.stop()
+        const end = Math.max(0, Math.min(target.mapToItem(page.contentItem, 0, 0).y - root.sectionOffset,
+                                         page.contentHeight - page.height))
+        if (smooth && !root.reducedMotion) {
+            navigation.to = end
+            navigation.start()
+        } else {
+            page.contentY = end
+        }
+    }
+
+    Theme { id: theme }
+    FontLoader { source: "../assets/fonts/Switzer-Regular.otf" }
+    FontLoader { source: "../assets/fonts/Switzer-Semibold.otf" }
+    FontLoader { source: "../assets/fonts/Fraunces-Regular.ttf" }
+    FontLoader { id: cinzel; source: "../assets/fonts/cinzel/Cinzel-Variable.ttf" }
+
+    // the franchise backdrop from the reviewed design, held well back behind the shelves
+    Rectangle { anchors.fill: parent; color: "#151418" }
+    Image {
+        objectName: "animeUniverseBackdrop"
+        anchors.fill: parent
+        source: root.asset(root.profile?.wallpaper)
+        fillMode: Image.PreserveAspectCrop
+        opacity: 0.40
+        asynchronous: true
+        sourceSize.width: 1400
+    }
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "#e3131418" }
+            GradientStop { position: 0.45; color: "#b5131418" }
+            GradientStop { position: 1; color: "#69131418" }
+        }
+    }
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#99101418" }
+            GradientStop { position: 0.36; color: "transparent" }
+            GradientStop { position: 1; color: "#e9101013" }
+        }
+    }
+
+    Item {
+        id: chrome
+        anchors.top: parent.top
+        width: parent.width
+        height: 94
+        z: 4
+        visible: !root.openShelf && !root.compactIndexOpen
+
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: page.contentY > 4 ? "#f80c0e13" : "#ad0c0e13" }
+                GradientStop { position: 0.57; color: page.contentY > 4 ? "#f80c0e13" : "#610c0e13" }
+                GradientStop { position: 0.78; color: page.contentY > 4 ? "#990c0e13" : "#230c0e13" }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
+        Row {
+            x: root.leftGutter
+            y: root.compact ? 14 : 23
+            spacing: 12
+
+            KeyboardAction {
+                id: backAction
+                objectName: "animeUniverseBack"
+                width: backLabel.implicitWidth + 39
+                height: 44
+                accessibleName: qsTr("Back to Universes")
+                onTriggered: root.backRequested()
+                function takeKeyboardFocus() { forceActiveFocus(Qt.TabFocusReason) }
+
+                Image {
+                    x: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 20; height: 20
+                    source: "../assets/icons/lucide/chevron-left.svg"
+                }
+                Text {
+                    id: backLabel
+                    x: 31
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Back")
+                    color: backAction.interactionActive ? theme.gold : theme.ink
+                    font.family: theme.ui
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 15
+                }
+            }
+            KeyboardAction {
+                id: indexToggle
+                objectName: "animeUniverseIndexToggle"
+                visible: root.compact
+                width: 66
+                height: 44
+                accessibleName: qsTr("Open section index")
+                onTriggered: {
+                    root.overlayInvoker = indexToggle
+                    root.compactIndexOpen = true
+                    Qt.callLater(() => indexRail.focusCurrentRow())
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 10
+                    color: indexToggle.interactionActive ? "#13ffffff" : "transparent"
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: qsTr("Index")
+                    font.family: "Switzer"
+                    font.pixelSize: 13
+                    color: theme.inkDim
+                }
+            }
+        }
+        HouseWindowControls {
+            anchors.right: parent.right
+            anchors.rightMargin: root.leftGutter + 6
+            y: root.compact ? 25 : 34
+            spacing: root.compact ? 9 : 20
+            onMinimizeRequested: root.minimizeRequested()
+            onFullscreenRequested: root.fullscreenRequested()
+            onQuitRequested: root.closeRequested()
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#8006070b"
+        z: 5
+        visible: root.compact && root.compactIndexOpen
+        TapHandler { onTapped: root.closeOverlay() }
+    }
+
+    RowIndexSidebar {
+        id: indexRail
+        x: root.compact ? 0 : root.leftGutter
+        y: root.compact ? 0 : 96
+        height: parent.height - y - (root.compact ? 0 : 12)
+        openWidth: root.compact ? Math.min(272, root.width * 0.86)
+                                : Math.min(210, Math.max(150, root.width * 0.15))
+        z: 6
+        visible: (!root.compact || root.compactIndexOpen) && !root.openShelf
+        pageFlick: page
+        backdrop: root.backdrop
+        collapsed: false
+        Binding on collapsed {
+            when: root.compact
+            value: false
+        }
+        worldName: root.universeName
+        textFamily: root.textFamily
+        contextLabel: ""
+        titleTopInset: root.compact ? 20 : 3
+        showInlineToggle: !root.compact
+        automationPrefix: "animeUniverseIndex"
+        currentOffset: root.sectionOffset
+        readonly property var availableRows: [
+            { key: "manga", title: qsTr("Manga"), iconPaths: '<path d="M12 6v15M3 18V4c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z"/>', target: mangaSection },
+            { key: "anime", title: qsTr("Anime"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: animeSection },
+            { key: "films", title: qsTr("Anime Films"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
+            { key: "live", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: liveSection },
+            { key: "themes", title: qsTr("OPs & EDs"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: themesSection },
+            { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: soundtracksSection },
+            { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
+            { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
+            { key: "information", title: qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: informationSection }
+        ]
+        rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
+        onRowRequested: target => {
+            root.closeOverlay()
+            root.revealSection(target, true)
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            z: -1
+            radius: 12
+            color: "#262832"
+            visible: root.compact
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
+        }
+        UniverseChromeAction {
+            visible: root.compact
+            anchors.right: parent.right
+            anchors.rightMargin: 15
+            y: 23
+            source: "../assets/icons/lucide/x.svg"
+            accessibleName: qsTr("Close section index")
+            onTriggered: root.closeOverlay()
+        }
+    }
+
+    Flickable {
+        id: page
+        objectName: "animeUniverseScroll"
+        anchors.fill: parent
+        anchors.leftMargin: root.compact ? root.rightGutter : indexRail.x + indexRail.width + root.indexGap
+        contentWidth: width
+        contentHeight: sections.y + sections.implicitHeight + 96
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        enabled: !root.openShelf && !root.compactIndexOpen
+        onMovementStarted: navigation.stop()
+        NumberAnimation {
+            id: navigation
+            target: page
+            property: "contentY"
+            duration: 260
+            easing.type: Easing.InOutCubic
+        }
+        ScrollBar.vertical: HouseScrollBar { flick: page }
+
+        Item {
+            id: sections
+            y: root.compact ? 83 : 104
+            width: Math.max(0, page.width - root.rightGutter)
+            readonly property real spacing: root.compact ? 48 : 62
+            readonly property var targets: ({
+                manga: mangaSection, anime: animeSection, films: filmsSection, live: liveSection,
+                themes: themesSection, soundtracks: soundtracksSection, beyond: beyondSection,
+                featured: featuredSection, information: informationSection
+            })
+            readonly property var requestedOrder: ["manga", "anime", "films", "live", "themes",
+                                                   "soundtracks", "beyond", "featured", "information"]
+            readonly property var order: requestedOrder.filter(key => targets[key]?.available)
+            implicitHeight: offsetFor("") - (order.length ? spacing : 0)
+            function offsetFor(key) {
+                let offset = franchiseHeading.height + 30
+                for (const preceding of order) {
+                    if (preceding === key) break
+                    offset += targets[preceding].height + spacing
+                }
+                return offset
+            }
+
+            Text {
+                id: franchiseHeading
+                width: parent.width
+                text: root.profile?.title || ""
+                color: theme.ink
+                font.family: root.textFamily
+                font.pixelSize: root.titleSize
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.Heading
+            }
+
+            Column {
+                id: mangaSection
+                objectName: "animeUniverseMangaSection"
+                readonly property bool available: root.volumes.length > 0
+                visible: available
+                y: sections.offsetFor("manga")
+                width: parent.width
+                spacing: 16
+                SectionHeading { text: qsTr("Manga") }
+                MangaUniverseCoverFlow {
+                    objectName: "animeUniverseMangaFlow"
+                    width: parent.width
+                    height: implicitHeight
+                    volumes: root.volumes
+                    seriesTitle: root.manga?.title || ""
+                    reducedMotion: root.reducedMotion
+                    allowCoverEdgeSpine: true
+                    onVolumeRequested: volume => root.openVolume(volume.number)
+                }
+            }
+            Column {
+                id: animeSection
+                objectName: "animeUniverseAnimeSection"
+                readonly property bool available: root.seasons.length > 0
+                visible: available
+                y: sections.offsetFor("anime")
+                width: parent.width
+                spacing: 20
+                SectionHeading { text: qsTr("Anime · TV seasons") }
+                WizardingCinema {
+                    objectName: "animeUniverseSeasonWall"
+                    width: parent.width
+                    textFamily: root.textFamily
+                    films: root.seasons
+                    filmGroups: [{ title: qsTr("TV seasons"), items: root.seasons }]
+                    wall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png")
+                    compactWall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png")
+                    viewportHeight: root.height
+                    expandedWall: !root.compact && indexRail.collapsed
+                    reducedMotion: root.reducedMotion
+                    reelWear: true
+                    onFilmRequested: film => root.activate(film)
+                }
+            }
+            Column {
+                id: filmsSection
+                objectName: "animeUniverseFilmsSection"
+                readonly property bool available: root.films.length > 0
+                visible: available
+                y: sections.offsetFor("films")
+                width: parent.width
+                spacing: 20
+                SectionHeading { text: qsTr("Anime Films") }
+                WizardingCinema {
+                    objectName: "animeUniverseFilmWall"
+                    width: parent.width
+                    textFamily: root.textFamily
+                    films: root.films
+                    filmGroups: [{ title: qsTr("Anime Films"), items: root.films }]
+                    wall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png")
+                    compactWall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png")
+                    viewportHeight: root.height
+                    expandedWall: !root.compact && indexRail.collapsed
+                    reducedMotion: root.reducedMotion
+                    onFilmRequested: film => root.activate(film)
+                }
+            }
+            Column {
+                id: liveSection
+                objectName: "animeUniverseLiveSection"
+                readonly property bool available: root.liveFilms.length > 0
+                visible: available
+                y: sections.offsetFor("live")
+                width: parent.width
+                spacing: 20
+                SectionHeading { text: qsTr("Live Action") }
+                AnimeDoubleFeature {
+                    width: parent.width
+                    textFamily: root.textFamily
+                    films: root.liveFilms
+                    onFilmRequested: film => root.activate(film)
+                }
+            }
+            Column {
+                id: themesSection
+                objectName: "animeUniverseThemesSection"
+                readonly property bool available: root.openings.length > 0 || root.endings.length > 0
+                visible: available
+                y: sections.offsetFor("themes")
+                width: parent.width
+                spacing: 16
+                SectionHeading { text: qsTr("Openings & Endings") }
+                SectionHeading { text: qsTr("Openings"); font.pixelSize: 19 }
+                UniverseThemeReel {
+                    objectName: "animeUniverseOpenings"
+                    width: parent.width
+                    textFamily: root.textFamily
+                    face: "front"
+                    clips: root.openings
+                    startCover: root.asset(root.bookends.firstFront)
+                    endCover: root.asset(root.bookends.lastFront)
+                    reducedMotion: root.reducedMotion
+                    onClipRequested: clip => root.activate(clip)
+                    onCoverRequested: which => root.openVolume(which === "start" ? root.volumes[0]?.number
+                                                : root.volumes[root.volumes.length - 1]?.number)
+                }
+                Item { width: 1; height: 8 }
+                SectionHeading { text: qsTr("Endings"); font.pixelSize: 19 }
+                UniverseThemeReel {
+                    objectName: "animeUniverseEndings"
+                    width: parent.width
+                    textFamily: root.textFamily
+                    face: "back"
+                    clips: root.endings
+                    startCover: root.asset(root.bookends.firstBack)
+                    endCover: root.asset(root.bookends.lastBack)
+                    reducedMotion: root.reducedMotion
+                    onClipRequested: clip => root.activate(clip)
+                    onCoverRequested: which => root.openVolume(which === "start" ? root.volumes[0]?.number
+                                                : root.volumes[root.volumes.length - 1]?.number)
+                }
+            }
+            Column {
+                id: soundtracksSection
+                objectName: "animeUniverseSoundtracksSection"
+                readonly property bool available: root.albums.length > 0
+                visible: available
+                y: sections.offsetFor("soundtracks")
+                width: parent.width
+                spacing: 15
+                SectionHeading { text: qsTr("Soundtracks") }
+                Column {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(parent.width, 1040)
+                    Text {
+                        visible: !!root.profile?.albumHeading
+                        height: 32
+                        color: theme.ink
+                        font.family: root.textFamily
+                        font.pixelSize: 19
+                        text: root.profile?.albumHeading || ""
+                    }
+                    WizardingShelves {
+                        width: parent.width
+                        textFamily: root.textFamily
+                        entries: root.albums
+                        dividerTitle: root.profile?.albumDividerTitle || ""
+                        available: root.musicAvailable
+                        reducedMotion: root.reducedMotion
+                        onItemRequested: entry => root.activate(entry)
+                    }
+                }
+            }
+            Column {
+                id: beyondSection
+                objectName: "animeUniverseBeyondSection"
+                readonly property bool available: root.shelves.length > 0
+                visible: available
+                y: sections.offsetFor("beyond")
+                width: parent.width
+                spacing: 28
+                Text {
+                    text: qsTr("Beyond the Saga")
+                    color: "#f5ead6"
+                    font.family: root.textFamily
+                    font.pixelSize: 36
+                }
+                Repeater {
+                    model: root.shelves
+                    delegate: PosterRail {
+                        id: row
+                        required property var modelData
+                        objectName: "animeUniverseRow_" + row.modelData.key
+                        width: sections.width
+                        title: row.modelData.title
+                        headerTextFamily: root.textFamily
+                        items: row.modelData.items
+                        visualProfile: "gallery"
+                        itemLimit: 8
+                        squareArtwork: row.modelData.square === true
+                        fitArtwork: squareArtwork
+                        seeAllAutomationId: row.objectName + "SeeAll"
+                        seeAllPin: row.items.length > 0 ? row.modelData : null
+                        onItemRequested: item => root.activate(item)
+                        onSeeAllRequested: pin => {
+                            root.overlayInvoker = root.Window.window?.activeFocusItem || null
+                            root.openShelf = pin
+                        }
+                    }
+                }
+            }
+            Column {
+                id: featuredSection
+                objectName: "animeUniverseFeaturedSection"
+                readonly property bool available: !!root.feature?.trailer
+                visible: available
+                y: sections.offsetFor("featured")
+                width: parent.width
+                spacing: 20
+                SectionHeading { text: qsTr("Featured") }
+                WizardingFeatured {
+                    id: featureCard
+                    width: parent.width
+                    textFamily: root.textFamily
+                    viewportWidth: root.width
+                    title: root.feature?.title || ""
+                    artwork: root.asset(root.feature?.cover)
+                    credit: root.feature?.credit || ""
+                    releaseLabel: root.feature?.releaseLabel || ""
+                    playbackAvailable: root.musicAvailable
+                    onTrailerRequested: root.trailerRequested({ videoId: root.feature.trailer,
+                        title: featureCard.title, cover: String(featureCard.artwork || "") })
+                }
+            }
+            Column {
+                id: informationSection
+                objectName: "animeUniverseInformationSection"
+                readonly property bool available: !!root.information
+                visible: available
+                y: sections.offsetFor("information")
+                width: parent.width
+                height: Math.max(implicitHeight, root.height - root.sectionOffset - 96)
+                spacing: 20
+                SectionHeading { text: qsTr("Information") }
+                AnimeAuthorNote {
+                    width: parent.width
+                    textFamily: "Switzer"
+                    emblem: root.information ? Qt.resolvedUrl(root.information.emblem) : ""
+                    portrait: root.asset(root.information?.portrait)
+                    quote: root.information?.quote || ""
+                    signature: root.information?.signature || ""
+                    catalogues: root.catalogues
+                }
+            }
+        }
+    }
+
+    component SectionHeading: Text {
+        color: theme.ink
+        font.family: root.textFamily
+        font.pixelSize: 22
+        height: Math.max(26.4, implicitHeight)
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 2
+        active: root.openShelf !== null
+        sourceComponent: Rectangle {
+            color: "#19151e"
+            TheatreSeeAllPage {
+                objectName: "animeUniverseSeeAll"
+                anchors.fill: parent
+                pin: root.openShelf
+                titleFamily: root.textFamily
+                squareArtwork: pin?.square === true
+                fitArtwork: squareArtwork
+                pageLoader: (shelf, offset, limit, options, done) => {
+                    const end = Math.min(shelf.items.length, offset + limit)
+                    done({ items: shelf.items.slice(offset, end), nextCursor: end, hasMore: end < shelf.items.length })
+                }
+                onBackRequested: root.closeOverlay()
+                onItemRequested: item => root.activate(item)
+            }
+        }
+    }
+}
