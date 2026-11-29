@@ -1213,6 +1213,10 @@ set_tests_properties(colosseum.qttest.vault_browse_detail PROPERTIES
 # The cover providers are exercised without a GUI window.
 add_executable(tst_vault_enricher
     auto/vault/tst_vault_enricher.cpp
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultShelfEnrichment.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultShelfEnrichment.h"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultConfig.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultEnricher.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultKit.cpp"
@@ -1236,7 +1240,7 @@ target_compile_definitions(tst_vault_enricher PRIVATE
     TANKOBAN_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tankoban"
     VAULT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/vault")
 target_link_libraries(tst_vault_enricher PRIVATE
-    Qt6::Core Qt6::Sql Qt6::Gui Qt6::Quick Qt6::Test ${Libmpv_LIBRARIES})
+    Qt6::Core Qt6::Sql Qt6::Gui Qt6::Quick Qt6::Test Qt6::Concurrent ${Libmpv_LIBRARIES})
 set_target_properties(tst_vault_enricher PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
 add_custom_command(TARGET tst_vault_enricher POST_BUILD

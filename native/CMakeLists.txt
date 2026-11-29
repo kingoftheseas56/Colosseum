@@ -997,7 +997,8 @@ target_sources(colosseum PRIVATE
         engine/VaultWatcher.h
         engine/VaultDownloadsRoot.cpp  # synthetic downloads root — derives FileRows from backbones (Slice 18)
         engine/VaultDownloadsRoot.h
-        engine/VaultEnricher.cpp       # cover/duration enrichment — app-wired for comic covers (Slice 12)
+        engine/VaultEnricher.cpp       # cover/duration enrichment
+        engine/VaultShelfEnrichment.cpp # progressive EPUB and video artwork
         engine/VaultEnricher.h
         # ── Vault browse artwork (browse-artwork execution plan, Slices 1-3, 2026-08-13): the
         # resolver ladder VaultLibrary now composes for browseAt()/items()/series() cover projection ──

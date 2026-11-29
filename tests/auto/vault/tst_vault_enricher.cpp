@@ -18,6 +18,8 @@
 // "www.YTS.MX.jpg" from the Slice 1 Spider-Man fixture is the guard's proof.
 
 #include "engine/VaultEnricher.h"
+#include "engine/VaultShelfEnrichment.h"
+#include "engine/VaultConfig.h"
 #include "engine/CbzArchive.h"
 #include "engine/ComicCoverId.h"
 #include "engine/VaultBookCoverProvider.h"
@@ -28,6 +30,9 @@
 #include <QBuffer>
 #include <QFile>
 #include <QImage>
+#include <QScopeGuard>
+#include <QSemaphore>
+#include <QThreadPool>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -149,6 +154,7 @@ private slots:
     void rar_pages_survive_bad_cover_and_literal_entry_names();
     void rar_page_preserves_utf8_and_at_prefix();
     void read_book_facts_and_provider();
+    void progressive_epub_merge_preserves_current_identity_and_omits_removed_rows();
     void coverless_epub_is_valid_gradient_fallback();
     void corrupt_epub_is_error_not_wedge();
     void non_epub_book_stays_filename_honest();
@@ -176,6 +182,67 @@ private slots:
     void enrich_writes_real_duration_for_seeded_video();
     void enrich_adopts_decodable_poster_jpg_as_group_cover();
 };
+
+void tst_vault_enricher::progressive_epub_merge_preserves_current_identity_and_omits_removed_rows()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    VaultConfig config(tmp.path());
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultShelfEnrichment enrichment(&index, &config, this);
+    auto makeBook = [&](const QString& id) {
+        VaultIndex::FileRow row;
+        row.id = id;
+        row.rootPath = tmp.path();
+        row.path = tmp.filePath(id + QStringLiteral(".epub"));
+        row.groupKey = row.subtreePath = row.path;
+        row.displayTitle = id;
+        row.kind = QStringLiteral("book");
+        if (!writeEpub(row.path, true))
+            return VaultIndex::FileRow{};
+        const QFileInfo file(row.path);
+        row.size = file.size();
+        row.mtimeMs = file.lastModified().toMSecsSinceEpoch();
+        return row;
+    };
+    auto first = makeBook(QStringLiteral("book1"));
+    const auto removed = makeBook(QStringLiteral("book2"));
+    QVERIFY(!first.id.isEmpty());
+    QVERIFY(!removed.id.isEmpty());
+    QVERIFY(index.publish({first, removed}));
+
+    // Keep the disk job queued while the owner commits newer facts.
+    auto* pool = QThreadPool::globalInstance();
+    const int previous = pool->maxThreadCount();
+    pool->setMaxThreadCount(1);
+    QSemaphore active, release;
+    pool->start([&] { active.release(); release.acquire(); });
+    const auto restore = qScopeGuard([&] {
+        release.release();
+        pool->waitForDone();
+        pool->setMaxThreadCount(previous);
+    });
+    QVERIFY(active.tryAcquire(1, 1000));
+    QSignalSpy drained(&enrichment, &VaultShelfEnrichment::drained);
+    enrichment.enqueue({first, removed});
+    QTest::qWait(250);
+
+    first.identityId = QStringLiteral("biblio:manual");
+    first.identitySource = QStringLiteral("BIBLIO");
+    first.identityState = QStringLiteral("manual");
+    first.identityTitle = QStringLiteral("Retain this identity");
+    first.progressed = true;
+    QVERIFY(index.publish({first}));
+    release.release();
+
+    QTRY_VERIFY_WITH_TIMEOUT(!drained.isEmpty(), 5000);
+    const auto updated = index.rowForId(first.id);
+    QCOMPARE(updated.coverRef, QStringLiteral("OPS/images/cover.png"));
+    QCOMPARE(updated.identityId, first.identityId);
+    QCOMPARE(updated.identityTitle, first.identityTitle);
+    QVERIFY(updated.progressed);
+    QVERIFY(index.rowForId(removed.id).id.isEmpty());
+}
 
 void tst_vault_enricher::pick_cover_entry_prefers_cover_then_first()
 {

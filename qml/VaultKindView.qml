@@ -32,6 +32,21 @@ Item {
         if (videoKind && genreMode !== "All") result = result.filter(row => VaultData.videoGenres(row.genres).indexOf(genreMode) >= 0)
         return result.slice().sort((a, b) => sortMode === "Year" ? Number(b.year || 0) - Number(a.year || 0) : String(a.title || "").localeCompare(String(b.title || "")))
     }
+    function prioritizeVisibleArtwork() {
+        if (!visible || (!videoKind && kind !== "book") || grid.cellHeight <= 0
+                || typeof VaultLibrary === "undefined" || !VaultLibrary.prioritizeShelfArtwork)
+            return
+        const firstRow = Math.max(0, Math.floor((grid.contentY - grid.originY) / grid.cellHeight))
+        const count = Math.ceil(grid.height / grid.cellHeight) + 1
+        const first = firstRow * grid.columnCount
+        const keys = displayedRows.slice(first, first + count * grid.columnCount)
+            .filter(row => !row.offline && !row.serverId && row.seriesKey)
+            .map(row => row.seriesKey)
+        VaultLibrary.prioritizeShelfArtwork(keys)
+    }
+    onDisplayedRowsChanged: demandTimer.restart()
+    onVisibleChanged: if (visible) demandTimer.restart()
+    Timer { id: demandTimer; interval: 60; onTriggered: view.prioritizeVisibleArtwork() }
     Theme { id: theme }
     Text { id: heading; text: view.title; color: theme.ink; font.family: theme.display; font.pixelSize: 40 }
     Text { y: 53; width: parent.width; text: view.subtitle || (view.rows.length + (view.rows.length === 1 ? " title" : " titles") + (view.kind === "book" ? " · opens in Biblio’s reader" : view.kind === "comic" ? " · opens in Tankoban’s reader" : view.kind === "audio" ? "" : " · opens in Theatre")); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
@@ -92,6 +107,9 @@ Item {
         metadataExtraHeight: 16
             + ((view.kind === "book" || view.kind === "comic") && view.displayedRows.some(row => row.offline && row.author) ? 16 : 0)
         emptyMessage: "No titles in this view yet."
+        onContentYChanged: demandTimer.restart()
+        onHeightChanged: demandTimer.restart()
+        onWidthChanged: demandTimer.restart()
         onItemRequested: row => view.activated(row)
         delegate: CataloguePosterCard {
             required property int index

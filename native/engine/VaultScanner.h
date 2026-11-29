@@ -130,6 +130,7 @@ signals:
     void scanActivity(const QString& root, int done, int discovered, const QString& phase);
     void publicationFinished(bool published, bool cancelled, bool scannedUserRoot);
     void indexPublished(const QString& root, int itemCount);
+    void scanBatchPublished(const QList<VaultIndex::FileRow>& rows);
 
 private:
     static RawResult buildRows(RawResult result, QMap<QString, QStringList> groups,

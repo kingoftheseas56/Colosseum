@@ -631,7 +631,7 @@ void VaultEnricher::applyBookFacts(VaultIndex::FileRow& row, const BookFacts& fa
     // Manual catalogue matches and suppression remain user-owned.
     if (row.identitySource == QLatin1String("EPUB")
         && row.identityId.startsWith(QStringLiteral("epub:vault:"))
-        && !row.identitySuppressed) {
+        && row.identityState != QLatin1String("manual") && !row.identitySuppressed) {
         if (!row.embeddedTitle.isEmpty()) {
             row.identityId = QStringLiteral("epub:") + row.id;
             row.identityTitle = row.embeddedTitle;

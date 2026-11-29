@@ -183,6 +183,7 @@ public:
     // normalization at either write or read side, matching every other rowsForX query here) — 0
     // or 1 rows in practice; returns a list only to match the family's own shape.
     QList<FileRow> rowsForPath(const QString& path) const;
+    FileRow rowForId(const QString& id) const;
     // (ux uplift S14) In-vault search: every row whose cleaned title, adopted identity title,
     // or real on-disk filename contains `needle` (SQLite LIKE, case-insensitive for ASCII;
     // % and _ in the needle are escaped so a literal "100%" never becomes a wildcard), newest
@@ -244,6 +245,7 @@ private:
     // caller closes the DB) when the file was created by a newer schema owner — never downgrade.
     bool ensureSchema();
     QVariantList projectFiles(const QString& key, const QString& kind, bool exactGroup) const;
+    QList<FileRow> rowsForFile(const QString& value, bool byId) const;
     bool insertRow(const FileRow& row);
     static bool prepareRowInsert(QSqlQuery& query);
     bool insertRow(QSqlQuery& query, const FileRow& row);

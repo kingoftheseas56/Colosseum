@@ -22,7 +22,9 @@
 // body) leaves NO file — never a half-written or zero-byte file, never a broken-image
 // marker.
 
+#include <QDeadlineTimer>
 #include <QHash>
+#include <QStringList>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -46,7 +48,8 @@ public:
     // miss (and not already in flight for this id): returns "" and starts an
     // off-thread download — listen to posterReady() for the result. An empty id or url
     // is a no-op ("") — never a job for a request that cannot possibly key or fetch.
-    QString requestPoster(const QString& identityId, const QString& url);
+    QString requestPoster(const QString& identityId, const QString& url, bool priority = false);
+    void prioritize(const QStringList& identities);
 
     // Synchronous, side-effect-free cache lookup: the file path if a poster already
     // sits in the cache for this id, "" otherwise. Never starts a download.
@@ -64,9 +67,14 @@ private:
     QString postersDir() const;
     QString outputPathForId(const QString& identityId) const;
     void finishJob(QNetworkReply* reply);
+    void startQueued();
 
     QString m_cacheDir;
     QNetworkAccessManager* m_nam = nullptr;
+    QStringList m_priority;
+    QStringList m_queue;
+    QHash<QString, QString> m_queuedUrls;
+    QHash<QString, QDeadlineTimer> m_retryAfter;
     QHash<QNetworkReply*, QString> m_jobs; // reply -> identityId
     QSet<QString> m_activeIds;             // ids with a download running (never double-started)
 };

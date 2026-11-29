@@ -1257,8 +1257,18 @@ QList<VaultIndex::FileRow> VaultIndex::rowsForGroup(const QString& groupKey) con
 
 QList<VaultIndex::FileRow> VaultIndex::rowsForPath(const QString& path) const
 {
+    return rowsForFile(path, false);
+}
+
+VaultIndex::FileRow VaultIndex::rowForId(const QString& id) const
+{
+    return rowsForFile(id, true).value(0);
+}
+
+QList<VaultIndex::FileRow> VaultIndex::rowsForFile(const QString& value, bool byId) const
+{
     QList<FileRow> out;
-    if (path.isEmpty() || !isOpen())
+    if (value.isEmpty() || !isOpen())
         return out;
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral(
@@ -1269,8 +1279,9 @@ QList<VaultIndex::FileRow> VaultIndex::rowsForPath(const QString& path) const
         "       , synopsis, metadataSource, identityId, identityTitle, identitySource,"
         " identitySynopsis, identityCoverUrl, identityWorld, identityYear, identitySuppressed,"
         " identityState, identityCandidateCount, parsedYear, identityRating, identityGenres, embeddedTitle, identityType"
-        " FROM files WHERE path = ? ORDER BY sortKey"));
-    q.addBindValue(path);
+        " FROM files") + (byId ? QStringLiteral(" WHERE id = ?")
+                               : QStringLiteral(" WHERE path = ? ORDER BY sortKey")));
+    q.addBindValue(value);
     if (!q.exec())
         return out;
     while (q.next()) {

@@ -852,7 +852,11 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         }
         rows.removeIf([](const VaultIndex::FileRow& row) { return row.id.isEmpty(); });
         if (generation != m_generation || cancel->isCancelled()) return true;
-        return m_index->commitScanRows(rows, replaced, unverifiedRoot);
+        if (!m_index->commitScanRows(rows, replaced, unverifiedRoot))
+            return false;
+        if (!rows.isEmpty())
+            emit scanBatchPublished(rows);
+        return true;
     };
 
     struct Outcome { bool scanned = false; bool incomplete = false; };

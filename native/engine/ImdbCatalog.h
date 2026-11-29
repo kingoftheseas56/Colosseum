@@ -30,6 +30,7 @@ public:
     int revision() const { return m_remote->revision(); }
     Q_INVOKABLE bool remotePending() const { return m_remote->pending(); }
     bool remoteQueryPending(const QString& key) const { return m_remote->pending(key); }
+    qsizetype remotePendingCount() const { return m_remote->pendingCount(); }
     Q_INVOKABLE QString remoteQueryKey(const QString& method, const QVariantList& args) const { return m_remote->queryKey(method, args); }
     Q_INVOKABLE QVariantMap landing(const QString& tab) const { return m_ok ? QVariantMap{} : m_remote->read(QStringLiteral("landing"), {tab}, QVariantMap{}).toMap(); }
     Q_INVOKABLE QVariantMap landingState(const QString& tab) const { auto state=m_remote->queryState(QStringLiteral("landing"), {tab}, QVariantMap{}); state.insert(QStringLiteral("source"),m_ok?QStringLiteral("local"):QStringLiteral("remote")); return state; }

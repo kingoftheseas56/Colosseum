@@ -300,6 +300,72 @@ void VaultLibrary::setIdentifier(VaultIdentifier* identifier)
     scheduleAutoIdentify();
 }
 
+void VaultLibrary::prioritizeShelfArtwork(const QStringList& groupKeys)
+{
+    const auto keys = groupKeys.mid(0, 20);
+    if (m_shelfArtworkPriority == keys || !m_index || m_index->isPreparingPersonalPaths())
+        return;
+    m_shelfArtworkPriority = keys;
+    emit shelfArtworkDemand(keys);
+
+    QStringList identities;
+    for (const auto& key : keys) {
+        for (const auto& row : m_index->rowsForGroup(key)) {
+            if (row.kind == QLatin1String("video") && !row.identityId.isEmpty()
+                && !identities.contains(row.identityId))
+                identities.append(row.identityId);
+        }
+    }
+    m_posterFetcher->prioritize(identities);
+}
+
+void VaultLibrary::enqueueProgressiveVideoMatch(const QStringList& groupKeys)
+{
+    for (const auto& key : groupKeys) {
+        if (!m_progressiveVideoQueued.contains(key)) {
+            m_progressiveVideoQueued.insert(key);
+            m_progressiveVideoQueue.append(key);
+        }
+    }
+    scheduleProgressiveVideoMatch();
+}
+
+void VaultLibrary::scheduleProgressiveVideoMatch()
+{
+    if (m_progressiveVideoScheduled || m_progressiveVideoQueue.isEmpty())
+        return;
+    m_progressiveVideoScheduled = true;
+    QTimer::singleShot(60, this, &VaultLibrary::runProgressiveVideoMatch);
+}
+
+void VaultLibrary::runProgressiveVideoMatch()
+{
+    m_progressiveVideoScheduled = false;
+    if (m_progressiveVideoQueue.isEmpty())
+        return;
+    if (!m_identifier || immersive() || m_index->isPreparingPersonalPaths()
+        || (m_imdbCatalog && m_imdbCatalog->remotePendingCount() >= 4)) {
+        m_progressiveVideoScheduled = true;
+        QTimer::singleShot(200, this, &VaultLibrary::runProgressiveVideoMatch);
+        return;
+    }
+
+    QString key;
+    for (const auto& priority : m_shelfArtworkPriority) {
+        if (m_progressiveVideoQueued.contains(priority)) {
+            key = priority;
+            break;
+        }
+    }
+    if (key.isEmpty())
+        key = m_progressiveVideoQueue.takeFirst();
+    else
+        m_progressiveVideoQueue.removeOne(key);
+    m_progressiveVideoQueued.remove(key);
+    tryAutoIdentifyGroup(key, true);
+    scheduleProgressiveVideoMatch();
+}
+
 void VaultLibrary::scheduleAutoIdentify()
 {
     // Once the active local pass settles, catalogue work sees the committed
@@ -338,8 +404,8 @@ void VaultLibrary::runAutoIdentifySlice()
         return;
     }
     if (!m_autoIdentifyKeysReady) {
-        const QStringList kinds = {QStringLiteral("comic"), QStringLiteral("book"),
-                                   QStringLiteral("video")};
+        const QStringList kinds = {QStringLiteral("video"), QStringLiteral("book"),
+                                   QStringLiteral("comic")};
         for (const QString& kind : kinds) {
             for (const QVariant& value : m_index->groupsForKind(kind)) {
                 const QString key = value.toMap().value(QStringLiteral("groupKey")).toString();
@@ -362,20 +428,33 @@ void VaultLibrary::runAutoIdentifySlice()
         return;
     }
 
-    const QString groupKey = m_autoIdentifyKeys.at(m_autoIdentifyCursor++);
-    const QList<VaultIndex::FileRow> rows = m_index->rowsForGroup(groupKey);
-    if (m_identifier->shouldAutoIdentify(rows)) {
-        const VaultIdentifier::Match match = m_identifier->matchGroup(groupKey);
-        if (match.adopted && !(match.source == QLatin1String("EPUB") && rows.first().identityId == match.sourceId))
-            m_identifier->applyGroup(groupKey, match);
-        else if (match.candidateCount > 1)
-            // Ambiguous, not absent: record it durably so a tile can wear "Vault isn't sure"
-            // instead of looking merely unscanned (browse-face execution plan, Slice 2).
-            m_identifier->recordAmbiguous(groupKey, match.candidateCount);
+    if (m_imdbCatalog && m_imdbCatalog->remotePendingCount() >= 4) {
+        QTimer::singleShot(200, this, &VaultLibrary::runAutoIdentifySlice);
+        return;
     }
-    // Give QML incubation and rendering a frame between groups even when a
-    // long queue of unmatched titles is ready to inspect.
+    tryAutoIdentifyGroup(m_autoIdentifyKeys.at(m_autoIdentifyCursor++), false);
+    // Give QML incubation and rendering a frame between groups.
     QTimer::singleShot(16, this, &VaultLibrary::runAutoIdentifySlice);
+}
+
+void VaultLibrary::tryAutoIdentifyGroup(const QString& groupKey, bool standaloneVideoOnly)
+{
+    const auto rows = m_index->rowsForGroup(groupKey);
+    if (standaloneVideoOnly) {
+        if (rows.size() != 1)
+            return;
+        const auto& row = rows.first();
+        if (row.kind != QLatin1String("video") || row.admissionVerdict != QLatin1String("Admitted")
+            || !row.subfolder.isEmpty() || VaultKit::videoEpisodeContext(row.path, {row.path}).number.matched)
+            return;
+    }
+    if (!m_identifier->shouldAutoIdentify(rows))
+        return;
+    const auto match = m_identifier->matchGroup(groupKey);
+    if (match.adopted && !(match.source == QLatin1String("EPUB") && rows.first().identityId == match.sourceId))
+        m_identifier->applyGroup(groupKey, match);
+    else if (match.candidateCount > 1)
+        m_identifier->recordAmbiguous(groupKey, match.candidateCount);
 }
 
 void VaultLibrary::fileFolderExtras()
@@ -566,6 +645,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
             facts.size = factSize;
             facts.mtimeMs = factMtimeMs;
             facts.durationSec = factDurationSec;
+            facts.priority = m_shelfArtworkPriority.contains(groupKey);
             coverUrl = m_artworkResolver->resolve(facts);
         }
         s.insert(QStringLiteral("coverUrl"), coverUrl);

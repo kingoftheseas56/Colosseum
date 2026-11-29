@@ -30,6 +30,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QtTest>
@@ -75,12 +77,54 @@ private slots:
     void poster_bytes_land_at_id_keyed_cache_path();
     void second_poster_request_for_same_id_is_a_cache_hit();
     void missing_poster_url_yields_no_file_and_no_hang();
+    void poster_queue_bounds_active_requests_and_prioritizes_visible_titles();
 
     void ladder_precedence_local_then_poster_then_thumb_then_typographic();
     void async_video_row_kicks_thumb_fetch_and_signals_row_ready();
     void container_row_without_video_or_cached_poster_resolves_to_typographic();
     void poster_payload_and_late_local_priority();
 };
+
+void tst_vault_artwork::poster_queue_bounds_active_requests_and_prioritizes_visible_titles()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QList<QTcpSocket*> sockets;
+    connect(&server, &QTcpServer::newConnection, this, [&] {
+        while (server.hasPendingConnections())
+            sockets.append(server.nextPendingConnection());
+    });
+    VaultPosterFetcher fetcher(tmp.path());
+    QSignalSpy ready(&fetcher, &VaultPosterFetcher::posterReady);
+    const QString base = QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort());
+    for (int i = 0; i < 8; ++i) {
+        const auto id = QString::number(i);
+        fetcher.requestPoster(id, base + id);
+    }
+    fetcher.requestPoster(QStringLiteral("7"), base + QStringLiteral("7"));
+    QCOMPARE(fetcher.inFlightCount(), 4);
+    fetcher.prioritize({QStringLiteral("7")});
+    QTRY_COMPARE_WITH_TIMEOUT(sockets.size(), 4, 5000);
+
+    const auto answer = [](QTcpSocket* socket) {
+        socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx");
+        socket->disconnectFromHost();
+    };
+    QTRY_VERIFY(sockets.first()->bytesAvailable() > 0);
+    answer(sockets.first());
+    QTRY_COMPARE_WITH_TIMEOUT(sockets.size(), 5, 5000);
+    QTRY_VERIFY(sockets.at(4)->bytesAvailable() > 0);
+    QVERIFY(sockets.at(4)->peek(16).startsWith("GET /7 "));
+    for (int i = 1; i < 8; ++i) {
+        QTRY_VERIFY_WITH_TIMEOUT(sockets.size() > i, 5000);
+        QTRY_VERIFY(sockets.at(i)->bytesAvailable() > 0);
+        answer(sockets.at(i));
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 8, 5000);
+    QCOMPARE(fetcher.inFlightCount(), 0);
+}
 
 void tst_vault_artwork::still_is_produced_at_keyed_cache_path()
 {

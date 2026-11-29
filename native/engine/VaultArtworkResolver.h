@@ -46,6 +46,7 @@ public:
         qint64 size = 0;
         qint64 mtimeMs = 0;
         double durationSec = -1.0;
+        bool priority = false;
     };
 
     // `thumbnailer`/`posterFetcher` are injected, not owned. Either may be nullptr in
