@@ -423,6 +423,10 @@ FocusScope {
         color: "#f4110e16"
         visible: root.picture >= 0
         focus: visible
+        Keys.onShortcutOverride: event => {
+            if (event.key === Qt.Key_Escape) event.accepted = true
+        }
+        Keys.onEscapePressed: root.closeOverlay()
         Keys.onLeftPressed: root.stepGallery(-1)
         Keys.onRightPressed: root.stepGallery(1)
         Image {
@@ -433,6 +437,7 @@ FocusScope {
             sourceSize.width: 1080
         }
         UniverseChromeAction {
+            objectName: "wizardingGalleryBack"
             x: 23
             y: 23
             source: "../assets/icons/lucide/arrow-left.svg"

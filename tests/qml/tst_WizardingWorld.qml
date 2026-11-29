@@ -36,6 +36,15 @@ Item {
             verify(works.every(work => String(work.cover).startsWith("file:")))
         }
 
+        function test_galleryEscapeAfterArrowNavigation() {
+            world.showGallery(0)
+            compare(world.picture, 0)
+            keyClick(Qt.Key_Right)
+            compare(world.picture, 1)
+            keyClick(Qt.Key_Escape)
+            compare(world.picture, -1)
+        }
+
         function test_coreAndSupplementalExactRequests() {
             books.clear()
             films.clear()
