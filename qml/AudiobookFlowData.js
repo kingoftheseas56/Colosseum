@@ -20,12 +20,14 @@ function pairFor(work) {
 
 function recordingsFor(work, selectedId, chosen, owned, useSnapshot) {
     var pairKey = pairFor(work)
+    var workId = work.id || work.workId
     var records = Array.prototype.slice.call(work.recordings || []).map(function(recording) {
         var key = recording.id && pairKey ? pairKey + "#as:" + recording.id : ""
         return Object.assign({}, recording, { recordingKey: key })
     })
     function mergeSource(source) {
-        if (!source || source.bundle || !source.recordingKey) return
+        if (!source || source.bundle || !source.recordingKey
+                || (workId && source.workId && source.workId !== workId)) return
         var match = records.findIndex(function(record) { return record.recordingKey === source.recordingKey })
         if (match < 0 && source.audiosiloRecordingId)
             match = records.findIndex(function(record) {

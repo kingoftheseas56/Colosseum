@@ -47,6 +47,7 @@ FocusScope {
 
     visible: active
     focus: active
+    signal titleMatchRequested(var book)
 
     function openWork(workId, recordingId, item, cataloguePin) {
         const download = item && item.recordingKey && item.downloaded !== false && !item.missing ? item : null
@@ -248,7 +249,10 @@ FocusScope {
         function onAudiobookRequested(item) {
             if (!item) return
             if ((item.downloaded || item.bundle) && flow.openListen(item.recordingKey, item)) return
-            if (!item.bundle) flow.openWork(item.workId, item.recordingId, item)
+            if (item.bundle) return
+            const workId = item.workId || (!item.recordingId ? item.id : "")
+            if (workId || item.recordingKey) flow.openWork(workId, item.recordingId, item)
+            else if (!item.recordingId && item.title) flow.titleMatchRequested(item)
         }
         function onAudiobookGenreRequested(genre) { flow.browse("genre", genre, ShelfApi.genreTitle(genre)) }
         function onAudiobookShelfRequested(key) {

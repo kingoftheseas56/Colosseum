@@ -32,6 +32,7 @@ import "Torrentio.js" as Torrentio
 import "EpisodeBrowser.js" as EpisodeBrowser
 import "DirectSourcePolicy.js" as DirectSourcePolicy
 import "BiblioApi.js" as BiblioApi
+import "AudiobookShelfApi.js" as AudiobookShelfApi
 import "AudiobookBridgeData.js" as AudiobookBridge
 import "CollectionBackfill.js" as CollectionBackfill
 import "WarmingQueue.js" as Warming
@@ -810,14 +811,18 @@ Window {
             if (progCovered[CollectionBackfill.titleKey(e.title)]) continue      // Progress fills it (render-time)
             if (!e.title) continue
             ;(function(entry) {
-                BiblioApi.lookupBook(entry.title, function(book) {
+                var seed = BiblioApi.bookForRoute(entry.payload && entry.payload.book, entry);
+                var appleId = BiblioApi.appleBookId(seed);
+                function applyCover(book) {
                     if (!book || !book.cover) return
                     var e2 = {}
                     for (var k in entry) e2[k] = entry[k]
                     e2.cover = book.cover
                     e2.art = book.cover
                     Collection.add("biblio", e2)   // upsert same id, now with a cover
-                })
+                }
+                if (appleId) BiblioApi.lookupBookById(appleId, applyCover)
+                else if (seed.author) BiblioApi.lookupBook(seed.title, applyCover, seed.author)
             })(e)
         }
     }
@@ -2034,6 +2039,7 @@ Window {
         _catalogueRouteGeneration++;
         if (typeof _catalogueRouteCancel === "function") _catalogueRouteCancel();
         _catalogueRouteCancel = null;
+        if (biblioMatchPicker.visible) biblioMatchPicker.close()
     }
     function catalogueRouteSnapshot() {
         return String(currentSurface) + "|" + JSON.stringify(win.shellEscapeState());
@@ -3792,15 +3798,66 @@ Window {
     }
 
     function openBook(b, pickerIntent) {
+        if (!BiblioApi.bookIdentity(b)) {
+            win.resolveBiblioTitle(BiblioApi.bookForRoute(b), false, pickerIntent)
+            return
+        }
         win.cancelCatalogueRoute()
         const pickerReturn = win.prepareDockPickDetail(bookLayer, pickerIntent)
         win.pendingBookReturn = null
         if (!bookLayer.active)
             win.bookReturnSnapshot = win._captureBookReturn()
         win.bookRouteGeneration += 1
-        bookLayer.book = b
+        bookLayer.book = BiblioApi.bookForRoute(b)
         bookLayer.active = true
         win.attachDockPickDetail(bookLayer, pickerReturn)
+    }
+
+    function resolveBiblioTitle(book, audio, pickerIntent) {
+        if (!book.title) return
+        win.cancelCatalogueRoute()
+        const generation = _catalogueRouteGeneration
+        biblioMatchPicker.title = book.title
+        biblioMatchPicker.audio = audio
+        biblioMatchPicker.generation = generation
+        biblioMatchPicker.matches = []
+        biblioMatchPicker.loading = true
+        biblioMatchPicker.message = ""
+        biblioMatchIntent = pickerIntent || null
+        biblioMatchPicker.open()
+        let completed = false
+        function resolved(books, error) {
+            completed = true
+            if (generation !== _catalogueRouteGeneration) return
+            _catalogueRouteCancel = null
+            if (books.length === 1) {
+                win.openBiblioMatch(books[0], audio, pickerIntent)
+                return
+            }
+            biblioMatchPicker.matches = books
+            biblioMatchPicker.loading = false
+            biblioMatchPicker.message = error ? qsTr("The catalogue could not be reached.")
+                                              : qsTr("No exact match found.")
+        }
+        const cancel = audio
+            ? AudiobookShelfApi.search(audiobookFlow.catalog, book.title, function(rows, error) {
+                resolved(BiblioApi.exactBookMatches(rows, book.title, book.author), error)
+            })
+            : BiblioApi.lookupBookMatches(book.title, book.author, resolved)
+        if (!completed && generation === _catalogueRouteGeneration) _catalogueRouteCancel = cancel
+    }
+
+    property var biblioMatchIntent: null
+    function openBiblioMatch(book, audio, pickerIntent) {
+        if (!audio) { win.openBook(book, pickerIntent); return }
+        win.cancelCatalogueRoute()
+        audiobookFlow.openWork(book.workId, book.recordingId, book)
+    }
+
+    BiblioMatchPicker {
+        id: biblioMatchPicker
+        onPicked: (book) => win.openBiblioMatch(book, audio, win.biblioMatchIntent)
+        onClosed: if (generation === win._catalogueRouteGeneration) win.cancelCatalogueRoute()
     }
     function closeBook() {
         var generation = ++win.bookRouteGeneration
@@ -3953,8 +4010,9 @@ Window {
                 win.openVaultComic(r.path || r.chapterId || "", entry.id, title)
             else win.openComicSession(title, entry.id || "", r.chapterId || "")
         } else if (entry.kind === "book") {
-            if (r.path) win.openBookSession(r.path, r.book ? r.book : entry)
-            else win.openBook(r.book ? r.book : entry)
+            const book = BiblioApi.bookForRoute(r.book, entry)
+            if (r.path) win.openBookSession(r.path, book)
+            else win.openBook(book)
         }
     }
     //  detail (click anywhere else on the card): the series / movie / book page.
@@ -4045,7 +4103,7 @@ Window {
                 console.log("[route] ignoring unknown comic id:", entry.id)
             else win.openSeries(title, canonicalMalId(entry.id))                                   // manga → the chapter-list series page
         } else if (entry.kind === "book") {
-            win.openBook(entry.resume && entry.resume.book ? entry.resume.book : entry)
+            win.openBook(BiblioApi.bookForRoute(entry.resume && entry.resume.book, entry))
         }
     }
 
@@ -4059,7 +4117,7 @@ Window {
             win.openTheatreSeries({ "id": id, "type": e.type || "series", "title": e.title || "",
                                     "cover": e.cover || "", "art": (e.payload && e.payload.art) || "" })
         } else if (e.world === "biblio") {
-            win.openBook((e.payload && e.payload.book) || e)
+            win.openBook(BiblioApi.bookForRoute(e.payload && e.payload.book, e))
         } else if (e.world === "tankoban") {
             if (win.reopenPinnedUniverseComic(id, e.title || "", e.cover || "")) return
             if (e.type === "manga") { win.openSeries(e.title || id, canonicalMalId(id)); return }
@@ -5358,8 +5416,8 @@ Window {
                     item.track = Qt.binding(function() { return page.contentY })
                     item.clicked.connect(function() { win.openWorld("Biblio") })
                     item.audiobookPicked.connect(function(book) {
-                        const work = AudiobookBridge.findWork(audiobookFlow.catalog, book, AudiobookBridge.pairFor(book))
-                        if (work.id) audiobookFlow.openWork(work.id)
+                        if (book.audiobookWorkId)
+                            audiobookFlow.openWork(book.audiobookWorkId, book.recordingId, book)
                         else win.openBook(book)
                     })
                     item.audiobookBrowseRequested.connect(function() {
@@ -6404,7 +6462,7 @@ Window {
                 audiobookFlow.downloadsRevision
                 const catalogue = audiobookFlow.catalog
                 if (catalogue) catalogue.revision
-                return AudiobookBridge.describe(catalogue, audiobookFlow.downloads, bookLayer.book)
+                return AudiobookBridge.describe(catalogue, audiobookFlow.downloads, item.bookDetails)
             })
             item.audiobookBridgeRequested.connect(function(bridge) {
                 win.openAudiobookBridge(bridge, bridge.recordingKey, null, false)
@@ -6441,6 +6499,7 @@ Window {
         dockClearance: win.androidHost ? win.browseBottomInset : taskbar.contentBottomInset
         dockExpanded: taskbar.open
         session: audioSession
+        onTitleMatchRequested: (book) => win.resolveBiblioTitle(book, true, null)
         ebookLibrary: {
             win.ebookDownloadRevision
             let rows = typeof Books !== "undefined" ? Array.prototype.slice.call(Books.downloadedBooks()) : []

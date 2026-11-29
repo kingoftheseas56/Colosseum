@@ -158,9 +158,13 @@ Item {
         cancelAppleLookup = null
         appleDetails = null
         const pin = book
-        if (pin?.medium !== "book" || pin.ratingSource !== "Apple Books") return
-        cancelAppleLookup = BiblioApi.lookupBookById(pin.id, function(match) {
-            if (detail.book === pin && match) detail.appleDetails = match
+        const id = BiblioApi.appleBookId(pin)
+        if (!id || (pin.author && pin.cover && pin.synopsis)) return
+        cancelAppleLookup = BiblioApi.lookupBookById(id, function(match) {
+            if (detail.book === pin && match) {
+                detail.appleDetails = BiblioApi.bookForRoute(pin, match)
+                if (!pin.author && detail.appleDetails.author) detail.loadEditions()
+            }
         })
     }
 
@@ -233,7 +237,7 @@ Item {
         detail.edLoading = false
         if (!detail.libgenEnabled || !detail.book || !detail.book.title) return
         detail.edLoading = true
-        BiblioApi.searchLibgen(detail.book.title, detail.book.author, function(eds) {
+        BiblioApi.searchLibgen(detail.bookDetails.title, detail.bookDetails.author, function(eds) {
             if (gen !== detail.libgenGeneration || !detail.libgenEnabled) return
             detail.editions = eds
             detail.edLoading = false
@@ -253,7 +257,7 @@ Item {
             return
         }
         detail.torLoading = true
-        service.search(detail.book.title, detail.book.author || "")
+        service.search(detail.bookDetails.title, detail.bookDetails.author || "")
     }
     Connections {
         target: detail.bookTorrentsRef
@@ -938,7 +942,7 @@ Item {
                     Image {
                         id: coverImg
                         anchors.fill: parent
-                        source: (detail.book && detail.book.cover) ? detail.book.cover : ""
+                        source: detail.bookDetails.cover || ""
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: true
                         layer.enabled: true

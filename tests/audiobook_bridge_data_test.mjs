@@ -75,6 +75,14 @@ test('read-along requires an owned matching ebook and keeps its original path', 
     assert.equal(bridge.ownedEbook({ ...audio, bundle: true }, [local]), null);
 });
 
+test('recording metadata never overrides a conflicting work ID', () => {
+    const otherWork = {...record, workId: 'unrelated-work', audiosiloRecordingId: 'kramer',
+        recordingKey: pairKey + '#download:unrelated'};
+    const rows = FlowData.recordingsFor(catalogueWork, '', null, [otherWork], false);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].recordingKey, pairKey + '#as:kramer');
+});
+
 test('embedded chapter rows keep the positions exposed by the native player', () => {
     const source = fs.readFileSync('qml/AudiobookSession.qml', 'utf8');
     const [method] = source.match(/function rebuildChapters\(\) \{[\s\S]+?\n    \}/);

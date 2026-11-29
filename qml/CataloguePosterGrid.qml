@@ -19,6 +19,7 @@ GridView {
     property string visualProfile: "classic"
     // Extra space for an opted-in secondary metadata line.
     property real metadataExtraHeight: 0
+    property bool showBookIdentity: false
     property bool squareArtwork: false
     property bool fitArtwork: false
     readonly property bool _gallery: wall.visualProfile === "gallery"
@@ -91,6 +92,8 @@ GridView {
         visualProfile: wall.visualProfile
         squareArtwork: wall.squareArtwork
         fitArtwork: wall.fitArtwork
+        showAuthorAtRest: wall.showBookIdentity
+        subtitleText: wall.showBookIdentity && item ? String(item.year || "") : ""
         hoverSourceText: !wall._gallery ? ""
             : item && typeof item.ratingSource === "string" ? item.ratingSource : "IMDb"
         skeleton: index >= wall.items.length

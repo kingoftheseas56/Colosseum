@@ -103,6 +103,7 @@ function mapBook(entry, index) {
     var author = labelOf(entry["im:artist"]);
     var cover = coverOf(entry);
     return {
+        id: entry.id && entry.id.attributes ? entry.id.attributes["im:id"] : "",
         caption: name,
         title: name,
         author: author,
@@ -252,12 +253,63 @@ function search(query, done) {
     });
 }
 
-// open-by-title: first match's full detail (so a home tile with only a title can open a detail)
-function lookupBook(title, done) {
-    return search(title, function(books, error) {
-        if (error) { done(null, error); return; }
-        done(books.length ? books[0] : null, "");
+function bookIdentity(book) {
+    return String(book && (book.id || book.canonicalId || book.appleBookId) || "").trim();
+}
+
+function bookForRoute(book, fallback) {
+    var supplied = typeof book === "string" ? { title: book } : (book || {});
+    var base = fallback || {};
+    var out = Object.assign({}, base, supplied);
+    Object.keys(base).forEach(function(key) {
+        if (out[key] === undefined || out[key] === null || out[key] === "") out[key] = base[key];
     });
+    out.id = bookIdentity(supplied) || bookIdentity(base);
+    out.title = supplied.title || base.title || "";
+    out.author = supplied.author || base.author || "";
+    out.cover = supplied.cover || supplied.coverUrl || base.cover || base.coverUrl || "";
+    return out;
+}
+
+function appleBookId(book) {
+    if (!book || book.isAudiobook || book.medium === "audiobook") return "";
+    var id = String(book.appleBookId || bookIdentity(book));
+    var prefixed = /^apple:(\d+)$/.exec(id);
+    if (prefixed) return prefixed[1];
+    var source = String(book.source || book.ratingSource || "");
+    return /^\d+$/.test(id) && (book.appleBookId || !source || /apple books/i.test(source)) ? id : "";
+}
+
+function titleKey(value) {
+    return String(value || "").normalize("NFKC").toLowerCase()
+        .replace(/[’']/g, "").replace(/[\s:.,!?–—-]+/g, " ").trim();
+}
+
+function exactBookMatches(books, title, author) {
+    var wantedTitle = titleKey(title);
+    var wantedAuthor = titleKey(author);
+    var seen = Object.create(null);
+    return Array.prototype.filter.call(books || [], function(book) {
+        if (!book) return false;
+        var id = bookIdentity(book) || String(book.workId || "");
+        if (!id || !wantedTitle || seen[id] || titleKey(book.title) !== wantedTitle
+                || (wantedAuthor && titleKey(book.author) !== wantedAuthor)) return false;
+        seen[id] = true;
+        return true;
+    });
+}
+
+function lookupBookMatches(title, author, done, query) {
+    return search(query || [title, author].filter(Boolean).join(" "), function(books, error) {
+        done(error ? [] : exactBookMatches(books, title, author), error || "");
+    });
+}
+
+// Background metadata callers only accept an unambiguous result.
+function lookupBook(title, done, author, query) {
+    return lookupBookMatches(title, author, function(books, error) {
+        done(books.length === 1 ? books[0] : null, error);
+    }, query);
 }
 
 function lookupBookById(id, done) {
