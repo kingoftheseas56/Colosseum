@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../../qml" as App
+import "../../../qml/VaultLibraryData.js" as VaultData
 
 TestCase {
     id: testCase
@@ -8,9 +9,13 @@ TestCase {
     width: 944; height: 616; visible: true
     when: windowShown
     FontLoader { source: "../../../assets/fonts/Fraunces-Regular.ttf" }
+    readonly property url backdrop: Qt.resolvedUrl("artwork/backdrop.png")
+    readonly property url portrait: Qt.resolvedUrl("artwork/portrait.png")
+    readonly property url square: Qt.resolvedUrl("artwork/square.png")
+    readonly property url thumbnail: Qt.resolvedUrl("artwork/thumbnail.png")
     property var rows: [
-        {title: "A title", kind: "book", progressFraction: 0.4, progressText: "Chapter 4 · 40%", year: 2020},
-        {title: "B title", kind: "book", completed: true, year: 2023}
+        {id: "title-a", title: "A title", kind: "book", cover: portrait, progressFraction: 0.4, progressText: "Chapter 4 · 40%", year: 2020},
+        {id: "title-b", title: "B title", kind: "book", cover: portrait, completed: true, year: 2023}
     ]
     Component { id: homeComponent; App.VaultHomeView { width: 944; height: 616 } }
     Component { id: billboardComponent; App.VaultBillboard {} }
@@ -67,6 +72,76 @@ TestCase {
         spy.signalName="detailsRequested"
         billboard.detailsRequested(rows[0]); compare(spy.count,1); spy.clear()
     }
+    function test_billboardWaitsForQualifiedArtworkAndShowsCompleteBookCover() {
+        const home = createTemporaryObject(homeComponent, testCase, {width: 560, heroRows: [
+            {id: "thumbnail", title: "Small EPUB image", kind: "book", cover: thumbnail},
+            {id: "poster-only", title: "Poster-only film", kind: "movie", cover: portrait},
+            {id: "mislabeled", title: "Mislabeled portrait", kind: "movie", backdrop: portrait},
+            {id: "broken", title: "Unreadable backdrop", kind: "show", backdrop: Qt.resolvedUrl("artwork/missing.png")}
+        ]})
+        const billboard = findChild(home, "vaultHomeBillboard")
+        verify(!billboard.visible)
+        tryVerify(() => billboard.decodedSizes.size === 3)
+        compare(billboard.height, 0)
+        compare(billboard.rows.length, 0)
+
+        home.heroRows = home.heroRows.concat([{id: "good", title: "A book", kind: "book",
+            cover: thumbnail, catalogueCover: portrait}])
+        tryVerify(() => billboard.rows.length === 1 && billboard.visible)
+        compare(billboard.row.id, "good")
+        const inset = findChild(billboard, "featuredInsetArt_0")
+        const art = findChild(billboard, "featuredBleedArt_0")
+        const copy = findChild(billboard, "featuredCopy_0")
+        tryCompare(inset, "status", Image.Ready)
+        verify(inset.visible)
+        compare(String(inset.source), String(portrait))
+        compare(inset.fillMode, Image.PreserveAspectFit)
+        compare(art.status, Image.Null)
+        verify(copy.x + copy.width < inset.x)
+        wait(50)
+        const capture = grabImage(billboard)
+        const x = Math.round(inset.x + inset.width / 2)
+        const top = capture.pixel(x, Math.round(inset.y + (inset.height - inset.paintedHeight) / 2 + 8))
+        const bottom = capture.pixel(x, Math.round(inset.y + (inset.height + inset.paintedHeight) / 2 - 8))
+        verify(top.r > 0.7 && top.g < 0.4, "The cover's top edge should be painted intact")
+        verify(bottom.r > 0.7 && bottom.g > 0.6, "The cover's bottom edge should be painted intact")
+    }
+    function test_billboardBalancesDistinctWorksAndKeepsSelectionAcrossUpdates() {
+        const book = {id: "paper", title: "A Game Of Thrones - George R R Martin", author: "George R. R. Martin", kind: "book", cover: portrait}
+        const copy = {id: "epub-copy", title: "A Game of Thrones", author: "Martin, George RR", kind: "book", cover: portrait}
+        const audioCopy = {id: "audio-copy", title: "A Game of Thrones (Unabridged)", author: "George RR Martin",
+            kind: "audio", audiobook: true, cover: square}
+        const audio = {id: "audio", title: "The Remains of the Day", author: "Kazuo Ishiguro", kind: "audio", audiobook: true, cover: square}
+        const otherAuthor = {id: "other-author", title: "A Game of Thrones", author: "Another Author", kind: "book", cover: portrait}
+        const movie = {id: "movie", title: "Solaris", kind: "movie", year: 1972, backdrop: backdrop,
+            identity: {identityId: "tt0069293"}}
+        const movieCopy = Object.assign({}, movie, {id: "movie-copy", identity: {identityId: "imdb:tt0069293"}})
+        const remake = Object.assign({}, movie, {id: "remake", year: 2002, identity: {identityId: "tt0307479"}})
+        const show = {id: "show", title: "Station Eleven", kind: "show", backdrop: backdrop}
+        const billboard = createTemporaryObject(billboardComponent, testCase, {width: 944, height: 308,
+            autoAdvance: false, candidates: [book, copy, otherAuthor, audioCopy, audio]})
+        compare(VaultData.heroBookIdentity(book).key, VaultData.heroBookIdentity(copy).key)
+        compare(VaultData.heroBookIdentity(book).author, VaultData.heroBookIdentity(copy).author)
+        tryVerify(() => billboard.rows.length === 3)
+        compare(billboard.rows.filter(row => ["paper", "epub-copy", "audio-copy"].includes(row.id)).length, 1,
+                JSON.stringify(billboard.rows.map(row => [row.id, VaultData.heroBookIdentity(row)])))
+        verify(billboard.rows.some(row => row.id === "other-author"))
+        verify(billboard.rows.some(row => row.id === "audio"))
+        billboard.currentIndex = billboard.rows.findIndex(row => row.id === "audio")
+
+        billboard.candidates = [movie, movieCopy, remake, show, book, copy, otherAuthor, audio, audioCopy]
+        tryVerify(() => billboard.rows.length === 5)
+        compare(billboard.row.id, "audio")
+        compare(new Set(billboard.rows.map(row => row.kind)).size, 4)
+        compare(billboard.rows.filter(row => ["movie", "movie-copy"].includes(row.id)).length, 1)
+        const carousel = findChild(billboard, "vaultFeaturedCarousel")
+        compare(carousel.slides[billboard.currentIndex].artKind, "square")
+        compare(carousel.slides.find(slide => slide.raw.kind === "movie").artKind, "backdrop")
+
+        billboard.candidates = [movie, movieCopy, remake]
+        tryVerify(() => billboard.rows.length === 2)
+        verify(billboard.rows.some(row => row.id === "remake"))
+    }
     function test_billboardCopyStaysInsetWithoutDuplicateFallback_data() {
         return [{tag:"actual-desktop",width:942,height:308},
                 {tag:"desktop-wide",width:1414,height:336},
@@ -75,11 +150,12 @@ TestCase {
     }
     function test_billboardCopyStaysInsetWithoutDuplicateFallback(data) {
         const billboard=createTemporaryObject(billboardComponent,testCase,
-            {width:data.width,height:data.height,rows:[{title:data.title || "Barry Lyndon",kind:"movie",year:1975,
+            {width:data.width,height:data.height,candidates:[{title:data.title || "Barry Lyndon",kind:"movie",year:1975,backdrop:backdrop,
                 runtimeText:"3h 5m",blurb:"A real synopsis.",genres:["Drama","Adventure"],imdbRating:8.1,
                 progressFraction:0.4,progressText:"50 min left"}]})
         verify(billboard !== null)
-        wait(40)
+        tryVerify(() => billboard.rows.length === 1)
+        wait(50)
         const carousel=findChild(billboard,"vaultFeaturedCarousel")
         verify(carousel !== null)
         const copy=findChild(billboard,"featuredCopy_0")
@@ -105,8 +181,9 @@ TestCase {
     }
     function test_billboardLogoAndMissingFallback() {
         const billboard=createTemporaryObject(billboardComponent,testCase,
-            {width:944,height:308,rows:[{title:"Barry Lyndon",kind:"movie",
+            {width:944,height:308,candidates:[{title:"Barry Lyndon",kind:"movie",backdrop:backdrop,
                 logo:Qt.resolvedUrl("../../../assets/icons/colosseum-wordmark.svg")} ]})
+        tryVerify(() => billboard.rows.length === 1)
         const logo=findChild(billboard,"featuredLogo_0")
         const title=findChild(billboard,"featuredTitle_0")
         tryCompare(logo,"status",Image.Ready)
@@ -114,49 +191,53 @@ TestCase {
         compare(logo.visible, !slide.softwareArtwork)
         compare(title.visible, slide.softwareArtwork)
         compare(visibleTextCount(billboard,"Barry Lyndon"), slide.softwareArtwork ? 1 : 0)
-        billboard.rows=[{title:"Barry Lyndon",kind:"movie",logo:"file:///missing-vault-logo.png"}]
+        billboard.candidates=[{title:"Barry Lyndon",kind:"movie",backdrop:backdrop,logo:"file:///missing-vault-logo.png"}]
         tryCompare(findChild(billboard,"featuredLogo_0"),"status",Image.Error)
         verify(findChild(billboard,"featuredTitle_0").visible)
         compare(visibleTextCount(billboard,"Barry Lyndon"),1)
     }
     function test_billboardSharedNavigationAndRowActions() {
-        const mediaRows=[{id:"movie",title:"A film",kind:"movie"},
-            {id:"book",title:"A book",kind:"book"},
-            {id:"audio",title:"An audiobook",kind:"audio",audiobook:true,imdbRating:9.1}]
-        const billboard=createTemporaryObject(billboardComponent,testCase,{width:944,height:308,rows:mediaRows})
+        const mediaRows=[{id:"movie",title:"A film",kind:"movie",backdrop:backdrop},
+            {id:"book",title:"A book",kind:"book",cover:portrait},
+            {id:"audio",title:"An audiobook",kind:"audio",cover:square,audiobook:true,imdbRating:9.1}]
+        const billboard=createTemporaryObject(billboardComponent,testCase,{width:944,height:308,candidates:mediaRows})
         const carousel=findChild(billboard,"vaultFeaturedCarousel")
         const view=findChild(billboard,"vaultFeaturedCarouselView")
-        wait(30)
-        compare(findChild(billboard,"featuredPrimaryLabel_0").text,"Watch")
-        compare(findChild(billboard,"featuredPrimaryLabel_1").text,"Read")
-        compare(findChild(billboard,"featuredPrimaryLabel_2").text,"Listen")
-        verify(!findChild(billboard,"featuredMetadata_2").text.includes("IMDb"))
+        tryVerify(() => billboard.rows.length === 3)
+        const movieIndex = billboard.rows.findIndex(row => row.id === "movie")
+        const bookIndex = billboard.rows.findIndex(row => row.id === "book")
+        const audioIndex = billboard.rows.findIndex(row => row.id === "audio")
+        compare(findChild(billboard,"featuredPrimaryLabel_" + movieIndex).text,"Watch")
+        compare(findChild(billboard,"featuredPrimaryLabel_" + bookIndex).text,"Read")
+        compare(findChild(billboard,"featuredPrimaryLabel_" + audioIndex).text,"Listen")
+        verify(!findChild(billboard,"featuredMetadata_" + audioIndex).text.includes("IMDb"))
+        carousel.index = bookIndex === 0 ? 1 : bookIndex - 1
         billboard.forceActiveFocus()
         tryCompare(view,"activeFocus",true)
         compare(findChild(billboard,"vaultBillboardAdvance").running,false)
-        keyClick(Qt.Key_Right)
-        compare(billboard.currentIndex,1); compare(carousel.index,1)
+        keyClick(bookIndex === 0 ? Qt.Key_Left : Qt.Key_Right)
+        compare(billboard.currentIndex,bookIndex); compare(carousel.index,bookIndex)
         spy.target=billboard; spy.signalName="activated"; spy.clear()
         keyClick(Qt.Key_Return)
         compare(spy.count,1); compare(spy.signalArguments[0][0].id,"book")
         spy.signalName="detailsRequested"; spy.clear()
         wait(350) // SwipeView's slide transition must finish before pointer hit-testing.
-        mouseClick(findChild(billboard,"featuredSecondaryAction_1"))
+        mouseClick(findChild(billboard,"featuredSecondaryAction_" + bookIndex))
         compare(spy.count,1); compare(spy.signalArguments[0][0].id,"book")
         spy.signalName="moveDown"; spy.clear()
         keyClick(Qt.Key_Down)
         compare(spy.count,1)
-        carousel.index=2; compare(billboard.currentIndex,2)
+        carousel.index=audioIndex; compare(billboard.currentIndex,audioIndex)
         wait(350)
         spy.signalName="activated"; spy.clear()
-        mouseClick(findChild(billboard,"featuredPrimaryAction_2"))
+        mouseClick(findChild(billboard,"featuredPrimaryAction_" + audioIndex))
         compare(spy.count,1); compare(spy.signalArguments[0][0].id,"audio")
-        carousel.index=0
+        carousel.index=movieIndex
         wait(350)
         spy.clear()
-        mouseClick(findChild(billboard,"featuredPrimaryAction_0"))
+        mouseClick(findChild(billboard,"featuredPrimaryAction_" + movieIndex))
         compare(spy.count,1); compare(spy.signalArguments[0][0].id,"movie")
-        billboard.rows=[mediaRows[0]]
+        billboard.candidates=[mediaRows[0]]
         tryCompare(billboard,"currentIndex",0)
         spy.target=null; spy.clear()
     }
@@ -174,7 +255,7 @@ TestCase {
         compare(findChild(carousel,"featuredSecondaryAction_0").accessibleName,"Details")
     }
     function test_billboardAdvancesAndPausesForHover() {
-        const billboard=createTemporaryObject(billboardComponent,testCase,{width:944,height:308,rows:rows})
+        const billboard=createTemporaryObject(billboardComponent,testCase,{width:944,height:308,candidates:rows})
         const timer=findChild(billboard,"vaultBillboardAdvance")
         compare(timer.interval,9000)
         testCase.forceActiveFocus()

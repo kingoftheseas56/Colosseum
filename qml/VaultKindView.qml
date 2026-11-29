@@ -135,6 +135,8 @@ Item {
             width: grid.cellWidth - 14
             height: grid.cellHeight - 14
             item: grid.items[index] || null
+            artworkDecodeSize: row.shelfArtworkSize || Qt.size(0, 0)
+            visible: !row.shelfArtworkSize || artworkReady
             readonly property var row: item || ({})
             visualProfile: grid.visualProfile
             showAuthorAtRest: view.kind === "book" || view.kind === "comic"

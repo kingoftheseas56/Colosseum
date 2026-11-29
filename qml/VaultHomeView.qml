@@ -27,6 +27,7 @@ Flickable {
         {kind: "audiobooks", title: qsTr("Audiobooks")}, {kind: "audio", title: qsTr("Audio")}
     ]
     property var mountedKinds: ({})
+    property var pendingHeroNavigation: null
     function mountShelves() {
         if (!shelfOrder) return
         for (const shelf of shelfKinds) {
@@ -52,9 +53,8 @@ Flickable {
     }
     function restoreNavigation(state, takeFocus) {
         if (state) {
-            const hero = heroRows.findIndex(row => state.heroKey && (row.seriesKey || row.id) === state.heroKey)
-            if (hero >= 0) billboard.currentIndex = hero
-            if (takeFocus && state.heroFocused && billboard.visible) billboard.forceActiveFocus()
+            pendingHeroNavigation = state.heroKey ? {key: state.heroKey, focus: takeFocus && state.heroFocused} : null
+            restoreHeroNavigation()
             continueShelf.restoreNavigation(state.continueShelf, takeFocus)
             for (let i = 0; i < shelves.count; ++i) {
                 const shelf = shelves.itemAt(i)
@@ -63,6 +63,15 @@ Flickable {
         }
         contentY = originY + (state ? state.y : 0)
         returnToBounds()
+    }
+    function restoreHeroNavigation() {
+        if (!pendingHeroNavigation) return
+        const hero = billboard.rows.findIndex(row => (row.seriesKey || row.id) === pendingHeroNavigation.key)
+        if (hero < 0) return
+        const takeFocus = pendingHeroNavigation.focus
+        pendingHeroNavigation = null
+        billboard.currentIndex = hero
+        if (takeFocus && billboard.visible) billboard.forceActiveFocus()
     }
 
     function scheduleArtworkDemand() {
@@ -109,8 +118,10 @@ Flickable {
         VaultBillboard {
             id: billboard
             objectName: "vaultHomeBillboard"
-            width: parent.width; rows: home.heroRows; visible: rows.length > 0; height: visible ? 308 : 0
+            width: parent.width; candidates: home.heroRows; height: visible ? 308 : 0
+            prepareArt: home.visible
             autoAdvance: !home.scanActive
+            onRowsChanged: if (home.pendingHeroNavigation) Qt.callLater(home.restoreHeroNavigation)
             onCurrentIndexChanged: home.scheduleArtworkDemand()
             onActivated: row => home.playRequested(row)
             onDetailsRequested: row => home.detailsRequested(row)

@@ -11,8 +11,13 @@ TestCase {
     when: windowShown
     property var page
     property var model
-    property var film: ({id:"film", title:"Dunkirk", kind:"movie", copies:[],items:[], identified:true, year:2017, progressFraction:0.62, progressText:"40 min left", identity:{identityId:"imdb:tt5013056"}})
-    property var book: ({id:"book", title:"Dune", kind:"book", copies:[],items:[], identified:true, path:"/fixture/dune.epub", year:1965})
+    readonly property url heroBackdrop: Qt.resolvedUrl("../vault_library_views/artwork/backdrop.png")
+    readonly property url heroBookCover: Qt.resolvedUrl("../vault_library_views/artwork/portrait.png")
+    readonly property url heroAudioCover: Qt.resolvedUrl("../vault_library_views/artwork/square.png")
+    readonly property string shelfCover: String(Qt.resolvedUrl("../../comicreader_fixtures/page-150x300.png"))
+    readonly property string secondShelfCover: String(Qt.resolvedUrl("../../comicreader_fixtures/page-200x300.png"))
+    property var film: ({id:"film", title:"Dunkirk", kind:"movie", backdrop:heroBackdrop, copies:[],items:[], identified:true, year:2017, progressFraction:0.62, progressText:"40 min left", identity:{identityId:"imdb:tt5013056"}})
+    property var book: ({id:"book", title:"Dune", kind:"book", cover:heroBookCover, copies:[],items:[], identified:true, path:"/fixture/dune.epub", year:1965})
     Component { id: adapterComponent; App.VaultLibraryAdapter { library: null; progressStore: null; homeServers: null } }
     Component {
         id: admissionLibraryComponent
@@ -115,14 +120,14 @@ TestCase {
             property var reads: ({})
             property var extrasReads: ({count:0})
             property var counts: [0,1,2]
-            property string firstCover: "file:///show.jpg"
+            property string firstCover: suite.shelfCover
             function count(name) { reads[name]=(reads[name] || 0)+1 }
             function rootsDetail() { count("roots"); return [{path:"/fixture",available:true,fileCount:3,itemCount:3}] }
             function series(kind) {
                 count("series")
                 return kind === "video" ? counts.map(function(n,i) {
                     return {key:"show-"+i,kind:"video",identityId:"imdb:tt"+(1000+i),identityTitle:"Show "+i,
-                        identityType:"series",supplementalCount:n,coverUrl:i === 0 ? firstCover : "file:///show.jpg"}
+                        identityType:"series",supplementalCount:n,coverUrl:i === 0 ? firstCover : suite.shelfCover}
                 }) : []
             }
             function items(kind,key) { count("items"); return [{id:key+"-file",kind:kind,path:"/fixture/"+key}] }
@@ -192,12 +197,13 @@ TestCase {
     function content() { return findChild(page,"vaultLibraryContent").item }
     function test_heroPrimaryStartsLocalAudioAndBookWhileDetailsOpenCatalogue() {
         const audio = {id:"audio",kind:"audio",nativeKind:"audio",audiobook:true,title:"A recording",
-            items:[{id:"track-1",path:"/fixture/track-1.mp3"}],coverUrl:"file:///fixture/cover.jpg"}
+            items:[{id:"track-1",path:"/fixture/track-1.mp3"}],cover:heroAudioCover}
         const ebook = {id:"ebook",kind:"book",nativeKind:"book",title:"A book",
-            items:[{id:"book-1",path:"/fixture/book-1.epub"}]}
+            items:[{id:"book-1",path:"/fixture/book-1.epub"}], cover:heroBookCover}
         model.heroItems = [audio]
         const hero = findChild(content(), "vaultHomeBillboard")
-        tryVerify(() => !!findChild(hero, "featuredPrimaryAction_0"))
+        tryVerify(() => hero.row.id === "audio" && !!findChild(hero, "featuredPrimaryAction_0"))
+        wait(100)
         mouseClick(findChild(hero, "featuredPrimaryAction_0"))
         compare(world.count, 1)
         compare(world.signalArguments[0][0].fileId, "track-1")
@@ -208,6 +214,8 @@ TestCase {
         verify(!world.signalArguments[0][0].listen)
         world.clear()
         model.heroItems = [ebook]
+        tryVerify(() => hero.row.id === "ebook" && !!findChild(hero, "featuredPrimaryAction_0"))
+        wait(100)
         mouseClick(findChild(hero, "featuredPrimaryAction_0"))
         compare(playback.count, 1)
         compare(playback.signalArguments[0][0], "/fixture/book-1.epub")
@@ -244,7 +252,7 @@ TestCase {
     }
     function test_multiFormatBookOpensBiblioWithoutAFilePopup() {
         const ebook = {
-            id: "book", kind: "book", nativeKind: "book", title: "A Clash of Kings", identified: true,
+            id: "book", kind: "book", nativeKind: "book", title: "A Clash of Kings", identified: true, cover:heroBookCover,
             identity: {identityId: "biblio:work"},
             items: [
                 {id: "epub", path: "/fixture/Clash.epub"},
@@ -254,7 +262,8 @@ TestCase {
         }
         model.heroItems = [ebook]
         const hero = findChild(content(), "vaultHomeBillboard")
-        tryVerify(() => !!findChild(hero, "featuredPrimaryAction_0"))
+        tryVerify(() => hero.row.id === "book" && !!findChild(hero, "featuredPrimaryAction_0"))
+        wait(100)
         mouseClick(findChild(hero, "featuredPrimaryAction_0"))
         verify(!findChild(page, "vaultExtrasDialog").opened)
         compare(playback.count, 0)
@@ -465,6 +474,7 @@ TestCase {
         const hero = findChild(home, "vaultHomeBillboard")
         const shelf = findChild(home, "vaultShelfRail_book")
         tryCompare(shelf, "count", 12)
+        tryVerify(() => hero.rows.length === 3)
         hero.currentIndex = 1
         tryCompare(hero, "currentIndex", 1)
         shelf.currentIndex = 5
@@ -481,6 +491,7 @@ TestCase {
         model.allItems = model.books.concat(model.movies)
         model.heroItems = model.books.slice(0, 3).concat([movie])
         tryCompare(shelf, "count", 13)
+        tryVerify(() => hero.rows.length === 4)
         compare(content(), home)
         compare(hero.currentIndex, 1)
         compare(hero.row.id, "book-1")
@@ -504,7 +515,8 @@ TestCase {
         model.refreshLocal()
         verify(model.indexing)
         verify(model.localShelvesUpdating)
-        verify(model.shows.length > 0)
+        tryVerify(() => model.shows.length > 0)
+        verify(model.localShelvesUpdating)
         verify(model.shows.length < 120)
         compare(content().kindRows.show.length, model.shows.length)
         tryCompare(model, "localShelvesUpdating", false)
@@ -517,9 +529,9 @@ TestCase {
         library.scanning = true
         library.counts = Array.from({length: 240}, () => 0)
         model.refreshLocal()
+        tryVerify(() => model.shows.length > 0)
         const initialCount = model.shows.length
-        verify(initialCount > 0)
-        library.firstCover = "file:///new-cover.jpg"
+        library.firstCover = suite.secondShelfCover
         for (let number = 0; number < 4; ++number) {
             library.revision++
             library.changed()
@@ -528,7 +540,8 @@ TestCase {
         tryVerify(() => model.shows.length > initialCount)
         verify(model.localShelvesUpdating)
         verify(model.shows.length < 240)
-        compare(model.shows[0].cover, library.firstCover)
+        tryVerify(() => model.shows[0].cover === library.firstCover)
+        compare(model.shows[0].seriesKey, "show-0")
         tryCompare(model, "localShelvesUpdating", false)
         compare(model.shows.length, 240)
     }
@@ -852,7 +865,7 @@ TestCase {
     function test_extrasExplicitTargetAndSupplementalOpen() {
         const library=createTemporaryObject(admissionLibraryComponent,suite,{cardVisible:false})
         model.library=library
-        model.shows=[{seriesKey:"show-group",kind:"show",title:"The Wire"}]
+        model.allItems=[{seriesKey:"show-group",kind:"show",title:"The Wire",items:[]}]
         page.fileExtras({seriesKey:"extra-group",nativeKind:"video"})
         const dialog=findChild(page,"vaultExtrasDialog")
         tryCompare(dialog,"opened",true)
@@ -870,9 +883,9 @@ TestCase {
             "show-attached":[{id:"supplement",title:"Featurette",path:"/fixture/extra.mkv",supplemental:true,away:false}]
         }
         model.library=library
-        model.shows=[
-            {id:"empty",seriesKey:"show-empty",title:"Empty Show",kind:"show",supplementalCount:0},
-            {id:"attached",seriesKey:"show-attached",title:"The Wire",kind:"show",supplementalCount:1}
+        model.allItems=[
+            {id:"empty",seriesKey:"show-empty",title:"Empty Show",kind:"show",supplementalCount:0,items:[]},
+            {id:"attached",seriesKey:"show-attached",title:"The Wire",kind:"show",supplementalCount:1,items:[]}
         ]
         page.showView("match","")
         verify(findChild(page,"vaultShowExtras_empty") === null,"Empty shows have no supplemental-files entry")
@@ -898,10 +911,12 @@ TestCase {
         compare(findChild(page,"vaultShowExtras_imdb:tt1002").accessibleName,"2 supplemental files for Show 2")
         library.reads=({});library.extrasReads.count=0
         for(let i=0;i<20;++i) {
-            library.browseArtworkReady("show-1","file:///ready-"+i+".jpg")
+            library.browseArtworkReady("show-1", i < 19 ? suite.shelfCover : suite.secondShelfCover)
             progress.changed()
         }
-        tryVerify(function() { return model.shows[1].cover === "file:///ready-19.jpg" })
+        tryVerify(function() {
+            return model.shows.some(row => row.seriesKey === "show-1" && row.cover === suite.secondShelfCover)
+        })
         compare(Object.keys(library.reads).length,0)
         compare(library.extrasReads.count,0)
         verify(!!findChild(page,"vaultShowExtras_imdb:tt1001"))
@@ -912,8 +927,10 @@ TestCase {
         compare(findChild(page,"vaultShowExtras_imdb:tt1002").accessibleName,"1 supplemental file for Show 2")
         compare(library.extrasReads.count,0)
         library.reads=({})
-        progress.changed();library.browseArtworkReady("show-2","file:///remaining.jpg")
-        tryVerify(function() { return model.shows[2].cover === "file:///remaining.jpg" })
+        progress.changed();library.browseArtworkReady("show-2",suite.secondShelfCover)
+        tryVerify(function() {
+            return model.shows.some(row => row.seriesKey === "show-2" && row.cover === suite.secondShelfCover)
+        })
         compare(Object.keys(library.reads).length,0)
         compare(library.extrasReads.count,0)
         mouseClick(findChild(page,"vaultShowExtras_imdb:tt1002"))

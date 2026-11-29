@@ -6,6 +6,9 @@ TestCase {
     id: suite
     name: "VaultLibraryAdapterUpdates"
     when: windowShown
+    readonly property string cover: String(Qt.resolvedUrl("../../comicreader_fixtures/page-150x300.png"))
+    readonly property string alternateCover: String(Qt.resolvedUrl("../../comicreader_fixtures/page-200x300.png"))
+    readonly property string invalidCover: String(Qt.resolvedUrl("../../fixtures/vault/media/not-a-video.mp4"))
     property var adapter
     property var library
     property var progress
@@ -26,7 +29,8 @@ TestCase {
             property string scanningRoot: "/private/stories"
             property var reads: ({})
             property string movieTitle: "A film"
-            property string movieCover: "file:///initial.jpg"
+            property string movieCover: suite.cover
+            property bool movieAway: false
             property bool audiobookEnabled: false
             function cancelScan() { ++cancelCalls }
             function count(name) { reads[name] = (reads[name] || 0) + 1 }
@@ -38,7 +42,7 @@ TestCase {
                     return [{key:"comic",kind:"comic",title:"An indexed comic"}]
                 }
                 return kind === "video" ? [{key:"film",kind:"video",identityId:"imdb:tt1234",identSource:"IMDB",identityTitle:movieTitle,identityType:"movie",identityYear:2020,coverUrl:movieCover,synopsis:"Synopsis"}]
-                    : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:"file:///book.jpg"}]
+                    : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:suite.cover}]
                     : kind === "audio" && audiobookEnabled
                         ? [{key:"vault-audio",kind:"audio",audiobook:true,title:"A story"}] : []
             }
@@ -47,7 +51,10 @@ TestCase {
                 var rows = [{id:key+"-file",kind:kind,path:"/fixture/"+key,size:10,mtimeMs:1000,durationSec:600,
                              identityRating:8.2,identityGenres:"Drama",identityId:key==="film"?"imdb:tt1234":"book:1",
                              identityTitle:key==="film"?movieTitle:"A book"}]
-                if (key === "film") rows.push({id:"extra-file",kind:kind,path:"/fixture/Extra",extra:true})
+                if (key === "film") {
+                    rows[0].away = movieAway
+                    rows.push({id:"extra-file",kind:kind,path:"/fixture/Extra",extra:true,away:movieAway})
+                }
                 if (key === "vault-audio") return [{id:"local-audio",kind:"audio",path:"/fixture/story.mp3"}]
                 return rows
             }
@@ -82,9 +89,9 @@ TestCase {
                 return workCached && id === "story" ? {
                     id:id, title:"A story", series:[{id:"stories",name:"Stories",numberText:"4"}],
                     recordings:[
-                        {narrators:["A Reader","Castmate"],coverUrl:"https://example.invalid/cast.jpg"},
-                        {narrators:["A Reader"],coverUrl:"https://example.invalid/reader.jpg"},
-                        {narrators:["A Reader"],coverUrl:"https://example.invalid/reissue.jpg"}]
+                        {narrators:["A Reader","Castmate"],coverUrl:suite.invalidCover},
+                        {narrators:["A Reader"],coverUrl:suite.alternateCover},
+                        {narrators:["A Reader"],coverUrl:suite.cover}]
                 } : {}
             }
         }
@@ -117,7 +124,8 @@ TestCase {
         progress = createTemporaryObject(progressComponent,suite)
         service = createTemporaryObject(serviceComponent,suite)
         adapter = createTemporaryObject(adapterComponent,suite,{library:library,progressStore:progress,homeServers:service})
-        tryVerify(function() { return adapter.allItems.length === 2 })
+        tryVerify(function() { return adapter.allItems.length === 2 && adapter.readyShelfTitleCount === 2 })
+        tryVerify(function() { return !adapter.shelfArtworkChecking })
         library.reads = ({}); service.reads = 0
     }
     function noLibraryReads() { compare(Object.keys(library.reads).length,0); compare(service.reads,0) }
@@ -126,18 +134,19 @@ TestCase {
         adapter.audiobookCatalog = catalog
         library.audiobookEnabled = true
         library.changed()
-        tryVerify(() => adapter.audiobooks.length === 1)
-        compare(adapter.audiobooks[0].cover, "")
+        tryVerify(() => adapter.allItems.some(row => row.audiobook))
+        compare(adapter.audiobooks.length, 0)
         compare(library.reads.audiobookCopy, 1)
         const film = adapter.movies[0]
         catalog.titleCached = true
         catalog.revisionChanged()
         tryVerify(() => catalog.searches >= 2)
-        compare(adapter.audiobooks[0].cover, "")
+        compare(adapter.audiobooks.length, 0)
         catalog.workCached = true
         catalog.revisionChanged()
-        tryVerify(() => adapter.audiobooks[0].cover === "https://example.invalid/reader.jpg")
-        compare(adapter.audiobooks[0].coverCandidates, ["https://example.invalid/reissue.jpg"])
+        tryVerify(() => adapter.audiobooks.length === 1 && adapter.audiobooks[0].cover === suite.alternateCover)
+        const projectedAudio = adapter.allItems.find(row => row.audiobook)
+        compare(projectedAudio.coverCandidates, [suite.cover])
         compare(adapter.audiobooks[0].identity.coverUrl, adapter.audiobooks[0].cover)
         verify(adapter.movies[0] === film)
         compare(library.reads.audiobookCopy, 1)
@@ -149,7 +158,7 @@ TestCase {
         const reopened = createTemporaryObject(adapterComponent, suite,
             {library:library,audiobookCatalog:catalog,progressStore:progress,homeServers:service})
         tryVerify(() => reopened.audiobooks.length === 1)
-        compare(reopened.audiobooks[0].cover, "https://example.invalid/reader.jpg")
+        compare(reopened.audiobooks[0].cover, suite.alternateCover)
     }
     function test_deferredComicsStayOutOfSearchAndHidden() {
         library.changed()
@@ -199,18 +208,53 @@ TestCase {
         const hidden = adapter.hiddenItems
         for (let i=0;i<20;++i) {
             library.browseArtResolved("film")
-            library.browseArtworkReady("film","file:///poster-"+i+".jpg")
+            library.browseArtworkReady("film", i < 19 ? suite.invalidCover : suite.alternateCover)
         }
-        tryVerify(function() { return adapter.movies[0].cover === "file:///poster-19.jpg" })
+        tryVerify(function() { return adapter.movies[0].cover === suite.alternateCover })
         noLibraryReads()
         compare(adapter.movies[0].runtimeText,"10m")
         compare(adapter.movies[0].imdbRating,8.2)
         compare(adapter.movies[0].genres,"Drama")
-        compare(adapter.movies[0].identity.coverUrl,"file:///poster-19.jpg")
-        compare(adapter.heroItems.find(row=>row.kind==="movie").cover,"file:///poster-19.jpg")
+        compare(adapter.movies[0].identity.coverUrl,suite.alternateCover)
         verify(adapter.books === books)
         verify(adapter.unmatchedItems === unmatched)
         verify(adapter.hiddenItems === hidden)
+    }
+    function test_invalidCoverAndDelayedArtworkLeaveIndexedRowsAccessible() {
+        library.personalPathsChanged()
+        library.movieCover = suite.invalidCover
+        library.changed()
+        tryVerify(() => !adapter.busy && adapter.books.length === 1)
+        compare(adapter.movies.length, 0)
+        compare(adapter.counts.movies, 0)
+        compare(adapter.readyShelfTitleCount, 1)
+        const row = adapter.search("film", "all", "")[0]
+        compare(row.seriesKey, "film")
+        compare(row.items[0].path, "/fixture/film")
+
+        // A backend notification can carry a source before the image decoder accepts it.
+        library.browseArtworkReady("film", suite.alternateCover)
+        adapter.flushArtwork()
+        compare(adapter.movies.length, 0)
+        verify(adapter.shelfArtworkChecking)
+        tryVerify(() => adapter.counts.movies === 1)
+        compare(adapter.movies[0].cover, suite.alternateCover)
+        compare(adapter.rowsForKind("movie"), adapter.movies)
+        compare(adapter.readyShelfTitleCount, 2)
+        compare(adapter.movies[0].items[0].path, "/fixture/film")
+    }
+    function test_cachedArtworkSurvivesOfflineRescan() {
+        const movie = adapter.movies[0]
+        library.scanning = true
+        library.movieAway = true
+        library.changed()
+        tryVerify(() => adapter.movies.length === 1 && adapter.movies[0].offline)
+        compare(adapter.movies[0].cover, movie.cover)
+        compare(adapter.movies[0].id, movie.id)
+        compare(adapter.readyShelfTitleCount, 2)
+        library.scanning = false
+        tryCompare(adapter, "busy", false)
+        compare(adapter.counts.movies, 1)
     }
     function test_progressBurstRejoinsAndClearsDeletedProgress() {
         progress.records = {"book-file":{id:"book-file",progress:0.4,updatedAt:10,resume:{path:"/fixture/book",chapterTitle:"Chapter 2"}}}
@@ -243,22 +287,22 @@ TestCase {
         library.changed()
         library.browseArtworkReady("film","file:///obsolete.jpg")
         adapter.artworkTimer.triggered()
-        compare(adapter.movies[0].cover,"file:///initial.jpg")
+        compare(adapter.movies[0].cover,suite.cover)
         compare(Object.keys(library.reads).length,0)
         tryVerify(function() { return adapter.movies[0].title==="Revised film" })
-        compare(adapter.movies[0].cover,"file:///initial.jpg")
+        compare(adapter.movies[0].cover,suite.cover)
     }
     function test_personalChoicesRetireCachedArtworkBeforeRefresh() {
-        compare(adapter.movies[0].cover, "file:///initial.jpg")
+        compare(adapter.movies[0].cover, suite.cover)
         library.browseArtworkReady("film", "file:///pending.jpg")
         library.movieCover = ""
         library.changed()
         library.personalPathsChanged()
         compare(adapter.movies.length, 0)
         compare(Object.keys(adapter.pendingArtwork).length, 0)
-        tryVerify(function() { return adapter.movies.length === 1 })
-        compare(adapter.movies[0].cover, "")
-        compare(adapter.heroItems.find(row => row.kind === "movie").cover, "")
+        tryVerify(function() { return adapter.allItems.some(row => row.kind === "movie") })
+        compare(adapter.allItems.find(row => row.kind === "movie").cover, "")
+        compare(adapter.movies.length, 0)
     }
     function test_profileSwitchRetiresRemoteRowsBeforeQueuedProgress() {
         progress.changed()
@@ -271,8 +315,8 @@ TestCase {
         library.browseArtworkReady("film","file:///obsolete.jpg")
         const replacement=createTemporaryObject(libraryComponent,suite,{movieTitle:"Replacement"})
         adapter.library=replacement
-        tryVerify(function() { return adapter.movies[0].title==="Replacement" })
-        compare(adapter.movies[0].cover,"file:///initial.jpg")
+        tryVerify(function() { return adapter.movies.length === 1 && adapter.movies[0].title==="Replacement" })
+        compare(adapter.movies[0].cover,suite.cover)
         replacement.reads=({})
         progress.changed();replacement.browseArtworkReady("film","file:///pending.jpg")
         adapter.destroy();adapter=null;wait(30)

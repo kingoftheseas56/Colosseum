@@ -30,6 +30,8 @@ Item {
     property real artworkRatio: card.squareArtwork ? 1 : card._m.posterRatio
     property string artworkObjectName: ""
     property bool artworkEnabled: true
+    property size artworkDecodeSize: Qt.size(0, 0)
+    readonly property bool artworkReady: art.ready
     // optional source attribution, revealed bottom-right on gallery hover only (Theatre supplies "IMDb").
     property string hoverSourceText: ""
     property bool showRating: true
@@ -150,7 +152,8 @@ Item {
             visible: !card.skeleton
             anchors.fill: parent
             radius: card._m.posterRadius
-            revealDuration: card._m.imageRevealDuration
+            revealDuration: card.artworkDecodeSize.width ? 0 : card._m.imageRevealDuration
+            decodeSize: card.artworkDecodeSize
             hovered: card.effectiveHovered
             sources: card.artworkEnabled ? card.coverCandidates : []
             fitArtwork: card.fitArtwork

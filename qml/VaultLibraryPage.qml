@@ -30,10 +30,12 @@ FocusScope {
     readonly property bool cardVisible: admission.modalOpen
     readonly property bool sourcesOpen: sources.open
     readonly property bool searchViewActive: searchQuery.trim().length > 0
-    readonly property bool hasHomeShelves: itemCount > 0 || adapter.heroItems.length > 0 || adapter.continueItems.length > 0
+    readonly property bool hasHomeShelves: (adapter.readyShelfTitleCount ?? itemCount) > 0
+        || adapter.heroItems.length > 0 || adapter.continueItems.length > 0
+    readonly property var allShows: adapter.allItems.filter(row => row.kind === "show")
     readonly property bool updatingEmptyShelves: !hasHomeShelves
         && adapter.roots.length > 0 && adapter.localShelvesUpdating
-    readonly property string libraryStatus: adapter.indexingStatus
+    readonly property string libraryStatus: adapter.indexingStatus || adapter.shelfArtworkStatus
         || (updatingEmptyShelves ? qsTr("Loading Vault library…") : "")
     readonly property bool scanStripVisible: libraryStatus.length > 0 && !folderPicker.active
     readonly property var searchRows: adapter.search(searchQuery, "all", currentView === "server" ? currentServer : "")
@@ -390,7 +392,7 @@ FocusScope {
     function showExtras(show) { extrasDialog.sourceRow = null; extrasDialog.show = show; extrasDialog.open() }
     function showsWithSupplementalFiles() {
         const result = []
-        const shows = root.adapter.shows || []
+        const shows = root.allShows
         for (let i = 0; i < shows.length; ++i) {
             const show = shows[i]
             const count = Number(show.supplementalCount) || 0
@@ -629,7 +631,7 @@ FocusScope {
         id: extrasDialog; objectName: "vaultExtrasDialog"
         property var sourceRow: null
         property var show: null
-        readonly property var listRows: sourceRow ? root.adapter.shows : show ? root.adapter.extrasForShow(show) : []
+        readonly property var listRows: sourceRow ? root.allShows : show ? root.adapter.extrasForShow(show) : []
         anchors.centerIn: parent; width: Math.min(560, root.width - 48); height: Math.min(440, root.height - 48)
         modal: true
         title: sourceRow ? qsTr("File as extras under a show") : qsTr("Supplemental files · %1").arg(show ? show.title : "")
@@ -638,7 +640,7 @@ FocusScope {
             anchors.fill: parent; contentWidth: availableWidth
             Column {
                 width: parent.width; spacing: 10
-                Text { width: parent.width; visible: extrasDialog.sourceRow && !root.adapter.shows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
+                Text { width: parent.width; visible: extrasDialog.sourceRow && !root.allShows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
                 Repeater {
                     model: extrasDialog.listRows
                     delegate: VaultLibraryButton {
