@@ -28,7 +28,7 @@ Item {
         }
 
         function test_listIsStandardPagesOnly() {
-            compare(world.shown.length, 20)
+            compare(world.shown.length, 22)
             verify(!world.shown.some(function(e) { return e.name === "Cosmere" }), "Cosmere is a Tribute only")
             compare(world.tributes.length, 4)
         }
@@ -51,8 +51,8 @@ Item {
         }
         function test_everyMarkFileLoads() {
             const ledger = findChild(world, "universesLedger")
-            tryVerify(function() { return ledger.children.length > 20 })
-            for (let i = 0; i < 20; ++i) {
+            tryVerify(function() { return ledger.children.length > 22 })
+            for (let i = 0; i < 22; ++i) {
                 // Art is requested around the viewport. Visit every banner
                 // instead of requiring offscreen artwork to load at startup.
                 const row = ledger.children[i]
@@ -77,13 +77,13 @@ Item {
             // a tab is what a universe PRIMARILY is: Avatar holds novels but is a series
             strip.tabRequested("books")
             compare(world.shown.map(function(e) { return e.name }).join("|"),
-                    "Dune|Harry Potter|Lord of the Rings|Percy Jackson|Sherlock Holmes|A Song of Ice and Fire|The Witcher")
+                    "Dexter|Dune|Harry Potter|Lord of the Rings|Percy Jackson|Sherlock Holmes|Slow Horses|A Song of Ice and Fire|The Witcher")
             strip.tabRequested("series")
             verify(world.shown.some(function(e) { return e.name === "Avatar: The Last Airbender" }))
             verify(world.shown.some(function(e) { return e.name === "A Song of Ice and Fire" }),
                    "a direct adaptation stands under both of its labels")
             strip.tabRequested("all")
-            compare(world.shown.length, 20)
+            compare(world.shown.length, 22)
         }
         function test_bannerOpensItsStandardPage() {
             const ledger = findChild(world, "universesLedger")

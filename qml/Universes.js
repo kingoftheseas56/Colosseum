@@ -1177,7 +1177,10 @@ var MARKS = {
     "Star Wars":                  ["star-wars.png", "wide"],
     "Studio Ghibli":              ["studio-ghibli.svg", "wide"],
     "Weekly Shonen Jump":         ["shonen-jump.png", "wide"],
-    "The Witcher":                ["the-witcher.png", "wide"]
+    "The Witcher":                ["the-witcher.png", "wide"],
+    // Series title marks, restored from the Arc 58 Dexter + Slow Horses polish pack.
+    "Dexter":                     ["dexter.svg", "wide"],
+    "Slow Horses":                ["slow-horses.png", "wide"]
 };
 // WHAT A UNIVERSE PRIMARILY IS (Hemanth 2026-10-05): the filter strip in the Universes world
 // classifies, it does not inventory. "I click books and I see Avatar ... it is primarily a TV
@@ -1212,14 +1215,15 @@ var PRIMARY = {
 
 // The content bundle can replace MARKS at runtime. Colour follows the actual artwork file.
 var COLORED_MARKS = new Set([
-    "dc.png", "dragon-ball.png", "jurassic-park.png", "marvel.png",
+    "dc.png", "dexter.svg", "dragon-ball.png", "jurassic-park.png", "marvel.png",
     "one-piece.png", "shonen-jump.png", "star-trek.png"
 ]);
 
 function markFor(name) {
     var m = MARKS[name];
     var rawLogo = m ? ("../assets/universes/marks/" + m[0]) : "";
-    return m ? { logo: /^https:\/\//.test(m[0]) ? m[0] : (typeof ContentApi !== "undefined" ? ContentApi.asset(rawLogo) : rawLogo),
+    // A published content package may not carry a newly bundled mark yet: use the app's own file.
+    return m ? { logo: /^https:\/\//.test(m[0]) ? m[0] : ((typeof ContentApi !== "undefined" ? ContentApi.asset(rawLogo) : rawLogo) || rawLogo),
                  shape: m[1], colored: COLORED_MARKS.has(m[0]) } : { logo: "", shape: "", colored: false };
 }
 
@@ -1712,6 +1716,9 @@ var shelfOverlays = {
 // Bundled values above are the offline starter snapshot.
 var bundledNativePages = universes.concat(archive).filter(function(entry) { return !!entry.standardPage; });
 var bundledPrimary = PRIMARY;
+var bundledMarks = MARKS;
+// Published stand-ins the app has since replaced with the real mark.
+var RETIRED_MARKS = ["slow-horses.svg"];
 
 function syncContent() {
     if (typeof ContentApi === "undefined") return;
@@ -1736,6 +1743,10 @@ function syncContent() {
         else universes.push(bundled);
         if (!PRIMARY[bundled.name] && bundledPrimary[bundled.name])
             PRIMARY[bundled.name] = bundledPrimary[bundled.name];
+        var publishedMark = MARKS[bundled.name];
+        if (bundledMarks[bundled.name]
+                && (!publishedMark || RETIRED_MARKS.indexOf(publishedMark[0]) >= 0))
+            MARKS[bundled.name] = bundledMarks[bundled.name];
     }
 }
 if (typeof ContentApi !== "undefined") ContentApi.register(syncContent);

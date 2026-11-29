@@ -64,7 +64,8 @@ TestCase {
                 { name: "Lord of the Rings", category: "saga", sagaGrid: { works: [] } },
                 { name: "A Song of Ice and Fire", category: "saga", sagaGrid: { works: [] } }
             ],
-            PRIMARY: { "Percy Jackson": ["books", "series"] }
+            PRIMARY: { "Percy Jackson": ["books", "series"] },
+            MARKS: { "Slow Horses": ["slow-horses.svg", "wide"], "Dune": ["dune.png", "wide"] }
         } }
         ContentApi.reload()
         var roster = Universes.worldRoster([{ extensionId: "fixture.percy", name: "Percy Jackson" }])
@@ -77,6 +78,9 @@ TestCase {
             compare(Universes.configFor(name).standardPage, "wizarding", name)
         }
         compare(Universes.configFor("Percy Jackson").blurb, "Refreshed description")
+        // an older package neither drops a bundled mark nor brings the retired stand-in back
+        verify(Universes.markFor("Dexter").logo.indexOf("marks/dexter.svg") >= 0)
+        verify(Universes.markFor("Slow Horses").logo.indexOf("marks/slow-horses.png") >= 0)
         verify(Universes.filterRoster(roster, "books").some(function(entry) { return entry.name === "Slow Horses" }))
         compare(roster.find(function(entry) { return entry.name === "One Piece" }).page, "saga")
     }
