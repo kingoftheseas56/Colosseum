@@ -641,7 +641,11 @@ TestCase {
         const input=findChild(page,"vaultIgnorePatterns")
         input.text="*.tmp"
         mouseClick(findChild(sheet,"vaultCancelIgnorePatterns")); compare(sheet.editingIgnore,false)
-        mouseClick(findChild(sheet,"vaultSourcesConnectServer")); compare(connect.count,1); compare(page.sourcesOpen,false)
+        mouseClick(findChild(sheet,"vaultSourcesConnectServer"))
+        compare(connect.count,1)
+        verify(page.sourcesOpen)
+        page.handleBack()
+        verify(!page.sourcesOpen)
     }
     function test_forgetConfirmationEscapeStaysInSources() {
         mouseClick(findChild(page,"vaultsourcesTile")); wait(260)
