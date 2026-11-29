@@ -1,4 +1,5 @@
 #include "VaultIndex.h"
+#include "VaultTrace.h"
 
 #include "VaultInterpretation.h"
 #include "VaultKit.h" // CancellationToken
@@ -265,6 +266,9 @@ VaultIndex::VaultIndex(const QString& dbPath, QObject* parent)
     m_db.setDatabaseName(dbPath);
     if (m_db.open() && !ensureSchema())
         m_db.close(); // a newer-owned or unreadable schema fails closed — isOpen() stays false
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("index.open"),
+            {{"success", m_db.isOpen()}, {"driverErrorType", int(m_db.lastError().type())}});
 }
 
 VaultIndex::~VaultIndex()

@@ -3,6 +3,7 @@
 #include "VaultConfig.h"
 #include "VaultEnricher.h"
 #include "VaultKit.h"
+#include "VaultTrace.h"
 #include "player/MediaAdmissionProbe.h"
 
 #include <QDateTime>
@@ -56,6 +57,7 @@ struct Result {
     std::optional<VaultEnricher::BookFacts> book;
     std::optional<MediaAdmissionProbe::Result> admission;
     QString localPoster;
+    qint64 probeMs = 0;
 };
 
 bool merge(FileRow& current, const Result& result)
@@ -239,8 +241,12 @@ void VaultShelfEnrichment::runBatch()
     m_cancel = cancel;
     for (const auto& file : files)
         m_inFlight.insert(file.id, file);
+    const bool tracing = VaultTrace::enabled();
+    if (tracing)
+        VaultTrace::event(QStringLiteral("artwork.probe_batch_start"),
+            {{"kind", books ? "book" : "video"}, {"files", files.size()}, {"queued", m_pending.size()}});
     auto* watcher = new QFutureWatcher<QList<Result>>(this);
-    connect(watcher, &QFutureWatcher<QList<Result>>::finished, this, [this, watcher, cancel] {
+    connect(watcher, &QFutureWatcher<QList<Result>>::finished, this, [this, watcher, cancel, tracing] {
         const auto results = watcher->result();
         watcher->deleteLater();
         m_cancel.reset();
@@ -251,9 +257,21 @@ void VaultShelfEnrichment::runBatch()
             QStringList readyGroups;
             for (const auto& result : results) {
                 auto current = m_index->rowForId(result.file.id);
-                if (!sameFile(current, result.file) || current.away)
+                if (!sameFile(current, result.file) || current.away) {
+                    if (tracing)
+                        VaultTrace::event(QStringLiteral("artwork.probe_discarded"),
+                            {{"fileId", result.file.id}, {"groupKey", result.file.groupKey}, {"reason", "stale-location"}});
                     continue;
-                if (merge(current, result))
+                }
+                const bool changed = merge(current, result);
+                if (tracing)
+                    VaultTrace::event(QStringLiteral("artwork.probe_result"),
+                        {{"fileId", current.id}, {"groupKey", current.groupKey}, {"rootPath", current.rootPath},
+                         {"path", current.path}, {"kind", current.kind}, {"admissionVerdict", current.admissionVerdict},
+                         {"bookFacts", result.book && result.book->ok}, {"localPoster", !result.localPoster.isEmpty()},
+                         {"hasCover", !current.coverRef.isEmpty()}, {"errorState", current.errorState},
+                         {"changed", changed}, {"durationMs", result.probeMs}});
+                if (changed)
                     updates.append(current);
                 if (current.admissionVerdict == QLatin1String("Admitted")) {
                     if (current.coverRef.isEmpty())
@@ -262,17 +280,25 @@ void VaultShelfEnrichment::runBatch()
                         readyGroups.append(current.groupKey);
                 }
             }
-            if (updates.isEmpty() || m_index->upsertMany(updates)) {
+            const bool saved = updates.isEmpty() || m_index->upsertMany(updates);
+            if (tracing)
+                VaultTrace::event(QStringLiteral("artwork.probe_batch_finished"),
+                    {{"results", results.size()}, {"updates", updates.size()}, {"saved", saved},
+                     {"videoMatchReady", readyGroups.size()}, {"missingPosters", missingPosters.size()}});
+            if (saved) {
                 for (const auto& row : missingPosters)
                     m_attempted.insert(row.id, row);
                 if (!readyGroups.isEmpty())
                     emit videoReady(readyGroups);
             }
+        } else if (tracing) {
+            VaultTrace::event(QStringLiteral("artwork.probe_batch_cancelled"),
+                {{"cancelled", cancel->isCancelled()}, {"awaitingPolicy", m_index->isPreparingPersonalPaths()}});
         }
         schedule();
         if (!busy() && !m_stopped) emit drained();
     });
-    watcher->setFuture(QtConcurrent::run([files = std::move(files), cancel, syntheticRoots,
+    watcher->setFuture(QtConcurrent::run([files = std::move(files), cancel, syntheticRoots, tracing,
                                          personal = m_index->personalPaths()] {
         QList<Result> results;
         for (const auto& file : files) {
@@ -283,6 +309,8 @@ void VaultShelfEnrichment::runBatch()
                 continue;
             Result result;
             result.file = file;
+            QElapsedTimer timer;
+            if (tracing) timer.start();
             if (isBook(file)) {
                 result.book = VaultEnricher::readBookFacts(file.path);
             } else {
@@ -294,6 +322,7 @@ void VaultShelfEnrichment::runBatch()
                     result.localPoster = VaultEnricher::findLocalArtwork(folder, personal, cancel.get());
                 }
             }
+            if (tracing) result.probeMs = timer.elapsed();
             if (!cancel->isCancelled() && stillOnDisk(file))
                 results.append(std::move(result));
         }

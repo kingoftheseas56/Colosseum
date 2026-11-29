@@ -3,6 +3,7 @@
 #include "VaultCacheKey.h"
 #include "VaultPosterFetcher.h"
 #include "VaultThumbnailer.h"
+#include "VaultTrace.h"
 
 #include <QUrl>
 
@@ -18,6 +19,14 @@ VaultArtworkResolver::VaultArtworkResolver(VaultThumbnailer* thumbnailer, VaultP
 
 QString VaultArtworkResolver::resolve(const RowFacts& facts)
 {
+    const bool tracing = VaultTrace::enabled();
+    auto report = [&](const char* decision, const QString& thumbKey = {}) {
+        if (tracing)
+            VaultTrace::event(QStringLiteral("artwork.resolve"),
+                {{"rowKey", facts.rowKey}, {"groupKey", facts.rowKey}, {"kind", facts.kind},
+                 {"path", facts.path}, {"identityId", facts.identityId}, {"decision", decision},
+                 {"hasPoster", !facts.posterUrl.isEmpty()}, {"thumbKey", thumbKey}, {"priority", facts.priority}});
+    };
     // Rung 1: locked pick — reserved. No source exists yet for a user-locked image
     // ref, so this rung is an explicit, permanent no-op this slice; a later slice
     // fills it in without disturbing the rungs below.
@@ -27,6 +36,7 @@ QString VaultArtworkResolver::resolve(const RowFacts& facts)
     // class receives it as-is — it never re-derives cover refs itself.
     if (!facts.localRef.isEmpty()) {
         m_pendingRows.remove(facts.rowKey);
+        report("local-artwork");
         return facts.localRef;
     }
 
@@ -46,10 +56,12 @@ QString VaultArtworkResolver::resolve(const RowFacts& facts)
         // drive letter looks exactly like a URI scheme) — an Image with no error but no picture.
         if (!cached.isEmpty()) {
             m_pendingRows.remove(facts.rowKey);
+            report("poster-cache");
             return QUrl::fromLocalFile(cached).toString();
         }
         m_pendingPosterRowKeys[facts.identityId].insert(facts.rowKey);
         m_pendingRows.insert(facts.rowKey, facts);
+        report("poster-demand");
         m_posterFetcher->requestPoster(facts.identityId, facts.posterUrl, facts.priority);
         // Miss: fall through to rung 4 rather than block on the async fetch.
     }
@@ -60,20 +72,26 @@ QString VaultArtworkResolver::resolve(const RowFacts& facts)
         const QString cached = m_thumbnailer->cachedThumbPath(facts.path, facts.size, facts.mtimeMs);
         // Same bare-path-to-URL crossing as rung 3 above (VaultThumbnailer's own contract/test is
         // a bare path too) — QUrl::fromLocalFile, not a plain return.
-        if (!cached.isEmpty())
+        if (!cached.isEmpty()) {
+            report("thumbnail-cache");
             return QUrl::fromLocalFile(cached).toString();
+        }
         const QString key = VaultCacheKey::make(facts.path, facts.size, facts.mtimeMs);
         m_pendingThumbRowKeys[key].insert(facts.rowKey);
         m_pendingRows.insert(facts.rowKey, facts);
+        report("thumbnail-demand", key);
         m_thumbnailer->requestThumb(facts.path, facts.size, facts.mtimeMs, facts.durationSec);
     }
 
     // Rung 5: typographic — the caller paints its own fallback for "".
+    report("fallback");
     return QString();
 }
 
 void VaultArtworkResolver::clearPendingRows()
 {
+    if (VaultTrace::enabled() && !m_pendingRows.isEmpty())
+        VaultTrace::event(QStringLiteral("artwork.pending_rows_cleared"), {{"count", m_pendingRows.size()}});
     m_pendingRows.clear();
     m_pendingPosterRowKeys.clear();
     m_pendingThumbRowKeys.clear();
@@ -87,6 +105,9 @@ void VaultArtworkResolver::resolvePendingRows(const QSet<QString>& rowKeys)
         const RowFacts facts = pending.value();
         const QString coverUrl = resolve(facts);
         if (coverUrl.isEmpty()) continue;
+        if (VaultTrace::enabled())
+            VaultTrace::event(QStringLiteral("artwork.row_ready"),
+                {{"rowKey", rowKey}, {"groupKey", rowKey}, {"path", facts.path}, {"identityId", facts.identityId}});
         emit artReady(rowKey, coverUrl);
         emit artResolved(rowKey);
     }

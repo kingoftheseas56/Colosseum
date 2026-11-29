@@ -1,6 +1,7 @@
 #include "VaultThumbnailer.h"
 
 #include "VaultCacheKey.h"
+#include "VaultTrace.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -109,6 +110,9 @@ QString VaultThumbnailer::requestThumb(const QString& path, qint64 size, qint64 
     m_activeKeys.insert(key);
     if (m_jobs.size() >= kMaxInFlight) {
         m_pending.enqueue({key, path, offset});
+        if (VaultTrace::enabled())
+            VaultTrace::event(QStringLiteral("artwork.thumbnail_queued"),
+                {{"thumbKey", key}, {"path", path}, {"queueDepth", m_pending.size()}});
         return QString();
     }
     startJob(key, path, offset);
@@ -122,6 +126,9 @@ void VaultThumbnailer::startJob(const QString& key, const QString& sourcePath, d
     static const QString ffmpeg = findFfmpeg();
     if (ffmpeg.isEmpty()) {
         m_activeKeys.remove(key); // silent fallback: no thumb, same contract as SeekThumbnailer
+        if (VaultTrace::enabled())
+            VaultTrace::event(QStringLiteral("artwork.thumbnail_finished"),
+                {{"thumbKey", key}, {"path", sourcePath}, {"success", false}, {"reason", "ffmpeg-unavailable"}});
         return;
     }
 
@@ -157,6 +164,9 @@ void VaultThumbnailer::startJob(const QString& key, const QString& sourcePath, d
     };
     proc->start(ffmpeg, args);
     stallTimer->start();
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("artwork.thumbnail_started"),
+            {{"thumbKey", key}, {"path", sourcePath}, {"offsetSec", offsetSec}});
 }
 
 void VaultThumbnailer::killJob(QProcess* proc)
@@ -171,6 +181,9 @@ void VaultThumbnailer::killJob(QProcess* proc)
         job.stallTimer->deleteLater();
     m_activeKeys.remove(job.key);
     QFile::remove(job.tmpPath);
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("artwork.thumbnail_finished"),
+            {{"thumbKey", job.key}, {"success", false}, {"reason", "timeout"}});
     pumpQueue();
 }
 
@@ -188,15 +201,21 @@ void VaultThumbnailer::finishJob(QProcess* proc, int exitCode, QProcess::ExitSta
 
     const bool ok = exitCode == 0 && status == QProcess::NormalExit
         && QFileInfo::exists(job.tmpPath) && QFileInfo(job.tmpPath).size() > 0;
+    bool saved = false;
     if (ok) {
         QFile::remove(job.outPath); // clear any stale leftover before the promote-rename
-        if (QFile::rename(job.tmpPath, job.outPath))
-            emit thumbReady(job.key, job.outPath);
-        else
+        saved = QFile::rename(job.tmpPath, job.outPath);
+        if (!saved)
             QFile::remove(job.tmpPath); // honest failure — no half-written file left behind
     } else {
         QFile::remove(job.tmpPath); // dead stream / bad seek offset files nothing, ever
     }
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("artwork.thumbnail_finished"),
+            {{"thumbKey", job.key}, {"success", saved}, {"exitCode", exitCode},
+             {"reason", saved ? "cached" : ok ? "cache-write-failed" : "no-frame"}});
+    if (saved)
+        emit thumbReady(job.key, job.outPath);
     pumpQueue();
 }
 

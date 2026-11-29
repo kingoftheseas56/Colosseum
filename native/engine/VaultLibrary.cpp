@@ -17,6 +17,7 @@
 #include "VaultPosterFetcher.h"
 #include "VaultArtworkResolver.h"
 #include "VaultLocation.h"
+#include "VaultTrace.h"
 #include "DownloadMediaPaths.h"
 
 #include <QCollator>
@@ -151,6 +152,9 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                            VaultIdentity* identity, QString cacheDir, QObject* parent)
     : QObject(parent), m_index(index), m_scanner(scanner), m_config(config), m_identity(identity)
 {
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.ready"),
+            {{"indexOpen", m_index && m_index->isOpen()}, {"rootCount", m_config ? m_config->roots().size() : 0}});
     // Upgrade derived groups from the available index before the first shelf reads it.
     // The archive contents, catalogue matches and exact file IDs remain intact.
     if (m_index && m_config) {
@@ -186,6 +190,8 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         connect(m_index, &VaultIndex::changed, this, [this]() {
             m_artworkResolver->clearPendingRows();
             ++m_revision;
+            if (traceEnabled())
+                VaultTrace::event(QStringLiteral("library.revision"), {{"revision", m_revision}});
             emit changed();
             if (m_identifier && !m_index->isPreparingPersonalPaths())
                 scheduleAutoIdentify();
@@ -193,6 +199,9 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
     }
     if (m_index) {
         connect(m_index, &VaultIndex::personalPathsPrepared, this, [this](bool success) {
+            if (traceEnabled())
+                VaultTrace::event(QStringLiteral("library.policy_ready"),
+                    {{"success", success}, {"resumePublish", m_publishAfterPolicy}});
             if (success && m_identity) {
                 m_identity->setPersonalPaths(m_index->personalPaths());
                 emit identityCeremoniesChanged();
@@ -223,6 +232,9 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         // A finished census: cancelled → clear; otherwise the candidate raises the card.
         connect(m_scanner, &VaultScanner::scanFinished, this,
                 [this](const QString& root, const QVariantList& slices, bool cancelled) {
+                    if (traceEnabled())
+                        VaultTrace::event(QStringLiteral("library.candidate"),
+                            {{"rootPath", root}, {"slices", slices.size()}, {"cancelled", cancelled}});
                     setScanning(false);
                     if (cancelled) {
                         m_candidate.clear();
@@ -239,6 +251,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     const bool first = m_firstFolderIndexing;
                     const bool completionSaved = !first || !published || !scannedUserRoot
                         || m_config->markFolderImportComplete();
+                    if (traceEnabled())
+                        VaultTrace::event(QStringLiteral("library.publication_finished"),
+                            {{"published", published}, {"cancelled", cancelled}, {"scannedUserRoot", scannedUserRoot},
+                             {"firstFolder", first}, {"completionSaved", completionSaved}, {"revision", m_revision}});
                     setScanning(false);
                     setFirstFolderIndexing(false);
                     m_revivalRescanInFlight = false;
@@ -279,6 +295,16 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         }
     });
     m_watcher->refresh();
+}
+
+bool VaultLibrary::traceEnabled() const
+{
+    return VaultTrace::enabled();
+}
+
+void VaultLibrary::traceEvent(const QString& eventName, const QVariantMap& fields) const
+{
+    VaultTrace::event(eventName, fields);
 }
 
 QVariantList VaultLibrary::identityCeremonies() const
@@ -1998,6 +2024,9 @@ void VaultLibrary::setScanning(bool scanning)
     if (m_scanning == scanning)
         return;
     m_scanning = scanning;
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.scanning"),
+            {{"rootPath", m_scanningRoot}, {"scanning", m_scanning}, {"watcherScanning", m_watcherScanning}});
     if (m_watcher) m_watcher->setPublishing(scanning);
     emit scanningChanged();
     emit scanProgressChanged();
@@ -2007,6 +2036,10 @@ void VaultLibrary::setScanActivity(const QString& root, int done, int total, con
 {
     if (m_scanningRoot == root && m_scanDone == done && m_scanTotal == total && m_scanPhase == phase)
         return;
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.scan_progress"),
+            {{"rootPath", root}, {"done", done}, {"total", total}, {"phase", phase},
+             {"scanActive", m_scanning}, {"watcherActive", m_watcherScanning}});
     m_scanningRoot = root;
     m_scanDone = done;
     m_scanTotal = total;
@@ -2019,6 +2052,8 @@ void VaultLibrary::setFirstFolderIndexing(bool first)
     if (first == m_firstFolderIndexing)
         return;
     m_firstFolderIndexing = first;
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.first_folder_indexing"), {{"active", first}});
     emit firstFolderIndexingChanged();
 }
 
@@ -2120,6 +2155,8 @@ void VaultLibrary::openFolderSelection(const QString& pathOrUrl)
     if (cardVisible())
         dismissCard();
     m_selectionRoot = normPath(path);
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.folder_selection_open"), {{"rootPath", m_selectionRoot}});
     m_selectionDraft = m_config->personalPaths();
     readFolderSelection(QDir::cleanPath(path));
 }
@@ -2329,16 +2366,24 @@ bool VaultLibrary::confirmFolderSelection()
         || !folderSelection().value(QStringLiteral("canSave")).toBool())
         return false;
     if (DownloadMediaPaths::moving() && m_selectionDraft != m_config->personalPaths()) {
+        if (traceEnabled())
+            VaultTrace::event(QStringLiteral("library.folder_selection_blocked"),
+                {{"rootPath", m_selectionRoot}, {"reason", "downloads-moving"}});
         m_selectionError = tr("Finish moving downloads before saving exclusions.");
         emit folderSelectionChanged();
         return false;
     }
     if (!m_config->applyFolderSelection(m_selectionRoot, m_selectionDraft)) {
+        if (traceEnabled())
+            VaultTrace::event(QStringLiteral("library.folder_selection_blocked"),
+                {{"rootPath", m_selectionRoot}, {"reason", "config-save-failed"}});
         m_selectionError = tr("Vault could not save these choices. Try again.");
         emit folderSelectionChanged();
         return false;
     }
     const QString confirmed = m_selectionRoot;
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.folder_selection_confirmed"), {{"rootPath", confirmed}});
     m_offeredThisRun.insert(confirmed);
     cancelFolderSelection();
     publishAllConfirmed({confirmed});
@@ -2500,6 +2545,11 @@ void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots)
     }
 
     setFirstFolderIndexing(!confirmed.isEmpty() && !m_config->hasCompletedFolderImport());
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.publish_requested"),
+            {{"rootPath", requestedRoots.value(0)}, {"confirmedRoots", confirmed.size()},
+             {"requestedRoots", requestedRoots.size()}, {"firstFolder", m_firstFolderIndexing},
+             {"awaitingPolicy", m_index && m_index->isPreparingPersonalPaths()}});
     if (m_index && m_index->isPreparingPersonalPaths()) {
         m_publishAfterPolicy = true;
         setScanActivity(confirmed.value(0), 0, 0, QStringLiteral("privacy"));
@@ -2634,6 +2684,9 @@ void VaultLibrary::onRootAvailabilityChanged(const QString& root, bool available
 {
     if (!m_index)
         return;
+    if (traceEnabled())
+        VaultTrace::event(QStringLiteral("library.root_availability"),
+            {{"rootPath", root}, {"available", available}});
 
     if (!available) {
         // The root is gone: preserve every row and every progress identity in place.

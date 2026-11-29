@@ -1,6 +1,7 @@
 #include "VaultThumbnailer.h"
 
 #include "VaultCacheKey.h"
+#include "VaultTrace.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -73,6 +74,9 @@ QString VaultThumbnailer::requestThumb(const QString &path, qint64 size, qint64 
     m_activeKeys.insert(key);
     if (m_asyncInFlight >= kMaxInFlight) {
         m_pending.enqueue({key, path, offset});
+        if (VaultTrace::enabled())
+            VaultTrace::event(QStringLiteral("artwork.thumbnail_queued"),
+                {{"thumbKey", key}, {"path", path}, {"queueDepth", m_pending.size()}});
         return QString();
     }
     startJob(key, path, offset);
@@ -86,6 +90,9 @@ void VaultThumbnailer::startJob(const QString &key, const QString &sourcePath, d
     const QString tmp = out + QStringLiteral(".tmp");
     QFile::remove(tmp);
     ++m_asyncInFlight;
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("artwork.thumbnail_started"),
+            {{"thumbKey", key}, {"path", sourcePath}, {"offsetSec", offsetSec}});
 
     QPointer<VaultThumbnailer> weak(this);
     QtConcurrent::run([weak, key, sourcePath, offsetSec, out, tmp]() {
@@ -116,6 +123,9 @@ void VaultThumbnailer::startJob(const QString &key, const QString &sourcePath, d
                 QFile::remove(out);
                 promoted = QFile::rename(tmp, out);
             }
+            if (VaultTrace::enabled())
+                VaultTrace::event(QStringLiteral("artwork.thumbnail_finished"),
+                    {{"thumbKey", key}, {"success", promoted}, {"reason", promoted ? "cached" : "no-frame-or-cache"}});
             if (!promoted)
                 QFile::remove(tmp);
             else

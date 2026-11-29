@@ -2,6 +2,7 @@
 #include "VaultBookStateMigrator.h"
 #include "VaultLocation.h"
 #include "VaultInterpretation.h"
+#include "VaultTrace.h"
 
 #include <QDir>
 #include <atomic>
@@ -51,11 +52,12 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                       const VaultKit::CancellationToken* cancel,
                       const std::function<bool(const QString&, const QStringList&)>& directoryReady,
                       const std::function<void(bool)>& onEntry = {},
-                      bool deferComicArchives = false)
+                      bool deferComicArchives = false, quint64 generation = 0)
 {
     struct Scope { QString path; int depth; };
     QList<Scope> pending{{root, 0}};
     bool complete = true;
+    const bool tracing = VaultTrace::enabled();
     while (!pending.isEmpty()) {
         if (cancel && cancel->isCancelled()) return false;
         const Scope scope = pending.takeLast();
@@ -65,6 +67,9 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
         if (scope.depth > VaultKit::kMaxWalkDepth || !info.isDir() || !info.isReadable()
             || !VaultKit::isDirectDirectory(info)
             || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume)) {
+            if (tracing)
+                VaultTrace::event(QStringLiteral("scan.directory_inaccessible"),
+                    {{"scanId", generation}, {"rootPath", root}, {"path", scope.path}, {"depth", scope.depth}});
             complete = false;
             continue;
         }
@@ -73,6 +78,8 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
         QStringList children;
         std::error_code error;
         bool directoryComplete = true;
+        qsizetype otherFiles = 0;
+        qsizetype deferredComics = 0;
         fs::directory_iterator it(filesystemPath(scope.path), error), end;
         for (; !error && it != end; it.increment(error)) {
             if (cancel && cancel->isCancelled()) return false;
@@ -94,13 +101,28 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
             const bool recognized = kind != VaultKit::MediaKind::Unknown
                 && (!deferComicArchives || kind != VaultKit::MediaKind::Comic);
             if (recognized) media.append(path);
+            if (tracing && !dir && !recognized) {
+                if (kind == VaultKit::MediaKind::Comic)
+                    ++deferredComics;
+                else
+                    ++otherFiles;
+            }
             if (onEntry) onEntry(recognized);
         }
         if (error || !directoryComplete
             || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume)) {
+            if (tracing)
+                VaultTrace::event(QStringLiteral("scan.directory_incomplete"),
+                    {{"scanId", generation}, {"rootPath", root}, {"path", scope.path},
+                     {"errorCode", error.value()}, {"entryMissing", !directoryComplete}});
             complete = false;
             continue;
         }
+        if (tracing)
+            VaultTrace::event(QStringLiteral("scan.directory_discovered"),
+                {{"scanId", generation}, {"rootPath", root}, {"path", scope.path},
+                 {"recognizedFiles", media.size()}, {"unrecognizedFiles", otherFiles},
+                 {"deferredComics", deferredComics}, {"childDirectories", children.size()}});
         if (!directoryReady(scope.path, media)) return false;
         children.sort(Qt::CaseInsensitive);
         for (auto child = children.crbegin(); child != children.crend(); ++child)
@@ -371,7 +393,7 @@ VaultScanner::RawResult VaultScanner::buildScan(
                     : QDir(root).filePath(relative.section(QLatin1Char('/'), 0, 0));
                 groups[key].append(files);
                 return true;
-            }, onEntry, deferComicArchives);
+             }, onEntry, deferComicArchives, generation);
     }
     if (onWork) onWork(true, 0);
     return buildRows(std::move(r), std::move(groups), c,
@@ -387,6 +409,7 @@ VaultScanner::RawResult VaultScanner::buildRows(
         return r;
     }
     const QString root = r.root;
+    const bool tracing = VaultTrace::enabled();
     qsizetype work = 0;
     auto pace = [&] {
         if (onWork && ++work % 128 == 0) QThread::msleep(1);
@@ -478,6 +501,15 @@ VaultScanner::RawResult VaultScanner::buildRows(
         const bool overridePresent = cls.counts.value(effectiveKind, 0) > 0;
         const VaultKit::MediaKind shelveKind = overridePresent ? effectiveKind : cls.dominant;
         const QString effectiveKindName = VaultKit::kindName(effectiveKind);
+        if (tracing)
+            VaultTrace::event(QStringLiteral("scan.folder_classified"),
+                {{"scanId", r.generation}, {"rootPath", root}, {"path", subtree}, {"files", files.size()},
+                 {"dominantKind", VaultKit::kindName(cls.dominant)}, {"effectiveKind", effectiveKindName},
+                 {"overrideKind", ov}, {"mixed", cls.mixed}, {"loose", loose},
+                 {"comic", cls.counts.value(VaultKit::MediaKind::Comic)},
+                 {"book", cls.counts.value(VaultKit::MediaKind::Book)},
+                 {"video", cls.counts.value(VaultKit::MediaKind::Video)},
+                 {"audio", cls.counts.value(VaultKit::MediaKind::Audio)}});
 
         // Vault ux uplift S16: capture the RAW name's year where the cleaner strips it, so
         // the identifier can re-match a remade title ("Dune (2021)") against the catalogue's
@@ -602,6 +634,15 @@ VaultScanner::RawResult VaultScanner::buildRows(
     }
     VaultInterpretation::applyGroups(r.rows, c, preserveComicPaths);
     r.cancelled = c && c->isCancelled();
+    if (tracing && !r.cancelled) {
+        for (const auto& row : std::as_const(r.rows)) {
+            VaultTrace::event(QStringLiteral("scan.file_classified"),
+                {{"scanId", r.generation}, {"rootPath", root}, {"path", row.path},
+                 {"groupKey", row.groupKey}, {"groupTitle", row.groupTitle}, {"subtreePath", row.subtreePath},
+                 {"kind", row.kind}, {"format", row.format}, {"sizeBytes", row.size},
+                 {"parsedYear", row.parsedYear}, {"audiobook", VaultInterpretation::isAudiobook(row)}});
+        }
+    }
     return r;
 }
 
@@ -628,6 +669,11 @@ void VaultScanner::applyResult(const RawResult& result)
     // wipe the other roots.
     const bool cancelled = result.cancelled
         || (m_asyncGeneration == result.generation && m_cancel && m_cancel->isCancelled());
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("scan.census_finished"),
+            {{"scanId", result.generation}, {"rootPath", result.root}, {"files", result.rows.size()},
+             {"slices", result.sliceModel.size()}, {"cancelled", cancelled}, {"scanned", result.scanned},
+             {"unreadable", result.unreadable}, {"complete", result.complete}});
     emit scanFinished(result.root, result.sliceModel, cancelled);
 
     if (!m_pending.isEmpty()) {
@@ -771,6 +817,11 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
     const auto activity = beginActivity(targets);
     const bool deferComicArchives = defersComicArchives();
     const auto previous = m_index->scanLocations();
+    const bool tracing = VaultTrace::enabled();
+    if (tracing)
+        VaultTrace::event(QStringLiteral("scan.publish_started"),
+            {{"scanId", generation}, {"targetCount", targets.size()}, {"priorRows", previous.size()},
+             {"syntheticRows", extraRows.size()}, {"deferComicArchives", deferComicArchives}});
     QHash<QString, VaultIndex::ScanLocation> priorPaths;
     QHash<QString, VaultIndex::ScanLocation> priorIds;
     for (const auto& location : previous) {
@@ -808,12 +859,16 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         }
         return false;
     };
-    auto publishRows = [this, generation, cancel, priorPaths, priorIds, deferComicArchives](
+    auto publishRows = [this, generation, cancel, priorPaths, priorIds, deferComicArchives, tracing](
                            QList<VaultIndex::FileRow> rows, const QHash<QString, QString>& verifiedMissing,
-                           const QString& unverifiedRoot) {
+                            const QString& unverifiedRoot, quint64 batchId, const QString& root,
+                            qint64 queuedAtMs) {
         reportActivity(true);
         // User actions in a progress signal are allowed to invalidate this batch.
         if (generation != m_generation || cancel->isCancelled()) return true;
+        QElapsedTimer publishClock;
+        const auto inputRows = rows.size();
+        if (tracing) publishClock.start();
         QList<VaultIdentity::FileFacts> unseen;
         QList<qsizetype> unseenIndexes;
         for (qsizetype i = 0; i < rows.size(); ++i) {
@@ -876,8 +931,22 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         }
         rows.removeIf([](const VaultIndex::FileRow& row) { return row.id.isEmpty(); });
         if (generation != m_generation || cancel->isCancelled()) return true;
-        if (!m_index->commitScanRows(rows, replaced, unverifiedRoot))
-            return false;
+        const bool committed = m_index->commitScanRows(rows, replaced, unverifiedRoot);
+        if (tracing) {
+            VaultTrace::event(QStringLiteral("scan.batch_committed"),
+                {{"scanId", generation}, {"batchId", batchId}, {"rootPath", root}, {"success", committed},
+                 {"inputRows", inputRows}, {"writtenRows", committed ? rows.size() : 0},
+                 {"replacedRows", replaced.size()}, {"verifiedMoves", verifiedMissing.size()},
+                 {"unverifiedRoot", !unverifiedRoot.isEmpty()},
+                 {"waitMs", publishClock.msecsSinceReference() - queuedAtMs}, {"durationMs", publishClock.elapsed()}});
+            if (committed) {
+                for (const auto& row : std::as_const(rows))
+                    VaultTrace::event(QStringLiteral("scan.file_committed"),
+                        {{"scanId", generation}, {"batchId", batchId}, {"rootPath", row.rootPath},
+                         {"path", row.path}, {"fileId", row.id}, {"groupKey", row.groupKey}, {"kind", row.kind}});
+            }
+        }
+        if (!committed) return false;
         if (!rows.isEmpty())
             emit scanBatchPublished(rows);
         return true;
@@ -896,6 +965,10 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             m_scanning = false;
             const bool cancelled = cancel->isCancelled();
             const bool published = !cancelled && !job->failed && !outcome.incomplete;
+            if (VaultTrace::enabled())
+                VaultTrace::event(QStringLiteral("scan.publish_finished"),
+                    {{"scanId", generation}, {"published", published}, {"cancelled", cancelled},
+                     {"failed", job->failed}, {"incomplete", outcome.incomplete}, {"scannedUserRoot", outcome.scanned}});
             if (published) emit indexPublished(QString(), m_index->itemCount());
             emit publicationFinished(published, cancelled, outcome.scanned);
         });
@@ -903,25 +976,30 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
     watcher->setFuture(QtConcurrent::run(&m_scanPool,
         [this, confirmedRoots, targets, requestedRoots, scanIgnore, generation, cancel, kindOverrides,
          personal, activity, extraRows, previous, priorPaths, syntheticRoot, send, publishRows,
-         deferComicArchives] {
+         deferComicArchives, tracing] {
             const auto needles = VaultKit::sanitizeIgnoreNeedles(scanIgnore);
             const auto scanOverrides = applicableKindOverrides(kindOverrides, deferComicArchives);
             QSet<QString> syntheticPaths;
             for (const auto& row : extraRows)
                 syntheticPaths.insert(VaultLocation::normalize(row.path));
 
+            quint64 nextBatch = 0;
             auto commit = [&](const QList<VaultIndex::FileRow>& rows,
                               const QHash<QString, QString>& verifiedMissing = {},
                               const QString& unverifiedRoot = {},
                               const QString& checkedRoot = {}, const QString& checkedVolume = {}) {
                 for (qsizetype first = 0; first < rows.size(); first += scanBatchSize) {
                     activity->processed += qMin(scanBatchSize, rows.size() - first);
+                    const auto batchId = tracing ? ++nextBatch : 0;
+                    QElapsedTimer queueClock;
+                    if (tracing) queueClock.start();
                     if (!send([publishRows, verifiedMissing, unverifiedRoot, checkedRoot, checkedVolume,
+                               batchId, queuedAtMs = tracing ? queueClock.msecsSinceReference() : 0,
                                batch = rows.sliced(first, qMin(scanBatchSize, rows.size() - first))] {
                         // The batch may have waited through an immersive session.
                         if (!checkedVolume.isEmpty() && volumeIdentity(checkedRoot) != checkedVolume)
                             return false;
-                        return publishRows(batch, verifiedMissing, unverifiedRoot);
+                        return publishRows(batch, verifiedMissing, unverifiedRoot, batchId, checkedRoot, queuedAtMs);
                     })) return false;
                 }
                 return true;
@@ -943,6 +1021,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             for (int i = 0; i < targets.size() && !cancel->isCancelled(); ++i) {
                 const QString root = targets.at(i);
                 if (!confirmedRoots.contains(root)) continue;
+                if (tracing)
+                    VaultTrace::event(QStringLiteral("scan.root_started"), {{"scanId", generation}, {"rootPath", root}});
                 activity->rootIndex = i;
                 activity->processing = false;
                 auto scopePolicy = personal;
@@ -955,6 +1035,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 const bool contentUri = VaultLocation::isContentUri(root);
                 const auto info = QFileInfo(root);
                 if (scopePolicy.excludes(root, true) || VaultKit::pathHitsNeedle(root, needles)) {
+                    if (tracing)
+                        VaultTrace::event(QStringLiteral("scan.root_skipped"),
+                            {{"scanId", generation}, {"rootPath", root}, {"reason", "excluded"}});
                     QList<VaultIndex::ScanLocation> hidden;
                     for (const auto& old : previous)
                         if (old.rootPath == root) hidden.append(old);
@@ -962,6 +1045,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     continue;
                 }
                 if ((!contentUri && storageAccessDenied()) || !info.isDir() || !info.isReadable()) {
+                    if (tracing)
+                        VaultTrace::event(QStringLiteral("scan.root_skipped"),
+                            {{"scanId", generation}, {"rootPath", root}, {"reason", "unavailable"}});
                     send([this, root] { m_index->markRootAway(root, true); return true; });
                     continue;
                 }
@@ -977,6 +1063,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     });
                 };
                 if (!checkVolume(!legacy)) {
+                    if (tracing)
+                        VaultTrace::event(QStringLiteral("scan.root_skipped"),
+                            {{"scanId", generation}, {"rootPath", root}, {"reason", "volume-bind-failed"}});
                     // A different disk at the same mount must not publish or
                     // reconcile the previous disk's imported locations.
                     send([this, root] { m_index->markRootAway(root, true); return true; });
@@ -1043,9 +1132,11 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     continue; // a document provider cannot prove a same-volume absence
                 }
                 const bool complete = visitDirectories(root, volume, needles, scopePolicy,
-                                                       cancel.get(), publishDirectory, {}, deferComicArchives);
+                                                        cancel.get(), publishDirectory, {}, deferComicArchives, generation);
                 if (cancel->isCancelled()) break;
                 if (!complete || (!volume.isEmpty() && volumeIdentity(root) != volume)) {
+                    if (tracing)
+                        VaultTrace::event(QStringLiteral("scan.root_incomplete"), {{"scanId", generation}, {"rootPath", root}});
                     outcome.incomplete = true;
                     continue;
                 }
@@ -1068,6 +1159,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     }
                 }
                 if (volumeIdentity(root) != volume) {
+                    if (tracing)
+                        VaultTrace::event(QStringLiteral("scan.root_incomplete"),
+                            {{"scanId", generation}, {"rootPath", root}, {"reason", "volume-changed"}});
                     outcome.incomplete = true;
                     continue;
                 }
@@ -1094,6 +1188,10 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 }
                 if (!finishLocations(missing, false, root, volume)
                     || !finishLocations(excluded, true)) return outcome;
+                if (tracing)
+                    VaultTrace::event(QStringLiteral("scan.root_finished"),
+                        {{"scanId", generation}, {"rootPath", root}, {"seenFiles", seen.size()},
+                         {"missingRows", missing.size()}, {"excludedRows", excluded.size()}, {"deferredMoves", deferredMoves.size()}});
             }
 
             if (requestedRoots.isEmpty() || requestedRoots.contains(syntheticRoot)) {
@@ -1128,6 +1226,8 @@ void VaultScanner::scanRoot(const QString& root, const QStringList& scanIgnore)
     }
     m_scanning = true;
     const quint64 gen = m_asyncGeneration = nextGeneration();
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("scan.census_started"), {{"scanId", gen}, {"rootPath", root}});
     m_cancel = std::make_shared<VaultKit::CancellationToken>();
     auto cancel = m_cancel;
 

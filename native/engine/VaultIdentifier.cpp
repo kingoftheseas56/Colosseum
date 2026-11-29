@@ -1,4 +1,5 @@
 #include "VaultIdentifier.h"
+#include "VaultTrace.h"
 
 #include "ComicsCatalog.h"
 #include "ImdbCatalog.h"
@@ -561,15 +562,45 @@ void VaultIdentifier::retryNextBookCatalog(quint64 generation)
 VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool explicitRetry) const
 {
     Match match;
+    const bool tracing = VaultTrace::enabled();
+    QElapsedTimer timer;
+    QVariantMap context;
+    if (tracing) timer.start();
+    auto finish = [&](const char* reason = "") {
+        if (tracing) {
+            static const char* const outcomes[] = {"unavailable", "pending", "failed", "empty", "candidates"};
+            context.insert(QStringLiteral("groupKey"), groupKey);
+            context.insert(QStringLiteral("explicit"), explicitRetry);
+            context.insert(QStringLiteral("adopted"), match.adopted);
+            context.insert(QStringLiteral("reason"), *reason != '\0' ? QString::fromLatin1(reason) : match.bookLookupReason);
+            context.insert(QStringLiteral("queryOutcome"), QString::fromLatin1(outcomes[static_cast<int>(match.queryOutcome)]));
+            context.insert(QStringLiteral("candidates"), match.candidateCount);
+            context.insert(QStringLiteral("firstCandidateId"), match.candidateIds.value(0));
+            context.insert(QStringLiteral("secondCandidateId"), match.candidateIds.value(1));
+            context.insert(QStringLiteral("source"), match.source);
+            context.insert(QStringLiteral("identityId"), match.sourceId);
+            context.insert(QStringLiteral("identityTitle"), match.title);
+            context.insert(QStringLiteral("identityType"), match.type);
+            context.insert(QStringLiteral("identityYear"), match.year);
+            context.insert(QStringLiteral("durationMs"), timer.elapsed());
+            VaultTrace::event(QStringLiteral("match.outcome"), context);
+        }
+        return std::move(match);
+    };
     m_pendingGroups.remove(groupKey);
     m_pendingBookGroups.remove(groupKey);
     if (!m_index || groupKey.isEmpty())
-        return match;
+        return finish("missing-index-or-group");
 
     const QList<VaultIndex::FileRow> rows = m_index->rowsForGroup(groupKey);
     if (rows.isEmpty())
-        return match;
+        return finish("group-no-longer-indexed");
     const VaultIndex::FileRow& row = rows.constFirst();
+    if (tracing) {
+        context = {{"kind", row.kind}, {"rootPath", row.rootPath}, {"fileId", row.id},
+                   {"path", row.path}, {"groupTitle", row.groupTitle}, {"rows", rows.size()},
+                   {"admissionVerdict", row.admissionVerdict}, {"currentIdentityId", row.identityId}};
+    }
     QStringList siblingPaths;
     for (const auto& member : rows) siblingPaths.append(member.path);
     QSet<int> videoYears;
@@ -579,7 +610,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         // group title while its files may carry different display titles.
         if (candidate.groupKey != groupKey || candidate.kind != row.kind
             || candidate.groupTitle.trimmed() != groupTitle || !eligibleLocation(candidate))
-            return match;
+            return finish("incoherent-or-ineligible-group");
         if (candidate.kind == QLatin1String("video")
             && !VaultKit::videoEpisodeContext(candidate.path, siblingPaths).number.matched) {
             if (candidate.parsedYear > 0) videoYears.insert(candidate.parsedYear);
@@ -587,14 +618,14 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             if (year > 0) videoYears.insert(year);
         }
     }
-    if (videoYears.size() > 1) return match;
+    if (videoYears.size() > 1) return finish("conflicting-group-years");
     // identitySuppressed records the user's last Un-identify choice so a future
     // rescan stays filename-honest. It must not block this explicit Identify
     // gesture: a deliberate re-identification is allowed to clear that marker.
     match.explicitRetry = explicitRetry;
     for (const auto& member : rows)
         if (member.identityState == QLatin1String("manual")
-            || (member.identitySuppressed && !explicitRetry)) return match;
+            || (member.identitySuppressed && !explicitRetry)) return finish("manual-or-suppressed");
     if (row.kind != QLatin1String("book")) {
         match.evidenceFingerprint = matchFingerprint(rows);
         match.catalogueGeneration = m_catalogueGeneration;
@@ -607,7 +638,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         // EPUB or proven online identities may converge, never a user's choice.
         for (const auto& member : rows)
             if (member.identityState == QLatin1String("manual")
-                || (!member.identityId.isEmpty() && !automaticPrivateEpub(member) && !automaticOnlineBook(member))) return match;
+                || (!member.identityId.isEmpty() && !automaticPrivateEpub(member) && !automaticOnlineBook(member)))
+                return finish("protected-book-identity");
         const bool epub = row.metadataSource == QLatin1String("EPUB");
         auto sharedLookup = [&]() -> Match {
             if (rows.size() != 1) return match;
@@ -795,14 +827,14 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         };
         match = sharedLookup();
         if (match.adopted || automaticOnlineBook(row) || !epub || match.bookLookupReason == QLatin1String("conflicting-file-facts")
-            || match.candidateCount > 1) return match;
+            || match.candidateCount > 1) return finish();
         // No shared work yet: preserve the embedded title and private physical identity.
-        if (embeddedTitle.isEmpty()) return match;
+        if (embeddedTitle.isEmpty()) return finish("no-embedded-title");
         for (const auto& candidate : rows) {
             if (candidate.metadataSource != QLatin1String("EPUB") || candidate.away
                 || !candidate.errorState.isEmpty()
                 || candidate.embeddedTitle.simplified().compare(embeddedTitle.simplified(), Qt::CaseInsensitive) != 0)
-                return match;
+                return finish("inconsistent-embedded-title");
         }
         match.adopted = true;
         match.source = QStringLiteral("EPUB");
@@ -810,7 +842,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         match.title = embeddedTitle;
         match.synopsis = row.synopsis;
         match.world = QStringLiteral("Biblio");
-        return match;
+        return finish("embedded-epub-identity");
     }
 
     const QString title = row.groupTitle.trimmed();
@@ -819,7 +851,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
     // remade title matches the catalogue's year filter instead of reading ambiguous.
     LookupTitle lookup = lookupTitle(title);
     if (row.kind == QLatin1String("video")) {
-        if (!junkClipReason(row).isEmpty()) return match;
+        if (!junkClipReason(row).isEmpty()) return finish("junk-clip");
         const auto context = VaultKit::videoEpisodeContext(row.path, siblingPaths);
         const bool episode = context.number.matched;
         if (!episode) {
@@ -831,9 +863,9 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             // Conflicting qualified release facts are uncertainty, not a reason
             // to retry different queries until one happens to hit.
             if (fileLookup.year > 0 && folderLookup.year > 0
-                && fileLookup.year != folderLookup.year) return match;
+                && fileLookup.year != folderLookup.year) return finish("conflicting-file-folder-year");
             if (fileLookup.year > 0 && row.parsedYear > 0
-                && fileLookup.year != row.parsedYear) return match;
+                && fileLookup.year != row.parsedYear) return finish("conflicting-file-index-year");
             if (fileLookup.year > 0) lookup = fileLookup;
             else {
                 applyLookupYear(lookup, row);
@@ -854,8 +886,12 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         }
     } else applyLookupYear(lookup, row);
     const QString normalizedTitle = lookup.normalized;
+    if (tracing) {
+        context.insert(QStringLiteral("lookupTitle"), normalizedTitle);
+        context.insert(QStringLiteral("lookupYear"), lookup.year);
+    }
     if (title.isEmpty() || normalizedTitle.isEmpty())
-        return match;
+        return finish("missing-lookup-title");
 
     QueryProgress progress;
     const auto awaitQueries = [&] {
@@ -880,7 +916,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
     };
 
     if (row.kind == QLatin1String("comic")) {
-        if (!m_comics && !m_mal) return match;
+        if (!m_comics && !m_mal) return finish("catalogue-unavailable");
         QHash<QString, QVariantMap> candidates;
         QSet<QString> originalHits;
         const auto queries = comicWorkQueries(title, QFileInfo(row.subtreePath).fileName());
@@ -913,7 +949,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         }
         match.candidateIds = candidates.keys();
         match.candidateIds.sort();
-        if (awaitQueries()) return match;
+        if (awaitQueries()) return finish("catalogue-unsettled");
         const bool readableComic = std::any_of(rows.cbegin(), rows.cend(), [](const auto& member) {
             return member.errorState.isEmpty() || member.errorState == QLatin1String("cover-unreadable");
         });
@@ -922,7 +958,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             // words may identify an edition or be part of another work's name.
             // An unavailable archive group likewise keeps proposals for review.
             settled(candidates.size());
-            return match;
+            return finish(candidates.isEmpty() ? "no-candidate" : candidates.size() > 1
+                ? "multiple-exact-candidates" : !readableComic ? "unreadable-comic" : "qualified-title-only");
         }
         const QString sourceId = match.candidateIds.constFirst();
         const QVariantMap hit = candidates.value(sourceId);
@@ -935,7 +972,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             if (state.value(QStringLiteral("waiting")).toBool()) {
                 progress.observe(QStringLiteral("comics:"), state);
                 awaitQueries();
-                return match;
+                return finish("awaiting-catalogue-detail");
             }
         }
         settled(1);
@@ -951,11 +988,11 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         match.world = QStringLiteral("Tankoban");
         match.year = details.value(QStringLiteral("year")).toInt();
         if (match.year <= 0) match.year = hit.value(QStringLiteral("year")).toInt();
-        return match;
+        return finish("exact-comic-match");
     }
 
     if (row.kind == QLatin1String("video")) {
-        if (!m_imdb) return match;
+        if (!m_imdb) return finish("catalogue-unavailable");
         QVariantList queryStates;
         const auto awaitVideoQueries = [&] {
             for (const auto& state : std::as_const(queryStates))
@@ -977,7 +1014,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             if (!type.isEmpty() && (!episodesOnly || type != QLatin1String("movie")))
                 hits.append(value);
         }
-        if (awaitVideoQueries()) return match;
+        if (awaitVideoQueries()) return finish("catalogue-unsettled");
         if (episodesOnly && lastAbsoluteEpisode > 0 && hits.size() > 1) {
             QVariantList fits;
             bool countsKnown = true;
@@ -1012,16 +1049,22 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             } else if (!anyEpisode) {
                 retry = folderTitleHits(rows, row, &queryStates);
             }
-            if (awaitVideoQueries()) return match;
+            if (awaitVideoQueries()) return finish("catalogue-unsettled-retry");
             hits = std::move(retry);
         }
         settled(hits.size());
+        if (tracing) {
+            context.insert(QStringLiteral("episodesOnly"), episodesOnly);
+            context.insert(QStringLiteral("lastAbsoluteEpisode"), lastAbsoluteEpisode);
+            context.insert(QStringLiteral("videoFirstCandidateId"), hits.value(0).toMap().value(QStringLiteral("tt")));
+            context.insert(QStringLiteral("videoSecondCandidateId"), hits.value(1).toMap().value(QStringLiteral("tt")));
+        }
         if (hits.size() != 1)
-            return match;
+            return finish(hits.isEmpty() ? "no-candidate" : "multiple-exact-candidates");
         const QVariantMap hit = hits.constFirst().toMap();
         const QString tt = hit.value(QStringLiteral("tt")).toString();
         if (tt.isEmpty())
-            return match;
+            return finish("missing-imdb-id");
         match.adopted = true;
         match.source = QStringLiteral("IMDB");
         match.sourceId = QStringLiteral("imdb:") + tt;
@@ -1037,10 +1080,10 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         // deliberately not carried (the ruling excluded them — a popularity count ages).
         match.rating = hit.value(QStringLiteral("rating")).toDouble();
         match.genres = videoGenres(hit.value(QStringLiteral("genres")));
-        return match;
+        return finish("exact-video-match");
     }
 
-    return match;
+    return finish("unsupported-kind");
 }
 
 bool VaultIdentifier::automaticOnlineBook(const VaultIndex::FileRow& row) const
@@ -1218,6 +1261,10 @@ bool VaultIdentifier::applyGroup(const QString& groupKey, const Match& match)
         row.identityCandidateCount = 0;
     }
     const bool saved = m_index->upsertMany(rows);
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("match.applied"),
+            {{"groupKey", groupKey}, {"identityId", match.sourceId}, {"source", match.source},
+             {"kind", kind}, {"rows", rows.size()}, {"saved", saved}, {"manual", match.manualChoice}});
     if (!saved) m_settledGroups.remove(groupKey);
     if (saved && match.manualChoice) recordCorrection(groupKey);
     if (saved && match.source == QLatin1String("EPUB") && m_pendingBookGroups.contains(groupKey))

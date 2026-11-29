@@ -41,6 +41,7 @@ class VaultLibrary : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(int revision READ revision NOTIFY changed)
+    Q_PROPERTY(bool traceEnabled READ traceEnabled CONSTANT)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(bool firstFolderIndexing READ firstFolderIndexing NOTIFY firstFolderIndexingChanged)
     Q_PROPERTY(bool scanCanCancel READ scanCanCancel NOTIFY scanProgressChanged)
@@ -74,6 +75,9 @@ public:
     // document beyond what VaultThumbnailer/VaultPosterFetcher already promise.
     explicit VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig* config,
                           VaultIdentity* identity, QString cacheDir, QObject* parent = nullptr);
+
+    bool traceEnabled() const;
+    Q_INVOKABLE void traceEvent(const QString& eventName, const QVariantMap& fields) const;
 
     // One deferred healing publish after all download backbones are wired. The guard is
     // intentionally here, rather than in QML, so an existing stale index is repaired once

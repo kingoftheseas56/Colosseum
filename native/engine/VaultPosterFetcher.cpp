@@ -1,4 +1,5 @@
 #include "VaultPosterFetcher.h"
+#include "VaultTrace.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -81,6 +82,9 @@ QString VaultPosterFetcher::requestPoster(const QString& identityId, const QStri
         m_queue.prepend(identityId);
     else
         m_queue.append(identityId);
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("artwork.poster_queued"),
+            {{"identityId", identityId}, {"priority", priority}, {"queueDepth", m_queue.size()}});
     startQueued();
     return QString();
 }
@@ -112,6 +116,9 @@ void VaultPosterFetcher::startQueued()
         auto* reply = m_nam->get(request);
         m_activeIds.insert(id);
         m_jobs.insert(reply, id);
+        if (VaultTrace::enabled())
+            VaultTrace::event(QStringLiteral("artwork.poster_started"),
+                {{"identityId", id}, {"active", m_jobs.size()}, {"queueDepth", m_queue.size()}});
         connect(reply, &QNetworkReply::finished, this, [this, reply] { finishJob(reply); });
     }
 }
@@ -128,16 +135,29 @@ void VaultPosterFetcher::finishJob(QNetworkReply* reply)
             m_retryAfter.insert(identityId, QDeadlineTimer(30000));
         startQueued();
     });
+    const char* outcome = "cache-write-failed";
+    const auto networkError = reply->error();
+    const bool tracing = VaultTrace::enabled();
+    const int httpStatus = tracing
+        ? reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
+    const auto report = qScopeGuard([&] {
+        if (tracing)
+            VaultTrace::event(QStringLiteral("artwork.poster_finished"),
+                {{"identityId", identityId}, {"success", saved}, {"outcome", outcome},
+                 {"networkError", int(networkError)}, {"httpStatus", httpStatus}});
+    });
 
-    const bool netOk = reply->error() == QNetworkReply::NoError;
+    const bool netOk = networkError == QNetworkReply::NoError;
     const QByteArray bytes = netOk ? reply->readAll() : QByteArray();
     reply->deleteLater();
 
     // Honest failure on ANY of: network/HTTP error (404 maps to a QNetworkReply error,
     // both for http(s):// and the file:// backend used in tests), or an empty body —
     // never a zero-byte or half-written file promoted to the cache.
-    if (bytes.isEmpty())
+    if (bytes.isEmpty()) {
+        outcome = netOk ? "empty-response" : "network-error";
         return;
+    }
 
     QDir().mkpath(postersDir());
     const QString out = outputPathForId(identityId);
@@ -156,6 +176,7 @@ void VaultPosterFetcher::finishJob(QNetworkReply* reply)
 
     QFile::remove(out); // clear any stale leftover before the promote-rename
     saved = QFile::rename(tmp, out);
+    if (saved) outcome = "cached";
     if (saved)
         emit posterReady(identityId, out);
     else
