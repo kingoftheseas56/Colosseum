@@ -46,7 +46,11 @@ Item {
         }
 
         function test_retractIndexFitsAllEightFilmFrames() {
-            const toggle = findChild(world, "wizardingIndexToggle")
+            const sidebar = findChild(world, "wizardingIndexSidebar")
+            const toggle = findChild(sidebar, "wizardingIndexCollapse")
+            verify(toggle.visible)
+            compare(toggle.x + toggle.width / 2, sidebar.width)
+            verify(!findChild(world, "wizardingIndexToggle").visible)
             const stage = findChild(world, "wizardingCinemaStage")
             world.revealSection(findChild(world, "wizardingFilmsSection"))
             const harryPotter = findChild(world, "wizardingFilmSeries_0")

@@ -15,7 +15,6 @@ FocusScope {
     property int picture: -1
     property string selectedRecording: ""
     property bool compactIndexOpen: false
-    property bool indexCollapsed: false
     property bool trailerOpen: false
     onCompactChanged: if (!compact && compactIndexOpen) closeOverlay()
     readonly property bool compact: width < 800
@@ -207,18 +206,14 @@ FocusScope {
             KeyboardAction {
                 id: indexToggle
                 objectName: "wizardingIndexToggle"
-                width: root.compact ? 66 : 44
+                visible: root.compact
+                width: 66
                 height: 44
-                accessibleName: root.compact ? qsTr("Open section index")
-                    : root.indexCollapsed ? qsTr("Expand section index") : qsTr("Retract section index")
+                accessibleName: qsTr("Open section index")
                 onTriggered: {
-                    if (root.compact) {
-                        root.overlayInvoker = indexToggle
-                        root.compactIndexOpen = true
-                        Qt.callLater(() => indexRail.focusCurrentRow())
-                    } else {
-                        root.indexCollapsed = !root.indexCollapsed
-                    }
+                    root.overlayInvoker = indexToggle
+                    root.compactIndexOpen = true
+                    Qt.callLater(() => indexRail.focusCurrentRow())
                 }
                 Rectangle {
                     anchors.fill: parent
@@ -230,12 +225,10 @@ FocusScope {
                     spacing: 5
                     Image {
                         width: 22; height: 22
-                        mirror: root.indexCollapsed && !root.compact
                         source: "data:image/svg+xml," + encodeURIComponent(
                             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#c9c8d0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16m-4-12-3 4 3 4"/></svg>')
                     }
                     Text {
-                        visible: root.compact
                         height: 22
                         verticalAlignment: Text.AlignVCenter
                         text: qsTr("Index")
@@ -276,13 +269,16 @@ FocusScope {
         visible: (!root.compact || root.compactIndexOpen) && !root.openShelf && root.picture < 0 && !root.trailerOpen
         pageFlick: page
         backdrop: root.backdrop
-        collapsed: !root.compact && root.indexCollapsed
+        collapsed: false
+        Binding on collapsed {
+            when: root.compact
+            value: false
+        }
         worldName: qsTr("Harry Potter")
         textFamily: root.textFamily
         contextLabel: ""
         titleTopInset: root.compact ? 20 : 3
-        collapsedListInset: 3
-        showInlineToggle: false
+        showInlineToggle: !root.compact
         automationPrefix: "wizardingIndex"
         currentOffset: root.sectionOffset
         rows: [
@@ -393,7 +389,7 @@ FocusScope {
                     wall: root.asset("cinema-wall.png")
                     compactWall: root.asset("cinema-wall-compact.png")
                     viewportHeight: root.height
-                    expandedWall: root.indexCollapsed && !root.compact
+                    expandedWall: !root.compact && indexRail.collapsed
                     reducedMotion: root.reducedMotion
                     onFilmRequested: film => root.activate(film)
                 }
