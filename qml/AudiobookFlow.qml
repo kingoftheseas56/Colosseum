@@ -34,6 +34,7 @@ FocusScope {
     signal openExtensionsRequested()
     signal readAlongRequested(var ebook, string recordingKey)
     signal returnToReaderRequested(string id)
+    signal returnToVaultRequested()
     signal minimizeRequested()
     signal fullscreenRequested()
     signal quitRequested()
@@ -216,8 +217,10 @@ FocusScope {
         if (routeStack.depth > 1) routeStack.popCurrentItem(StackView.Immediate)
         else {
             const reader = returnSessionId
+            const vaultCopy = page && !!page.vaultFileId
             clear()
             if (reader) returnToReaderRequested(reader)
+            else if (vaultCopy) returnToVaultRequested()
         }
     }
 

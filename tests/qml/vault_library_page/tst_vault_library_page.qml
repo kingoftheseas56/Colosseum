@@ -478,19 +478,95 @@ TestCase {
         library.scanDone = 852
         tryCompare(content(), "objectName", "vaultHomeView")
         const home = content()
+        const loader = findChild(page, "vaultLibraryContent")
+        const strip = findChild(page, "vaultScanStrip")
         const progress = findChild(page, "vaultScanStripProgress")
+        const loading = findChild(page, "vaultLibraryLoadingIndicator")
         compare(progress.Accessible.name, "Scanning folders…")
         verify(progress.visible)
+        verify(!loading.visible)
+        verify(loader.y + loader.height < strip.y)
+        compare(strip.color.a, 1)
+        const loaderHeight = loader.height
+        const stripPosition = strip.y
 
         model.projectionBuild = ({})
         library.finishIndexing()
         compare(content(), home)
-        compare(progress.Accessible.name, "Updating shelves")
+        compare(loading.Accessible.name, "Loading Vault library…")
+        verify(loading.visible && loading.running)
+        verify(!progress.visible)
         verify(!findChild(page, "vaultScanStripStop").visible)
+        compare(strip.y, stripPosition)
+        compare(loader.height, loaderHeight)
         model.books = [book]
         model.allItems = [book]
         model.projectionBuild = null
         compare(content().kindRows.book[0], book)
+        verify(!loading.running)
+        compare(loader.height, loaderHeight)
+    }
+    function test_backRestoresPreviousViewSearchScrollAndSelection() {
+        model.books = Array.from({length: 84}, (_, index) => Object.assign({}, book, {
+            id: "book-" + index, title: "Dune " + String(index).padStart(2, "0")
+        }))
+        model.allItems = model.movies.concat(model.books)
+        page.showView("books", "")
+        const grid = findChild(content(), "vaultKindGrid")
+        tryCompare(grid, "count", 84)
+        wait(0)
+        grid.currentIndex = 42
+        grid.positionViewAtIndex(42, GridView.Center)
+        const offset = grid.contentY - grid.originY
+        verify(offset > 0)
+        findChild(page, "vaultBrowseSearchInput").text = "Dune 42"
+        tryCompare(findChild(content(), "vaultKindGrid"), "count", 1)
+        page.showView("movies", "")
+        compare(page.currentView, "movies")
+        page.handleBack()
+        compare(page.currentView, "books")
+        compare(findChild(page, "vaultBrowseSearchInput").text, "Dune 42")
+        page.handleBack()
+        const returned = findChild(content(), "vaultKindGrid")
+        tryCompare(returned, "currentIndex", 42)
+        compare(returned.contentY - returned.originY, offset)
+        page.handleBack()
+        compare(page.currentView, "home")
+    }
+    function test_matchedTheatreCardsOpenDirectly() {
+        const movie = Object.assign({}, film, {
+            title: "2001: A Space Odyssey", nativeKind: "video",
+            identity: {world: "Theatre", identityId: "imdb:tt0062622", type: "movie"},
+            items: [{path: "/fixture/movie.mkv"}]
+        })
+        const show = {
+            id: "series", kind: "show", title: "The Sopranos", nativeKind: "video",
+            identity: {world: "Theatre", identityId: "imdb:tt0141842", type: "series"},
+            items: [{path: "/fixture/episode1.mkv"}, {path: "/fixture/episode2.mkv"}]
+        }
+        model.movies = [movie]
+        model.shows = [show]
+        model.allItems = [movie, show]
+        model.heroItems = []
+        model.continueItems = []
+        const shelf = findChild(content(), "vaultShelfRail_movie")
+        tryCompare(shelf, "count", 1)
+        shelf.forceActiveFocus()
+        shelf.currentIndex = 0
+        keyClick(Qt.Key_Return)
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].identityId, "imdb:tt0062622")
+        verify(!findChild(page, "vaultExtrasDialog").visible)
+
+        page.showView("shows", "")
+        const grid = findChild(content(), "vaultKindGrid")
+        tryCompare(grid, "count", 1)
+        tryVerify(() => grid.activeFocus)
+        keyClick(Qt.Key_Return)
+        compare(world.count, 2)
+        compare(world.signalArguments[1][0].identityId, "imdb:tt0141842")
+        verify(!findChild(page, "vaultExtrasDialog").visible)
+        compare(playback.count, 0)
     }
     function test_populatedRescanKeepsControlsWithShelvesWhenReopened() {
         clearLibrary()

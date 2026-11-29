@@ -20,6 +20,19 @@ FocusScope {
     signal moveDown()
     signal viewportChanged()
     function focusFirst() { rail.forceActiveFocus(); rail.currentIndex = Math.max(0, rail.currentIndex) }
+    function captureNavigation() {
+        const row = rows[rail.currentIndex]
+        return {x: rail.contentX - rail.originX, index: rail.currentIndex,
+                key: row ? row.seriesKey || row.id : "", focused: activeFocus}
+    }
+    function restoreNavigation(state, takeFocus) {
+        const selected = state.key ? rows.findIndex(row => (row.seriesKey || row.id) === state.key) : -1
+        rail.currentIndex = selected >= 0 ? selected : Math.min(state.index, rail.count - 1)
+        rail.forceLayout()
+        rail.contentX = rail.originX + state.x
+        rail.returnToBounds()
+        if (takeFocus && state.focused && visible) focusFirst()
+    }
     readonly property real rowStride: (continueShelf ? 244 : theme.vaultPosterWidth) + theme.vaultGap
     function visibleRows() {
         if (rail.width <= 0) return []

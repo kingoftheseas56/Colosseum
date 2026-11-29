@@ -40,6 +40,30 @@ Flickable {
     Component.onCompleted: mountShelves()
     ListModel { id: shelfOrder }
 
+    function captureNavigation() {
+        const shelfStates = {}
+        for (let i = 0; i < shelves.count; ++i) {
+            const shelf = shelves.itemAt(i)
+            if (shelf) shelfStates[shelf.kind] = shelf.captureNavigation()
+        }
+        return {y: contentY - originY, heroKey: billboard.row.seriesKey || billboard.row.id,
+                heroFocused: billboard.activeFocus, continueShelf: continueShelf.captureNavigation(), shelves: shelfStates}
+    }
+    function restoreNavigation(state, takeFocus) {
+        if (state) {
+            const hero = heroRows.findIndex(row => state.heroKey && (row.seriesKey || row.id) === state.heroKey)
+            if (hero >= 0) billboard.currentIndex = hero
+            if (takeFocus && state.heroFocused && billboard.visible) billboard.forceActiveFocus()
+            continueShelf.restoreNavigation(state.continueShelf, takeFocus)
+            for (let i = 0; i < shelves.count; ++i) {
+                const shelf = shelves.itemAt(i)
+                if (shelf && state.shelves[shelf.kind]) shelf.restoreNavigation(state.shelves[shelf.kind], takeFocus)
+            }
+        }
+        contentY = originY + (state ? state.y : 0)
+        returnToBounds()
+    }
+
     function scheduleArtworkDemand() {
         if (visible && demandTimer) demandTimer.start()
     }

@@ -18,18 +18,24 @@ FocusScope {
     property string connectionProvider: "jellyfin"
     property Item connectionInvoker: null
     property string notice: ""
+    property var viewHistory: []
+    property var searchOrigin: null
+    property string searchQuery: ""
+    property bool restoringView: false
+    property int viewGeneration: 0
+    property Item navigationFocus: null
     readonly property int itemCount: adapter.allItems.length
     readonly property string vaultState: adapter.indexing ? "scanning" : adapter.empty ? "empty" : "populated"
     readonly property bool cardVisible: admission.modalOpen
     readonly property bool sourcesOpen: sources.open
-    readonly property bool searchViewActive: bar.query.trim().length > 0
+    readonly property bool searchViewActive: searchQuery.trim().length > 0
     readonly property bool hasHomeShelves: itemCount > 0 || adapter.heroItems.length > 0 || adapter.continueItems.length > 0
     readonly property bool updatingEmptyShelves: !hasHomeShelves
         && adapter.roots.length > 0 && adapter.localShelvesUpdating
-    readonly property string localScanStatus: adapter.indexingStatus
-        || (updatingEmptyShelves ? qsTr("Updating shelves") : "")
-    readonly property bool scanStripVisible: localScanStatus.length > 0 && !folderPicker.active
-    readonly property var searchRows: adapter.search(bar.query, "all", currentView === "server" ? currentServer : "")
+    readonly property string libraryStatus: adapter.indexingStatus
+        || (updatingEmptyShelves ? qsTr("Loading Vault library…") : "")
+    readonly property bool scanStripVisible: libraryStatus.length > 0 && !folderPicker.active
+    readonly property var searchRows: adapter.search(searchQuery, "all", currentView === "server" ? currentServer : "")
     readonly property var selectedServer: adapter.providers.find(s => s.id === currentServer) || ({})
     signal backRequested()
     signal addFolderRequested()
@@ -47,11 +53,65 @@ FocusScope {
     }
     VaultLibraryAdapter { id: ownedAdapter }
     function showView(view, serverId) {
-        currentView = ({ movie: "movies", show: "shows", book: "books", comic: "comics" })[view] || view
-        currentServer = view === "server" ? root.adapter.providerKey(serverId || "") : (serverId || "")
-        bar.query = ""
+        const nextView = ({ movie: "movies", show: "shows", book: "books", comic: "comics" })[view] || view
+        const nextServer = view === "server" ? adapter.providerKey(serverId || "") : ""
+        if (nextView === currentView && nextServer === currentServer && !searchViewActive) return
+        viewHistory.push({view: currentView, server: currentServer, query: searchQuery,
+                          state: captureViewState(), searchOrigin: searchOrigin})
+        restoreView({view: nextView, server: nextServer})
+    }
+    function captureViewState() {
+        if (content.status !== Loader.Ready) return null
+        const item = content.item
+        if (item.captureNavigation) return item.captureNavigation()
+        return (item as Flickable) ? {y: item.contentY - item.originY, index: item.currentIndex} : null
+    }
+    function focusView(state, takeFocus = true) {
+        const generation = ++viewGeneration
+        Qt.callLater(function() {
+            if (generation !== viewGeneration || content.status !== Loader.Ready) return
+            const item = content.item
+            if (item.restoreNavigation) item.restoreNavigation(state, takeFocus)
+            else if (item as Flickable) {
+                if (state && state.index !== undefined) item.currentIndex = state.index
+                item.contentY = item.originY + (state ? state.y : 0)
+                item.returnToBounds()
+            }
+            if (takeFocus && !item.activeFocus) item.forceActiveFocus(Qt.OtherFocusReason)
+        })
+    }
+    function restoreView(entry) {
+        restoringView = true
+        currentView = entry.view
+        currentServer = entry.server
+        searchOrigin = entry.searchOrigin || null
+        searchQuery = bar.query = entry.query || ""
+        restoringView = false
         viewReveal.restart()
-        Qt.callLater(function() { if (content.status === Loader.Ready) content.item.forceActiveFocus(Qt.OtherFocusReason) })
+        focusView(entry.state)
+    }
+    function updateSearch(query) {
+        if (restoringView) return
+        const wasSearching = searchViewActive
+        if (!wasSearching && query.trim().length) searchOrigin = captureViewState()
+        searchQuery = query
+        if (wasSearching && !searchViewActive) {
+            focusView(searchOrigin, false)
+            searchOrigin = null
+        }
+    }
+    function rememberNavigationFocus() {
+        navigationFocus = Window.window ? Window.window.activeFocusItem : null
+    }
+    function restoreNavigationFocus() {
+        Qt.callLater(function() {
+            if (!root.visible) return
+            if (navigationFocus && navigationFocus.visible && navigationFocus.enabled)
+                navigationFocus.forceActiveFocus(Qt.BacktabFocusReason)
+            else if (content.status === Loader.Ready && !content.item.activeFocus)
+                content.item.forceActiveFocus(Qt.BacktabFocusReason)
+            navigationFocus = null
+        })
     }
     function selectProvider(provider) {
         const entry = root.adapter.providers.find(row => row.id === provider)
@@ -75,7 +135,7 @@ FocusScope {
     Connections {
         target: root.adapter
         function onProvidersChanged() {
-            if (root.currentView === "server" && !root.selectedServer.connected) root.showView("home", "")
+            if (root.currentView === "server" && !root.selectedServer.connected) root.backToPreviousView()
         }
     }
     function openSearch() { bar.focusSearch() }
@@ -141,9 +201,21 @@ FocusScope {
         if (admission.handleBack()) return
         if (identifyDialog.opened) { identifyDialog.close(); return }
         if (sources.open) { sources.close(); return }
-        if (bar.query.length) { bar.query = ""; return }
-        if (currentView !== "home") { showView("home", ""); return }
+        if (bar.query.length) {
+            const origin = searchOrigin
+            bar.query = ""
+            focusView(origin)
+            return
+        }
+        if (viewHistory.length) { backToPreviousView(); return }
         backRequested()
+    }
+    function backToPreviousView() {
+        let entry = viewHistory.pop()
+        while (entry && entry.view === "server"
+               && !adapter.providers.some(provider => provider.id === entry.server && provider.connected))
+            entry = viewHistory.pop()
+        restoreView(entry || {view: "home", server: ""})
     }
     function openRow(row) {
         if (!row) return
@@ -157,6 +229,10 @@ FocusScope {
             })
             return
         }
+        if (!row.serverId && row.nativeKind === "video" && row.identity && row.identity.identityId) {
+            viewWorldRequested(row.identity)
+            return
+        }
         if (row.offline) { flash(row.serverId ? "Reconnect this server in the Sync Center." : "Drive not connected. Reconnect it to open this title."); return }
         if (row.serverId) {
             if (!adapter.homeServers || row.profileGeneration !== adapter.homeServers.profileGeneration) { flash("The server connection changed. Choose the title again."); adapter.refresh(); return }
@@ -164,8 +240,7 @@ FocusScope {
             return
         }
         const files = (row.items || []).filter(file => !!file.path)
-        const theatre = row.nativeKind === "video" && row.identity && row.identity.identityId
-        if (files.length > 1 || (theatre && files.length)) {
+        if (files.length > 1) {
             extrasDialog.sourceRow = null
             extrasDialog.show = null
             extrasDialog.localGroup = row
@@ -254,22 +329,32 @@ FocusScope {
     ShaderEffectSource { anchors.fill: parent; sourceItem: root.backdrop; live: true; hideSource: false }
     Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: theme.vaultVeilTop } GradientStop { position: 1; color: theme.vaultVeilBottom } } }
     MouseArea { anchors.fill: parent }
-    Glass {
+    Rectangle {
         id: scanStrip
         objectName: "vaultScanStrip"
-        x: content.x + content.width - width
-        y: Math.max(theme.vaultSidebarTop, root.height - height - Math.max(24, root.desktopDockInset + 8))
-        z: 1
-        width: Math.min(content.width, 460)
+        x: content.x
+        y: Math.max(content.y, root.height - height - Math.max(24, root.desktopDockInset + 8))
+        width: content.width
         height: Math.max(scanStopSlot.implicitHeight,
             scanStripStatus.reservedHeight + scanStripProgress.implicitHeight + scanStripStatusColumn.spacing) + 16
         visible: root.scanStripVisible
-        backdrop: root.backdrop
+        color: theme.vaultSurface
+        border.color: theme.edge
         radius: theme.vaultRadius
+        BusyIndicator {
+            id: libraryOpeningIndicator
+            objectName: "vaultLibraryLoadingIndicator"
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30; height: 30
+            visible: !root.adapter.indexing
+            running: visible
+            Accessible.name: root.libraryStatus
+        }
         RowLayout {
             id: scanStripRow
             anchors.fill: parent
-            anchors.leftMargin: 16
+            anchors.leftMargin: root.adapter.indexing ? 16 : 50
             anchors.rightMargin: 16
             anchors.topMargin: 8
             anchors.bottomMargin: 8
@@ -280,19 +365,21 @@ FocusScope {
                 spacing: 7
                 ScanStatusText {
                     id: scanStripStatus
-                    readonly property real availableWidth: scanStripRow.width - scanStopSlot.implicitWidth - scanStripRow.spacing
+                    readonly property real availableWidth: scanStrip.width - 32 - scanStopSlot.implicitWidth - scanStripRow.spacing
                     maximumLineCount: availableWidth < 180 ? 3 : availableWidth < 360 ? 2 : 1
                 }
                 VaultScanProgress {
                     id: scanStripProgress
                     objectName: "vaultScanStripProgress"
+                    visible: root.adapter.indexing
                     Layout.fillWidth: true
                     Layout.maximumWidth: 360
-                    Accessible.name: root.localScanStatus
+                    Accessible.name: root.libraryStatus
                 }
             }
             ScanStopSlot {
                 id: scanStopSlot
+                visible: root.adapter.indexing
                 buttonName: "vaultScanStripStop"
             }
         }
@@ -303,12 +390,12 @@ FocusScope {
         x: sidebar.x + sidebar.width + (theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
         y: theme.vaultSidebarTop
         width: Math.max(240, root.width - x - theme.vaultContentRight)
-        height: Math.max(100, root.height - y - 24)
+        height: Math.max(0, scanStrip.y - y - 8)
         visible: !folderPicker.active
         sourceComponent: {
             if (root.searchViewActive) return searchComponent
             if (root.currentView === "home")
-                return root.adapter.empty && !root.localScanStatus.length ? emptyComponent : homeComponent
+                return root.adapter.empty && !root.libraryStatus.length ? emptyComponent : homeComponent
             if (root.currentView === "server") return serverComponent
             if (root.currentView === "match" || root.currentView === "hidden") return listComponent
             return kindComponent
@@ -344,8 +431,8 @@ FocusScope {
         expanded: root.sidebarSettings.railExpanded
         enabled: !folderPicker.active
         backdrop: root.backdrop; counts: root.adapter.counts; servers: root.adapter.providers; currentView: root.currentView; currentServer: root.currentServer
-        unmatchedCount: root.adapter.unmatchedItems.length; status: root.localScanStatus || root.adapter.status; busy: root.adapter.busy
-        showingScanProgress: root.localScanStatus.length > 0
+        unmatchedCount: root.adapter.unmatchedItems.length; status: root.libraryStatus || root.adapter.status; busy: root.adapter.busy
+        showingScanProgress: root.scanStripVisible
         onSelected: (view, serverId) => view === "server" ? root.selectProvider(serverId) : root.showView(view, serverId)
         onSourcesRequested: sources.show(sidebar)
         onAddFolderRequested: root.addFolderRequested()
@@ -359,6 +446,7 @@ FocusScope {
         searchEnabled: !folderPicker.active
         scrollOffset: content.status === Loader.Ready && (content.item as Flickable) ? (content.item as Flickable).contentY : 0
         onBackRequested: root.handleBack()
+        onQueryChanged: root.updateSearch(query)
         onMinimizeRequested: root.minimizeRequested()
         onFullscreenRequested: root.fullscreenRequested()
         onCloseRequested: root.closeRequested()
@@ -498,16 +586,6 @@ FocusScope {
             Column {
                 width: parent.width; spacing: 10
                 Text { width: parent.width; visible: extrasDialog.sourceRow && !root.adapter.shows.length; text: "Match a show first to file extras under it."; wrapMode: Text.Wrap; color: theme.ink }
-                VaultLibraryButton {
-                    readonly property var group: extrasDialog.localGroup
-                    visible: !!group && group.nativeKind === "video" && !!group.identity.identityId
-                    text: qsTr("View in Theatre")
-                    onClicked: {
-                        const identity = group.identity
-                        extrasDialog.close()
-                        root.viewWorldRequested(identity)
-                    }
-                }
                 Repeater {
                     model: extrasDialog.comicGroup ? [] : extrasDialog.listRows
                     delegate: VaultLibraryButton {
@@ -536,7 +614,7 @@ FocusScope {
         readonly property real reservedHeight: Math.ceil(metrics.height + (maximumLineCount - 1) * metrics.lineSpacing)
         Layout.fillWidth: true
         Layout.preferredHeight: reservedHeight
-        text: root.localScanStatus
+        text: root.libraryStatus
         color: theme.ink
         font.family: theme.ui
         font.pixelSize: theme.vaultBody

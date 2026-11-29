@@ -32,6 +32,24 @@ Item {
         if (videoKind && genreMode !== "All") result = result.filter(row => VaultData.videoGenres(row.genres).indexOf(genreMode) >= 0)
         return result.slice().sort((a, b) => sortMode === "Year" ? Number(b.year || 0) - Number(a.year || 0) : String(a.title || "").localeCompare(String(b.title || "")))
     }
+    function captureNavigation() {
+        const row = displayedRows[grid.currentIndex]
+        return {y: grid.contentY - grid.originY, id: row ? row.id : "",
+                index: grid.currentIndex, keyboardMode: grid.keyboardMode,
+                sort: sortMode, filter: filterMode, genre: genreMode}
+    }
+    function restoreNavigation(state, takeFocus) {
+        sortMode = state ? state.sort : "Title"
+        filterMode = state ? state.filter : "All"
+        genreMode = state && genreOptions.some(option => option.key === state.genre) ? state.genre : "All"
+        const selected = state && state.id ? displayedRows.findIndex(row => row.id === state.id) : -1
+        grid.currentIndex = selected >= 0 ? selected : state ? Math.min(state.index, grid.count - 1) : 0
+        grid.keyboardMode = state ? state.keyboardMode : false
+        grid.forceLayout()
+        grid.contentY = grid.originY + (state ? state.y : 0)
+        grid.returnToBounds()
+        if (takeFocus) grid.forceActiveFocus(Qt.OtherFocusReason)
+    }
     function prioritizeVisibleArtwork() {
         if (!visible || (!videoKind && kind !== "book") || grid.cellHeight <= 0
                 || typeof VaultLibrary === "undefined" || !VaultLibrary.prioritizeShelfArtwork)
