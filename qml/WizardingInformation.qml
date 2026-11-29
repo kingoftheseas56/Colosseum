@@ -49,7 +49,7 @@ Rectangle {
         const lines = []
         if (sourceTitle || sourceUrl) {
             const article = attributionLink(sourceTitle || sourceUrl, sourceUrl)
-            lines.push(qsTr("Source: Wikipedia contributors · %1").arg(article))
+            lines.push(qsTr("Source: %1").arg(article))
         }
         if (licenseName || licenseUrl) {
             const license = attributionLink(licenseName || licenseUrl, licenseUrl)
@@ -290,12 +290,11 @@ Rectangle {
                         required property var modelData
                         width: catalogueCopy.width
                         height: Math.max(32, catalogueName.implicitHeight)
-                        spacing: modelData.mark ? 10 : 0
+                        spacing: 10
                         Item {
                             id: markBox
-                            width: catalogueRow.modelData.mark ? 30 : 0
+                            width: 30
                             height: 32
-                            visible: width > 0
                             Accessible.ignored: true
                             Image {
                                 width: 28; height: 28

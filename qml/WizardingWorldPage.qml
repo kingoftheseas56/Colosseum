@@ -17,7 +17,6 @@ FocusScope {
     property int picture: -1
     property string selectedRecording: ""
     property bool compactIndexOpen: false
-    property bool trailerOpen: false
     onCompactChanged: if (!compact && compactIndexOpen) closeOverlay()
     readonly property bool compact: width < 800
     readonly property real leftGutter: width <= 480 ? 14 : compact ? 24 : 54
@@ -35,15 +34,20 @@ FocusScope {
     signal watchRequested(var item)
     signal bookRequested(var item)
     signal audioRequested(var item)
+    signal trailerRequested(var video)
     signal comicsArchiveRequested(var item)
 
     readonly property var profile: Literary.profiles[universeName] || null
     readonly property var informationData: root.universeName === "Dexter"
         ? null : Information.worlds[root.universeName] || null
-    readonly property var informationCatalogues: Information.catalogues.map(catalogue => ({
-        name: catalogue.name,
-        mark: catalogue.mark ? Qt.resolvedUrl(catalogue.mark) : ""
-    }))
+    readonly property var informationCatalogues: {
+        const works = books.concat(films, screens, recordings, albums, music)
+        for (const shelf of shelves) works.push(...shelf.items)
+        const sources = new Set(works.map(work => work.ratingSource))
+        return Information.catalogues.filter(catalogue => sources.has(catalogue.source || catalogue.name))
+            .map(catalogue => ({ name: catalogue.name,
+                mark: catalogue.mark ? Qt.resolvedUrl(catalogue.mark) : "" }))
+    }
     readonly property string informationSummary: root.synopsisFor(root.informationData)
     readonly property string heading: profile?.title || qsTr("The Wizarding World")
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
@@ -53,7 +57,6 @@ FocusScope {
         picture = -1
         selectedRecording = ""
         openShelf = null
-        trailerOpen = false
         compactIndexOpen = false
         if (page) page.contentY = 0
     }
@@ -161,7 +164,6 @@ FocusScope {
 
     function closeOverlay() {
         picture = -1
-        trailerOpen = false
         compactIndexOpen = false
         openShelf = null
         const invoker = overlayInvoker
@@ -170,7 +172,7 @@ FocusScope {
     }
 
     function requestEscape() {
-        if (picture >= 0 || openShelf || compactIndexOpen || trailerOpen) {
+        if (picture >= 0 || openShelf || compactIndexOpen) {
             closeOverlay()
             return true
         }
@@ -211,7 +213,7 @@ FocusScope {
         width: parent.width
         height: 94
         z: 4
-        visible: !root.openShelf && root.picture < 0 && !root.trailerOpen && !root.compactIndexOpen
+        visible: !root.openShelf && root.picture < 0 && !root.compactIndexOpen
 
         Rectangle {
             anchors.fill: parent
@@ -316,7 +318,7 @@ FocusScope {
         openWidth: root.compact ? Math.min(272, root.width * 0.86)
                                 : Math.min(210, Math.max(150, root.width * 0.15))
         z: 6
-        visible: (!root.compact || root.compactIndexOpen) && !root.openShelf && root.picture < 0 && !root.trailerOpen
+        visible: (!root.compact || root.compactIndexOpen) && !root.openShelf && root.picture < 0
         pageFlick: page
         backdrop: root.backdrop
         collapsed: false
@@ -376,7 +378,7 @@ FocusScope {
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        enabled: !root.openShelf && root.picture < 0 && !root.trailerOpen && !root.compactIndexOpen
+        enabled: !root.openShelf && root.picture < 0 && !root.compactIndexOpen
         onMovementStarted: navigation.stop()
         NumberAnimation {
             id: navigation
@@ -617,6 +619,7 @@ FocusScope {
                 spacing: 20
                 SectionHeading { text: qsTr("Featured") }
                 WizardingFeatured {
+                    id: featureCard
                     width: parent.width
                     textFamily: root.textFamily
                     viewportWidth: root.width
@@ -624,10 +627,9 @@ FocusScope {
                     artwork: root.profile ? root.sagaAsset(root.feature?.cover) : root.asset(root.feature?.cover)
                     credit: root.profile ? (root.feature?.credit || "") : qsTr("HBO ORIGINAL SERIES")
                     releaseLabel: root.profile ? (root.feature?.releaseLabel || "") : qsTr("December 25, 2026")
-                    onTrailerRequested: {
-                        root.overlayInvoker = root.Window.window?.activeFocusItem || null
-                        root.trailerOpen = true
-                    }
+                    playbackAvailable: root.musicAvailable
+                    onTrailerRequested: root.trailerRequested({ videoId: root.feature.trailer,
+                        title: featureCard.title, cover: String(featureCard.artwork || "") })
                 }
             }
             Column {
@@ -694,18 +696,6 @@ FocusScope {
         font.family: root.textFamily
         font.pixelSize: 22
         height: Math.max(26.4, implicitHeight)
-    }
-
-    Loader {
-        anchors.fill: parent
-        z: 7
-        active: root.trailerOpen
-        sourceComponent: WizardingTrailer {
-            textFamily: root.textFamily
-            videoId: root.feature?.trailer || ""
-            title: root.feature?.title || ""
-            onDismissed: root.closeOverlay()
-        }
     }
 
     Loader {

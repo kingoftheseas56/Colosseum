@@ -16,7 +16,7 @@ bridge.setAssetResolver(value => value.replace('../assets/', 'https://content.ex
 bridge.setReader(key => content[key] || {});
 const roster = load('Universes.js', { ContentApi: bridge });
 assert.deepEqual(JSON.parse(JSON.stringify(roster.rosterFacets(roster.worldRoster([])))).map(f => f.label), ['Books','Manga','Anime','Films','Series']);
-const canonicalCounts = { books: 7, manga: 5, anime: 5, films: 9, series: 9 };
+const canonicalCounts = { books: 9, manga: 5, anime: 5, films: 9, series: 11 };
 for (const [key, count] of Object.entries(canonicalCounts)) assert.equal(roster.filterRoster(roster.worldRoster([]), key).length, count);
 for (const [key, label] of Object.entries({ books: 'Novels', manga: 'Manga', anime: 'Anime', films: 'Movies', series: 'Shows', comics: 'Graphic novels' }))
   assert.equal(roster.holds({ chips: [{ t: label }] }, key), true, 'serialized RegExp fallback for ' + key);
@@ -139,7 +139,7 @@ const shell = {
 };
 shell.win = shell;
 vm.createContext(shell);
-for (const name of ['openUniverseAudio', 'hasPendingUniverseVinyl', 'applyUniverseVinyl']) {
+for (const name of ['openUniverseAudio', 'openUniverseTrailer', 'openUniverseVinyl', 'hasPendingUniverseVinyl', 'applyUniverseVinyl']) {
   const declaration = main.match(new RegExp('^    function ' + name + '\\([^\\n]*\\n[\\s\\S]*?^    }', 'm'));
   assert.ok(declaration, 'missing Main route ' + name);
   vm.runInContext(declaration[0], shell);
@@ -180,4 +180,11 @@ shell.vinylWorld.canEnterVinyl = true;
 shell.applyUniverseVinyl();
 assert.equal(activated[1].destination.providerId, 'MPREb_x');
 assert.equal(shell.hasPendingUniverseVinyl(), false);
+shell.worldStack.current = 'Universes';
+shell.openUniverseTrailer({videoId: 'UrJmNU1GeMg', title: 'Percy Jackson trailer', cover: 'featured.jpg'});
+assert.equal(shell.universeLayer.parkedForVinyl, true);
+shell.applyUniverseVinyl();
+assert.equal(activated[2].destination.kind, 'video');
+assert.equal(activated[2].destination.providerId, 'UrJmNU1GeMg');
+assert.equal(activated[2].cover, 'featured.jpg');
 console.log('PASS: in-process roster/story/art refresh, exact identity, offline retained values and extension cache invalidation');

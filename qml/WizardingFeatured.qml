@@ -9,6 +9,7 @@ Item {
     required property url artwork
     property string credit: qsTr("HBO ORIGINAL SERIES")
     property string releaseLabel: qsTr("December 25, 2026")
+    property bool playbackAvailable: true
     required property real viewportWidth
     signal trailerRequested()
 
@@ -96,6 +97,8 @@ Item {
             height: 44
             accessibleName: trailerLabel.text
             focusRadius: 22
+            enabled: root.playbackAvailable
+            opacity: enabled ? 1 : 0.5
             onTriggered: root.trailerRequested()
 
             Rectangle {

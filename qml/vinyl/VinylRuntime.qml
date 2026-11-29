@@ -754,6 +754,12 @@ Item {
             return;
         }
         var destination=item.destination || {};
+        if(destination.kind==="video") {
+            root.cancelDiscoverItem();
+            searchOpen=false;artistSearchOpen=false;
+            session.playArtistVideo({videoId:destination.providerId,title:item.title,cover:item.cover},"","");
+            return;
+        }
         if(destination.kind==="album") {
             // The existing catalogue owns stable album UUIDs; its browse route
             // accepts the provider browse ID before that record is registered.

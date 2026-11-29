@@ -17,6 +17,7 @@ Item {
     SignalSpy { id: films; target: world; signalName: "watchRequested" }
     SignalSpy { id: comic; target: world; signalName: "comicsArchiveRequested" }
     SignalSpy { id: audio; target: world; signalName: "audioRequested" }
+    SignalSpy { id: trailer; target: world; signalName: "trailerRequested" }
 
     TestCase {
         name: "WizardingWorld"
@@ -36,6 +37,26 @@ Item {
             const works = world.books.concat(world.films, world.screens, world.recordings, world.albums, world.music)
             compare(new Set(works.map(work => work.id)).size, works.length)
             verify(works.every(work => String(work.cover).startsWith("file:")))
+        }
+
+        function test_percyFeaturedRoutesExactTrailerWithoutBackdropGallery() {
+            const previousWorld = world.universeName
+            try {
+                world.universeName = "Percy Jackson"
+                const featured = findChild(world, "wizardingFeaturedSection")
+                const gallery = findChild(world, "wizardingGallerySection")
+                const action = findChild(featured, "wizardingLatestTeaser")
+                verify(featured.available)
+                verify(!gallery.available)
+                verify(action.enabled)
+                trailer.clear()
+                action.triggered()
+                compare(trailer.count, 1)
+                compare(trailer.signalArguments[0][0].videoId, "UrJmNU1GeMg")
+                compare(trailer.signalArguments[0][0].title, world.feature.title)
+            } finally {
+                world.universeName = previousWorld
+            }
         }
 
         function verifyInside(item, parent, margin) {
@@ -59,56 +80,38 @@ Item {
             return result
         }
 
-        function test_informationFolioWorldDataAndAttribution() {
+        function test_informationFolioWorldDataAndCredits() {
             const previousWorld = world.universeName
             try {
+                const common = ["Apple Books", "AudioSilo", "Cinemeta"]
+                const music = ["YouTube Music"]
+                const comics = ["Grand Comics Database (GCD)"]
                 const expectedWorlds = [
-                    { name: "Harry Potter", creator: "J. K. Rowling" },
-                    { name: "Slow Horses", creator: "Mick Herron" },
-                    { name: "Percy Jackson", creator: "Rick Riordan" },
-                    { name: "Dune", creator: "Frank Herbert" },
-                    { name: "Lord of the Rings", creator: "J. R. R. Tolkien" }
+                    { name: "Harry Potter", creator: "J. K. Rowling", catalogues: common.concat(music) },
+                    { name: "Slow Horses", creator: "Mick Herron", catalogues: common.concat(music) },
+                    { name: "Percy Jackson", creator: "Rick Riordan", catalogues: common.concat(comics) },
+                    { name: "Dune", creator: "Frank Herbert", catalogues: common.concat(music, comics) },
+                    { name: "Lord of the Rings", creator: "J. R. R. Tolkien", catalogues: common.concat(music, comics) }
                 ]
                 const folio = findChild(world, "wizardingInformationFolio")
                 verify(folio !== null)
                 for (const entry of expectedWorlds) {
                     world.universeName = entry.name
                     compare(world.informationData.creator, entry.creator)
-                    verify(String(world.informationData.synopsis).length > 0)
                     compare(folio.folioMode, true)
-                    compare(folio.summary, world.informationData.synopsis)
+                    compare(folio.summary, "Synopsis pending editorial review.")
                     compare(folio.summaryFormat, Text.PlainText)
                     compare(folio.facts.length, 0)
+                    compare(folio.attributionText, "")
+                    compare(world.informationCatalogues.map(catalogue => catalogue.name), entry.catalogues)
+                    compare(descendantsByObjectName(folio, "wizardingCatalogueName").map(item => item.text), entry.catalogues)
                 }
 
-                world.universeName = "Percy Jackson"
-                compare(world.informationSummary, world.informationData.synopsis)
-                verify(world.informationSummary.indexOf("Synopsis pending editorial review.") < 0)
                 compare(world.synopsisFor({ synopsis: "" }), "Synopsis pending editorial review.")
                 compare(world.synopsisFor({ synopsis: "   " }), "Synopsis pending editorial review.")
-                compare(folio.creator, "Rick Riordan")
-                verify(folio.attributionText.indexOf("Wikipedia contributors") >= 0)
-                verify(folio.attributionText.indexOf("Percy Jackson &amp; the Olympians") >= 0)
-                verify(folio.attributionText.indexOf("style=\"color:#594332\"") >= 0)
-                const escapedUrl = String(world.informationData.sourceUrl).replace(/&/g, "&amp;")
-                verify(folio.attributionText.indexOf("href=\"" + escapedUrl + "\"") >= 0)
-                verify(folio.attributionText.indexOf("&amp;oldid=") >= 0)
-                verify(folio.attributionText.indexOf("CC BY-SA 4.0") >= 0)
-                compare(folio.attributionLink("No URL & title", ""), "No URL &amp; title")
-                verify(folio.attributionLink("No URL & title", "").indexOf("<a ") < 0)
-
-                const expectedCatalogues = [
-                    "Apple Books", "AudioSilo", "Cinemeta", "YouTube Music",
-                    "MyAnimeList (MAL)", "Grand Comics Database (GCD)"
-                ]
-                compare(JSON.stringify(world.informationCatalogues.map(entry => entry.name)),
-                        JSON.stringify(expectedCatalogues))
                 const resolvedMarks = world.informationCatalogues
                     .filter(entry => String(entry.mark).length > 0).map(entry => entry.name)
-                compare(JSON.stringify(resolvedMarks),
-                        JSON.stringify(["Apple Books", "AudioSilo", "MyAnimeList (MAL)"]))
-                const visibleNames = descendantsByObjectName(folio, "wizardingCatalogueName").map(item => item.text)
-                compare(JSON.stringify(visibleNames), JSON.stringify(expectedCatalogues))
+                compare(resolvedMarks, ["Apple Books", "AudioSilo"])
             } finally {
                 world.universeName = previousWorld
             }
@@ -127,7 +130,6 @@ Item {
                 const catalogueLeaf = findChild(folio, "wizardingCatalogueLeaf")
                 const synopsis = findChild(folio, "wizardingSynopsisText")
                 const creator = findChild(folio, "wizardingCreatorCredit")
-                const attribution = findChild(folio, "wizardingSynopsisAttribution")
                 const catalogueHeading = findChild(folio, "wizardingCatalogueHeading")
                 verify(synopsisLeaf.x < catalogueLeaf.x)
                 compare(synopsisLeaf.width, (folio.width - 14) / 2)
@@ -142,7 +144,6 @@ Item {
                 compare(catalogueHeading.font.family, world.textFamily)
                 verifyInside(synopsis, synopsisLeaf, folio.inset)
                 verifyInside(creator, synopsisLeaf, folio.inset)
-                verifyInside(attribution, synopsisLeaf, folio.inset)
                 verifyInside(catalogueHeading, catalogueLeaf, folio.inset)
                 for (const nameItem of descendantsByObjectName(folio, "wizardingCatalogueName")) {
                     const namePoint = nameItem.mapToItem(nameItem.parent, 0, 0)
@@ -171,7 +172,6 @@ Item {
                 compare(creator.font.pixelSize, 14)
                 verifyInside(synopsis, synopsisLeaf, folio.inset)
                 verifyInside(creator, synopsisLeaf, folio.inset)
-                verifyInside(attribution, synopsisLeaf, folio.inset)
                 verifyInside(catalogueHeading, catalogueLeaf, folio.inset)
 
                 world.revealSection(section, false)

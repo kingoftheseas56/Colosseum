@@ -558,11 +558,7 @@ var profiles = {
                 "square": false
             }
         ],
-        "gallery": [
-            {"title": "Percy Jackson & the Olympians: The Lightning Thief", "cover": "saga/b68e5bb746af1f987a53.jpg"},
-            {"title": "Percy Jackson: Sea of Monsters", "cover": "saga/7680ceb9b08b6da2d04f.jpg"},
-            {"title": "Percy Jackson and the Olympians", "cover": "saga/eab260db9db7479126ac.jpg"}
-        ],
+        "gallery": [],
         "editions": [
             {"key": "Jesse Bernstein", "name": "Jesse Bernstein", "label": "", "portrait": "saga/3e3374d77ac314881954.jpg"},
             {"key": "Joshua Swanson", "name": "Joshua Swanson", "label": "", "portrait": "saga/f54581aeb163ee7bea8d.jpg"},

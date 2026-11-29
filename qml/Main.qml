@@ -3108,22 +3108,29 @@ Window {
             return
         }
         const target = UniverseAudio.vinylItem(item)
-        if (target && vinylEnabled && vinylProfileActive) {
-            if (guardNamedCollectionsNavigation(function() { win.openUniverseAudio(item, keepUniverse) })) return
-            pendingVinylResume = null
-            const request = { target: target, title: item.title, generation: vinylShellGeneration,
-                              keepUniverse: keepUniverse === true }
-            if (keepUniverse) universeLayer.vinylOrigin = worldStack.current || "Universes"
-            pendingUniverseVinyl = request
-            openWorld("Vinyl")
-            if (worldStack.current !== "Vinyl") {
-                if (pendingUniverseVinyl === request) pendingUniverseVinyl = null
-                return
-            }
-            if (keepUniverse) universeLayer.parkedForVinyl = true
-            else closeUniverse()
-            Qt.callLater(win.applyUniverseVinyl)
+        if (target) openUniverseVinyl(target, item.title, keepUniverse)
+    }
+    function openUniverseTrailer(video) {
+        if (!video || !/^[A-Za-z0-9_-]{11}$/.test(String(video.videoId || ""))) return
+        openUniverseVinyl({ destination: { kind: "video", providerId: video.videoId },
+                            title: video.title, cover: video.cover }, video.title, true)
+    }
+    function openUniverseVinyl(target, title, keepUniverse) {
+        if (!vinylEnabled || !vinylProfileActive) return
+        if (guardNamedCollectionsNavigation(function() { win.openUniverseVinyl(target, title, keepUniverse) })) return
+        pendingVinylResume = null
+        const request = { target: target, title: title, generation: vinylShellGeneration,
+                          keepUniverse: keepUniverse === true }
+        if (keepUniverse) universeLayer.vinylOrigin = worldStack.current || "Universes"
+        pendingUniverseVinyl = request
+        openWorld("Vinyl")
+        if (worldStack.current !== "Vinyl") {
+            if (pendingUniverseVinyl === request) pendingUniverseVinyl = null
+            return
         }
+        if (keepUniverse) universeLayer.parkedForVinyl = true
+        else closeUniverse()
+        Qt.callLater(win.applyUniverseVinyl)
     }
     function applyUniverseVinyl() {
         if (!hasPendingUniverseVinyl() || !vinylWorld || !vinylWorld.hostReady
@@ -6842,6 +6849,7 @@ Window {
                     else item.audioRequested.connect(win.openUniverseAudio)
                 }
                 if (universeLayer.templatePage === "wizarding") {
+                    item.trailerRequested.connect(win.openUniverseTrailer)
                     item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
                     if (!accountHost.visible && !taskbar.pickerShown)
                         Qt.callLater(item.takeKeyboardFocus)
