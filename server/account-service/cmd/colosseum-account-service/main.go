@@ -172,9 +172,13 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
-		Handler: httpserver.New(
+		Handler: httpserver.NewWithGoogle(
 			pool,
 			accounts,
+			httpserver.NewGoogleIdentity(rootCtx,
+				strings.TrimSpace(os.Getenv("GOOGLE_ANDROID_WEB_CLIENT_ID")),
+				strings.TrimSpace(os.Getenv("GOOGLE_DESKTOP_CLIENT_ID")),
+				strings.TrimSpace(os.Getenv("GOOGLE_DESKTOP_CLIENT_SECRET"))),
 			cfg.ReadinessTimeout,
 			logger,
 			// Readiness is probed every few seconds; cache the expensive

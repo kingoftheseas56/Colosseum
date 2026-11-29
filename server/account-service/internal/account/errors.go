@@ -9,6 +9,7 @@ import (
 var (
 	ErrInvalidUsername       = errors.New("invalid username")
 	ErrUsernameUnavailable   = errors.New("username unavailable")
+	ErrGoogleAccountExists   = errors.New("Google account already enrolled")
 	ErrInvalidPassword       = errors.New("invalid password")
 	ErrInvalidCredentials    = errors.New("invalid credentials")
 	ErrSessionInvalid        = errors.New("session invalid")

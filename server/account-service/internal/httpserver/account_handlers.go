@@ -100,6 +100,7 @@ type sessionResponse struct {
 }
 
 type accountResponse struct {
+	GooglePasswordRequired  bool   `json:"google_password_required,omitempty"`
 	ID                      string `json:"id"`
 	Username                string `json:"username"`
 	ProtectNewDeviceSignins bool   `json:"protect_new_device_signins"`
@@ -648,6 +649,7 @@ func encodeSession(session account.IssuedSession) sessionResponse {
 
 func encodeAccount(value account.Account) accountResponse {
 	return accountResponse{
+		GooglePasswordRequired:  value.GooglePasswordRequired,
 		ID:                      value.ID,
 		Username:                value.DisplayUsername,
 		ProtectNewDeviceSignins: value.ProtectNewDeviceSignins,

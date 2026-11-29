@@ -3,6 +3,7 @@ package account
 import "time"
 
 type Account struct {
+	GooglePasswordRequired  bool
 	ID                      string
 	CanonicalUsername       string
 	DisplayUsername         string

@@ -155,6 +155,9 @@ func (s *Service) ReplaceRecoveryKey(ctx context.Context,
 		return RecoveryResult{}, err
 	}
 	currentPassword := norm.NFC.String(input.CurrentPassword)
+	if accountRecord.PasswordHash == "" {
+		return RecoveryResult{}, ErrInvalidCredentials
+	}
 	valid, err := s.passwordHasher.Verify(accountRecord.PasswordHash, currentPassword)
 	if err != nil {
 		return RecoveryResult{}, fmt.Errorf("verify password for recovery-key replacement: %w", err)

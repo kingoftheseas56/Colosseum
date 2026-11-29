@@ -49,7 +49,12 @@ func legacyBridgeContracts() []schemaTableContract {
 			}
 		case "account_sync_current", "account_sync_versions":
 			// The frozen schema contract contains only the shared base fields.
-		case "service_metadata", "username_reservations", "accounts",
+		case "accounts":
+			delete(item.columns, "google_subject")
+			item.uniqueKeys = [][]string{{"canonical_username"}}
+			item.checks = []string{"accounts_avatar_choice_ck"}
+			delete(item.checkExpressions, "accounts_credential_ck")
+		case "service_metadata", "username_reservations",
 			"devices", "sessions", "device_signin_challenges",
 			"trusted_recovery_challenges", "auth_rate_events",
 			"account_security_events", "avatar_cleanup_queue":

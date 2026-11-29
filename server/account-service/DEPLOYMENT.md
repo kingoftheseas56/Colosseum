@@ -82,6 +82,27 @@ Cloudflare ingress. Free web services receive public ingress only. Disable
 this setting before a move to a plan or topology that allows traffic to reach
 the service directly or over a private network.
 
+## Google sign-in
+
+Apply the Google identity migration before deploying the account service image
+that uses it. Keep the previous service image schema-compatible if planning a
+rollback. The public clients require URL access to the matching account service
+and use the same Colosseum session and recovery APIs as password accounts.
+
+Set `GOOGLE_DESKTOP_CLIENT_ID` to the Desktop OAuth client ID for Windows and
+`GOOGLE_ANDROID_WEB_CLIENT_ID` to the Web application client ID that Android
+Credential Manager uses as its server audience. The signed Android package
+also needs an Android OAuth client registered in the same Google Cloud
+project with its package name and signing certificate SHA-1 fingerprint.
+If the Windows client needs a secret for the token exchange, configure
+`GOOGLE_DESKTOP_CLIENT_SECRET` in the service's secret storage.
+
+Each client exposes Google sign-in only after its service availability check
+succeeds. Configure and test both paths against a staging database before
+enabling the matching production client IDs. The backend stores the stable
+Google subject and a digest of each short-lived challenge. Google ID tokens,
+OAuth codes and Google client secrets must stay out of the database and logs.
+
 ## Schema and readiness contract
 
 `/healthz` reports process health and does not query PostgreSQL. `/readyz` uses a

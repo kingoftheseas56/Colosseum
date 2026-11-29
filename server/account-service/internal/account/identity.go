@@ -8,10 +8,24 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/text/unicode/norm"
 )
 
 func (s *Service) CreateAccount(ctx context.Context, input CreateAccountInput) (CreateAccountResult, error) {
+	return s.createAccount(ctx, input, "")
+}
+
+// CreateGoogleAccount enrolls a new account using a subject authenticated by
+// the Google OpenID Connect verifier. It never links an existing account.
+func (s *Service) CreateGoogleAccount(ctx context.Context, subject string, input CreateAccountInput) (CreateAccountResult, error) {
+	if !validGoogleSubject(subject) {
+		return CreateAccountResult{}, ErrInvalidCredentials
+	}
+	return s.createAccount(ctx, input, subject)
+}
+
+func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, googleSubject string) (CreateAccountResult, error) {
 	// Rate-limit BEFORE validation so unauthenticated callers cannot probe
 	// usernames (or burn CPU on hashing) without consuming limiter budget —
 	// mirrors SignIn's ordering. TestCreateAttemptRateLimitStopsEleventhAttempt
@@ -46,13 +60,16 @@ func (s *Service) CreateAccount(ctx context.Context, input CreateAccountInput) (
 		return CreateAccountResult{}, err
 	}
 
-	password, err := s.passwordPolicy.Validate(input.Password, canonicalUsername)
-	if err != nil {
-		return CreateAccountResult{}, err
-	}
-	passwordHash, err := s.passwordHasher.Hash(password)
-	if err != nil {
-		return CreateAccountResult{}, fmt.Errorf("hash password: %w", err)
+	passwordHash := ""
+	if googleSubject == "" {
+		password, err := s.passwordPolicy.Validate(input.Password, canonicalUsername)
+		if err != nil {
+			return CreateAccountResult{}, err
+		}
+		passwordHash, err = s.passwordHasher.Hash(password)
+		if err != nil {
+			return CreateAccountResult{}, fmt.Errorf("hash password: %w", err)
+		}
 	}
 
 	recoveryKey, err := GenerateRecoveryKey()
@@ -121,9 +138,10 @@ func (s *Service) CreateAccount(ctx context.Context, input CreateAccountInput) (
             uploaded_avatar_object_key,
             username_changed_at,
             created_at,
-            updated_at
+            updated_at,
+            google_subject
         )
-        VALUES($1, $2, $3, $4, 1, false, NULL, NULL, NULL, $5, $5)
+        VALUES($1, $2, $3, $4, 1, false, NULL, NULL, NULL, $5, $5, NULLIF($6, ''))
         RETURNING
             id::text,
             canonical_username,
@@ -142,7 +160,8 @@ func (s *Service) CreateAccount(ctx context.Context, input CreateAccountInput) (
 		displayUsername,
 		passwordHash,
 		recoveryVerifier,
-		now).Scan(
+		now,
+		googleSubject).Scan(
 		&account.ID,
 		&account.CanonicalUsername,
 		&account.DisplayUsername,
@@ -156,8 +175,13 @@ func (s *Service) CreateAccount(ctx context.Context, input CreateAccountInput) (
 		&account.CreatedAt,
 		&account.UpdatedAt)
 	if err != nil {
+		var databaseError *pgconn.PgError
+		if errors.As(err, &databaseError) && databaseError.ConstraintName == "accounts_google_subject_key" {
+			return CreateAccountResult{}, ErrGoogleAccountExists
+		}
 		return CreateAccountResult{}, fmt.Errorf("create account: %w", err)
 	}
+	account.GooglePasswordRequired = passwordHash == ""
 	if usernameChangedAt.Valid {
 		changed := usernameChangedAt.Time.UTC()
 		account.UsernameChangedAt = &changed
@@ -253,7 +277,7 @@ func (s *Service) SignIn(ctx context.Context, input SignInInput) (SignInResult, 
 		return SignInResult{}, err
 	}
 
-	valid, err := s.passwordVerify(account.PasswordHash, password)
+	valid, err := s.verifyAccountPassword(account.PasswordHash, password)
 	if err != nil {
 		return SignInResult{}, fmt.Errorf("verify password hash: %w", err)
 	}
@@ -261,7 +285,6 @@ func (s *Service) SignIn(ctx context.Context, input SignInInput) (SignInResult, 
 		return SignInResult{}, ErrInvalidCredentials
 	}
 
-	now := s.clock.Now()
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return SignInResult{}, fmt.Errorf("begin sign in: %w", err)
@@ -278,8 +301,36 @@ func (s *Service) SignIn(ctx context.Context, input SignInInput) (SignInResult, 
 	if !sameEncodedPasswordHash(lockedAccount.PasswordHash, account.PasswordHash) {
 		return SignInResult{}, ErrInvalidCredentials
 	}
-	now = s.clock.Now()
+	return s.finishSignInTx(ctx, tx, lockedAccount, input)
+}
 
+// SignInGoogle signs in only accounts originally enrolled through Google.
+func (s *Service) SignInGoogle(ctx context.Context, subject string, input SignInInput) (SignInResult, error) {
+	if !validGoogleSubject(subject) ||
+		ValidateDeviceIdentity(input.DeviceInstallID, input.DeviceLabel, input.Platform) != nil {
+		return SignInResult{}, ErrInvalidCredentials
+	}
+	if err := s.rateLimiter.Allow(ctx, "signin_source", []string{normalizedSourceKey(input.SourceKey)}, signInWindow, signInLimit); err != nil {
+		return SignInResult{}, err
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return SignInResult{}, fmt.Errorf("begin Google sign in: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	lockedAccount, err := scanAuthAccount(tx.QueryRow(ctx, accountSelect+`
+        WHERE google_subject = $1
+        FOR UPDATE
+    `, subject))
+	if err != nil {
+		return SignInResult{}, err
+	}
+	return s.finishSignInTx(ctx, tx, lockedAccount, input)
+}
+
+func (s *Service) finishSignInTx(ctx context.Context, tx pgx.Tx, lockedAccount authAccount, input SignInInput) (SignInResult, error) {
+	now := s.clock.Now()
 	existingDevice, exists, err := loadDeviceByInstallTx(
 		ctx,
 		tx,
@@ -364,6 +415,9 @@ func (s *Service) ChangePassword(ctx context.Context,
 	}
 
 	current := norm.NFC.String(input.CurrentPassword)
+	if account.PasswordHash == "" {
+		return ErrInvalidCredentials
+	}
 	valid, err := s.passwordHasher.Verify(account.PasswordHash, current)
 	if err != nil {
 		return fmt.Errorf("verify current password: %w", err)

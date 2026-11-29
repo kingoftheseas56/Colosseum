@@ -31,8 +31,10 @@ Item {
     readonly property int approvalCount: modelLength(approvalRequests)
     readonly property int newPasswordCount: passwordCodePoints(newPasswordField.text)
     readonly property bool passwordMatches: newPasswordField.text === confirmPasswordField.text
+    readonly property bool addingGooglePassword: controller
+        && controller.googlePasswordRequired === true
     readonly property bool passwordFormValid: signedIn
-        && currentPasswordField.text.length > 0
+        && (addingGooglePassword || currentPasswordField.text.length > 0)
         && newPasswordCount >= 8
         && newPasswordCount <= 128
         && passwordMatches
@@ -150,8 +152,12 @@ Item {
         validationMessage = ""
         passwordExpanded = true
         Qt.callLater(function() {
-            if (root.active && root.passwordExpanded)
-                currentPasswordField.forceInputFocus()
+            if (root.active && root.passwordExpanded) {
+                if (root.addingGooglePassword)
+                    newPasswordField.forceInputFocus()
+                else
+                    currentPasswordField.forceInputFocus()
+            }
         })
     }
 
@@ -232,9 +238,10 @@ Item {
         }
 
         passwordRequestPending = true
-        controller.changePassword(
-            currentPasswordField.text,
-            newPasswordField.text)
+        if (addingGooglePassword)
+            controller.addGoogleAccountPassword(newPasswordField.text)
+        else
+            controller.changePassword(currentPasswordField.text, newPasswordField.text)
     }
 
     function confirmLogoutEverywhere() {
@@ -811,7 +818,9 @@ Item {
 
                                 Text {
                                     width: parent.width
-                                    text: qsTr("Change the password used to sign in to this Colosseum account.")
+                                    text: root.addingGooglePassword
+                                        ? qsTr("Add a Colosseum password for recovery and account security settings.")
+                                        : qsTr("Change the password used to sign in to this Colosseum account.")
                                     color: theme.inkDimmer
                                     font.family: theme.ui
                                     font.pixelSize: 11
@@ -830,9 +839,13 @@ Item {
                             visible: !root.passwordExpanded
                             width: 88
                             height: 34
-                            text: qsTr("Change")
+                            text: root.addingGooglePassword ? qsTr("Add") : qsTr("Change")
                             enabled: root.signedIn && !root.passwordRequestPending
-                            onClicked: root.openPasswordEditor()
+                            onClicked: {
+                                if (root.addingGooglePassword)
+                                    root.controller.refreshGoogleAvailability()
+                                root.openPasswordEditor()
+                            }
                         }
                     }
                 }
@@ -856,15 +869,15 @@ Item {
                         id: passwordGrid
                         objectName: "securityPasswordGrid"
                         width: parent.width
-                        columns: root.compactPassword ? 1 : 3
+                        columns: root.compactPassword ? 1 : (root.addingGooglePassword ? 2 : 3)
                         columnSpacing: 14
                         rowSpacing: 14
 
                         AccountField {
                             id: currentPasswordField
-                            width: root.compactPassword
-                                ? passwordGrid.width
-                                : (passwordGrid.width - passwordGrid.columnSpacing * 2) / 3
+                            visible: !root.addingGooglePassword
+                            width: (passwordGrid.width - passwordGrid.columnSpacing * (passwordGrid.columns - 1))
+                                / passwordGrid.columns
                             label: qsTr("Current password")
                             placeholderText: qsTr("Current password")
                             password: true
