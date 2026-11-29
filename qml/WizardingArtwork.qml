@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 Item {
     id: root
@@ -7,7 +6,6 @@ Item {
     required property string title
     required property url artwork
     property string treatment: "flat"
-    property string caption: title
     property color bindingColor: "#252734"
     property real pageDepth: 10
     property real restingAngle: 0
@@ -180,44 +178,18 @@ Item {
                 font.pixelSize: 16
                 color: theme.ink
             }
-            Rectangle {
-                visible: (root.album || root.recording) && root.highlighted
-                anchors.bottom: parent.bottom
-                width: parent.width
-                height: Math.max(44, hoverCaption.implicitHeight + 25)
-                gradient: Gradient {
-                    GradientStop { position: 0; color: "transparent" }
-                    GradientStop { position: 0.55; color: "#e809080d" }
-                    GradientStop { position: 1; color: "#f809080d" }
-                }
-                Text {
-                    id: hoverCaption
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 12
-                    x: 10
-                    width: parent.width - 20
-                    text: root.caption
-                    wrapMode: Text.WordWrap
-                    color: "#fff9eb"
-                    font.family: "Switzer"
-                    font.weight: Font.DemiBold
-                    font.pixelSize: 13
-                }
-            }
         }
     }
 
     KeyboardAction {
         id: action
         anchors.fill: parent
+        enabled: root.available
         accessibleName: root.title
-        focusEnabled: root.tabStop && root.available && visible && enabled
+        accessibleDescription: root.available ? "" : qsTr("Vinyl is unavailable")
+        focusEnabled: root.tabStop && visible && enabled
         focusOnPointer: false
         focusRadius: 2
-        onTriggered: if (root.available) root.triggered()
+        onTriggered: root.triggered()
     }
-
-    ToolTip.visible: action.hovered && !root.album && !root.recording
-    ToolTip.delay: 500
-    ToolTip.text: root.available ? root.title : qsTr("%1 · Vinyl is unavailable").arg(root.title)
 }

@@ -16,6 +16,7 @@ Column {
     readonly property int position: positions[series]
     readonly property int selected: selections[series]
     readonly property var posters: series === 0 ? films.slice(0, 8) : films.slice(8)
+    readonly property var selectedFilm: posters[selected]
     signal filmRequested(var film)
 
     spacing: 16
@@ -81,8 +82,11 @@ Column {
         pointerEnabled: false
         showFocusFrame: false
         accessibleName: root.series === 0 ? qsTr("Harry Potter film wall") : qsTr("Fantastic Beasts film wall")
-        accessibleDescription: qsTr("Use Left and Right to browse, then Enter to open the film in Theatre.")
-        onTriggered: if (root.posters.length) root.filmRequested(root.posters[root.selected])
+        accessibleDescription: root.selectedFilm
+            ? qsTr("%1, %2. Use Left and Right to browse, then Enter to open the film in Theatre.")
+                .arg(root.selectedFilm.title).arg(root.selectedFilm.releaseInfo)
+            : ""
+        onTriggered: if (root.selectedFilm) root.filmRequested(root.selectedFilm)
         Keys.onLeftPressed: root.turn(-1)
         Keys.onRightPressed: root.turn(1)
 
@@ -208,25 +212,4 @@ Column {
         }
     }
 
-    Item {
-        width: parent.width
-        height: 16
-        Text {
-            width: parent.width - 60
-            text: root.posters.length ? qsTr("%1 · %2").arg(root.posters[root.selected].title)
-                                                       .arg(root.posters[root.selected].releaseInfo) : ""
-            elide: Text.ElideRight
-            color: theme.ink
-            font.family: "Switzer"
-            font.weight: Font.DemiBold
-            font.pixelSize: 13
-        }
-        Text {
-            anchors.right: parent.right
-            text: qsTr("%1 / %2").arg(root.selected + 1).arg(root.posters.length)
-            color: theme.inkDim
-            font.family: "Switzer"
-            font.pixelSize: 12
-        }
-    }
 }

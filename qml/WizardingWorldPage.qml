@@ -239,9 +239,6 @@ FocusScope {
                         color: theme.inkDim
                     }
                 }
-                ToolTip.visible: indexToggle.hovered && !root.compact
-                ToolTip.delay: 500
-                ToolTip.text: accessibleName
             }
         }
         HouseWindowControls {
