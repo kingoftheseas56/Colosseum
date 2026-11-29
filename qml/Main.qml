@@ -1747,6 +1747,10 @@ Window {
     function openVaultBiblio(identity) {
         if (identity.medium === "audio") {
             const copy = VaultLibrary.audiobookCopy(identity.fileId)
+            if (identity.listen && !copy.available) {
+                localLaunchToast.flash(qsTr("This audiobook is unavailable. Reconnect its drive and try again."), false)
+                return
+            }
             if (!copy.recordingKey) {
                 if (identity.offline)
                     localLaunchToast.flash(qsTr("Reconnect the drive to open this audio file."), false)
@@ -1758,7 +1762,12 @@ Window {
             }
             win.parkVaultFor("audiobook")
             win.openWorld("Biblio", "audiobooks")
-            audiobookFlow.openVaultCopy(identity.fileId, copy, identity.coverUrl, identity.synopsis)
+            if (!identity.listen) {
+                audiobookFlow.openVaultCopy(identity.fileId, copy, identity.coverUrl, identity.synopsis)
+            } else if (!audiobookFlow.playVaultFromHero(identity.fileId, copy, identity.coverUrl)) {
+                win.returnToVault("audiobook")
+                localLaunchToast.flash(qsTr("This audiobook could not be opened."), false)
+            }
         } else if (identity.medium === "book") {
             win.parkVaultFor("book")
             win.openWorld("Biblio")

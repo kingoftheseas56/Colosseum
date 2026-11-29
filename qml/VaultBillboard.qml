@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "VaultLibraryData.js" as VaultData
 
 // Vault rows use the same hero renderer and navigation as the other worlds.
 FocusScope {
@@ -33,22 +34,26 @@ FocusScope {
         preserveSlideDelegates: true
         anchors.fill: parent
         automationId: "vaultFeaturedCarouselView"
-        kicker: Number(hero.row.progressFraction || 0) > 0 ? qsTr("Continue your story") : qsTr("In your library")
-        slides: hero.rows.map(row => ({
-            raw: row,
-            title: String(row.title || qsTr("Your library")),
-            logo: row.logo || "",
-            art: row.backdrop || row.art || row.cover || row.poster || "",
-            blurb: String(row.blurb || row.description || row.subtitle || ""),
-            metadataText: [row.year || "", row.runtimeText || "",
-                hero.genreText(row.genres),
-                row.imdbRating ? "IMDb " + row.imdbRating : ""].filter(v => String(v).length).join("  ·  "),
-            progressFraction: Number(row.progressFraction || 0),
-            progressText: String(row.progressText || qsTr("In progress")),
-            cta: Number(row.progressFraction || 0) > 0 ? qsTr("Resume")
-                : (row.kind === "book" || row.kind === "comic" ? qsTr("Read") : qsTr("Watch")),
-            secondaryLabel: qsTr("Details")
-        }))
+        kicker: VaultData.canResume(hero.row) ? qsTr("Continue your story") : qsTr("In your library")
+        slides: hero.rows.map(row => {
+            const rating = VaultData.imdbRating(row)
+            const resume = VaultData.canResume(row)
+            return {
+                raw: row,
+                title: String(row.title || qsTr("Your library")),
+                logo: row.logo || "",
+                brightLogo: true,
+                art: row.backdrop || row.art || row.cover || row.poster || "",
+                blurb: String(row.blurb || row.description || row.subtitle || ""),
+                metadataText: [row.year || "", row.runtimeText || "", hero.genreText(row.genres),
+                    rating ? qsTr("IMDb %1").arg(rating) : ""].filter(v => String(v).length).join("  ·  "),
+                progressFraction: resume ? Number(row.progressFraction) : 0,
+                progressText: String(row.progressText || qsTr("In progress")),
+                cta: resume ? qsTr("Resume") : row.kind === "book" || row.kind === "comic" ? qsTr("Read")
+                    : row.kind === "audio" || row.kind === "audiobooks" ? qsTr("Listen") : qsTr("Watch"),
+                secondaryLabel: qsTr("Details")
+            }
+        })
         onPrimaryClicked: index => { if (index >= 0 && index < hero.rows.length) hero.activated(hero.rows[index]) }
         onSecondaryClicked: index => { if (index >= 0 && index < hero.rows.length) hero.detailsRequested(hero.rows[index]) }
     }

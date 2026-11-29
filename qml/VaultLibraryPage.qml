@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtCore
 import "VaultLibraryData.js" as Data
+import "LocalLibrarySources.js" as LocalSources
 
 FocusScope {
     id: root
@@ -218,13 +219,13 @@ FocusScope {
             entry = viewHistory.pop()
         restoreView(entry || {view: "home", server: ""})
     }
-    function openRow(row) {
+    function openRow(row, listen = false) {
         if (!row || row.nativeKind === "comic" || row.kind === "comic") return
         const firstFile = (row.items || [])[0]
         if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
             viewWorldRequested({
                 world: "Biblio", medium: row.nativeKind, fileId: firstFile.id,
-                audiobook: row.audiobook,
+                audiobook: row.audiobook, listen: listen,
                 path: firstFile.path, offline: row.offline, title: row.title, author: row.author,
                 coverUrl: row.coverUrl, synopsis: row.synopsis, identityId: row.identified ? row.identity.identityId : ""
             })
@@ -240,20 +241,93 @@ FocusScope {
             if (row.identity && row.identity.identityId) viewWorldRequested(row.identity)
             return
         }
-        const files = (row.items || []).filter(file => !!file.path)
+        openLocalFiles(row, (row.items || []).filter(file => !!file.path))
+    }
+    function openLocalFiles(row, files) {
         if (files.length > 1) {
             extrasDialog.sourceRow = null
             extrasDialog.show = null
-            extrasDialog.localGroup = row
+            extrasDialog.localGroup = { title: row.title, items: files }
             extrasDialog.open()
         } else if (files.length && !files[0].away) openMediaRequested(files[0].path)
         else if (!files.length && row.path) openMediaRequested(row.path)
         else flash(qsTr("No local copy is available. Reconnect its source."))
     }
+    function firstLocalEpisode(row) {
+        const files = new Set((row.items || []).filter(file => !file.away && !file.identitySuppressed
+            && root.adapter.admission[file.id] === "Admitted").map(file => file.path))
+        let first = null
+        for (const group of row.copies || []) {
+            const facts = root.adapter.call("seasonFactsForShow", [group.key], {})
+            for (const season of facts.seasons || []) {
+                if (season.supplemental) continue
+                for (const episode of season.episodes || []) {
+                    const s = Number(episode.season)
+                    const e = Number(episode.episode)
+                    if (!files.has(episode.path) || !(s >= 0 && e > 0)) continue
+                    if (!first || (s > 0 && (first.season === 0 || s < first.season))
+                            || (s === first.season && e < first.episode))
+                        first = { season: s, episode: e }
+                }
+            }
+        }
+        return first
+    }
+    function playRow(row) {
+        if (!row || row.nativeKind === "comic" || row.kind === "comic") return
+        const resuming = Data.canResume(row)
+        if (row.serverId) {
+            if (resuming) resumeRow(row)
+            else openRow(row)
+            return
+        }
+        if (row.offline || (resuming && row.resumeOffline)) {
+            flash(qsTr("Drive not connected. Reconnect it to open this title."))
+            return
+        }
+        if (row.nativeKind === "audio" && row.audiobook) {
+            openRow(row, true)
+            return
+        }
+        if (resuming && row.resumePath) {
+            openMediaRequested(row.resumePath)
+            return
+        }
+        const identity = row.identity || {}
+        if (row.nativeKind === "video" && identity.identityId) {
+            const show = row.kind === "show"
+            const episode = show ? firstLocalEpisode(row) : {}
+            const id = LocalSources.canonical(identity.identityId)
+            const type = show ? "series" : "movie"
+            const local = episode ? LocalSources.sources(root.adapter.library, type, id, episode) : []
+            if (local.length === 1) {
+                openMediaRequested(local[0].localPath)
+                return
+            }
+            if (local.length > 1) {
+                const playbackId = show ? id + ":" + episode.season + ":" + episode.episode : id
+                viewWorldRequested(Object.assign({}, identity, { resumeSources: {
+                    id: playbackId, type: type, title: row.title,
+                    context: Object.assign(Data.canonicalContext(playbackId), episode,
+                        { title: row.title, backdrop: row.backdrop || row.coverUrl || "" })
+                } }))
+                return
+            }
+            flash(qsTr("No local copy is available. Reconnect its source."))
+            return
+        }
+        const files = (row.items || []).filter(file => file.path && !file.away && !file.extra)
+        if (files.length || (!(row.items || []).length && row.path)) openLocalFiles(row, files)
+        else flash(qsTr("No local copy is available. Reconnect its source."))
+    }
     function resumeRow(row) {
         if (row && (row.nativeKind === "comic" || row.kind === "comic")) return
         if (!row || row.offline) { openRow(row); return }
-        if (!row.serverId && row.nativeKind === "audio") { openRow(row); return }
+        if (!row.serverId && row.nativeKind === "audio") {
+            if (row.audiobook) playRow(row)
+            else openRow(row)
+            return
+        }
         if (!row.serverId && row.resumeOffline) {
             flash("Drive not connected. Reconnect it to open this title."); return
         }
@@ -618,6 +692,7 @@ FocusScope {
                 audiobooks: root.adapter.audiobooks, audio: root.adapter.audio })
             onArtworkDemand: keys => root.adapter.call("prioritizeShelfArtwork", [keys], null)
             onActivated: row => root.openRow(row)
+            onPlayRequested: row => root.playRow(row)
             onDetailsRequested: row => root.openRow(row)
             onResumeRequested: row => root.resumeRow(row)
             onShowKind: kind => root.showView(kind, "")

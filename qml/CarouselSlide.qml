@@ -195,12 +195,17 @@ Item {
                 fillMode: Image.PreserveAspectFit
                 horizontalAlignment: Image.AlignLeft
                 asynchronous: true
-                visible: status === Image.Ready
+                visible: status === Image.Ready && (!slideRoot.slide.brightLogo || !slideRoot.softwareArtwork)
+                layer.enabled: visible && !!slideRoot.slide.brightLogo
+                layer.effect: MultiEffect {
+                    colorization: 0.76
+                    colorizationColor: "white"
+                }
                 Accessible.name: slideRoot.slide.title || ""
             }
             Text { id: titleText; text: slideRoot.slide.title !== undefined ? slideRoot.slide.title : ""
                 objectName: "featuredTitle_" + slideRoot.slideIndex
-                visible: titleLogo.status !== Image.Ready
+                visible: !titleLogo.visible
                 height: slideRoot.shortAndroid || slideRoot.extendedCopy ? Math.min(implicitHeight, Math.max(adaptive.heroMinimumTitleSize,
                     slideRoot.height - (slideRoot.shortAndroid ? adaptive.heroCopyTopInset : 20) - copyColumn.anchors.bottomMargin
                     - (kickerText.visible ? kickerText.height : 0) - (blurbText.visible ? blurbText.height : 0)

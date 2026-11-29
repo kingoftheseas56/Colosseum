@@ -150,6 +150,27 @@ TestCase {
     SignalSpy { id: world; signalName:"viewWorldRequested" }
     SignalSpy { id: addFolder; signalName:"addFolderRequested" }
     SignalSpy { id: connect; signalName:"connectServerRequested" }
+    Component {
+        id: localVideoLibrary
+        QtObject {
+            property var movies: [{id:"movie",path:"/fixture/movie.mkv"},
+                {id:"trailer",path:"/fixture/trailer.mkv",extra:true}]
+            readonly property var episodes: [{id:"later",path:"/fixture/episode-3.mkv",season:1,episode:3},
+                {id:"earlier",path:"/fixture/episode-2.mkv",season:1,episode:2},
+                {id:"away",path:"/offline/episode-1.mkv",season:1,episode:1,away:true}]
+            function series(kind) {
+                return kind === "video" ? [{key:"movie",identityId:"imdb:tt1"},{key:"show",identityId:"imdb:tt2"}] : []
+            }
+            function items(kind, key) { return key === "movie" ? movies : episodes }
+            function browseDetail(key) { return {copies: movies.filter(file => !file.extra)} }
+            function seasonFactsForShow(key) { return {seasons: [{key:"season",episodes:episodes}]} }
+            function admissionById() {
+                const result = {}
+                for (const file of movies.concat(episodes)) result[file.id] = "Admitted"
+                return result
+            }
+        }
+    }
     function init() {
         model = createTemporaryObject(adapterComponent, suite)
         model.movies = [film]
@@ -169,6 +190,58 @@ TestCase {
     }
     function cleanup() { playback.clear(); world.clear(); connect.clear(); addFolder.clear(); page.destroy(); wait(0) }
     function content() { return findChild(page,"vaultLibraryContent").item }
+    function test_heroPrimaryStartsLocalAudioAndBookWhileDetailsOpenCatalogue() {
+        const audio = {id:"audio",kind:"audio",nativeKind:"audio",audiobook:true,title:"A recording",
+            items:[{id:"track-1",path:"/fixture/track-1.mp3"}],coverUrl:"file:///fixture/cover.jpg"}
+        const ebook = {id:"ebook",kind:"book",nativeKind:"book",title:"A book",
+            items:[{id:"book-1",path:"/fixture/book-1.epub"}]}
+        model.heroItems = [audio]
+        const hero = findChild(content(), "vaultHomeBillboard")
+        tryVerify(() => !!findChild(hero, "featuredPrimaryAction_0"))
+        mouseClick(findChild(hero, "featuredPrimaryAction_0"))
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].fileId, "track-1")
+        verify(world.signalArguments[0][0].listen)
+        world.clear()
+        mouseClick(findChild(hero, "featuredSecondaryAction_0"))
+        compare(world.count, 1)
+        verify(!world.signalArguments[0][0].listen)
+        world.clear()
+        model.heroItems = [ebook]
+        mouseClick(findChild(hero, "featuredPrimaryAction_0"))
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/book-1.epub")
+        compare(world.count, 0)
+        mouseClick(findChild(hero, "featuredSecondaryAction_0"))
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].fileId, "book-1")
+    }
+    function test_heroVideoWatchPrefersLocalAndLeavesAmbiguousCopyChoiceInTheatre() {
+        const library = createTemporaryObject(localVideoLibrary, suite)
+        model.library = library
+        model.admission = library.admissionById()
+        const movie = {kind:"movie",nativeKind:"video",title:"A movie",identity:{world:"Theatre",identityId:"imdb:tt1"}}
+        page.playRow(movie)
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/movie.mkv")
+        compare(world.count, 0)
+        playback.clear()
+        library.movies = library.movies.concat([{id:"second-copy",path:"/fixture/other.mkv"}])
+        page.playRow(movie)
+        compare(playback.count, 0)
+        compare(world.count, 1)
+        compare(world.signalArguments[0][0].resumeSources.id, "tt1")
+        world.clear()
+        const show = {kind:"show",nativeKind:"video",title:"A show",identity:{world:"Theatre",identityId:"imdb:tt2"},
+            copies:[{key:"show"}],items:library.episodes}
+        page.playRow(show)
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/episode-2.mkv")
+        playback.clear()
+        page.playRow(Object.assign({}, show, {progressFraction:0.4,resumePath:"/fixture/episode-3.mkv"}))
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/episode-3.mkv")
+    }
     function countMatchButtons(item) {
         if (item.objectName === "vaultMatchTitle") return 1
         return (item.children || []).reduce((count, child) => count + countMatchButtons(child), 0)

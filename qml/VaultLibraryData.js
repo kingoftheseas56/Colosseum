@@ -18,6 +18,14 @@ function videoGenres(value) {
     return out
 }
 function fraction(value) { return Math.max(0, Math.min(1, Number(value) || 0)) }
+function imdbRating(row) {
+    if (!row || (row.kind !== "movie" && row.kind !== "show")) return 0
+    var rating = Number(row.imdbRating)
+    return rating > 0 && rating <= 10 ? rating : 0
+}
+function canResume(row) {
+    return !!row && !row.finished && row.progressFraction > 0 && row.progressFraction < 1
+}
 function normalize(group, items, structure, hidden, detail, shelf) {
     detail = detail || {}
     items = items || []

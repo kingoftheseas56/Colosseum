@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "VaultLibraryData.js" as VaultData
 
 // Compose the catalogue's title/activation grammar with Vault-owned state and cover treatment.
 FocusScope {
@@ -22,6 +23,7 @@ FocusScope {
         anchors.fill: parent
         item: card.row
         visualProfile: "classic"
+        showRating: VaultData.imdbRating(card.row) > 0
         keyboardFocused: card.keyboardFocused
         onActivated: card.activated(card.row)
     }

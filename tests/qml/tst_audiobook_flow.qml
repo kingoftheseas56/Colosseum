@@ -82,6 +82,48 @@ TestCase {
         Colosseum.AudiobookFlow {}
     }
     Component {
+        id: vaultSession
+        QtObject {
+            property string activePairKey: ""
+            property var book: ({})
+            property var files: []
+            property var chapterModel: []
+            property int chapterIndex: 0
+            property real volume: 100
+            property int playCount: 0
+            property bool ready: false
+            function openFor(key, metadata, startPaused, sources) {
+                activePairKey = key
+                book = metadata
+                files = sources
+                return sources.length > 0 && !startPaused
+            }
+            function play() { ++playCount }
+        }
+    }
+    SignalSpy { id: vaultBack; signalName: "returnToVaultRequested" }
+
+    function test_vaultHeroStartsExactRecordingAndReturnsToVault() {
+        const session = make(vaultSession)
+        const flow = make(flowComponent, {width:width,height:height,session:session,catalog:null})
+        const copy = {fileId:"track1",recordingKey:"vault-audiobook:track1",available:true,title:"Recording",
+            files:["/media/01.mp3", "/media/02.mp3"],workEvidence:{narrator:"Reader One"}}
+        vaultBack.target = flow
+        vaultBack.clear()
+        verify(flow.playVaultFromHero(copy.fileId, copy, ""))
+        compare(session.activePairKey, copy.recordingKey)
+        compare(session.files, copy.files)
+        compare(session.playCount, 1)
+        compare(flow.currentPage.objectName, "audiobookListenPage")
+        verify(flow.currentPage.backToVault)
+        flow.currentPage.backRequested()
+        compare(vaultBack.count, 1)
+        verify(!flow.active)
+        verify(!flow.playVaultFromHero(copy.fileId, Object.assign({}, copy, {available:false}), ""))
+        compare(session.playCount, 1)
+        vaultBack.target = null
+    }
+    Component {
         id: collectionComponent
         QtObject {
             property int revision: 0

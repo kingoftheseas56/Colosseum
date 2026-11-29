@@ -19,7 +19,7 @@ TestCase {
     Component { id: serverComponent; App.VaultServerView { width: 944; height: 616 } }
     Component { id: cardComponent; App.VaultContinueCard {} }
     Component { id: posterComponent; App.VaultLibraryPosterCard {} }
-    Component { id: storageComponent; App.VaultStorageSheet { width: 944; height: 616; backdrop: null } }
+    Component { id: storageComponent; App.VaultStorageSheet { width: 944; height: 616 } }
     Component {
         id: storageAdapterComponent
         QtObject {
@@ -61,9 +61,8 @@ TestCase {
     function test_billboardResumeAndDetailsStayDistinct() {
         const home=createTemporaryObject(homeComponent,testCase,{heroRows:rows})
         const billboard=findChild(home,"vaultHomeBillboard")
-        spy.target=home; spy.signalName="resumeRequested"
+        spy.target=home; spy.signalName="playRequested"
         billboard.activated(rows[0]); compare(spy.count,1); spy.clear()
-        spy.signalName="activated"
         billboard.activated(rows[1]); compare(spy.count,1); spy.clear()
         spy.signalName="detailsRequested"
         billboard.detailsRequested(rows[0]); compare(spy.count,1); spy.clear()
@@ -111,8 +110,10 @@ TestCase {
         const logo=findChild(billboard,"featuredLogo_0")
         const title=findChild(billboard,"featuredTitle_0")
         tryCompare(logo,"status",Image.Ready)
-        verify(logo.visible); verify(!title.visible)
-        compare(visibleTextCount(billboard,"Barry Lyndon"),0)
+        const slide = findChild(billboard, "featuredSlide_0")
+        compare(logo.visible, !slide.softwareArtwork)
+        compare(title.visible, slide.softwareArtwork)
+        compare(visibleTextCount(billboard,"Barry Lyndon"), slide.softwareArtwork ? 1 : 0)
         billboard.rows=[{title:"Barry Lyndon",kind:"movie",logo:"file:///missing-vault-logo.png"}]
         tryCompare(findChild(billboard,"featuredLogo_0"),"status",Image.Error)
         verify(findChild(billboard,"featuredTitle_0").visible)
@@ -121,16 +122,15 @@ TestCase {
     function test_billboardSharedNavigationAndRowActions() {
         const mediaRows=[{id:"movie",title:"A film",kind:"movie"},
             {id:"book",title:"A book",kind:"book"},
-            {id:"comic",title:"A comic",kind:"comic",progressFraction:2,progressText:"Almost done"}]
+            {id:"audio",title:"An audiobook",kind:"audio",audiobook:true,imdbRating:9.1}]
         const billboard=createTemporaryObject(billboardComponent,testCase,{width:944,height:308,rows:mediaRows})
         const carousel=findChild(billboard,"vaultFeaturedCarousel")
         const view=findChild(billboard,"vaultFeaturedCarouselView")
         wait(30)
         compare(findChild(billboard,"featuredPrimaryLabel_0").text,"Watch")
         compare(findChild(billboard,"featuredPrimaryLabel_1").text,"Read")
-        compare(findChild(billboard,"featuredPrimaryLabel_2").text,"Resume")
-        const fill=findChild(billboard,"featuredProgressFill_2")
-        compare(fill.width,fill.parent.width)
+        compare(findChild(billboard,"featuredPrimaryLabel_2").text,"Listen")
+        verify(!findChild(billboard,"featuredMetadata_2").text.includes("IMDb"))
         billboard.forceActiveFocus()
         tryCompare(view,"activeFocus",true)
         compare(findChild(billboard,"vaultBillboardAdvance").running,false)
@@ -150,7 +150,7 @@ TestCase {
         wait(350)
         spy.signalName="activated"; spy.clear()
         mouseClick(findChild(billboard,"featuredPrimaryAction_2"))
-        compare(spy.count,1); compare(spy.signalArguments[0][0].id,"comic")
+        compare(spy.count,1); compare(spy.signalArguments[0][0].id,"audio")
         carousel.index=0
         wait(350)
         spy.clear()
@@ -285,6 +285,7 @@ TestCase {
         wait(30)
         const film=findChild(view,"vaultKindPoster_0")
         compare(film.showAuthorAtRest,false); compare(film.subtitleText,"2021")
+        compare(film.hoverSourceText, "")
         compare(film.opacity,1); compare(film.badgeText,"")
         spy.target=view; spy.signalName="hideRequested"
         let hiddenRow=null
@@ -297,6 +298,22 @@ TestCase {
         menu.close()
         view.rows=[]; view.kind="comic"
         compare(findChild(view,"vaultKindGrid").count,0)
+    }
+    function test_kindCardOnlyShowsValidVideoImdbRating() {
+        const view = createTemporaryObject(kindComponent, testCase, {kind:"audiobooks",
+            rows:[{title:"Audiobook",kind:"audio",imdbRating:9.1}]})
+        const card = findChild(view, "vaultKindPoster_0")
+        card.testHovered = true
+        verify(!card.sourceVisible)
+        verify(!card.ratingVisible)
+        view.kind = "movie"
+        view.rows = [{title:"Unrated movie",kind:"movie",imdbRating:99}]
+        verify(!card.sourceVisible)
+        verify(!card.ratingVisible)
+        view.rows = [{title:"Rated movie",kind:"movie",imdbRating:8.2}]
+        verify(card.sourceVisible)
+        verify(card.ratingVisible)
+        compare(card.hoverSourceText, "IMDb")
     }
     function test_serverPreservesGroups() {
         const view = createTemporaryObject(serverComponent, testCase, {rows: rows, groups: [{title: "Family books", items: rows}], server: {name: "Home", offline: true}})
@@ -353,6 +370,7 @@ TestCase {
         sheet.show(null); wait(260)
         const edit = findChild(sheet,"vaultEditIgnorePatterns")
         const cancel = findChild(sheet,"vaultCancelIgnorePatterns")
+        const save = findChild(sheet,"vaultSaveIgnorePatterns")
         const input = findChild(sheet,"vaultIgnorePatterns")
         mouseClick(edit); compare(sheet.editingIgnore,true)
         compare(input.text,"existing")
@@ -362,7 +380,7 @@ TestCase {
         mouseClick(edit); compare(sheet.editingIgnore,true)
         compare(input.text,"existing")
         input.text += "\naccepted-rule"
-        mouseClick(edit)
+        mouseClick(save)
         compare(adapter.saveCount,1)
         compare(adapter.savedPatterns.join("\n"),"existing\naccepted-rule")
         mouseClick(edit); compare(input.text,"existing\naccepted-rule")

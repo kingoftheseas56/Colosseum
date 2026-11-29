@@ -139,7 +139,8 @@ Item {
             visualProfile: grid.visualProfile
             showAuthorAtRest: view.kind === "book" || view.kind === "comic"
             revealOnFocus: showAuthorAtRest
-            hoverSourceText: showAuthorAtRest ? "" : "IMDb"
+            showRating: VaultData.imdbRating(row) > 0
+            hoverSourceText: showRating ? qsTr("IMDb") : ""
             keyboardFocused: grid.activeFocus && grid.keyboardMode && grid.currentIndex === index
             subtitleText: row.offline ? (row.serverId ? "Server unavailable" : "Drive not connected")
                 : showAuthorAtRest && authorText.length ? "" : String(row.subtitle || row.author || row.year || "")

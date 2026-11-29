@@ -11,6 +11,7 @@ Flickable {
     property bool scanActive: false
     property Component footer: null
     signal activated(var row)
+    signal playRequested(var row)
     signal resumeRequested(var row)
     signal detailsRequested(var row)
     signal hideRequested(var row)
@@ -111,7 +112,7 @@ Flickable {
             width: parent.width; rows: home.heroRows; visible: rows.length > 0; height: visible ? 308 : 0
             autoAdvance: !home.scanActive
             onCurrentIndexChanged: home.scheduleArtworkDemand()
-            onActivated: row => Number(row.progressFraction || 0) > 0 ? home.resumeRequested(row) : home.activated(row)
+            onActivated: row => home.playRequested(row)
             onDetailsRequested: row => home.detailsRequested(row)
             onMoveDown: home.continueRows.length ? home.focusShelf(-1) : home.focusShelf(0)
         }
