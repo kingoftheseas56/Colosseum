@@ -34,7 +34,9 @@ TestCase {
     Component {
         id: theatreSheet
         App.SourcesSheet {
+            id: sheet
             extensionsService: fakeRegistry
+            onSmartPickStarted: sheet.chooseSourceManually()
             loadStremioStreams: function(extensions, type, id, partial, done) {
                 suite.streamQueries++
                 done([])
@@ -181,6 +183,26 @@ TestCase {
         fakeRegistry.complete("com.stremio.torrentio.addon", { resources: ["stream"], types: ["movie"] })
         tryCompare(suite, "streamQueries", 1)
         compare(sheet.subId, "tt0133093")
+    }
+
+    function test_theatre_uses_an_enabled_alternative_before_offering_torrentio() {
+        streamQueries = 0
+        fakeRegistry.rows = [{ id: "fixture.alternative", enabled: true,
+            transportUrl: "https://example.test/alternate/manifest.json",
+            manifest: { resources: ["stream"], types: ["movie"] } }]
+        fakeRegistry.revision++
+        const sheet = createTemporaryObject(theatreSheet, owner)
+        verify(sheet)
+        sheet.show("movie", "tt0133093", "The Matrix", {}, "play")
+        compare(streamQueries, 1)
+        compare(prompt.opened, false)
+        const setup = findChild(sheet, "sourcesSheetExtensionsAction")
+        tryVerify(() => setup && setup.visible)
+        verify(setup.activate())
+        tryCompare(prompt, "opened", true)
+        compare(prompt.request.addon.name, "Torrentio")
+        prompt.close()
+        tryCompare(prompt, "opened", false)
     }
 
     function test_subtitles_search_restarts_with_exact_media() {

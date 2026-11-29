@@ -81,6 +81,8 @@ Item {
     property string subId: ""     // "tt..." (movie) or "tt...:s:e" (episode)
     readonly property bool canOfferTorrentio: EssentialInstall.torrentioTitle(sheet.subId)
         && !!(sheet.Window.window && sheet.Window.window.requestEssentialInstall)
+    readonly property bool canInstallTorrentio: sheet.canOfferTorrentio && !!sheet.extensionsService
+        && (sheet.extensionsService.revision, !AddonClient.torrentioEnabled(sheet.extensionsService.installed()))
     property var playbackContext: ({})
     property var mediaMetadata: ({})
     property bool open: false
@@ -411,8 +413,11 @@ Item {
         const generation = sheet.gen;
         const type = sheet.subType, id = sheet.subId, label = sheet.label;
         const context = sheet.playbackContext;
+        const returnFocus = sheet.focusReturnItem;
         return EssentialInstall.request(sheet, sheet.Window.window, "com.stremio.torrentio.addon", function() {
-            if (sheet.open && sheet.gen === generation) sheet.show(type, id, label, context, "play");
+            if (!sheet.open || sheet.gen !== generation) return;
+            sheet.show(type, id, label, context, "play");
+            sheet.focusReturnItem = returnFocus;
         });
     }
 
@@ -1146,12 +1151,12 @@ Item {
                             : "No stream source is enabled for this title. Enable one in Extensions.")
                         : "No sources found.")))
             messageColor: sheet.timedOut ? "#e6a3a3" : theme.inkDim
-            actionLabel: sheet.askedCount === 0 && !sheet.nuvioAsked && sheet.canOfferTorrentio ? qsTr("Set up Torrentio") : ""
+            actionLabel: sheet.canInstallTorrentio ? qsTr("Set up Torrentio") : ""
             actionVisible: sheet.open && sheet.mode === "play" && !sheet.loading && !sheet.nuvioPending && !sheet.timedOut
-                     && sheet.rowCount === 0 && (!sheet.androidHost || sheet.askedCount === 0)
+                     && sheet.rowCount === 0 && (sheet.canInstallTorrentio || !sheet.androidHost || sheet.askedCount === 0)
             onOpenExtensionsRequested: {
                 var browseMoreSources = sheet.askedCount > 0 || sheet.nuvioAsked
-                if (sheet.canOfferTorrentio && !browseMoreSources && sheet.requestTorrentio()) return
+                if (sheet.canInstallTorrentio && sheet.requestTorrentio()) return
                 sheet.hide()
                 sheet.openExtensionsRequested(browseMoreSources)
             }
