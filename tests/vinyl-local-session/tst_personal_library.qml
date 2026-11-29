@@ -217,6 +217,10 @@ TestCase {
             signal searchFinished(string handle, string error)
             signal albumReady(string profileScope, var paths)
             signal albumFailed(string profileScope, string error)
+            signal albumDeleted(string folder)
+            signal downloadedChanged()
+            property var downloadedRows: []
+            function downloadedAlbums() { return downloadedRows; }
             function startSearch(category, query) {
                 requests = requests.concat([[category, query]]);
                 return "search-" + requests.length;
@@ -263,10 +267,95 @@ TestCase {
         compare(service.picks[0][0].albumArtist, "Personal Test Artist");
         compare(service.cancelled, ["search-2"]);
         compare(world.page, "album");
+        compare(world.session.notice, "", "a started download says nothing: the dock pop and chip are the feedback");
+        compare(world.importStatus, "");
         service.albumReady(world.session.profileScope, [audioPath]);
         tryVerify(() => world.session.library.some(entry => entry.id !== rawAlbum.id), 5000,
                   "A completed album is imported via Vinyl's existing local library path");
         compare(world.page, "album", "A background import must not replace the album route");
+        tryCompare(world.session, "importing", false);
+        wait(50);
+        compare(world.importStatus, "", "a downloaded album's import reports by state, never a sentence");
+        compare(world.session.notice, "", "no notice text after the import either");
+        verify(!world.session.browseError.length, "and nothing leaked into the error line: " + world.session.browseError);
+    }
+
+    function test_manualImportStillReportsItsOwnStatus() {
+        // The silence above is only for the download -> import path; a user-picked import keeps its summary.
+        world.downloadImportActive = false;
+        world.updateImportStatus({imported: 3, albums: 1, errors: [], pendingIdentity: false});
+        compare(world.importStatus, "Imported 3 tracks; updated 1 album.");
+        world.downloadImportActive = true;
+        world.updateImportStatus({imported: 3, albums: 1, errors: [], pendingIdentity: false});
+        compare(world.importStatus, "");
+        verify(!world.downloadImportActive, "the silence is single-use");
+    }
+
+    function test_failedAlbumDownloadAddsNoPlayerBarNotice() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        service.albumFailed(world.session.profileScope, "The album download failed.");
+        wait(20);
+        compare(world.session.notice, "", "a failed album shows on its Downloads row, not in the bar");
+    }
+
+    function test_localTracksPlayAsDownloaded() {
+        verify(world.session.isSongDownloaded(rawAlbum, 0), "a local-file track is on this device");
+        verify(!world.session.isSongDownloaded(rawAlbum, 9), "no such track");
+        verify(!world.session.isSongDownloaded({origin: "youtube-music", tracks: [{videoId: "abcdefghijk"}]}, 0),
+               "a streamed catalogue track is not");
+        const gone = Object.assign({}, rawAlbum, {tracks: [Object.assign({}, rawAlbum.tracks[0], {available: false})]});
+        verify(!world.session.isSongDownloaded(gone, 0), "an unavailable local track is not");
+    }
+
+    function test_deletingADownloadForgetsTheLibraryAlbumsItBacked() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        const folder = audioPath.replace(/[\\/][^\\/]*$/, "");
+        const keeper = {id: "elsewhere-album", title: "Elsewhere", origin: "local", artists: ["Else"], artistIds: ["else"], cover: "",
+            tracks: [{id: "elsewhere-track", title: "E1", artists: ["Else"], seconds: 10, disc: 1, number: 1, available: true,
+                      localPath: "D:/Music/Elsewhere/e1.flac"},
+                     {id: "mixed-track", title: "E2", artists: ["Else"], seconds: 10, disc: 1, number: 2, available: true,
+                      localPath: audioPath}]};
+        collection.seed([albumEntry(rawAlbum), albumEntry(keeper)]);
+        world.session.libraryDirty = true;
+        world.session.refreshLibrary();
+        compare(world.session.library.length, 2);
+        service.albumDeleted(folder);
+        tryCompare(world.session.library, "length", 1);
+        compare(world.session.library[0].id, "elsewhere-album", "an album with files elsewhere is kept");
+        compare(world.session.forgetLocalAlbumsUnder(folder), 0, "idempotent");
+    }
+
+    function test_openInVinylOpensTheLibraryAlbumOfTheDownload() {
+        verify(!world.openDownloadedAlbum({paths: ["Z:/nowhere/x.flac"]}), "unknown download falls back to the library shelf");
+        verify(world.openDownloadedAlbum({paths: [audioPath.replace(/\//g, "\\")]}), "matches by file path, any separator");
+        tryCompare(world, "page", "album");
+        compare(world.session.shownAlbumId, rawAlbum.id);
+    }
+
+    function test_importedDownloadIsRecognisedByItsFiles() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        const page = openAlbumFixture(rawAlbum);
+        compare(page.albumDownloaded, false, "an own-folder local album stays a normal album");
+        service.downloadedRows = [{id: "b".repeat(40), title: "Different Name", artist: "Other", missing: false, paths: [audioPath]}];
+        service.downloadedChanged();
+        tryCompare(page, "albumDownloaded", true);
+    }
+
+    function test_albumPageShowsDownloadedOnceTheLedgerHasTheAlbum() {
+        const service = createTemporaryObject(albumTorrentsFixture, test);
+        world.albumTorrentService = service;
+        rawAlbum.title = "Personal Test Album";
+        const page = openAlbumFixture(Object.assign({}, rawAlbum, {origin: "youtube-music", id: "MPREb_dl", browseId: "MPREb_dl"}));
+        compare(page.albumDownloaded, false);
+        service.downloadedRows = [{id: "a".repeat(40), title: "Personal Test Album", artist: "Personal Test Artist", missing: false}];
+        service.downloadedChanged();
+        tryCompare(page, "albumDownloaded", true);
+        service.downloadedRows = [{id: "a".repeat(40), title: "Personal Test Album", artist: "Personal Test Artist", missing: true}];
+        service.downloadedChanged();
+        tryCompare(page, "albumDownloaded", false, 2000, "a vanished download no longer counts");
     }
 
     function test_albumDownloadFailureKeepsSheetOpenWithInlineReason() {

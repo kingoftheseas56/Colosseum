@@ -45,10 +45,33 @@ Item {
     property string importStatus: ""
     property var albumTorrentService: typeof VinylAlbumTorrents !== "undefined" ? VinylAlbumTorrents : null
     property var pendingAlbumImports: []
+    property bool downloadImportActive: false
+    // "artist|title" keys of finished Tankorent album downloads: the album page shows its Downloaded state.
+    property var downloadedAlbumKeys: []
+    property var downloadedPaths: []
+    function refreshDownloadedAlbums() {
+        const service = albumTorrentService;
+        const rows = service && service.downloadedAlbums ? (service.downloadedAlbums() || []) : [];
+        downloadedAlbumKeys = rows.filter(row => !row.missing)
+            .map(row => (String(row.artist || "") + "|" + String(row.title || "")).replace(/\s+/g, " ").trim().toLowerCase());
+        downloadedPaths = rows.filter(row => !row.missing).reduce((all, row) => all.concat(row.paths || []), [])
+            .map(path => String(path || "").replace(/\\/g, "/").toLowerCase());
+    }
     readonly property bool albumSourcesOpen: !!albumSources.item && albumSources.item.open
     readonly property bool albumSourcesAllowed: root.lifecycleActive && root.canEnterVinyl
         && root.page === "album" && !root.openingAlbum && !root.searchOpen
     onAlbumSourcesAllowedChanged: if (!albumSourcesAllowed && albumSourcesOpen) albumSources.item.hide()
+    // "Open in Vinyl" from Downloads: the library album whose tracks are these downloaded files.
+    function openDownloadedAlbum(download) {
+        if (!canEnterVinyl) return false;
+        const key = path => String(path || "").replace(/\\/g, "/").toLowerCase();
+        const files = (download && download.paths || []).map(key);
+        const albums = worldData.localAlbums || [];
+        const target = albums.find(album => (album.tracks || []).some(track => files.indexOf(key(track.localPath)) >= 0));
+        if (!target) { showLibrary(); return false; }
+        openAlbum(target.id);
+        return true;
+    }
     function openAlbumSources(invoker) {
         if (!albumSourcesAllowed || !albumTorrentService) return;
         const release = session.shownEdition;
@@ -70,8 +93,13 @@ Item {
         if (!canEnterVinyl || importing || session.pendingImportCeremony || !pendingAlbumImports.length) return;
         const paths = pendingAlbumImports[0];
         pendingAlbumImports = pendingAlbumImports.slice(1);
-        session.downloadNotice = "";
-        if (session.importFilesAsync(paths) < 0) session.downloadNotice = qsTr("Open the downloaded album from Downloads to import it.");
+        // A downloaded album lands in the library by state (the Downloaded marks), never by a
+        // sentence: this import reports no status text.
+        downloadImportActive = true;
+        if (session.importFilesAsync(paths) < 0) {
+            downloadImportActive = false;
+            pendingAlbumImports = [paths].concat(pendingAlbumImports);   // retried when the importer is free again
+        }
     }
     readonly property bool importing: session.importing
     onImportingChanged: if (!importing) Qt.callLater(root.importNextDownloadedAlbum)
@@ -899,6 +927,7 @@ Item {
         return false;
     }
     function updateImportStatus(outcome) {
+        if (downloadImportActive) { downloadImportActive = false; importStatus = ""; return; }
         var count=outcome ? Math.max(0, Number(outcome.imported) || 0) : 0;
         var albums=outcome ? Math.max(0, Number(outcome.albums) || 0) : 0;
         var errors=outcome && outcome.errors || [];
@@ -913,6 +942,7 @@ Item {
     function importLocalFiles(paths) {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if (!paths || !paths.length || session.importing) return;
+        downloadImportActive = false;
         showLibrary();
         importStatus = "";
         try {
@@ -1204,6 +1234,8 @@ Item {
         opening: root.openingAlbum
         enabled: !root.albumSourcesOpen
         tankorentEnabled: !!root.albumTorrentService
+        downloadedAlbumKeys: root.downloadedAlbumKeys
+        downloadedPaths: root.downloadedPaths
         onTankorentRequested: invoker => root.openAlbumSources(invoker)
         visible:root.canEnterVinyl && root.detailView===album;pageData:session;backdrop:root.chromeBackdrop;artistNavigationEnabled:true;shuffleEnabled:true;saveEnabled:true;scrollbarVisible:false;songNavigationEnabled:true;queueActionsEnabled:true
         onSongRequested: index => {var record=session.shownEdition.sourceAlbum;var flat=index;for(var d=0;d<session.shownDisc;d++)flat+=session.shownEdition.discs[d].length;if(flat>=0)root.showBrowseSong(record,flat,session.shownEditionId);}
@@ -1332,13 +1364,12 @@ Item {
                     albumArtist: String((release.artists || []).join(", ") || release.artist || "").trim()
                 });
                 const started = root.albumSourcesAllowed && querySource.downloadAlbum(named, session.profileScope);
-                if (started) {
-                    // The sheet closes (SourcesSheet.activateSource) and the notice shows over the page.
-                    session.downloadNotice = qsTr("Album download started - follow it in Downloads.");
-                } else {
+                if (!started) {
                     // Stay open and say why, inline.
                     downloadError = (querySource.lastError || "") || qsTr("Could not start the album download.");
                 }
+                // Success says nothing: the sheet closes (SourcesSheet.activateSource) and the dock pops
+                // with the gold Downloads chip, like every other download (win.totalActiveDownloads).
             }
         }
     }
@@ -1349,9 +1380,12 @@ Item {
             root.pendingAlbumImports = root.pendingAlbumImports.concat([Array.from(paths)]);
             root.importNextDownloadedAlbum();
         }
-        function onAlbumFailed(profileScope, error) {
-            if (root.canEnterVinyl && profileScope === session.profileScope) session.downloadNotice = error;
-        }
+        function onDownloadedChanged() { root.refreshDownloadedAlbums(); }
+        // Library albums are references to the downloaded files (imports never copy), so deleting
+        // the local copy also removes the albums it backed rather than leaving dead tracks.
+        function onAlbumDeleted(folder) { session.forgetLocalAlbumsUnder(folder); }
+        ignoreUnknownSignals: true
+        // A failed album download is shown where it lives: its failed row on the Downloads page.
     }
     VinylPlaylistPicker {id:playlistPicker;libraryData:personalData;backdrop:root.chromeBackdrop}
     Connections {target:session;function onProfileGenerationChanged(){playlistPicker.close();}}
@@ -1424,5 +1458,5 @@ Item {
             else root.showSong();
         }
     }
-    Component.onCompleted:{root.componentReady=true;session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
+    Component.onCompleted:{root.componentReady=true;root.refreshDownloadedAlbums();session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
 }

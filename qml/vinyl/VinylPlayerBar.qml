@@ -409,14 +409,16 @@ Item {
         visible: !root.slim
         x: root.songToolsLeft
         y: root.toolsTop
-        enabled: root.downloadSupported && !root.songDownloaded && !root.pendingSong
+        // Downloaded is a state, not a dimmed action: it stays fully drawn (and hoverable for its
+        // tooltip) but does nothing when pressed.
+        enabled: root.songDownloaded || (root.downloadSupported && !root.pendingSong)
         glyph: root.songDownloaded ? "downloaded" : "download"
         selected: root.songDownloaded
         accessibleName: root.songDownloaded ? qsTr("Downloaded") : qsTr("Download")
         ToolTip.text: accessibleName
         ToolTip.visible: hovered
         ToolTip.delay: 500
-        onTriggered: if (typeof root.songData.downloadPlayingSong === "function") root.songData.downloadPlayingSong()
+        onTriggered: if (!root.songDownloaded && typeof root.songData.downloadPlayingSong === "function") root.songData.downloadPlayingSong()
     }
     Tool {
         objectName: "vinylBarLike"

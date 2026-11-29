@@ -34,6 +34,7 @@ Item {
     signal openRequested(var item)           // completed row → host routes by world/kind
     signal redownloadRequested(var item)     // file absent here → fetch the same logical item
     signal openWorldRequested(string world)  // empty-lane CTA → host opens that world
+    signal openVinylAlbumRequested(var album) // finished Vinyl album → host opens it in the Vinyl library
     signal playArrivingRequested(var job)    // live theatre job → host streams the same url
     signal listenAudiobookRequested(var item)
     signal openAudiobookRequested(var item)
@@ -354,7 +355,7 @@ Item {
     function vinylJobText(job) {
         if (job.state === "failed") return qsTr("Vinyl · failed — %1").arg(job.error || qsTr("download failed"));
         if (job.state === "paused") return qsTr("Vinyl · paused — holds its place");
-        if (!(job.total > 0)) return qsTr("Vinyl · fetching album details");
+        if (!(job.total > 0)) return qsTr("Vinyl · resolving — reading the torrent");
         var parts = [qsTr("Vinyl · %1 of %2").arg(fmtBytes(job.received) || qsTr("0 bytes")).arg(fmtBytes(job.total))];
         var sp = fmtSpeed(job.speed || 0);
         if (sp) parts.push(sp);
@@ -2240,7 +2241,7 @@ Item {
                                             anchors.fill: parent
                                             accessibleName: qsTr("Open in Vinyl")
                                             showFocusFrame: false
-                                            onTriggered: root.openWorldRequested("vinyl")
+                                            onTriggered: root.openVinylAlbumRequested(vnDoneRow.modelData)
                                         }
                                     }
                                     Text {

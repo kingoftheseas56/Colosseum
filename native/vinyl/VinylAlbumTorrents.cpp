@@ -56,11 +56,28 @@ VinylAlbumTorrents::VinylAlbumTorrents(TankorentSearchService *search, TorrentEn
         auto job = m_jobs.find(hash);
         if (job == m_jobs.end()) return;
         job->total = totalSize;
-        emit changed();
+        notifyChanged();
     }, Qt::QueuedConnection);
     connect(engine, &TorrentEngine::torrentFinished, this, &VinylAlbumTorrents::finishAlbum, Qt::QueuedConnection);
     connect(engine, &TorrentEngine::torrentError, this, &VinylAlbumTorrents::failAlbum, Qt::QueuedConnection);
     connect(engine, &TorrentEngine::torrentAddFailed, this, &VinylAlbumTorrents::failAlbum, Qt::QueuedConnection);
+}
+
+int VinylAlbumTorrents::activeCount() const
+{
+    int count = 0;
+    for (const auto &job : m_jobs)
+        if (job.state != QStringLiteral("failed")) ++count;
+    return count;
+}
+
+void VinylAlbumTorrents::notifyChanged()
+{
+    emit changed();
+    const int count = activeCount();
+    if (count == m_lastActiveCount) return;
+    m_lastActiveCount = count;
+    emit activeCountChanged();
 }
 
 QString VinylAlbumTorrents::startSearch(const QString &category, const QString &query)
@@ -118,7 +135,7 @@ bool VinylAlbumTorrents::downloadAlbum(const QVariantMap &row, const QString &pr
     m_jobs.insert(hash, job);
     m_engine->startTorrent(hash, path);
     saveLedger();
-    emit changed();
+    notifyChanged();
     return true;
 }
 
@@ -144,7 +161,7 @@ void VinylAlbumTorrents::finishAlbum(const QString &hash)
         it->state = QStringLiteral("failed");
         it->error = tr("No supported local audio was found in this download.");
         saveLedger();
-        emit changed();
+        notifyChanged();
         emit albumFailed(job.profileScope, it->error);
         return;
     }
@@ -155,7 +172,8 @@ void VinylAlbumTorrents::finishAlbum(const QString &hash)
     done.addedAt = QDateTime::currentSecsSinceEpoch();
     m_done.prepend(done);
     saveLedger();
-    emit changed();
+    notifyChanged();
+    emit downloadedChanged();
     emit albumReady(job.profileScope, paths);
 }
 
@@ -167,7 +185,7 @@ void VinylAlbumTorrents::failAlbum(const QString &hash)
     it->state = QStringLiteral("failed");
     it->error = tr("The album download failed.");
     saveLedger();
-    emit changed();
+    notifyChanged();
     emit albumFailed(it->profileScope, it->error);
 }
 
@@ -175,9 +193,23 @@ void VinylAlbumTorrents::onProgress(const QString &hash, float progress, int dlS
 {
     auto it = m_jobs.find(hash);
     if (it == m_jobs.end() || it->state == QStringLiteral("failed")) return;
+    const qint64 knownTotal = it->total;
+    // metadataReady fires once per handle; a job that rejoined the engine after a
+    // restart can miss it, so ask the engine for the size instead of waiting forever.
+    if (it->total <= 0) {
+        for (const auto &status : m_engine->allStatuses()) {
+            if (status.totalWanted > 0 && status.infoHash.compare(hash, Qt::CaseInsensitive) == 0) {
+                it->total = status.totalWanted;
+                break;
+            }
+        }
+    }
+    const qint64 received = it->total > 0 ? qint64(double(it->total) * double(progress)) : 0;
+    // The engine ticks at 1 Hz per torrent; only repaint the Downloads page for a real change.
+    if (received == it->received && dlSpeed == it->speed && it->total == knownTotal) return;
+    it->received = received;
     it->speed = dlSpeed;
-    if (it->total > 0) it->received = qint64(double(it->total) * double(progress));
-    emit changed();
+    notifyChanged();
 }
 
 bool VinylAlbumTorrents::ownedFolder(const QString &folder)
@@ -215,7 +247,8 @@ QVariantList VinylAlbumTorrents::downloadedAlbums() const
         for (const auto &path : album.paths) if (!QFileInfo::exists(path)) { missing = true; break; }
         out.append(QVariantMap{{"world", QStringLiteral("vinyl")}, {"id", album.id}, {"title", album.title},
             {"artist", album.artist}, {"bytes", album.bytes}, {"addedAt", album.addedAt},
-            {"trackCount", album.paths.size()}, {"missing", missing}, {"path", album.folder}});
+            {"trackCount", album.paths.size()}, {"missing", missing}, {"path", album.folder},
+            {"paths", album.paths}});
     }
     return out;
 }
@@ -228,7 +261,7 @@ void VinylAlbumTorrents::pauseDownload(const QString &id)
     it->state = QStringLiteral("paused");
     it->speed = 0;
     saveLedger();
-    emit changed();
+    notifyChanged();
 }
 
 void VinylAlbumTorrents::resumeDownload(const QString &id)
@@ -238,7 +271,7 @@ void VinylAlbumTorrents::resumeDownload(const QString &id)
     m_engine->resumeTorrent(id);
     it->state = QStringLiteral("downloading");
     saveLedger();
-    emit changed();
+    notifyChanged();
 }
 
 void VinylAlbumTorrents::cancelDownload(const QString &id)
@@ -249,7 +282,7 @@ void VinylAlbumTorrents::cancelDownload(const QString &id)
     if (it->state != QStringLiteral("failed")) m_engine->removeTorrent(id, true);
     m_jobs.erase(it);
     saveLedger();
-    emit changed();
+    notifyChanged();
     if (!ownedFolder(folder)) return;
     QDir(folder).removeRecursively();
     // libtorrent can still hold handles for a moment after removal.
@@ -274,7 +307,9 @@ QVariantMap VinylAlbumTorrents::deleteAlbum(const QString &id)
             return {{"success", false}, {"message", tr("The album files could not be deleted.")}};
         m_done.removeAt(i);
         saveLedger();
-        emit changed();
+        notifyChanged();
+        emit downloadedChanged();
+        emit albumDeleted(folder);
         return {{"success", true}};
     }
     return {{"success", false}, {"message", tr("This download could not be found.")}};
@@ -317,6 +352,7 @@ void VinylAlbumTorrents::loadLedger()
         for (const auto &path : o.value("paths").toArray()) album.paths.append(path.toString());
         if (!album.id.isEmpty()) m_done.append(album);
     }
+    m_lastActiveCount = activeCount();   // the initial QML read already sees these jobs
 }
 
 void VinylAlbumTorrents::saveLedger() const
@@ -355,5 +391,5 @@ void VinylAlbumTorrents::restoreJobs()
             m_engine->startTorrent(it.key(), it->folder);
         }
     }
-    emit changed();
+    notifyChanged();
 }

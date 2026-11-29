@@ -885,6 +885,23 @@ Item {
             browseError = qsTr("This album could not be requested. Select it again to retry.");
         }
     }
+    // Local library albums reference their audio in place. Drop the albums whose every track lives
+    // under `folder` (a deleted download); albums that also hold files elsewhere are kept.
+    function forgetLocalAlbumsUnder(folder) {
+        if(!collectionStore || !profileActive || shuttingDown || !folder || typeof collectionStore.replaceItems!=="function") return 0;
+        var norm=function(path){return String(path || "").replace(/\\/g,"/").toLowerCase();};
+        var prefix=norm(folder).replace(/\/+$/,"")+"/";
+        refreshLibrary();
+        var ids=[];
+        library.forEach(function(entry){
+            var album=entry.payload && entry.payload.album;
+            var tracks=album && album.origin==="local" ? album.tracks || [] : [];
+            if(tracks.length && tracks.every(function(track){return norm(track.localPath).indexOf(prefix)===0;})) ids.push(entry.id);
+        });
+        if(!ids.length || !collectionStore.replaceItems("Vinyl",ids,[])) return 0;
+        libraryDirty=true;refreshLibrary();
+        return ids.length;
+    }
     function updateShownSaved() {
         var selected=library.find(entry=>entry.id===shownAlbumId);
         saved=!!selected && selected.payload.saved!==false;
@@ -974,13 +991,18 @@ Item {
     }
     function isSongDownloaded(album,index) {
         var revision=downloadRevision;
+        // A track that already plays from a local file (downloaded or imported album) is on this device.
+        if(album && album.origin==="local") {
+            var local=(album.tracks||[])[index];
+            return profileActive && !shuttingDown && !!local && local.available!==false;
+        }
         return canDownloadSong(album,index) && typeof downloadStore.musicResource==="function"
             && !!downloadStore.musicResource(profileScope,String(album.tracks[index].videoId)).url;
     }
     function downloadSong(album,index) {
         if(!canDownloadSong(album,index))return false;
         var id=downloadStore.enqueueMusic(album,index,profileScope);
-        downloadNotice=id ? qsTr("Added to Downloads") : qsTr("This song could not be downloaded.");
+        if(!id)downloadNotice=qsTr("This song could not be downloaded.");   // success is state (the Downloaded mark), never text
         return !!id;
     }
     readonly property var playingDownloadAlbum: playingEdition.sourceAlbum || ({})

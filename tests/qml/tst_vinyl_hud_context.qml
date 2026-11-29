@@ -184,6 +184,25 @@ TestCase {
         compare(bar.pageData,owner);
         compare(bar.currentSeekTrackKey,key);
     }
+    function test_downloadedSongIsAnInertStateNotAnAction() {
+        waitForRendering(host.contentItem);
+        const button = item("vinylBarDownload");
+        compare(button.accessibleName, "Download");
+        const before = viewed.downloads;
+        viewed.downloadedPlayingSong = true;
+        compare(button.accessibleName, "Downloaded");
+        compare(button.glyph, "downloaded");
+        verify(button.selected, "filled/gold state");
+        compare(button.opacity, 1, "a state, not a dimmed action");
+        compare(button.ToolTip.text, "Downloaded");
+        mouseClick(button);
+        button.activate();
+        compare(viewed.downloads, before, "pressing Downloaded must never download again");
+        viewed.downloadedPlayingSong = false;
+        compare(button.accessibleName, "Download");
+        mouseClick(button);
+        compare(viewed.downloads, before + 1);
+    }
     function test_videoLoadShowsSpinnerOnBarAndCoverAndCancelOnHover() {
         host.browsingSong=false;
         var owner=host.pageData, tool=item("vinylBarVideo");

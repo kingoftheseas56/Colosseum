@@ -213,7 +213,7 @@ Item {
             }
             Action {
                 objectName: "vinylSongDownload"
-                visible: root.showTrackActions && (root.keepTrackActionSlots || root.downloadSupported)
+                visible: root.showTrackActions && (root.keepTrackActionSlots || root.downloadSupported || root.currentSongDownloaded)
                 enabled: root.downloadSupported && !root.currentSongDownloaded
                 iconSource: root.currentSongDownloaded ? "../../assets/icons/lucide/circle-check.svg"
                                                        : "../../assets/icons/download.svg"

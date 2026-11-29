@@ -8,6 +8,9 @@ $main = Get-Content (Join-Path $root 'qml/Main.qml') -Raw
 if ($main -notmatch 'readonly property int totalActiveDownloads:[\s\S]{0,320}Audiobooks\.activeCount') {
     throw 'totalActiveDownloads must aggregate LocalDownloads and Audiobooks'
 }
+if ($main -notmatch 'readonly property int totalActiveDownloads:[\s\S]{0,420}VinylAlbumTorrents\.activeCount') {
+    throw 'totalActiveDownloads must also aggregate Vinyl album downloads (VinylAlbumTorrents.activeCount)'
+}
 if ($main -notmatch 'downloadsBadge:\s*win\.totalActiveDownloads') {
     throw 'Taskbar badge must use the same aggregate count as reveal arbitration'
 }

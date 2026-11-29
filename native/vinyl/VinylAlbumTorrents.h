@@ -14,6 +14,9 @@ class TorrentEngine;
 // local music library remain owned by their existing services.
 class VinylAlbumTorrents final : public QObject {
     Q_OBJECT
+    // Live album jobs (downloading + paused; failed rows are not live). Same meaning as
+    // Audiobooks.activeCount: the shell folds it into the dock pop and the gold Downloads chip.
+    Q_PROPERTY(int activeCount READ activeCount NOTIFY activeCountChanged)
 public:
     VinylAlbumTorrents(TankorentSearchService *search, TorrentEngine *engine,
                        DownloadStore *downloads, std::function<bool()> enabled, QObject *parent);
@@ -22,6 +25,7 @@ public:
     Q_INVOKABLE void cancelSearch(const QString &handle);
     Q_INVOKABLE bool downloadAlbum(const QVariantMap &row, const QString &profileScope);
     Q_INVOKABLE QString lastError() const { return m_lastError; }
+    int activeCount() const;
 
     // Downloads-page read model (world "vinyl"). Finished albums survive a
     // restart through a small JSON ledger; active ones are resumed from it.
@@ -40,6 +44,9 @@ signals:
     void albumReady(const QString &profileScope, const QStringList &paths);
     void albumFailed(const QString &profileScope, const QString &error);
     void changed();
+    void activeCountChanged();
+    void albumDeleted(const QString &folder);   // its files are gone; library entries pointing there must go too
+    void downloadedChanged();   // the finished-albums list changed (finish, delete, ledger load)
 
 private:
     void finishAlbum(const QString &hash);
@@ -57,6 +64,9 @@ private:
         QString id; QString folder; QString profileScope; QString title; QString artist;
         QStringList paths; qint64 bytes = 0; qint64 addedAt = 0;
     };
+    // Every state change goes through here: changed() for the Downloads page and
+    // activeCountChanged() only when the live count actually moved.
+    void notifyChanged();
     void loadLedger();
     void saveLedger() const;
     void restoreJobs();
@@ -72,4 +82,5 @@ private:
     QList<DoneAlbum> m_done;
     QString m_ledgerPath;
     QString m_lastError;
+    int m_lastActiveCount = 0;
 };

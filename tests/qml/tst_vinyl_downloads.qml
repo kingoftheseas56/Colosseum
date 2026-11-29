@@ -65,6 +65,7 @@ Item {
         }
     }
     Component { id: spyComponent; SignalSpy { signalName: "openWorldRequested" } }
+    Component { id: albumSpyComponent; SignalSpy { signalName: "openVinylAlbumRequested" } }
 
     TestCase {
         name: "VinylDownloadsPage"
@@ -109,6 +110,41 @@ Item {
             verify(bar && bar.visible && bar.width > 0)
             compare(page.liveJobCount, 1)
             verify(!node("downloadsVinylEmpty").visible, "empty state yields to an arriving album")
+        }
+
+        function test_rowIsLiveFromTheFirstSecondAndFollowsProgressEvents() {
+            // Before metadata: the same state a Tankoban row shows (reading the torrent), no fake bar.
+            const early = Object.assign({}, host.liveJob, { received: 0, total: 0, ratio: 0, speed: 0, etaSec: 0 })
+            fakeVinyl.active = [early]
+            fakeVinyl.changed()
+            compare(page.liveJobCount, 1, "counts as live immediately")
+            compare(textOf("downloadsVinylStatus_" + host.hashA), "Vinyl · resolving — reading the torrent")
+            verify(!node("downloadsVinylProgress_" + host.hashA).visible)
+            // Metadata arrives, then progress events move the row.
+            const total = 400 * 1048576
+            fakeVinyl.active = [Object.assign({}, early, { total: total, received: 0, ratio: 0 })]
+            fakeVinyl.changed()
+            verify(textOf("downloadsVinylStatus_" + host.hashA).indexOf("0 bytes of 400 MB") >= 0)
+            let lastWidth = 0
+            for (let step = 1; step <= 3; ++step) {
+                fakeVinyl.active = [Object.assign({}, early, { total: total, received: total * step / 4, ratio: step / 4,
+                                                               speed: 3 * 1048576, etaSec: 60 })]
+                fakeVinyl.changed()
+                const bar = node("downloadsVinylProgress_" + host.hashA)
+                verify(bar.visible && bar.width > lastWidth, "bar grows at step " + step)
+                lastWidth = bar.width
+            }
+            verify(textOf("downloadsVinylStatus_" + host.hashA).indexOf("300 MB of 400 MB") >= 0)
+        }
+
+        function test_openInVinylHandsOverTheAlbumItself() {
+            fakeVinyl.done = [Object.assign({}, host.doneAlbum, { paths: ["C:/Music/Album-AAA/01.flac"] })]
+            fakeVinyl.changed()
+            const spy = createTemporaryObject(albumSpyComponent, host, { target: page })
+            node("downloadsVinylOpen_" + host.doneAlbum.id).triggered()
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0].id, host.doneAlbum.id)
+            compare(spy.signalArguments[0][0].paths[0], "C:/Music/Album-AAA/01.flac")
         }
 
         function test_pauseResumeAndCancel() {

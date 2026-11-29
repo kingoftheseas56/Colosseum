@@ -171,6 +171,29 @@ TestCase {
         verify(tankorent.activate());
         compare(invoker, tankorent);
     }
+    function test_downloadedAlbumShowsInertDownloadedStateInPlaceOfTankorent() {
+        const page = createTemporaryObject(albumWithActions, host.contentItem);
+        verify(page);
+        const slot = findChild(page, "vinylAlbumTankorent");
+        verify(slot && slot.visible);
+        verify(!page.albumDownloaded, "an undownloaded album keeps its Tankorent action");
+        compare(slot.ToolTip.text, "Find on Tankorent");
+        const edition = page.pageData.shownEdition;
+        page.downloadedAlbumKeys = [page.downloadedKey((edition.artists || []).join(", ") || edition.artist, edition.name)];
+        verify(page.albumDownloaded, "ledger match marks the album downloaded");
+        compare(slot.ToolTip.text, "Downloaded");
+        compare(slot.accessibleName, "Downloaded");
+        verify(findChild(slot, "vinylAlbumDownloadedIcon").visible);
+        verify(!findChild(slot, "vinylAlbumTankorentIcon").visible, "the Tankorent logo yields to the state");
+        verify(!slot.children.some(child => child.visible && typeof child.text === "string" && child.text.length),
+               "Downloaded is an icon state, never a sentence");
+        let requests = 0;
+        page.tankorentRequested.connect(() => requests++);
+        slot.activate();
+        compare(requests, 0, "Downloaded is inert: it must not reopen the sources sheet");
+        page.downloadedAlbumKeys = [];
+        verify(!page.albumDownloaded, "a local library album is not 'downloaded' unless the ledger says so");
+    }
     function test_coverKeepsScaleInShortViewport() {
         var page=item("vinylAlbumPage");
         page.height=390;

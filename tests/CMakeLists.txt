@@ -2158,6 +2158,8 @@ set_tests_properties(colosseum.qml.discover_picker colosseum.qml.discover_sideba
 foreach(vinyl_unit_suite IN ITEMS
     vinyl_carousel_actions
     vinyl_discover_page
+    vinyl_download_feedback
+    vinyl_downloads
     vinyl_home_page
     vinyl_picker_widgets
     vinyl_queue_panel

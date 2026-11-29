@@ -58,6 +58,21 @@ Flickable {
         && ["song", "playlist"].indexOf(String(sourceAlbum.type || "").toLowerCase()) < 0
         && !!pageData.shownEdition.artist && !!pageData.shownEdition.name
     signal tankorentRequested(Item invoker)
+    // Keys ("artist|title", lower-cased) of albums already downloaded through Tankorent. The host
+    // fills it from the download ledger. A downloaded album that was imported into the library is a
+    // local release, so its files (downloadedPaths, lower-case, "/") identify it as well.
+    property var downloadedAlbumKeys: []
+    property var downloadedPaths: []
+    function downloadedPathKey(path) { return String(path || "").replace(/\\/g, "/").toLowerCase(); }
+    function downloadedKey(artist, title) {
+        return (String(artist || "") + "|" + String(title || "")).replace(/\s+/g, " ").trim().toLowerCase();
+    }
+    readonly property bool albumDownloaded: tankorentAvailable && (
+        (pageData.shownEdition.origin === "local" && (pageData.shownEdition.discs || []).some(disc =>
+            (disc || []).some(track => downloadedPaths.indexOf(downloadedPathKey(track.localPath)) >= 0)))
+        || downloadedAlbumKeys.indexOf(downloadedKey(
+               (pageData.shownEdition.artists || []).join(", ") || pageData.shownEdition.artist,
+               pageData.shownEdition.name)) >= 0)
     readonly property bool personalTrackActionsVisible: trackSaveAvailable || trackPlaylistAvailable
     readonly property real personalTrackActionsWidth: personalTrackActionsVisible ? 80 : 0
     readonly property var albumActionModel: {
@@ -293,15 +308,26 @@ Flickable {
                     AlbumIconAction {
                         id: tankorentAction
                         objectName: "vinylAlbumTankorent"
-                        accessibleName: qsTr("Find on Tankorent")
+                        accessibleName: root.albumDownloaded ? qsTr("Downloaded") : qsTr("Find on Tankorent")
                         visible: root.tankorentAvailable
-                        onTriggered: root.tankorentRequested(tankorentAction)
+                        // Downloaded is a state: drawn like the player bar's mark, inert when pressed.
+                        onTriggered: if (!root.albumDownloaded) root.tankorentRequested(tankorentAction)
                         Image {
                             objectName: "vinylAlbumTankorentIcon"
                             anchors.centerIn: parent
                             width: 24; height: 24
                             fillMode: Image.PreserveAspectFit
+                            visible: !root.albumDownloaded
                             source: "../../assets/addon-logos/tankorent.png"
+                        }
+                        Image {
+                            objectName: "vinylAlbumDownloadedIcon"
+                            anchors.centerIn: parent
+                            width: 20; height: 20
+                            visible: root.albumDownloaded
+                            source: visible ? "data:image/svg+xml," + encodeURIComponent(
+                                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="' + theme.gold
+                                + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="m6.800 10.200 2.300 2.300 4.200-4.600"/></svg>') : ""
                         }
                     }
                 }

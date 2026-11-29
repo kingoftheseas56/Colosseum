@@ -3273,6 +3273,15 @@ Window {
                    : worldKey === "vinyl" ? "Vinyl" : "Theatre"
         win.openWorld(medium)
     }
+    // "Open in Vinyl" on a finished album download: enter Vinyl, then open that album in the library
+    // (falls back to the library shelf while its import has not landed yet).
+    function routeDownloadVinylAlbum(album) {
+        win.routeDownloadWorld("vinyl")
+        Qt.callLater(function() {
+            if (win.vinylWorld && win.vinylWorld.openDownloadedAlbum)
+                win.vinylWorld.openDownloadedAlbum(album)
+        })
+    }
     function routeDownloadedAudiobook(item, pickerIntent) {
         if (!item || !String(item.bookPath || "").length || (pickerIntent && item.missing)) return
         if (!pickerIntent) win.closeDownloadsPage()
@@ -6577,6 +6586,7 @@ Window {
                 item.finishMutation(result, "This file could not be queued again.");
             })
             item.openWorldRequested.connect(win.routeDownloadWorld)
+            item.openVinylAlbumRequested.connect(win.routeDownloadVinylAlbum)
             item.playArrivingRequested.connect(win.routeArrivingPlay)
             item.listenAudiobookRequested.connect(win.routeDownloadListen)
             item.openAudiobookRequested.connect(win.routeDownloadedAudiobook)
@@ -7164,11 +7174,13 @@ Window {
     // ONE number for the badge AND the pop: every live download, whichever engine owns
     // it. Audiobooks ride their own engine (not LocalDownloads) — folding its activeCount
     // in here is what makes an audiobook download "behave the same way as any other
-    // download" (Hemanth 2026-07-20: taskbar pops, gold chip counts it).
+    // download" (Hemanth 2026-07-20: taskbar pops, gold chip counts it). Vinyl album
+    // downloads (VinylAlbumTorrents) are folded in the same way (2026-11-29).
     readonly property int totalActiveDownloads:
         ((typeof LocalDownloads !== "undefined")
             ? (LocalDownloads.revision, Number(LocalDownloads.totals.active || 0)) : 0)
         + ((typeof Audiobooks !== "undefined") ? Audiobooks.activeCount : 0)
+        + ((typeof VinylAlbumTorrents !== "undefined") ? VinylAlbumTorrents.activeCount : 0)
     onImmersiveSurfaceOpenChanged: {
         ForegroundPriority.setImmersiveSurfaceOpen(win.immersiveSurfaceOpen)
         if (!immersiveSurfaceOpen && pendingDownloadReveal) {

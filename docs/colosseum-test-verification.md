@@ -42,6 +42,17 @@ The Android workflow runs `scripts/android/check_home_server_identity.sh` only
 after its normal startup/alive smoke succeeds. That separate proof checks the
 actual no-backup UUID across a fresh app process and writes a sanitized receipt.
 
+## Vinyl album download feedback (2026-11-29)
+
+`qml.vinyl_download_feedback` lifts the real `totalActiveDownloads` aggregate and growth
+handler out of `qml/Main.qml` text and runs them against fakes: a Vinyl album job pops the
+dock and counts in the gold chip, a finish or cancel never pops it; deleting the Vinyl term
+from Main.qml fails it. `qml.vinyl_downloads` covers the Downloads page row (resolving ->
+progress events) and Open in Vinyl; `vinyl_hud_context` / `vinyl_album_page` cover the inert
+Downloaded states; `tst_personal_library` (native session bridge) covers silent success,
+delete-forgets-library-albums and Open in Vinyl. Native `activeCount` is compile/moc-checked
+only; no native harness drives `VinylAlbumTorrents` yet.
+
 ## Vinyl resolver add-on
 
 `colosseum.vinyl_resolver_addon` exercises the native registry and downloader against
