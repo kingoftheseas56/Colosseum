@@ -9,6 +9,8 @@ import "CatalogueVisualMetrics.js" as Metrics
 Item {
     id: f
     property var books: []
+    property var automationNameFor: null
+    property Component decoration: null
     property int coverW: Metrics.gallery.posterWidth
     property int coverH: Math.round(Metrics.gallery.posterWidth * Metrics.gallery.posterRatio)
     property real coverRadius: Metrics.gallery.posterRadius
@@ -55,7 +57,7 @@ Item {
             y: f.height / 2 - height / 2 + Math.abs(off) * 11
             rotation: off * 8
             z: 10 - Math.round(Math.abs(off))      // center cover sits on top
-            objectName: "coverFanCard_" + card.index
+            objectName: f.automationNameFor ? f.automationNameFor(card.index) : "coverFanCard_" + card.index
             Accessible.role: Accessible.Button
             Accessible.name: f.books[card.index]?.title || ""
             Accessible.onPressAction: f.activated(card.index)
@@ -123,6 +125,13 @@ Item {
                               ? Qt.rgba(240 / 255, 196 / 255, 74 / 255, 0.72)
                               : Qt.rgba(1, 1, 1, 0.08)
                 Behavior on border.color { ColorAnimation { duration: 220 } }
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: f.decoration !== null
+                sourceComponent: f.decoration
+                onLoaded: item.index = card.index
             }
 
             MouseArea {
