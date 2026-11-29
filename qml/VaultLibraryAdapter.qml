@@ -1,11 +1,13 @@
 import QtQuick
 import "VaultLibraryData.js" as Data
 import "CatalogDelivery.js" as CatalogDelivery
+import "AudiobookBridgeData.js" as AudiobookBridge
 
 // Read-model only. No persistence, filesystem parsing, or parallel identity store.
 QtObject {
     id: adapter
     property var library: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    property var audiobookCatalog: typeof AudiobookCatalog !== "undefined" ? AudiobookCatalog : null
     property var progressStore: typeof Progress !== "undefined" ? Progress : null
     property var homeServers: typeof HomeServers !== "undefined" ? HomeServers : null
     property var movies: []
@@ -75,10 +77,15 @@ QtObject {
     property var admission: ({})
     property var projectionBuild: null
     property int projectionGeneration: 0
+    property var audiobookArtwork: new Map()
     property var metadataTimer: Timer { interval: 0; onTriggered: adapter.refreshLocal() }
     property var buildTimer: Timer { interval: 16; onTriggered: adapter.buildNext() }
     property var scanPreviewTimer: Timer { interval: 120; onTriggered: adapter.publishScanPreview() }
     property var artworkTimer: Timer { interval: 0; onTriggered: adapter.flushArtwork() }
+    property var audiobookArtworkTimer: Timer {
+        interval: 40
+        onTriggered: if (adapter.audiobooks.length) adapter.publishLocal(adapter.allItems)
+    }
     property var progressTimer: Timer { interval: 0; onTriggered: adapter.rejoinProgress() }
     property var libraryConnection: Connections {
         target: adapter.library
@@ -88,6 +95,7 @@ QtObject {
             adapter.preserveScanOrder = adapter.indexing
             adapter.scanPreviewTimer.stop()
             adapter.projectedGroups.clear()
+            adapter.audiobookArtwork.clear()
             adapter.unmatchedItems = []
             adapter.hiddenItems = []
             adapter.admission = ({})
@@ -98,6 +106,12 @@ QtObject {
             adapter.pendingArtwork[rowKey] = coverUrl
             adapter.artworkTimer.start()
         }
+    }
+    property var audiobookCatalogConnection: Connections {
+        target: adapter.audiobookCatalog
+        ignoreUnknownSignals: true
+        function onRevisionChanged() { adapter.invalidateAudiobookArtwork() }
+        function onReadyChanged() { adapter.invalidateAudiobookArtwork() }
     }
     property var progressConnection: Connections {
         target: adapter.progressStore
@@ -113,8 +127,10 @@ QtObject {
     onLibraryChanged: if (ready) {
         scanPreviewTimer.stop()
         projectedGroups.clear()
+        audiobookArtwork.clear()
         refreshLocal()
     }
+    onAudiobookCatalogChanged: if (ready) invalidateAudiobookArtwork()
     onProgressStoreChanged: if (ready) progressTimer.start()
     onHomeServersChanged: if (ready) refreshServers()
     Component.onCompleted: { ready = true; refresh() }
@@ -201,6 +217,15 @@ QtObject {
             if (!buildIsCurrent(build)) { rejectBuild(build); return }
             var row = Data.normalize(group, files, structure, hidden, detail, useShelfItems)
             row.supplementalCount = Number(group.supplementalCount) || 0
+            if (!hidden && row.audiobook && files.length) {
+                const first = files[0]
+                const previous = projectedGroups.get(projectionKey(group.kind, group.key))
+                row.audiobookEvidenceKey = JSON.stringify([first.id, first.path, first.realName,
+                    first.author, first.identitySuppressed, group.subtreePath, group.localTitle])
+                row.audiobookEvidence = previous && previous.audiobookEvidence
+                    && previous.audiobookEvidenceKey === row.audiobookEvidenceKey
+                    ? previous.audiobookEvidence : call("audiobookCopy", [first.id], {}).workEvidence
+            }
             if (hidden) build.hiddenRows.push(row)
             else {
                 build.local.push(row)
@@ -242,6 +267,9 @@ QtObject {
         })
     }
     function publishLocal(rows, refreshHighlights) {
+        const decorated = rows.map(joinAudiobookArtwork)
+        if (rows === allItems && decorated.every((row, index) => row === rows[index])) return
+        rows = decorated
         allItems = rows
         publishShelf("movies", rows.filter(function(r) { return r.kind === "movie" }))
         publishShelf("shows", rows.filter(function(r) { return r.kind === "show" }))
@@ -249,6 +277,32 @@ QtObject {
         publishShelf("audiobooks", rows.filter(function(r) { return r.kind === "audio" && r.audiobook }))
         publishShelf("audio", rows.filter(function(r) { return r.kind === "audio" && !r.audiobook }))
         updateHighlights(refreshHighlights)
+    }
+    function invalidateAudiobookArtwork() {
+        audiobookArtwork.clear()
+        audiobookArtworkTimer.start()
+    }
+    function joinAudiobookArtwork(row) {
+        if (!row.audiobook) return row
+        const localCover = row.payload.coverUrl || (row.items[0] || {}).coverUrl || ""
+        const evidence = row.audiobookEvidence
+        let sources = AudiobookBridge.vaultCoverSources(null, null, localCover)
+        if (!sources.length && audiobookCatalog && evidence) {
+            const key = JSON.stringify(evidence)
+            if (!audiobookArtwork.has(key)) {
+                const copy = {workEvidence: evidence}
+                const work = AudiobookBridge.findVaultWork(audiobookCatalog, copy)
+                audiobookArtwork.set(key, AudiobookBridge.vaultCoverSources(work, copy))
+            }
+            sources = audiobookArtwork.get(key)
+        }
+        const cover = sources[0] || ""
+        const candidates = sources.slice(1)
+        const previous = row.coverCandidates || []
+        if (row.cover === cover && candidates.length === previous.length
+                && candidates.every((url, index) => url === previous[index])) return row
+        return Object.assign({}, row, {cover: cover, coverUrl: cover, poster: cover,
+            coverCandidates: candidates, identity: Object.assign({}, row.identity, {coverUrl: cover})})
     }
     function retainRowOrder(previous, rows) {
         const remaining = new Map(rows.map(row => [row.seriesKey || row.id, row]))

@@ -27,6 +27,7 @@ TestCase {
             property var reads: ({})
             property string movieTitle: "A film"
             property string movieCover: "file:///initial.jpg"
+            property bool audiobookEnabled: false
             function cancelScan() { ++cancelCalls }
             function count(name) { reads[name] = (reads[name] || 0) + 1 }
             function rootsDetail() { count("roots"); return [{path:"/fixture",fileCount:2,itemCount:2,available:true}] }
@@ -37,7 +38,9 @@ TestCase {
                     return [{key:"comic",kind:"comic",title:"An indexed comic"}]
                 }
                 return kind === "video" ? [{key:"film",kind:"video",identityId:"imdb:tt1234",identSource:"IMDB",identityTitle:movieTitle,identityType:"movie",identityYear:2020,coverUrl:movieCover,synopsis:"Synopsis"}]
-                    : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:"file:///book.jpg"}] : []
+                    : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:"file:///book.jpg"}]
+                    : kind === "audio" && audiobookEnabled
+                        ? [{key:"vault-audio",kind:"audio",audiobook:true,title:"A story"}] : []
             }
             function shelfItems(kind,key) {
                 count("shelfItems")
@@ -45,7 +48,14 @@ TestCase {
                              identityRating:8.2,identityGenres:"Drama",identityId:key==="film"?"imdb:tt1234":"book:1",
                              identityTitle:key==="film"?movieTitle:"A book"}]
                 if (key === "film") rows.push({id:"extra-file",kind:kind,path:"/fixture/Extra",extra:true})
+                if (key === "vault-audio") return [{id:"local-audio",kind:"audio",path:"/fixture/story.mp3"}]
                 return rows
+            }
+            function audiobookCopy(fileId) {
+                count("audiobookCopy")
+                return fileId === "local-audio" ? { workEvidence: {
+                    title:"A story", series:"Stories", number:4, narrator:"A Reader"
+                } } : {}
             }
             function seasonFactsForShow(key) { count("seasons"); return {} }
             function browseDetail(key) { count("physical"); return {runtimeText:"10m",ratingText:"IMDb 8.2",genresLine:"Drama",copies:[{path:"/fixture/film"}]} }
@@ -55,6 +65,28 @@ TestCase {
                 return [{key:"hidden-comic",kind:"comic",title:"A hidden comic"}]
             }
             function admissionById() { count("admission"); return {"film-file":"Admitted"} }
+        }
+    }
+    Component {
+        id: audiobookCatalogComponent
+        QtObject {
+            signal revisionChanged()
+            property bool titleCached: false
+            property bool workCached: false
+            property int searches: 0
+            function search(title, limit) {
+                ++searches
+                return titleCached && title === "A story" ? [{id:"story",title:title}] : []
+            }
+            function work(id) {
+                return workCached && id === "story" ? {
+                    id:id, title:"A story", series:[{id:"stories",name:"Stories",numberText:"4"}],
+                    recordings:[
+                        {narrators:["A Reader","Castmate"],coverUrl:"https://example.invalid/cast.jpg"},
+                        {narrators:["A Reader"],coverUrl:"https://example.invalid/reader.jpg"},
+                        {narrators:["A Reader"],coverUrl:"https://example.invalid/reissue.jpg"}]
+                } : {}
+            }
         }
     }
     Component {
@@ -89,6 +121,36 @@ TestCase {
         library.reads = ({}); service.reads = 0
     }
     function noLibraryReads() { compare(Object.keys(library.reads).length,0); compare(service.reads,0) }
+    function test_audiobookArtFollowsCatalogueCacheWithoutRescanning() {
+        const catalog = createTemporaryObject(audiobookCatalogComponent, suite)
+        adapter.audiobookCatalog = catalog
+        library.audiobookEnabled = true
+        library.changed()
+        tryVerify(() => adapter.audiobooks.length === 1)
+        compare(adapter.audiobooks[0].cover, "")
+        compare(library.reads.audiobookCopy, 1)
+        const film = adapter.movies[0]
+        catalog.titleCached = true
+        catalog.revisionChanged()
+        tryVerify(() => catalog.searches >= 2)
+        compare(adapter.audiobooks[0].cover, "")
+        catalog.workCached = true
+        catalog.revisionChanged()
+        tryVerify(() => adapter.audiobooks[0].cover === "https://example.invalid/reader.jpg")
+        compare(adapter.audiobooks[0].coverCandidates, ["https://example.invalid/reissue.jpg"])
+        compare(adapter.audiobooks[0].identity.coverUrl, adapter.audiobooks[0].cover)
+        verify(adapter.movies[0] === film)
+        compare(library.reads.audiobookCopy, 1)
+        const searches = catalog.searches
+        library.changed()
+        tryVerify(() => !adapter.busy)
+        compare(library.reads.audiobookCopy, 1)
+        compare(catalog.searches, searches)
+        const reopened = createTemporaryObject(adapterComponent, suite,
+            {library:library,audiobookCatalog:catalog,progressStore:progress,homeServers:service})
+        tryVerify(() => reopened.audiobooks.length === 1)
+        compare(reopened.audiobooks[0].cover, "https://example.invalid/reader.jpg")
+    }
     function test_deferredComicsStayOutOfSearchAndHidden() {
         library.changed()
         tryCompare(library.reads, "series", 3)

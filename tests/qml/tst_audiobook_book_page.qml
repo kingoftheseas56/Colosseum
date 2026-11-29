@@ -195,6 +195,22 @@ TestCase {
         page.work = { id: "no-art", title: "No artwork" };
         compare(background.source.toString(), "");
     }
+    function test_vault_art_never_falls_back_to_the_series_recording() {
+        const work = Fixtures.series();
+        const art = Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg");
+        const series = Fixtures.seriesWorks().map(function(book) {
+            return book.id === work.id ? Object.assign({}, book, {coverUrl: art}) : book;
+        });
+        make(work, series);
+        verify(page.coverSources.length > 0);
+        page.localRecordingContext = true;
+        page.localCoverSources = [];
+        compare(page.coverUrl, "");
+        compare(page.coverSources.length, 0);
+        compare(item("audiobookDetailBackdrop").source.toString(), "");
+        page.localCoverSources = [art];
+        tryCompare(item("audiobookDetailBackdrop"), "source", art);
+    }
     function test_desktopFit_data() {
         return [{ tag: "single", work: Fixtures.single(), books: [] },
                 { tag: "series", work: Fixtures.series(), books: Fixtures.seriesWorks() }];

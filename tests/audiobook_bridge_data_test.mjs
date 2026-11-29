@@ -76,19 +76,28 @@ test('Vault matches exact series and number, and finds the same local edition fr
 
 test('Vault uses compatible art and credits without assigning a catalogue recording identity', () => {
     const work = { recordings: [
-        { id: 'else', narrators: ['Another Reader'], coverUrl: 'other.jpg' },
+        { id: 'cast', narrators: ['A Reader', 'Another Reader'], coverUrl: 'wrong-cast.jpg' },
         { id: 'reader', narrators: [{ name: 'A Reader' }], coverUrl: 'read.jpg' },
+        { id: 'reader-reissue', narrators: ['A Reader'], coverUrl: 'reissue.jpg' },
+        { id: 'reader-duplicate-art', narrators: ['A Reader'], coverUrl: 'read.jpg' },
         { id: 'ensemble', publisher: 'GraphicAudio', dramatized: true, coverUrl: 'cast.jpg' }
     ] };
     const copy = { available: true, recordingKey: 'vault:local' };
-    const narrated = bridge.vaultRecordingFacts(work, { ...copy, workEvidence: { narrator: 'A Reader' } });
+    const narratedCopy = { ...copy, workEvidence: { narrator: 'A Reader' } };
+    const narrated = bridge.vaultRecordingFacts(work, narratedCopy);
     assert.equal(narrated.coverUrl, 'read.jpg');
     assert.deepEqual(Array.from(narrated.narrators), ['A Reader']);
     assert.equal(narrated.id, undefined);
-    const dramatized = bridge.vaultRecordingFacts(work, { ...copy, workEvidence: { edition: 'GraphicAudio' } });
+    assert.deepEqual(Array.from(bridge.vaultCoverSources(work, narratedCopy, 'https://wrong.invalid/cast.jpg')),
+        ['read.jpg', 'reissue.jpg']);
+    assert.deepEqual(Array.from(bridge.vaultCoverSources(work, narratedCopy, 'file:///embedded.jpg')),
+        ['file:///embedded.jpg', 'read.jpg', 'reissue.jpg']);
+    const dramatized = bridge.vaultRecordingFacts(work,
+        { ...copy, workEvidence: { edition: 'GraphicAudio', narrator: 'A Reader' } });
     assert.equal(dramatized.coverUrl, 'cast.jpg');
-    assert.equal(dramatized.narrators.length, 0);
     assert.equal(bridge.vaultRecordingFacts(work, copy).coverUrl, '');
+    assert.equal(FlowData.playerBook({ vaultFileId: 'local', coverUrl: '' },
+        { coverUrl: 'wrong-cast.jpg', recordings: work.recordings }).cover, '');
 });
 
 test('local legacy playback remains available, ambiguous downloads wait for a choice', () => {

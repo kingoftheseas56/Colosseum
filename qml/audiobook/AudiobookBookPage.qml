@@ -43,8 +43,11 @@ FocusScope {
 
     readonly property var built: BookData.build(work, seriesWorks, recordings)
     readonly property var shownRecording: BookData.recording(built, local, downloadState)
-    readonly property string coverUrl: built.cover || shownRecording.cover || ""
+    property var localCoverSources: null
+    readonly property string coverUrl: localCoverSources !== null ? localCoverSources[0] || ""
+        : built.cover || shownRecording.cover || ""
     readonly property var coverSources: {
+        if (localCoverSources !== null) return localCoverSources
         const seriesCover = built.seriesBooks.find(book => book.current)?.cover || ""
         return [coverUrl, seriesCover === coverUrl ? "" : seriesCover].filter(Boolean)
     }
@@ -111,9 +114,9 @@ FocusScope {
                 id: back
                 objectName: "audiobookBack"
                 anchors.verticalCenter: parent.verticalCenter
-                label: qsTr("Back")
+                label: root.localRecordingContext ? qsTr("Vault") : qsTr("Back")
                 labelSize: theme.fontSize(13)
-                tip: qsTr("Back to Audiobooks")
+                tip: root.localRecordingContext ? qsTr("Back to Vault") : qsTr("Back to Audiobooks")
                 idleColor: theme.inkDim
                 onTriggered: root.backRequested()
             }
@@ -537,7 +540,8 @@ FocusScope {
                                 width: 86; height: 86
                                 readonly property string coverUrl: (card.modelData.current ? root.coverUrl : "")
                                     || card.modelData.cover
-                                sources: coverUrl ? [coverUrl] : []
+                                sources: card.modelData.current && root.localCoverSources !== null ? root.coverSources
+                                    : coverUrl ? [coverUrl] : []
                                 placeholderTitle: card.modelData.title
                                 radius: 8
                             }

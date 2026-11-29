@@ -1,4 +1,5 @@
 import QtQuick
+import "PosterSourcePolicy.js" as PosterPolicy
 
 // Shared Vault artwork: bounded existing art plus an intentional typographic fallback.
 Item {
@@ -15,7 +16,8 @@ Item {
         radius: art.radius
         hovered: art.hovered
         revealDuration: theme.vaultMotionDuration
-        sources: art.landscape
+        sources: art.row.audiobook ? PosterPolicy.candidates(art.row.cover, art.row.coverCandidates)
+            : art.landscape
             ? [art.row.backdrop || art.row.art || art.row.cover || art.row.poster || "", art.row.cover || art.row.poster || ""]
             : [art.row.cover || art.row.poster || "", art.row.backdrop || art.row.thumbnail || ""]
     }

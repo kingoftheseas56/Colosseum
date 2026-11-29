@@ -85,22 +85,31 @@ function vaultCopiesForWork(catalogue, library, work) {
     });
 }
 
-function vaultRecordingFacts(work, copy) {
-    var evidence = copy.workEvidence || {};
+function vaultCoverSources(work, copy, localCover) {
+    var evidence = (copy || {}).workEvidence || {};
+    var art = new Set();
+    // A shelf route can also carry catalogue art. Only the original local asset
+    // may bypass the current recording compatibility check.
+    if (/^(file:|image:\/\/|qrc:)/i.test(localCover || "")) art.add(localCover);
+    if (evidence.suppressed) return Array.from(art);
     var narrator = vaultPersonKey(evidence.narrator);
     var graphicAudio = evidence.edition === "GraphicAudio";
-    var art = new Set();
-    Array.prototype.forEach.call(work.recordings || [], function(recording) {
+    Array.prototype.forEach.call((work || {}).recordings || [], function(recording) {
         var names = FlowData.names(recording.narrators);
-        var sameNarrator = narrator && !recording.dramatized && names.length === 1
+        var sameNarrator = !graphicAudio && narrator && !recording.dramatized && names.length === 1
             && vaultPersonKey(names[0]) === narrator;
         var samePublisher = graphicAudio && recording.dramatized && /graphic[\s_-]*audio/i.test(recording.publisher || "");
-        if (recording.coverUrl && (sameNarrator || samePublisher)) art.add(recording.coverUrl);
+        if ((sameNarrator || samePublisher) && recording.coverUrl) art.add(recording.coverUrl);
     });
+    return Array.from(art);
+}
+
+function vaultRecordingFacts(work, copy) {
+    var evidence = copy.workEvidence || {};
     return {
         recordingKey: copy.recordingKey, local: !!copy.available,
         narrators: evidence.narrator ? [evidence.narrator] : [],
-        coverUrl: art.size === 1 ? Array.from(art)[0] : ""
+        coverUrl: vaultCoverSources(work, copy)[0] || ""
     };
 }
 
