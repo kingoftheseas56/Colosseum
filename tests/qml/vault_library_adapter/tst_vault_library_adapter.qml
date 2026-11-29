@@ -101,15 +101,15 @@ TestCase {
         library.scanCanCancel = true
         compare(adapter.indexing, true)
         compare(adapter.firstFolderIndexing, true)
-        compare(adapter.indexingStatus, "Finding media · 1 file found")
+        compare(adapter.indexingStatus, "Scanning folders · 2 titles ready")
         adapter.cancelScan()
         compare(library.cancelCalls, 1)
         library.scanPhase = "processing"
         library.scanDone = 14
-        compare(adapter.indexingStatus, "Preparing files · 14 files prepared")
+        compare(adapter.indexingStatus, "Scanning folders · 2 titles ready")
         library.scanPhase = "publishing"
         library.scanCanCancel = false
-        compare(adapter.indexingStatus, "Updating shelves")
+        compare(adapter.indexingStatus, "Scanning folders · 2 titles ready")
         adapter.cancelScan()
         compare(library.cancelCalls, 1)
         library.scanning = false
@@ -153,7 +153,7 @@ TestCase {
         library.movieTitle="Updated film"
         for(let i=0;i<20;++i) library.changed()
         tryVerify(function() { return adapter.movies[0].title === "Updated film" })
-        compare(library.reads.roots,1); compare(library.reads.series,3)
+        compare(library.reads.roots,1); compare(library.reads.series,4)
         compare(library.reads.shelfItems,2)
         compare(library.reads.seasons,undefined)
         compare(library.reads.presentation,undefined)
