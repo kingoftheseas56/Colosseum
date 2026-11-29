@@ -23,14 +23,52 @@ Item {
     objectName: "biblioBookDetail"   // test-only seam: Lanista qml-get reads localPath/readError/pendingReadTransport
     property var book: ({})
     property var vaultLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    property var biblioCatalog: typeof BiblioCatalog !== "undefined" ? BiblioCatalog : null
     readonly property string selectedVaultFileId: String(book.vaultFileId || "")
-    readonly property string vaultIdentityId: String(selectedVaultFileId ? book.vaultIdentityId || "" : book.id || "")
+    readonly property var catalogueWork: {
+        if (!biblioCatalog || typeof biblioCatalog.ebookPageWork !== "function")
+            return {}
+        const identity = selectedVaultFileId ? String(book.vaultIdentityId || "") : ""
+        const appleEdition = !selectedVaultFileId && /^\d+$/.test(String(book.id || "")) ? String(book.id) : ""
+        if (!identity.startsWith("biblio:") && !appleEdition)
+            return {}
+        return (biblioCatalog.revision, localCatalogueRevision,
+                biblioCatalog.ebookPageWork(book.title || "", book.author || "", identity, appleEdition))
+    }
+    property int localCatalogueRevision: 0
+    readonly property string vaultIdentityId: String(selectedVaultFileId ? book.vaultIdentityId || ""
+        : book.canonicalId || catalogueWork.identityId || book.id || "")
+    readonly property string vaultCatalogueRequestKey: selectedVaultFileId && catalogueWork.identityId
+        ? JSON.stringify([selectedVaultFileId, catalogueWork.identityId, catalogueWork.appleEdition]) : ""
+    property string pendingVaultCatalogueKey: ""
+    property int vaultCatalogueGeneration: 0
+    property var pendingVaultCatalogueRequest: null
+    property var vaultCatalogueMetadata: null
+    readonly property bool plainLocalSynopsis: !!selectedVaultFileId && !vaultCatalogueMetadata
+    readonly property string bookTitle: (vaultCatalogueMetadata && vaultCatalogueMetadata.title)
+        || (plainLocalSynopsis ? BiblioApi.localEbookTitle(book.title) : book.title) || ""
+    readonly property string bookCover: (vaultCatalogueMetadata && vaultCatalogueMetadata.cover)
+        || book.cover || book.coverUrl || ""
+    readonly property string bookGenreLine: (vaultCatalogueMetadata && vaultCatalogueMetadata.genreLine)
+        || book.genreLine || BiblioApi.genreLine(Array.isArray(book.genres) ? book.genres : [],
+            book.author, String(book.year || book.canonicalFirstPublished || "").substring(0, 4))
+    readonly property string bookTagline: (vaultCatalogueMetadata && vaultCatalogueMetadata.tagline) || book.tagline || ""
+    readonly property string bookSynopsis: {
+        const synopsis = BiblioApi.plainBookSynopsis((vaultCatalogueMetadata && vaultCatalogueMetadata.synopsis) || book.synopsis)
+        return plainLocalSynopsis ? BiblioApi.clampSynopsis(synopsis, 600) : synopsis
+    }
     readonly property var vaultCopies: vaultLibrary && typeof vaultLibrary.ebookCopies === "function"
         ? (vaultLibrary.revision, vaultLibrary.ebookCopies(vaultIdentityId, selectedVaultFileId)) : []
     readonly property var preferredVaultCopy: selectedVaultFileId
         ? vaultCopies.find(copy => copy.id === selectedVaultFileId)
         : vaultCopies.find(copy => copy.available)
     onVaultCopiesChanged: Qt.callLater(detail.refreshLocal)
+    onVaultCatalogueRequestKeyChanged: Qt.callLater(detail.refreshVaultCatalogueMetadata)
+    Connections {
+        target: detail.biblioCatalog
+        ignoreUnknownSignals: true
+        function onVaultIdentityIndexReady() { ++detail.localCatalogueRevision }
+    }
     property Item backdrop
     property bool androidHost: Qt.platform.os === "android"
     property real safeAreaLeft: detail.SafeArea.margins.left
@@ -148,17 +186,58 @@ Item {
     }
 
     // raised illuminated initial: oversize the first letter inline (QML has no CSS float drop-cap)
-    function dropCapHtml(s) {
-        var t = String(s || "");
-        if (t.length === 0) return "";
-        var first = t.charAt(0);
-        var rest = t.substring(1);
+    function dropCapHtml(t) {
+        if (!t.length) return "";
+        const escape = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const first = String.fromCodePoint(t.codePointAt(0));
         return '<span style="font-family:' + theme.display + '; font-size:62px; color:#f7f7f5;">'
-             + first + '</span>' + rest;
+             + escape(first) + '</span>' + escape(t.slice(first.length));
+    }
+
+    function cancelVaultCatalogueRequest() {
+        ++detail.vaultCatalogueGeneration
+        const cancel = detail.pendingVaultCatalogueRequest
+        detail.pendingVaultCatalogueRequest = null
+        detail.pendingVaultCatalogueKey = ""
+        if (cancel)
+            cancel()
+    }
+
+    function refreshVaultCatalogueMetadata() {
+        const key = detail.vaultCatalogueRequestKey
+        if (key === detail.pendingVaultCatalogueKey)
+            return
+        detail.cancelVaultCatalogueRequest()
+        detail.vaultCatalogueMetadata = null
+        if (!key)
+            return
+        detail.pendingVaultCatalogueKey = key
+        const work = detail.catalogueWork
+        const generation = detail.vaultCatalogueGeneration
+        function accept(metadata) {
+            if (generation === detail.vaultCatalogueGeneration && key === detail.vaultCatalogueRequestKey)
+                detail.vaultCatalogueMetadata = metadata
+        }
+        if (work.appleEdition) {
+            detail.pendingVaultCatalogueRequest = BiblioApi.lookupEbookEdition(work.appleEdition, accept)
+            return
+        }
+        detail.pendingVaultCatalogueRequest = BiblioApi.search(detail.book.title + " " + detail.book.author,
+            function(candidates) {
+                if (generation !== detail.vaultCatalogueGeneration || key !== detail.vaultCatalogueRequestKey)
+                    return
+                const matching = candidates.filter(candidate =>
+                    detail.biblioCatalog.ebookPageWork(candidate.title, candidate.author, work.identityId,
+                        String(candidate.id)).identityId === work.identityId)
+                accept(matching.length === 1 ? matching[0] : null)
+            })
     }
 
     // ── editions: live LibGen search for this book (recreates TB2's scraper) ──
     onBookChanged: {
+        detail.cancelVaultCatalogueRequest()
+        detail.vaultCatalogueMetadata = null
+        Qt.callLater(detail.refreshVaultCatalogueMetadata)
         detail.abLookupRequested = false
         detail.explicitEditionMd5 = ""
         detail.explicitEditionBookIdentity = ""
@@ -179,7 +258,10 @@ Item {
         detail.refreshLocal()
     }
 
-    Component.onDestruction: if (detail.abRequest) detail.abRequest.cancel()
+    Component.onDestruction: {
+        detail.cancelVaultCatalogueRequest()
+        if (detail.abRequest) detail.abRequest.cancel()
+    }
 
     function startAudiobookLookup() {
         detail.abLookupRequested = true
@@ -959,7 +1041,7 @@ Item {
                     Image {
                         id: coverImg
                         anchors.fill: parent
-                        source: (detail.book && detail.book.cover) ? detail.book.cover : ""
+                        source: detail.bookCover
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: true
                         layer.enabled: true
@@ -1051,13 +1133,13 @@ Item {
                 spacing: 0
 
                 Text {                                // eyebrow
-                    text: (detail.book && detail.book.genreLine ? detail.book.genreLine : "").toUpperCase()
+                    text: detail.bookGenreLine.toUpperCase()
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.8
                 }
                 Item { width: 1; height: 14 }
                 Text {                                // title
-                    text: detail.book && detail.book.title ? detail.book.title : ""
+                    text: detail.bookTitle
                     color: theme.ink; font.family: theme.display; font.pixelSize: layout.bookTitleSize
                     width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.02
                 }
@@ -1097,7 +1179,7 @@ Item {
                 Item { width: 1; height: 20 }
                 Text {                                // tagline — the hero
                     visible: text.length > 0
-                    text: detail.book && detail.book.tagline ? "“" + detail.book.tagline + "”" : ""
+                    text: detail.bookTagline ? "“" + detail.bookTagline + "”" : ""
                     color: theme.ink; opacity: 0.92
                     font.family: theme.display; font.italic: true; font.pixelSize: layout.bookTaglineSize
                     width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.3
@@ -1118,9 +1200,10 @@ Item {
                 }
                 Item { width: 1; height: 26 }
                 Text {                                // synopsis with a raised initial
+                    objectName: "biblioBookSynopsis"
                     width: Math.min(parent.width, 640)
-                    textFormat: Text.RichText
-                    text: detail.dropCapHtml(detail.book ? detail.book.synopsis : "")
+                    textFormat: detail.plainLocalSynopsis ? Text.PlainText : Text.RichText
+                    text: detail.plainLocalSynopsis ? detail.bookSynopsis : detail.dropCapHtml(detail.bookSynopsis)
                     color: theme.inkDim; font.family: theme.display; font.pixelSize: 17
                     wrapMode: Text.WordWrap; lineHeight: 1.7
                 }
