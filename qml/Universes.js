@@ -1710,6 +1710,9 @@ var shelfOverlays = {
 // ═══ END GENERATED: THE SHELVES ═══
 
 // Bundled values above are the offline starter snapshot.
+var bundledNativePages = universes.concat(archive).filter(function(entry) { return !!entry.standardPage; });
+var bundledPrimary = PRIMARY;
+
 function syncContent() {
     if (typeof ContentApi === "undefined") return;
     var data = ContentApi.document("universes-roster");
@@ -1723,5 +1726,16 @@ function syncContent() {
     if (data.FACETS !== undefined && (Array.isArray(FACETS) ? Array.isArray(data.FACETS) : typeof data.FACETS === typeof FACETS)) FACETS = data.FACETS;
     if (data.TRIBUTE_ORDER !== undefined && (Array.isArray(TRIBUTE_ORDER) ? Array.isArray(data.TRIBUTE_ORDER) : typeof data.TRIBUTE_ORDER === typeof TRIBUTE_ORDER)) TRIBUTE_ORDER = data.TRIBUTE_ORDER;
     if (data.shelfOverlays !== undefined && (Array.isArray(shelfOverlays) ? Array.isArray(data.shelfOverlays) : typeof data.shelfOverlays === typeof shelfOverlays)) shelfOverlays = data.shelfOverlays;
+
+    // The app owns its native page routes. Older bundles can still supply artwork
+    // and metadata, including for entries that previously used the story grid.
+    for (var i = 0; i < bundledNativePages.length; i++) {
+        var bundled = bundledNativePages[i];
+        var published = configFor(bundled.name);
+        if (published.name) published.standardPage = bundled.standardPage;
+        else universes.push(bundled);
+        if (!PRIMARY[bundled.name] && bundledPrimary[bundled.name])
+            PRIMARY[bundled.name] = bundledPrimary[bundled.name];
+    }
 }
 if (typeof ContentApi !== "undefined") ContentApi.register(syncContent);
