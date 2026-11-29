@@ -254,6 +254,8 @@ TestCase {
             preferences.railExpanded=expanded
             tryCompare(sidebar(),"width",expanded ? 248 : 62)
             compare(pane().height,originalContentHeight)
+            verify(Math.abs(pane().y+pane().height-page.height)<0.1,
+                   "idle shelf content extends behind the dock overlay to the page bottom")
             compare(sidebar().compactFooter,data.height < 900)
             verify(sidebar().y+sidebar().height <= dock.y-8+0.1,"Sidebar clears dock top")
             checkInside(footer,sidebar()); checkInside(header,sidebar())

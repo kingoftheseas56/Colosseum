@@ -325,7 +325,7 @@ TestCase {
         compare(sidebar.y,68); compare(sidebar.y+sidebar.height,696)
         verify(sidebar.x+sidebar.width < pane.x)
         verify(pane.x+pane.width <= 1240)
-        verify(pane.y+pane.height <= 676)
+        verify(Math.abs(pane.y+pane.height-page.height)<0.1)
         verify(content().heroRows === undefined)
     }
     function test_folderPickerUsesContentPaneAndBackRestoresTheShelf() {
@@ -517,7 +517,7 @@ TestCase {
         const loader = findChild(page, "vaultLibraryContent")
         const progress = findChild(page, "vaultScanStripProgress")
         const stop = findChild(page, "vaultScanStripStop")
-        wait(0)
+        wait(20)
         verify(progress.visible)
         verify(stop.visible && stop.enabled)
         const progressPosition = progress.mapToItem(page, 0, 0)
@@ -576,7 +576,12 @@ TestCase {
         model.projectionBuild = null
         compare(content().kindRows.book[0], book)
         verify(!loading.running)
-        compare(loader.height, loaderHeight)
+        tryCompare(findChild(page, "vaultScanStrip"), "visible", false)
+        const idleBottom = page.height
+        verify(loader.height > loaderHeight,
+               "completed projection returns the shelf height after the status strip hides")
+        verify(Math.abs(loader.y + loader.height - idleBottom) < 0.1,
+               "completed projection returns the shelves to the page bottom")
     }
     function test_backRestoresPreviousViewSearchScrollAndSelection() {
         model.books = Array.from({length: 84}, (_, index) => Object.assign({}, book, {
@@ -653,8 +658,23 @@ TestCase {
         model.library = library
         model.books = [book]
         model.allItems = [book]
+        page.height = 420
+        page.desktopDockInset = 80
+        const idleLoader = findChild(page, "vaultLibraryContent")
+        const idlePageBottom = page.height
+        verify(!findChild(page, "vaultScanStrip").visible)
+        verify(Math.abs(idleLoader.y + idleLoader.height - idlePageBottom) < 0.1,
+               "idle shelves use the full page height with a dock present")
+        const idleHeight = idleLoader.height
         library.startIndexing(false)
         const progress = findChild(page, "vaultScanStripProgress")
+        const startingStrip = findChild(page, "vaultScanStrip")
+        verify(startingStrip.visible)
+        verify(idleLoader.height < idleHeight,
+               "the visible scan strip reserves room below the shelves")
+        verify(Math.abs(idleLoader.y + idleLoader.height - (startingStrip.y - 8)) < 0.1,
+               "shelves end above the visible scan strip")
+        const scanHeight = idleLoader.height
         verify(progress.visible)
         compare(content().kindRows.book[0], book)
         verify(progress.indeterminate)
@@ -676,6 +696,8 @@ TestCase {
         verify(strip.y >= loader.y)
         verify(strip.y + strip.height <= page.height - page.desktopDockInset)
         verify(loader.height > 100)
+        compare(loader.height, scanHeight,
+                "reopening during a scan preserves its reserved viewport with the dock inset")
         library.scanPhase = "privacy"
         compare(reopenedProgress.Accessible.name, "Applying exclusions")
         const stop = findChild(page, "vaultScanStripStop")
@@ -688,6 +710,12 @@ TestCase {
         library.scanCanCancel = false
         verify(!stop.visible)
         library.finishIndexing()
+        tryCompare(strip, "visible", false)
+        const idleBottom = page.height
+        verify(loader.height > scanHeight,
+               "finishing the scan restores the height while the dock inset remains")
+        verify(Math.abs(loader.y + loader.height - idleBottom) < 0.1,
+               "idle shelves extend back to the page bottom")
         compare(model.busy, true)
         verify(!reopenedProgress.visible)
     }

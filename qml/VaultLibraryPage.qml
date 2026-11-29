@@ -477,7 +477,7 @@ FocusScope {
         x: sidebar.x + sidebar.width + (theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
         y: theme.vaultSidebarTop
         width: Math.max(240, root.width - x - theme.vaultContentRight)
-        height: Math.max(0, scanStrip.y - y - 8)
+        height: Math.max(0, (root.scanStripVisible ? scanStrip.y - 8 : root.height) - y)
         visible: !folderPicker.active
         sourceComponent: {
             if (root.searchViewActive) return searchComponent
