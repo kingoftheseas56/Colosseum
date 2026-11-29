@@ -217,7 +217,7 @@ function searchManga(query, done) {
                     synopsis: "",
                     backdrop: "",
                     group: "Manga",
-                    data: { title: t }
+                    data: { title: t, malId: m.idMal }
                 };
             }), "");
         } catch (e) { finish([], PROVIDER_UNAVAILABLE); }
@@ -228,7 +228,7 @@ function searchManga(query, done) {
     xhr.timeout = REQUEST_TIMEOUT_MS;
     xhr.setRequestHeader("Content-Type", "application/json");
     xhr.setRequestHeader("Accept", "application/json");
-    var gql = "query($s:String){Page(perPage:24){media(search:$s,type:MANGA,sort:SEARCH_MATCH){title{romaji english} coverImage{large} format}}}";
+    var gql = "query($s:String){Page(perPage:24){media(search:$s,type:MANGA,sort:SEARCH_MATCH){idMal title{romaji english} coverImage{large} format}}}";
     xhr.send(JSON.stringify({ query: gql, variables: { s: query.trim() } }));
     return function() {
         if (settled) return;

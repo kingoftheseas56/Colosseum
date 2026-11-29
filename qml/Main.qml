@@ -1938,7 +1938,9 @@ Window {
             seriesLayer.item.openChapterId = ""        // leave the reader, show the chapter list
             if (seriesLayer.item.requestedVolumeNumber !== undefined)
                 seriesLayer.item.requestedVolumeNumber = seriesLayer.requestedVolumeNumber
-            seriesLayer.item.seriesTitle = title
+            if (seriesLayer.item.seriesTitle === title && typeof seriesLayer.item.resolve === "function")
+                seriesLayer.item.resolve()
+            else seriesLayer.item.seriesTitle = title
         } else seriesLayer.active = true
         win.attachDockPickDetail(seriesLayer, pickerReturn)
     }
@@ -3873,7 +3875,7 @@ Window {
             if (data && data.locg) win.openComicSeries(data)        // LOCG catalogue series → resolve+attach
             else if (data && data.gcd) win.openGcdSeries(data)      // catalogue run page
             else if (data && data.western) win.openWestern(data)   // GetComics shelf, not WeebCentral
-            else win.openSeries(data.title)
+            else win.openSeries(data.title, data.malId)
         } else if (worldSearchLayer.searchMode === "Theatre") win.openTheatreSeries(data)
     }
 
@@ -6001,6 +6003,8 @@ Window {
             }
             if (seriesLayer.resumeVolumeId) item.resumeTankobanVolume(seriesLayer.resumeVolumeId)
             item.backRequested.connect(win.closeSeries)
+            if (item.malMatchSelected)
+                item.malMatchSelected.connect(function(id) { seriesLayer.malId = id })
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
             item.closeRequested.connect(function() { win.requestApplicationQuit() })

@@ -93,6 +93,27 @@ test('saved manga reused detail replaces both loader and item identities', () =>
     assert.equal(ctx.seriesLayer.item.seriesTitle, 'One Piece');
     assert.equal(ctx.seriesLayer.item.openEntryKind, 'manga');
 });
+
+test('Tankoban search forwards a selected manga result and its MAL ID', () => {
+    const ctx = context();
+    ctx.worldSearchLayer = {searchMode: 'Tankoban'};
+    ctx.closeWorldSearch = () => {};
+    vm.runInContext(extract(main, 'routeWorldSearchItem'), ctx);
+    ctx.routeWorldSearchItem({title: 'Naruto', malId: 11});
+    ctx.routeWorldSearchItem({title: 'Naruto', malId: 6444});
+    assert.deepEqual(ctx.calls, [['Naruto', 11], ['Naruto', 6444]]);
+});
+
+test('reopening the same displayed manga title resolves its newly selected MAL ID', () => {
+    const ctx = collectionContext(true);
+    const page = ctx.seriesLayer.item;
+    page.seriesTitle = 'Naruto';
+    const resolved = [];
+    page.resolve = () => resolved.push(page.malId);
+    ctx.openSeries('Naruto', 6444);
+    ctx.openSeries('Naruto', 11);
+    assert.deepEqual(resolved, ['6444', '11']);
+});
 test('saved manga does not reinterpret unknown, suffixed or out-of-range identities', () => {
     for (const id of ['anilist:30013', 'mal:13:color', 'mal:13:volume:1', 'mal:2147483648', 'mal:13\n', 'One Piece', '']) {
         const ctx = collectionContext(true);

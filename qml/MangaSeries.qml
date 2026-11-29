@@ -159,6 +159,8 @@ Item {
 
     // --- resolved state ---
     property string malId: ""    // Slice C: Discover card's MAL id, when the series was opened from one
+    property var malMatches: []
+    signal malMatchSelected(string malId)
     property string seriesIdOverride: ""
     property string sourceSearchTitle: ""
     property var sourceSearchAliases: []
@@ -984,6 +986,7 @@ Item {
         return "Read"
     }
     function readPrimary() {
+        if (page.malMatches.length > 1) return
         if (page.isManhwa) { page._enterChapterMode(); return }
         // resume beats everything — it is the only target the user already chose
         if (readingRoom.library.continueVolumeId.length) { page._readVolume(readingRoom.library.continueVolumeId); return }
@@ -1070,13 +1073,14 @@ Item {
 
         var mc = page.malCatalogRef
         var id = 0
+        var candidates = []
         if (malId) {
             id = Number(malId) || 0
         } else if (seriesTitle.length && mc) {
-            var candidates = mc.matchByTitle(seriesTitle, 0, "manga") || []
+            candidates = mc.matchByTitle(seriesTitle, 0, "manga") || []
             if (candidates.length === 1) id = Number(candidates[0].mal_id) || 0
-            // 0 candidates (no match) or >1 (ambiguous) -> id stays 0, honest shelf-less page
         }
+        page.malMatches = candidates.length > 1 ? candidates : []
 
         if (id > 0 && mc) {
             var row = mc.mangaById(id) || {}
@@ -1245,7 +1249,7 @@ Item {
         id: readingRoom
         anchors.fill: parent
         z: 40
-        visible: !page.loading && !page.chapterMode
+        visible: !page.loading && !page.chapterMode && page.malMatches.length === 0
         opacity: (page.loading || page.chapterMode) ? 0.0 : 1.0
         Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         backdrop: page.backdrop
@@ -1282,7 +1286,7 @@ Item {
         id: chapterSeriesView
         anchors.fill: parent
         z: 45
-        visible: !page.loading && page.chapterMode
+        visible: !page.loading && page.chapterMode && page.malMatches.length === 0
         allowTankobanMode: !page.isManhwa
         publicationLabel: page.isManhwa ? "Manhwa" : "Manga"
         backdrop: page.backdrop
@@ -1325,6 +1329,20 @@ Item {
         onContinueChapterRequested: page.resumeSavedChapter()
         onReadChapterRequested: (chapterId, chapterLabel) => page._readChapter(chapterId, chapterLabel)
         onOpenExtensionsRequested: page.openExtensionsRequested()
+    }
+
+    MangaSeriesMatchPicker {
+        anchors.centerIn: parent
+        z: 46
+        width: Math.max(0, Math.min(parent.width - 32, 480))
+        visible: !page.loading && page.malMatches.length > 1
+        seriesTitle: page.seriesTitle
+        matches: page.malMatches
+        onPicked: (malId) => {
+            page.malId = malId
+            page.resolve()
+            page.malMatchSelected(malId)
+        }
     }
 
     // ---- clean loading state ----

@@ -38,7 +38,7 @@ Item {
             if (!readyVal) return []
             var ids = titleMap[title] || []
             var out = []
-            for (var i = 0; i < ids.length; i++) out.push({ "mal_id": ids[i] })
+            for (var i = 0; i < ids.length; i++) out.push(rows[String(ids[i])] || { "mal_id": ids[i] })
             return out
         }
     }
@@ -485,8 +485,49 @@ Item {
     // green.
     property bool _negControlFlipWake: false
 
+    function checkAmbiguousMangaTitle() {
+        malCatalog.rows = ({
+            "11": { mal_id: 11, title: "Naruto", type: "Manga", year: 1999 },
+            "6444": { mal_id: 6444, title: "Naruto", type: "One-shot", year: 1997 }
+        })
+        malCatalog.titleMap = ({ "Naruto": [11, 6444] })
+        tankCatalog.infoMap = ({ "11": { volumeCount: 72, countBasis: "bookwalker" } })
+        tankCatalog.volumeMap = ({ "11": Array.from({length: 72}, (_, index) => ({ number: index + 1 })) })
+        var p3a = makePage("", "Naruto")
+        ck(p3a.resolvedMalId === 0, "case3a: an ambiguous title must leave resolvedMalId 0")
+        ck(p3a.seriesId === "", "case3a: an ambiguous title must leave seriesId empty")
+        ck(p3a.hasShelf === false, "case3a: an ambiguous title must show no shelf")
+        ck(p3a.primaryAction === "search",
+           "case3a: an ambiguous title's primaryAction must be search, got " + p3a.primaryAction)
+        ck(p3a.loading === false, "case3a: the page must still reveal (never hang) when ambiguous")
+        var matchPicker = findNamed(p3a, "tankobanSeriesMatchPicker", false)
+        ck(matchPicker && matchPicker.visible, "case3a: an ambiguous title must show a choice")
+        ck(matchPicker.options.length === 2
+           && matchPicker.options[0].text.indexOf("1999") >= 0
+           && matchPicker.options[1].text.indexOf("One-shot") >= 0,
+           "case3a: equal titles must be distinguished by format and year")
+        matchPicker.choose(0)
+        ck(p3a.resolvedMalId === 11 && p3a.seriesId === "mal:11" && p3a.hasShelf,
+           "case3a: selecting Naruto's main series must open its shelf")
+        ck(volService.volumesForSeries("mal:11").length === 72,
+           "case3a: selecting the main series must seed all 72 volumes")
+        ck(!matchPicker.visible, "case3a: the picker must disappear once a work is chosen")
+        var p3oneShot = makePage("", "Naruto")
+        findNamed(p3oneShot, "tankobanSeriesMatchPicker", false).choose(1)
+        ck(p3oneShot.resolvedMalId === 6444 && p3oneShot.seriesId === "mal:6444" && !p3oneShot.hasShelf,
+           "case3a: selecting the one-shot must resolve only that work")
+        var p3pinned = makePage("11", "Naruto")
+        ck(p3pinned.resolvedMalId === 11 && p3pinned.hasShelf
+           && !findNamed(p3pinned, "tankobanSeriesMatchPicker", false).visible,
+           "case3a: a known Naruto card must skip title disambiguation")
+        p3a.destroy()
+        p3oneShot.destroy()
+        p3pinned.destroy()
+    }
+
     function runChecks() {
         try {
+            checkAmbiguousMangaTitle()
             if (harness.rebuiltLayout) {
                 harness.runManhwaModeChecks()
                 return
@@ -572,16 +613,7 @@ Item {
             fakeExtensions.setTankoyomiEnabled(false)
 
 
-            // ── Case 3: ambiguous / unmatched title -> the honest shelf-less page ──
-            malCatalog.titleMap = ({ "Ambiguous Title": [1, 2] })
-            var p3a = makePage("", "Ambiguous Title")
-            ck(p3a.resolvedMalId === 0, "case3a: an ambiguous title must leave resolvedMalId 0")
-            ck(p3a.seriesId === "", "case3a: an ambiguous title must leave seriesId empty")
-            ck(p3a.hasShelf === false, "case3a: an ambiguous title must show no shelf")
-            ck(p3a.primaryAction === "search",
-               "case3a: an ambiguous title's primaryAction must be search, got " + p3a.primaryAction)
-            ck(p3a.loading === false, "case3a: the page must still reveal (never hang) when ambiguous")
-
+            // Case 3b: an unmatched title still follows the existing shelf-less route.
             malCatalog.titleMap = ({})   // "Unknown Series" -> zero candidates
             var p3b = makePage("", "Unknown Series")
             ck(p3b.resolvedMalId === 0, "case3b: an unmatched title must leave resolvedMalId 0")
