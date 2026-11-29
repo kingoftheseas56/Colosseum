@@ -17,6 +17,9 @@ Item {
     property bool homeLanding: false
     property bool deferInitialRestore: false
     property bool resumePresentationPending: false
+    property string universeMusicTitle: ""
+    property int externalDetailReturnDepth: -1
+    signal externalDetailBackRequested()
     visible: !resumePresentationPending
     property Item backdrop
     property Item blackBrowseBackdrop
@@ -868,6 +871,7 @@ Item {
         if(searchOpen) {closeSearch();return true;}
         if(!root.canEnterVinyl) {
             if(artistSearchOpen) {artistSearchOpen=false;searchOpen=false;return true;}
+            if (finishExternalDetailReturn()) return true
             root.resetUnavailableSession();return true;
         }
         if (namedCollectionReturn && page === namedCollectionReturn.page
@@ -880,7 +884,12 @@ Item {
         // A pending detail request has not pushed its route yet, so Back first
         // cancels only that request. Other browse work must not mask a saved
         // route return (for example, a catalogue search during a detour).
-        if(session.browsing && session.browseOperation==="album") {session.cancelBrowse();pendingAlbumRoute=null;return true;}
+        if(session.browsing && session.browseOperation==="album") {
+            session.cancelBrowse();pendingAlbumRoute=null;
+            finishExternalDetailReturn();
+            return true;
+        }
+        if (finishExternalDetailReturn()) return true
         if(routeStack.length) {
             if(session.browsing) session.cancelBrowse();
             if(root.worldVisible) world.rememberCurrentTab();
@@ -898,6 +907,7 @@ Item {
             browsingSong=state.browsingSong;browseSong.album=state.songAlbum;browseSong.editionId=state.songEdition;browseSong.trackIndex=state.songIndex;
             feedbackRequest=state.feedbackRequest || null;feedbackError="";
             page=state.page;restoringRoute=false;
+            if (finishExternalDetailReturn()) return true
             Qt.callLater(function(){
                 if(!root) return;
                 // Finish the now-visible browse layout before restoring its offset.
@@ -925,6 +935,13 @@ Item {
         if(worldVisible && page==="library" && world.backFromLibrary())return true;
         if(!worldVisible) {showLibrary();return true;}
         return false;
+    }
+    function finishExternalDetailReturn() {
+        if (externalDetailReturnDepth < 0 || routeStack.length !== externalDetailReturnDepth)
+            return false
+        externalDetailReturnDepth = -1
+        externalDetailBackRequested()
+        return true
     }
     function updateImportStatus(outcome) {
         if (downloadImportActive) { downloadImportActive = false; importStatus = ""; return; }
@@ -1019,7 +1036,7 @@ Item {
             if(world)world.resetRouteState("home");
             Qt.callLater(function(){
                 if(!root)return;
-                if(root.deferInitialRestore || root.page!=="home")return;
+                if(root.deferInitialRestore || root.universeMusicTitle.length || root.pendingAlbumRoute || root.page!=="home")return;
                 if(root.canEnterVinyl){if(root.homeLanding)root.showHome();else root.showLibrary();}
                 else root.resetUnavailableSession();
             });

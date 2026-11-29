@@ -123,6 +123,21 @@ TestCase {
         return page
     }
 
+    function test_pinnedEditionSurvivesMissingCatalogueFacts() {
+        const view = setup(true)
+        const pin = { workId: "first", recordingId: "second-reader", title: "First Book",
+            authors: ["Alex Writer"], narrators: ["Reader Two"], language: "en", durationMinutes: 74 }
+        view.flow.openWork(pin.workId, pin.recordingId, null, pin)
+        tryCompare(view.flow, "active", true)
+        const page = view.flow.currentPage
+        compare(page.built.title, "First Book")
+        compare(page.shownRecording.id, pin.recordingId)
+        compare(page.shownRecording.narrators, "Reader Two")
+        view.catalog.revision = 2
+        tryVerify(() => page.recordings.length === 2)
+        compare(page.shownRecording.id, pin.recordingId)
+    }
+
     function visualChild(root, name) {
         if (root.objectName === name) return root
         for (const child of root.children) {

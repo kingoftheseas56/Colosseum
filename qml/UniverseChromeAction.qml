@@ -12,6 +12,10 @@ Item {
     width: root.iconSize
     height: root.iconSize
 
+    function takeKeyboardFocus() {
+        action.forceActiveFocus(Qt.TabFocusReason)
+    }
+
     Image {
         anchors.fill: parent
         source: root.source

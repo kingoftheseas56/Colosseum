@@ -18,6 +18,7 @@ import "TheatreApi.js" as TheatreApi
 import "ContinueVideoPresentation.js" as VideoPresentation
 import "UniverseExtApi.js" as UniverseApi
 import "UniverseContentApi.js" as UniverseContent
+import "UniverseAudio.js" as UniverseAudio
 import "Universes.js" as UniverseCanon
 import "ExtensionsCatalog.js" as ExtCatalog
 import "LocgApi.js" as Locg
@@ -130,6 +131,7 @@ Window {
         if (!vinylVideoFullscreen) vinylVideoReturnWindowed = null
     }
     property var pendingVinylResume: null
+    property var pendingUniverseVinyl: null
     property int vinylResumeSerial: 0
     property bool audioHandoffBusy: false
     property string audioOwner: ""
@@ -183,6 +185,7 @@ Window {
         win.vinylProfileActive = false
         win.vinylShellGeneration++
         win.pendingVinylResume = null
+        win.pendingUniverseVinyl = null
         win.pendingPlayerOpen = null
         win.audioOwner = ""
         if (win.vinylWorld) win.vinylWorld.session.suspendPlayback("profile-leaving")
@@ -213,6 +216,7 @@ Window {
     }
     function openVinylResume(entry, play) {
         if (!vinylEnabled || !vinylProfileActive) return
+        pendingUniverseVinyl = null
         pendingVinylResume = { entry: entry, play: play, generation: vinylShellGeneration, serial: ++vinylResumeSerial }
         win.traceVinylResume("pending", pendingVinylResume)
         openWorld("Vinyl")
@@ -221,6 +225,10 @@ Window {
     function hasPendingVinylResume() {
         return !!pendingVinylResume && vinylProfileActive
             && pendingVinylResume.generation === vinylShellGeneration
+    }
+    function hasPendingUniverseVinyl() {
+        return !!pendingUniverseVinyl && vinylProfileActive
+            && pendingUniverseVinyl.generation === vinylShellGeneration
     }
     function applyVinylResume() {
         if (!vinylWorld || !pendingVinylResume) return
@@ -250,7 +258,14 @@ Window {
         target: win.vinylWorld
         ignoreUnknownSignals: true
         function onCanEnterVinylChanged() {
-            if(win.vinylWorld && win.vinylWorld.canEnterVinyl)Qt.callLater(win.applyVinylResume)
+            if (win.vinylWorld && win.vinylWorld.canEnterVinyl) {
+                Qt.callLater(win.applyVinylResume)
+                Qt.callLater(win.applyUniverseVinyl)
+            }
+        }
+        function onHostReadyChanged() {
+            if (win.vinylWorld && win.vinylWorld.hostReady)
+                Qt.callLater(win.applyUniverseVinyl)
         }
     }
     property var feriaReturnSnapshot: null
@@ -1273,6 +1288,7 @@ Window {
             win.acceptNamedCollectionsRoute(function() { win.openWorld("Vinyl") })
         }
         function onNamedCollectionBackRequested() { win.restoreNamedCollectionsReturn() }
+        function onExternalDetailBackRequested() { win.restoreUniverseFromVinyl() }
     }
 
     // Escape has one shell entry point. ShellBackPolicy owns precedence; each selected
@@ -1323,7 +1339,7 @@ Window {
                     && universeLayer.extensionId === "com.colosseum.universe.onepiece"
                     && universeLayer.item
                     && universeLayer.item.atlasTransientOpen === true,
-            universeActive: universeLayer.active,
+            universeActive: universeLayer.active && !universeLayer.parkedForVinyl,
             searchActive: searchLayer.active,
             worldSearchActive: worldSearchLayer.active || (worldStack.current === "Vinyl" && win.vinylWorld && win.vinylWorld.searchOpen),
             comicSeriesActive: comicSeriesLayer.active,
@@ -1493,6 +1509,7 @@ Window {
         case "world":
             if (worldStack.current === "Vinyl" && win.vinylWorld
                     && win.vinylWorld.goBack && win.vinylWorld.goBack()) return
+            if (win.restoreUniverseFromVinyl()) return
             win.closeWorld()
             return
         default: win.goHomeTop(); return   // "homeTop": Back never quits (Ctrl+Q does)
@@ -1713,7 +1730,12 @@ Window {
         // These worlds are not available in this release, including through indirect callers.
         var requestedWorld = String(medium || "").trim().toLowerCase()
         if ((requestedWorld === "feria" && win.feriaComingSoon !== false) || (requestedWorld === "vinyl" && !win.vinylEnabled)) return
-        if (medium !== "Vinyl") win.pendingVinylResume = null
+        if (medium !== "Vinyl") {
+            win.pendingVinylResume = null
+            win.pendingUniverseVinyl = null
+            universeLayer.parkedForVinyl = false
+            if (win.vinylWorld) win.vinylWorld.externalDetailReturnDepth = -1
+        }
         if (medium === "Feria") { win.openFeriaPage(); return }
         if (win.parkFeria) win.parkFeria(true)
         if (medium === "Biblio" && biblioTab === "audiobooks") {
@@ -1759,6 +1781,7 @@ Window {
 
         if (win.androidHost && !win.desktopPresentation) return
         win.pendingVinylResume = null
+        win.pendingUniverseVinyl = null
         win.cancelCatalogueRoute();
         win.parkFeria(true)
         worldStack.current = ""                           // hide all worlds; none destroyed
@@ -2997,6 +3020,7 @@ Window {
     // An archived universe has no extension; it opens by name on its category's template.
     function openArchivedUniverse(name, page, pickerIntent) {
         universeLayer.returnToExtensions = false
+        if (name === "Harry Potter" && page === "saga") page = "wizarding"
         if (!name || !universeLayer.templateSources[page]) return
         const pickerReturn = win.prepareDockPickDetail(universeLayer, pickerIntent)
         win.closeOnePieceArc()
@@ -3041,6 +3065,48 @@ Window {
         universeLayer.active = false
         win.finishDockPickDetail(universeLayer, pick)
         if (returnToExtensions) win.openExtensionsPage()
+    }
+    function openUniverseAudio(item, keepUniverse) {
+        if (!item) return
+        if (item.medium === "audiobook" && item.workId && item.recordingId) {
+            openAudiobookBridge(item, "", null, false, keepUniverse ? item : null)
+            return
+        }
+        const target = UniverseAudio.vinylItem(item)
+        if (target && vinylEnabled && vinylProfileActive) {
+            if (guardNamedCollectionsNavigation(function() { win.openUniverseAudio(item, keepUniverse) })) return
+            pendingVinylResume = null
+            const request = { target: target, title: item.title, generation: vinylShellGeneration,
+                              keepUniverse: keepUniverse === true }
+            if (keepUniverse) universeLayer.vinylOrigin = worldStack.current || "Universes"
+            pendingUniverseVinyl = request
+            openWorld("Vinyl")
+            if (worldStack.current !== "Vinyl") {
+                if (pendingUniverseVinyl === request) pendingUniverseVinyl = null
+                return
+            }
+            if (keepUniverse) universeLayer.parkedForVinyl = true
+            else closeUniverse()
+            Qt.callLater(win.applyUniverseVinyl)
+        }
+    }
+    function applyUniverseVinyl() {
+        if (!hasPendingUniverseVinyl() || !vinylWorld || !vinylWorld.hostReady
+                || worldStack.current !== "Vinyl") return
+        if (pendingUniverseVinyl.keepUniverse && universeLayer.parkedForVinyl
+                && vinylWorld.externalDetailReturnDepth < 0)
+            vinylWorld.externalDetailReturnDepth = vinylWorld.routeStack.length
+        if (!vinylWorld.canEnterVinyl) return
+        const target = pendingUniverseVinyl.target
+        vinylWorld.activateItem(target)
+        pendingUniverseVinyl = null
+    }
+    function restoreUniverseFromVinyl() {
+        if (!universeLayer.active || !universeLayer.parkedForVinyl) return false
+        win.openWorld(universeLayer.vinylOrigin)
+        if (universeLayer.item && universeLayer.item.takeKeyboardFocus)
+            Qt.callLater(universeLayer.item.takeKeyboardFocus)
+        return true
     }
     function openOnePieceArc(arc) {
         if (!arc) return
@@ -4068,7 +4134,7 @@ Window {
         }
     }
 
-    function openAudiobookBridge(bridge, recordingKey, jump, fromReader) {
+    function openAudiobookBridge(bridge, recordingKey, jump, fromReader, cataloguePin) {
         if (!bridge || (!bridge.workId && !recordingKey)) return
         const origin = fromReader ? Sessions.activeId : ""
         if (worldStack.current !== "Biblio") openWorld("Biblio")
@@ -4077,7 +4143,7 @@ Window {
             if (!audiobookFlow.openListen(recordingKey, {
                     workId: bridge.workId, recordingId: bridge.recordingId, pairKey: bridge.pairKey
                 }, jump)) return
-        } else audiobookFlow.openWork(bridge.workId, bridge.recordingId)
+        } else audiobookFlow.openWork(bridge.workId, bridge.recordingId, null, cataloguePin)
         if (fromReader) {
             if (!alreadyOpen) audiobookFlow.returnSessionId = origin
             minimizeBookReader()
@@ -5435,7 +5501,7 @@ Window {
                 Text {
                     anchors.centerIn: parent
                     visible: worldLoader.mode === "Vinyl"
-                        ? (win.hasPendingVinylResume()
+                        ? (win.hasPendingVinylResume() || win.hasPendingUniverseVinyl()
                             || (!worldLoader.continuousVinylLoading && worldLoader.status !== Loader.Ready))
                         : (Qt.platform.os === "android" && worldLoader.mode !== "Universes"
                             && worldLoader.status !== Loader.Ready)
@@ -5445,13 +5511,15 @@ Window {
                             if (title) return qsTr("Opening %1…").arg(title)
                             if (worldLoader.continuousVinylLoading) return qsTr("Opening your music…")
                         }
+                        if (worldLoader.mode === "Vinyl" && win.hasPendingUniverseVinyl())
+                            return qsTr("Opening %1…").arg(win.pendingUniverseVinyl.title)
                         return qsTr("Loading %1…").arg(worldLoader.mode)
                     }
                     color: "#9a99a5"; font.family: "Segoe UI"; font.pixelSize: 14
                 }
                 Loader {
                     active: worldLoader.continuousVinylLoading
-                    visible: active && !win.hasPendingVinylResume()
+                    visible: active && !win.hasPendingVinylResume() && !win.hasPendingUniverseVinyl()
                         && (worldLoader.status !== Loader.Ready || worldLoader.item.homeLoadingIndeterminate)
                     width: Math.max(0, Math.min(420, parent.width - 2 * loadingLayout.outerPageMargin))
                     x: (parent.width - width) / 2
@@ -5497,7 +5565,10 @@ Window {
                             return win.hasPendingVinylResume()
                         })
                         initialProperties.resumePresentationPending = Qt.binding(function() {
-                            return win.hasPendingVinylResume()
+                            return win.hasPendingVinylResume() || win.hasPendingUniverseVinyl()
+                        })
+                        initialProperties.universeMusicTitle = Qt.binding(function() {
+                            return win.hasPendingUniverseVinyl() ? win.pendingUniverseVinyl.title : ""
                         })
                         // Give the player bar the taskbar's footprint from construction, so it
                         // never lays out under the taskbar pill while the world is still loading.
@@ -5547,7 +5618,8 @@ Window {
                             if (worldStack.current === "Vinyl") win.registerVinylSession()
                         })
                         item.homeLanding = true
-                        if (win.hasPendingVinylResume()) win.applyVinylResume()
+                        if (win.hasPendingUniverseVinyl()) Qt.callLater(win.applyUniverseVinyl)
+                        else if (win.hasPendingVinylResume()) win.applyVinylResume()
                         else {item.showHome();win.applyVinylResume()}
                         if (win.namedCollectionsOpening)
                             item.openNamedCollectionReference(win.namedCollectionsOpening)
@@ -6674,14 +6746,18 @@ Window {
         anchors.fill: parent
         z: 52
         active: false
-        visible: active
+        visible: active && !parkedForVinyl
         property var dockPickReturn: null
         readonly property string dockPickAction: "universe"
         readonly property var dockPickFields: ["extensionId", "universeName", "templatePage", "plain"]
         property bool returnToExtensions: false
+        property bool parkedForVinyl: false
+        property string vinylOrigin: ""
         onActiveChanged: if (!active) {
             dockPickReturn = null
             returnToExtensions = false
+            if (parkedForVinyl && win.vinylWorld) win.vinylWorld.externalDetailReturnDepth = -1
+            parkedForVinyl = false
         }
         onStatusChanged: if (status === Loader.Error) dockPickReturn = null
         asynchronous: true
@@ -6694,7 +6770,8 @@ Window {
         // it ships a payload — the plain standard page the Universes world's banner opens.
         property bool plain: false
         readonly property string bespokeId: plain ? "" : extensionId
-        readonly property var templateSources: ({ "saga": "SagaUniversePage.qml", "shelves": "ShelvesUniversePage.qml" })
+        readonly property var templateSources: ({ "saga": "SagaUniversePage.qml", "shelves": "ShelvesUniversePage.qml",
+                                                  "wizarding": "WizardingWorldPage.qml" })
         source: templatePage.length ? (templateSources[templatePage] || "SagaUniversePage.qml")
               : bespokeId === "com.colosseum.universe.dexter"
                 ? "DexterTributePage.qml"
@@ -6723,6 +6800,17 @@ Window {
                 if (accountHost.visible) accountHost.focusReturnItem = item
                 item.watchRequested.connect(win.openTheatreSeries)
                 if (item.bookRequested) item.bookRequested.connect(win.openBook)
+                if (item.audioRequested) {
+                    item.musicAvailable = Qt.binding(function() { return win.vinylEnabled && win.vinylProfileActive })
+                    if (universeLayer.templatePage === "wizarding")
+                        item.audioRequested.connect(function(entry) { win.openUniverseAudio(entry, true) })
+                    else item.audioRequested.connect(win.openUniverseAudio)
+                }
+                if (universeLayer.templatePage === "wizarding") {
+                    item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
+                    if (!accountHost.visible && !taskbar.pickerShown)
+                        Qt.callLater(item.takeKeyboardFocus)
+                }
                 if (item.comicsArchiveRequested) item.comicsArchiveRequested.connect(win.openUniverseComic)
                 if (item.seriesRequested) item.seriesRequested.connect(win.openSeries)
                 // an edition manga (e.g. the One Piece colour edition) arrives as a whole
