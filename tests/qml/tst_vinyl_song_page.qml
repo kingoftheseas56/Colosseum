@@ -1,10 +1,31 @@
 import QtQuick
 import QtTest
+import "../../qml" as App
+import "../../qml/vinyl" as Vinyl
 
 TestCase {
     name: "VinylSongPage"
     when: windowShown
     property var host
+    Component {
+        id: hostedSongComponent
+        Vinyl.VinylSongPage {
+            id: hostedSong
+            width: parent.width
+            height: parent.height
+            visible: false
+            z: 100
+            titleActionsHost: title.pageActionsHost
+            titleBarHeight: title.height
+            App.TitlePageBar {
+                id: title
+                width: hostedSong.width
+                z: 40
+                inlineWindowControls: true
+            }
+        }
+    }
+    SignalSpy { id: titlePlay; signalName: "playRequested" }
     function item(name) {
         function walk(o) {
             if (o.objectName === name)
@@ -56,10 +77,27 @@ TestCase {
         // The prototype already handles the HUD's videoRequested signal.
     }
     function cleanup() {
+        titlePlay.target = null;
         if (host) {
             host.close();
             host.destroy();
         }
+    }
+    function test_browsePlayAppearsInInitiallyHiddenTitleBar() {
+        const song = createTemporaryObject(hostedSongComponent, host.contentItem, {
+            pageData: host.pageData
+        });
+        verify(song);
+        song.browseMode = true;
+        song.visible = true;
+        const play = findChild(song, "vinylSongPlay");
+        verify(play);
+        tryVerify(() => play.visible && play.width > 0);
+        titlePlay.target = song;
+        titlePlay.clear();
+        waitForRendering(host.contentItem);
+        mouseClick(play);
+        compare(titlePlay.count, 1);
     }
     function test_visibleBackPreservesPlayback() {
         var back = item("vinylSongBack");
