@@ -202,7 +202,7 @@ Item {
             Text {
                 visible: !root.autoMode
                 text: "ANNOTATIONS · " + root.noteCount
-                color: theme.inkDimmer
+                color: theme.inkDim
                 font.family: theme.ui
                 font.pixelSize: 11
                 font.letterSpacing: 1.5
@@ -284,7 +284,7 @@ Item {
                             width: parent.width
                             text: geniusAttribution.authorNames
                             textFormat: Text.PlainText
-                            color: theme.inkDimmer
+                            color: theme.inkDim
                             font.family: theme.ui
                             font.pixelSize: 12
                             wrapMode: Text.WordWrap

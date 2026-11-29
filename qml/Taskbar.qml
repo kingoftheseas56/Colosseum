@@ -65,9 +65,10 @@ Item {
     signal downloadsClicked()
     property int downloadsBadge: 0        // live download jobs (gold count chip)
     property bool downloadsActive: false  // the Downloads page is the front surface
-    signal vinylHudClicked()
-    property bool vinylHudAvailable: false // Vinyl is the front surface
+    signal vinylHudClicked(bool viaPointer)
+    property bool vinylHudAvailable: false
     property bool vinylHudOpen: false
+    readonly property Item vinylHudButton: vinylHudInput
     property bool vinylPlaying: false
     property bool vinylHasMedia: false
     signal extensionsClicked()
@@ -606,7 +607,7 @@ Item {
                         : bar.vinylPlaying ? qsTr("Player, playing") : qsTr("Player")
                     focusRadius: 13
                     spaceActivates: true
-                    onTriggered: bar.vinylHudClicked()
+                    onTriggered: bar.vinylHudClicked(activationFocusReason === Qt.MouseFocusReason)
                 }
             }
 

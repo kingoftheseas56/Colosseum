@@ -26,6 +26,7 @@ function actionFor(state) {
     if (on(s.collectionsModalOpen)) return "collections"
     if (on(s.openRecentOpen)) return "openRecent"
     if (on(s.taskbarOpen)) return "taskbar"
+    if (on(s.vinylHudOpen)) return "vinylHud"
 
     // A session surface owns Escape before pages that may still be instantiated beneath it.
     // activeSessionKind also heals the audited zombie state where a raw shell close hid the

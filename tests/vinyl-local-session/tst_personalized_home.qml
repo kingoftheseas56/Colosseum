@@ -216,13 +216,15 @@ TestCase {
         compare(component.status,Component.Ready,component.errorString());
         world = component.createObject(host.contentItem,{width:960,height:720});
         verify(world !== null);
+        // Install the test Home model before activating the source, so the
+        // native model cannot start a competing first-load presentation.
+        world.worldData.recommendationService = recommendations;
+        world.worldData.preferencesStore = preferences;
+        world.recommendationService.preferences = gatePreferences;
         world.session.source = NativeSource;
         world.session.collectionStore = collection;
         world.session.refreshLibrary();
         world.personalLibrary.refreshModels();
-        world.worldData.preferencesStore = preferences;
-        world.worldData.recommendationService = recommendations;
-        world.recommendationService.preferences = gatePreferences;
         tryVerify(function(){return world.recommendationService.canEnterVinyl;});
         world.worldData.loadTaste();
         world.showHome();
@@ -487,37 +489,33 @@ TestCase {
             "Cached cards must remain usable during a partial recommendation failure.");
     }
 
-    function test_emptySkippedHomeOffersLoadingAndAvailableDestinations() {
-        var source=recommendationAlbumSource.createObject(test);
-        world.session.source=source;
+    function test_zeroPicksShowPublicChartsWithoutPersonalRows() {
         collection.seed([]);
         world.session.refreshLibrary();
         world.personalLibrary.refreshModels();
-        recommendations.selectedArtists=[];
-        world.worldData.recentContinue=[];
-        recommendations.setHome([],"loading","");
-        world.session.discoverySections={};
-        world.session.discoveryRequests={"new-releases":1};
-
-        // e9875c366 retires skipped/public Home; fewer than five artists now gates all routes.
-        tryCompare(world.worldData,"canEnterVinyl",false);
-        world.worldView.setTab("discover");
-        compare(world.worldView.currentTab,"home");
-        world.worldView.setTab("library");
-        compare(world.worldView.currentTab,"home");
-        verify(findChild(world,"vinylTastePicker").visible);
-        verify(!world.worldData.homePublicDiscovery);
-        compare(world.worldData.homeRows.length,0);
-        verify(findChild(world,"vinylHomeDiscover")===null);
-        verify(findChild(world,"vinylHomeLibrary")===null);
-        world.session.discoveryRequests={};
-        world.session.discoverySections={"new-releases":{title:"New releases",items:[],
-            error:"The catalogue could not be reached. Retry when it is available."}};
-        compare(world.worldData.homeRows.length,0);
-        compare(world.worldView.currentTab,"home");
-        compare(world.session.queue.length,0);
-        world.session.source=NativeSource;
-        source.destroy();
+        recommendations.selectedArtists = [];
+        recommendations.onboardingState = "unanswered";
+        recommendations.setHome([], "loading", "");
+        verify(world.canEnterVinyl);
+        verify(findChild(world, "vinylFlowTabs").visible, "Tabs stay usable while charts load.");
+        verify(findChild(world, "vinylCrateTasteSetup").visible);
+        verify(!findChild(world, "vinylTastePicker").visible);
+        var charts = {};
+        for (var kind of ["albums", "songs", "artists"]) {
+            charts[kind] = Array.from({length: 5}, (_, index) =>
+                card(kind + index, "Chart " + kind + " " + index, kind, {}));
+        }
+        recommendations.homeSourcePool = {charts: charts, rows: [], pendingCount: 0};
+        recommendations.homeStatus = "ready";
+        var hero = findChild(world, "vinylHero");
+        tryCompare(hero, "slideCount", 3);
+        verify(hero.visible);
+        var spin = findChild(world, "vinylSpin");
+        verify(spin.visible);
+        compare(world.worldData.spinSongs.length, 5);
+        compare(world.worldData.v1HomeRows.length, 0);
+        verify(!findChild(world, "vinylHomeRow_albums-for-you").visible);
+        compare(world.session.queue.length, 0);
     }
 
     function test_homeCardBoundsAndPointerEntryRemainStable() {
@@ -545,10 +543,8 @@ TestCase {
         world.session.playAlbum(rawAlbum,0);
         tryVerify(function(){return world.session.playingIndex===0 && world.session.queue.length===2;});
         var playerBar=findChild(world,"vinylPlayerBar");
-        world.toggleHud();
-        verify(playerBar!==null && playerBar.visible);
-        verify(world.browseShell.contentEndPadding > playerBar.height,
-            "The last Home row must scroll clear of the open player bar.");
+        compare(world.hudOpen, true);
+        verify(playerBar !== null);
         var playingId=world.session.queue[world.session.playingIndex].trackId;
         var queueIds=world.session.queue.map(function(row){return row.trackId;});
         var generation=world.session.profileGeneration;
@@ -560,6 +556,9 @@ TestCase {
         compare(world.session.queue.map(function(row){return row.trackId;}),queueIds);
         compare(world.session.queue[world.session.playingIndex].trackId,playingId);
         compare(world.session.playingIndex,0);
+        tryCompare(playerBar, "visible", true);
+        verify(world.browseShell.contentEndPadding > playerBar.height,
+            "The last Home row must scroll clear of the open player bar.");
     }
 
     function test_profileClearDropsRecommendationListSnapshot() {
@@ -580,27 +579,26 @@ TestCase {
             {kind:"album",provider:"youtube-music",providerId:"MPRE_feedback",id:"ytm:album:MPRE_feedback"})])]);
         var cardItem=findChild(world,"vinylCard_v1:albums-for-you_0");
         verify(cardItem!==null);revealCardVertically(cardItem);
-        var like=findChild(cardItem,"vinylRecommendationLike_feedback-target");
-        var hide=findChild(cardItem,"vinylRecommendationHide_feedback-target");
-        verify(like!==null && hide!==null);
-        compare(findChild(cardItem,"vinylRecommendationActions_feedback-target"),null);
-        verify(!cardItem.contextEnabled);
-        mouseMove(host.contentItem,host.width-2,2);wait(50);
-        tryCompare(like,"opacity",0);tryCompare(hide,"opacity",0);
-        verify(!cardItem.feedbackRevealed,"Badges stay hidden at rest");
+        verify(cardItem.contextEnabled);
+        compare(findChild(cardItem,"vinylCardContextMenu"),null);
         var homeScroll=world.worldScroll.contentY;
         var expectedRef=JSON.parse(JSON.stringify(cardItem.item.ref));
-        mouseMove(cardItem,cardItem.width/2,40);
-        tryCompare(like,"opacity",1);tryCompare(hide,"opacity",1);
-        mouseClick(like,like.width/2,like.height/2);
+        function selectFeedback(index,label) {
+            mouseClick(cardItem,cardItem.width/2,40,Qt.RightButton);
+            var menu=findChild(cardItem,"vinylCardContextMenu");
+            verify(menu); tryCompare(menu,"opened",true);
+            compare(menu.itemAt(index).text,label);
+            mouseClick(menu.itemAt(index));
+            tryCompare(menu,"opened",false);
+        }
+        selectFeedback(0,"Keep");
         compare(recommendations.feedbackCalls.length,1);
         compare(recommendations.feedbackCalls[0].action,"like");
         compare(JSON.stringify(recommendations.feedbackCalls[0].ref),JSON.stringify(expectedRef));
         compare(recommendations.feedbackCalls[0].generation,world.session.profileGeneration);
         compare(world.page,"home");compare(world.recommendationPage,null);
         compare(world.worldScroll.contentY,homeScroll);
-        mouseMove(cardItem,cardItem.width/2,40);tryCompare(hide,"opacity",1);
-        mouseClick(hide,hide.width/2,hide.height/2);
+        selectFeedback(1,"Not for me");
         compare(recommendations.feedbackCalls.length,2);
         compare(recommendations.feedbackCalls[1].action,"hide");
         compare(JSON.stringify(recommendations.feedbackCalls[1].ref),JSON.stringify(expectedRef));

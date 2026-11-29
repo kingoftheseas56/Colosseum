@@ -42,6 +42,8 @@ class VinylBackendSession : public QObject {
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY queueChanged)
     Q_PROPERTY(QObject *player READ player NOTIFY stateChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
+    Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(bool mute READ mute WRITE setMute NOTIFY volumeChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY stateChanged)
     Q_PROPERTY(bool seekPending READ seekPending NOTIFY stateChanged)
     Q_PROPERTY(bool shuffled READ shuffled NOTIFY stateChanged)
@@ -58,7 +60,7 @@ class VinylBackendSession : public QObject {
     Q_PROPERTY(QString listeningOrigin READ listeningOrigin NOTIFY stateChanged)
     Q_PROPERTY(qint64 lastPlaybackAtMs READ lastPlaybackAtMs NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap radioContext READ radioContext WRITE setRadioContext NOTIFY stateChanged)
-    Q_PROPERTY(QVariantMap lyricsContext READ lyricsContext NOTIFY queueChanged)
+    Q_PROPERTY(QVariantMap lyricsContext READ lyricsContext NOTIFY lyricsContextChanged)
     Q_PROPERTY(QVariant recordingTimeOffsetMs READ recordingTimeOffsetMs NOTIFY stateChanged)
 public:
     explicit VinylBackendSession(QObject *parent=nullptr);
@@ -88,6 +90,10 @@ public:
     int activeIndex() const;
     QObject *player() const;
     bool paused() const { return m_paused; }
+    int volume() const { return m_playerVolume; }
+    void setVolume(int value);
+    bool mute() const { return m_playerMute; }
+    void setMute(bool value);
     bool loaded() const { return m_loaded; }
     bool seekPending() const;
     bool shuffled() const { return m_shuffleEnabled; }
@@ -110,6 +116,8 @@ public:
     QVariant recordingTimeOffsetMs() const;
 
     Q_INVOKABLE bool replaceRows(const QVariantList &rows,int index,bool shuffle);
+    // The canonical album of one recording, for lyrics and Genius matching only.
+    Q_INVOKABLE void setAlbumCorrection(const QString &videoId,const QString &albumName);
     Q_INVOKABLE bool appendRows(const QVariantList &rows,bool playNext);
     Q_INVOKABLE void playQueue(int index);
     Q_INVOKABLE void removeQueue(int index);
@@ -152,13 +160,16 @@ signals:
     void positionChanged();
     void durationChanged();
     void pausedChanged();
+    void volumeChanged();
     void queueChanged();
+    void lyricsContextChanged();
     void sourceChanged();
     void surfaceChanged();
     void videoSurfaceChanged();
     void collectionStoreChanged();
     void profileScopeChanged();
     void playbackRequested();
+    void resolverInstallationRequired();
     void playbackEnding(bool natural);
     void discontinuity(double seconds);
 private slots:
@@ -200,6 +211,14 @@ private:
     int requestSource(const QString &lane,const QString &operation,const QString &value,const QVariantMap &options={});
     void videoCompleted(const QString &lane,int request,const QVariantMap &data,const QString &error);
     void resolveVideoMode(bool video);
+    void armVideoTimeout();
+    // Background resolve of the matched video's stream so the camera click can commit at once.
+    QString prefetchKey() const;
+    bool prefetchAllowed() const;
+    void maybePrefetchVideo();
+    void prefetchCompleted(const QVariantMap &data,const QString &error);
+    bool takeFreshPrefetch(QVariantMap &resource);
+    void clearVideoPrefetch();
     bool commitVideoMode(bool video,const QVariantMap &resource);
     void attachVideoSurface();
     void fail(const QString &message);
@@ -222,7 +241,10 @@ private:
     QString m_videoError,m_videoAudioUrl,m_videoOccurrence;
     bool m_videoActive=false,m_videoBusy=false,m_targetVideo=false,m_resumeListeningFacts=false;
     bool m_startingExactVideo=false;
-    int m_videoMatchRequest=-1,m_videoRequest=-1;
+    int m_videoMatchRequest=-1,m_videoRequest=-1,m_prefetchRequest=-1;
+    QVariantMap m_videoPrefetch;
+    QString m_prefetchKey,m_prefetchTried;
+    qint64 m_prefetchAtMs=0;
     int m_playerVolume=100;
     bool m_playerMute=false;
     double m_playerSpeed=1;
@@ -234,6 +256,7 @@ private:
     quint64 m_loadSerial=0,m_parkSerial=0;
     QString m_profile,m_repeat="off",m_state="idle",m_error,m_quality="Local audio";
     QString m_sourceKind,m_fallbackReason;
+    QHash<QString,QString> m_albumCorrections;
     QString m_skippedNotice;
     quint64 m_noticeSerial=0;
     int m_consecutiveUnavailable=0,m_failureDirection=1;

@@ -1,0 +1,209 @@
+import QtQuick
+import QtTest
+import "../../qml"
+
+// Vinyl album downloads on the dock Downloads page: the Vinyl section (empty
+// state, finished albums, delete) and the album row under "Now arriving"
+// (progress, pause/resume, cancel, failure dismissal). Fixtures stand in for
+// LocalDownloads / VinylAlbumTorrents; the page code is the real one.
+Item {
+    id: host
+    width: 1280
+    height: 720
+
+    QtObject {
+        id: fakeDownloads
+        property var totals: ({ items: 0, bytes: 0, tankoban: 0, biblio: 0, theatre: 0 })
+        function activeJobs() { return [] }
+        function series(world) { return [] }
+        function items(world, key) { return [] }
+    }
+    QtObject {
+        id: fakeAudiobooks
+        function downloadedAudiobooks() { return [] }
+        function activeDownloads() { return [] }
+    }
+    QtObject {
+        id: fakeVinyl
+        property var active: []
+        property var done: []
+        property var calls: []
+        signal changed()
+        function activeDownloads() { return active }
+        function downloadedAlbums() { return done }
+        function note(name, id) { calls = calls.concat([name + ":" + id]) }
+        function pauseDownload(id) {
+            note("pause", id)
+            active = active.map(j => j.id === id ? Object.assign({}, j, { state: "paused", canPause: false, canResume: true }) : j)
+            changed()
+        }
+        function resumeDownload(id) {
+            note("resume", id)
+            active = active.map(j => j.id === id ? Object.assign({}, j, { state: "downloading", canPause: true, canResume: false }) : j)
+            changed()
+        }
+        function cancelDownload(id) { note("cancel", id); active = active.filter(j => j.id !== id); changed() }
+        function dismissFailure(id) { note("dismiss", id); active = active.filter(j => j.id !== id); changed() }
+        function deleteAlbum(id) { note("delete", id); done = done.filter(a => a.id !== id); changed(); return { success: true } }
+    }
+
+    readonly property string hashA: "a".repeat(40)
+    readonly property var liveJob: ({ world: "vinyl", id: host.hashA, title: "All Eyez On Me", artist: "2Pac",
+        state: "downloading", received: 485 * 1048576, total: 971 * 1048576, ratio: 0.4995,
+        speed: 2 * 1048576, etaSec: 240, error: "", canPause: true, canResume: false, canCancel: true, canDismiss: false })
+    readonly property var doneAlbum: ({ world: "vinyl", id: "b".repeat(40), title: "Illmatic", artist: "Nas",
+        bytes: 310 * 1048576, addedAt: Math.floor(Date.now() / 1000), trackCount: 10, missing: false })
+
+    Component {
+        id: pageComponent
+        DownloadsPage {
+            anchors.fill: parent
+            downloadsApi: fakeDownloads
+            audiobooksApi: fakeAudiobooks
+            vaultApi: null
+            vinylApi: fakeVinyl
+        }
+    }
+    Component { id: spyComponent; SignalSpy { signalName: "openWorldRequested" } }
+
+    TestCase {
+        name: "VinylDownloadsPage"
+        when: windowShown
+        property var page: null
+
+        function init() {
+            fakeVinyl.active = []
+            fakeVinyl.done = []
+            fakeVinyl.calls = []
+            page = createTemporaryObject(pageComponent, host)
+            verify(page)
+            page.refresh()
+        }
+        function cleanup() { if (page) page.destroy(); page = null }
+        function node(name) { return findChild(page, name) }
+        function textOf(name) { const n = node(name); return n ? n.text : null }
+
+        function test_emptyStateMatchesSiblings() {
+            const empty = node("downloadsVinylEmpty")
+            verify(empty && empty.visible, "Vinyl section shows the honest empty state")
+            verify(textOf("downloadsVinylCount").indexOf("albums") > 0)
+            const lane = node("downloadsVinylLane")
+            verify(lane && lane.visible)
+            const opener = node("downloadsVinylOpenEmpty")
+            verify(opener)
+            const spy = createTemporaryObject(spyComponent, host, { target: page })
+            opener.triggered()
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][0], "vinyl")
+        }
+
+        function test_activeAlbumRowShowsProgressAndCountsAsLive() {
+            fakeVinyl.active = [host.liveJob]
+            fakeVinyl.changed()
+            compare(textOf("downloadsVinylTitle_" + host.hashA), "All Eyez On Me — 2Pac")
+            const status = textOf("downloadsVinylStatus_" + host.hashA)
+            verify(status.indexOf("485 MB of 971 MB") >= 0, status)
+            verify(status.indexOf("2.0 MB/s") >= 0, status)
+            verify(status.indexOf("min left") >= 0, status)
+            const bar = node("downloadsVinylProgress_" + host.hashA)
+            verify(bar && bar.visible && bar.width > 0)
+            compare(page.liveJobCount, 1)
+            verify(!node("downloadsVinylEmpty").visible, "empty state yields to an arriving album")
+        }
+
+        function test_pauseResumeAndCancel() {
+            fakeVinyl.active = [host.liveJob]
+            fakeVinyl.changed()
+            node("downloadsVinylPause_" + host.hashA).triggered()
+            compare(fakeVinyl.calls, ["pause:" + host.hashA])
+            verify(textOf("downloadsVinylStatus_" + host.hashA).indexOf("paused") >= 0)
+            node("downloadsVinylPause_" + host.hashA).triggered()
+            compare(fakeVinyl.calls[1], "resume:" + host.hashA)
+            node("downloadsVinylCancel_" + host.hashA).triggered()
+            verify(page.confirmationOpen, "cancel asks first, like Theatre")
+            compare(fakeVinyl.calls.length, 2)
+            page.confirmationCallback()
+            compare(fakeVinyl.calls[2], "cancel:" + host.hashA)
+            compare(page.vnActive.length, 0)
+            verify(node("downloadsVinylEmpty").visible)
+        }
+
+        function test_failedAlbumShowsReasonAndDismisses() {
+            fakeVinyl.active = [Object.assign({}, host.liveJob, { state: "failed", error: "The album download failed.",
+                canPause: false, canCancel: false, canDismiss: true })]
+            fakeVinyl.changed()
+            verify(textOf("downloadsVinylStatus_" + host.hashA).indexOf("failed") >= 0)
+            compare(page.attentionCount, 1)
+            node("downloadsVinylCancel_" + host.hashA).triggered()
+            compare(fakeVinyl.calls, ["dismiss:" + host.hashA])
+            compare(page.attentionCount, 0)
+        }
+
+        function test_finishedAlbumListedAndDeletable() {
+            fakeVinyl.done = [host.doneAlbum]
+            fakeVinyl.changed()
+            verify(node("downloadsVinylDone_" + host.doneAlbum.id), "finished album row")
+            verify(!node("downloadsVinylEmpty").visible)
+            compare(page.totalsMap.vinyl, 1)
+            node("downloadsVinylDelete_" + host.doneAlbum.id).triggered()
+            verify(page.confirmationOpen)
+            page.confirmationCallback()
+            compare(fakeVinyl.calls, ["delete:" + host.doneAlbum.id])
+            compare(page.vnDone.length, 0)
+            compare(page.totalsMap.vinyl, 0)
+        }
+    }
+
+    Window {
+        id: sheetWindow
+        width: 1280
+        height: 720
+        visible: true
+        property bool androidHost: false
+        property bool desktopPresentation: false
+        property int theatreSourcesDockInset: 0
+        SourcesSheet {
+            id: sheet
+            // Same wiring as the Vinyl album Sources sheet: the host answers the pick.
+            property bool hostAccepts: true
+            onDownloadRequested: row => {
+                picks.push(row.infoHash)
+                if (!hostAccepts) downloadError = "Could not start the album download."
+            }
+        }
+    }
+    property var picks: []
+
+    TestCase {
+        name: "VinylAlbumSourcesSheetPick"
+        when: windowShown
+        function init() { host.picks = []; sheet.hostAccepts = true }
+        function cleanup() { sheet.hide() }
+        function openWithOneRow() {
+            sheet.show("music", "", "Album", { title: "Album" }, "download")
+            sheet.rows = [{ infoHash: "d".repeat(40), fileIdx: 0, streamKind: "Torrent", addonName: "Tankorent",
+                            sourceName: "Tankorent", release: "Album FLAC", quality: "", seeders: 12, tags: [] }]
+        }
+        function test_successfulPickClosesTheSheet() {
+            openWithOneRow()
+            sheet.activateSource(0)
+            compare(host.picks.length, 1)
+            compare(sheet.open, false)
+            compare(sheet.downloadError, "")
+        }
+        function test_failedPickKeepsSheetOpenWithInlineReason() {
+            openWithOneRow()
+            sheet.hostAccepts = false
+            sheet.activateSource(0)
+            compare(host.picks.length, 1)
+            compare(sheet.open, true, "a failed start must not close the sheet")
+            const banner = findChild(sheet, "sourcesDownloadError")
+            verify(banner && banner.visible)
+            compare(findChild(sheet, "sourcesDownloadErrorText").text, "Could not start the album download.")
+            sheet.hostAccepts = true
+            sheet.activateSource(0)
+            compare(sheet.open, false)
+            compare(sheet.downloadError, "")
+        }
+    }
+}

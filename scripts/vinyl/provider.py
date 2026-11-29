@@ -46,8 +46,12 @@ YTM_VIDEO_TYPES = frozenset({
     "MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC",
 })
 LRCLIB_ENDPOINT = "https://lrclib.net/api/get"
+LRCLIB_SEARCH_ENDPOINT = "https://lrclib.net/api/search"
 LRCLIB_USER_AGENT = "Colosseum Vinyl/2.0 (first-party lyrics lookup)"
 LRCLIB_TIMEOUT_SECONDS = 8
+# Leave headroom under the native provider's 12-second lyrics deadline.
+LRCLIB_LOOKUP_SECONDS = 10
+LRCLIB_MAX_SEARCH_RECORDS = 20
 LRCLIB_MAX_RESPONSE_BYTES = 512 * 1024
 LRCLIB_MAX_METADATA_CHARS = 300
 LRCLIB_MAX_LYRICS_CHARS = 256 * 1024
@@ -87,8 +91,65 @@ def _measure(field):
         timings[field] = timings.get(field, 0.0) + time.monotonic() - start
 
 
-def _youtube_dl(kind):
-    from yt_dlp import YoutubeDL
+def _resolver_runtime(archive_path):
+    import platform
+    from zipfile import BadZipFile, ZipFile
+    arch = platform.machine().lower()
+    x64 = arch in {"x86_64", "amd64"}
+    arm64 = arch in {"aarch64", "arm64"}
+    if sys.platform == "win32" and x64:
+        binary = "qjs-windows-x86_64.exe"
+    elif sys.platform == "darwin" and (x64 or arm64):
+        binary = "qjs-darwin-x86_64" if x64 else "qjs-darwin-arm64"
+    elif sys.platform.startswith("linux") and (x64 or arm64):
+        binary = "qjs-linux-x86_64" if x64 else "qjs-linux-aarch64"
+    else:
+        raise ProviderError("yt-dlp is unavailable on this platform.", "yt_dlp_unsupported")
+
+    directory = archive_path.with_suffix(".runtime")
+    executable = directory / binary
+    try:
+        with ZipFile(archive_path) as archive:
+            expected = archive.read(f"runtime/{binary}")
+        if not executable.is_file() or executable.read_bytes() != expected:
+            directory.mkdir(exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
+                temporary = Path(output.name)
+                output.write(expected)
+            try:
+                temporary.chmod(0o700)
+                try:
+                    temporary.replace(executable)
+                except OSError:
+                    # Another helper may have installed and started the same runtime.
+                    if not executable.is_file() or executable.read_bytes() != expected:
+                        raise
+            finally:
+                temporary.unlink(missing_ok=True)
+    except (BadZipFile, OSError, KeyError, ValueError) as exc:
+        raise ProviderError("The yt-dlp runtime could not be opened. Reinstall the add-on.", "yt_dlp_runtime") from exc
+    return str(executable)
+
+
+def _youtube_dl(kind, *, javascript_fallback=False):
+    global _SERVER_AUDIO_DL, _SERVER_VIDEO_DL
+    reuse = _SERVER_MODE and not javascript_fallback
+    if reuse:
+        cached = _SERVER_AUDIO_DL if kind == "audio" else _SERVER_VIDEO_DL
+        if cached is not None:
+            return contextlib.nullcontext(cached)
+    archive = os.environ.get("COLOSSEUM_VINYL_RESOLVER_ARCHIVE")
+    if not archive:
+        raise ProviderError("Install yt-dlp to play music", "yt_dlp_required")
+    runtimes = {}
+    if javascript_fallback:
+        runtimes["quickjs"] = {"path": _resolver_runtime(Path(archive))}
+    if archive not in sys.path:
+        sys.path.insert(0, archive)
+    try:
+        from yt_dlp import YoutubeDL
+    except ImportError as exc:
+        raise ProviderError("The yt-dlp package could not be opened. Reinstall the add-on.", "yt_dlp_runtime") from exc
 
     class QuietLogger:
         def debug(self, message): pass
@@ -98,19 +159,18 @@ def _youtube_dl(kind):
     options = {"quiet": True, "no_warnings": True, "logger": QuietLogger(),
                "format": "bestaudio" if kind == "audio" else VIDEO_FORMAT_SELECTOR,
                "skip_download": True, "noplaylist": True, "socket_timeout": 20,
-               "retries": 1, "extractor_retries": 1}
+               "retries": 1, "extractor_retries": 1,
+               "js_runtimes": runtimes}
     if "COLOSSEUM_APPDATA_TAG" in os.environ:
         options["cachedir"] = False
-    if not _SERVER_MODE:
+    if not reuse:
         return YoutubeDL(options)
-    global _SERVER_AUDIO_DL, _SERVER_VIDEO_DL
+    resolver = YoutubeDL(options)
     if kind == "audio":
-        if _SERVER_AUDIO_DL is None:
-            _SERVER_AUDIO_DL = YoutubeDL(options)
-        return contextlib.nullcontext(_SERVER_AUDIO_DL)
-    if _SERVER_VIDEO_DL is None:
-        _SERVER_VIDEO_DL = YoutubeDL(options)
-    return contextlib.nullcontext(_SERVER_VIDEO_DL)
+        _SERVER_AUDIO_DL = resolver
+    else:
+        _SERVER_VIDEO_DL = resolver
+    return contextlib.nullcontext(resolver)
 
 
 def _ytmusic_client(region, *, bounded=False, user_agent=None, reuse=True):
@@ -119,7 +179,7 @@ def _ytmusic_client(region, *, bounded=False, user_agent=None, reuse=True):
     key = (region, bounded, user_agent)
     if reuse and _SERVER_MODE and _SERVER_MUSIC_CLIENT is not None and _SERVER_MUSIC_KEY == key:
         return _SERVER_MUSIC_CLIENT
-    options = ytmusic_location_options(region)
+    options = {"language": "en", "location": "US", **ytmusic_location_options(region)}
     if bounded:
         import functools
         import requests
@@ -201,10 +261,25 @@ def album_card(record, browse_id=None):
             "providerIds": {"youtube-music": key}}
 
 
-def normalize_album(record, key, track_offset=0):
+def youtube_video_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_-]{11}", value))
+
+
+def playback_pair(track):
+    other = track.get("counterpart")
+    if not isinstance(other, dict) or other.get("isAvailable") is False:
+        return {}
+    ids = {row.get("videoType"): row.get("videoId") for row in (track, other)
+           if isinstance(row.get("videoType"), str) and youtube_video_id(row.get("videoId"))}
+    audio, video = ids.get("MUSIC_VIDEO_TYPE_ATV"), ids.get("MUSIC_VIDEO_TYPE_OMV")
+    return {"audioVideoId": audio, "musicVideoId": video} if audio and video and audio != video else {}
+
+
+def normalize_album(record, key, track_offset=0, *, video_pairs=None):
     result = album_card(record, key)
     result["tracks"] = []
     for index, track in enumerate(record.get("tracks") or []):
+        # Keep the catalogue/queue identity stable even when playback uses a counterpart.
         video = track.get("videoId") or ""
         normalized = {
             "id": identity("recording", video) if video else identity("unavailable", key + ":" + str(track_offset + index)),
@@ -212,18 +287,26 @@ def normalize_album(record, key, track_offset=0):
             "artists": artists(track) or result["artists"],
             "artistIds": [("ytm:artist:" + a["id"]) if a.get("id") else ""
                           for a in track.get("artists", []) if a.get("name")],
-            "seconds": int(track.get("duration_seconds") or 0),
+            "seconds": song_candidate_duration_seconds(track),
             "available": bool(video) and track.get("isAvailable", True),
-            "explicit": bool(track.get("isExplicit"))}
+            "explicit": bool(track.get("isExplicit")), **playback_pair(track)}
         track_album = track.get("album")
         album_name = track_album.get("name") if isinstance(track_album, dict) else None
         if not isinstance(album_name, str) or not album_name.strip():
             album_name = record.get("title") if record.get("type", "Album") == "Album" else None
         if isinstance(album_name, str) and album_name.strip():
             normalized["albumName"] = album_name
+            album_browse = track_album.get("id") if isinstance(track_album, dict) else None
+            if isinstance(album_browse, str) and source_key(album_browse):
+                normalized["albumBrowseId"] = album_browse
         video_type = track.get("videoType")
         if isinstance(video_type, str) and video_type in YTM_VIDEO_TYPES:
             normalized["videoType"] = video_type
+            if video_type == "MUSIC_VIDEO_TYPE_ATV" and youtube_video_id(video):
+                normalized["audioVideoId"] = video
+        if video_pairs and (pair := video_pairs.get(video)):
+            audio, omv, _ = pair
+            normalized.update(audioVideoId=audio, musicVideoId=omv)
         result["tracks"].append(normalized)
     # A truncated album is not silently presented as a complete release.
     expected = record.get("trackCount")
@@ -627,13 +710,80 @@ def read_playlist_page(client, key, token):
     return {"items": items, "meta": meta, "continuation": continuation or ""}
 
 
+def row_play_endpoint(row):
+    return (row.get("overlay", {}).get("musicItemThumbnailOverlayRenderer", {}).get("content", {})
+            .get("musicPlayButtonRenderer", {}).get("playNavigationEndpoint", {}))
+
+
+def track_with_playback_endpoints(track, row):
+    # The upstream playlist parser takes the ID from the play button, but the
+    # type from a menu endpoint. Inspect typed endpoints on this same row so
+    # an ATV type belonging to a different ID cannot label the play-button ID.
+    endpoints = [row_play_endpoint(row), row.get("navigationEndpoint", {})]
+    endpoints.extend(run.get("navigationEndpoint", {}) for column in row.get("flexColumns", [])
+                     for run in column.get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", []))
+    endpoints.extend(item.get("menuNavigationItemRenderer", {}).get("navigationEndpoint", {})
+                     for item in row.get("menu", {}).get("menuRenderer", {}).get("items", []))
+    typed = {}
+    for endpoint in endpoints:
+        watch = endpoint.get("watchEndpoint", {})
+        video = watch.get("videoId")
+        kind = watch.get("watchEndpointMusicSupportedConfigs", {}).get("watchEndpointMusicConfig", {}).get("musicVideoType")
+        if youtube_video_id(video) and isinstance(kind, str) and kind in YTM_VIDEO_TYPES:
+            typed.setdefault(kind, set()).add(video)
+    source = track.get("videoId")
+    kinds = [kind for kind, ids in typed.items() if source in ids]
+    if len(kinds) == 1:
+        kind = kinds[0]
+        track["videoType"] = kind
+        other = {"MUSIC_VIDEO_TYPE_ATV": "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_OMV": "MUSIC_VIDEO_TYPE_ATV"}.get(kind)
+        ids = typed.get(other, set()) - {source}
+        if len(ids) == 1:
+            track["counterpart"] = {"videoId": next(iter(ids)), "videoType": other}
+    else:
+        track.pop("videoType", None)
+    return track
+
+
+def read_album(client, key):
+    # Reuse the response already fetched by get_album; no per-track requests.
+    responses, original = [], getattr(client, "_send_request", None)
+    if original is None:
+        return client.get_album(key)
+
+    def capture(*args, **kwargs):
+        response = original(*args, **kwargs)
+        responses.append(response)
+        return response
+
+    client._send_request = capture
+    try:
+        album = client.get_album(key)
+    finally:
+        client._send_request = original
+    if responses:
+        secondary = next(renderer_nodes(responses[0], "secondaryContents"), {})
+        shelf = next(renderer_nodes(secondary, "musicShelfRenderer"), {})
+        rows = {}
+        for entry in shelf.get("contents", []):
+            row = entry.get("musicResponsiveListItemRenderer", {})
+            video = row_play_endpoint(row).get("watchEndpoint", {}).get("videoId")
+            if youtube_video_id(video):
+                rows[video] = row if video not in rows else None
+        for track in album.get("tracks", []):
+            row = rows.get(track.get("videoId"))
+            if row is not None:
+                track_with_playback_endpoints(track, row)
+    return album
+
+
 def playlist_page_items(contents):
     from ytmusicapi.parsers.playlists import parse_playlist_items
     result = []
     for row in contents:
         parsed = parse_playlist_items([row])
         if parsed:
-            result.extend(parsed)
+            result.extend(track_with_playback_endpoints(track, row["musicResponsiveListItemRenderer"]) for track in parsed)
         elif "musicResponsiveListItemRenderer" in row:
             # The upstream parser skips deleted/private rows. Keep any row the
             # server actually supplies at its original playlist position.
@@ -751,11 +901,102 @@ def fetch_playlist_page(client, request, key, region):
     return record
 
 
+def choose_audio_video_id(client, video, track, browse_id):
+    # Only accept a next-panel counterpart attached to the exact source ID;
+    # other panel rows may be unrelated recommendations.
+    try:
+        panel = _call_provider(client.get_watch_playlist, videoId=video, limit=1)
+        rows = panel.get("tracks") if isinstance(panel, dict) else None
+        for row in rows[:1] if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            pair = playback_pair(row)
+            if video in pair.values():
+                return pair["audioVideoId"]
+            if row.get("videoId") == video and row.get("videoType") == "MUSIC_VIDEO_TYPE_ATV":
+                return video
+    except ProviderError:
+        pass
+
+    seconds = song_candidate_duration_seconds(track)
+    title = track.get("title")
+    ids = playback_artist_ids(track.get("artistIds"))
+    names = track.get("artists")
+    if not seconds or not ids or not isinstance(title, str) or not title.strip() or not isinstance(names, list):
+        return video
+    query = " ".join([title] + [name for name in names[:3] if isinstance(name, str)])[:300]
+    try:
+        rows = _call_provider(client.search, query, filter="songs", limit=10)
+    except ProviderError:
+        return video
+    matches = {}
+    for row in rows[:10] if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        candidate, kind = row.get("videoId"), row.get("videoType")
+        duration = song_candidate_duration_seconds(row)
+        if (not youtube_video_id(candidate) or candidate == video or not duration or abs(seconds - duration) > 3
+                or row.get("isAvailable") is False or row.get("isLiveContent") is True
+                or kind not in (None, "MUSIC_VIDEO_TYPE_ATV")
+                or _video_title_key(row.get("title")) != _video_title_key(title)
+                or recording_version(row) != recording_version(track)
+                or {a["providerId"] for a in home_artist_refs(row.get("artists", []))} != ids):
+            continue
+        album = row.get("album")
+        same_release = isinstance(album, dict) and bool(browse_id) and album.get("id") == browse_id
+        rank = (not same_release, kind != "MUSIC_VIDEO_TYPE_ATV", abs(seconds - duration))
+        matches[candidate] = min(matches.get(candidate, rank), rank)
+    ranked = sorted(matches, key=matches.get)
+    if ranked and (len(ranked) == 1 or matches[ranked[0]] != matches[ranked[1]]):
+        return ranked[0]
+    return video
+
+
+def playback_artist_ids(raw_ids):
+    if not isinstance(raw_ids, list):
+        return set()
+    return {key for value in raw_ids if isinstance(value, str)
+            if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", key := value.removeprefix("ytm:artist:"))}
+
+
+def resolve_audio_request(video, request, region, client=None):
+    track = request.get("audioTrack")
+    if not youtube_video_id(video) or not isinstance(track, dict):
+        return resolve(video)
+    if client is None:
+        try:
+            client = _ytmusic_client(region, bounded=True)
+        except Exception:
+            return resolve(video)
+    audio = choose_audio_video_id(client, video, track, request.get("browseId"))
+    if audio == video:
+        return resolve(video)
+    # Carry the originating row ID separately from the actual stream ID for
+    # the native next-track preparation fence. Preserve the old fallback if
+    # the alternative is unavailable at extraction time.
+    try:
+        return dict(resolve(audio), sourceVideoId=video)
+    except Exception:
+        return resolve(video)
+
+
 def resolve(video):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+    if not youtube_video_id(video):
         raise ValueError("Invalid YouTube video ID")
-    with _youtube_dl("audio") as client, _measure("providerCallMs"):
-        data = client.extract_info("https://music.youtube.com/watch?v=" + video, download=False)
+    watch_url = "https://music.youtube.com/watch?v=" + video
+    with _measure("providerCallMs"):
+        with _youtube_dl("audio") as client:
+            try:
+                data = client.extract_info(watch_url, download=False)
+            except Exception as failure:
+                from yt_dlp.utils import DownloadError
+
+                if not isinstance(failure, DownloadError):
+                    raise
+                # A public audio format often resolves without a player-script
+                # solver. Retry the same recording with QuickJS when it needs one.
+                with _youtube_dl("audio", javascript_fallback=True) as fallback:
+                    data = fallback.extract_info(watch_url, download=False)
     url = data.get("url", "")
     parsed = urlparse(url)
     if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".googlevideo.com"):
@@ -776,9 +1017,34 @@ def resolve_video(video):
     """
     if not isinstance(video, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
         raise InvalidArgumentError("Invalid YouTube video ID")
-    with _youtube_dl("video") as client, _measure("providerCallMs"):
-        data = client.extract_info("https://www.youtube.com/watch?v=" + video, download=False)
+    watch_url = "https://www.youtube.com/watch?v=" + video
+    # Like audio: the reusable no-JS resolver answers in ~1-2 s and still yields
+    # 1080p. QuickJS (10+ s) only runs when that fails or yields nothing usable.
+    data = None
+    try:
+        with _youtube_dl("video") as client, _measure("providerCallMs"):
+            data = client.extract_info(watch_url, download=False)
+        return _validated_video_resolution(video, data)
+    except Exception as failure:
+        # Retry only when a JS solver could plausibly help: extraction failed, or
+        # this exact video came back without qualifying streams. A wrong identity
+        # or a live stream would fail identically, so they surface at once.
+        wrong = isinstance(failure, ProviderError) or not (
+            _is_download_error(failure) or (isinstance(failure, ValueError) and isinstance(data, dict)
+            and data.get("id") == video and not data.get("is_live") and data.get("live_status") != "is_live"))
+        if wrong:
+            raise
+    with _youtube_dl("video", javascript_fallback=True) as fallback, _measure("providerCallMs"):
+        data = fallback.extract_info(watch_url, download=False)
     return _validated_video_resolution(video, data)
+
+
+def _is_download_error(failure):
+    try:
+        from yt_dlp.utils import DownloadError
+    except ImportError:
+        return False
+    return isinstance(failure, DownloadError)
 
 
 def _video_codec(value):
@@ -1866,7 +2132,7 @@ def fetch_artist_artwork(mbid, get_json=None):
 
 
 # Home operations are deliberately separate from full artist-page enumeration.
-HOME_OPERATIONS = {"artistCandidates", "songCandidates", "recommendationIdentity", "recommendationDiscography", "chartCandidates", "similarArtists", "recordingMatch", "populationCandidates"}
+HOME_OPERATIONS = {"artistCandidates", "songCandidates", "recommendationIdentity", "recommendationDiscography", "chartCandidates", "similarArtists", "artistTopTracks", "recordingMatch", "populationCandidates"}
 LB_ARTIST_EVIDENCE_QUALIFIED = True  # Public artist-radio route qualified 2026-10-22; failures remain optional.
 
 
@@ -2771,7 +3037,7 @@ def population_candidates(request, population_client=None):
 
 def handle_home(request, client=None, mb_client=None, population_client=None, source_pool_transport=None):
     operation = request.get("operation")
-    if operation in {"chartCandidates", "similarArtists"}:
+    if operation in {"chartCandidates", "similarArtists", "artistTopTracks"}:
         return source_pool_metadata(request, source_pool_transport)
     source = "musicbrainz" if operation in {"recommendationIdentity", "recommendationDiscography"} else "listenbrainz" if operation == "populationCandidates" else "youtube-music"
     envelope_request = request
@@ -2885,8 +3151,102 @@ def _validated_lrclib_record(value):
     return {key: ("" if key == "albumName" and value[key] is None else value[key]) for key in required}
 
 
+# Keep matching in sync with VinylLyricsService's native validation. Only strip
+# presentation tags, not identity-changing tags such as Live, Remix or Acoustic.
+_LYRICS_SUFFIX_BODY = r"(?:(?!\s+[-–—]\s+)[^\[\]()])+"
+_LYRICS_SUFFIX = re.compile(
+    r"\s*(?:[\[(](?P<bracket>[^\[\]()]+)[\])]|\s+[-–—]\s+(?P<dash>" + _LYRICS_SUFFIX_BODY + r")"
+    r"|(?:,\s*|\s+)(?P<feature>(?:feat(?:uring)?|ft)\.?\s+" + _LYRICS_SUFFIX_BODY + r"))\s*$", re.I
+)
+_LYRICS_TAG = re.compile(
+    r"(?:(?:feat(?:uring)?|ft)\.?\s+.+|(?:\d{4} )?remaster(?:ed)?(?: \d{4})?"
+    r"|(?:explicit|clean)(?: version)?|(?:(?:original|album|single) )?version)", re.I
+)
+_LYRICS_FEATURE_CREDIT = re.compile(r"\s+[\[(]?(?:feat(?:uring)?|ft)\.?\s+", re.I)
+_LYRICS_ARTIST_SEPARATOR = re.compile(r",\s*|" + _LYRICS_FEATURE_CREDIT.pattern, re.I)
+
+
+def _lyrics_base_title(text):
+    while match := _LYRICS_SUFFIX.search(text):
+        label = (match["bracket"] or match["dash"] or match["feature"]).strip()
+        if not _LYRICS_TAG.fullmatch(label):
+            break
+        text = text[:match.start()].rstrip()
+    return text
+
+
+def _lyrics_key(text):
+    text = unicodedata.normalize("NFKD", text).casefold()
+    return " ".join("".join(
+        c if c.isalnum() else " " for c in text
+        if unicodedata.category(c)[0] != "M" and c not in "'’‘"
+    ).split())
+
+
+def _lyrics_primary_artist(text):
+    return _LYRICS_ARTIST_SEPARATOR.split(text, maxsplit=1)[0].strip()
+
+
+def _lrclib_match(record, title_key, artist_name, duration):
+    artist = record["artistName"]
+    artist_key = _lyrics_key(artist_name)
+    primary_key = _lyrics_key(_LYRICS_FEATURE_CREDIT.split(artist_name, maxsplit=1)[0])
+    return (bool(title_key) and _lyrics_key(_lyrics_base_title(record["trackName"])) == title_key
+            and bool(artist_key) and (_lyrics_key(artist) == artist_key
+                 or (bool(primary_key) and _lyrics_key(_lyrics_primary_artist(artist)) == primary_key))
+            and abs(record["duration"] - duration) <= 5)
+
+
+_LRCLIB_MISSING = object()
+
+
+def _lrclib_json(endpoint, params, open_url, deadline):
+    timeout = min(LRCLIB_TIMEOUT_SECONDS, deadline - time.monotonic())
+    if timeout <= 0:
+        raise ProviderTimeoutError("LRCLIB request timed out.")
+    url = endpoint + "?" + urllib.parse.urlencode(params)
+    request_object = urllib.request.Request(
+        url,
+        headers={"User-Agent": LRCLIB_USER_AGENT, "Accept": "application/json"},
+    )
+    try:
+        with _measure("httpMs"), open_url(request_object, timeout=timeout) as response:
+            status = getattr(response, "status", None)
+            if status is None and hasattr(response, "getcode"):
+                status = response.getcode()
+            headers = getattr(response, "headers", None)
+            if status == 404:
+                return _LRCLIB_MISSING
+            if status in (429, 503):
+                raise RateLimitError(retry_after=_lrclib_retry_after(headers))
+            if status != 200:
+                raise ProviderUnavailableError("LRCLIB request failed.")
+            content_type = headers.get("Content-Type", "") if headers is not None else ""
+            if not isinstance(content_type, str) or content_type.split(";", 1)[0].strip().lower() != "application/json":
+                raise ProviderUnavailableError("LRCLIB returned an invalid response.")
+            body = response.read(LRCLIB_MAX_RESPONSE_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return _LRCLIB_MISSING
+        if exc.code in (429, 503):
+            raise RateLimitError(retry_after=_lrclib_retry_after(exc.headers)) from None
+        raise ProviderUnavailableError("LRCLIB request failed.") from None
+    except ProviderError:
+        raise
+    except Exception as exc:
+        if _is_timeout_exception(exc):
+            raise ProviderTimeoutError("LRCLIB request timed out.") from None
+        raise ProviderUnavailableError("LRCLIB is unavailable.") from None
+    if not isinstance(body, bytes) or len(body) > LRCLIB_MAX_RESPONSE_BYTES:
+        raise ProviderUnavailableError("LRCLIB returned an invalid response.")
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        raise ProviderUnavailableError("LRCLIB returned an invalid response.") from None
+
+
 def fetch_lyrics(request, opener=None):
-    """Fetch one bounded LRCLIB record for caller-supplied track metadata."""
+    """Try the release signature first, then search for the same recording."""
     if not isinstance(request, dict):
         raise InvalidArgumentError("Invalid lyrics request.")
     opaque_value = request.get("value")
@@ -2900,53 +3260,56 @@ def fetch_lyrics(request, opener=None):
     if (not isinstance(duration, (int, float)) or isinstance(duration, bool)
             or not 1 <= duration <= 3600 or not math.isfinite(duration)):
         raise InvalidArgumentError("Invalid lyrics request duration.")
-    params = {"track_name": track_name, "artist_name": artist_name, "duration": str(duration)}
-    if album_name:
-        params["album_name"] = album_name
-    url = LRCLIB_ENDPOINT + "?" + urllib.parse.urlencode(params)
-    request_object = urllib.request.Request(
-        url,
-        headers={"User-Agent": LRCLIB_USER_AGENT, "Accept": "application/json"},
-    )
     open_url = urllib.request.urlopen if opener is None else opener
-    try:
-        with _measure("httpMs"), open_url(request_object, timeout=LRCLIB_TIMEOUT_SECONDS) as response:
-            status = getattr(response, "status", None)
-            if status is None and hasattr(response, "getcode"):
-                status = response.getcode()
-            headers = getattr(response, "headers", None)
-            if status == 404:
-                return _lrclib_not_found()
-            if status in (429, 503):
-                raise RateLimitError(retry_after=_lrclib_retry_after(headers))
-            if status != 200:
-                raise ProviderUnavailableError("LRCLIB request failed.")
-            content_type = headers.get("Content-Type", "") if headers is not None else ""
-            if not isinstance(content_type, str) or content_type.split(";", 1)[0].strip().lower() != "application/json":
-                raise ProviderUnavailableError("LRCLIB returned an invalid response.")
-            body = response.read(LRCLIB_MAX_RESPONSE_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return _lrclib_not_found()
-        if exc.code in (429, 503):
-            raise RateLimitError(retry_after=_lrclib_retry_after(exc.headers)) from None
-        raise ProviderUnavailableError("LRCLIB request failed.") from None
-    except ProviderError:
-        raise
-    except Exception as exc:
-        if _is_timeout_exception(exc):
-            raise ProviderTimeoutError("LRCLIB request timed out.") from None
-        raise ProviderUnavailableError("LRCLIB is unavailable.") from None
-    if not isinstance(body, bytes) or len(body) > LRCLIB_MAX_RESPONSE_BYTES:
-        raise ProviderUnavailableError("LRCLIB returned an invalid response.")
-    try:
-        payload = json.loads(body)
-        record = _validated_lrclib_record(payload)
-    except ProviderError:
-        raise
-    except Exception:
-        raise ProviderUnavailableError("LRCLIB returned an invalid response.") from None
-    return {"source": "lrclib", "status": "found", "fetchedAt": now_iso(), "record": record}
+    deadline = time.monotonic() + LRCLIB_LOOKUP_SECONDS
+    title = _lyrics_base_title(track_name)
+    title_key = _lyrics_key(title)
+    params = {"track_name": track_name, "artist_name": artist_name, "duration": str(duration)}
+    exact = _lrclib_json(LRCLIB_ENDPOINT, dict(params, album_name=album_name) if album_name else params,
+                         open_url, deadline)
+
+    def eligible(record):
+        return _lrclib_match(record, title_key, artist_name, duration)
+
+    def has_text(record):
+        return any((record[key] or "").strip() for key in ("syncedLyrics", "plainLyrics"))
+
+    def found(record):
+        return {"source": "lrclib", "status": "found", "fetchedAt": now_iso(), "record": record}
+
+    if exact is not _LRCLIB_MISSING:
+        record = _validated_lrclib_record(exact)
+        # Retain the definitive instrumental status of an exact lookup, but
+        # never select an instrumental search result for a vocal recording.
+        if eligible(record) and (record["instrumental"] or has_text(record)):
+            return found(record)
+    if album_name and (exact is _LRCLIB_MISSING or _lyrics_key(_lyrics_base_title(album_name)) == title_key):
+        retry = _lrclib_json(LRCLIB_ENDPOINT, params, open_url, deadline)
+        if retry is not _LRCLIB_MISSING:
+            record = _validated_lrclib_record(retry)
+            if eligible(record) and not record["instrumental"] and has_text(record):
+                return found(record)
+
+    primary_artist = _LYRICS_FEATURE_CREDIT.split(artist_name, maxsplit=1)[0]
+    payload = _lrclib_json(LRCLIB_SEARCH_ENDPOINT,
+                           {"track_name": title or track_name, "artist_name": primary_artist}, open_url, deadline)
+    if payload is _LRCLIB_MISSING:
+        return _lrclib_not_found()
+    if not isinstance(payload, list):
+        raise ProviderUnavailableError("LRCLIB returned invalid search results.")
+    matches = []
+    for entry in payload[:LRCLIB_MAX_SEARCH_RECORDS]:
+        try:
+            record = _validated_lrclib_record(entry)
+        except ProviderUnavailableError:
+            continue
+        if eligible(record) and not record["instrumental"] and has_text(record):
+            matches.append(record)
+    if not matches:
+        return _lrclib_not_found()
+    return found(min(matches, key=lambda row: (
+        abs(row["duration"] - duration), not (row["syncedLyrics"] or "").strip(), row["id"])))
+
 
 def _video_title_key(text):
     if not isinstance(text, str):
@@ -2955,78 +3318,300 @@ def _video_title_key(text):
     return " ".join("".join(" " if unicodedata.category(c)[0] in "PZ" else c for c in text).split())
 
 
-def fetch_related_video(client, video, request):
-    """Qualify one official video, never a first-result or uploader-name guess.
+_ATV = "MUSIC_VIDEO_TYPE_ATV"
+_OMV = "MUSIC_VIDEO_TYPE_OMV"
+# The anonymous helper processes requests serially. Cache only the catalogue
+# association, not player readiness or URLs. A new album response can invalidate it.
+_ALBUM_VIDEO_PAIRS = {}
+_ALBUM_VIDEO_PAIR_TTL = 6 * 3600
+_VIDEO_FEAT = re.compile(r"[\[(]\s*(?:feat(?:uring)?|ft)\.?\s+([^\])]+)[\])]", re.I)
+_VIDEO_EDIT = re.compile(
+    r"[\[(]\s*(?:(?:official (?:music )?|music )video|((?:long|short|clean|dirty|mtv) version"
+    r"|make my wish come true edition))\s*[\])]", re.I)
+_NON_MUSIC_VIDEO = re.compile(
+    r"\b(?:lyrics? video|visuali[sz]er|official audio|karaoke|live (?:at|in|from))\b"
+    r"|[\[(][^\])]*\b(?:lyrics|audio only|live|concert|unplugged|session|performance)\b", re.I)
+_SEARCH_WRONG_RENDITION = re.compile(r"\b(?:cover|remix|instrumental|re-recorded|rerecorded)\b", re.I)
 
-    Catalogue artist IDs and the complete version title must agree. A relation
-    does not establish a musical time offset for a different video edit.
+
+def _album_browse_id(value):
+    if isinstance(value, str):
+        value = value.removeprefix("ytm:album:")
+        if value.startswith("MPRE") and source_key(value):
+            return value
+    return None
+
+
+def _row_album_id(row):
+    album = row.get("album")
+    return _album_browse_id(album.get("id")) if isinstance(album, dict) else None
+
+
+def _row_primary_artist(row):
+    entries = row.get("artists")
+    if isinstance(entries, list) and entries and isinstance(entries[0], dict):
+        return next(iter(playback_artist_ids([entries[0].get("id")])), "")
+    return ""
+
+
+def _album_slot(row):
+    # Both list rows describe the catalogue recording, not the OMV's runtime.
+    explicit = row.get("isExplicit")
+    return (_video_title_key(row.get("title")), _row_primary_artist(row),
+            song_candidate_duration_seconds(row), explicit if isinstance(explicit, bool) else None)
+
+
+def _album_row_ids(rows, key):
+    ids = []
+    for number, row in enumerate(rows, 1):
+        if (not isinstance(row, dict) or not youtube_video_id(row.get("videoId"))
+                or row.get("isAvailable") is False or _row_album_id(row) not in (None, key)
+                or row.get("trackNumber") not in (None, number)):
+            return None
+        ids.append(row["videoId"])
+    return ids if len(set(ids)) == len(ids) else None
+
+
+def _album_video_pairs(client, key, region, album=None):
+    """Map browse-row IDs to distinct ATV/OMV pairs on a fully aligned release."""
+    key = _album_browse_id(key)
+    if not key:
+        return {}
+    cache_key = (region, key)
+    cached = _ALBUM_VIDEO_PAIRS.get(cache_key)
+    now = time.monotonic()
+    if cached and now < cached[0] and album is None:
+        return cached[2]
+    if album is None:
+        album = _call_provider(read_album, client, key)
+    rows = album.get("tracks") if isinstance(album, dict) else None
+    playlist_id = album.get("audioPlaylistId") if isinstance(album, dict) else None
+    if (not isinstance(rows, list) or not 1 <= len(rows) <= 150
+            or album.get("trackCount") not in (None, len(rows))
+            or _album_browse_id(album.get("browseId")) not in (None, key)
+            or not source_key(playlist_id) or not playlist_id.removeprefix("VL").startswith("OLAK")):
+        _ALBUM_VIDEO_PAIRS.pop(cache_key, None)
+        return {}
+    ids = _album_row_ids(rows, key)
+    if ids is None:
+        _ALBUM_VIDEO_PAIRS.pop(cache_key, None)
+        return {}
+    slots = tuple(map(_album_slot, rows))
+    types = tuple(row.get("videoType") for row in rows)
+    signature = (playlist_id, ids, slots, types)
+    if cached and now < cached[0] and signature == cached[1]:
+        return cached[2]
+    _ALBUM_VIDEO_PAIRS.pop(cache_key, None)
+    if len(set(slots)) != len(slots) or any(not title for title, *_ in slots):
+        return {}
+    pairs = {}
+    if _OMV in types:
+        # Ask for one extra row so a longer/misaligned list cannot look complete.
+        playlist = _call_provider(client.get_playlist, playlist_id, limit=len(rows) + 1)
+        audio = playlist.get("tracks") if isinstance(playlist, dict) else None
+        if (not isinstance(audio, list) or len(audio) != len(rows)
+                or playlist.get("trackCount") not in (None, len(rows))):
+            return {}
+        audio_ids = _album_row_ids(audio, key)
+        if audio_ids is None or tuple(map(_album_slot, audio)) != slots:
+            return {}
+        audio_positions = {video: n for n, video in enumerate(audio_ids)}
+        if any(audio_positions.get(video, n) != n for n, video in enumerate(ids)):
+            return {}
+        for browse, track, (_, artist, seconds, _) in zip(rows, audio, slots):
+            omv, atv = browse["videoId"], track["videoId"]
+            if (omv != atv and artist and seconds and browse.get("videoType") == _OMV
+                    and track.get("videoType") == _ATV and not _NON_MUSIC_VIDEO.search(browse["title"])):
+                pairs[omv] = (atv, omv, browse["title"])
+    if len(_ALBUM_VIDEO_PAIRS) >= 64:
+        _ALBUM_VIDEO_PAIRS.pop(next(iter(_ALBUM_VIDEO_PAIRS)))
+    _ALBUM_VIDEO_PAIRS[cache_key] = (time.monotonic() + _ALBUM_VIDEO_PAIR_TTL, signature, pairs)
+    return pairs
+
+
+def _video_title_score(expected, title):
+    """0: incompatible; 1: documented edit/credit difference; 2: exact title."""
+    if not isinstance(title, str) or not isinstance(expected, str):
+        return 0
+    title, expected = (unicodedata.normalize("NFKC", t) for t in (title, expected))
+    if _NON_MUSIC_VIDEO.search(title) or _NON_MUSIC_VIDEO.search(expected):
+        return 0
+    title_key = _video_title_key(title)
+    if title_key and title_key == _video_title_key(expected):
+        return 2
+    for pattern in (_VIDEO_FEAT, _VIDEO_EDIT):
+        actual_labels = {_video_title_key(x) for x in pattern.findall(title) if x}
+        expected_labels = {_video_title_key(x) for x in pattern.findall(expected) if x}
+        if actual_labels and expected_labels and actual_labels != expected_labels:
+            return 0
+    base = _video_title_key(_VIDEO_EDIT.sub("", _VIDEO_FEAT.sub("", title)))
+    return int(bool(base) and base == _video_title_key(_VIDEO_EDIT.sub("", _VIDEO_FEAT.sub("", expected))))
+
+
+def _related_player(client, video):
+    response = _call_provider(client.get_song, video)
+    if not isinstance(response, dict):
+        return {}, None
+    details = response.get("videoDetails")
+    status = response.get("playabilityStatus")
+    if (not isinstance(details, dict) or details.get("videoId") != video
+            or details.get("isLiveContent") is True or details.get("isPrivate") is True):
+        return {}, None
+    return details, status.get("status") if isinstance(status, dict) else None
+
+
+def _qualified_related_video(client, result, video, expected, relationship, *, paired=False, candidate_title=None):
+    details, status = _related_player(client, video)
+    title = details.get("title")
+    if (details.get("musicVideoType") != _OMV or not _video_title_score(expected, title)
+            or candidate_title is not None and not _video_title_score(candidate_title, title)):
+        return None
+    if status != "OK" and not paired:
+        return None
+    # A strong pairing can identify a gated clip without claiming it is playable.
+    return dict(result, status="ready" if status == "OK" else "unavailable", videoId=video,
+                title=title, relationship=relationship, sameMediaClock=False, playabilityStatus=status)
+
+
+def _related_album_video(client, result, key, expected, region):
+    if not key:
+        return None
+    video = result["sourceVideoId"]
+    try:
+        pairs = _album_video_pairs(client, key, region)
+    except ProviderError:
+        # An unavailable album is not evidence that this song has no video.
+        return None
+    pair = pairs.get(video) or next((p for p in pairs.values() if p[0] == video), None)
+    if pair and (not expected or _video_title_score(pair[2], expected)):
+        return _qualified_related_video(client, result, pair[1], pair[2], "album-pair", paired=True)
+    return None
+
+
+def _related_watch_row(client, video):
+    watch = getattr(client, "get_watch_playlist", None)
+    if watch is None:
+        return {}
+    try:
+        response = _call_provider(watch, videoId=video, limit=1)
+    except ProviderError:
+        return {}
+    rows = response.get("tracks") if isinstance(response, dict) else None
+    exact = [row for row in rows if isinstance(row, dict) and row.get("videoId") == video
+             and row.get("isAvailable") is not False] if isinstance(rows, list) else []
+    return exact[0] if len(exact) == 1 else {}
+
+
+def fetch_song_album(client, video):
+    """Canonical album for one recording, from YouTube Music's own watch row.
+
+    Catalogue rows often file a track under a single/EP or give no album. The
+    watch panel names the release the recording is actually on. A failure
+    raises, so the caller keeps whatever album it already had.
     """
-    if not isinstance(video, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+    if not youtube_video_id(video):
+        raise InvalidArgumentError("Invalid YouTube video ID")
+    panel = _call_provider(client.get_watch_playlist, videoId=video, limit=1)
+    rows = panel.get("tracks") if isinstance(panel, dict) else None
+    album = None
+    for row in rows[:1] if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or (row.get("videoId") != video and video not in playback_pair(row).values()):
+            continue
+        raw = row.get("album")
+        name = raw.get("name") if isinstance(raw, dict) else None
+        browse = raw.get("id") if isinstance(raw, dict) else None
+        if isinstance(name, str) and name.strip() and isinstance(browse, str) and source_key(browse):
+            album = {"name": name.strip(), "browseId": browse}
+    return {"version": 1, "videoId": video, "album": album, "source": "youtube-music",
+            "fetchedAt": now_iso()}
+
+
+def _related_video_search(client, result, expected, artist_id, author):
+    candidates = {}
+
+    def collect(query):
+        found = _call_provider(client.search, query[:300], filter="videos", limit=20)
+        for item in (found[:40] if isinstance(found, list) else []):
+            if (not isinstance(item, dict) or item.get("videoType") != _OMV
+                    or item.get("isAvailable") is False or _row_primary_artist(item) != artist_id):
+                continue
+            video, title = item.get("videoId"), item.get("title")
+            if not youtube_video_id(video) or video == result["sourceVideoId"]:
+                continue
+            score = _video_title_score(expected, title)
+            if score and not _SEARCH_WRONG_RENDITION.search(title) and score > candidates.get(video, (0,))[0]:
+                candidates[video] = (score, title)
+
+    collect(author + " " + expected)
+    # A normalized-only hit is weaker. Check another query for alternate edits
+    # before accepting it. Neither title score nor search rank can break a tie
+    # between two distinct plausible videos, even if their scores differ.
+    if len(candidates) == 1 and next(iter(candidates.values()))[0] < 2:
+        collect(author + " " + _VIDEO_FEAT.sub("", expected).strip() + " official music video")
+    if len(candidates) > 1:
+        return dict(result, status="ambiguous")
+    if candidates:
+        # Exact video ID joins the artist-attributed search row to the OMV
+        # player response; the uploader channel can differ from that artist ID.
+        video, (_, title) = next(iter(candidates.items()))
+        qualified = _qualified_related_video(client, result, video, expected, "catalogue-artist-and-version",
+                                             candidate_title=title)
+        if qualified:
+            return qualified
+    return result
+
+
+def fetch_related_video(client, video, request):
+    """Prefer the release's authoritative pairing; never guess by search rank."""
+    if not youtube_video_id(video):
         raise InvalidArgumentError("Invalid YouTube video ID")
     result = {"version": 1, "sourceVideoId": video, "status": "unavailable"}
-    source = _call_provider(client.get_song, video)
-    details = source.get("videoDetails", {}) if isinstance(source, dict) else {}
+    expected = request.get("title")
+    key = _album_browse_id(request.get("browseId"))
+    region = requested_region(request)
+    qualified = _related_album_video(client, result, key, expected, region)
+    if qualified:
+        return qualified
+    # This hint is forwarded from the registered catalogue row, never from the UI.
+    paired = request.get("musicVideoId")
+    if youtube_video_id(paired) and _video_title_key(expected):
+        qualified = _qualified_related_video(client, result, paired, expected, "catalogue-counterpart", paired=True)
+        if qualified:
+            return qualified
+    details, status = _related_player(client, video)
     title = details.get("title")
-    if (details.get("videoId") != video or details.get("isLiveContent") is True
-            or source.get("playabilityStatus", {}).get("status") != "OK"
-            or not isinstance(title, str) or not title.strip()):
+    expected = expected or title
+    if status != "OK" or not _video_title_score(expected, title):
         return result
-    expected_title = request.get("title") or title
-    key = _video_title_key(expected_title)
-    if not key or key != _video_title_key(title):
+    if details.get("musicVideoType") == _OMV:
+        return dict(result, status="ready", videoId=video, title=title, relationship="same-video",
+                    sameMediaClock=True, mediaTimeOffsetMs=0)
+    if details.get("musicVideoType") != _ATV:
         return result
-    # Live/performance discovery is a separate explicit-choice journey.
-    if re.search(r"(?:\(|\[)[^)\]]*\b(live|concert|unplugged|session|performance)\b|\blive (?:at|in|from)\b",
-                 expected_title, flags=re.IGNORECASE):
-        return result
-    if details.get("musicVideoType") == "MUSIC_VIDEO_TYPE_OMV":
-        result.update({"status": "ready", "videoId": video, "title": title,
-                       "relationship": "same-video", "sameMediaClock": True,
-                       "mediaTimeOffsetMs": 0})
-        return result
-    if details.get("musicVideoType") != "MUSIC_VIDEO_TYPE_ATV":
-        return result
-    raw_ids = request.get("artistIds")
-    if not isinstance(raw_ids, list):
-        return result
-    artist_ids = {x.removeprefix("ytm:artist:") for x in raw_ids if isinstance(x, str)}
-    artist_ids = {x for x in artist_ids if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", x)}
-    if not artist_ids or details.get("channelId") not in artist_ids:
-        return result
+
+    row = _related_watch_row(client, video)
+    if _video_title_score(expected, row.get("title")):
+        if not key:
+            # Standalone tracks can recover the exact release from the exact
+            # watch row. Use it before considering the watch counterpart.
+            qualified = _related_album_video(client, result, _row_album_id(row), expected, region)
+            if qualified:
+                return qualified
+        other = row.get("counterpart")
+        if (isinstance(other, dict) and other.get("isAvailable") is not False
+                and other.get("videoType") in (None, _OMV) and youtube_video_id(other.get("videoId"))
+                and other["videoId"] != video and _video_title_score(expected, other.get("title"))):
+            qualified = _qualified_related_video(client, result, other["videoId"], expected,
+                                                 "watch-counterpart", paired=True)
+            if qualified:
+                return qualified
+
+    ids = request.get("artistIds")
+    primary = playback_artist_ids(ids[:1]) if isinstance(ids, list) else set()
     author = details.get("author")
-    if not isinstance(author, str) or not author.strip():
+    if not primary or details.get("channelId") not in primary or not isinstance(author, str) or not author.strip():
         return result
-    found = _call_provider(client.search, (author + " " + title)[:300], filter="videos", limit=20)
-    if not isinstance(found, list):
-        return result
-    candidates = {}
-    for item in found[:40]:
-        if not isinstance(item, dict) or item.get("videoType") != "MUSIC_VIDEO_TYPE_OMV":
-            continue
-        candidate_id = item.get("videoId")
-        artists = item.get("artists")
-        if (not isinstance(candidate_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", candidate_id)
-                or _video_title_key(item.get("title")) != key or not isinstance(artists, list)):
-            continue
-        ids = {a.get("id") for a in artists if isinstance(a, dict) and isinstance(a.get("id"), str)}
-        if artist_ids.intersection(ids):
-            candidates[candidate_id] = item
-    if len(candidates) > 1:
-        result["status"] = "ambiguous"
-        return result
-    if not candidates:
-        return result
-    candidate_id, candidate = next(iter(candidates.items()))
-    response = _call_provider(client.get_song, candidate_id)
-    actual = response.get("videoDetails", {}) if isinstance(response, dict) else {}
-    if (actual.get("videoId") != candidate_id or actual.get("isLiveContent") is True
-            or actual.get("musicVideoType") != "MUSIC_VIDEO_TYPE_OMV"
-            or _video_title_key(actual.get("title")) != key
-            or response.get("playabilityStatus", {}).get("status") != "OK"):
-        return result
-    result.update({"status": "ready", "videoId": candidate_id, "title": candidate["title"],
-                   "relationship": "catalogue-artist-and-version", "sameMediaClock": False})
-    return result
+    return _related_video_search(client, result, expected, next(iter(primary)), author)
 
 
 DISCOVER_KINDS = ("songs", "albums", "artists")
@@ -3177,7 +3762,7 @@ def _discover_http(source, method, params, language="", *, transport=None, timeo
             dict(params, action=method, format="json", formatversion=2))
         headers = {"User-Agent": _CHART_USER_AGENT}
     elif source == "itunes":
-        url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(params)
+        url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(dict(params, lang="en_us", country="US"))
         headers = {"User-Agent": _ITUNES_USER_AGENT, "Accept": "application/json"}
         with _ITUNES_LOCK:
             time.sleep(max(0, _ITUNES_NEXT_REQUEST - time.monotonic()))
@@ -3189,6 +3774,8 @@ def _discover_http(source, method, params, language="", *, transport=None, timeo
         url = "https://www.jiosaavn.com/api.php?" + urllib.parse.urlencode(
             dict(params, _format="json", _marker=0, api_version=4, ctx="web6dot0", __call=method))
         headers = {"User-Agent": "Mozilla/5.0", "Cookie": "L=" + language}
+    if source != "jiosaavn":
+        headers["Accept-Language"] = "en-US,en;q=0.9"
     label = {"lastfm": "Last.fm", "kworb": "Kworb", "wikipedia": "Wikipedia",
              "itunes": "iTunes", "deezer": "Deezer"}.get(source, "JioSaavn")
     try:
@@ -3304,6 +3891,32 @@ def _lastfm_image(row):
     return ""
 
 
+def _compilation_key(value):
+    # Match whole credits, not substrings of actual artist names.
+    return re.sub(r"[\s\-‐‑–—]+", "", "".join(c for c in unicodedata.normalize("NFKD", value.casefold())
+                                                   if not unicodedata.combining(c)))
+
+
+_COMPILATION_CREDITS = frozenset(map(_compilation_key, (
+    "Various Artists", "Various", "Multi-interprètes", "Artistes divers", "Artistes variés",
+    "Varios artistas", "Vários artistas", "Artisti vari", "Verschiedene Interpreten", "Diverse artiesten",
+    "Разные исполнители", "群星", "合輯藝人", "ヴァリアス・アーティスト", "여러 아티스트",
+)))
+# Known game labels also turn up in artist fields instead of performer credits.
+_NON_PERFORMER_CREDITS = _COMPILATION_CREDITS | {"grandtheftautovi", "grandtheftauto6"}
+
+
+def _chart_eligible(kind, title, credits):
+    # Some artist projections contain only the provider's display title.
+    if kind == "artists" and _compilation_key(title) in _NON_PERFORMER_CREDITS:
+        return False
+    return not any(_compilation_key(credit) in _NON_PERFORMER_CREDITS for credit in credits)
+
+
+def _chart_item_eligible(item):
+    return _chart_eligible(item["kind"], item["title"], item["hints"]["artists"])
+
+
 def _discover_card(source, kind, key, title, credits, image, year="", **hints):
     label = ", ".join(credits)
     return {"id": f"{source}:{kind}:" + hashlib.sha256(key.encode()).hexdigest()[:24], "kind": kind, "title": title,
@@ -3371,7 +3984,7 @@ def _lastfm_page(kind, list_key, cursor, page_size, refresh, *, deep=False):
 
     data, stamp, stale = _discover_cached(
         ["lastfm-projection", method, params], _LASTFM_TTL, refresh, load, valid, honor_headers=True)
-    items = data["items"]
+    items = [item for item in data["items"] if _chart_item_eligible(item)]
     complete = data["count"] < page_size or page == max_page
     return items, {} if complete else {"page": page + 1, "binding": binding}, stamp, stale, None
 
@@ -3687,7 +4300,7 @@ def _kworb_items(raw, kind):
             title, credits = label, [label]
         if not 0 < len(title) <= 600 or not credits or not all(0 < len(name) <= 600 for name in credits):
             return []
-        if len(items) < 100:
+        if len(items) < 100 and _chart_eligible(kind, title, credits):
             items.append(_chart_card("kworb", kind, title, credits, rank))
     return items
 
@@ -3709,7 +4322,8 @@ def _kworb_streamed_items(raw):
             return []
         if not all(re.fullmatch(r"\d+(?:,\d{3})*", row[i][1]) for i in (1, 2)):
             return []
-        items.append(_chart_card("kworb", "songs", title, [artist], rank))
+        if _chart_eligible("songs", title, [artist]):
+            items.append(_chart_card("kworb", "songs", title, [artist], rank))
     return items
 
 
@@ -3754,7 +4368,7 @@ def _youtube_week(kind, scope, client):
     def load_charts():
         return _call_provider(youtube().get_charts, country), "", "0", None, None
 
-    charts, stamp, stale = _discover_cached(["chart-week", "youtube-music", country], _CHART_TTL, False,
+    charts, stamp, stale = _discover_cached(["chart-week", "youtube-music-en", country], _CHART_TTL, False,
                                              load_charts, lambda value: isinstance(value, dict) and "countries" in value)
     if kind == "songs":
         # get_charts returns playlist references, not individual tracks. Prefer
@@ -3771,7 +4385,7 @@ def _youtube_week(kind, scope, client):
             return _discover_rows(playlist.get("tracks") if isinstance(playlist, dict) else None), "", "0", None, None
 
         rows, playlist_stamp, playlist_stale = _discover_cached(
-            ["chart-week", "youtube-music", "playlist", playlist_id], _CHART_TTL, False, load_playlist,
+            ["chart-week", "youtube-music-en", "playlist", playlist_id], _CHART_TTL, False, load_playlist,
             lambda value: isinstance(value, list))
         stamp, stale = min(stamp, playlist_stamp), stale or playlist_stale
     else:
@@ -3783,14 +4397,13 @@ def _youtube_week(kind, scope, client):
         key = row.get("videoId" if kind == "songs" else "browseId")
         title = _discover_text(row.get("title"))
         raw_credits = row.get("artists", [])
-        if kind == "artists":
-            credits = [title]
-        elif isinstance(raw_credits, list) and all(isinstance(credit, dict) for credit in raw_credits):
-            credits = [_discover_text(credit.get("name")) for credit in raw_credits]
-        else:
+        if not isinstance(raw_credits, list) or not all(isinstance(credit, dict) for credit in raw_credits):
             continue
+        names = [_discover_text(credit.get("name")) for credit in raw_credits]
+        credits = [title] if kind == "artists" else names
         valid_id = source_key(key) and (kind != "songs" or len(key) == 11)
-        if not title or not credits or not all(credits) or not valid_id or row.get("isAvailable") is False:
+        if (not title or not credits or not all(credits) or not valid_id or row.get("isAvailable") is False
+                or not _chart_eligible(kind, title, names)):
             continue
         rank = _discover_number(row.get("rank")) or position
         thumbs = row.get("thumbnails")
@@ -3821,6 +4434,8 @@ def fetch_chart_week(request, client=None):
     warning = ""
     try:
         kworb, kworb_stamp, kworb_stale = _kworb_week(kind, kworb_scope)
+        # Old on-disk projections predate the eligibility filter.
+        kworb = [item for item in kworb if _chart_item_eligible(item)]
     except ProviderError:
         kworb, warning = [], "Kworb is unavailable."
     else:
@@ -3902,8 +4517,9 @@ def _vinyl_cached_genres(key):
 
 
 def _kworb_art_key(kind, params):
-    # Re-probe old hits and misses with the new artwork chain.
-    return _discover_hash(["kworb-art-v3", _vinyl_genre_cache_key(kind, params)])
+    # Re-probe old artist misses with the article-aware artwork chain.
+    return _discover_hash(["kworb-art-v4" if kind == "artists" else "kworb-art-v3",
+                           _vinyl_genre_cache_key(kind, params)])
 
 
 def _art_bucket(key):
@@ -3970,13 +4586,33 @@ def _kworb_itunes_art(kind, params):
     return "", ""
 
 
-def _kworb_deezer_art(name):
+def _portrait_queries(name):
+    yield name
+    alternate = re.sub(r"^the\s+", "", name, flags=re.I).strip()
+    if alternate and alternate != name:
+        yield alternate
+
+
+def _portrait_matches(rows, name, name_for):
+    """Exact first; allow only an unambiguous leading-article spelling variant."""
     artist = _catalogue_text_key(name)
-    if not artist:
+    exact, variants = [], []
+    for row in rows:
+        key = _catalogue_text_key(name_for(row))
+        if key and key == artist:
+            exact.append(row)
+        elif key and key.removeprefix("the ") == artist.removeprefix("the "):
+            variants.append(row)
+    return exact or (variants if len(variants) == 1 else [])
+
+
+def _kworb_deezer_art(name):
+    if not _catalogue_text_key(name):
         return "", ""
-    data, *_ = _discover_http("deezer", "search/artist", {"q": name, "limit": 5}, timeout=4)
-    for row in _discover_rows(data.get("data") if isinstance(data, dict) else None, 5):
-        if _catalogue_text_key(_discover_text(row.get("name"))) == artist:
+    for query in _portrait_queries(name):
+        data, *_ = _discover_http("deezer", "search/artist", {"q": query, "limit": 5}, timeout=4)
+        rows = _discover_rows(data.get("data") if isinstance(data, dict) else None, 5)
+        for row in _portrait_matches(rows, name, lambda row: _discover_text(row.get("name"))):
             for field in ("picture_xl", "picture_big"):
                 if image := _discover_cover(row.get(field), _WEEK_ART_HOSTS["deezer"]):
                     return image, ""
@@ -3984,24 +4620,28 @@ def _kworb_deezer_art(name):
 
 
 def _kworb_youtube_art(kind, params, youtube, album_hint):
+    client = _call_provider(youtube)
+    if kind == "artists":
+        for query in _portrait_queries(params["artist"]):
+            rows = _discover_rows(_call_provider(client.search, query[:600], filter=kind, limit=6))
+            channels = [row for row in rows if re.fullmatch(r"UC[A-Za-z0-9_-]{22}", str(row.get("browseId") or ""))]
+            for row in _portrait_matches(channels, params["artist"], lambda row: row.get("artist") or row.get("title")):
+                if isinstance(row.get("thumbnails"), list):
+                    if image := cover({"thumbnails": _catalogue_safe_thumbnails(row)}):
+                        return image, ""
+        return "", ""
     artist = _catalogue_text_key(params["artist"])
     leaf = "track" if kind == "songs" else "album"
     title = params.get(leaf, "")
     query = " ".join(filter(None, (params["artist"], title)))[:600]
-    client = _call_provider(youtube)
     rows = _call_provider(client.search, query, filter=kind, limit=6)
     found_album = ""
     for row in _discover_rows(rows):
-        if kind == "artists":
-            if (_catalogue_text_key(row.get("artist") or row.get("title")) != artist
-                    or not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", str(row.get("browseId") or ""))):
-                continue
-        else:
-            credits = row.get("artists")
-            if (not isinstance(credits, list) or not any(isinstance(a, dict)
-                    and _catalogue_text_key(a.get("name")) == artist for a in credits)
-                    or _catalogue_text_key(row.get("title"), kind == "albums") != _catalogue_text_key(title, kind == "albums")):
-                continue
+        credits = row.get("artists")
+        if (not isinstance(credits, list) or not any(isinstance(a, dict)
+                and _catalogue_text_key(a.get("name")) == artist for a in credits)
+                or _catalogue_text_key(row.get("title"), kind == "albums") != _catalogue_text_key(title, kind == "albums")):
+            continue
         album = row.get("album")
         album = _discover_text(album.get("name")) if kind == "songs" and isinstance(album, dict) else ""
         if album_hint and album and _catalogue_text_key(album_hint, True) != _catalogue_text_key(album, True):
@@ -4162,7 +4802,7 @@ def _youtube_new(kind, client, refresh):
         releases = _discover_rows(raw.get("new_releases") if isinstance(raw, dict) else None)
         return releases, "", "0", None, None
 
-    releases, stamp, stale = _discover_cached(["vinyl-new", "releases"], ttl, refresh, load_releases,
+    releases, stamp, stale = _discover_cached(["vinyl-new-en", "releases"], ttl, refresh, load_releases,
                                                lambda value: isinstance(value, list))
     cards = {}
     albums_read = 0
@@ -4172,6 +4812,8 @@ def _youtube_new(kind, client, refresh):
             continue
         credits = _discover_rows(row.get("artists") or [], 100)
         names = [name for artist in credits if (name := _discover_text(artist.get("name")))]
+        if not _chart_eligible(kind, title, names):
+            continue
         image = cover({"thumbnails": _catalogue_safe_thumbnails(row)})
         if kind == "albums":
             card = _discover_card("youtube-music", kind, key, title, names, image)
@@ -4179,7 +4821,8 @@ def _youtube_new(kind, client, refresh):
         elif kind == "artists":
             for artist in credits:
                 name, channel = _discover_text(artist.get("name")), artist.get("id")
-                if name and isinstance(channel, str) and re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel):
+                if (name and _chart_eligible("artists", name, [name]) and isinstance(channel, str)
+                        and re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel)):
                     card = _discover_card("youtube-music", kind, channel, name, [name], "")
                     card["subtitle"] = ""
                     cards.setdefault(card["id"], card)
@@ -4198,6 +4841,8 @@ def _youtube_new(kind, client, refresh):
                     continue
                 track_names = [name for artist in _discover_rows(track.get("artists") or [], 100)
                                if (name := _discover_text(artist.get("name")))]
+                if not _chart_eligible(kind, name, track_names):
+                    continue
                 card = _discover_card("youtube-music", kind, track_id, name, track_names or names, image, album=title,
                                       duration=_discover_number(track.get("duration_seconds")))
                 cards.setdefault(card["id"], card)
@@ -4209,7 +4854,7 @@ def _youtube_new_tracks(key, youtube, ttl, refresh):
         album = _call_provider(youtube().get_album, key)
         return _discover_rows(album.get("tracks") if isinstance(album, dict) else None), "", "0", None, None
 
-    return _discover_cached(["vinyl-new", "tracks", key], ttl, refresh, load, lambda value: isinstance(value, list))
+    return _discover_cached(["vinyl-new-en", "tracks", key], ttl, refresh, load, lambda value: isinstance(value, list))
 
 
 def fetch_most_streamed(request):
@@ -4651,7 +5296,7 @@ def _pool_http(url, transport=None, *, text=False, timeout=4):
     maximum = 256 * 1024 if text else _DISCOVER_RESPONSE_LIMIT
     try:
         request = urllib.request.Request(url, headers={"User-Agent":MB_USER_AGENT,
-            "Accept":"text/html" if text else "application/json"})
+            "Accept":"text/html" if text else "application/json", "Accept-Language":"en-US,en;q=0.9"})
         with opener.open(request, timeout=timeout) as response:
             status = getattr(response, "status", 200)
             if type(status) is not int or not 200 <= status < 300:
@@ -4770,8 +5415,11 @@ def _pool_apple_rows(request, transport, cc, kind):
         date = row.get("releaseDate", "")
         if type(date) is not str or len(date) > 32:
             raise ProviderUnavailableError("Apple returned an invalid release date.")
-        item = _discover_card("apple-music", kind, key, _pool_text(row.get("name")),
-            [_pool_text(row.get("artistName"))], _discover_cover(row.get("artworkUrl100"), ("mzstatic.com",)), releaseDate=date)
+        title, artist = _pool_text(row.get("name")), _pool_text(row.get("artistName"))
+        if not _chart_eligible(kind, title, [artist]):
+            continue
+        item = _discover_card("apple-music", kind, key, title, [artist],
+            _discover_cover(row.get("artworkUrl100"), ("mzstatic.com",)), releaseDate=date)
         if artist_id:
             item["sourceIds"]["artistId"] = artist_id
         url = _discover_cover(row.get("url"), ("music.apple.com",))
@@ -4799,6 +5447,8 @@ def _pool_lastfm_rows(request, transport, chart=False):
     items = []
     for rank, row in enumerate(rows, 1):
         item = _pool_lastfm_card(row, kind)
+        if not _chart_item_eligible(item):
+            continue
         item["rank"] = rank
         if chart:
             item["chartKind"] = kind
@@ -4815,6 +5465,38 @@ def _pool_lastfm_rows(request, transport, chart=False):
             item["similarity"] = match
         items.append(item)
     return items, {"method":method, **({"artistName":request["artistName"]} if not chart else {})}, True
+
+
+def _pool_artist_top_tracks(request, transport):
+    seed = home_seed(request)
+    if set(seed) != {"kind", "provider", "providerId", "name"}:
+        raise InvalidArgumentError("Top tracks require a provider-bound artist name.")
+    name = _pool_text(seed.get("name"), 300)
+    method = "artist.getTopTracks"
+    data, *_ = _discover_http("lastfm", method, {"artist":name, "autocorrect":0, "limit":50, "page":1},
+                              transport=transport, timeout=4)
+    envelope = data.get("toptracks") if isinstance(data, dict) else None
+    if not isinstance(envelope, dict):
+        raise ProviderUnavailableError("Last.fm returned an invalid artist track list.")
+    rows = _discover_rows(envelope.get("track"), 50)
+    attrs = envelope.get("@attr", {})
+    if not isinstance(attrs, dict) or ("artist" in attrs and fold(_pool_text(attrs["artist"])) != fold(name)):
+        raise ProviderUnavailableError("Last.fm returned tracks for another artist.")
+    if "total" in attrs:
+        total = str(attrs["total"])
+        if not re.fullmatch(r"[0-9]{1,12}", total) or len(rows) != min(int(total), 50):
+            raise ProviderUnavailableError("Last.fm returned an incomplete artist track list.")
+    items = []
+    for row in rows:
+        artist = row.get("artist")
+        count = str(row.get("playcount", ""))
+        if not isinstance(artist, dict) or not re.fullmatch(r"[0-9]{1,16}", count):
+            raise ProviderUnavailableError("Last.fm returned invalid artist track evidence.")
+        items.append((int(count), {"title":_pool_text(row.get("name")), "artist":_pool_text(artist.get("name"))}))
+    if items and not any(fold(item["artist"]) == fold(name) for _, item in items):
+        raise ProviderUnavailableError("Last.fm returned no tracks credited to the requested artist.")
+    items.sort(key=lambda entry: -entry[0])
+    return [item for _, item in items], {"method":method}, True
 
 
 def _pool_labs_rows(request, transport):
@@ -4859,9 +5541,12 @@ def source_pool_metadata(request, transport=None):
     operation, value, source = request.get("operation"), request.get("value"), request.get("source")
     origin = "apple-music" if type(value) is str and value.startswith("apple:") else ("listenbrainz" if source == "listenbrainz" else "lastfm")
     seed = request.get("seed")
+    top_tracks = operation == "artistTopTracks"
     safe_seed = seed if type(seed) is dict and set(seed) == {"identity", "kind", "mbid"} and all(type(v) is str and len(v) < 128 for v in seed.values()) else {}
+    if top_tracks and type(seed) is dict and len(json.dumps(seed, ensure_ascii=True).encode()) <= 4096:
+        safe_seed = seed
     result = home_envelope({"seed":safe_seed}, origin)
-    result["provenance"]["generator"] = "chart-feed" if operation == "chartCandidates" else "artist-similarity"
+    result["provenance"]["generator"] = "artist-top-tracks" if top_tracks else "chart-feed" if operation == "chartCandidates" else "artist-similarity"
     try:
         if len(json.dumps(request, ensure_ascii=True).encode("utf-8")) > 239 * 1024:
             raise InvalidArgumentError("Source-pool request is oversized.")
@@ -4887,6 +5572,11 @@ def source_pool_metadata(request, transport=None):
             else:
                 raise InvalidArgumentError("Unsupported global chart feed.")
             limit = 50
+        elif top_tracks:
+            if not safe_seed:
+                raise InvalidArgumentError("Top tracks require a bounded artist seed.")
+            items, provenance, complete = _pool_artist_top_tracks(request, transport)
+            limit = 50
         else:
             if (type(value) is not str or not MBID_RE.fullmatch(value) or uuid.UUID(value).int == 0
                     or type(seed) is not dict or seed != {"identity":"canonical", "kind":"artist", "mbid":value}
@@ -4902,7 +5592,8 @@ def source_pool_metadata(request, transport=None):
             limit = 60
         result["provenance"].update(provenance)
         for item in items[:limit]:
-            _catalogue_input(item)
+            if not top_tracks:
+                _catalogue_input(item)
             result["items"].append(item)
             if not _pool_wire_fits(result):
                 result["items"].pop()
@@ -4970,9 +5661,11 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
         with _youtube_dl("audio"), _youtube_dl("video"):
             return {"ready": True, "audioReady": True, "videoReady": True}
     if operation == "resolve":
-        return resolve(value)
+        return resolve_audio_request(value, request, region, client)
     if operation == "resolveVideo":
         return resolve_video(value)
+    if operation == "songAlbum" and not youtube_video_id(value):
+        raise InvalidArgumentError("Invalid YouTube video ID")
     if operation == "relatedVideo" and (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", value)):
         raise InvalidArgumentError("Invalid YouTube video ID")
     if operation == "artistArtwork":
@@ -5000,6 +5693,8 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
         client = _ytmusic_client(region)
     if operation == "relatedVideo":
         return fetch_related_video(client, value, request)
+    if operation == "songAlbum":
+        return fetch_song_album(client, value)
     if operation == "discover":
         return fetch_discovery(client, value, region, fetched_at)
     if operation == "playlist":
@@ -5027,7 +5722,13 @@ def handle(request, client=None, mb_client=None, population_client=None, source_
     if operation == "album":
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", value):
             raise ValueError("Invalid album identity")
-        return normalize_album(client.get_album(value), value)
+        album = read_album(client, value)
+        try:
+            pairs = _album_video_pairs(client, value, region, album)
+        except ProviderError:
+            # Album enrichment is optional, even if the audio playlist fails.
+            pairs = None
+        return normalize_album(album, value, video_pairs=pairs)
     if operation == "artist":
         cid = request.get("channelId") or value
         overview = request.get("overview", False)
@@ -5052,7 +5753,7 @@ def _answer(raw):
         if len(raw) > 1024 * 1024:
             raise InvalidArgumentError("Catalogue request is too large")
         request = json.loads(raw)
-        if isinstance(request, dict) and request.get("operation") in ("chartCandidates", "similarArtists") and len(raw) > 239 * 1024:
+        if isinstance(request, dict) and request.get("operation") in ("chartCandidates", "similarArtists", "artistTopTracks") and len(raw) > 239 * 1024:
             raise InvalidArgumentError("Source-pool request is oversized.")
         return {"ok": True, "data": handle(request)}
     except ImportError:

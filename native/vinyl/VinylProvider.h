@@ -159,8 +159,9 @@ public:
         }
         data["items"]=normalized;*out=data;return true;
     }
+    void setResolverArchive(std::function<QString()> archive) { m_resolverArchive = std::move(archive); }
     Q_INVOKABLE void warmPlayback(){
-        if(!reuseHelpers()||m_mediaWarm.process||m_active.contains("media-warmup"))return;
+        if((m_resolverArchive && m_resolverArchive().isEmpty()) || !reuseHelpers()||m_mediaWarm.process||m_active.contains("media-warmup"))return;
         requestPayload("media-warmup","mediaWarmup",{},{});
     }
     Q_INVOKABLE void invalidatePlaybackTransport(){
@@ -202,8 +203,8 @@ public:
         prune();
     }
     Q_INVOKABLE int requestPayload(const QString &lane,const QString &operation,const QString &value,const QVariantMap &payload){
-        static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","recordingMatch","populationCandidates","lyrics"};
-        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics"};
+        static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","artistTopTracks","recordingMatch","populationCandidates","lyrics","songAlbum"};
+        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics","song-album"};
         static const QStringList chartKinds{"songs","albums","artists"};
         static const QStringList wikiLists{"hot100-2025","global-200-2025","year-end-100-2025",
                                          "mainstream-rock-2020s","hot100-1990s"};
@@ -252,6 +253,8 @@ public:
         // Collections may read exact album metadata, never resolve playback or
         // take ownership of an existing browse/play/queue request.
         if(lane=="named-collections" && operation!="album")return -1;
+        // The corrected album of the playing song is one read-only lookup on its own lane.
+        if((lane=="song-album")!=(operation=="songAlbum")||(operation=="songAlbum"&&!payload.isEmpty()))return -1;
         cancel(lane);const int id=++m_serial;const bool home=homeOperation(operation);
         const bool discoverBrowse=operation=="browseCatalogue"
             &&QStringList{"vinyl","lastfm","jiosaavn"}.contains(payload.value("catalogueSource").toString());
@@ -276,7 +279,10 @@ public:
         const auto key=QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(cacheInput).toJson(QJsonDocument::Compact),QCryptographicHash::Sha256).toHex());
         const auto path=m_cacheRoot+"/"+key+".json";
         WarmSlot *warm=nullptr;
-        if(warming||operation=="resolve"||operation=="resolveVideo")warm=&m_mediaWarm;
+        const bool usesResolver = warming || operation == "resolve" || operation == "resolveVideo";
+        const QString archive = usesResolver && m_resolverArchive ? m_resolverArchive() : QString();
+        const bool missingResolver = usesResolver && m_resolverArchive && archive.isEmpty();
+        if(usesResolver && !missingResolver)warm=&m_mediaWarm;
         else if(operation=="lyrics")warm=&m_lyricsWarm;
         else if(home)warm=homeWorker();
         else if(lane.startsWith("home-listening-"))warm=&m_homeListeningWarm;
@@ -286,6 +292,11 @@ public:
             warm=&m_catalogueWarm;
         // Home cannot occupy a foreground warm worker. Overlap beyond the
         // warm pool and external helpers retain the one-shot contract.
+        if (warm == &m_mediaWarm && !warm->busy && warm->process
+            && warm->process->property("resolverArchive").toString() != archive) {
+            retireProcess(warm->process.data());
+            warm->process = nullptr;
+        }
         const bool server=warm&&!warm->busy&&reuseHelpers();
         // Bundled enrichment can outlive the reply even without a free warm slot.
         // While a transient art worker drains, later one-shot polls only read,
@@ -310,6 +321,9 @@ public:
             auto environment=QProcessEnvironment::systemEnvironment();
             environment.insert("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR",QDir(m_cacheRoot).filePath("discover-v1"));
             if(artReader)environment.insert("COLOSSEUM_VINYL_ART_POLL_ONLY","1");
+            environment.remove("COLOSSEUM_VINYL_RESOLVER_ARCHIVE");
+            if (!archive.isEmpty()) environment.insert("COLOSSEUM_VINYL_RESOLVER_ARCHIVE", archive);
+            process->setProperty("resolverArchive", archive);
             process->setProcessEnvironment(environment);
         }
         m_active.insert(lane,process);auto output=std::make_shared<QByteArray>();
@@ -461,6 +475,12 @@ public:
                     return reply;
                 },[publish,cleanReply](Reply reply){publish(reply.data,reply.error,cleanReply,reply.invalid,std::move(reply.fallback));});
         };
+        if (missingResolver) {
+            QTimer::singleShot(0, process, [finish] {
+                finish(QVariantMap{{"errorCode", "yt_dlp_required"}}, tr("Install yt-dlp to play music"));
+            });
+            return id;
+        }
         connect(deadline,&QTimer::timeout,this,[finish]{finish({},"The music catalogue took too long. Retry when connected.");});
         connect(process,&QProcess::errorOccurred,this,[finish](QProcess::ProcessError error){
             finish({},error==QProcess::FailedToStart?"The music catalogue runtime is unavailable. Local music is still available.":"The music catalogue helper failed.");
@@ -768,6 +788,7 @@ private:
         }
         if(retry&&!m_waiting.isEmpty()&&(!m_waitingWake->isActive()||m_waitingWake->remainingTime()>retry))m_waitingWake->start(qMax(1,retry));
     }
+    std::function<QString()> m_resolverArchive;
     QString m_helper;int m_serial=0;QHash<QString,QProcess*> m_active;
     qint64 m_cacheBudget;std::function<qint64()> m_clock;QString m_cacheRoot;
     QSet<QProcess*> m_homeRunning;QQueue<QueuedWork> m_waiting;QHash<QString,qint64> m_deferred;

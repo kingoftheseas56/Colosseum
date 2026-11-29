@@ -36,6 +36,19 @@ Item {
         }
     }
 
+    QtObject {
+        id: querySource
+        property var requests: []
+        property var cancelled: []
+        signal rowsReady(string handle, var rows)
+        signal searchFinished(string handle, string error)
+        function startSearch(type, query) {
+            requests = requests.concat([[type, query]])
+            return "query-" + requests.length
+        }
+        function cancelSearch(handle) { cancelled = cancelled.concat([handle]) }
+    }
+
     Window {
         id: hostWindow
         width: 1280
@@ -63,6 +76,7 @@ Item {
     }
 
     SignalSpy { id: playSpy; target: sheet; signalName: "playRequested" }
+    SignalSpy { id: downloadSpy; target: sheet; signalName: "downloadRequested" }
 
     TestCase {
         name: "SourcesSheetNuvio"
@@ -77,6 +91,7 @@ Item {
 
         function cleanup() {
             sheet.hide()
+            sheet.querySource = null
             hostWindow.width = 1280
             hostWindow.height = 900
             hostWindow.androidHost = false
@@ -88,6 +103,34 @@ Item {
                 pluginId: "plugin", repoId: "repo",
                 headers: { Referer: "https://nuvio.example.org/" }
             }
+        }
+
+        function test_albumQueryDoesNotUseTheatreProviders() {
+            sheet.querySource = querySource
+            sheet.show("music", "", "Test Album", {title: "Test Album"}, "download",
+                       {provider: "Tankorent", text: "Test Artist Test Album", fallback: "Test Artist Album"})
+            compare(querySource.requests, [["music", "Test Artist Test Album"]])
+            compare(nuvio.lastRequest, [])
+            compare(stremio.requests, [])
+            verify(sheet.loading)
+            const row = {infoHash: "b".repeat(40), release: "Test Album", addonName: "Fixture", seeders: 11, quality: ""}
+            querySource.rowsReady("query-1", [row, Object.assign({}, row, {seeders: 3})])
+            querySource.searchFinished("query-1", "")
+            compare(sheet.rowCount, 1)
+            compare(sheet.visibleRows[0].seeders, 11)
+            compare(querySource.requests.length, 1, "Rows on the full query must suppress the fallback")
+            verify(!sheet.loading)
+            downloadSpy.clear()
+            sheet.activateSource(0)
+            compare(downloadSpy.count, 1)
+            compare(downloadSpy.signalArguments[0][0].infoHash, row.infoHash)
+            compare(playSpy.count, 0)
+            verify(!sheet.open)
+
+            sheet.show("series", "tt12345:2:3", "Episode", {tmdbId: 456, season: 2, episode: 3})
+            compare(nuvio.lastRequest, ["456", "series", 2, 3])
+            compare(stremio.requests[0].mediaId, "tt12345:2:3")
+            compare(sheet.sourceQuery, "")
         }
 
         function test_independentRepliesAndDirectPlayback() {

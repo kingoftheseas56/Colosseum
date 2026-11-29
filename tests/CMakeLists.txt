@@ -2164,6 +2164,7 @@ foreach(vinyl_unit_suite IN ITEMS
     vinyl_recommendation_page
     vinyl_search_presentation
     vinyl_shell_tabs
+    vinyl_song_album
     vinyl_song_attribution
     vinyl_source_attribution
     vinyl_square_faces
@@ -5899,7 +5900,7 @@ set_tests_properties(colosseum.qml.vinyl_v1_home_actions_native PROPERTIES
     LABELS "unit;qml;vinyl;native-adapter" TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 
-foreach(vinyl_v1_component IN ITEMS hero crate_spin library_projection library_tab v1_shell home_loading)
+foreach(vinyl_v1_component IN ITEMS hero crate_spin library_projection library_tab v1_shell home_loading resolver_card)
     add_test(NAME colosseum.qml.vinyl_${vinyl_v1_component}
         COMMAND colosseum_qml_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_vinyl_${vinyl_v1_component}.qml")
     set_tests_properties(colosseum.qml.vinyl_${vinyl_v1_component} PROPERTIES
@@ -6159,6 +6160,23 @@ if(TARGET colosseum_nuvio AND TARGET Qt6::Test)
 endif()
 
 # Deterministic subprocess reuse/preemption; no network or application profile.
+add_executable(tst_vinyl_resolver_addon tst_vinyl_resolver_addon.cpp
+    "${COLOSSEUM_NATIVE_DIR}/engine/ExtensionsStore.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/ExtensionsStore.h"
+    "${COLOSSEUM_NATIVE_DIR}/update/UpdateTrust.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylProvider.h"
+    "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylResolverAddon.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylResolverAddon.h")
+set_target_properties(tst_vinyl_resolver_addon PROPERTIES AUTOMOC ON)
+target_include_directories(tst_vinyl_resolver_addon PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(tst_vinyl_resolver_addon PRIVATE
+    colosseum_vinyl_backend Qt6::Core Qt6::Network Qt6::Test colosseum_update_crypto)
+if(MSVC)
+    target_compile_options(tst_vinyl_resolver_addon PRIVATE /utf-8)
+endif()
+add_test(NAME colosseum.vinyl_resolver_addon COMMAND tst_vinyl_resolver_addon)
+set_tests_properties(colosseum.vinyl_resolver_addon PROPERTIES LABELS "unit;vinyl;network" TIMEOUT 120)
+
 add_executable(vinyl_provider_lifecycle_test vinyl_provider_lifecycle_test.cpp
     "${COLOSSEUM_NATIVE_DIR}/vinyl/VinylProvider.h")
 set_target_properties(vinyl_provider_lifecycle_test PROPERTIES AUTOMOC ON)

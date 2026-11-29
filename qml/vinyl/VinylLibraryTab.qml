@@ -12,7 +12,7 @@ Item {
     property real cardSize: 130
     readonly property var presentRows: {
         var source = root.rows && typeof root.rows.length === "number" ? root.rows : [];
-        var order = ["playlists", "saved-albums", "liked-songs", "followed-artists", "downloads", "recently-played"];
+        var order = ["playlists", "recently-played", "saved-albums", "liked-songs", "followed-artists", "downloads"];
         var result = [];
         for (var key of order) {
             var row = null;
@@ -71,7 +71,7 @@ Item {
                 id: emptyLibraryHint
                 width: Math.max(0, parent.width - 54)
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.presentRows.length === 0
+                visible: root.presentRows.length === 0 && jobs.count === 0
                 text: "Albums from your library will appear here."
                 color: theme.inkDim
                 font.family: theme.ui

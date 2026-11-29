@@ -181,6 +181,21 @@ Item {
             viewedSong.manualNoteLine=3;compare(action("vinylBarNotes").accessibleName,"Resume automatic annotations");
             action("vinylBarNotes").activate();compare(viewedSong.manualNoteLine,-1);
         }
+        function test_unavailableLyricsAndAnnotationsNeverShowGold() {
+            viewedSong.hasLyrics=false;viewedSong.hasNotes=false;viewedSong.lyricsShown=true;viewedSong.autoNotes=true;viewedSong.manualNoteLine=-1;
+            for(const name of ["vinylBarLyrics","vinylBarNotes"]) {
+                const pill=action(name);
+                verify(!pill.enabled,name+" unavailable");verify(pill.selected,name+" still marked selected underneath");
+                const fill=findChild(pill,name+"Fill");
+                verify(!Qt.colorEqual(fill.color,"#f0c44a"),name+" fill must not be gold");
+                verify(!Qt.colorEqual(fill.border.color,"#f0c44a"),name+" border must not be gold");
+                compare(pill.opacity,0.34);
+            }
+            viewedSong.hasLyrics=true;
+            const lit=action("vinylBarLyrics");
+            verify(lit.enabled);verify(Qt.colorEqual(findChild(lit,"vinylBarLyricsFill").color,"#f0c44a"));
+            viewedSong.hasLyrics=false;viewedSong.hasNotes=true;
+        }
         function test_collectionUsesCanonicalLabelAndNoTooltip() {
             const button=action("vinylSongAddToCollections");
             compare(button.labelText,"Add to Collection");verify(!button.ToolTip.visible);

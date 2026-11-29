@@ -42,6 +42,18 @@ The Android workflow runs `scripts/android/check_home_server_identity.sh` only
 after its normal startup/alive smoke succeeds. That separate proof checks the
 actual no-backup UUID across a fresh app process and writes a sanitized receipt.
 
+## Vinyl resolver add-on
+
+`colosseum.vinyl_resolver_addon` exercises the native registry and downloader against
+a signed loopback feed. It covers required Turntable, explicit yt-dlp installation,
+bad signatures and package hashes, update ordering, recovery from a damaged active
+package, uninstall and the missing-resolver playback gate. Set
+`COLOSSEUM_TEST_LIVE_YTDLP=1` to test installation from the production Worker. Also set `COLOSSEUM_VINYL_PYTHON`
+to the isolated runtime to verify resolution using that installed package.
+The Python resolver tests cover the audio fast path and its QuickJS fallback.
+`colosseum.qml.vinyl_resolver_card` exercises the reusable card and prompt offscreen.
+Neither check substitutes for playing a song on the assembled app.
+
 ## Tankorent Worker transport (2026-10-23)
 
 `colosseum.tankorent_worker_transport_harness` is registered with labels
@@ -3299,6 +3311,12 @@ The shared Activity/History prerequisite remains
   or qualify a live provider. Provider smoke remains opt-in with
   `COLOSSEUM_VINYL_LIVE_SMOKE=1`; the 20/20 transport result is specific to
   `test_video_transport.py`.
+- `tests/vinyl-live/MusicEverywhereFlow.qml` is a Windows app journey. Launch the production
+  executable with the driver QML, two distinct tagged audio tracks from the same album, and a
+  local movie as arguments. Use a disposable `COLOSSEUM_APPDATA_TAG`. The journey checks the dock
+  slot across worlds, the shared HUD, focus and Escape, the song route, and both real audio
+  handoffs. A successful run emits `MUSIC_EVERYWHERE_PASS`. Restoring
+  `vinylHudAvailable: win.vinylWorldFront` must fail at `dock visible in Theatre`.
 - `colosseum.qml.vinyl_world_visual` is capture-only. The
   `colosseum.qttest.vinyl_native_mpv_events` test needs a real exposed GPU. The tagged
   import CTest `colosseum.vinyl_tagged_import` uses an ffmpeg fixture and has no `unit`

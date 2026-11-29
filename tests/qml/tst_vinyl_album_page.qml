@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import "../../qml/vinyl" as Vinyl
 
@@ -7,6 +8,23 @@ TestCase {
     when: windowShown
     property var host
     Component { id: isolatedBackdrop; Vinyl.VinylBackdrop { contentStore: null } }
+    Component {
+        id: albumWithActions
+        Vinyl.VinylAlbumPage {
+            backdrop: host.contentItem
+            width: host.width
+            height: host.height
+            tankorentEnabled: true
+            queueActionsEnabled: true
+            pageData: Vinyl.VinylPageData {
+                snapshotEdition: Object.assign({}, host.pageData.shownEdition, { sourceAlbum: { type: "album" } })
+                property bool personalEnabled: true
+                function enqueueAlbum() {}
+                function shownAlbumRows() { return [{}] }
+                function addRowsToPlaylist() {}
+            }
+        }
+    }
     function item(name) {
         function walk(o) {
             if (o.objectName === name)
@@ -96,6 +114,63 @@ TestCase {
         compare(host.page, "album");
         compare(host.pageData.playingIndex, index + 1);
     }
+    function test_headerActionsAlign_data() {
+        return [
+            { tag: "laptop", width: 1280, queue: true, rows: [1, 7] },
+            { tag: "narrow", width: 820, queue: true, rows: [1, 4, 3] },
+            { tag: "one-row", width: 1600, queue: false, rows: [6] }
+        ];
+    }
+    function test_headerActionsAlign(data) {
+        host.width = data.width;
+        const page = createTemporaryObject(albumWithActions, host.contentItem, { queueActionsEnabled: data.queue });
+        verify(page);
+        const group = findChild(page, "vinylAlbumActions");
+        const title = findChild(page, "vinylAlbumTitle");
+        verify(group && title);
+        const names = ["AddToCollections", "Play", "Shuffle", "Save"];
+        if (data.queue)
+            names.push("Next", "Queue");
+        names.push("Playlist", "Tankorent");
+        const buttons = names.map(name => findChild(group, "vinylAlbum" + name));
+        verify(buttons.every(button => button && button.visible));
+        const pill = buttons[0];
+        verify(pill.width > buttons[1].width && !pill.iconOnly);
+        compare(pill.mapToItem(page, 0, 0).x, title.mapToItem(page, 0, 0).x);
+        verify(waitForRendering(group));
+        const gap = buttons[2].mapToItem(group, 0, 0).x - buttons[1].mapToItem(group, 0, 0).x - buttons[1].width;
+        verify(gap > 0);
+        let offset = 0;
+        for (let row = 0; row < data.rows.length; ++row) {
+            let x = 0;
+            for (let col = 0; col < data.rows[row]; ++col) {
+                const button = buttons[offset++];
+                const at = button.mapToItem(group, 0, 0);
+                compare(button.height, pill.height);
+                verify(Math.abs(at.y - row * (pill.height + gap)) <= 1);
+                verify(Math.abs(at.x - x) <= 1);
+                verify(at.x + button.width <= group.width + 1);
+                x += button.width + gap;
+            }
+        }
+        compare(offset, buttons.length);
+    }
+    function test_tankorentHeaderActionShowsLogoAndRequestsSources() {
+        const page = createTemporaryObject(albumWithActions, host.contentItem);
+        verify(page);
+        const tankorent = findChild(page, "vinylAlbumTankorent");
+        verify(tankorent && tankorent.visible);
+        const logo = findChild(tankorent, "vinylAlbumTankorentIcon");
+        verify(logo && String(logo.source).endsWith("/tankorent.png"), "Tankorent must have its own logo");
+        tryCompare(logo, "status", Image.Ready);
+        verify(!tankorent.children.some(child => child.visible && typeof child.text === "string" && child.text.length),
+               "Tankorent must not show a text label");
+        compare(tankorent.ToolTip.text, "Find on Tankorent");
+        let invoker = null;
+        page.tankorentRequested.connect(item => invoker = item);
+        verify(tankorent.activate());
+        compare(invoker, tankorent);
+    }
     function test_coverKeepsScaleInShortViewport() {
         var page=item("vinylAlbumPage");
         page.height=390;
@@ -117,16 +192,10 @@ TestCase {
         host.pageData.setFixture("mounamela");
         verify(!item("vinylBarVideo").enabled);
         host.pageData.setSourceState("finding");
-        var youtube = item("vinylBarYouTube");
-        verify(youtube.pending);
-        verify(youtube.selected, "The fixture retains YouTube as its default source choice");
-        compare(youtube.accessibleName, "Use YouTube audio");
-        compare(youtube.accessibleDescription,
-                "YouTube is the default choice; current playback source is not confirmed");
+        compare(item("vinylBarYouTube"), null, "The song bar no longer has a source switch");
+        compare(item("vinylBarTankorent"), null, "Tankorent is an album action, not a song source");
         verify(bar.busy);
         host.pageData.setSourceState("playing");
-        verify(!youtube.pending);
-        verify(youtube.selected);
         verify(!bar.busy);
         host.pageData.position = host.pageData.duration / 2;
         compare(bar.seekFraction, 0.5);

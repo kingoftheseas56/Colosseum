@@ -19,6 +19,7 @@ Item {
     readonly property bool lyricsShown: pageData.lyricsShown
     readonly property bool autoNotes: pageData.autoNotes
     readonly property bool videoShown: pageData.videoShown
+    readonly property bool videoLoading: pageData.videoBusy === true && !videoShown
     property alias videoSurface: videoFrame
     readonly property bool stackedReaders: width < 720
     readonly property real sideInset: Math.max(20, Math.min(54, width * 0.034))
@@ -32,61 +33,31 @@ Item {
     readonly property real readerToolsTop: Math.max(0, titleBarHeight - artworkTop)
     readonly property real centerColumnWidth: Math.max(96, Math.min(540,
         stackedReaders ? width - 2 * sideInset : width * 0.36))
+    // Keep the full desktop room's existing cover budget. Compact hosts without
+    // track actions previously reserved 38 px less, and keep that larger cover.
+    readonly property real coverReserve: titleBarHeight > 0 || browseMode || songActions.downloadSupported
+        || songActions.canToggleSaved || songActions.canAddToPlaylist ? 168 : 130
+    // The title block under the cover must also fit between the header and the player.
+    readonly property real fitReserve: headerBottom + metadataGap + titleMetrics.height + 4 + 24
     readonly property real centerWidth: Math.max(96, Math.min(centerColumnWidth,
-        stackedReaders ? viewportHeight * 0.38
-            : viewportHeight - artworkTop - 18 - songMetadata.implicitHeight))
+        stackedReaders ? viewportHeight * 0.38 : viewportHeight - Math.max(coverReserve, fitReserve)))
     readonly property real cardHeight: centerWidth
+    // The cover and the title block under it are centred together between the top
+    // bar and the player; the viewport already ends above the player's gap.
+    readonly property real stageBottom: viewportHeight
+    readonly property real metadataGap: 10
+    readonly property real coverTop: stackedReaders ? artworkTop
+        : headerBottom + Math.max(0, (stageBottom - headerBottom - cardHeight - metadataGap - songMetadata.implicitHeight) / 2)
     readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - titleBarHeight, width * 9 / 16))
     readonly property real readingTop: stackedReaders
         ? room.y + room.height + 46
-        : room.y + readerToolsTop + 42
+        : artworkTop + readerToolsTop + 42
     readonly property real readingHeight: Math.max(0, viewportHeight - readingTop - 8)
     readonly property real notesAreaX: stackedReaders ? width / 2 + sideGap / 2
         : (width + centerColumnWidth) / 2 + sideGap
     readonly property real readerWidth: stackedReaders
         ? Math.max(0, (width - 2 * sideInset - sideGap) / 2)
         : Math.max(0, Math.min(380, (width - centerColumnWidth) / 2 - sideInset - sideGap))
-    readonly property var displayedGeniusNotes: {
-        if (!notesColumn.visible)
-            return [];
-        return notesColumn.shownNotes.filter(note => note && note.source === "genius");
-    }
-    readonly property var annotationSources: {
-        var result = [];
-        for (var i = 0; i < displayedGeniusNotes.length; ++i) {
-            var url = notesColumn.safeGeniusUrl(displayedGeniusNotes[i].sourceUrl);
-            if (url.length && result.indexOf(url) < 0)
-                result.push(url);
-        }
-        return result;
-    }
-    readonly property string annotationSourceUrl: {
-        if (annotationSources.length)
-            return annotationSources[0];
-        if (pageData.annotationsStatus === "ready" && pageData.annotationCount > 0
-                && /^[1-9][0-9]*$/.test(String(pageData.geniusSongId)))
-            return "https://genius.com/songs/" + pageData.geniusSongId;
-        return "";
-    }
-    readonly property var annotationContributors: {
-        var result = [], seen = {};
-        for (var i = 0; i < displayedGeniusNotes.length; ++i) {
-            var authors = displayedGeniusNotes[i].authors || [];
-            for (var j = 0; j < authors.length; ++j) {
-                var author = authors[j];
-                if (!author || typeof author.name !== "string" || !author.name.trim())
-                    continue;
-                var name = author.name.trim();
-                var key = author.id !== undefined && author.id !== null && String(author.id).length
-                    ? JSON.stringify(["id", String(author.id)]) : JSON.stringify(["name", name]);
-                if (seen[key])
-                    continue;
-                seen[key] = true;
-                result.push({ name: name, id: author.id, url: author.url || "" });
-            }
-        }
-        return result;
-    }
     readonly property bool canSavePlayingSong: !!pageData
         && typeof pageData.personalEnabled === "boolean"
         && typeof pageData.songIsSaved === "boolean"
@@ -99,6 +70,11 @@ Item {
         && !!pageData.playingTrack && pageData.playingTrack.available !== false
     signal backRequested
     signal albumRequested
+    // The album under the song: the edition itself, or the real album when the
+    // song was filed under a single or has none of its own.
+    readonly property var albumRef: root.pageData.playingAlbum || ({
+        name: root.pageData.playingEdition.title || root.pageData.playingEdition.name || "",
+        browseId: "", external: false})
     function focusBackControl() { backAction.focusControl(Qt.TabFocusReason); }
     Theme {
         id: theme
@@ -146,9 +122,12 @@ Item {
         visible: opacity > 0.01
         enabled: visible
         Behavior on opacity { NumberAnimation { duration: 140 } }
-        collectionHost: songCollectionHost
-        personalHost: songPersonalHost
+        playHost: browsePlayHost
         playlistHost: songPlaylistHost
+        // Download and Like live on the full player bar; credits are not shown here.
+        showTrackActions: false
+        showCollections: false
+        keepTrackActionSlots: true
         lyricsHost: lyricsHeading
         notesHost: notesHeading
         songData: root.pageData
@@ -160,27 +139,42 @@ Item {
         onVideoFullscreenRequested: { root.videoInteraction(); root.videoFullscreenRequested(); }
         onVideoRequested: { root.videoInteraction(); root.pageData.toggleVideo(); }
     }
-    Item {
+    Row {
         id: songCollectionHost
-        objectName: "vinylSongCollectionActions"
+        objectName: "vinylSongHeaderActions"
         parent: root.titleActionsHost && !root.videoShown ? root.titleActionsHost : root
         x: parent === root ? root.width - width - theme.margin : 0
         y: parent === root ? backAction.y + (backAction.height - height) / 2 : (parent.height - height) / 2
-        width: songActions.collectionWidth
         height: 34
+        spacing: songActions.spacing
         visible: !root.videoShown
+        Item {
+            id: browsePlayHost
+            width: visible ? 34 : 0
+            height: 34
+            visible: root.browseMode && !root.videoShown
+        }
+        Item {
+            id: songPlaylistHost
+            objectName: "vinylSongPlaylistActions"
+            width: songActions.playlistWidth
+            height: 34
+        }
     }
     Item {
         id: room
         width: parent.width
         visible: !(root.videoFullscreen && root.videoShown)
-        height: root.videoShown ? root.videoFrameHeight : root.cardHeight + 18 + songMetadata.implicitHeight
+        height: root.videoShown ? root.videoFrameHeight
+            : root.stackedReaders ? poster.y + poster.height + root.metadataGap + songMetadata.height + 8
+            : root.viewportHeight
         y: root.videoShown ? root.titleBarHeight + (root.viewportHeight - root.titleBarHeight - height) / 2
-            : root.artworkTop
+            : 0
         Item {
             id: poster
             objectName: "vinylSongPoster"
             x: (root.width - width) / 2
+            y: root.videoShown ? 0 : root.coverTop
             width: root.videoShown ? root.videoFrameHeight * 16 / 9
                 : root.cardHeight * (root.pageData.playingEdition.id === "mounamela" ? 0.667 : 1)
             height: root.videoShown ? root.videoFrameHeight : root.cardHeight
@@ -206,12 +200,27 @@ Item {
                 visible: !root.videoShown
             }
             KeyboardAction {
+                objectName: "vinylSongOpenAlbumFromCover"
                 focusOnPointer: false
                 anchors.fill: parent
                 accessibleName: "Open album"
                 visible: !root.videoShown
                 enabled: !root.videoShown
                 onTriggered: root.albumRequested()
+            }
+            Rectangle {
+                objectName: "vinylSongVideoLoading"
+                anchors.centerIn: parent
+                width: 56; height: 56; radius: 28
+                color: Qt.rgba(0, 0, 0, 0.45)
+                visible: root.videoLoading
+                z: 5
+                BusyIndicator {
+                    anchors.centerIn: parent
+                    width: 32; height: 32
+                    running: parent.visible
+                    palette.dark: "#ffffff"
+                }
             }
             Item {
                 id: videoFrame
@@ -242,20 +251,27 @@ Item {
                 visible: !root.videoShown
                 objectName: "vinylSongMetadata"
                 x: (parent.width - width) / 2
-                y: parent.height + 10
+                y: parent.height + root.metadataGap
                 width: root.centerColumnWidth
                 spacing: 4
                 Text {
+                    id: songTitleText
                     objectName: "vinylSongTitle"
                     width: parent.width
                     text: root.songTitle
                     color: theme.ink
                     font.family: theme.display
                     font.pixelSize: root.stackedReaders ? 28 : 30
-                    maximumLineCount: 2
+                    // Two lines only when the block still fits above the player.
+                    maximumLineCount: root.stackedReaders || root.stageBottom - root.headerBottom - root.cardHeight
+                        - root.metadataGap - 2 * titleMetrics.height - 4 - 24 >= 0 ? 2 : 1
                     elide: Text.ElideRight
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter
+                }
+                FontMetrics {
+                    id: titleMetrics
+                    font: songTitleText.font
                 }
                 TextMetrics {
                     id: artistNameMetrics
@@ -295,57 +311,20 @@ Item {
                                 Math.max(0, songMetadata.width - songArtists.width - (songArtists.visible ? 20 : 0)))
                             height: 24
                             visible: width > 0
+                            enabled: !root.albumRef.external || root.albumRef.browseId.length > 0
                             focusOnPointer: false
                             accessibleName: qsTr("Open album %1").arg(albumLabel.text)
                             onTriggered: root.albumRequested()
                             Text {
                                 id: albumLabel
                                 anchors.fill: parent
-                                text: root.pageData.playingEdition.title || root.pageData.playingEdition.name || ""
-                                color: theme.inkDim
+                                text: root.albumRef.name
+                                color: songAlbum.hovered ? theme.ink : theme.inkDim
                                 font.family: theme.ui
                                 font.pixelSize: 13
                                 elide: Text.ElideRight
                             }
                         }
-                    }
-                }
-                Flow {
-                    objectName: "vinylSongTrackActions"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width,
-                        songPersonalHost.width + songPlaylistHost.width
-                        + (songPersonalHost.width > 0 && songPlaylistHost.width > 0 ? spacing : 0))
-                    height: implicitHeight
-                    spacing: songActions.spacing
-                    Item {
-                        id: songPersonalHost
-                        objectName: "vinylSongPersonalActions"
-                        width: songActions.personalWidth
-                        height: 34
-                    }
-                    Item {
-                        id: songPlaylistHost
-                        objectName: "vinylSongPlaylistActions"
-                        width: songActions.playlistWidth
-                        height: 34
-                    }
-                }
-                // Keep this space reserved so showing sources does not shift the cover.
-                Item {
-                    width: parent.width
-                    height: 32
-                    VinylSourceAttribution {
-                        objectName: "vinylSongSources"
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        visible: root.lyricsShown && !root.videoShown
-                        lyricsSourceUrl: root.pageData.lyricsSource === "lrclib" ? "https://lrclib.net" : ""
-                        annotationSourceUrl: root.annotationSourceUrl
-                        annotationSources: root.annotationSources
-                        contributors: root.annotationContributors
-                        contextKey: JSON.stringify([root.pageData.readingContextKey,
-                            root.pageData.lyricsDocumentId, notesColumn.shownLineIndex])
                     }
                 }
             }
@@ -355,7 +334,7 @@ Item {
             objectName: "vinylSongLyricsHeading"
             x: root.stackedReaders ? root.sideInset
                 : (root.width - root.centerColumnWidth) / 2 - root.sideGap - width
-            y: root.stackedReaders ? root.readingTop - room.y - 42 : root.readerToolsTop
+            y: root.stackedReaders ? root.readingTop - 42 : root.artworkTop + root.readerToolsTop
             width: songActions.lyricsWidth
             height: 34
             visible: !root.videoShown

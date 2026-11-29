@@ -337,6 +337,29 @@ Event parseAndValidateEvent(const QJsonValue &rawValue) {
         fail(QStringLiteral("invalid syncable"));
     ev.syncable = syncableValue.toBool();
 
+    // Optional playback presentation has no bearing on Activity counts and
+    // must never carry a local path or private music metadata into sync.
+    if (obj.contains(QStringLiteral("musicTrack"))) {
+        const auto payload = obj.value(QStringLiteral("musicTrack"));
+        if (ev.syncable || ev.world != "vinyl" || ev.kind != "music" || !payload.isObject()
+            || (ev.type != "playback_delta" && ev.type != "media_completed"))
+            fail(QStringLiteral("invalid musicTrack"));
+        const auto track = payload.toObject();
+        const auto origin = requireString(track, QStringLiteral("origin"));
+        if (origin != "local" && origin != "youtube-music")
+            fail(QStringLiteral("invalid musicTrack origin"));
+        const QHash<QString, int> limits{{"artist", 1024}, {"browseId", 512},
+            {"videoId", 11}, {"audioVideoId", 11}, {"localPath", 4096}};
+        if (track.size() != limits.size() + 2)
+            fail(QStringLiteral("invalid musicTrack fields"));
+        for (auto it = limits.cbegin(); it != limits.cend(); ++it)
+            if (requireString(track, it.key(), true).size() > it.value())
+                fail(QStringLiteral("oversized musicTrack field"));
+        const auto seconds = track.value(QStringLiteral("seconds"));
+        if (!seconds.isDouble() || !std::isfinite(seconds.toDouble()) || seconds.toDouble() < 0)
+            fail(QStringLiteral("invalid musicTrack seconds"));
+    }
+
     if (obj.contains(QStringLiteral("source")))
         ev.source = requireString(obj, QStringLiteral("source"), true);
 

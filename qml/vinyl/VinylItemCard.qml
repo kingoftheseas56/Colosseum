@@ -16,8 +16,12 @@ KeyboardAction {
     property string feedbackError: ""
     property bool compactCaption: false
     property bool showArtistKindLabel: false
+    property var portraitCache: null
+    readonly property url rememberedPortrait: portraitCache && presentationKind === "artists" && item.id
+        ? portraitCache.lastGood(item.id) : ""
     property bool wide: false
     property bool songLine: false
+    property bool showPressFeedback: false
     property var artistRadioAction: null
     property var albumPlayAction: null
     property bool keyboardFocused: activeFocus
@@ -37,11 +41,10 @@ KeyboardAction {
         && typeof worldData.recommendationProfileGeneration === "function"
         && typeof worldData.recommendationArtistRef === "function"
     readonly property bool quickFeedbackAvailable: feedbackAvailable && recommendationRow.recommendation === true
-    readonly property bool feedbackRevealed: quickFeedbackAvailable && (engaged
-        || (likeBadge.item && (likeBadge.item.hovered || likeBadge.item.activeFocus))
-        || (hideBadge.item && (hideBadge.item.hovered || hideBadge.item.activeFocus)))
+    property var feedbackAction: quickFeedbackAvailable ? submitFeedback : null
+    readonly property bool hasPlayControl: albumPlayAvailable || artistRadioAvailable
     readonly property bool engaged: hovered || keyboardFocused
-    readonly property int lineActionsWidth: (quickFeedbackAvailable ? 62 : 0) + (pinAvailable ? 31 : 0)
+    readonly property bool primaryAvailable: item.available !== false && item.unavailable !== true
     property bool hintDismissed: false
     onEngagedChanged: if (!engaged) hintDismissed = false
     Keys.onEscapePressed: event => {
@@ -50,10 +53,13 @@ KeyboardAction {
         event.accepted = true;
     }
 
-    enabled: root.item.available !== false && root.item.unavailable !== true
+    // A missing pinned item can still be unpinned, but never opened or played.
+    enabled: primaryAvailable || (pinAvailable && pinned)
+    contextEnabled: cardMenu.hasActions
+    onContextRequested: cardMenu.popup(!hovered)
     showFocusFrame: false
     spaceActivates: albumPlayAvailable || artistRadioAvailable
-    readonly property string reason: item.reason || ""
+    readonly property string reason: Presentation.reason(item)
     readonly property string presentationKind: Presentation.kind(item)
     readonly property bool centerArtistCaption: presentationKind === "artists" && !wide && !songLine && !compactCaption
     readonly property string artistText: Presentation.artist(item)
@@ -76,7 +82,7 @@ KeyboardAction {
         : resumeCaption ? reason
         : presentationKind === "artists" ? (compactCaption && reason ? reason : showArtistKindLabel ? qsTr("Artist") : "")
         : presentationKind === "mixes" ? String(item.subtitle || qsTr("Made for you"))
-        : presentationKind === "radio" ? (item.subtitle && item.subtitle !== "Radio" ? String(item.subtitle) : qsTr("Keeps going"))
+        : presentationKind === "radio" ? (item.subtitle && item.subtitle !== "Radio" ? String(item.subtitle) : "")
         : presentationKind === "albums" ? Presentation.albumDetail(item, artistText)
         : compactCaption ? songCredit : artistText || (presentationKind === "songs" ? "" : String(item.subtitle || ""))
     readonly property real captionTop: copy.y
@@ -88,7 +94,15 @@ KeyboardAction {
     implicitHeight: songLine ? 56 : wide ? 124 : width + (compactCaption ? 50 : 55)
     accessibleName: captionTitle + (captionDetail ? ". " + captionDetail : "")
     accessibleDescription: secondaryText === captionDetail ? "" : secondaryText
-    onTriggered: if(worldData) worldData.activate(item)
+    onTriggered: if(primaryAvailable && worldData) worldData.activate(item)
+
+    VinylCardContextMenu {
+        id: cardMenu
+        feedbackAction: root.primaryAvailable ? root.feedbackAction : null
+        pinAction: root.pinAvailable && (root.primaryAvailable || root.pinned)
+            ? function(pinned) { root.worldData.pinCrateItem(root.item, pinned); } : null
+        pinned: root.pinned
+    }
 
     function scheduleExposureCheck() {
         if (exposure.item) exposure.item.restart();
@@ -143,6 +157,7 @@ KeyboardAction {
         id: tile
         objectName: root.objectName + "_tile"
         anchors.fill: parent
+        opacity: root.showPressFeedback && root.pressed ? 0.72 : 1
 
         Loader {
             active: root.songLine && root.engaged
@@ -170,9 +185,15 @@ KeyboardAction {
             VinylTileArt {
                 objectName: root.objectName + "_cover"
                 title: root.captionTitle
-                artworkSource: root.artworkSource
+                artworkSource: root.rememberedPortrait.toString() ? root.rememberedPortrait : root.artworkSource
                 artworkSources: root.mixArtworkSources
                 circular: root.presentationKind === "artists" || root.item.round === true
+                artworkPreviouslyReady: root.rememberedPortrait.toString().length > 0
+                onArtworkReady: (source, decodeSize) => {
+                    if (root.portraitCache && root.presentationKind === "artists" && root.item.id
+                            && String(source) === String(artworkSource))
+                        root.portraitCache.remember(root.item.id, source, decodeSize);
+                }
                 cornerRadius: root.songLine ? 6 : 10
                 surfaceColor: root.songLine ? theme.vaultSurfaceHi : circular ? theme.vaultSurface : "transparent"
             }
@@ -204,7 +225,7 @@ KeyboardAction {
             objectName: root.objectName + "_caption"
             x: root.songLine ? art.x + art.width + 12 : root.wide ? art.width + 16 : root.centerArtistCaption ? art.x : 2
             y: root.songLine ? 9 : root.wide ? 6 : art.height + (root.compactCaption ? 6 : 7) // Crate: room under the tile (Hemanth 2026-11-28)
-            width: root.centerArtistCaption ? art.width : Math.max(0, tile.width - x - (root.songLine ? 10 + root.lineActionsWidth : root.wide ? 0 : 2))
+            width: root.centerArtistCaption ? art.width : Math.max(0, tile.width - x - (root.songLine ? 10 : root.wide ? 0 : 2))
             height: root.songLine ? 38 : root.wide ? tile.height - y - 12 : root.compactCaption ? 42 : 48
             readonly property real hintInset: !root.wide && !root.songLine && hint.active ? hint.width + 6 : 0
 
@@ -267,7 +288,8 @@ KeyboardAction {
                     : root.wide ? tile.height - copy.y - height - 12 : parent.height - height
                 width: root.compactCaption ? 20 : 24
                 height: width
-                active: root.enabled && root.engaged && !root.playing && !root.hintDismissed
+                // The centre play control replaces, rather than supplements, the footer hint.
+                active: root.primaryAvailable && !root.hasPlayControl && root.engaged && !root.playing && !root.hintDismissed
                 sourceComponent: Rectangle {
                     radius: width / 2
                     color: "#3b404a"
@@ -317,7 +339,7 @@ KeyboardAction {
             x: art.x + (art.width - width) / 2
             y: art.y + (art.height - height) / 2
             z: 2
-            active: root.albumPlayAvailable || root.artistRadioAvailable
+            active: root.primaryAvailable && root.hasPlayControl
             sourceComponent: VinylFeedbackBadge {
                 objectName: root.objectName + (root.albumPlayAvailable ? "_albumPlay" : "_artistRadio")
                 enabled: root.enabled
@@ -330,53 +352,6 @@ KeyboardAction {
                     if (root.albumPlayAvailable) root.albumPlayAction(root.item);
                     else root.artistRadioAction(root.item);
                 }
-            }
-        }
-        Loader {
-            id: likeBadge
-            x: root.songLine ? tile.width - root.lineActionsWidth - 7 : art.x + 1
-            y: root.songLine ? (tile.height - height) / 2 : art.y + 1
-            z: 2
-            active: root.quickFeedbackAvailable
-            sourceComponent: VinylFeedbackBadge {
-                objectName: "vinylRecommendationLike_" + String(root.item.id || "item")
-                enabled: root.enabled
-                revealed: root.feedbackRevealed
-                symbol: "check"
-                accessibleName: qsTr("More like %1").arg(root.item.title)
-                onTriggered: root.submitFeedback("like")
-            }
-        }
-        Loader {
-            x: root.songLine ? tile.width - width - 7 : art.x + art.width - width
-            y: root.songLine ? (tile.height - height) / 2 : art.y + art.height - height
-            z: 2
-            active: root.pinAvailable
-            sourceComponent: VinylFeedbackBadge {
-                objectName: "vinylPin_" + String(root.item.id || "item")
-                enabled: root.enabled || root.pinned
-                // The idle check lives in the caption to keep even a pinned
-                // four-cover mix within the paint budget. Retain the hit target.
-                pointerEnabled: revealed || root.pinned
-                revealed: root.engaged || hovered || activeFocus
-                symbol: root.pinned ? "check" : "playlistAdd"
-                accessibleName: (root.pinned ? qsTr("Unpin %1") : qsTr("Pin %1")).arg(root.item.title)
-                onTriggered: root.worldData.pinCrateItem(root.item, !root.pinned)
-            }
-        }
-        Loader {
-            id: hideBadge
-            x: root.songLine ? likeBadge.x + 31 : art.x + art.width - width - 1
-            y: root.songLine ? (tile.height - height) / 2 : art.y + 1
-            z: 2
-            active: root.quickFeedbackAvailable
-            sourceComponent: VinylFeedbackBadge {
-                objectName: "vinylRecommendationHide_" + String(root.item.id || "item")
-                enabled: root.enabled
-                revealed: root.feedbackRevealed
-                symbol: "cancel"
-                accessibleName: qsTr("Hide %1").arg(root.item.title)
-                onTriggered: root.submitFeedback("hide")
             }
         }
     }
@@ -403,7 +378,7 @@ KeyboardAction {
     onYChanged: scheduleExposureCheck()
     onWidthChanged: scheduleExposureCheck()
     onHeightChanged: scheduleExposureCheck()
-    onItemChanged: {feedbackError="";scheduleExposureCheck();}
+    onItemChanged: {cardMenu.dismiss();feedbackError="";scheduleExposureCheck();}
     onRecommendationRowChanged: scheduleExposureCheck()
     onHomePageVisibleChanged: scheduleExposureCheck()
     onExposureRevisionChanged: scheduleExposureCheck()

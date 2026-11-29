@@ -40,10 +40,15 @@ TestCase {
         id: factory
         Vinyl.VinylDiscoverPage {width:1200;worldData:world;backdrop:wallpaper;pageFlick:flick;active:false}
     }
+    Component {
+        id: cacheProbe
+        Image { visible: false; cache: true; fillMode: Image.PreserveAspectCrop }
+    }
     property var page
     property var browser
     function init() {
         source.calls=[];source.cancelled=[];world.activated=null;
+        flick.contentY=0;
         page=createTemporaryObject(factory,test);verify(page!==null);
         browser=findChild(page,"vinylDiscoverBrowser");verify(browser!==null);
         page.active=true;
@@ -59,16 +64,26 @@ TestCase {
         return {id:id,kind:"songs",catalogueCard:true,title:"Catalogue song",artist:"Artist",
             source:provider || "kworb",cover:cover===undefined ? "fixture.svg" : cover};
     }
-    function pick(group,key) {
-        var picker=findChild(browser,"discoverFilterPicker");verify(picker!==null);
-        picker.picked(group+"|"+key);
+    function filterPicker() {
+        return findChild(browser,"discoverFilterPicker");
+    }
+    function pickGenre(key) {
+        var picker=filterPicker();verify(picker!==null);
+        var encoded=key==="all" ? "" : "Genre|"+key;
+        var index=picker.options.findIndex(option=>option.key===encoded);
+        verify(index>=0,key+" must be offered by FILTER");
+        picker.choose(index);
+    }
+    function pickList(key) {
+        var index=browser.sourceCatalogs.findIndex(choice=>choice.key===key);
+        verify(index>=0,key+" must be offered by the title picker");
+        browser.chooseCatalog(index);
     }
     function test_one_source_and_raw_activation() {
         compare(browser.posterVisualProfile,"gallery");compare(browser.currentType,"songs");
         verify(findChild(browser,"vinylDiscoverWall").reuseItems);
         compare(browser.sources.length,1,"Discover must have exactly one source");
-        compare(browser.catalogMenuModel.filter(row=>row.key).length,1,"Discover must have exactly one catalogue");
-        compare(browser.currentSource,"Vinyl");compare(browser.currentCatalog.title,"Vinyl");
+        compare(browser.currentSource,"Vinyl");
         compare(last().operation,"browseCatalogue");compare(last().options.catalogueSource,"vinyl");
         compare(last().options.list,"chartWeek");compare(last().options.pageSize,50);
         reply(last(),[entry("one"),entry("two","youtube-music")]);compare(page.items.length,2);verify(browser.exhausted);
@@ -147,6 +162,8 @@ TestCase {
         compare(fallback.radius,fallback.width/2);
         var initials=findChild(record,"vinylArtistInitials");
         verify(initials.visible);compare(initials.text,"BN");
+        var edge=findChild(record,"vinylPortraitEdge");
+        verify(edge.visible);compare(edge.radius,fallback.radius);compare(edge.border.width,1);
 
         const artistTitle = findChild(record, record.objectName + "_captionTitle");
         record.showArtistKindLabel = true;
@@ -164,53 +181,144 @@ TestCase {
         }
         verify(artistDetail.width < artistTitle.width, "the hint reserves room without shifting the detail");
     }
-    function test_list_and_genre_picker_without_language() {
+    function test_artist_scroll_back_keeps_last_good_portrait() {
+        page.parent=flick.contentItem;
+        browser.selectType("artists");
+        var cover=String(Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg"));
+        var wall=findChild(browser,"vinylDiscoverWall");
+        var rowIndex=wall.columnCount+1; // Not the current item, which the grid keeps alive.
+        var items=[];
+        for(var i=0;i<50;i++) {
+            var item=entry("artist-"+i,"kworb",i===rowIndex ? cover : "");
+            item.kind="artists";item.title="Artist "+i;item.artist=item.title;
+            items.push(item);
+        }
+        reply(last(),items);
+        tryVerify(() => wall.itemAtIndex(rowIndex) !== null);
+        var first=wall.itemAtIndex(rowIndex);
+        var image=findChild(first,"vinylArtworkImage");
+        tryCompare(image,"status",Image.Ready);
+        var decodeSize=image.sourceSize;
+        verify(!findChild(first,"vinylArtistInitials").visible);
+        var count=source.calls.length;
+
+        // Force pooling and reuse, and prove a blank artist never inherits the old pixels.
+        flick.contentY=wall.cellHeight*6;
+        tryVerify(() => wall.itemAtIndex(rowIndex) === null);
+        flick.contentY+=wall.cellHeight;
+        tryVerify(function() {
+            for (var j=rowIndex+1;j<items.length;++j) {
+                if(wall.itemAtIndex(j)===first) return true;
+            }
+            return false;
+        },2000,"The originally loaded delegate must be reused for another artist");
+        compare(image.status,Image.Null);
+        verify(findChild(first,"vinylArtistInitials").visible);
+
+        // Exceed Qt's unreferenced pixmap cache with distinct local URLs.
+        // An asynchronous request for a still-pinned pixmap is Ready immediately.
+        var pressure=createTemporaryObject(cacheProbe,test,{sourceSize:decodeSize});
+        var pressureCover=String(Qt.resolvedUrl("../../qml/vinyl/assets/record-ring.svg"));
+        for(var k=0;k<48;k++) {
+            pressure.source=pressureCover+"#"+k;
+            compare(pressure.status,Image.Ready);
+        }
+        var probe=createTemporaryObject(cacheProbe,test,{source:cover,sourceSize:decodeSize,asynchronous:true});
+        compare(probe.status,Image.Ready,"The offscreen artist's decode must survive cache pressure");
+        probe.source="";
+
+        // Simulate a catalogue refresh with no art for this ID. The remembered
+        // source can still draw from the pinned decode; it must not re-resolve.
+        browser.items=browser.items.map((row,j) => j===rowIndex
+            ? Object.assign({},row,{cover:"",raw:Object.assign({},row.raw,{cover:""})}) : row);
+        flick.contentY=0;
+        tryVerify(() => wall.itemAtIndex(rowIndex) !== null);
+        var returning=wall.itemAtIndex(rowIndex);
+        var restored=findChild(returning,"vinylArtworkImage");
+        compare(restored.status,Image.Ready);
+        compare(String(restored.source),cover);
+        verify(!findChild(returning,"vinylArtistInitials").visible);
+        compare(source.calls.length,count);
+    }
+    function test_filter_offers_genre_only() {
+        var row=findChild(browser,"discoverFilterLabel").parent;
+        var pickers=row.children.filter(child=>typeof child.choose==="function");
+        compare(pickers.length,1,"Discover must have one FILTER pill");
+        var genre=filterPicker();
+        verify(genre!==null && genre.visible);
+        verify(!genre.options.some(choice=>choice.header==="List"
+            || (choice.key || "").startsWith("List|")),"FILTER must not contain a List section or choices");
+        compare(genre.label,"Genre");
+        compare(genre.options.map(choice=>choice.text),["All","Pop","Rock","Hip-hop","R&B","Indie",
+            "Electronic","Dance","Metal","Jazz","Classical","Soul","Folk","Punk","Alternative",
+            "K-pop","J-pop","Latin","Reggae","Blues","Country","Soundtrack","Lo-fi","Ambient"]);
+        compare(genre.current.text,"All");
+    }
+    function test_title_menu_selects_list_and_preserves_genre_per_kind() {
+        var title=findChild(browser,"vinylDiscoverHeadingTitle");
         var byline=findChild(browser,"vinylDiscoverHeadingProvider");
-        compare(byline.text,"This week");
-        compare(browser.filterGroups.map(group=>group.group),["List","Genre"]);
-        compare(browser.filterGroups[0].options.map(choice=>choice.label),["This week","Popular","New"]);
-        compare(browser.filterGroups[1].options.length,24);
-        verify(browser.filterMenuModel.some(row=>row.key==="Genre|all" && row.text==="All"));
-        verify(!browser.filterMenuModel.some(row=>row.header==="Language"));
-        pick("Genre","metal");compare(last().options.list,"chartWeek");compare(last().options.genre,"metal");
-        compare(browser.filters.Genre,"metal");
-        pick("List","popular");compare(last().options.list,"popular");compare(last().options.genre,"metal");
+        compare(title.text,"Vinyl");compare(byline.text,"This week");
+        pickGenre("metal");compare(last().options.list,"chartWeek");compare(last().options.genre,"metal");
+        var trigger=findChild(browser,"vinylDiscoverCategoryPicker");
+        verify(trigger.visible && trigger.enabled);
+        mouseClick(trigger);
+        tryCompare(browser,"catalogMenuOpen",true);
+        var menu=findChild(browser,"discoverCatalogMenu");
+        verify(menu.visible);
+        var list=menu.children.find(child=>child instanceof ListView);
+        compare(list.model.map(choice=>choice.text),["This week","Popular","New"]);
+        tryCompare(list,"activeFocus",true);
+        compare(list.currentIndex,0);
+        var popular=findChild(menu,"vinylDiscoverCategory_popular");
+        verify(popular!==null && popular.visible);
+        mouseClick(popular);
+        tryCompare(browser,"catalogMenuOpen",false);
+        compare(last().options.list,"popular");compare(last().options.genre,"metal");
         compare(byline.text,"Popular");
-        pick("List","new");compare(last().options.list,"new");compare(last().options.genre,"metal");
+        pickList("new");compare(last().options.list,"new");compare(last().options.genre,"metal");
         compare(byline.text,"New");
-        pick("Genre","rock");compare(last().options.list,"new");compare(last().options.genre,"rock");
-        compare(browser.filters.List,"new");compare(browser.filters.Genre,"rock");
-        browser.selectType("albums");compare(last().options.list,"chartWeek");
+        pickGenre("rock");compare(last().options.list,"new");compare(last().options.genre,"rock");
+        browser.selectType("albums");compare(last().options.list,"chartWeek");compare(last().options.genre,"all");
+        pickList("popular");pickGenre("jazz");
         browser.selectType("songs");compare(last().options.list,"new");compare(last().options.genre,"rock");
-        pick("Genre","all");compare(last().options.list,"new");compare(last().options.genre,"all");
+        compare(byline.text,"New");compare(filterPicker().current.text,"Rock");
+        pickList("chartWeek");compare(last().options.list,"chartWeek");compare(last().options.genre,"rock");
+        compare(byline.text,"This week");
+        pickList("new");
+        filterPicker().clearSelection();
+        compare(last().options.list,"new");compare(last().options.genre,"all");
+        compare(filterPicker().current.text,"All");
+        browser.selectType("albums");compare(last().options.list,"popular");compare(last().options.genre,"jazz");
+        compare(byline.text,"Popular");compare(filterPicker().current.text,"Jazz");
+        pickGenre("all");compare(last().options.list,"popular");compare(last().options.genre,"all");
     }
     function test_missing_key_is_plain_retry_and_does_not_block_other_lists() {
         for (var list of ["chartWeek", "new", "popular"]) {
-            pick("List",list);
+            pickList(list);
             if (list!=="popular") {
                 reply(last(),[entry(list)]);
                 compare(page.items.length,1);verify(!browser.pageFailed);verify(!browser.bannerVisible);
-                pick("Genre","metal");
+                pickGenre("metal");
             }
             var request=last();
             source.completed(request.lane,request.id,null,"Vinyl's catalogue key is missing");
             verify(browser.pageFailed);verify(browser.pageRetryable);compare(browser.bannerText,"Try again.");
             browser.retryPage();verify(last().id>request.id);compare(last().options.list,list);
-            pick("Genre","all");
+            pickGenre("all");
         }
     }
     function test_uncached_genre_page_explains_partial_results() {
-        pick("Genre","metal");
+        pickGenre("metal");
         var request=last();
         source.completed(request.lane,request.id,{version:1,kind:"songs",source:"vinyl",list:"chartWeek",
             genre:"metal",items:[],complete:true,genresPending:true},"");
         verify(!browser.pageFailed);
         verify(browser.bannerText.indexOf("Genre results may be incomplete")>=0);
-        pick("Genre","metal");reply(last(),[entry("metal")]);
+        pickGenre("metal");reply(last(),[entry("metal")]);
         compare(page.items.length,1);verify(!browser.bannerVisible);
     }
     function test_art_updates_same_cards_and_stale_notice() {
-        pick("List","popular");
+        pickList("popular");
         var items=[];
         for(var i=0;i<40;i++) items.push(entry("song-"+i,"lastfm",""));
         reply(last(),items,null,true);
@@ -255,7 +363,7 @@ TestCase {
         tryCompare(artwork,"status",Image.Ready);
     }
     function test_next_page_cancels_art() {
-        pick("List","popular");
+        pickList("popular");
         reply(last(),[entry("one","lastfm","")],{offset:12});
         tryVerify(function(){return last().operation==="resolveCatalogueArt";});
         var art=last();
@@ -284,7 +392,7 @@ TestCase {
         verify(browser.exhausted);
     }
     function test_duplicate_continuation_can_advance_cursor() {
-        pick("List","popular");
+        pickList("popular");
         reply(last(),[entry("one")],{offset:12});
         browser.requestPage();compare(last().options.cursor.offset,12);
         reply(last(),[entry("one")],{offset:24});
@@ -295,7 +403,7 @@ TestCase {
     }
     function test_missing_album_art_does_not_schedule_lookup() {
         browser.selectType("albums");
-        pick("List","popular");
+        pickList("popular");
         var call=last();
         var album=entry("album","lastfm","");
         album.kind="albums";

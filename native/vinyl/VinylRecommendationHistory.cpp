@@ -2,6 +2,7 @@
 #include "VinylRecommendationIdentity.h"
 #include "account/ActivityStore.h"
 #include "account/HistoryStore.h"
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -41,6 +42,84 @@ VinylRecommendationHistory::Inputs VinylRecommendationHistory::capture(ActivityS
     if(history)inputs.chronology=history->records();
     return inputs;
 }
+QVariantMap VinylRecommendationHistory::projectLibrary(const Inputs &inputs) {
+    auto snapshot=QVariantMap{{"ok",inputs.healthy},{"enabled",inputs.enabled},{"chronology",QVariantList()}};
+    if(!inputs.enabled || !inputs.healthy) return snapshot;
+    QHash<QString,QPair<qint64,qint64>> ranges;
+    for(const auto &value:inputs.chronology) {
+        const auto record=value.toMap();
+        if(record.value("kind")=="music")ranges.insert(record.value("id").toString(),
+            {record.value("firstActivityAt").toLongLong(),record.value("lastActivityAt").toLongLong()});
+    }
+    if(ranges.isEmpty())return snapshot;
+
+    const auto facts=inputs.activityDatabase.isEmpty()?inputs.inMemoryFacts:ActivityStore::readHistoryProjectionFacts(inputs.activityDatabase);
+    QHash<QString,QVariantMap> latest, starts;
+    for(const auto &fact:facts) {
+        if(fact.value("world")!="vinyl" || fact.value("kind")!="music" || fact.value("syncable").toBool()
+            || fact.value("_trackerOrigin")!="native_local") continue;
+        const auto id=fact.value("itemKey").toString();
+        const auto range=ranges.constFind(id);
+        if(range==ranges.cend())continue;
+        if(fact.value("type")=="music_action" && fact.value("action")=="start") {
+            starts.insert(fact.value("sessionId").toString(),fact);
+            continue;
+        }
+        if(fact.value("type")!="playback_delta" || fact.value("activeMs").toLongLong()<=0)continue;
+        const auto start=fact.value("startAtMs").toLongLong(), end=fact.value("endAtMs").toLongLong();
+        if(start<=inputs.resetAt || start<range->first || end>range->second)continue;
+        // Deltas only persist after the playback tracker's ten-second gate.
+        // An unqualified EOF may update HistoryStore, but cannot reorder this row.
+        if(end>latest.value(id).value("endAtMs").toLongLong())latest.insert(id,fact);
+    }
+    QList<QVariantMap> records;
+    for(auto it=latest.cbegin();it!=latest.cend();++it) {
+        const auto &fact=it.value();
+        auto record=fact.value("musicTrack").toMap();
+        if(record.isEmpty()) {
+            // Older Vinyl deltas kept only title/album. Recover the exact
+            // recording from the matching start fact, never by title matching.
+            const auto start=starts.value(fact.value("sessionId").toString());
+            if(start.value("itemKey")==it.key()) {
+                const auto ref=readRef(start.value("entityRef"));
+                if(ref && ref->kind()==CanonicalEntityKind::Recording) {
+                    const auto provider=ref->providerRef();
+                    if(provider && provider->providerId().value()=="youtube-music") {
+                        record["origin"]="youtube-music";record["videoId"]=provider->itemId().value();
+                    }
+                }
+                const auto release=readRef(start.value("releaseRef"));
+                if(release && release->kind()==CanonicalEntityKind::Release) {
+                    const auto provider=release->providerRef();
+                    if(provider && provider->providerId().value()=="youtube-music")record["browseId"]=provider->itemId().value();
+                }
+                QStringList artists;
+                const auto names=start.value("artistNames").toMap();
+                for(const auto &artistValue:start.value("artistRefs").toList()) {
+                    const auto artist=readRef(artistValue);
+                    if(!artist)continue;
+                    const auto provider=artist->providerRef();
+                    if(!provider)continue;
+                    const auto name=names.value(provider->itemId().value()).toString();
+                    if(!name.isEmpty())artists.append(name);
+                }
+                record["artist"]=artists.join(QStringLiteral(" · "));
+                record["seconds"]=start.value("durationMs").toDouble()/1000;
+            }
+        }
+        record["kind"]="music";record["id"]=it.key();record["lastActivityAt"]=fact.value("endAtMs");
+        record["title"]=fact.value("title");record["albumTitle"]=fact.value("itemLabel");record["cover"]=fact.value("cover");
+        records.append(record);
+    }
+    std::sort(records.begin(),records.end(),[](const auto &a,const auto &b) {
+        const auto left=a.value("lastActivityAt").toLongLong(),right=b.value("lastActivityAt").toLongLong();
+        return left!=right ? left>right : a.value("id").toString()<b.value("id").toString();
+    });
+    QVariantList chronology;
+    for(const auto &record:records)chronology.append(record);
+    snapshot["chronology"]=chronology;
+    return snapshot;
+}
 QVariantMap VinylRecommendationHistory::project(ActivityStore *activity,HistoryStore *history,
                                                const QVariantList &catalogueRows,qint64 nowMs) {
     return project(capture(activity,history),catalogueRows,nowMs);
@@ -50,7 +129,7 @@ QVariantMap VinylRecommendationHistory::project(const Inputs &inputs,const QVari
     if(nowMs<=0||!inputs.healthy)return emptyProjection(false,true);
     struct Session {
         QString id,item,origin="unknown",outcome;
-        QVariantMap recording;
+        QVariantMap recording,artistNames;
         QVariantList contexts;
         QList<QPair<qint64,qint64>> intervals;
         qint64 at=0,outcomeAt=0,position=0;
@@ -111,8 +190,19 @@ QVariantMap VinylRecommendationHistory::project(const Inputs &inputs,const QVari
                 session.contexts.append(context->toJson().toVariantMap());
         };
         addContext(fact.value("releaseRef"),CanonicalEntityKind::Release);
-        for(const auto &artist:fact.value("artistRefs").toList())addContext(artist,CanonicalEntityKind::Artist);
         const auto action=fact.value("action").toString();
+        const auto names=fact.value("artistNames").toMap();
+        for(const auto &artist:fact.value("artistRefs").toList()) {
+            addContext(artist,CanonicalEntityKind::Artist);
+            if(action!="start")continue;
+            const auto artistRef=readRef(artist);
+            if(!artistRef||artistRef->kind()!=CanonicalEntityKind::Artist)continue;
+            const auto provider=artistRef->providerRef();
+            if(!provider||provider->providerId().value()!="youtube-music")continue;
+            const auto id=provider->itemId().value();
+            const auto name=VinylRecommendationIdentity::artistDisplayName(names.value(id),id);
+            if(!name.isEmpty())session.artistNames.insert(id,name);
+        }
         if(action=="start")session.started=true;
         else if(session.outcome.isEmpty() || at<session.outcomeAt) {
             session.outcome=action;session.outcomeAt=at;session.position=fact.value("positionMs").toLongLong();
@@ -137,6 +227,7 @@ QVariantMap VinylRecommendationHistory::project(const Inputs &inputs,const QVari
         }
         if(qualified>=10000 && session.started && session.origin=="manual")++manual;
         output.append(QVariantMap{{"sessionId",session.id},{"recording",session.recording},{"entities",session.contexts},
+            {"artistNames",session.artistNames},
             {"atMs",session.at},{"qualifiedMs",qualified},{"origin",session.started?session.origin:"unknown"},
             {"outcome",session.started?session.outcome:QString()},{"outcomeAtMs",session.outcomeAt},{"positionMs",session.position}});
     }

@@ -147,7 +147,7 @@ Item {
                         width: parent.width-18
                         text: line.modelData.text
                         textFormat: Text.PlainText
-                        color: line.isPlayingCue?theme.ink:theme.inkDimmer
+                        color: line.isPlayingCue || !root.pageData.timedLyrics ? theme.ink : theme.inkDim
                         font.family: root.lyricFontFamily
                         font.pixelSize: root.width<300?16:18
                         font.weight: Font.Medium

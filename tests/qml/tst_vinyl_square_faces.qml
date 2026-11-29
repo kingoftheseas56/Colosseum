@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../qml/vinyl" as Vinyl
+import "../../qml" as House
 
 TestCase {
     id: test
@@ -11,6 +12,7 @@ TestCase {
 
     readonly property url cover: Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg")
     QtObject { id: playback; property var playingTrack: null }
+    House.Theme { id: theme }
     QtObject {
         id: world
         property QtObject session: playback
@@ -51,8 +53,8 @@ TestCase {
         return [
             {tag:"song", kind:"songs", pieces:3, detail:"Fixture artist"},
             {tag:"album", kind:"albums", pieces:3, detail:"Fixture artist · 1977"},
-            {tag:"artist", kind:"artists", pieces:2, detail:""},
-            {tag:"station", kind:"radio", pieces:3, detail:"Keeps going"},
+            {tag:"artist", kind:"artists", pieces:3, detail:""},
+            {tag:"station", kind:"radio", pieces:3, detail:""},
             {tag:"mix", kind:"mixes", pieces:6, detail:"Made for you"}
         ];
     }
@@ -84,6 +86,13 @@ TestCase {
         compare(artwork.asynchronous, true);
         compare(artwork.sourceSize.width, Math.ceil(artwork.width * card.Screen.devicePixelRatio));
         verify(!findChild(art, "vinylArtworkFallback").visible);
+        const edge = findChild(art, "vinylPortraitEdge");
+        compare(edge.visible, data.kind === "artists");
+        if (edge.visible) {
+            compare(edge.border.width, 1);
+            compare(edge.border.color, theme.edge);
+            compare(edge.radius, 98);
+        }
         compare(findChild(card, "testCard_artRing"), null);
         tryCompare(card, "hovered", false);
         tryVerify(() => painted(card) === data.pieces);
@@ -95,6 +104,11 @@ TestCase {
     function test_hintAndActions_data() {
         return test_restingFamily_data();
     }
+    function exposedBadges(node) {
+        if (!node.visible || node.opacity === 0) return 0;
+        if (node instanceof Vinyl.VinylFeedbackBadge) return 1;
+        return node.children.reduce((count, child) => count + exposedBadges(child), 0);
+    }
     function test_hintAndActions(data) {
         const card = make(data.kind);
         const tile = findChild(card, "testCard_tile");
@@ -102,6 +116,7 @@ TestCase {
         mouseMove(card, 30, 30);
         tryVerify(() => hint.item !== null);
         tryCompare(hint.item, "opacity", 1);
+        compare(exposedBadges(card), 0, "The hint is the only visible action cue");
         const ring = findChild(card, "testCard_artRing");
         verify(ring !== null);
         compare(ring.color.a, 0);
@@ -113,6 +128,16 @@ TestCase {
         compare(hint.item.children[0].text, card.opensPage ? "→" : "▶");
         mouseClick(hint);
         compare(world.activations, 1, "The footer hint shares the primary card action");
+        mouseClick(card, 30, 30, Qt.RightButton);
+        const menu = findChild(card, "vinylCardContextMenu");
+        verify(menu); tryCompare(menu, "opened", true);
+        compare(menu.count, 1);
+        compare(menu.itemAt(0).text, "Pin");
+        mouseClick(menu.itemAt(0));
+        tryCompare(menu, "opened", false);
+        verify(world.pinned);
+        compare(world.activations, 1, "Pin never activates the card");
+        test.forceActiveFocus();
         mouseMove(test, 780, 680);
         tryCompare(hint, "item", null);
         card.reducedMotion = true;

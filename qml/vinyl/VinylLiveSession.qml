@@ -10,6 +10,7 @@ Item {
     objectName: "vinylLiveSession"
     property bool deferInitialRestore: false
     signal playbackDiscontinuity(real seconds)
+    signal resolverInstallationRequired()
     property var emptyEdition: ({id:"", name:"", title:"", artist:"", artists:[], artistIds:[], year:"", cover:"", about:"", discs:[[]], credits:[]})
     property var shownEdition: emptyEdition
     readonly property var activeQueueRow: queueIndex>=0 && queueIndex<queue.length ? queue[queueIndex] : null
@@ -28,6 +29,55 @@ Item {
     readonly property int playingIndex: activeQueueRow ? activeQueueRow.trackIndex : -1
     readonly property var tracks: shownEdition.discs[shownDisc] || []
     readonly property var playingTrack: (playingEdition.discs[playingDisc] || [])[playingIndex] || ({title:"", seconds:0})
+    // The album under the playing song. Catalogue rows are often filed under a
+    // single or have no album, so YouTube Music's own answer for the recording
+    // replaces a single-like name once it arrives; playback never waits for it.
+    property var songAlbums: ({})
+    property int songAlbumRevision: 0
+    property int songAlbumRequest: -1
+    property string songAlbumVideo: ""
+    readonly property var playingAlbum: { songAlbumRevision; return albumFor(playingEdition, playingTrack); }
+    function albumTitleKey(text) {
+        return String(text || "").toLowerCase().replace(/[(\[][^)\]]*[)\]]/g," ")
+            .replace(/\s+(?:feat|ft|featuring)\.?\s+.*$/,"").replace(/\s+-\s+.*$/,"").replace(/[^a-z0-9]+/g," ").trim();
+    }
+    function albumNeedsLookup(edition, track) {
+        if(!edition || !track || edition.origin!=="youtube-music" || !/^[A-Za-z0-9_-]{11}$/.test(String(track.videoId || ""))) return false;
+        var type=String(edition.sourceAlbum && edition.sourceAlbum.type || "");
+        return type==="Song" || type==="Playlist" || type==="Single" || type==="EP"
+            || albumTitleKey(edition.name)===albumTitleKey(track.title);
+    }
+    function albumFor(edition, track) {
+        var own={name:String(edition && edition.name || ""),browseId:String(edition && edition.browseId || ""),external:false};
+        if(!albumNeedsLookup(edition,track)) return own;
+        var found=songAlbums[track.videoId];
+        if(found && found.name) return {name:found.name,browseId:found.browseId || "",external:true};
+        var type=String(edition.sourceAlbum && edition.sourceAlbum.type || "");
+        if(type==="Song" || type==="Playlist")
+            return {name:String(track.albumName || ""),browseId:String(track.albumBrowseId || ""),external:true};
+        return own;
+    }
+    function requestPlayingAlbum() {
+        var track=playingTrack, video=String(track && track.videoId || "");
+        if(shuttingDown || !profileActive || !source || typeof source.request!=="function" || !albumNeedsLookup(playingEdition,track)) return;
+        if(songAlbums[video] !== undefined) {applyAlbumCorrection(video);return;}
+        if(songAlbumRequest>=0 && songAlbumVideo===video) return;
+        songAlbumVideo=video;
+        songAlbumRequest=source.request("song-album","songAlbum",video);
+    }
+    function applyAlbumCorrection(video) {
+        var found=songAlbums[video];
+        if(found && found.name && typeof backend.setAlbumCorrection==="function") backend.setAlbumCorrection(video,found.name);
+    }
+    function acceptSongAlbum(id, data, failure) {
+        if(id<0 || id!==songAlbumRequest) return;
+        songAlbumRequest=-1;
+        if(failure || !data || data.videoId!==songAlbumVideo) return;
+        var next=Object.assign({},songAlbums);
+        var album=data.album;
+        next[data.videoId]=album && typeof album.name==="string" && album.name.length ? {name:album.name,browseId:String(album.browseId || "")} : {};
+        songAlbums=next;songAlbumRevision++;applyAlbumCorrection(data.videoId);
+    }
     readonly property var queue: backend.rows
     readonly property int queueIndex: backend.activeIndex
     readonly property bool canPrevious: queueIndex>0 || (queueIndex>=0 && repeatMode==="all")
@@ -49,6 +99,8 @@ Item {
     readonly property real measuredDuration: backend.duration
     readonly property real duration: backend.duration
     property alias paused: backend.paused
+    property alias volume: backend.volume       // 0..100 linear, like the other house players
+    property alias mute: backend.mute
     readonly property string sourceState: backend.sourceState
     function tracePlaybackPhase(phase) {
         if(typeof CatalogueTraceEnabled==="undefined" || !CatalogueTraceEnabled)return;
@@ -62,6 +114,7 @@ Item {
         root.tracePlaybackPhase("active-song");
         // Native queue/state notifications settle before capturing the new occurrence.
         Qt.callLater(root.snapshot);
+        Qt.callLater(root.requestPlayingAlbum);
     }
     readonly property real lastPlaybackAtMs: Number(backend.lastPlaybackAtMs)||0
     readonly property var radioContext: plainData(backend.radioContext) || ({})
@@ -72,6 +125,26 @@ Item {
         : backend.qualityLabel
     readonly property string error: backend.error
     readonly property string skippedNotice: backend.skippedNotice
+    // One-time notices (skipped track, video trouble) show for a few seconds and go;
+    // a notice is an event, never a standing caption.
+    property string notice: ""
+    property int noticeDuration: 4000
+    property string lastVideoNotice: ""
+    function showNotice(text) {
+        if(!text) return;
+        notice=text;
+        noticeTimer.interval=noticeDuration;
+        noticeTimer.restart();
+    }
+    Timer { id: noticeTimer; objectName: "vinylNoticeTimer"; onTriggered: root.notice="" }
+    Connections {
+        target: backend
+        function onSkippedNoticeChanged() { root.showNotice(backend.skippedNotice); }
+        function onStateChanged() {
+            var video=backend.videoError;
+            if(video!==root.lastVideoNotice) { root.lastVideoNotice=video;root.showNotice(video); }
+        }
+    }
     property string browseError: ""
     property bool browsing: false
     property var results: []
@@ -254,10 +327,15 @@ Item {
     function toggleSongSaved(row) {return personalCommand("saveSong",{row:row,saved:!songSaved(row)}).ok;}
     function togglePlayingSongSaved() {return toggleSongSaved(playingPersonalRow);}
     function addPlayingSongToPlaylist() {addRowsToPlaylist([playingPersonalRow]);}
-    function addRowsToPlaylist(rows) {
-        if(!personalEnabled || !rows || !rows.length)return;
-        if(rows.some(row=>!personalRowAvailable(row))) {personalError="Some selected songs are unavailable. Add the available songs individually.";return;}
-        personalError="";playlistAddRequested(rows);
+    function addRowsToPlaylist(rows, allowUnavailable) {
+        if (!personalEnabled || !rows || !rows.length) return;
+        const available = rows.filter(row => personalRowAvailable(row));
+        if (!available.length || (!allowUnavailable && available.length !== rows.length)) {
+            personalError = qsTr("The selected songs are unavailable.");
+            return;
+        }
+        personalError = available.length === rows.length ? "" : qsTr("Unavailable tracks were left out of the playlist selection.");
+        playlistAddRequested(available);
     }
     function shownTrackRow(index) {return index>=0 && index<tracks.length ? rowFor(shownEdition,shownDisc,index) : null;}
     function shownAlbumRows() {return editionRows(shownEdition);}
@@ -290,6 +368,7 @@ Item {
         preferences: root.activityPreferences
         profileScope: typeof VinylProfileScope !== "undefined" ? VinylProfileScope : "local-test"
         onPlaybackRequested: root.playbackRequested()
+        onResolverInstallationRequired: root.resolverInstallationRequired()
         onPlaybackEnding: natural => root.activityEnd(natural)
         onDiscontinuity: seconds => {
             root.activityDiscontinuity(seconds);
@@ -316,9 +395,23 @@ Item {
             var row=queue[queueIndex];if(!row) return;
             activitySessionId=activitySink.newSessionId();
             activityMusicIdentity=backend.listeningIdentity();activityMusicOrigin=backend.listeningOrigin;
+            var album=playingEdition.sourceAlbum || {}, track=playingTrack;
+            var rawEdition=albumEdition(album,playingEdition.id);
+            var rawTrack=rawEdition && (rawEdition.tracks || []).find(t=>t.id===row.trackId) || {};
+            // This compact, local-only payload travels with the qualified delta,
+            // not with a click or a song that merely started loading.
+            var videoIdPattern=/^[A-Za-z0-9_-]{11}$/;
+            var localPath=String(track.localPath || ""), browseId=String(album.browseId || ""), cover=String(playingEdition.cover || "");
+            var musicTrack={origin:playingEdition.origin === "youtube-music" ? "youtube-music" : "local",
+                artist:String(track.artist || (track.artists || []).join(" · ")).slice(0,1024),
+                browseId:browseId.length<=512 ? browseId : "",
+                videoId:videoIdPattern.test(track.videoId || "") ? track.videoId : "",
+                audioVideoId:videoIdPattern.test(rawTrack.audioVideoId || "") ? rawTrack.audioVideoId : "",
+                localPath:localPath.length<=4096 ? localPath : "", seconds:Math.max(0,Number(track.seconds) || 0)};
             activityRecorder.begin({world:"vinyl",kind:"music",titleKey:row.albumId,
                 itemKey:JSON.stringify([row.albumId,row.editionId,row.discIndex,row.trackIndex,row.trackId]),
-                title:playingTrack.title,itemLabel:playingEdition.name,cover:"",syncable:false,source:"vinyl_session"},activitySessionId);
+                title:track.title,itemLabel:playingEdition.name,cover:cover.length<=4096 ? cover : "",
+                musicTrack:musicTrack,syncable:false,source:"vinyl_session"},activitySessionId);
             backend.beginListeningFacts();activityActive=true;activityDiscontinuity(position);
             recordMusicAction("start");
             activityRecorder.playbackStateChanged(!paused,Math.round(position*1000),Math.round(duration*1000));
@@ -403,7 +496,9 @@ Item {
     }
     readonly property bool hasLyrics: lyrics.length > 0
     readonly property bool hasNotes: Object.keys(notes).length > 0
-    readonly property bool hasVideo: backend.hasVideo
+    // The related-video lookup can finish before the audio opens. The HUD
+    // must not offer a switch until the backend can preserve the current audio.
+    readonly property bool hasVideo: backend.hasVideo && backend.loaded
     readonly property bool torrentAvailable: backend.torrentAvailable
     readonly property bool torrentBusy: backend.torrentBusy
     readonly property string torrentError: backend.torrentError
@@ -480,6 +575,7 @@ Item {
     signal artistRequested(string name)
     signal queueRequested()
     signal playbackRequested()
+    signal audioResumeRequested()
     function artwork(url) { return url || ""; }
     function formatTime(seconds) {
         seconds = Math.max(0, Math.floor(seconds || 0));
@@ -525,6 +621,7 @@ Item {
     function resumeLyrics() { reading.resumeLyrics(); }
     function retryLyrics() { lyricService.retry(); }
     function toggleVideo() { backend.toggleVideo(); }
+    // Not reachable from the player bar any more (Tankorent is per album); kept for the explicit-torrent tests.
     function findTorrent() { backend.findTorrent(); }
     function cancelTorrent() { backend.cancelTorrent(); }
     function selectYouTube() { backend.selectYouTube(); }
@@ -585,6 +682,7 @@ Item {
             videoId:typeof t.videoId==="string" ? t.videoId : "",
             artists:(t.artists || artists).slice(),artistIds:(t.artistIds || []).slice(),
             available:t.available!==false,localPath:t.localPath || "",externalIds:t.externalIds || {},
+            albumName:typeof t.albumName==="string" ? t.albumName : "",albumBrowseId:typeof t.albumBrowseId==="string" ? t.albumBrowseId : "",
             disc:d,number:t.number || 0,lyrics:t.lyrics,notes:t.notes,credits:t.credits})));
         var seconds=ts.reduce((n,t)=>n+(Number(t.seconds)||0),0);
         return {id:edition.id || album.id,albumId:album.id,browseId:album.browseId || album.id,origin:album.origin || "local",
@@ -782,6 +880,10 @@ Item {
         if (!source) {browseError="Local audio is unavailable.";return;}
         refreshSource();browseError=""; browsing=true; browseOperation="album";browseValue=browseId;
         browseRequest=source.request("browse","album",browseId);
+        if (browseRequest < 0) {
+            browsing = false;
+            browseError = qsTr("This album could not be requested. Select it again to retry.");
+        }
     }
     function updateShownSaved() {
         var selected=library.find(entry=>entry.id===shownAlbumId);
@@ -860,7 +962,10 @@ Item {
     }
     property var downloadStore: typeof Download!=="undefined" ? Download : null
     readonly property int downloadRevision: downloadStore ? Number(downloadStore.queueRevision) || 0 : 0
+    // Write-only trigger: a download status is a one-time notice in the bar's
+    // notice slot (it clears itself), never a standing caption.
     property string downloadNotice: ""
+    onDownloadNoticeChanged: if(downloadNotice){showNotice(downloadNotice);downloadNotice="";}
     function canDownloadSong(album,index) {
         var track=(album && album.tracks || [])[index];
         return profileActive && !shuttingDown && !!profileScope && !!downloadStore
@@ -979,7 +1084,11 @@ Item {
         if(waiting){backend.continueRadio();snapshot();}
         return true;
     }
-    function togglePause() {if(playingIndex>=0) paused=!paused;}
+    function togglePause() {
+        if (playingIndex < 0 || !profileActive || shuttingDown) return;
+        if (paused && loaded) audioResumeRequested();
+        paused = !paused;
+    }
     function shuffle() { startQueue(0,true); }
     function startQueue(index,shuffleOrder) {
         if(shuttingDown || !profileActive) return;
@@ -1173,6 +1282,11 @@ Item {
         resetting=false;
         if(source && source.setAlbums) source.setAlbums([]);
     }
+    function pauseForAudioHandoff() {
+        if (shuttingDown || !profileActive) return;
+        cancelQueueRequest();
+        paused = true;
+    }
     function suspendPlayback(reason) {if(shuttingDown || !profileActive) return;snapshot();backend.suspend();cancelQueueRequest();}
     function shutdown() {
         if(shuttingDown) return;
@@ -1198,6 +1312,7 @@ Item {
             data=root.plainData(data);
             if(lane.indexOf("search-")===0){root.acceptCataloguePage(lane,id,data,failure);return;}
             if(lane==="playlist-page"){root.acceptPlaylistPage(id,data,failure);return;}
+            if(lane==="song-album"){root.acceptSongAlbum(id,data,failure);return;}
             if(lane.indexOf("discover-")===0){root.acceptDiscovery(lane,id,data,failure);return;}
             if (lane==="browse" && id>=0 && id===root.browseRequest) {
                 root.browseRequest=-1;root.browseError=failure;

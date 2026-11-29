@@ -54,11 +54,11 @@ QVariantMap inspectMusic(const QStringList &inputs, bool folders, const std::ato
             const auto canonical=file.canonicalFilePath();
             if(file.isSymLink()||visited.contains(canonical))continue;visited.insert(canonical);
             const auto children=QDir(path).entryInfoList(QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden,QDir::Name);
-            for(const auto &child:children)if(!child.isSymLink()&&(child.isDir()||audioExtensions.contains(child.suffix().toLower())||child.fileName().endsWith(".vinyl.json",Qt::CaseInsensitive)))pending.append(child.absoluteFilePath());
+            for(const auto &child:children)if(!child.isSymLink()&&(child.isDir()||VinylLocalSource::isAudioSuffix(child.suffix())||child.fileName().endsWith(".vinyl.json",Qt::CaseInsensitive)))pending.append(child.absoluteFilePath());
             continue;
         }
         const auto problem=fileError(path);if(!problem.isEmpty()){errors.append(problem);continue;}
-        if(!audioExtensions.contains(file.suffix().toLower())&&!file.fileName().endsWith(".vinyl.json",Qt::CaseInsensitive)){
+        if(!VinylLocalSource::isAudioSuffix(file.suffix())&&!file.fileName().endsWith(".vinyl.json",Qt::CaseInsensitive)){
             errors.append(QStringLiteral("Unsupported audio file type: %1").arg(file.fileName()));continue;
         }
         const auto canonical=file.canonicalFilePath(),key=VaultIdentity::normalizePath(canonical);
@@ -105,6 +105,10 @@ QVariantMap organizeAlbum(QVariantMap album, QVariantList tracks) {
     const QVariantMap edition{{"id",editionId},{"title","Local files"},{"tracks",tracks},{"discs",discs}};
     album["tracks"]=tracks;album["discs"]=discs;album["editions"]=QVariantList{edition};return album;
 }
+}
+
+bool VinylLocalSource::isAudioSuffix(const QString &suffix) {
+    return audioExtensions.contains(suffix.toLower());
 }
 
 VinylLocalSource::~VinylLocalSource() {

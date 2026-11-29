@@ -26,6 +26,15 @@ TestCase {
             property int artistSearchSubmitCalls: 0
             property int refreshCalls: 0
             property var activatedItem: null
+            property var radioItem: null
+            property var feedbackCall: null
+            property bool pinned: false
+            function radioHomeItem(item) { radioItem=item; }
+            function recommendationProfileGeneration() { return 4; }
+            function recommendationArtistRef(item) { return item.ref; }
+            function setRecommendationFeedback(ref,action,generation) { feedbackCall={ref:ref,action:action,generation:generation}; return true; }
+            function pinCrateItem(item,value) { pinned=value; }
+            function isCratePinned(item) { return pinned; }
             function artistOptions(query) { return []; }
             function setArtistSearchQuery(value) { pickerQuery=value; }
             function submitArtistSearch() { artistSearchSubmitCalls++; }
@@ -106,7 +115,8 @@ TestCase {
                 verify(p.y>=host.worldScroll.y-1 && p.y+it.height<=fold+1,name+" must lie fully inside the visible page")
             })
             verify(item("vinylPickerSkip")===null,"artist onboarding has no Skip action")
-            verify(!item("vinylPickerDone").enabled,"Done stays disabled until five artists are selected")
+            verify(!item("vinylPickerDone").enabled,"An empty draft cannot be saved")
+            verify(item("vinylPickerCancel").visible)
         }
         tryVerify(function(){return Math.abs(host.worldScroll.contentY-world.pickerParkY)<1})
         verify(item("vinylTastePicker").visible)
@@ -160,7 +170,7 @@ TestCase {
         search.text=""
         host.worldData.setPickerQuery("")
         var status=item("vinylPickerStatus")
-        compare(status.text,"0 of 5 artists selected.","the picker shows progress below its five artist minimum")
+        compare(status.text,"0 artists selected.")
         var done=selectFiveArtists(picker)
         compare(status.text,"5 artists selected.")
         var extra=uniqueOfferedArtists(picker).find(function(artist) {
@@ -170,7 +180,7 @@ TestCase {
         picker.toggleArtist(extra)
         compare(picker.selected.length,6)
         compare(status.text,"6 artists selected.","the picker does not imply five is a selection cap")
-        verify(done.enabled,"Done stays enabled above the five artist minimum")
+        verify(done.enabled,"The optional picker also accepts larger selections")
         picker.toggleArtist(extra)
         compare(picker.selected.length,5)
         mouseClick(done)
@@ -209,17 +219,19 @@ TestCase {
         compare(picker.selected.length,0)
         compare(host.worldData.picks.length,0,"draft selections do not cross profiles")
     }
-    function test_doneRequiresFiveAndDiscoverRemainsAccessible() {
+    function test_doneAcceptsOneAndDiscoverRemainsAccessible() {
         verify(host.worldData!==undefined)
-        var world=item("vinylWorld");verify(item("vinylTastePicker").visible)
+        var world=item("vinylWorld"), picker=item("vinylTastePicker")
+        verify(picker.visible)
         var done=item("vinylPickerDone")
-        verify(done!==null && !done.enabled,"Done is gated below five artists")
+        verify(done!==null && !done.enabled,"An empty draft cannot be saved")
         world.setTab("discover");compare(world.currentTab,"discover")
         world.setTab("home");host.worldScroll.contentY=world.contentTop
-        selectFiveArtists(item("vinylTastePicker"))
+        picker.toggleArtist(uniqueOfferedArtists(picker)[0])
+        tryCompare(done,"enabled",true)
         mouseClick(done)
-        compare(host.worldData.picks.length,5)
-        verify(host.worldData.pickerAnswered,"selecting five artists completes onboarding")
+        compare(host.worldData.picks.length,1)
+        verify(host.worldData.pickerAnswered)
     }
     function test_seasonedRowsAndOffline() {
         verify(host.worldData!==undefined)
@@ -233,6 +245,32 @@ TestCase {
         host.worldData.setCatalogueReachable(false);compare(JSON.stringify(page.rowKeys),rows)
         host.worldData.openList(page.rowKeys[1],true)
         compare(item("vinylListPage").itemCount,host.worldData.row(page.rowKeys[1],true).items.length)
+    }
+    function test_artistShelfPlayAndContextKeepNavigationSeparate() {
+        var artist={id:"cepia",kind:"artists",title:"Cepia",ref:{itemId:"cepia"}};
+        var probe=createHomeProbe([{key:"adjacent-artists",kind:"artists",title:"Artists like the ones you love",
+            recommendation:true,profileGeneration:4,items:[artist]}]);
+        var card=findChild(probe.home,"vinylCard_adjacent-artists_0");
+        verify(card);
+        mouseMove(card,30,40);
+        var play=findChild(card,card.objectName+"_artistRadio");
+        verify(play);
+        tryCompare(play,"opacity",1);
+        compare(findChild(card,"vinylTileHint").item,null,"No second opening hint beside radio");
+        mouseClick(play);
+        compare(probe.data.radioItem,artist);
+        compare(probe.data.activatedItem,null);
+        card.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_F10,Qt.ShiftModifier);
+        var menu=findChild(card,"vinylCardContextMenu");
+        verify(menu); tryCompare(menu,"opened",true);
+        compare(Array.from({length:menu.count}, (_, index) => menu.itemAt(index).text),["Keep","Not for me","Pin"]);
+        keyClick(Qt.Key_Down); keyClick(Qt.Key_Return);
+        tryCompare(menu,"opened",false);
+        compare(probe.data.feedbackCall,{ref:artist.ref,action:"like",generation:4});
+        compare(probe.data.activatedItem,null);
+        mouseClick(card,30,40);
+        compare(probe.data.activatedItem,artist);
     }
     function test_dataFedHomeRowsRenderAndActivateGenerically() {
         var mix={id:"mix-a",kind:"mixes",title:"Supplied mix",subtitle:"Made for you",cover:""}
@@ -300,7 +338,7 @@ TestCase {
         var stationCard=findChild(page,"vinylCard_mixes-radio_2")
         verify(mixCard!==null && stationCard!==null)
         verify(!stationCard.wide, "Stations are square, self-contained cards")
-        compare(stationCard.captionDetail,"Keeps going")
+        compare(stationCard.captionDetail,"")
         var stationFace=findChild(stationCard,stationCard.objectName+"_cover")
         compare(String(stationFace.source).split("/").pop(),"vinyl-radio-face.png")
         // Self-contained: the face fills the card width and the caption sits under it.

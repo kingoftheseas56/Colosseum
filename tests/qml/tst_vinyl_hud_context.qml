@@ -30,16 +30,9 @@ TestCase {
                 frozen: true
                 property string sourceKind: "youtube"
                 property bool loaded: true
-                property bool torrentAvailable: true
-                property bool torrentBusy: false
-                property string torrentError: ""
                 property bool videoBusy: false
                 property bool videoSwitchCancellable: false
                 property string videoError: ""
-                property int youtubeRequests: 0
-                property int torrentRequests: 0
-                function findTorrent() { torrentRequests++; torrentBusy = true }
-                function selectYouTube() { youtubeRequests++; torrentBusy = false; sourceKind = "youtube"; sourceState = "playing" }
             }
             Item { id: backdrop; anchors.fill: parent }
             Vinyl.VinylSongPage {
@@ -80,6 +73,10 @@ TestCase {
             property bool saved: false
             property int playlists: 0
             property int enqueues: 0
+            property bool canDownloadPlayingSong: true
+            property bool downloadedPlayingSong: false
+            property int downloads: 0
+            function downloadPlayingSong() { downloads++; }
             property bool videoBusy: false
             property bool videoSwitchCancellable: false
             function songIsSaved() { return saved; }
@@ -173,8 +170,11 @@ TestCase {
     function test_collectionActionsUseViewedSongAndQueueUsesPlayback() {
         var owner=bar.pageData, key=bar.currentSeekTrackKey;
         waitForRendering(host.contentItem);
-        mouseClick(item("vinylSongSave"));
+        mouseClick(item("vinylBarLike"));
         verify(viewed.saved);
+        verify(item("vinylBarLike").selected);
+        mouseClick(item("vinylBarDownload"));
+        compare(viewed.downloads,1);
         mouseClick(item("vinylSongPlaylist"));
         compare(viewed.playlists,1);
         compare(findChild(item("vinylSongPage"),"vinylSongNext"),null);
@@ -183,6 +183,26 @@ TestCase {
         compare(queueSpy.count,1);
         compare(bar.pageData,owner);
         compare(bar.currentSeekTrackKey,key);
+    }
+    function test_videoLoadShowsSpinnerOnBarAndCoverAndCancelOnHover() {
+        host.browsingSong=false;
+        var owner=host.pageData, tool=item("vinylBarVideo");
+        waitForRendering(host.contentItem);
+        verify(!item("vinylBarVideoLoading").visible);verify(!item("vinylSongVideoLoading").visible);
+        owner.videoSwitchCancellable=true;owner.videoBusy=true;
+        verify(item("vinylBarVideoLoading").visible,"bar spinner while cancellable");
+        verify(item("vinylSongVideoLoading").visible,"cover spinner until frames appear");
+        verify(tool.enabled);
+        compare(tool.accessibleName,"Loading video... click to cancel");
+        mouseMove(tool,tool.width/2,tool.height/2);
+        tryVerify(function(){return !item("vinylBarVideoLoading").visible;});
+        verify(item("vinylBarVideoGlyph").visible,"cancel cross on hover");
+        mouseMove(host.contentItem,5,5);
+        tryVerify(function(){return item("vinylBarVideoLoading").visible;});
+        owner.videoSwitchCancellable=false;
+        verify(item("vinylBarVideoLoading").visible,"spinner when not cancellable");
+        owner.videoBusy=false;
+        verify(!item("vinylBarVideoLoading").visible);verify(!item("vinylSongVideoLoading").visible);
     }
     function test_videoRequestsRouteToPlayingSongBeforeToggling() {
         var owner=bar.pageData;
@@ -240,55 +260,55 @@ TestCase {
     function test_albumRetainsTransportAndQueue() {
         bar.page="album";
         waitForRendering(host.contentItem);
-        compare(bar.height,76);
+        compare(bar.height,72);
         var play=item("vinylBarPlay");
         compare(play.mapToItem(bar,play.width/2,0).x,bar.transportCenter);
         verify(item("vinylBarQueue").visible);
         compare(findChild(bar,"vinylSongSave"),null);
+        compare(findChild(bar,"vinylBarDownload").visible,false,"the slim bar has no Download");
+        compare(findChild(bar,"vinylBarLike").visible,false,"the slim bar has no Like");
         verify(findChild(bar,"vinylBarVideo")!==null);
         mouseClick(item("vinylBarQueue"));
         compare(queueSpy.count,1);
     }
-    function test_barCompactsOnlyOnWideBrowsingPages_data() {
+    function test_barIsSlimOnEveryBrowsingWidth_data() {
         return [{tag:"desktop",width:1280},{tag:"actual",width:1028},{tag:"medium",width:800},
             {tag:"desktop-minimum",width:700},{tag:"below-desktop-minimum",width:699},
             {tag:"phone",width:360},{tag:"wide-phone",width:480}];
     }
-    function test_barCompactsOnlyOnWideBrowsingPages(data) {
-        bar.width=data.width;
-        var wide=data.width>=700;
-        var controls=[
-            {name:"vinylBarOpenSong", deltaY:5, deltaHeight:4, deltaWidth:4},
-            {name:"vinylBarNowPlaying", deltaX:4, deltaY:5, deltaHeight:4, deltaWidth:-4},
-            {name:"vinylBarPrev", deltaY:7}, {name:"vinylBarPlay", deltaY:7},
-            {name:"vinylBarNext", deltaY:7}, {name:"vinylBarSeek", deltaY:19},
-            {name:"vinylBarQueue", deltaY:6}, {name:"vinylBarSources", deltaY:6}
-        ];
-        host.page="album";
-        compare(bar.height,wide ? 76 : 164);
-        compare(item("vinylBarSeek").y,wide ? 50 : 128);
-        var bounds=controls.map(function(entry) {
-            var control=item(entry.name), point=control.mapToItem(bar,0,0);
-            return {x:point.x,y:point.y,width:control.width,height:control.height};
-        });
-        host.page="song";
-        compare(bar.height,wide ? 104 : 164);
-        compare(item("vinylBarSeek").y,wide ? 69 : 128);
-        for(var j=0;j<controls.length;j++) {
-            var entry=controls[j], songControl=item(entry.name);
-            var point=songControl.mapToItem(bar,0,0);
-            compare(point.x,bounds[j].x+(wide ? entry.deltaX || 0 : 0),entry.name);
-            compare(point.y,bounds[j].y+(wide ? entry.deltaY : 0),entry.name);
-            compare(songControl.width,bounds[j].width+(wide ? entry.deltaWidth || 0 : 0),entry.name);
-            compare(songControl.height,bounds[j].height+(wide ? entry.deltaHeight || 0 : 0),entry.name);
-        }
+    function test_barIsSlimOnEveryBrowsingWidth(data) {
+        bar.width = data.width;
+        host.page = "album";
+        verify(bar.height <= 80);
+        compare(item("vinylBarOpenSong").width, 44);
+        compare(item("vinylBarSeek").y, 0);
+        for (const name of ["vinylBarSources", "vinylBarYouTube", "vinylBarTankorent", "vinylBarClose"])
+            tryVerify(() => findChild(bar, name) === null, 1000, name + " must not exist on a browsing page");
+        verify(item("vinylBarMinimise").visible);
+        compare(item("vinylBarMinimise").accessibleName, "Minimise");
+        verify(item("vinylBarMute").visible);
+        verify(!item("vinylBarVolumeInline").visible, "the inline slider is a song-page control; the slim bar uses a hover popup");
+
+        host.page = "song";
+        const wide = data.width >= 700;
+        compare(bar.height, wide ? 104 : 164);
+        compare(item("vinylBarSeek").y, wide ? 69 : 128);
+        verify(item("vinylBarMute").visible);
+        verify(item("vinylBarVolumeInline").visible);
+        tryVerify(() => findChild(bar, "vinylBarMinimise") === null);
         compare(findChild(bar,"vinylSongSave"),null);
+        verify(item("vinylBarDownload").visible&&item("vinylBarLike").visible,"the full bar carries Download and Like");
+        verify(item("vinylBarDownload").x+item("vinylBarDownload").width<=item("vinylBarLike").x);
+        verify(item("vinylBarLike").x+item("vinylBarLike").width<=item("vinylBarVideo").x);
         verify(findChild(bar,"vinylBarVideo")!==null);
         compare(findChild(bar,"vinylBarLyrics"),null);
         compare(findChild(bar,"vinylSongPlay"),null);
         verify(item("vinylSongPageActions").visible);
-        compare(item("vinylSongSave").accessibleDescription,"For "+viewed.playingTrack.title);
-        compare(countNamed(host.contentItem,"vinylSongSave"),1);
+        compare(item("vinylSongPlaylist").accessibleDescription,"For "+viewed.playingTrack.title);
+        compare(countNamed(host.contentItem,"vinylSongPlaylist"),1);
+        compare(countNamed(host.contentItem,"vinylBarLike"),1);
+        compare(countNamed(host.contentItem,"vinylBarDownload"),1);
+        verify(!item("vinylSongSave").visible,"Like moved to the player bar");
     }
     function test_resolvingRetainsIdentityAndDisablesTransportUntilReady() {
         var owner=bar.pageData,track=owner.playingTrack,key=bar.currentSeekTrackKey;
@@ -309,51 +329,66 @@ TestCase {
         compare(owner.playingTrack,track);
         compare(bar.currentSeekTrackKey,key);
     }
-    function test_dismissControlFitsBrowsingHud_data() {
-        return [{tag:"narrow",width:360},{tag:"wide",width:900}];
+    function test_slimProgressHoversAndSeeks() {
+        host.page = "album";
+        const owner = bar.pageData, seek = item("vinylBarSeek");
+        const pointer = item("vinylBarSeekPointer"), line = item("vinylBarProgressTrack");
+        const original = owner.position;
+        mouseMove(bar, 40, bar.height - 3);
+        compare(line.height, 3);
+        mouseMove(pointer, 40, 4);
+        tryCompare(line, "height", 6);
+        mousePress(pointer, pointer.width / 4, 4);
+        verify(bar.scrubbing);
+        mouseMove(pointer, pointer.width / 2, 4);
+        compare(owner.position, original, "Drag only previews the position");
+        compare(bar.displayedPosition, owner.duration / 2);
+        mouseRelease(pointer, pointer.width / 2, 4);
+        compare(owner.position, owner.duration / 2);
+        const quarterX = Math.round(pointer.width / 4);
+        const quarterPosition = quarterX / pointer.width * owner.duration;
+        mouseClick(pointer, quarterX, 4);
+        compare(owner.position, quarterPosition);
+        seek.forceActiveFocus();
+        keyClick(Qt.Key_Right);
+        compare(owner.position, quarterPosition + 5);
+        verify(item("vinylBarArtist").text.includes(" · ") && item("vinylBarArtist").text.includes(" / "));
     }
-    function test_dismissControlFitsBrowsingHud(data) {
-        bar.width=data.width;
-        bar.allowDismiss=true;
-        var close=item("vinylBarClose"), sources=item("vinylBarSources"), video=item("vinylBarVideo");
-        var transport=item("vinylBarTransport"), seek=item("vinylBarSeek");
-        compare(close.visible,false);
-        var originalSourcesX=sources.x;
-        host.page="album";
-        verify(close.visible);
-        compare(close.accessibleName,"Close player and stop playback");
-        verify(sources.x+sources.width<=close.x);
-        verify(close.x+close.width<=bar.width);
-        verify(video.x>=0);
-        verify(transport.x+transport.width<=video.x || transport.y+transport.height<=video.y);
-        verify(close.y+close.height<=seek.y);
-        host.page="song";
-        compare(close.visible,false);
-        compare(sources.x,originalSourcesX);
+    function test_slimVideoOnlyAppearsWhenAvailable() {
+        host.page = "album";
+        verify(item("vinylBarVideo").visible);
+        host.pageData.playingEdition = Object.assign({}, host.pageData.playingEdition,
+            {hasVideo: false, artist: "Fixture artist"});
+        verify(!host.pageData.hasVideo);
+        verify(!item("vinylBarVideo").visible);
+        host.page = "song";
+        verify(item("vinylBarVideo").visible);
+        verify(!item("vinylBarVideo").enabled);
     }
 
     function test_controlsDoNotOverlap_data() {
         var rows = [{tag:"phone",width:360,height:164,page:"song"},
             {tag:"wide-phone",width:480,height:164,page:"song"},
-            {tag:"wide-compact",width:1280,height:76,page:"home"},
-            {tag:"with-dock-and-notice",width:966,height:76,page:"home",notice:"No torrent found"}];
-        for (const width of [700, 760, 860, 1000]) {
-            rows.push({tag:"compact-" + width, width:width, height:76, page:"home", notice:"No torrent found"});
+            {tag:"wide-slim",width:1280,height:72,page:"home"},
+            {tag:"with-dock",width:966,height:72,page:"home"}];
+        for (const width of [306, 360, 700, 760, 860, 1000]) {
+            rows.push({tag:"slim-" + width, width:width, height:72, page:"home"});
+            if (width < 700) continue;
             rows.push({tag:"song-" + width, width:width, height:104, page:"song", notice:"No torrent found"});
         }
         return rows;
     }
     function test_controlsDoNotOverlap(data) {
         bar.width=data.width;
-        bar.allowDismiss=true;
         host.page=data.page;
-        host.pageData.torrentError=data.notice || "";
+        host.pageData.notice=data.notice || "";
         waitForRendering(host.contentItem);
         compare(bar.height,data.height);
         var names=["vinylBarOpenSong","vinylBarNowPlaying","vinylBarPrev","vinylBarPlay",
-            "vinylBarNext","vinylBarVideo","vinylBarQueue","vinylBarSources","vinylBarSeek","vinylBarElapsed","vinylBarDuration"];
-        if(data.page!=="song") names.push("vinylBarClose");
-        if(data.notice) names.push("vinylBarSourceError");
+            "vinylBarNext","vinylBarVideo","vinylBarQueue","vinylBarSeek"];
+        if (data.page === "song") names.push("vinylBarMute", "vinylBarVolumeInline", "vinylBarElapsed", "vinylBarDuration");
+        else { names.push("vinylBarMinimise"); if (data.width >= 340) names.push("vinylBarMute"); }
+        if(data.notice) names.push("vinylBarNotice");
         var bounds=[];
         for (const name of names) {
             var control=findChild(bar,name),pos=control.mapToItem(bar,0,0);
@@ -378,16 +413,9 @@ TestCase {
             }
             verify(title.y + title.height <= artist.y);
             verify(!artist.truncated, "Artist fixture fits without elision");
-            const yt = item("vinylBarYouTube"), tankorent = item("vinylBarTankorent");
-            compare(yt.x + yt.width, tankorent.x);
-            compare(tankorent.x + tankorent.width, item("vinylBarSources").width);
-            for (const control of [yt, tankorent]) {
-                const label = item(control.objectName + "Label");
-                verify(control.visible && label.visible && label.text.length > 0);
-                verify(label.x + label.implicitWidth <= control.width);
-            }
+            if (data.page !== "song") return;
             if (data.notice)
-                verify(!item("vinylBarSourceError").truncated);
+                verify(!item("vinylBarNotice").truncated);
             console.info("BAR_GEOMETRY " + data.tag + " " + JSON.stringify(bounds));
         }
     }
@@ -401,27 +429,13 @@ TestCase {
         verify(seek.x<=64,"Timeline begins near the left inner edge");
         verify(seek.x+seek.width>=bar.width-64,"Timeline reaches the right inner edge");
         verify(seek.width>bar.width*0.65,"Timeline spans most of the capsule");
-        for(var name of ["vinylBarOpenSong","vinylBarNowPlaying","vinylBarTransport","vinylBarVideo","vinylBarQueue","vinylBarSources","vinylBarSourceError"]) {
+        for(var name of ["vinylBarOpenSong","vinylBarNowPlaying","vinylBarTransport","vinylBarVideo","vinylBarQueue","vinylBarMute","vinylBarVolumeInline","vinylBarNotice"]) {
             var control=item(name),point=control.mapToItem(bar,0,0);
             verify(point.y+control.height<=seek.y,name+" stays above the timeline");
         }
         verify(elapsed.mapToItem(bar,0,0).x>=17);
         verify(duration.mapToItem(bar,duration.width,0).x<=bar.width-17);
         compare(item("vinylBarPlay").mapToItem(bar,item("vinylBarPlay").width/2,0).x,bar.transportCenter);
-    }
-    function test_sourceUsesOneContiguousCapsuleAndSolidSelectedHalf() {
-        var pill=item("vinylBarSources"),yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        var capsule=item("vinylBarSourceCapsule");
-        compare(capsule.parent,pill);compare(capsule.width,pill.width);compare(capsule.radius,17);
-        compare(yt.x,0);compare(yt.x+yt.width,torrent.x);compare(torrent.x+torrent.width,pill.width);
-        compare(yt.height,pill.height);compare(torrent.height,pill.height);
-        var selected=item("vinylBarYouTubeSelection"),label=item("vinylBarYouTubeLabel");
-        verify(selected.visible);compare(selected.color.a,1);compare(selected.border.width,0);
-        verify(!item("vinylBarTankorentSelection").visible);
-        verify(label.color.r<selected.color.r && label.color.g<selected.color.g,"Selected source uses a dark label on gold");
-        var width=pill.width;
-        bar.pageData.torrentBusy=true;
-        compare(pill.width,width);verify(yt.selected);verify(torrent.pending);verify(!torrent.selected);
     }
     function test_currentSongHasNoDuplicatePlay() {
         bar.showSongPlay=false;
@@ -451,6 +465,19 @@ TestCase {
         mouseClick(item("vinylBarQueue"));compare(opens,0);compare(queueSpy.count,1);
         mouseClick(item("vinylBarOpenSong"));compare(opens,1);
     }
+    function test_shellTitleAndCoverBothOpenThePlayingSong() {
+        host.page = "album";
+        bar.shellControls = true;
+        var opens = 0;
+        bar.songRequested.connect(function() { opens++; });
+        var title = item("vinylBarTitle");
+        mouseClick(title, title.width / 2, title.height / 2);
+        compare(opens, 1);
+        mouseClick(item("vinylBarOpenSong"));
+        compare(opens, 2);
+        verify(!item("vinylBarQueue").visible);
+        verify(!item("vinylBarVideo").visible);
+    }
     function test_pageVideoToolsFollowAutoHideIncludingFullscreen() {
         var page=item("vinylSongPage");
         viewed.videoShown=true;host.videoFullscreen=true;
@@ -465,61 +492,57 @@ TestCase {
         keyClick(Qt.Key_Return);
         compare(host.videoFullscreen,false);
     }
-    function test_sourcesUsePlayingSessionAndOnlyHighlightAppliedReadyAudio() {
-        var owner=bar.pageData,yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        verify(yt.selected);verify(!torrent.selected);
-        var pillWidth=item("vinylBarSources").width;
-        mouseClick(torrent);
-        compare(owner.torrentRequests,1);verify(owner.torrentBusy);
-        verify(yt.selected);verify(!torrent.selected);verify(torrent.pending);
-        compare(item("vinylBarSources").width,pillWidth);
-        owner.torrentBusy=false;owner.sourceKind="torrent";owner.sourceState="resolving";
-        verify(!yt.selected);verify(!torrent.selected);
-        owner.sourceState="playing";
-        verify(torrent.selected);verify(!yt.selected);
-        mouseClick(yt);
-        compare(owner.youtubeRequests,1);verify(yt.selected);verify(!torrent.selected);
-        mouseClick(torrent);verify(owner.torrentBusy);
-        mouseClick(yt);verify(!owner.torrentBusy);verify(yt.selected);
-        owner.torrentBusy=true;owner.torrentError="No torrent found";owner.torrentBusy=false;
-        verify(yt.selected);verify(!torrent.selected);
-        compare(item("vinylBarSourceError").text,"No torrent found");
-        owner.videoShown=true;verify(!yt.enabled);verify(!torrent.enabled);
-        owner.videoShown=false;owner.videoBusy=true;verify(!yt.enabled);verify(!torrent.enabled);
-        owner.videoBusy=false;owner.sourceKind="local";verify(!yt.enabled);verify(!torrent.enabled);
-        compare(bar.songData,viewed);
+    function test_noSourceSwitchAnywhereOnTheBar() {
+        for (const name of ["vinylBarSources","vinylBarYouTube","vinylBarTankorent","vinylBarSourceCapsule","vinylBarSourceError"])
+            compare(countNamed(bar,name),0,name+" is gone");
+        host.page="home";waitForRendering(host.contentItem);
+        for (const name of ["vinylBarSources","vinylBarYouTube","vinylBarTankorent"])
+            compare(countNamed(bar,name),0,name+" is gone on the slim bar");
     }
-    function test_initialUnresolvedAudioCannotSelectSourcesButPendingCanCancel() {
-        var owner=bar.pageData,yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        owner.loaded=false;owner.sourceState="resolving";
-        verify(!bar.sourceReady);verify(!yt.selected);verify(!torrent.selected);
-        verify(!yt.enabled);verify(!torrent.enabled);verify(yt.pending);
-        yt.activate();torrent.activate();compare(owner.youtubeRequests,0);compare(owner.torrentRequests,0);
-        owner.sourceState="playing";verify(!bar.sourceReady);verify(!yt.enabled);verify(!torrent.enabled);
-        owner.loaded=true;verify(yt.enabled);verify(torrent.enabled);
-        torrent.activate();verify(owner.torrentBusy);verify(yt.enabled);verify(!torrent.enabled);
-        yt.activate();compare(owner.youtubeRequests,1);verify(!owner.torrentBusy);verify(yt.selected);
+    function test_fullBarVolumeSliderAndMuteDriveTheSession() {
+        var owner=bar.pageData,slider=item("vinylBarVolumeInline"),mute=item("vinylBarMute");
+        verify(slider.visible);verify(mute.visible);compare(slider.value,owner.volume);
+        verify(!bar.volumeMuted);compare(mute.accessibleName,"Mute");
+        mouseClick(slider,slider.width*0.25,slider.height/2);
+        verify(owner.volume<50,"clicking the left quarter lowers the volume");
+        compare(slider.value,owner.volume);
+        mouseClick(mute);
+        compare(owner.mute,true);verify(bar.volumeMuted);compare(mute.accessibleName,"Unmute");
+        mouseClick(slider,slider.width*0.75,slider.height/2);
+        compare(owner.mute,false,"moving the slider unmutes");verify(owner.volume>50);
+        mouseClick(mute);mouseClick(mute);compare(owner.mute,false);
+        owner.volume=0;verify(bar.volumeMuted,"zero volume reads as muted");
     }
-    function test_restoredRemoteDefaultsToYouTubeUntilPlaybackIsConfirmed() {
-        var owner=bar.pageData,yt=item("vinylBarYouTube"),torrent=item("vinylBarTankorent");
-        owner.sourceKind="";owner.sourceState="paused";owner.loaded=false;
-        verify(bar.defaultYouTubeChoice);verify(yt.selected);verify(!yt.enabled);
-        verify(!torrent.selected);verify(!torrent.enabled);
-        compare(yt.accessibleDescription,"YouTube is the default choice; current playback source is not confirmed");
-        owner.sourceKind="youtube";owner.sourceState="playing";owner.loaded=true;
-        verify(!bar.defaultYouTubeChoice);verify(yt.selected);
-        compare(yt.accessibleDescription,"Current audio source");
-        owner.sourceKind="";owner.sourceState="paused";owner.loaded=false;
-        owner.playingEdition=Object.assign({},owner.playingEdition,{origin:"local"});
-        verify(bar.localSong);verify(!bar.defaultYouTubeChoice);verify(!yt.selected);
+    function test_slimBarVolumeRevealsSliderOnHoverAndFitsNextToVideo() {
+        host.page="home";bar.width=1280;waitForRendering(host.contentItem);
+        var owner=bar.pageData,mute=item("vinylBarMute");
+        verify(mute.visible);compare(bar.height,72);
+        verify(!item("vinylBarVolumeInline").visible);
+        mouseMove(mute,mute.width/2,mute.height/2);
+        var popup=item("vinylBarVolumePopup");
+        tryCompare(popup,"opened",true);
+        var slider=item("vinylBarVolumeSlider");
+        verify(slider!==null);
+        mouseClick(slider,slider.width*0.2,slider.height/2);
+        verify(owner.volume<50);
+        mouseClick(mute);compare(owner.mute,true);
+    }
+    function test_transientNoticeIsShownOnTheFullBar() {
+        bar.pageData.notice="Skipped one track";
+        waitForRendering(host.contentItem);
+        compare(item("vinylBarNotice").text,"Skipped one track");
+        bar.pageData.notice="";
+        compare(item("vinylBarNotice").text,"");
     }
     function test_oneActualVideoActionAndReadablePageTools() {
         compare(countNamed(host.contentItem,"vinylBarVideo"),1);
         compare(findChild(item("vinylSongPage"),"vinylBarVideo"),null);
         verify(item("vinylBarNotes").iconSource.toString().endsWith("genius.png"));
-        var collection=item("vinylSongAddToCollections");
-        compare(collection.labelText,"Add to Collection");
-        verify(!collection.ToolTip.visible);
-        compare(collection.objectName,"vinylSongAddToCollections");
+        verify(!item("vinylSongAddToCollections").visible,"the song header no longer carries a collections button");
+        var playlist=item("vinylSongPlaylist");
+        verify(playlist.visible);
+        compare(playlist.accessibleName,"Add to playlist");
+        compare(playlist.ToolTip.text,"Add to playlist");
+        compare(item("vinylBarLike").ToolTip.text,"Like");
     }
 }

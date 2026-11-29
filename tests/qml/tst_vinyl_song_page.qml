@@ -108,7 +108,30 @@ TestCase {
         verify(!item('vinylBarVideo').enabled);
         verify(!item('vinylBarNotes').enabled);
         host.page = 'album';
-        compare(item('vinylPlayerBar').height, 76);
+        compare(item('vinylPlayerBar').height, 72);
+    }
+    function test_lyricsAndAnnotationPillsReadSelectedAndLyricsAreReadable() {
+        var gold=Qt.color("#f0c44a"),dark=Qt.color("#06070b"),ink=Qt.color("#f7f7f5"),dim=Qt.color("#c9c8d0");
+        var names=["vinylBarLyrics","vinylBarNotes"];
+        host.pageData.lyricsShown=false;host.pageData.autoNotes=false;
+        waitForRendering(host.contentItem);
+        for(var i=0;i<names.length;i++) {
+            var fill=item(names[i]+"Fill"),cap=item(names[i]+"Caption");
+            verify(fill.color!=gold,names[i]+" OFF is quiet glass");
+            compare(cap.color,ink,names[i]+" OFF text is full ink");
+            compare(item(names[i]).opacity,item(names[i]).enabled?1:0.34);
+        }
+        mouseClick(item("vinylBarLyrics"));
+        verify(item("vinylBarLyrics").selected);
+        compare(item("vinylBarLyricsFill").color,gold,"Lyrics ON uses the house selected fill");
+        compare(item("vinylBarLyricsCaption").color,dark,"Lyrics ON text is dark on gold");
+        host.pageData.autoNotes=true;host.pageData.manualNoteLine=-1;
+        waitForRendering(host.contentItem);
+        compare(item("vinylBarNotesFill").color,gold,"Annotations ON uses the house selected fill");
+        compare(item("vinylBarNotesCaption").color,dark);
+        verify(item("vinylLyricsColumn").visible);
+        var text=item("vinylLyricText_2");
+        verify(text.color.toString()===ink.toString()||text.color.toString()===dim.toString(),"lyric lines are ink or secondary ink, never dimmer: "+text.color);
     }
     function test_lyricsGeometryAndSeek() {
         var poster = item('vinylSongPoster');
@@ -254,22 +277,41 @@ TestCase {
             tryVerify(function() { return lyrics.visible && notes.visible; });
         }
     }
+    function verifyNewSongHeader(page) {
+        compare(item("vinylSongTrackActions"),null,"the 4-icon row is gone");
+        compare(item("vinylSongSources"),null,"no credits/sources button on the song page");
+        compare(item("vinylSongMetadataBand"),null,"no title band over the artwork");
+        verify(!item("vinylSongAddToCollections").visible,"no collections button in the header");
+        var playlist=item("vinylSongPlaylist"),at=playlist.mapToItem(page,0,0);
+        verify(playlist.visible&&playlist.accessibleName==="Add to playlist");
+        verify(at.x>page.width/2&&at.y<item("vinylSongBack").height+10,"Add to playlist sits top right");
+        verify(!item("vinylSongDownload").visible&&!item("vinylSongSave").visible,"Download and Like left the page");
+        var bar=item("vinylPlayerBar");
+        verify(bar.visible&&!bar.slim);
+        verify(item("vinylBarDownload").visible&&item("vinylBarLike").visible);
+    }
+    function verifyTextBelowCover(page) {
+        var poster=item("vinylSongPoster"),coverBottom=poster.mapToItem(page,0,poster.height).y;
+        var names=["vinylSongTitle","vinylSongArtist","vinylSongAlbum"];
+        for(var i=0;i<names.length;i++) {
+            var it=item(names[i]);
+            verify(it.visible&&it.width>0,names[i]+" is shown");
+            verify(it.mapToItem(page,0,0).y>=coverBottom-0.01,names[i]+" starts below the cover ("+it.mapToItem(page,0,0).y+" vs "+coverBottom+")");
+        }
+    }
     function test_largeDesktopCoverAndMetadata() {
         var page=item("vinylSongPage"),poster=item("vinylSongPoster");
-        var sizes=[{width:1600,height:900,min:500,max:540},{width:1903,height:1008,min:500,max:550}];
+        // The prototype reserves 108px above this page and 42px below it.
+        var sizes=[{width:1600,height:1160},{width:1903,height:1160}];
         for(var i=0;i<sizes.length;i++) {
             host.width=sizes[i].width;host.height=sizes[i].height;
             waitForRendering(host.contentItem);
-            verify(poster.height>=sizes[i].min && poster.height<=sizes[i].max,
-                "Cover size at "+host.width+" was "+poster.height);
+            compare(poster.height, 540);
             var title=item("vinylSongTitle"),artist=item("vinylSongArtist");
             var titleAt=title.mapToItem(page,0,0);
             verify(titleAt.y>poster.mapToItem(page,0,poster.height).y,"The title belongs below artwork");
             verify(artist.mapToItem(page,0,0).y>=titleAt.y+title.height,"The byline sits below the title");
-            compare(item("vinylSongTrackActions").height,0,"This fixture has no personal track actions");
-            var collection=item("vinylSongAddToCollections"),at=collection.mapToItem(page,0,0);
-            verify(at.x>page.width/2 && at.y<item("vinylSongBack").height+10);
-            compare(item("vinylSongSources").parent.parent,item("vinylSongMetadata"));
+            verifyNewSongHeader(page);
         }
     }
     function test_scaledDesktopUsesSongBody_data() {
@@ -283,10 +325,13 @@ TestCase {
         waitForRendering(host.contentItem);
         var poster=item("vinylSongPoster"),metadata=item("vinylSongMetadata");
         compare(bar.height,104);
-        verify(poster.height>=page.height-metadata.height-24,"Cover must use the remaining body height");
         verify(poster.height>=260,"Scaled desktop cover remains large");
-        verify(poster.mapToItem(page,0,0).y<=8,"Cover can use the safe central header space");
-        verify(metadata.mapToItem(page,0,metadata.height).y<=page.height+0.5,"Metadata must remain above HUD");
+        verifyNewSongHeader(page);
+        verifyTextBelowCover(page);
+        var coverTop=poster.mapToItem(page,0,0).y,metaBottom=metadata.mapToItem(page,0,metadata.height).y;
+        verify(coverTop>=page.headerBottom-0.5,"Cover starts below the top bar");
+        verify(metaBottom<=page.height+0.5,"Metadata must remain above HUD");
+        verify(Math.abs((coverTop-page.headerBottom)-(page.stageBottom-metaBottom))<=4,"Cover and title block are centred between top bar and player");
         var before=poster.height;
         host.pageData.lyricsShown=true;host.pageData.showNotes(1);
         waitForRendering(host.contentItem);
@@ -294,30 +339,54 @@ TestCase {
         verify(item("vinylLyricsColumn").mapToItem(page,0,0).y>=item("vinylSongLyricsHeading").mapToItem(page,0,34).y);
         verify(item("vinylNotesColumn").x>poster.x+poster.width);
     }
-    function test_readingHeadingsFollowArtworkTop_data() {
+    function test_titleBlockBelowCoverAtBothSizes_data() {
+        return [{tag:"1280x720",width:1280,height:720},{tag:"1688x1008",width:1688,height:1008}];
+    }
+    function test_titleBlockBelowCoverAtBothSizes(data) {
+        host.width=data.width;host.height=data.height;
+        var page=item("vinylSongPage");
+        page.anchors.topMargin=124;page.anchors.bottomMargin=14;
+        waitForRendering(host.contentItem);
+        verifyNewSongHeader(page);
+        verifyTextBelowCover(page);
+        var meta=item("vinylSongMetadata");
+        verify(meta.mapToItem(page,0,meta.height).y<=page.height+0.5,"Title block clears the player");
+        compare(item("vinylSongPoster").height,page.cardHeight);
+        // Artist and album read as links and route to their pages.
+        var album=item("vinylSongAlbum"),artist=findChild(item("vinylSongArtist"),"vinylArtistLink_0");
+        verify(album.enabled&&artist.enabled);
+        mouseMove(album,album.width/2,album.height/2);
+        verify(album.hovered,"the album hovers");
+        mouseClick(album);
+        compare(host.page,"album");
+        host.page="song";waitForRendering(host.contentItem);
+        mouseClick(findChild(item("vinylSongArtist"),"vinylArtistLink_0"));
+        compare(host.page,"artist");
+    }
+    function test_readingHeadingsStayAtTheirOriginalHeight_data() {
         return [{tag:"scaledDesktop",width:1268,height:672},{tag:"largeDesktop",width:1600,height:900}];
     }
-    function test_readingHeadingsFollowArtworkTop(data) {
+    function test_readingHeadingsStayAtTheirOriginalHeight(data) {
         host.width=data.width;host.height=data.height;
         var page=item("vinylSongPage");
         page.anchors.topMargin=124;page.anchors.bottomMargin=14;
         host.pageData.lyricsShown=true;host.pageData.showNotes(1);
         waitForRendering(host.contentItem);
         var poster=item("vinylSongPoster"),lyrics=item("vinylBarLyrics"),notes=item("vinylBarNotes");
-        var back=item("vinylSongBack"),collection=item("vinylSongAddToCollections");
+        var back=item("vinylSongBack"),collection=item("vinylSongPlaylist");
         var coverAt=poster.mapToItem(page,0,0),left=lyrics.mapToItem(page,0,0),right=notes.mapToItem(page,0,0);
-        compare(left.y,coverAt.y);compare(right.y,coverAt.y);
+        compare(left.y,4);compare(right.y,4);
         verify(left.x+lyrics.width<=coverAt.x-page.sideGap+0.5);
         verify(right.x>=coverAt.x+poster.width+page.sideGap-0.5);
         verify(left.x>=back.mapToItem(page,back.width,0).x);
         verify(right.x+notes.width<=collection.mapToItem(page,0,0).x);
         verify(item("vinylLyricsColumn").mapToItem(page,0,0).y>=left.y+lyrics.height);
         verify(item("vinylNotesColumn").mapToItem(page,0,0).y>=right.y+notes.height);
-        verify(poster.height>=Math.min(500,page.height-item("vinylSongMetadata").height-24));
+        verify(poster.height>=260);
         compare(item("vinylLyricsColumn").x,page.sideInset);
         var coverHeight=poster.height;
         host.pageData.lyricsShown=false;waitForRendering(host.contentItem);
-        compare(poster.height,coverHeight);compare(lyrics.mapToItem(page,0,0).y,coverAt.y);
+        compare(poster.height,coverHeight);compare(lyrics.mapToItem(page,0,0).y,left.y);
     }
     function test_artworkLoadsAfterTrackSourceChange() {
         host.width=1268;host.height=672;

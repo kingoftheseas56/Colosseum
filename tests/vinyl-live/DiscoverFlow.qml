@@ -113,7 +113,7 @@ Main {
             if(root.stage==="song-card" && root.ticks>3) {root.expectedTrack=d.row("discover-trending",false).items[0].trackId;root.activate("vinylCard_discover-trending_0");root.next("song");return;}
             if(root.stage==="song" && root.ticks>3) {
                 if(!root.check(w.page==="song" && w.browsingSong && JSON.stringify(s.queue.map(r=>r.queueId))===root.previousQueue,"Browsing a trending song replaced queue"))return;
-                if(!w.personalLibrary.savedSongs.some(song=>song.row && song.row.trackId===root.expectedTrack))root.activate("vinylSongSave");
+                if(!w.personalLibrary.savedSongs.some(song=>song.row && song.row.trackId===root.expectedTrack))root.activate("vinylBarLike");
                 root.activate("vinylSongPlay");root.next("song-playing");return;
             }
             if(root.stage==="song-playing") {

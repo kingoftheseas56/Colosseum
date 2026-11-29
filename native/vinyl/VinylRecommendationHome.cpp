@@ -13,11 +13,13 @@
 #include <QJsonDocument>
 #include <QJSValue>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <QScopedValueRollback>
 #include <QUuid>
 #include <QJsonArray>
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 using namespace vinyl;
@@ -151,6 +153,93 @@ QVariantMap datedRelease(QVariantMap row,const QVariantMap &identity,const QVari
     // Date evidence does not promote a title match to canonical album identity.
     return row;
 }
+QString artistNameKey(const QString &name) {
+    return name.normalized(QString::NormalizationForm_C).simplified().toCaseFolded();
+}
+QString hitTitle(QString title) {
+    static const QRegularExpression annotation(
+        R"(\s*[\(\[]\s*(?:(?:feat(?:uring)?|ft|with)\b|(?:[0-9]{4}\s+)?remaster\w*\b|explicit\b|clean\b|radio\s+edit\b)[^\)\]]*[\)\]])");
+    static const QRegularExpression suffix(
+        R"(\s+(?:(?:feat(?:uring)?|ft)\.?\s+|with\.\s+|[-–—]\s*(?:with\b|(?:[0-9]{4}\s+)?remaster\w*\b|explicit\b|clean\b)|(?:[-–—]\s*)?radio\s+edit\b).*$)");
+    static const QRegularExpression punctuation(R"([^\p{L}\p{N}\p{M}])");
+    return title.normalized(QString::NormalizationForm_KC).toCaseFolded().remove(annotation).remove(suffix).remove(punctuation);
+}
+QList<QVariantMap> relatedRows(const QVariantMap &data) {
+    QList<QVariantMap> result;
+    QSet<QString> channels;
+    for(const auto &entry:data.value("items").toList()) {
+        const auto row=entry.toMap();const auto id=row.value("providerId").toString();
+        if(row.value("relation")!="related-artist"||channels.contains(id))continue;
+        channels.insert(id);result.append(row);
+        if(result.size()==10)break; // Same bound as the YouTube related-artist shelf.
+    }
+    return result;
+}
+struct SimilarArtist {
+    QVariantMap card;
+    QString mbid;
+    QSet<QString> names;
+    QMap<QString,QMap<QString,double>> bySeed;
+    double strength() const {
+        double sum=0;
+        for(const auto &sources:bySeed)for(double score:sources)sum+=score;
+        return sum;
+    }
+};
+QVariantMap matchingChannel(const SimilarArtist &match,const QList<QVariantMap> &related) {
+    QVariantMap result;
+    for(const auto &row:related) {
+        if(!match.names.contains(artistNameKey(row.value("title").toString())))continue;
+        if(!result.isEmpty())return {}; // Multiple channels with the same name are ambiguous.
+        result=row;
+    }
+    return result;
+}
+QList<SimilarArtist> similarArtists(const QMap<QString,QVariantMap> &evidence,const QSet<QString> &seeds) {
+    struct Observation {QVariantMap card;QString seed,source,name,mbid;double score;};
+    QList<Observation> observations;
+    QMap<QString,QSet<QString>> idsByName;
+    for(const auto &data:evidence) {
+        const auto seed=data.value("seed").toMap().value("mbid").toString();
+        if(!seeds.contains(seed))continue;
+        const auto items=data.value("items").toList();
+        double peak=0;
+        int lastRank=1;
+        for(const auto &value:items) {
+            const auto item=value.toMap();
+            peak=qMax(peak,item.value("similarity").toDouble());
+            lastRank=qMax(lastRank,item.value("rank").toInt());
+        }
+        for(const auto &value:items) {
+            const auto item=value.toMap();
+            const auto card=item.value("catalogueItem").toMap();
+            const auto name=artistNameKey(item.value("title").toString());
+            if(name.isEmpty()||card.isEmpty())continue;
+            const auto mbid=card.value("hints").toMap().value("mbidEvidence").toMap().value("artist").toString().toLower();
+            if(!mbid.isEmpty())idsByName[name].insert(mbid);
+            const double rank=1.0-double(item.value("rank").toInt()-1)/qMax(1,lastRank-1);
+            const double score=peak>0&&item.contains("similarity")?(rank+item.value("similarity").toDouble()/peak)/2:rank;
+            // Independent source/seed support must outweigh one strong listing.
+            observations.append({item,seed,item.value("provider").toString(),name,mbid,1.1+score});
+        }
+    }
+    QMap<QString,SimilarArtist> combined;
+    for(const auto &entry:observations) {
+        auto mbid=entry.mbid;
+        const auto ids=idsByName.value(entry.name);
+        if(mbid.isEmpty()&&ids.size()==1)mbid=*ids.begin();
+        if(mbid.isEmpty()&&ids.size()>1)continue; // No name-only joins across conflicting IDs.
+        auto &artist=combined[mbid.isEmpty()?"name:"+entry.name:"mbid:"+mbid];
+        artist.mbid=mbid;
+        if(ids.size()<2)artist.names.insert(entry.name);
+        auto &score=artist.bySeed[entry.seed][entry.source];
+        score=qMax(score,entry.score); // Last.fm aliases are not independent sources.
+        if(artist.card.isEmpty()||wire(entry.card)<wire(artist.card))artist.card=entry.card;
+    }
+    auto result=combined.values();
+    std::stable_sort(result.begin(),result.end(),[](const auto &a,const auto &b){return a.strength()>b.strength();});
+    return result;
+}
 void cancelLane(QObject *source,const QString &lane){
     if(!source)return;
     if(source->metaObject()->indexOfMethod("cancel(QString)")>=0)QMetaObject::invokeMethod(source,"cancel",Qt::DirectConnection,Q_ARG(QString,lane));
@@ -166,10 +255,8 @@ struct HomeCache {
     }
     QVariantMap read(const HomeCacheQuery &query) const {
         const auto &[op,value,options]=query;
-        const auto cached=VinylProvider::cachedRecommendationAt(root,now,op,value,options);
-        QVariantMap checked;
-        if(!cached.isEmpty())VinylProvider::normalizeHome(op,value,options,cached,&checked);
-        return checked;
+        // The provider validates and normalizes the cache envelope on read.
+        return VinylProvider::cachedRecommendationAt(root,now,op,value,options);
     }
 };
 // Legacy/QML test ports supply in-memory fixtures on their owning thread.
@@ -189,7 +276,25 @@ std::optional<RecommendationEntityRef> typed(const QVariantMap &row){
     if(!converted.value("ok").toBool())return {};
     return RecommendationEntityRef::fromJson(QJsonObject::fromVariantMap(converted.value("ref").toMap())).value;
 }
-QVariantMap policy(){return {{"version","vinyl-home-v1"},{"seedAffinity",300},{"maxCandidates",300},{"maxGenerator",60},{"maxShelf",12},{"maxUncachedArtists",6},{"maxConcurrent",2},{"deadlineMs",8000},{"newWindowMonths",12},{"maxArtist",3},{"maxRecordingReleaseGroup",2},{"historyComplete",false}};}
+QString metadataToken(const QString &operation,const QString &value,const QVariantMap &options) {
+    return digest(QVariantList{operation,value,options});
+}
+constexpr int kHomeArtistSeedCap=6;
+constexpr qint64 kPlaySeedHalfLifeMs=30LL*24*3600000;
+bool isQualifiedPlay(const QVariantMap &session) {
+    return session.value("qualifiedMs").toLongLong()>=10000 && session.value("outcome")!="skip";
+}
+QString seedDisplayName(const QVariantMap &seed,const QVariantMap &catalogue,const QVariantMap &identity) {
+    const auto id=seed.value("providerId").toString();
+    const auto displayName=[&](const QVariant &value){
+        const auto name=VinylRecommendationIdentity::artistDisplayName(value,id);
+        return name==identity.value("mbid").toString()?QString():name;
+    };
+    if(const auto name=displayName(seed.value("name"));!name.isEmpty())return name;
+    if(const auto name=displayName(catalogue.value("artist").toMap().value("name"));!name.isEmpty())return name;
+    return displayName(VinylSourcePool::artistNames(identity).value(0));
+}
+QVariantMap policy(){return {{"version","vinyl-home-v1"},{"seedAffinity",300},{"maxCandidates",300},{"maxGenerator",60},{"maxShelf",12},{"maxUncachedArtists",kHomeArtistSeedCap},{"maxConcurrent",2},{"deadlineMs",8000},{"newWindowMonths",12},{"maxArtist",3},{"maxRecordingReleaseGroup",2},{"historyComplete",false}};}
 bool readExposure(const QString &scope,const QString &snapshot,qint64 now,quint64 reset,qint64 historyReset,
                   RecommendationExposureLog &log,QVariantList &retained) {
     if(snapshot.isEmpty())return true;
@@ -217,16 +322,18 @@ bool readExposure(const QString &scope,const QString &snapshot,qint64 now,quint6
 }
 
 struct VinylRecommendationService::HomeState {
-    struct Job {QString operation,value,key;QVariantMap seed;bool force=false;QVariantMap options;bool enrichment=false;};
+    struct Job {QString operation,value,key;QVariantMap seed;bool force=false;QVariantMap options;bool enrichment=false;bool anchorOnly=false;};
     struct Active {int id;Job job;};
     QVariantMap collections,snapshot,history;
-    QVariantList sections,seeds;
+    QVariantList sections,seeds,explicitSeeds,playedSeeds;
     QStringList excludedArtistProviderIds;
     QMap<QString,QVariantMap> evidence,identities,population;
-    QMap<QString,QVariantMap> charts,similarity,discography,neighbors,parents;
+    QMap<QString,QVariantMap> charts,similarity,discography,neighbors,parents,topTracks;
+    QVariantMap anchor;
     QSet<QString> metadataAttempted,metadataReading;
     QMap<QString,QVariantMap> metadataCache;
     bool seedCachePending=false;
+    bool firstCorePublicationPending=false;
     bool composing=false,recompose=false,recomposeImmediate=false;
     quint64 compositionInputs=0;
     QTimer *visitTimer=nullptr;
@@ -250,7 +357,37 @@ struct VinylRecommendationService::HomeState {
     bool neighborsPrepared=false;
     QMap<QString,Active> active;
     QList<Job> waiting;
+    QStringList retireAnchorJobs() {
+        auto retire=[&](const Job &job){
+            if(!job.anchorOnly)return false;
+            metadataAttempted.remove(digest(QVariantList{job.operation,job.value,job.options}));
+            return true;
+        };
+        waiting.removeIf(retire);
+        QStringList lanes;
+        for(auto it=active.begin();it!=active.end();) {
+            if(retire(it->job)){lanes.append(it.key());it=active.erase(it);}
+            else ++it;
+        }
+        return lanes;
+    }
     static bool core(const Job &job){return job.operation=="artistCandidates"&&!job.enrichment;}
+    bool pendingOperation(const QString &operation,const QString &key=QString()) const {
+        const auto matches=[&](const Job &job){return job.operation==operation&&(key.isEmpty()||job.key==key);};
+        return std::any_of(waiting.cbegin(),waiting.cend(),matches)
+            ||std::any_of(active.cbegin(),active.cend(),[&](const Active &work){return matches(work.job);});
+    }
+    bool playedSeed(const QVariant &seed) const {return playedSeeds.contains(seed)&&!explicitSeeds.contains(seed);}
+    bool playedCandidatesPending() const {
+        for(const auto &value:seeds) {
+            if(!playedSeed(value))continue;
+            const auto seed=value.toMap();
+            const auto key=seed.value("key").toString(),id=seed.value("providerId").toString();
+            if(pendingOperation("artistCandidates",key)
+                ||!metadataAttempted.contains(metadataToken("artistCandidates",id,{{"seed",seed}})))return true;
+        }
+        return false;
+    }
     bool corePending() const {
         return std::any_of(waiting.cbegin(),waiting.cend(),core)
             ||std::any_of(active.cbegin(),active.cend(),[](const Active &work){return core(work.job);});
@@ -319,14 +456,15 @@ struct VinylRecommendationService::HomeComposition {
     bool keepHistory=false,historyStoreBound=false,loading=false;
     bool clearExposure=false,feedbackError=false,valid=false;
     VinylRecommendationHistory::Inputs historyInputs;
-    QVariantList seeds,saved,baselineQuickPicks,songSeeds,sections,quickPicks,crateAlbums,crateSongs;
+    QVariantList seeds,explicitSeeds,playedSeeds,nextPlayedSeeds,saved,baselineQuickPicks,songSeeds,sections,quickPicks,crateAlbums,crateSongs;
     QStringList selectionKeys,excludedArtistProviderIds;
     QVariantMap collections,history,snapshot,charts,chartWeeks;
     QMap<QString,QVariantMap> chartFeeds;
-    QVariantList catalogueCrateCards, playedAlbums;
+    QVariantList catalogueCrateCards, playedAlbums, similarArtistCards;
+    QVariantMap anchor, rowCandidates;
     QMap<QString,int> crateCounts;
     QMap<QString,qint64> crateLast;
-    QMap<QString,QVariantMap> evidence,identities,discography,similarity,neighbors,parents,songEvidence,previousSongEvidence;
+    QMap<QString,QVariantMap> evidence,identities,discography,similarity,neighbors,parents,songEvidence,previousSongEvidence,topTracks;
     QMap<QString,QVariantMap> retainedCarousel;
     // Keep node iteration/alias insertion order unchanged in publication.
     QVariantList rankedCrateCards;
@@ -335,28 +473,72 @@ struct VinylRecommendationService::HomeComposition {
 };
 
 QVariantMap VinylRecommendationService::historySnapshot()const{return m_home->history;}
+void VinylRecommendationService::setLibraryHistoryActive(bool active) {
+    if(m_libraryHistoryActive==active)return;
+    m_libraryHistoryActive=active;
+    emit libraryHistoryActiveChanged();
+    if(active && m_libraryHistoryDirty)scheduleLibraryHistory();
+}
+void VinylRecommendationService::invalidateLibraryHistory() {
+    ++m_libraryHistoryEpoch;
+    if(!m_libraryHistorySnapshot.isEmpty()) {
+        m_libraryHistorySnapshot.clear();
+        emit libraryHistoryChanged();
+    }
+    scheduleLibraryHistory();
+}
+void VinylRecommendationService::scheduleLibraryHistory() {
+    m_libraryHistoryDirty=true;
+    if(!m_libraryHistoryActive || m_libraryHistoryQueued || m_libraryHistoryLoading)return;
+    m_libraryHistoryQueued=true;
+    QTimer::singleShot(0,this,[this]{m_libraryHistoryQueued=false;refreshLibraryHistory();});
+}
+void VinylRecommendationService::refreshLibraryHistory() {
+    auto *activity=qobject_cast<ActivityStore*>(m_activityStore.data());
+    auto *history=qobject_cast<HistoryStore*>(m_historyStore.data());
+    if(!canEnterVinyl() || !m_libraryHistoryActive || !m_libraryHistoryDirty || !m_keepHistory
+        || !activity || !activity->retentionEnabled() || !history)return;
+    m_libraryHistoryDirty=false;
+    m_libraryHistoryLoading=true;
+    auto inputs=VinylRecommendationHistory::capture(activity,history);
+    auto publish=[this,epoch=m_libraryHistoryEpoch](QVariantMap result) {
+        m_libraryHistoryLoading=false;
+        if(epoch==m_libraryHistoryEpoch && !m_libraryHistoryDirty && result!=m_libraryHistorySnapshot) {
+            m_libraryHistorySnapshot=std::move(result);
+            emit libraryHistoryChanged();
+        }
+        if(m_libraryHistoryDirty)scheduleLibraryHistory();
+    };
+    if(inputs.activityDatabase.isEmpty())publish(VinylRecommendationHistory::projectLibrary(inputs));
+    else vinyl::backgroundRead(this,[inputs=std::move(inputs)]{return VinylRecommendationHistory::projectLibrary(inputs);},std::move(publish));
+}
 void VinylRecommendationService::setActivityStore(QObject *value) {
     if(m_activityStore==value)return;
     if(m_activityStore)disconnect(m_activityStore,nullptr,this,nullptr);m_activityStore=value;
+    invalidateLibraryHistory();
     if(auto store=qobject_cast<ActivityStore*>(value)) {
         // Binding an already-reset owner is not a new privacy reset.
         m_home->activityReset=store->resetGeneration();
+        connect(store,&QObject::destroyed,this,&VinylRecommendationService::invalidateLibraryHistory);
         connect(store,&ActivityStore::changed,this,&VinylRecommendationService::historyInputsChanged);
-        connect(store,&ActivityStore::retentionEnabledChanged,this,[this]{historyInputsChanged();});
+        connect(store,&ActivityStore::retentionEnabledChanged,this,[this]{invalidateLibraryHistory();historyInputsChanged();});
     }
     historyInputsChanged();emit stateChanged();
 }
 void VinylRecommendationService::setHistoryStore(QObject *value) {
     if(m_historyStore==value)return;
     if(m_historyStore)disconnect(m_historyStore,nullptr,this,nullptr);m_historyStore=value;
+    invalidateLibraryHistory();
     if(auto store=qobject_cast<HistoryStore*>(value)){
         m_home->historyReset=store->syncResetGeneration();
+        connect(store,&QObject::destroyed,this,&VinylRecommendationService::invalidateLibraryHistory);
+        connect(store,&HistoryStore::changed,this,&VinylRecommendationService::scheduleLibraryHistory);
         connect(store,&HistoryStore::changed,this,&VinylRecommendationService::historyInputsChanged);
     }
     historyInputsChanged();emit stateChanged();
 }
 void VinylRecommendationService::setKeepHistory(bool value) {
-    if(m_keepHistory==value)return;m_keepHistory=value;historyInputsChanged();emit stateChanged();
+    if(m_keepHistory==value)return;m_keepHistory=value;invalidateLibraryHistory();historyInputsChanged();emit stateChanged();
 }
 bool VinylRecommendationService::storeExposure(const QString &snapshot) {
     if(!m_active || !m_preferences)return false;
@@ -373,10 +555,21 @@ void VinylRecommendationService::historyInputsChanged() {
     const auto historyReset=history?history->syncResetGeneration():0;
     if(!m_keepHistory || (activity && !activity->retentionEnabled())
         || activityReset!=m_home->activityReset || historyReset!=m_home->historyReset){
+        if(activityReset!=m_home->activityReset || historyReset!=m_home->historyReset)invalidateLibraryHistory();
         storeExposure({});
         m_home->selectionKey.clear();m_home->selectionKeys.clear();m_home->previousKeys.clear();m_home->carousel.clear();
         // Do not retain a published history-derived model during the deferred window.
         m_home->history.clear();m_home->sections.clear();m_home->pool.clear();m_home->snapshot.clear();
+        m_home->anchor.clear();
+        if(!m_home->playedSeeds.isEmpty()) {
+            m_home->playedSeeds.clear();
+            homeSeedsChanged(false);
+        }
+        const auto retired=m_home->retireAnchorJobs();
+        for(const auto &lane:retired)cancelLane(m_source,lane);
+        if(!retired.isEmpty())QTimer::singleShot(0,this,[this,epoch=m_home->epoch]{
+            if(m_active&&m_home->epoch==epoch)pumpHome();
+        });
         const bool hadQuickPicks=!m_home->quickPicks.isEmpty();
         m_home->quickPicks.clear();
         ++m_home->revision;
@@ -471,12 +664,12 @@ bool VinylRecommendationService::recordVisibleItems(const QString &shelf,const Q
     if(!activity || !activity->retentionEnabled() || !activity->healthy())return false;
     const auto profile=ProfileScopeId::parse(m_scope);if(!profile.ok())return false;
     QVariantList items;
-    if(shelf=="because-you-played") {
-        for(const auto &entry:m_home->pool.value("rows").toList()) {
-            const auto row=entry.toMap();
-            if(row.value("key")==shelf)items=row.value("items").toList();
-        }
-    }else {
+    const QString homeKey=shelf=="from-your-artists"?"albums-for-you":shelf=="related-discoveries"?"artists-like-yours":
+        shelf=="rediscover-library"?"rediscover":shelf;
+    for(const auto &entry:m_home->pool.value("rows").toList()) {
+        const auto row=entry.toMap();if(row.value("key")==homeKey)items=row.value("items").toList();
+    }
+    if(items.isEmpty()&&shelf!="because-you-played") {
         for(const auto &section:m_home->sections)if(section.toMap().value("id")==shelf)items=section.toMap().value("items").toList();
         if(shelf=="quick-picks")items=m_home->quickPicks;
     }
@@ -583,24 +776,72 @@ void VinylRecommendationService::setHomeCollections(const QVariantMap &value){
 void VinylRecommendationService::cancelHome(bool clear){
     if(!m_home)return;++m_home->epoch;m_home->deadline->stop();m_home->publishTimer->stop();
     m_home->inputsTimer->stop();m_home->visitTimer->stop();
-    m_home->seedCachePending=false;m_home->metadataReading.clear();m_home->metadataCache.clear();
+    m_home->seedCachePending=false;m_home->firstCorePublicationPending=false;
+    m_home->metadataReading.clear();m_home->metadataCache.clear();
     m_home->recompose=false;m_home->recomposeImmediate=false;
     if(clear)m_home->dirty=true;
     if(clear){cancelSongCandidates(true);m_home->crateCandidates.clear();m_home->quickPicks.clear();m_home->listeningHash.clear();m_home->listening->clear();m_home->carousel.clear();m_home->selectionKey.clear();m_home->selectionKeys.clear();m_home->previousKeys.clear();m_home->selectionSerial=0;}
     const auto lanes=m_home->active.keys();m_home->active.clear();m_home->waiting.clear();for(const auto &lane:lanes)cancelLane(m_source,lane);
-    if(clear){m_home->evidence.clear();m_home->identities.clear();m_home->population.clear();m_home->charts.clear();m_home->similarity.clear();m_home->discography.clear();m_home->neighbors.clear();m_home->parents.clear();m_home->metadataAttempted.clear();m_home->pool.clear();m_home->failed.clear();m_home->optionalUnavailable.clear();m_home->sections.clear();m_home->snapshot.clear();m_home->seeds.clear();m_home->seedHash.clear();m_home->excludedArtistProviderIds.clear();m_home->status="idle";m_home->error.clear();m_home->visited=false;m_home->refreshed=false;m_home->cursor=0;m_home->nextCursor=0;++m_home->revision;emit homeChanged();}
+    if(clear){m_home->evidence.clear();m_home->identities.clear();m_home->population.clear();m_home->charts.clear();m_home->similarity.clear();m_home->topTracks.clear();m_home->anchor.clear();m_home->discography.clear();m_home->neighbors.clear();m_home->parents.clear();m_home->metadataAttempted.clear();m_home->pool.clear();m_home->failed.clear();m_home->optionalUnavailable.clear();m_home->sections.clear();m_home->snapshot.clear();m_home->seeds.clear();m_home->seedHash.clear();m_home->excludedArtistProviderIds.clear();m_home->status="idle";m_home->error.clear();m_home->visited=false;m_home->refreshed=false;m_home->cursor=0;m_home->nextCursor=0;++m_home->revision;emit homeChanged();}
 }
-void VinylRecommendationService::clearHomeProfile(){m_home->collections.clear();m_home->history.clear();m_home->visitId.clear();m_home->canonicalRetryAt.clear();cancelHome(true);}
-void VinylRecommendationService::homeSeedsChanged(bool refresh){
-    QVariantList input=m_saved;
-    for(const auto &entry:m_home->collections.value("artists").toList()){
-        auto row=entry.toMap();row["id"]=row.value("artistId",row.value("id"));input.append(row);
+void VinylRecommendationService::clearHomeProfile(){m_home->collections.clear();m_home->history.clear();m_home->visitId.clear();m_home->canonicalRetryAt.clear();m_home->explicitSeeds.clear();m_home->playedSeeds.clear();cancelHome(true);}
+void VinylRecommendationService::homeSeedsChanged(bool refresh,bool playedOnly){
+    const auto byKey=[](const QVariant &a,const QVariant &b){return a.toMap().value("key").toString()<b.toMap().value("key").toString();};
+    bool explicitChanged=false;
+    if(!playedOnly) {
+        QVariantList input=m_saved;
+        for(const auto &entry:m_home->collections.value("artists").toList()){
+            auto row=entry.toMap();row["id"]=row.value("artistId",row.value("id"));input.append(row);
+        }
+        auto explicitSeeds=uniqueArtists(input);
+        std::sort(explicitSeeds.begin(),explicitSeeds.end(),byKey);
+        explicitChanged=explicitSeeds!=m_home->explicitSeeds;
+        m_home->explicitSeeds=std::move(explicitSeeds);
     }
-    auto seeds=uniqueArtists(input);
-    std::sort(seeds.begin(),seeds.end(),[](const QVariant &a,const QVariant &b){return a.toMap().value("key").toString()<b.toMap().value("key").toString();});
-    const auto hash=digest(seeds);if(hash==m_home->seedHash)return;
-    const bool visited=m_home->visited;cancelHome(true);m_home->visited=visited;m_home->seeds=seeds;m_home->seedHash=hash;
-    if(visited&&refresh)QTimer::singleShot(0,this,[this,epoch=m_home->epoch]{if(m_home->visited&&m_home->epoch==epoch)refreshHome(false);});
+    auto seeds=m_home->explicitSeeds;
+    QSet<QString> explicitChannels;
+    for(const auto &entry:seeds)if(entry.toMap().value("provider")=="youtube-music")
+        explicitChannels.insert(entry.toMap().value("providerId").toString());
+    int room=kHomeArtistSeedCap-explicitChannels.size();
+    for(const auto &entry:m_home->playedSeeds) {
+        if(room<=0)break;
+        if(explicitChannels.contains(entry.toMap().value("providerId").toString()))continue;
+        seeds.append(entry);--room;
+    }
+    std::sort(seeds.begin(),seeds.end(),byKey);
+    const auto hash=digest(seeds);if(hash==m_home->seedHash&&!explicitChanged)return;
+    const bool visited=m_home->visited;
+    if(playedOnly){
+        // Organic changes must not cancel or restart explicit core or chart work.
+        QSet<QString> retiredKeys;
+        for(const auto &old:m_home->seeds)if(!seeds.contains(old)) {
+            const auto row=old.toMap();
+            const auto key=row.value("key").toString(),id=row.value("providerId").toString();
+            retiredKeys.insert(key);
+            m_home->evidence.remove(key);
+            m_home->metadataAttempted.remove(metadataToken("artistCandidates",id,{{"seed",row}}));
+        }
+        const auto retire=[&](const HomeState::Job &job){
+            if(!job.enrichment||!retiredKeys.contains(job.key))return false;
+            m_home->metadataAttempted.remove(metadataToken(job.operation,job.value,job.options));
+            return true;
+        };
+        m_home->waiting.removeIf(retire);
+        QStringList lanes;
+        for(auto it=m_home->active.begin();it!=m_home->active.end();) {
+            if(retire(it->job)){lanes.append(it.key());it=m_home->active.erase(it);}
+            else ++it;
+        }
+        for(const auto &lane:lanes)cancelLane(m_source,lane);
+        m_home->neighborsPrepared=false;
+        cancelSongCandidates(true);
+    }else cancelHome(true);
+    m_home->visited=visited;m_home->seeds=seeds;m_home->seedHash=hash;
+    if(visited&&refresh)QTimer::singleShot(0,this,[this,epoch=m_home->epoch,playedOnly]{
+        if(!m_active||!m_home->visited||m_home->epoch!=epoch)return;
+        if(playedOnly){queueHomeEnrichment();pumpHome(true);}
+        else refreshHome(false);
+    });
 }
 void VinylRecommendationService::markHomeDirty() {
     ++m_home->compositionInputs;
@@ -641,14 +882,14 @@ void VinylRecommendationService::refreshHome(bool force){
         if(it.value()<=m_home->evaluatedAt)it=m_home->canonicalRetryAt.erase(it);
         else ++it;
     }
-    m_home->metadataAttempted.clear();m_home->forceMetadata=force;m_home->neighborsPrepared=false;
+    m_home->metadataAttempted.clear();m_home->topTracks.clear();m_home->forceMetadata=force;m_home->neighborsPrepared=false;
     if(force){const auto retained=m_home->retainedSongEvidence();cancelSongCandidates(true);m_home->previousSongEvidence=retained;}
     if(force&&m_home->refreshed)m_home->cursor=m_home->nextCursor;
     m_home->refreshed=true;
     const HomeCache cache(m_source);
     if(!cache.root.isEmpty()){
         m_home->seedCachePending=true;
-        vinyl::backgroundRead(this,[cache,seeds=m_home->seeds]{
+        vinyl::backgroundRead(this,[cache,seeds=m_home->explicitSeeds]{
             QMap<QString,QVariantMap> evidence,identities;
             for(const auto &value:seeds){
                 const auto seed=value.toMap();if(seed.value("provider")!="youtube-music")continue;
@@ -667,7 +908,7 @@ void VinylRecommendationService::refreshHome(bool force){
         });
         return;
     }
-    for(const auto &value:m_home->seeds){const auto seed=value.toMap();if(seed.value("provider")!="youtube-music")continue;
+    for(const auto &value:m_home->explicitSeeds){const auto seed=value.toMap();if(seed.value("provider")!="youtube-music")continue;
         const auto key=seed.value("key").toString(),id=seed.value("providerId").toString();
         auto cached=cachedHome(m_source,"artistCandidates",id,{{"seed",seed}});QVariantMap normalized;
         if(!cached.isEmpty()&&VinylProvider::normalizeHome("artistCandidates",id,{{"seed",seed}},cached,&normalized))m_home->evidence[key]=normalized;
@@ -677,8 +918,8 @@ void VinylRecommendationService::refreshHome(bool force){
     finishHomeRefresh(force);
 }
 void VinylRecommendationService::finishHomeRefresh(bool force){
-    const int size=m_home->seeds.size();int count=0;
-    for(int step=0;step<size&&count<6;++step){const int at=(m_home->cursor+step)%size;const auto seed=m_home->seeds[at].toMap();
+    const int size=m_home->explicitSeeds.size();int count=0;
+    for(int step=0;step<size&&count<kHomeArtistSeedCap;++step){const int at=(m_home->cursor+step)%size;const auto seed=m_home->explicitSeeds[at].toMap();
         if(seed.value("provider")!="youtube-music")continue;const auto key=seed.value("key").toString();
         auto cached=m_home->evidence.value(key);const auto fetched=QDateTime::fromString(cached.value("fetchedAt").toString(),Qt::ISODateWithMs);
         const auto age=fetched.isValid()?fetched.msecsTo(QDateTime::fromMSecsSinceEpoch(m_home->evaluatedAt,Qt::UTC)):-1;
@@ -688,20 +929,39 @@ void VinylRecommendationService::finishHomeRefresh(bool force){
         if(!cached.isEmpty()){cached["_stale"]=true;m_home->evidence[key]=cached;}
         m_home->waiting.append({"artistCandidates",seed.value("providerId").toString(),key,seed,force});++count;m_home->nextCursor=(at+1)%size;
     }
-    queueHomeEnrichment();pumpHome(true);
+    // Give the disk-backed visit its first core publication before starting
+    // optional cache reads. In-memory ports can still supply their cached
+    // metadata in this pass, with no asynchronous wait.
+    m_home->firstCorePublicationPending=!HomeCache(m_source).root.isEmpty();
+    if(!m_home->firstCorePublicationPending)queueHomeEnrichment();
+    pumpHome(true);
 }
 void VinylRecommendationService::queueHomeEnrichment(){
+    // Listening and anchor callbacks must not start a batch ahead of the new
+    // seed refresh or its first core publication.
+    if(!m_home->refreshed||m_home->seedCachePending||m_home->firstCorePublicationPending)return;
     const auto today=QDateTime::fromMSecsSinceEpoch(m_home->evaluatedAt,Qt::UTC).date();
     const HomeCache cache(m_source);
     QMap<QString,HomeCacheQuery> reads;
-    auto enqueue=[&](const QString &op,const QString &value,const QString &key,const QVariantMap &seed,QVariantMap options=QVariantMap()) {
+    auto enqueue=[&](const QString &op,const QString &value,const QString &key,const QVariantMap &seed,QVariantMap options=QVariantMap(),bool anchorOnly=false) {
         options["seed"]=seed;
-        const auto token=digest(QVariantList{op,value,options});
+        const auto token=metadataToken(op,value,options);
         const bool deferred=m_home->canonicalDeferred(op,value);
         if(deferred)m_home->optionalUnavailable.insert(op+":"+key);
         if(m_home->metadataAttempted.contains(token))return;
         QVariantMap checked;
         bool valid=false;
+        if(op=="artistCandidates"&&m_home->playedSeed(seed)&&!m_home->forceMetadata) {
+            const auto retained=m_home->evidence.value(key);
+            const auto fetched=QDateTime::fromString(retained.value("fetchedAt").toString(),Qt::ISODateWithMs);
+            const auto age=m_home->evaluatedAt-fetched.toMSecsSinceEpoch();
+            if(retained.value("seed").toMap()==seed&&fetched.isValid()&&age>=0&&age<=6LL*3600000
+                &&!retained.value("_stale").toBool()
+                &&(!retained.value("items").toList().isEmpty()||retained.value("complete").toBool())) {
+                m_home->metadataAttempted.insert(token);
+                return;
+            }
+        }
         if(cache.root.isEmpty()){
             const auto cached=cachedHome(m_source,op,value,options);
             valid=!cached.isEmpty()&&VinylProvider::normalizeHome(op,value,options,cached,&checked);
@@ -721,6 +981,7 @@ void VinylRecommendationService::queueHomeEnrichment(){
             if(op=="recommendationIdentity")m_home->identities[key]=data;
             else if(op=="recommendationDiscography")m_home->discography[key]=data;
             else if(op=="similarArtists")m_home->similarity[token]=data;
+            else if(op=="artistTopTracks")m_home->topTracks[key]=data;
             else if(op=="chartCandidates")m_home->charts[key]=data;
             else if(op=="artistCandidates")m_home->evidence[key]=data;
         };
@@ -735,10 +996,19 @@ void VinylRecommendationService::queueHomeEnrichment(){
         const bool freshChart=op=="chartCandidates"&&checked.value("status")=="ready"
             &&checked.value("complete").toBool()&&!checked.value("items").toList().isEmpty();
         if(valid&&completeIdentity&&(!m_home->forceMetadata||freshChart)
-            &&!checked.value("_stale").toBool()&&age>=0&&age<86400000)return;
-        m_home->waiting.append({op,value,key,seed,m_home->forceMetadata,options,true});
+            &&!checked.value("_stale").toBool()&&age>=0&&age<(op=="artistCandidates"?6LL*3600000:86400000))return;
+        m_home->waiting.append({op,value,key,seed,m_home->forceMetadata,options,true,anchorOnly});
     };
-    for(const auto &value:m_home->seeds){const auto seed=value.toMap();if(seed.value("provider")!="youtube-music")continue;
+    // Played-artist candidates use the optional cache/request lane, after the
+    // explicit seed cache and first publication. They never set core loading.
+    const bool corePending=m_home->corePending();
+    if(!corePending)for(const auto &value:m_home->seeds) {
+        if(!m_home->playedSeed(value))continue;
+        const auto seed=value.toMap();
+        enqueue("artistCandidates",seed.value("providerId").toString(),seed.value("key").toString(),seed);
+    }
+    for(const auto &value:m_home->seeds){const auto seed=value.toMap();
+        if(seed.value("provider")!="youtube-music"||(corePending&&m_home->playedSeed(value)))continue;
         const auto key=seed.value("key").toString();
         // Identity and aliases do not depend on an optional discography request.
         enqueue("recommendationIdentity",seed.value("providerId").toString(),key,seed);
@@ -747,7 +1017,7 @@ void VinylRecommendationService::queueHomeEnrichment(){
         for(const QString &kind:{"albums","songs"}){const auto feed="apple:"+country+":"+kind;enqueue("chartCandidates",feed,feed,{});}
     for(const QString &feed:{"lastfm:tracks","lastfm:artists"})enqueue("chartCandidates",feed,feed,{});
     auto artistMetadata=[&](const QVariantMap &seed,bool selected){
-        const auto key=seed.value("key").toString(),id=seed.value("providerId").toString();
+        const auto key=seed.value("key").toString();
         const auto identity=m_home->identities.value(key);
         if(identity.value("status")!="verified")return;
         const auto mbid=identity.value("mbid").toString();
@@ -759,9 +1029,11 @@ void VinylRecommendationService::queueHomeEnrichment(){
         enqueue("similarArtists",mbid,key,canonical,{{"source","listenbrainz"}});
         enqueue("populationCandidates",mbid,key,canonical);
     };
-    bool ownComplete=!m_home->corePending();int recent=0;
+    bool ownComplete=!corePending;int recent=0;
     QVariantMap bySeed;
-    for(const auto &value:m_home->seeds){const auto seed=value.toMap();const auto key=seed.value("key").toString();artistMetadata(seed,true);
+    for(const auto &value:m_home->seeds){
+        if(corePending&&m_home->playedSeed(value))continue;
+        const auto seed=value.toMap();const auto key=seed.value("key").toString();artistMetadata(seed,true);
         const auto identity=m_home->identities.value(key);
         const bool identityPending=identity.isEmpty()&&!m_home->optionalUnavailable.contains("recommendationIdentity:"+key);
         ownComplete&=!identityPending&&(identity.value("status")!="verified"||m_home->discography.contains(key)
@@ -791,6 +1063,50 @@ void VinylRecommendationService::queueHomeEnrichment(){
       }
     }
     for(const auto &seed:m_home->neighbors)artistMetadata(seed,false);
+    const auto anchor=m_home->anchor;
+    if(!corePending&&!anchor.isEmpty()) {
+        const auto key=anchor.value("key").toString(), id=anchor.value("providerId").toString();
+        const auto identity=m_home->identities.value(key);
+        if(anchor.value("provider")=="youtube-music") {
+            if(!m_home->evidence.contains(key))enqueue("artistCandidates",id,key,anchor,{},true);
+            if(identity.isEmpty())enqueue("recommendationIdentity",id,key,anchor,{},true);
+        }
+        const auto mbid=identity.value("mbid",anchor.value("canonicalMbid")).toString();
+        if(!mbid.isEmpty()) {
+            const QVariantMap canonical{{"identity","canonical"},{"kind","artist"},{"mbid",mbid}};
+            for(const auto &name:VinylSourcePool::artistNames(identity))
+                enqueue("similarArtists",mbid,key,canonical,{{"source","lastfm"},{"artistName",name}},true);
+            enqueue("similarArtists",mbid,key,canonical,{{"source","listenbrainz"}},true);
+            const auto related=relatedRows(m_home->evidence.value(key));
+            for(const auto &match:similarArtists(m_home->similarity,{mbid})) {
+                const auto row=matchingChannel(match,related);
+                if(row.isEmpty())continue;
+                const auto seed=artist({{"provider",row.value("provider")},{"providerId",row.value("providerId")},{"name",row.value("title")}});
+                const auto neighborKey=seed.value("key").toString();
+                if(!seed.isEmpty()&&!m_home->evidence.contains(neighborKey))
+                    enqueue("artistCandidates",seed.value("providerId").toString(),neighborKey,m_home->neighbors.value(neighborKey,seed),{},true);
+            }
+        }
+    }
+    // Only artists with an old track in the existing album-backed pool need a hit list.
+    QSet<QString> oldTrackArtists;
+    for(const auto &entry:m_home->listening->quickPicks()) {
+        const auto card=entry.toMap(), record=card.value("record").toMap();
+        const int year=record.value("year").toInt();
+        if(year<=0||year>today.year()-6||record.value("type")=="Song")continue;
+        const auto track=record.value("tracks").toList().value(card.value("trackIndex").toInt()).toMap();
+        auto ids=track.value("artistIds").toStringList();if(ids.isEmpty())ids=record.value("artistIds").toStringList();
+        oldTrackArtists.insert(ids.value(0));
+    }
+    for(const auto &value:m_home->seeds) {
+        const auto seed=value.toMap();const auto id=seed.value("providerId").toString();
+        if(seed.value("provider")!="youtube-music"||!oldTrackArtists.contains("ytm:artist:"+id)
+            ||(corePending&&m_home->playedSeed(value)))continue;
+        const auto key=seed.value("key").toString();
+        const auto name=seedDisplayName(seed,m_home->evidence.value(key),m_home->identities.value(key));
+        if(name.isEmpty())continue;
+        enqueue("artistTopTracks",id,id,{{"kind","artist"},{"provider","youtube-music"},{"providerId",id},{"name",name}});
+    }
     if(!reads.isEmpty())vinyl::backgroundRead(this,[cache,reads]{
         QMap<QString,QVariantMap> result;
         for(auto it=reads.cbegin();it!=reads.cend();++it)result.insert(it.key(),cache.read(it.value()));
@@ -803,9 +1119,7 @@ void VinylRecommendationService::queueHomeEnrichment(){
     });
 }
 void VinylRecommendationService::pumpHome(bool publishNow){
-    // The synchronous path used to load all available optional evidence before
-    // dispatch/publication. Preserve that ordering (in particular daily picks).
-    if(m_home->seedCachePending||!m_home->metadataReading.isEmpty())return;
+    if(m_home->seedCachePending)return;
     if(!m_home->corePending())pumpSongCandidates();
     while(m_active&&m_home->active.size()+m_home->songActive.size()<2&&!m_home->waiting.isEmpty()){
         int at=-1;QString lane;
@@ -826,6 +1140,7 @@ void VinylRecommendationService::pumpHome(bool publishNow){
             if(HomeState::core(job))m_home->failed.insert(job.key);
             else{
                 m_home->optionalUnavailable.insert(job.operation+":"+job.key);
+                if(job.operation=="artistTopTracks")m_home->topTracks.remove(job.key);
                 if(!HomeState::canonicalWorkKey(job.operation,job.value).isEmpty()){
                     m_home->deferCanonicalFailure(job);
                     queueHomeEnrichment();
@@ -868,13 +1183,19 @@ bool VinylRecommendationService::acceptHome(const QString &lane,int id,const QVa
     else if(job.operation=="recommendationIdentity")m_home->identities[job.key]=data;
     else if(job.operation=="recommendationDiscography")m_home->discography[job.key]=data;
     else if(job.operation=="similarArtists")m_home->similarity[digest(QVariantList{job.operation,job.value,options})]=data;
+    else if(job.operation=="artistTopTracks")m_home->topTracks[job.key]=data;
     else if(job.operation=="chartCandidates"){
         // The provider already preserves last-good charts across failed refreshes.
         m_home->charts[job.key]=data;
     }else m_home->population[job.key]=data;
-    if(HomeState::core(job)||job.operation=="recommendationIdentity"
+    if(failed&&job.operation=="artistTopTracks")m_home->topTracks.remove(job.key);
+    if(job.operation=="artistCandidates"||job.operation=="similarArtists"||job.operation=="recommendationIdentity"
         ||(job.operation=="recommendationDiscography"&&!m_home->neighbors.contains(job.key)))queueHomeEnrichment();
-    pumpHome(HomeState::core(job)
+    // Publish settled album/hit evidence without waiting for an unrelated
+    // optional reply (which might never arrive). Intermediate hits still batch.
+    const bool playedCatalogue=job.operation=="artistCandidates"&&m_home->playedSeed(job.seed);
+    const bool hitsSettled=job.operation=="artistTopTracks"&&!m_home->pendingOperation("artistTopTracks");
+    pumpHome(HomeState::core(job)||playedCatalogue||hitsSettled
         ||(job.operation=="recommendationIdentity"&&!m_home->neighbors.contains(job.key)));
     if(HomeState::core(job)&&m_home->corePending())m_home->deadline->start(8000);
     return true;
@@ -885,7 +1206,13 @@ void VinylRecommendationService::queueListeningRebuild() {
     const auto hash=digest(m_home->listening->quickPicks());
     if(hash==m_home->listeningHash)return;m_home->listeningHash=hash;
     if(m_home->listeningRebuildQueued)return;m_home->listeningRebuildQueued=true;
-    QTimer::singleShot(0,this,[this]{m_home->listeningRebuildQueued=false;if(m_active&&canEnterVinyl()&&m_home->visited)rebuildHome();});
+    QTimer::singleShot(0,this,[this]{
+        m_home->listeningRebuildQueued=false;
+        if(!m_active||!canEnterVinyl()||!m_home->visited||!m_home->refreshed||m_home->seedCachePending)return;
+        // An empty listening pool still needs publication, but cannot add hit lists.
+        if(m_home->listening->quickPicks().isEmpty()){rebuildHome();return;}
+        queueHomeEnrichment();pumpHome(true);
+    });
 }
 
 void VinylRecommendationService::cancelSongCandidates(bool clear) {
@@ -903,12 +1230,14 @@ void VinylRecommendationService::queueSongCandidates() {
     if(selection!=m_home->songSelection){const auto retained=m_home->retainedSongEvidence();cancelSongCandidates(true);m_home->previousSongEvidence=retained;m_home->songSelection=selection;}
     bool candidatesChanged=false;int artistCount=0;
     QList<HomeState::SongJob> desiredJobs;QSet<QString> desiredKeys;QVariantList desiredSeeds;
+    const bool corePending=m_home->corePending();
     for(const auto &value:m_home->seeds) {
+        if(corePending&&m_home->playedSeed(value))continue;
         const auto selected=value.toMap();
         if(selected.value("provider")!="youtube-music"||m_home->excludedArtistProviderIds.contains(selected.value("providerId").toString()))continue;
         const auto data=m_home->evidence.value(selected.value("key").toString());
         const auto seed=data.value("seed").toMap();if(seed.isEmpty())continue;
-        if(++artistCount>6)break;
+        if(++artistCount>kHomeArtistSeedCap)break;
         QVariantList songs;QSet<QString> videos;
         for(const auto &entry:data.value("items").toList()) {
             const auto song=entry.toMap();const auto video=song.value("providerId").toString();
@@ -1023,13 +1352,16 @@ void VinylRecommendationService::rebuildHome(bool immediate){
     // but never project history or rank it until Home is visible again.
     // Explicit feedback/pin mutations can also publish while off-screen.
     if(!m_home->visited&&!immediate){markHomeDirty();return;}
-    if(!immediate&&(m_home->seedCachePending||!m_home->metadataReading.isEmpty()))return;
+    if(!immediate&&m_home->seedCachePending)return;
     if(immediate&&m_home->collectionsDirty){
         m_home->collectionsDirty=false;
         homeSeedsChanged();
     }
     if(m_home->composing){m_home->recompose=true;m_home->recomposeImmediate|=immediate;return;}
     if(!m_home->collectionsDirty){
+        // A provider reply can consume the deferred activity update before
+        // its timer fires. Include plays recorded after the last evaluation.
+        if(m_home->dirty)m_home->evaluatedAt=m_home->clock();
         m_home->dirty=false;
         m_home->inputsTimer->stop();
     }
@@ -1042,9 +1374,11 @@ void VinylRecommendationService::rebuildHome(bool immediate){
         work.storedExposure=m_preferences->property("vinylRecommendationExposureSnapshot").toString();
     }
     work.loading=m_home->corePending();work.saved=m_saved;work.baselineQuickPicks=m_home->listening->quickPicks();
-    work.seeds=m_home->seeds;work.seedHash=m_home->seedHash;work.collections=m_home->collections;work.visitId=m_home->visitId;
+    work.seeds=m_home->seeds;work.explicitSeeds=m_home->explicitSeeds;work.playedSeeds=m_home->playedSeeds;
+    work.seedHash=m_home->seedHash;work.collections=m_home->collections;work.visitId=m_home->visitId;
     work.evidence=m_home->evidence;work.identities=m_home->identities;work.discography=m_home->discography;
     work.similarity=m_home->similarity;work.neighbors=m_home->neighbors;work.parents=m_home->parents;
+    work.topTracks=m_home->topTracks;
     work.chartFeeds=m_home->charts;
     work.activityReset=m_home->activityReset;work.historyReset=m_home->historyReset;work.selectionKeys=m_home->selectionKeys;
     work.songEvidence=m_home->songEvidence;work.previousSongEvidence=m_home->previousSongEvidence;
@@ -1062,7 +1396,7 @@ void VinylRecommendationService::rebuildHome(bool immediate){
             const bool againImmediate=std::exchange(m_home->recomposeImmediate,false);
             if(m_active&&m_generation==generation&&m_home->epoch==epoch&&(m_home->visited||immediate)
                 &&m_home->compositionInputs==inputs
-                &&(immediate||(result.loading==m_home->corePending()&&m_home->metadataReading.isEmpty())))
+                &&(immediate||result.loading==m_home->corePending()))
                 publishHome(std::move(result));
             if(again&&m_active&&(m_home->visited||againImmediate))rebuildHome(againImmediate);
         });
@@ -1110,6 +1444,88 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
     work.history=work.keepHistory?VinylRecommendationHistory::project(work.historyInputs,historyCatalogue,now):QVariantMap();
     const auto derived=VinylRecommendationHistory::derive(work.scope,work.history,now);
     if(!derived.ok())return work;
+    const auto artistSuppressed=[&](const RecommendationEntityRef &ref){
+        const auto state=taste.find(ref);
+        return state&&(state->suppression().hidden()||state->suppression().doNotRecommend()||state->suppression().isSnoozedAt(now));
+    };
+    // Current catalogue metadata can still name older facts written before
+    // play history carried names. Bind credits by exact channel, never by text.
+    const auto sessions=work.history.value("sessions").toList();
+    QMap<QString,QStringList> catalogueArtistNames;
+    if(!sessions.isEmpty())for(const auto &value:historyCatalogue) {
+        const auto entry=value.toMap(), payload=entry.value("payload").toMap();
+        const auto album=payload.isEmpty()?entry.value("album",entry).toMap():payload.value("album").toMap();
+        const auto ids=album.value("artistIds").toStringList(), names=album.value("artists").toStringList();
+        for(qsizetype i=0;i<ids.size();++i) {
+            if(!ids[i].startsWith("ytm:artist:"))continue;
+            const auto id=ids[i].mid(11);
+            const auto name=VinylRecommendationIdentity::artistDisplayName(names.value(i),id);
+            if(name.isEmpty())continue;
+            auto &known=catalogueArtistNames[id];
+            if(!known.contains(name))known.append(name);
+        }
+    }
+    QMap<QString,QPair<qint64,QString>> playedArtistNames;
+    for(const auto &value:sessions) {
+        const auto session=value.toMap();
+        if(!isQualifiedPlay(session))continue;
+        const auto at=session.value("atMs").toLongLong();
+        const auto names=session.value("artistNames").toMap();
+        for(auto it=names.cbegin();it!=names.cend();++it)
+            if(at>playedArtistNames.value(it.key()).first)playedArtistNames.insert(it.key(),{at,it.value().toString()});
+    }
+    QMap<QString,QString> explicitArtistNames;
+    for(const auto &value:work.explicitSeeds) {
+        const auto seed=value.toMap();
+        if(seed.value("provider")=="youtube-music")
+            explicitArtistNames.insert(seed.value("providerId").toString(),seed.value("name").toString());
+    }
+    QMap<QString,QVariantMap> eligibleHistorySeeds;
+    const auto historySeed=[&](const RecommendationEntityRef &ref){
+        if(ref.kind()!=CanonicalEntityKind::Artist)return QVariantMap();
+        const auto provider=ref.providerRef();
+        if(!provider||provider->providerId().value()!="youtube-music")return QVariantMap();
+        const auto id=provider->itemId().value();
+        if(const auto it=eligibleHistorySeeds.constFind(id);it!=eligibleHistorySeeds.cend())return it.value();
+        const auto key=artistKey("youtube-music",id);
+        const auto identity=work.identities.value(key);
+        auto name=playedArtistNames.value(id).second;
+        if(name.isEmpty())name=explicitArtistNames.value(id,catalogueArtistNames.value(id).value(0));
+        name=seedDisplayName({{"providerId",id},{"name",name}},work.evidence.value(key),identity);
+        auto seed=artist({{"provider","youtube-music"},{"providerId",id},{"name",name}});
+        const auto mapped=RecommendationEntityRef::fromJson(QJsonObject::fromVariantMap(identity.value("ref").toMap()));
+        if(artistSuppressed(ref)||excludedArtistProviderIds.contains(id)
+            ||(identity.value("status")=="verified"&&mapped.ok()&&artistSuppressed(*mapped.value)))seed.clear();
+        eligibleHistorySeeds.insert(id,seed);
+        return seed;
+    };
+    QSet<QString> playedChannelsForSeeds;
+    for(const auto &value:work.playedSeeds)playedChannelsForSeeds.insert(value.toMap().value("providerId").toString());
+    const int playSlots=kHomeArtistSeedCap-explicitArtistNames.size();
+    if(!work.loading&&playSlots>0&&!sessions.isEmpty()) {
+        QMap<QString,double> weights;
+        for(const auto &value:sessions) {
+            const auto session=value.toMap();if(!isQualifiedPlay(session))continue;
+            const auto weight=std::exp2(-double(now-session.value("atMs").toLongLong())/kPlaySeedHalfLifeMs);
+            QSet<QString> channels;
+            for(const auto &entity:session.value("entities").toList()) {
+                const auto ref=RecommendationEntityRef::fromJson(QJsonObject::fromVariantMap(entity.toMap()));
+                if(!ref.ok())continue;
+                const auto id=historySeed(*ref.value).value("providerId").toString();
+                if(!id.isEmpty()&&!explicitArtistNames.contains(id))channels.insert(id);
+            }
+            for(const auto &id:channels)weights[id]+=weight;
+        }
+        auto ids=weights.keys();
+        std::sort(ids.begin(),ids.end(),[&](const QString &a,const QString &b){
+            return weights.value(a)==weights.value(b)?a<b:weights.value(a)>weights.value(b);
+        });
+        ids=ids.mid(0,playSlots);
+        // Weight/order changes within the admitted set must not churn cache
+        // keys, the selection hash, or provider work.
+        std::sort(ids.begin(),ids.end());
+        for(const auto &id:ids)work.nextPlayedSeeds.append(eligibleHistorySeeds.value(id));
+    }
     const auto manualSessions=work.history.value("qualifiedManualSessions").toInt();
     const double seedMultiplier=manualSessions<=30?1.0:manualSessions<=100?0.75:0.5;
     QSet<QString> savedSeedKeys;
@@ -1135,8 +1551,8 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
         const auto currentId="visible-"+digest(QVariantList{work.visitId,shelf,record.entity().stableKey()});
         if(record.exposureId().value()!=currentId)priorVisitExposure.append(record);
     }
-    struct Node {QVariantMap card;QMap<QString,QVariantMap> artistContexts,seedContexts;QSet<QString> sections,sources;QVector<RecommendationCandidate> candidates;QVector<SeedAffinityEvidence> affinities;};
-    QMap<QString,Node> nodes,quickNodes;QMap<QString,QSet<QString>> generators;QVariantList sourceSnapshot;
+    struct Node {QVariantMap card;QMap<QString,QVariantMap> artistContexts,seedContexts;QSet<QString> sections,sources;QVector<RecommendationCandidate> candidates;QVector<SeedAffinityEvidence> affinities;QString playReason;};
+    QMap<QString,Node> nodes,quickNodes,deepNodes,playedNodes,similarNodes;QMap<QString,QSet<QString>> generators;QVariantList sourceSnapshot;
     auto seedIdentity=[&work](const QVariantMap &seed)->std::optional<RecommendationEntityRef>{
         const auto identity=work.identities.value(seed.value("key").toString());
         if(identity.value("status")=="verified"){
@@ -1145,12 +1561,15 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
         }
         return typed(seed);
     };
-    auto add=[&](const QVariantMap &raw,const QVariantMap &seed,const QString &generator,const QString &section,bool library){
-        const auto converted=section=="quick-picks"?VinylRecommendationIdentity::fromProviderSong(raw)
+    auto add=[&](const QVariantMap &raw,const QVariantMap &seed,const QString &generator,const QString &section,bool library,
+                 std::optional<double> similarity=std::nullopt){
+        const bool songSection=section=="quick-picks"||section=="deep-cuts";
+        const auto converted=songSection?VinylRecommendationIdentity::fromProviderSong(raw)
             :VinylRecommendationIdentity::fromCatalogue(raw);if(!converted.value("ok").toBool())return;
         const auto ref=RecommendationEntityRef::fromJson(QJsonObject::fromVariantMap(converted.value("ref").toMap()));const auto seedRef=seedIdentity(seed);
         if(!ref.ok()||!seedRef)return;const auto key=ref.value->stableKey();
-        auto &target=section=="quick-picks"?quickNodes:nodes;
+        auto &target=section=="quick-picks"?quickNodes:section=="deep-cuts"?deepNodes:
+            section=="because-you-played"?playedNodes:section=="artists-like-yours"?similarNodes:nodes;
         if(!target.contains(key)&&target.size()>=(section=="quick-picks"?120:300))return;
         if(!generators[generator].contains(key)&&generators[generator].size()>=60)return;
         const auto destination=converted.value("destination").toMap();if(destination.value("id").toString().isEmpty()||raw.value("title").toString().isEmpty())return;
@@ -1161,8 +1580,39 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
         auto card=raw;card["ref"]=converted.value("ref");card["key"]=key;card["typedKey"]=converted.value("ref");card["destination"]=destination;
         card["kind"]=destination.value("kind")=="artist"?"artists":destination.value("kind")=="song"?"songs":"albums";
         card["id"]=destination.value("id");card["albumId"]=destination.value("id");card["artistId"]=destination.value("id");card["round"]=destination.value("kind")=="artist";
-        QStringList names,artistIds;for(const auto &entry:raw.value("artistRefs").toList()){const auto artist=entry.toMap();names.append(artist.value("name").toString());artistIds.append("ytm:artist:"+artist.value("providerId").toString());}
-        card["subtitle"]=names.join(QStringLiteral(" · "));card["cover"]=raw.value("cover",raw.value("image"));
+        QStringList names,artistIds;
+        QVariantList credits;
+        const auto rememberCredit=[&](const QVariantMap &credit,bool fallback){
+            if(const auto ref=typed(credit)) {
+                const auto key=ref->stableKey();
+                const auto existing=node.artistContexts.constFind(key);
+                if(existing==node.artistContexts.cend()||(!credit.value("name").toString().isEmpty()
+                    &&(!fallback||existing.value().value("name").toString().isEmpty())))
+                    node.artistContexts.insert(key,credit);
+            }
+        };
+        for(const auto &entry:raw.value("artistRefs").toList()) {
+            auto credit=entry.toMap();
+            const auto id=credit.value("providerId").toString();
+            const auto name=VinylRecommendationIdentity::artistDisplayName(credit.value("name"),id);
+            credit["name"]=name;
+            names.append(name);artistIds.append("ytm:artist:"+id);
+            credits.append(credit);
+            rememberCredit(credit,library);
+        }
+        auto subtitleNames=names;
+        subtitleNames.removeAll(QString());
+        // An own-release shelf establishes its owner when credits are absent.
+        // The echoed request seed is not a better credit than the provider's.
+        if(raw.value("relation")=="own-release") {
+            auto owner=raw.value("seedArtistRef",seed).toMap();
+            const auto key=owner.value("key").toString();
+            const auto name=seedDisplayName(owner,work.evidence.value(key),work.identities.value(key));
+            owner["name"]=name;
+            if(subtitleNames.isEmpty()&&!name.isEmpty())subtitleNames.append(name);
+            rememberCredit(owner,true);
+        }
+        card["subtitle"]=subtitleNames.join(QStringLiteral(" · "));card["cover"]=raw.value("cover",raw.value("image"));
         if(destination.value("kind")=="song"&&!raw.value("record").toMap().isEmpty()) {
             card["record"]=raw.value("record");card["trackIndex"]=raw.value("trackIndex",0);
         }else if(destination.value("kind")=="song"){
@@ -1170,12 +1620,6 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
             card["record"]=QVariantMap{{"id",destination.value("id")},{"browseId",destination.value("id")},{"type","Song"},{"origin","youtube-music"},{"title",raw.value("title")},{"cover",card.value("cover")},{"artists",names},{"artistIds",artistIds},{"tracks",QVariantList{track}}};card["trackIndex"]=0;
         }
         if(node.card.isEmpty()||wire(card)<wire(node.card))node.card=card;
-        auto credits=raw.value("artistRefs").toList();
-        // An own-release shelf establishes its owner even when the provider
-        // omits credits. A related artist's seed is only its discovery source.
-        if(raw.value("relation")=="own-release")credits.append(raw.value("seedArtistRef",seed));
-        for(const auto &value:credits)if(const auto artist=typed(value.toMap()))
-            node.artistContexts.insert(artist->stableKey(),value.toMap());
         QVariantList mergedCredits;for(const auto &credit:node.artistContexts)mergedCredits.append(credit);
         node.card["artistRefs"]=mergedCredits;
         if(section=="quick-picks") {
@@ -1196,14 +1640,25 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
         const auto group=ReleaseGroupMbid::parse(raw.value("releaseGroupMbid").toString());if(group.ok())context.releaseGroupMbid=*group.value;
         if(const auto release=typed(raw.value("albumRef").toMap());release&&!release->isCanonical()&&release->kind()==CanonicalEntityKind::Release)
             context.providerRelease=*release;
+        const auto seedId=seed.value("providerId").toString(),seedKey=seed.value("key").toString();
+        const bool playedSeed=section=="because-you-played"||(seed.value("provider")=="youtube-music"
+            &&!explicitArtistNames.contains(seedId)&&playedChannelsForSeeds.contains(seedId));
+        if(playedSeed&&node.playReason.isEmpty()){
+            auto name=seedDisplayName(seed,work.evidence.value(seedKey),work.identities.value(seedKey));
+            if(name.isEmpty())for(const auto &value:credits){
+                const auto credit=value.toMap();
+                if(credit.value("providerId")==seedId){name=seedDisplayName(credit,{},{});if(!name.isEmpty())break;}
+            }
+            node.playReason=name.isEmpty()?tr("Based on your listening"):tr("Because you played %1").arg(name);
+        }
         const auto provenance=RecommendationCandidateProvenance::create(*RecommendationGeneratorId::parse(generator).value,
-            RecommendationSourceFamily::Editorial,
+            similarity?RecommendationSourceFamily::Collaborative:RecommendationSourceFamily::Editorial,
             *ProviderId::parse(raw.value("provider").toString()).value,*ProviderItemId::parse(raw.value("providerId").toString()).value,{},
-            *RecommendationSeed::create(*seedRef,work.saved.contains(seed)?"selected-artist":"saved-artist").value);
+            *RecommendationSeed::create(*seedRef,playedSeed?"played-artist":work.saved.contains(seed)?"selected-artist":"saved-artist").value);
         if(!provenance.ok())return;
-        const auto contribution=RecommendationContribution::create(context,*provenance.value,{},
-            {*RecommendationReasonEvidence::create(RecommendationEvidenceKind::EditorialSelection,
-                library?"Current library membership":"Provider artist shelf: "+raw.value("relation").toString()).value});
+        const auto contribution=RecommendationContribution::create(context,*provenance.value,similarity,
+            {*RecommendationReasonEvidence::create(similarity?RecommendationEvidenceKind::CollaborativePrior:RecommendationEvidenceKind::EditorialSelection,
+                similarity?"Last.fm / ListenBrainz artist similarity":library?"Current library membership":"Provider artist shelf: "+raw.value("relation").toString()).value});
         if(!contribution.ok())return;
         const auto candidate=RecommendationCandidate::create(*ref.value,*contribution.value,destination.value("playable").toBool());
         if(candidate.ok()){node.candidates.append(*candidate.value);node.affinities.append({*ref.value,*seedRef,
@@ -1212,9 +1667,18 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
     // Round-robin admission prevents the first returned artist consuming a generator budget.
     for(int index=0;index<60;++index)for(const auto &value:work.seeds){const auto seed=value.toMap();const auto data=work.evidence.value(seed.value("key").toString());
         const auto items=data.value("items").toList();if(index>=items.size())continue;
+        const auto raw=items[index].toMap();
+        const auto relation=raw.value("relation").toString();
+        const QString generator=relation=="related-artist"?"youtube-related-artists":relation=="top-recording"?"youtube-top-recordings":"youtube-own-releases";
+        // Candidate envelopes have already validated this identity. A full
+        // generator still accepts corroboration for admitted keys, but need
+        // not reparse thousands of distinct overflow candidates on cache hits.
+        const auto admitted=generators.constFind(generator);
+        const auto candidateKey=raw.value("key").toString();
+        if(admitted!=generators.cend()&&admitted->size()>=60&&!candidateKey.isEmpty()&&!admitted->contains(candidateKey))continue;
         const auto key=seed.value("key").toString();
-        const auto item=datedRelease(items[index].toMap(),work.identities.value(key),work.discography.value(key));const auto relation=item.value("relation").toString();
-        add(item,seed,relation=="related-artist"?"youtube-related-artists":relation=="top-recording"?"youtube-top-recordings":"youtube-own-releases",relation=="related-artist"?"related-discoveries":"from-your-artists",false);
+        const auto item=datedRelease(raw,work.identities.value(key),work.discography.value(key));
+        add(item,seed,generator,relation=="related-artist"?"related-discoveries":"from-your-artists",false);
     }
     for(int index=0;index<8;++index)for(auto it=work.neighbors.cbegin();it!=work.neighbors.cend();++it){
         const auto items=work.evidence.value(it.key()).value("items").toList();if(index>=items.size())continue;
@@ -1230,6 +1694,107 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
         for(const auto &entry:data.value("items").toList()){
             auto item=VinylSourcePool::catalogueCandidate(entry.toMap());item["relation"]="similar-artist";
             add(item,seed,"metadata-similar-artists","related-discoveries",false);
+        }
+    }
+    // The newest qualified play is the only anchor, even if it has no usable artist.
+    QVariantMap latest;
+    for(const auto &value:sessions) {
+        const auto session=value.toMap();
+        if(isQualifiedPlay(session)&&session.value("atMs").toLongLong()>latest.value("atMs").toLongLong())latest=session;
+    }
+    QSet<QString> blockedKeys,blockedNames,blockedMbids,seedMbids,seedKeys,playedChannels;
+    QMap<QString,QVariantMap> seedByMbid;
+    auto rememberArtist=[&](const QVariantMap &seed) {
+        if(const auto ref=typed(seed))blockedKeys.insert(ref->stableKey());
+        const auto name=artistNameKey(seed.value("name").toString());if(!name.isEmpty())blockedNames.insert(name);
+        if(const auto ref=seedIdentity(seed);ref&&ref->isCanonical())blockedMbids.insert(ref->mbidString());
+        for(const auto &alias:VinylSourcePool::artistNames(work.identities.value(seed.value("key").toString())))
+            blockedNames.insert(artistNameKey(alias));
+    };
+    for(const auto &value:work.seeds) {
+        const auto seed=value.toMap();
+        const auto key=seed.value("key").toString();seedKeys.insert(key);
+        const auto mbid=work.identities.value(key).value("mbid").toString();
+        if(!mbid.isEmpty()){seedMbids.insert(mbid);seedByMbid[mbid]=seed;}
+    }
+    for(const auto &value:work.saved)rememberArtist(value.toMap());
+    for(const auto &aggregate:derived.value->aggregates()) {
+        const auto &ref=aggregate.entity();
+        if(ref.kind()!=CanonicalEntityKind::Artist||aggregate.playCount()<=0)continue;
+        blockedKeys.insert(ref.stableKey());
+        if(ref.isCanonical())blockedMbids.insert(ref.mbidString());
+        if(const auto provider=ref.providerRef();provider&&provider->providerId().value()=="youtube-music") {
+            const auto id=provider->itemId().value();playedChannels.insert(id);
+            rememberArtist({{"kind","artist"},{"provider","youtube-music"},{"providerId",id},
+                {"key",artistKey("youtube-music",id)},{"name",playedArtistNames.value(id).second}});
+            for(const auto &name:catalogueArtistNames.value(id))blockedNames.insert(artistNameKey(name));
+        }
+    }
+    for(const auto &value:latest.value("entities").toList()) {
+        const auto ref=RecommendationEntityRef::fromJson(QJsonObject::fromVariantMap(value.toMap()));
+        if(!ref.ok()||ref.value->kind()!=CanonicalEntityKind::Artist)continue;
+        if(artistSuppressed(*ref.value))break;
+        if(ref.value->isCanonical())work.anchor=seedByMbid.value(ref.value->mbidString());
+        else work.anchor=historySeed(*ref.value);
+        const auto id=work.anchor.value("providerId").toString();
+        if(excludedArtistProviderIds.contains(id)){work.anchor.clear();break;}
+        for(const auto &seed:work.seeds)if(seed.toMap().value("provider")=="youtube-music"&&seed.toMap().value("providerId")==id){work.anchor=seed.toMap();break;}
+        break;
+    }
+    QMap<QString,QMap<QString,QVariantMap>> youtubeByName;
+    for(const auto &key:seedKeys)for(const auto &entry:work.evidence.value(key).value("items").toList()) {
+        const auto row=entry.toMap();if(row.value("relation")!="related-artist")continue;
+        const auto name=artistNameKey(row.value("title").toString()),id=row.value("providerId").toString();
+        if(playedChannels.contains(id))blockedNames.insert(name);
+        youtubeByName[name][id]=row;
+    }
+    auto isBlocked=[&](const SimilarArtist &match) {
+        return blockedMbids.contains(match.mbid)||blockedNames.intersects(match.names);
+    };
+    for(const auto &match:similarArtists(work.similarity,seedMbids)) {
+        if(isBlocked(match))continue;
+        QMap<QString,QVariantMap> youtube;
+        for(const auto &name:match.names)youtube.insert(youtubeByName.value(name));
+        if(youtube.size()>1)continue;
+        auto item=youtube.isEmpty()?match.card:youtube.first();
+        if(const auto ref=typed(item);ref&&blockedKeys.contains(ref->stableKey()))continue;
+        item["relation"]="similar-artist";
+        add(item,seedByMbid.value(match.bySeed.firstKey()),"home-artist-similarity","artists-like-yours",false,match.strength());
+    }
+    const auto anchorKey=work.anchor.value("key").toString();
+    const auto anchorIdentity=work.identities.value(anchorKey);
+    const auto anchorMbid=anchorIdentity.value("mbid").toString();
+    const auto anchorName=seedDisplayName(work.anchor,work.evidence.value(anchorKey),anchorIdentity);
+    QVariantList anchorCatalogue;
+    if(!anchorMbid.isEmpty()&&!anchorName.isEmpty()) {
+        anchorCatalogue.append(work.evidence.value(anchorKey));
+        const auto related=relatedRows(work.evidence.value(anchorKey));
+        for(const auto &match:similarArtists(work.similarity,{anchorMbid})) {
+            const auto row=matchingChannel(match,related);
+            if(row.isEmpty())continue;
+            const auto neighbor=artist({{"provider",row.value("provider")},{"providerId",row.value("providerId")},{"name",row.value("title")}});
+            if(neighbor.isEmpty())continue;
+            const auto catalogue=work.evidence.value(neighbor.value("key").toString());
+            if(catalogue.isEmpty())continue;
+            anchorCatalogue.append(catalogue);
+            int admitted=0;
+            for(const auto &entry:catalogue.value("items").toList()) {
+                auto album=entry.toMap();
+                if(album.value("kind")!="album"||album.value("relation")!="own-release")continue;
+                auto credits=album.value("artistRefs").toList();if(credits.isEmpty())credits.append(row);
+                if(credits.first().toMap().value("providerId")!=neighbor.value("providerId"))continue;
+                const bool known=isBlocked(match)||std::any_of(credits.cbegin(),credits.cend(),[&](const QVariant &value){
+                    const auto credit=value.toMap();const auto ref=typed(credit);
+                    return (ref&&blockedKeys.contains(ref->stableKey()))||blockedNames.contains(artistNameKey(credit.value("name").toString()));
+                });
+                if(known)continue;
+                album["artistRefs"]=credits;
+                album["reason"]=tr("Listeners of %1 also play %2").arg(anchorName,neighbor.value("name").toString());
+                album["anchorReason"]=tr("More like %1").arg(anchorName);
+                album["similarArtistKey"]=match.mbid.isEmpty()?artistNameKey(neighbor.value("name").toString()):match.mbid;
+                add(album,work.anchor,"home-album-similarity","because-you-played",false,match.strength());
+                if(++admitted==6)break;
+            }
         }
     }
     // Admit each song-seed stream round-robin before applying the shared ranker.
@@ -1248,6 +1813,19 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
     QSet<QString> topRecordings;
     for(const auto &data:work.evidence)for(const auto &entry:data.value("items").toList())
         if(entry.toMap().value("relation")=="top-recording")topRecordings.insert(entry.toMap().value("providerId").toString());
+    QMap<QString,QSet<QString>> hits;
+    for(auto it=work.topTracks.cbegin();it!=work.topTracks.cend();++it) {
+        const auto &data=it.value();
+        if(!data.value("complete").toBool()||data.value("_stale").toBool()||!data.value("_cacheError").toString().isEmpty())continue;
+        auto &titles=hits[it.key()];
+        const auto name=artistNameKey(data.value("seed").toMap().value("name").toString());
+        for(const auto &entry:data.value("items").toList()) {
+            const auto track=entry.toMap();
+            if(artistNameKey(track.value("artist").toString())==name)titles.insert(hitTitle(track.value("title").toString()));
+        }
+        if(titles.isEmpty()&&data.value("status")=="ready")hits.remove(it.key());
+    }
+    const int oldestAllowed=QDateTime::fromMSecsSinceEpoch(now,Qt::UTC).date().year()-6;
     for(const auto &value:baselineQuickPicks) {
         const auto card=value.toMap(),record=card.value("record").toMap();const int index=card.value("trackIndex").toInt();
         const auto track=record.value("tracks").toList().value(index).toMap();const auto video=track.value("videoId").toString();
@@ -1268,9 +1846,17 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
             if(picked.toMap().value("providerId")==credit.toMap().value("providerId")){matchingSeed=picked.toMap();break;}
         if(matchingSeed.isEmpty())continue;
         if(!hasSongCandidates)add(row,matchingSeed,"legacy-album-mix","quick-picks",false);
-        if(!topRecordings.contains(video)){
-            add(row,matchingSeed,"album-deep-cuts","quick-picks",false);
-            if(const auto ref=typed(row);ref&&quickNodes.contains(ref->stableKey()))quickNodes[ref->stableKey()].sections.insert("deep-cuts");
+        // Keep the existing quick-pick/Spin fallback independent of Deep cuts.
+        if(!topRecordings.contains(video))add(row,matchingSeed,"album-deep-cuts","quick-picks",false);
+        const int year=record.value("year").toInt();
+        const auto primary=credits.first().toMap().value("providerId").toString();
+        if(year<=0||year>oldestAllowed||album.isEmpty()||record.value("type")=="Song"||!hits.contains(primary))continue;
+        const auto title=hitTitle(track.value("title").toString());
+        if(title.isEmpty()||hits.value(primary).contains(title)||topRecordings.contains(video))continue;
+        for(const auto &picked:work.seeds)if(picked.toMap().value("providerId").toString()==primary) {
+            row["releaseGroupMbid"]=record.value("releaseGroupMbid");
+            add(row,picked.toMap(),"album-deep-cuts","deep-cuts",false);
+            break;
         }
     }
     for(const auto &seedValue:work.seeds){const auto seed=seedValue.toMap();sourceSnapshot.append(work.evidence.value(seed.value("key").toString()));
@@ -1316,6 +1902,8 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
                 {"excluded",!excluded.isEmpty()},{"excludedArtistRefs",excluded}});
         }return suppressed;
     };
+    for(auto *bucket:{&nodes,&quickNodes,&deepNodes,&playedNodes,&similarNodes})for(auto &node:*bucket)
+        if(!node.playReason.isEmpty()&&!node.card.contains("reason"))node.card["reason"]=node.playReason;
     work.retainedCarousel.clear();
     for(const auto &node:nodes) {
         if(appendSuppressed(node.card))continue;
@@ -1330,50 +1918,15 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
     for(const auto &node:quickNodes)appendSuppressed(node.card);
     const bool loading=work.loading;QVariantList sections;QSet<QString> prior,distinctSeeds;
     for(const auto &seed:work.seeds)if(const auto ref=seedIdentity(seed.toMap()))distinctSeeds.insert(ref->stableKey());
-    const QStringList sectionIds{"from-your-artists","related-discoveries","new-from-your-artists","quick-picks","deep-cuts","because-you-played"};
-    const QStringList titles{"From your artists","Related discoveries","New from your artists","Quick picks","Deep cuts from your artists",""};
-    QMap<QString,qint64> lastPlayed;
-    for(const auto &aggregate:derived.value->aggregates()) {
-        const auto kind=aggregate.entity().kind();
-        if(aggregate.playCount()>0 && (kind==CanonicalEntityKind::Artist || kind==CanonicalEntityKind::Release
-            || kind==CanonicalEntityKind::ReleaseGroup))
-            lastPlayed.insert(aggregate.entity().stableKey(),aggregate.lastPlayedAtMs().value_or(0));
-    }
-    auto albumKeys=[](const QVariantMap &card) {
-        QSet<QString> keys{card.value("key").toString(),"id:"+card.value("id").toString()};
-        if(const auto group=ReleaseGroupMbid::parse(card.value("releaseGroupMbid").toString());group.ok())
-            keys.insert(RecommendationEntityRef::fromCanonical(CanonicalEntityRef::from(*group.value)).stableKey());
-        return keys;
-    };
+    const QStringList sectionIds{"from-your-artists","related-discoveries","new-from-your-artists","quick-picks","deep-cuts","because-you-played","artists-like-yours"};
+    const QStringList titles{"From your artists","Related discoveries","New from your artists","Quick picks","Deep cuts from your artists","",""};
     QVariantList crateAlbums,crateSongs;
     for(int sectionIndex=0;sectionIndex<sectionIds.size();++sectionIndex){const auto section=sectionIds[sectionIndex];QVector<RecommendationCandidate> pool;RankerFeatureContext features;
-        const bool historyShelf=section=="because-you-played";
-        if(historyShelf && lastPlayed.isEmpty())continue;
-        QSet<QString> usedAlbums;
-        QMap<QString,qint64> recency;
-        if(historyShelf)for(const auto &entry:sections) {
-            const auto row=entry.toMap();
-            if(row.value("id")!="from-your-artists")continue;
-            for(const auto &item:row.value("items").toList()) {
-                const auto card=item.toMap();
-                if(card.value("kind")=="albums")usedAlbums.unite(albumKeys(card));
-            }
-        }
-        const auto &sectionNodes=(section=="quick-picks"||section=="deep-cuts")?quickNodes:nodes;
+        const bool historyShelf=section=="because-you-played", discoveryShelf=section=="artists-like-yours";
+        const auto &sectionNodes=historyShelf?playedNodes:discoveryShelf?similarNodes:
+            section=="deep-cuts"?deepNodes:section=="quick-picks"?quickNodes:nodes;
         for(auto it=sectionNodes.cbegin();it!=sectionNodes.cend();++it) {
-            if(historyShelf) {
-                if(it->card.value("kind")!="albums")continue;
-                const auto keys=albumKeys(it->card);
-                if(usedAlbums.intersects(keys))continue;
-                qint64 at=0;
-                for(const auto &key:keys)at=qMax(at,lastPlayed.value(key));
-                for(auto credit=it->artistContexts.cbegin();credit!=it->artistContexts.cend();++credit) {
-                    at=qMax(at,lastPlayed.value(credit.key()));
-                    if(const auto ref=seedIdentity(credit.value()))at=qMax(at,lastPlayed.value(ref->stableKey()));
-                }
-                if(at<=0)continue;
-                recency.insert(it.key(),at);
-            }else if(!it->sections.contains(section))continue;
+            if(!it->sections.contains(section))continue;
             bool suppressed=false;
             // Every credited artist is checked, including collaborators. The
             // primary artist used for diversity is not the full suppression set.
@@ -1393,38 +1946,29 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
             for(const auto &entry:features.seedAffinities)support[entry.entity.stableKey()].insert(entry.seed.stableKey());
             for(auto &entry:features.seedAffinities)entry.multiplier/=std::max(1,int(support.value(entry.entity.stableKey()).size()));
         }
-        if(section=="deep-cuts"){config.maxPerArtist=4;config.maxRecordingsPerReleaseGroup=3;}
-        if(historyShelf)config.maxPerArtist=0; // Apply the cap after ordering by play recency.
+        if(section=="deep-cuts"){config.maxPerArtist=2;config.maxRecordingsPerReleaseGroup=1;}
+        if(historyShelf||discoveryShelf) {
+            config.maxPerArtist=0;
+            config.seedAffinityWeight=0; // The calibrated sum already accounts for each seed.
+            config.rawScoreCalibrations.append({*RecommendationGeneratorId::parse(
+                historyShelf?"home-album-similarity":"home-artist-similarity").value,600,60000});
+        }
         const auto ranked=rankDeterministically(RecommendationCandidateSet::normalize(pool),taste,
             *derived.value,priorVisitExposure,features,config);
         if(!ranked.ok())continue;QVariantList preferred,repeated;
         for(const auto &entry:ranked.value->ranked()){auto card=sectionNodes.value(entry.entity().stableKey()).card;QVariantList reasons;
             for(const auto &e:entry.explanation()){QVariantMap reason{{"kind",rankEvidenceKindName(e.kind)},{"sourceId",e.sourceId},{"scoreDelta",e.scoreDelta}};if(e.relatedEntity)reason["seed"]=e.relatedEntity->toJson().toVariantMap();reasons.append(reason);}
             card["score"]=entry.score();card["reasons"]=reasons;card["evidence"]=reasons;card["configVersion"]=config.version;
-            if(!historyShelf && prior.contains(entry.entity().stableKey()))repeated.append(card);else preferred.append(card);
+            if(!historyShelf&&!discoveryShelf&&prior.contains(entry.entity().stableKey()))repeated.append(card);else preferred.append(card);
         }
         preferred.append(repeated);
-        if(historyShelf) {
-            std::stable_sort(preferred.begin(),preferred.end(),[&](const QVariant &a,const QVariant &b){
-                return recency.value(a.toMap().value("key").toString())>recency.value(b.toMap().value("key").toString());
-            });
-            QMap<QString,int> artistCounts;
-            for(const auto &entry:preferred) {
-                auto card=entry.toMap();
-                const auto keys=albumKeys(card);
-                if(usedAlbums.intersects(keys))continue;
-                const auto credits=sectionNodes.value(card.value("key").toString()).artistContexts.keys();
-                if(std::any_of(credits.cbegin(),credits.cend(),[&](const auto &key){return artistCounts.value(key)>=3;}))continue;
-                usedAlbums.unite(keys);
-                for(const auto &key:credits)++artistCounts[key];
-                card["reason"]=tr("From your listening history");
-                work.playedAlbums.append(card);
-                if(work.playedAlbums.size()==12)break;
-            }
-            continue; // This Home-only shelf is not a legacy section or carousel input.
-        }
+        if(historyShelf){work.playedAlbums=preferred;continue;}
+        if(discoveryShelf){work.similarArtistCards=preferred;continue;}
         if(section=="from-your-artists")crateAlbums=preferred;else if(section=="quick-picks")crateSongs=preferred;
-        if(preferred.size()>12)preferred=preferred.mid(0,12);if(preferred.isEmpty())continue;
+        if(section!="related-discoveries")work.rowCandidates[section]=preferred;
+        // The Spin pages through its three lists, so they keep twice what one page shows.
+        const int keep=(section=="quick-picks"||section=="from-your-artists"||section=="related-discoveries")?24:12;
+        if(preferred.size()>keep)preferred=preferred.mid(0,keep);if(preferred.isEmpty())continue;
         if(section=="quick-picks"){work.quickPicks=preferred;continue;}
         prior.clear();for(const auto &card:preferred)prior.insert(card.toMap().value("key").toString());
         bool stale=false;QString fetched;
@@ -1532,10 +2076,14 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
     for(const auto &source:{QStringLiteral("discography"),QStringLiteral("similarity"),QStringLiteral("neighbors")}){
         const auto &values=source=="discography"?work.discography:source=="similarity"?work.similarity:work.evidence;
         QVariantMap captured;for(auto it=values.cbegin();it!=values.cend();++it)
-            if(source!="neighbors"||work.neighbors.contains(it.key()))captured[it.key()]=it.value();
+            if(source=="similarity") {
+                const auto mbid=it.value().value("seed").toMap().value("mbid").toString();
+                if(seedMbids.contains(mbid)||mbid==anchorMbid)captured[it.key()]=it.value();
+            }else if(source!="neighbors"||work.neighbors.contains(it.key()))captured[it.key()]=it.value();
         metadata[source]=captured;
     }
-    const QVariantMap inputs{{"catalogue",sourceSnapshot},{"songCandidates",songEvidence},{"identities",mappings},{"metadata",metadata},{"library",work.collections.value("albums")},{"feedback",feedback},{"seeds",work.seeds},{"history",work.history}};
+    QVariantMap topTrackInputs;for(auto it=work.topTracks.cbegin();it!=work.topTracks.cend();++it)topTrackInputs[it.key()]=it.value();
+    const QVariantMap inputs{{"catalogue",sourceSnapshot},{"anchorCatalogue",anchorCatalogue},{"topTracks",topTrackInputs},{"songCandidates",songEvidence},{"identities",mappings},{"metadata",metadata},{"library",work.collections.value("albums")},{"feedback",feedback},{"seeds",work.seeds},{"history",work.history}};
     auto configPolicy=policy();configPolicy["seedDecay"]=QVariantList{30,100,1.0,0.75,0.5};configPolicy["historyVersion"]=1;
     configPolicy["maxHomeCandidates"]=300;configPolicy["maxSongCandidates"]=120;configPolicy["maxCandidates"]=420;
     configPolicy["songRecommendations"]=QVariantMap{{"version","vinyl-song-radio-related-v1"},{"songsPerArtist",2},{"maxArtists",6},{"maxPerArtist",2},{"maxPerAlbum",1},{"deadlineMs",90000}};
@@ -1593,6 +2141,13 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
 }
 
 void VinylRecommendationService::publishHome(HomeComposition work){
+    const bool startEnrichment=std::exchange(m_home->firstCorePublicationPending,false);
+    if(startEnrichment)QTimer::singleShot(0,this,[this,epoch=m_home->epoch]{
+        if(!m_active||m_home->epoch!=epoch)return;
+        queueHomeEnrichment();
+        // The cache callback pumps and republishes when there is new evidence.
+        if(m_home->metadataReading.isEmpty())pumpHome();
+    });
     if(work.feedbackError){m_home->quickPicks.clear();m_home->sections.clear();m_home->status="error";m_home->error="Saved feedback could not be read.";emit homeChanged();return;}
     if(!work.valid)return;
     if(work.clearExposure&&m_preferences&&m_preferences->property("vinylRecommendationExposureSnapshot").toString()==work.storedExposure)storeExposure({});
@@ -1603,32 +2158,63 @@ void VinylRecommendationService::publishHome(HomeComposition work){
     if(m_home->error.isEmpty())m_home->error=std::move(work.error);
     const auto &sections=work.sections;
     if(sections!=m_home->sections||work.snapshot!=m_home->snapshot){m_home->sections=sections;m_home->snapshot=std::move(work.snapshot);++m_home->revision;}
+    if(work.anchor!=m_home->anchor) {
+        m_home->anchor=work.anchor;
+        for(const auto &lane:m_home->retireAnchorJobs())cancelLane(m_source,lane);
+        QTimer::singleShot(0,this,[this,epoch=m_home->epoch]{
+            if(m_active&&m_home->visited&&m_home->epoch==epoch&&m_home->refreshed&&!m_home->seedCachePending){
+                queueHomeEnrichment();pumpHome();
+            }
+        });
+    }
     const auto &feedback=work.feedback;
     selectHomeCarousel();
-    const bool selectionReady=!m_home->corePending();
-    m_home->listening->setInputs(m_source,m_scope,m_generation,m_saved,selectionReady?m_home->sections:QVariantList(),
+    // Do not lock the personal mix to the first returning played artist.
+    // This gate applies only to listening prewarm, not Home publication.
+    const bool selectionReady=!m_home->corePending()&&!m_home->playedCandidatesPending();
+    auto listeningSeeds=m_saved;
+    QSet<QString> playedRadioIds;
+    for(const auto &value:m_home->playedSeeds){
+        auto seed=value.toMap();const auto key=seed.value("key").toString();
+        const auto catalogue=m_home->evidence.value(key);
+        const auto name=seedDisplayName(seed,catalogue,m_home->identities.value(key));
+        if(name.isEmpty())continue;
+        seed["name"]=name;seed["image"]=catalogue.value("artist").toMap().value("image");
+        listeningSeeds.append(seed);playedRadioIds.insert(seed.value("providerId").toString());
+    }
+    m_home->listening->setInputs(m_source,m_scope,m_generation,listeningSeeds,selectionReady?m_home->sections:QVariantList(),
         m_home->selectionKey+QString::number(m_home->selectionSerial)+digest(feedback)+QString::number(m_keepHistory),
         m_home->excludedArtistProviderIds);
     queueSongCandidates();
-    QVariantMap buckets{{"because-you-played",work.playedAlbums}};
-    for(const auto &entry:sections){const auto section=entry.toMap();const auto id=section.value("id").toString();auto items=section.value("items").toList();
-        if(id=="from-your-artists")buckets["albums-for-you"]=items;
-        else if(id=="new-from-your-artists"){
-            items.removeIf([](const QVariant &value){return value.toMap().value("dateSource")!="musicbrainz";});
-            std::stable_sort(items.begin(),items.end(),[](const QVariant &a,const QVariant &b){return a.toMap().value("releaseDate").toString()>b.toMap().value("releaseDate").toString();});
-            buckets[id]=items;
-        }else if(id=="related-discoveries")buckets["artists-like-yours"]=items;
-        else if(id=="deep-cuts")buckets[id]=items;
-        else if(id=="rediscover-library")buckets["rediscover"]=items;
+    QVariantMap legacy;
+    for(const auto &entry:sections) {
+        const auto section=entry.toMap();legacy[section.value("id").toString()]=section.value("items");
     }
     const auto listeningCards=m_home->listening->cards();
     auto stations=listeningCards;
-    for(const auto &entry:buckets.value("artists-like-yours").toList()){
+    for(auto &entry:stations){
+        auto card=entry.toMap();const auto seed=card.value("seedArtist").toMap();
+        if(playedRadioIds.contains(seed.value("providerId").toString()))
+            card["reason"]=tr("Because you played %1").arg(seed.value("name").toString());
+        else if(card.value("kind")=="mixes"&&!m_home->playedSeeds.isEmpty())card["reason"]=tr("Based on your listening");
+        entry=card;
+    }
+    for(const auto &entry:legacy.value("related-discoveries").toList()){
         auto item=entry.toMap();if(item.value("provider")!="youtube-music"||item.value("requiresResolution").toBool())continue;
         item["kind"]="radio";item["seedArtist"]=item;item["id"]="home-radio:"+item.value("providerId").toString();stations.append(item);
         if(stations.size()>=12)break;
     }
-    buckets["mixes-radio"]=stations;
+    // The claim order only affects Home rows, not the legacy, Spin or station inputs.
+    QVariantMap homeBuckets{{"mixes-radio",stations},{"rediscover",legacy.value("rediscover-library")}};
+    homeBuckets["because-you-played"]=work.playedAlbums;
+    homeBuckets["artists-like-yours"]=work.similarArtistCards;
+    homeBuckets["albums-for-you"]=work.rowCandidates.value("from-your-artists");
+    homeBuckets["deep-cuts"]=work.rowCandidates.value("deep-cuts");
+    homeBuckets["quick-picks"]=work.rowCandidates.value("quick-picks");
+    auto recent=work.rowCandidates.value("new-from-your-artists").toList();
+    recent.removeIf([](const QVariant &value){return value.toMap().value("dateSource")!="musicbrainz";});
+    std::stable_sort(recent.begin(),recent.end(),[](const QVariant &a,const QVariant &b){return a.toMap().value("releaseDate").toString()>b.toMap().value("releaseDate").toString();});
+    homeBuckets["new-from-your-artists"]=recent;
     const auto &charts=work.charts;
     const auto &crateCounts=work.crateCounts;const auto &crateLast=work.crateLast;
     m_home->crateCandidates.clear();
@@ -1673,10 +2259,14 @@ void VinylRecommendationService::publishHome(HomeComposition work){
         }if(!added)break;
     }
     crate=fillCrate(crate,m_source?listeningCards:QVariantList(),m_source?work.crateAlbums:QVariantList(),m_source?work.crateSongs:QVariantList(),m_saved);
-    const QVariantMap pool{{"rows",VinylSourcePool::homeRows(buckets,m_home->history.value("qualifiedManualSessions").toInt()>0)},{"charts",charts},{"chartWeeks",work.chartWeeks},{"crate",crate},
-        {"forYou",m_home->carousel},{"songs",m_home->quickPicks},{"albums",buckets.value("albums-for-you")},{"artists",buckets.value("artists-like-yours")},
+    const QVariantMap pool{{"rows",VinylSourcePool::homeRows(homeBuckets,m_home->history.value("qualifiedManualSessions").toInt()>0)},{"charts",charts},{"chartWeeks",work.chartWeeks},{"crate",crate},
+        {"forYou",m_home->carousel},{"songs",m_home->quickPicks},{"albums",legacy.value("from-your-artists")},{"artists",legacy.value("related-discoveries")},
         {"pendingCount",m_home->waiting.size()+m_home->active.size()+m_home->songWaiting.size()+m_home->songActive.size()+m_home->songCacheReads.size()}};
     if(pool!=m_home->pool){m_home->pool=pool;++m_home->revision;}
+    if(!work.loading&&work.nextPlayedSeeds!=m_home->playedSeeds){
+        m_home->playedSeeds=std::move(work.nextPlayedSeeds);
+        homeSeedsChanged(true,true);
+    }
     if(previousQuickPicks!=m_home->quickPicks)emit listeningChanged();
     emit homeChanged();
 }

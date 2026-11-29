@@ -14,7 +14,6 @@
 //   resolvePin(pin)         -> { missing, type, catalogKey, filterGroup, filterKey, missingName }
 //                              (optionally `filters: { group: key }` instead of the single pair)
 //   combinesFilters(type, catalog) -> bool (optional; default false = one filter at a time)
-//   headingByline(filters) -> string (optional; defaults to the source name)
 //   fetchPage(state, cursor, generation, done)   // done(generation, page)
 //     state = { type, catalogKey, filters: { group: key }, filterGroup, filterKey }
 //     (filterGroup/filterKey = the first active pair, for single-filter sources)
@@ -166,6 +165,10 @@ Item {
     property var pinValue: null
 
     property bool keyboardMode: false        // true once arrows are used -> shows the focus ring
+    property alias modalFilterPopup: filterPicker.modalPopup
+    // Opt in when the catalogues are lists from one source with the same filters.
+    property bool preserveFiltersOnCatalogChange: false
+    property bool catalogTitleInByline: false  // use the source as title and the selected list below it
     property bool catalogMenuOpen: false     // the Fraunces catalogue name opens the category picker
     property Item catalogFocusReturn: null   // invoker restored when the picker closes
 
@@ -405,7 +408,8 @@ Item {
         cancelPageRequest()
         fetchGen++
         currentCatalogKey = key
-        filters = ({}); noticeText = ""
+        if (!preserveFiltersOnCatalogChange) filters = ({})
+        noticeText = ""
         catalogMenuOpen = false
         reloadForCatalog()
     }
@@ -835,7 +839,8 @@ Item {
                     id: catName
                     objectName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverHeadingTitle" : ""
                     anchors.verticalCenter: parent.verticalCenter
-                    text: browser.currentCatalog ? browser.currentCatalog.title : "—"
+                    text: !browser.currentCatalog ? "—"
+                          : browser.catalogTitleInByline ? browser.currentSource : browser.currentCatalog.title
                     color: (catMa.containsMouse || browser.catalogMenuOpen) ? "#ffffff" : theme.ink
                     font.family: theme.display; font.pixelSize: browser.phoneNarrow ? 22 : 30; font.weight: Font.DemiBold; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.6)
                     // phone width: the catalogue name gives way to the type tabs instead of printing over them
@@ -872,8 +877,8 @@ Item {
                 objectName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverHeadingProvider" : ""
                 anchors.right: parent.right
                 anchors.top: summary.bottom; anchors.topMargin: 7
-                text: browser.adapter && typeof browser.adapter.headingByline === "function"
-                      ? browser.adapter.headingByline(browser.filters) : browser.currentSource
+                text: browser.catalogTitleInByline && browser.currentCatalog
+                      ? browser.currentCatalog.title : browser.currentSource
                 color: theme.inkDim
                 font.family: theme.ui; font.pixelSize: 13; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.6)
             }

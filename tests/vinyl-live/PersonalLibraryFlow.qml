@@ -99,7 +99,7 @@ Main {
                 w.showBrowseSong(root.album,2,s.shownEditionId);root.next("song-save");return;
             }
             if(root.stage==="song-save" && root.ticks>3) {
-                if(!root.activate("vinylSongSave"))return;
+                if(!root.activate("vinylBarLike"))return;
                 if(!root.check(p.savedSongs.length===2,"Song page save failed"))return;
                 w.goBack();w.goBack();v.setTab("library");p.setSection("playlists");root.next("create");return;
             }

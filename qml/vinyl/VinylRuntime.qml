@@ -20,7 +20,7 @@ Item {
     property string universeMusicTitle: ""
     property int externalDetailReturnDepth: -1
     signal externalDetailBackRequested()
-    visible: !resumePresentationPending || resumeRequiresArtistSelection
+    visible: !resumePresentationPending
     property Item backdrop
     property Item blackBrowseBackdrop
     readonly property Item browseBackdrop: blackBrowseBackdrop || backdrop
@@ -44,21 +44,40 @@ Item {
     property alias personalLibrary: personalData
     readonly property var recommendationService: recommendations
     readonly property bool canEnterVinyl: componentReady && session.profileActive && !session.shuttingDown
-        && recommendations.profileActive && recommendations.profileScope === session.profileScope
-        && recommendations.profileGeneration === session.profileGeneration
-        && recommendations.canEnterVinyl === true && !worldData.tasteGateLocked
-    readonly property bool resumeRequiresArtistSelection: componentReady && session.profileActive && !session.shuttingDown
-        && recommendations.profileActive && recommendations.profileScope === session.profileScope
-        && recommendations.profileGeneration === session.profileGeneration && !!recommendations.preferences
-        && !worldData.tastePresentationPending
-        && (recommendations.canEnterVinyl !== true || worldData.tasteGateLocked === true)
+        && session.profileScope !== "" && !!session.source
     property string importStatus: ""
-    readonly property bool importing: session.importing
-    readonly property string importProgressText: {
-        var processed = Number(session.importProcessed) || 0;
-        var total = Number(session.importTotal) || 0;
-        return total > 0 ? "Opening local music (" + processed + " of " + total + " files)…" : "Opening local music…";
+    property var albumTorrentService: typeof VinylAlbumTorrents !== "undefined" ? VinylAlbumTorrents : null
+    property var pendingAlbumImports: []
+    readonly property bool albumSourcesOpen: !!albumSources.item && albumSources.item.open
+    readonly property bool albumSourcesAllowed: root.lifecycleActive && root.canEnterVinyl
+        && root.page === "album" && !root.openingAlbum && !root.searchOpen
+    onAlbumSourcesAllowedChanged: if (!albumSourcesAllowed && albumSourcesOpen) albumSources.item.hide()
+    function openAlbumSources(invoker) {
+        if (!albumSourcesAllowed || !albumTorrentService) return;
+        const release = session.shownEdition;
+        const artist = String((release.artists || []).join(" ") || release.artist || "").trim();
+        const title = String(release.name || "").trim();
+        if (!artist || !title) return;
+        const base = title.replace(/\s*(?:\(([^()]*)\)|\[([^\[\]]*)\]|\s+[–—-]\s+(.+))\s*$/, function (suffix) {
+            return /\b(deluxe|remaster(?:ed)?|anniversary|expanded|special edition)\b/i.test(suffix) ? "" : suffix;
+        }).trim();
+        albumSources.active = true;
+        if (!albumSources.item) return;
+        albumSources.item.show("music", "", title, {title: title, metaLine: artist}, "download", {
+            provider: "Tankorent", text: artist + " " + title,
+            fallback: base && base !== title ? artist + " " + base : ""
+        });
+        albumSources.item.focusReturnItem = invoker;
     }
+    function importNextDownloadedAlbum() {
+        if (!canEnterVinyl || importing || session.pendingImportCeremony || !pendingAlbumImports.length) return;
+        const paths = pendingAlbumImports[0];
+        pendingAlbumImports = pendingAlbumImports.slice(1);
+        session.downloadNotice = "";
+        if (session.importFilesAsync(paths) < 0) session.downloadNotice = qsTr("Open the downloaded album from Downloads to import it.");
+    }
+    readonly property bool importing: session.importing
+    onImportingChanged: if (!importing) Qt.callLater(root.importNextDownloadedAlbum)
     property var routeStack: []
     onRouteStackChanged: root.cancelPendingVideoOpen(true)
     property var feedbackRequest: null
@@ -74,12 +93,16 @@ Item {
     signal namedCollectionBackRequested()
     property real shellDockRight: 0
     property real shellDockBottomExtent: 0
+    property Item shellHudButton: null
+    property Item shellHudHost: null
+    property bool shellHudOutsideWorld: false
+    readonly property bool hudAtShell: shellHudHost !== null && shellHudOutsideWorld
+    signal shellHudSongRequested()
     property bool searchOpen: false
     property bool artistSearchOpen: false
     property string homeListeningError: ""
     property var pendingMixPlay: null
     readonly property string homeRadioStatus: !canEnterVinyl || !recommendations.homeRadioActive ? ""
-        : recommendations.homeRadioState==="loading" ? "Loading radio…"
         : recommendations.homeRadioState==="error" ? "Radio could not load more music."
         : recommendations.homeRadioState==="exhausted" && session.sourceState==="ended" ? "Radio finished." : ""
     property var searchSnapshot: null
@@ -87,10 +110,42 @@ Item {
     readonly property var searchPage: searchLayer.item
     readonly property real footerLeft: Math.max(theme.margin, shellDockRight > 0 ? shellDockRight + 12 : 0)
     property bool hudOpen: false
-    readonly property bool hudHasMedia: canEnterVinyl && session.playingIndex >= 0
+    property string lastHudPlaybackOccurrence: ""
+    readonly property var hudPendingSong: pendingDiscoverItem && pendingDiscoverItem.fromExplore
+        && pendingDiscoverItem.action === "play" && pendingDiscoverItem.item.kind === "songs" ? pendingDiscoverItem.item : null
+    readonly property bool hudHasMedia: canEnterVinyl && (session.playingIndex >= 0 || !!hudPendingSong)
+    readonly property bool hudHasLoadedMedia: hudHasMedia && session.loaded
     onHudHasMediaChanged: if (!hudHasMedia) hudOpen = false
-    function toggleHud() {
-        if (hudHasMedia) hudOpen = !hudOpen
+    onHudOpenChanged: if (!hudOpen) hudKeyboardFocusRequested = false
+    onHudAtShellChanged: {
+        if (hudAtShell) hudOpen = false;
+        else hudKeyboardFocusRequested = false;
+    }
+    property Item hudReturnFocus: null
+    property bool hudKeyboardFocusRequested: false
+    function toggleHud(viaPointer) {
+        if (!hudHasMedia) return;
+        if (hudOpen) {
+            minimiseHud(viaPointer);
+            return;
+        }
+        hudReturnFocus = Window.window ? Window.window.activeFocusItem : null;
+        hudKeyboardFocusRequested = !viaPointer && hudAtShell;
+        hudOpen = true;
+        bar.applyKeyboardFocus();
+    }
+    function minimiseHud(viaPointer) {
+        hudOpen = false;
+        bar.cancelScrub();
+        const button = shellHudButton;
+        if (!viaPointer && button && button.visible && button.enabled) {
+            button.forceActiveFocus(Qt.TabFocusReason);
+        } else if (!hudAtShell) {
+            parkFocus();
+        } else if (hudReturnFocus && hudReturnFocus.visible && hudReturnFocus.enabled) {
+            hudReturnFocus.forceActiveFocus(Qt.OtherFocusReason);
+        }
+        hudReturnFocus = null;
     }
     property real contentBottomInset: 0
     // The song/video viewport and status row still reserve space above the player.
@@ -98,17 +153,23 @@ Item {
         || retry.visible || catalogueRetry.visible || radioRetry.visible
     readonly property real playerBottomMargin: 18
     readonly property real playerContentGap: videoDisplayed || !statusRowShown ? 14 : 54
-    readonly property real contentBottom: bar.visible
+    readonly property real contentBottom: !hudAtShell && bar.visible
         ? bar.y - playerContentGap
         : height - Math.max(62, shellDockBottomExtent)
     readonly property bool worldVisible: canEnterVinyl
-        ? ["home","songs","albums","artists","discover","explore","library"].indexOf(page)>=0 : worldData.tastePickerOpen===true
+        && ["home","songs","albums","artists","discover","explore","library"].indexOf(page)>=0
     property bool fullWindowDetails: false
-    readonly property Item detailView: page === "artist" ? artist : page === "album" ? album : page === "song" ? song : null
+    // Show the album shell immediately, without committing the route until the
+    // requested release arrives. Cancel/error leaves the original route intact.
+    readonly property bool openingAlbum: canEnterVinyl && !!pendingAlbumRoute && !pendingAlbumRoute.homeAction
+        && session.browsing && session.browseOperation === "album"
+    readonly property Item detailView: openingAlbum || page === "album" ? album
+        : page === "artist" ? artist : page === "song" ? song : page === "mix" ? homeMix : null
     readonly property bool fullWindowDetail: fullWindowDetails && canEnterVinyl && !!detailView
-    readonly property Item detailTitleBar: page === "artist" ? artistTitle : page === "album" ? albumTitle : page === "song" ? songTitle : null
+    readonly property Item detailTitleBar: detailView === album ? albumTitle : detailView === artist ? artistTitle
+        : detailView === song ? songTitle : detailView === homeMix ? mixTitle : null
     readonly property string detailBackLabel: {
-        const previous = routeStack[routeStack.length - 1];
+        const previous = openingAlbum ? pendingAlbumRoute : routeStack[routeStack.length - 1];
         if (!previous) return qsTr("Library");
         if (previous.searchOpen) return qsTr("Search");
         switch (previous.page) {
@@ -120,10 +181,10 @@ Item {
         default: return qsTr("Vinyl");
         }
     }
-    readonly property bool detailPage: canEnterVinyl && ["album","song","artist","mix"].includes(page)
-    readonly property bool detailBackdrop: detailPage && (page !== "artist" || !blackBrowseBackdrop)
+    readonly property bool detailPage: canEnterVinyl && !!detailView
+    readonly property bool detailBackdrop: detailPage && (detailView !== artist || !blackBrowseBackdrop)
     readonly property bool browsingShell: !detailPage && page!=="feedback"
-    readonly property Item chromeBackdrop: fullWindowDetail && page === "artist" ? artist.portraitBackdrop
+    readonly property Item chromeBackdrop: fullWindowDetail && detailView === artist ? artist.portraitBackdrop
         : detailBackdrop || !browseBackdrop ? vinylBackdrop : browseBackdrop
     readonly property bool discoverOnlineMode: {
         if(worldData.activeTab==="discover") return !!worldData.onlineMode;
@@ -139,20 +200,16 @@ Item {
     signal accountClicked(real anchorRight, real anchorBottom)
     signal dlnaClicked(real anchorRight, real anchorBottom)
     property bool componentReady: false
-    property bool enforcingTasteGate: false
-    onCanEnterVinylChanged: if (componentReady && !canEnterVinyl) Qt.callLater(root.enforceTasteGate)
-    onPageChanged: if (componentReady && !canEnterVinyl && page !== "home") enforceTasteGate()
-    function enforceTasteGate() {
+    property bool resettingUnavailableSession: false
+    onCanEnterVinylChanged: if (componentReady && !canEnterVinyl) Qt.callLater(root.resetUnavailableSession)
+    onPageChanged: if (componentReady && !canEnterVinyl && page !== "home") resetUnavailableSession()
+    function resetUnavailableSession() {
         if(!root.componentReady)return false;
         if (root.canEnterVinyl) return true;
         if(!session.paused)session.paused=true;
         if(recommendations.homeRadioActive)recommendations.stopHomeRadio();
-        if (root.page === "home" && world.currentTab === "home"
-                && worldData.activeTab === "home" && worldData.tastePickerOpen
-                && (!root.searchOpen || root.artistSearchOpen))
-            return false;
-        if (root.enforcingTasteGate) return false;
-        root.enforcingTasteGate = true;
+        if (root.resettingUnavailableSession) return false;
+        root.resettingUnavailableSession = true;
         try {
             root.cancelNamedCollectionOpen();
             if (session.browsing) session.cancelBrowse();
@@ -169,11 +226,11 @@ Item {
             if(audioFolderDialog)audioFolderDialog.close();
             world.listKey = "";
             if (world.currentTab !== "home") world.setTab("home");
-            if (worldData.activeTab !== "home" || recommendations.onboardingState === "unanswered")
+            if (worldData.activeTab !== "home")
                 worldData.selectTab("home");
             page = "home";
         } finally {
-            root.enforcingTasteGate = false;
+            root.resettingUnavailableSession = false;
         }
         Qt.callLater(root.parkFocus);
         return false;
@@ -205,15 +262,9 @@ Item {
         }
         return goBack();
     }
-    function openArtistOnboarding() {
-        if(lifecycleActive && page==="home" && worldData.tastePickerOpen
-            && worldData.onboardingState==="draft" && !searchOpen)
-            enterDiscoverSearch(true,false);
-    }
     onLifecycleActiveChanged: {
         if (lifecycleActive) {
             hudOpen = false;
-            Qt.callLater(root.openArtistOnboarding);
             revealVideoHud();
         }
         else {root.cancelPendingVideoOpen(true);exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
@@ -315,14 +366,14 @@ Item {
     }
     function enterDiscoverSearch(online,modeToggle) {
         if(searchOpen) return;
-        var pickingArtists=page==="home" && world.currentTab==="home" && worldData.tastePickerOpen===true;
-        if(pickingArtists) {
-            Qt.callLater(function(){
-                if(!root.searchOpen && worldData.tastePickerOpen===true)world.focusArtistSearch();
+        if(!root.canEnterVinyl){root.resetUnavailableSession();return;}
+        if(page==="home" && worldData.tastePickerOpen) {
+            Qt.callLater(function() {
+                if(root.page==="home" && !root.searchOpen && worldData.tastePickerOpen)
+                    world.focusArtistSearch();
             });
             return;
         }
-        if(!pickingArtists && !root.canEnterVinyl){root.enforceTasteGate();return;}
         if(session.browsing && session.browseOperation==="album") {
             session.cancelBrowse();pendingAlbumRoute=null;
         }
@@ -342,18 +393,18 @@ Item {
         Qt.callLater(root.parkFocus);
     }
     function submitSearch() {
-        if(!artistSearchOpen && !root.canEnterVinyl){root.enforceTasteGate();return;}
+        if(!artistSearchOpen && !root.canEnterVinyl){root.resetUnavailableSession();return;}
         if(searchLayer.item) searchLayer.item.fillAndSearch(searchLayer.item.query);
         else worldData.submitSearch();
     }
     function setQuery(value) {
-        if(!artistSearchOpen && !root.canEnterVinyl){root.enforceTasteGate();return;}
+        if(!artistSearchOpen && !root.canEnterVinyl){root.resetUnavailableSession();return;}
         if(searchLayer.item) searchLayer.item.query=String(value || "");
         else worldData.setQuery(value);
     }
     function activateSearchItem(item) {
         if(artistSearchOpen) {worldData.togglePickerArtist(item);return;}
-        if(!root.canEnterVinyl){root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl){root.resetUnavailableSession();return;}
         searchSnapshot=searchLayer.item.captureState();
         if(item.kind==="songs" && item.record)
             showBrowseSong(item.record,item.trackIndex);
@@ -362,11 +413,11 @@ Item {
     // A destination starts at a silent focus origin, as in Main's keyboard ignition.
     // Tab still enters the shared focus chain; opening a page never selects Back/Play.
     function parkFocus() {
-        if (!searchOpen) (fullWindowDetail ? detailView : root).forceActiveFocus(Qt.OtherFocusReason);
+        if (!searchOpen || openingAlbum) (fullWindowDetail ? detailView : root).forceActiveFocus(Qt.OtherFocusReason);
     }
     function focusLibrary() {Qt.callLater(root.parkFocus);}
     function showHome() {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         var alreadyOnHome=world.currentTab==="home";
         var homeWasVisible=worldData.homePageVisible;
         searchOpen=false;artistSearchOpen=false;
@@ -377,11 +428,10 @@ Item {
         }
         page="home";
         world.parkPage(0);Qt.callLater(root.parkFocus);
-        Qt.callLater(root.openArtistOnboarding);
     }
     function openHomeDestination(tab,section,id) {
         if(tab==="discover"){root.enterDiscoverSearch(true,false);return;}
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         root.pushRoute();
         searchOpen=false;artistSearchOpen=false;
         session.cancelBrowse();pendingAlbumRoute=null;world.listKey="";world.setTab("library");page="library";
@@ -391,15 +441,24 @@ Item {
         world.parkPage(Math.max(0,world.contentTop-world.dockedInset));Qt.callLater(root.parkFocus);
     }
     function showLibrary() {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         searchOpen=false;artistSearchOpen=false;
         session.cancelBrowse();pendingAlbumRoute=null;session.refreshLibrary();routeStack=[];world.listKey="";world.setTab("library");
         if(typeof worldData.selectTab==="function") worldData.selectTab("library");
         page="library";world.parkPage(Math.max(0,world.contentTop-world.dockedInset));focusLibrary();
     }
+    function restoreAlbumOrigin(origin) {
+        Qt.callLater(function() {
+            if (root.openingAlbum || !origin || root.page !== origin.page || root.searchOpen !== origin.searchOpen) return;
+            if (origin.focus && origin.focus.visible && origin.focus.enabled)
+                origin.focus.forceActiveFocus(Qt.OtherFocusReason);
+            else root.parkFocus();
+        });
+    }
     function openAlbum(id,action,item) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         pendingAlbumRoute=Object.assign(captureRoute(),{homeAction:action || "",homeItem:item || {}});session.openAlbum(id);
+        if (openingAlbum) Qt.callLater(root.parkFocus);
     }
     // A separate catalogue read lane keeps collection browsing independent of
     // the player, queue, Library, and the session's ordinary browse request.
@@ -418,7 +477,7 @@ Item {
         namedCollectionOpened(success, message || "")
     }
     function openNamedCollectionReference(reference) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();namedCollectionOpened(false,"Choose at least five artists to open Vinyl.");return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();namedCollectionOpened(false,qsTr("Music is unavailable for this profile."));return;}
         cancelNamedCollectionOpen()
         var p = reference.payload || {}
         if (!session.profileActive || !session.source) {
@@ -448,7 +507,7 @@ Item {
         collectionOpenTimeout.restart()
     }
     function acceptNamedCollectionAlbum(data, failure) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();root.namedCollectionOpened(false,"Choose at least five artists to open Vinyl.");return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();root.namedCollectionOpened(false,qsTr("Music is unavailable for this profile."));return;}
         var reference = namedCollectionPending
         if (!reference) return
         data = session.plainData(data)
@@ -502,7 +561,7 @@ Item {
         }
     }
     function showSong() {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if(session.playingIndex<0) return;
         session.cancelBrowse();
         if(page!=="song" || browsingSong) pushRoute();
@@ -511,17 +570,17 @@ Item {
         Qt.callLater(root.parkFocus);
     }
     function showBrowseSong(record,index,editionId) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         session.cancelBrowse();pushRoute();searchOpen=false;artistSearchOpen=false;browseSong.album=record;browseSong.editionId=editionId || "";browseSong.trackIndex=index;
         browsingSong=true;page="song";Qt.callLater(root.parkFocus);
     }
     function showArtist(name) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         session.cancelBrowse();pushRoute();searchOpen=false;artistSearchOpen=false;artistData.open(name);artist.contentY=0;artist.selectedCategory="";page="artist";
         Qt.callLater(root.parkFocus);
     }
     function showRecordArtist(name,record) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         var at=(record.artists || []).indexOf(name);
         if(at>=0 && (record.artistIds || [])[at]) {showArtist({name:name,id:record.artistIds[at]});return;}
         var tracks=record.tracks || [];
@@ -551,7 +610,15 @@ Item {
     }
 
     function resolveDiscoverItem(item,action,fromHome) {
-        if(!(fromHome ? homeActivationAllowed : discoverActivationAllowed) || pendingDiscoverItem) return;
+        if(!(fromHome ? homeActivationAllowed : discoverActivationAllowed)) return;
+        var fromExplore = fromHome && exploreActivationAllowed;
+        var explorePlay = fromExplore && action === "play" && item.kind === "songs";
+        if(pendingDiscoverItem) {
+            if(!explorePlay) return;
+            // Play the latest selection, not a slower match for the previous click.
+            if(pendingDiscoverItem.item.id === item.id) return;
+            cancelDiscoverItem();
+        }
         var source=session.source;
         session.browseError="";
         var id=source ? source.request("catalogue-item","resolveCatalogueItem",item.id,{item:item}) : -1;
@@ -560,26 +627,39 @@ Item {
             return;
         }
         pendingDiscoverItem={id:id,item:item,source:source,generation:session.profileGeneration,
-            action:action || "open",fromHome:fromHome===true,fromExplore:exploreActivationAllowed};
-        discoverStatus=qsTr("Looking up “%1” on YouTube Music…").arg(item.title);
+            action:action || "open",fromHome:fromHome===true,fromExplore:fromExplore};
+        if(explorePlay) hudOpen = true;
+        discoverStatus="";
     }
 
     function acceptDiscoverItem(id,data,error) {
         var pending=pendingDiscoverItem;
         if(!pending || pending.id!==id) return;
+        var item=pending.item;
+        var current=(pending.fromExplore ? exploreActivationAllowed : pending.fromHome ? homeActivationAllowed : discoverActivationAllowed)
+            && session.source===pending.source && session.profileGeneration===pending.generation;
+        var valid=!error && data && data.version===1 && data.id===item.id && data.kind===item.kind
+            && typeof data.matched==="boolean";
+        // Keep the pending song in the bar until album playback owns its busy state.
+        // Only an explicit Now Playing action should navigate there from Explore.
+        if(current && valid && data.matched && hudPendingSong && data.record && data.record.tracks && data.record.tracks.length) {
+            session.playAlbum(data.record,0);
+            if(pendingDiscoverItem === pending) pendingDiscoverItem=null;
+            return;
+        }
         pendingDiscoverItem=null;
         discoverStatus="";
-        if(!(pending.fromExplore ? exploreActivationAllowed : pending.fromHome ? homeActivationAllowed : discoverActivationAllowed)
-            || session.source!==pending.source
-            || session.profileGeneration!==pending.generation) return;
-        var item=pending.item;
-        if(error || !data || data.version!==1 || data.id!==item.id || data.kind!==item.kind
-            || typeof data.matched!=="boolean") {
+        if(!current) return;
+        if(!valid) {
             discoverStatus=qsTr("Couldn't look up “%1”. Select it again to retry.").arg(item.title);
             return;
         }
         if(!data.matched) {
             discoverStatus=qsTr("Couldn't find “%1” on YouTube Music.").arg(item.title);
+            return;
+        }
+        if(pending.fromExplore && pending.action === "play" && item.kind === "songs") {
+            discoverStatus=qsTr("Couldn't play “%1”. Select it again to retry.").arg(item.title);
             return;
         }
         if(pending.fromHome && pending.action!=="open") {
@@ -619,9 +699,11 @@ Item {
     }
 
     function activateItem(item) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if(item.catalogueCard===true || (item.requiresResolution && item.catalogueItem)) {
-            root.resolveDiscoverItem(item.catalogueItem || item,"open",page!=="discover");
+            var catalogueItem = item.catalogueItem || item;
+            var action = exploreActivationAllowed && catalogueItem.kind === "songs" ? "play" : "open";
+            root.resolveDiscoverItem(catalogueItem,action,page!=="discover");
             return;
         }
         if(item.kind==="mixes") {
@@ -636,7 +718,7 @@ Item {
         }
         if(item.kind==="resume") {
             if(item.unavailable){session.browseError="This song is no longer available.";return;}
-            if(item.resumeCurrent){if(session.playingIndex<0)return;session.paused=false;root.showSong();}
+            if(item.resumeCurrent){if(session.playingIndex<0)return;if (session.paused) session.togglePause();root.showSong();}
             else if(session.resumeSavedCheckpoint(item.resumeEntry))root.showSong();
             return;
         }
@@ -747,15 +829,22 @@ Item {
             recommendations.refillHomeRadio(root.queuedAudioIds());
     }
     function goBack() {
+        if (albumSourcesOpen) return albumSources.item.requestEscape();
         if(pendingDiscoverItem) {root.cancelDiscoverItem();return true;}
         root.cancelPendingVideoOpen(true);
         if(videoFullscreen){exitVideoFullscreen();return true;}
+        if (openingAlbum) {
+            const origin = pendingAlbumRoute;
+            pendingAlbumRoute = null;
+            session.cancelBrowse();
+            restoreAlbumOrigin(origin);
+            return true;
+        }
         if(searchOpen) {closeSearch();return true;}
-        if(fullWindowDetail && detailTitleBar.menuOpen) {detailTitleBar.closeMenu(true);return true;}
         if(!root.canEnterVinyl) {
             if(artistSearchOpen) {artistSearchOpen=false;searchOpen=false;return true;}
             if (finishExternalDetailReturn()) return true
-            root.enforceTasteGate();return true;
+            root.resetUnavailableSession();return true;
         }
         if (namedCollectionReturn && page === namedCollectionReturn.page
                 && routeStack.length === namedCollectionReturn.depth) {
@@ -793,7 +882,13 @@ Item {
             if (finishExternalDetailReturn()) return true
             Qt.callLater(function(){
                 if(!root) return;
-                worldScroll.contentY=state.worldY;album.contentY=state.albumY;artist.contentY=state.artistY;
+                // Finish the now-visible browse layout before restoring its offset.
+                // Home's layout anchoring would otherwise rebase against positions
+                // left over from when the browse shell was hidden.
+                if (root.worldVisible && typeof world.restorePageOffset === "function")
+                    world.restorePageOffset(state.worldY);
+                else worldScroll.contentY=state.worldY;
+                album.contentY=state.albumY;artist.contentY=state.artistY;
                 // Page visibility and delegated list items settle after the route
                 // mutation; focus can only be restored once the destination is visible.
                 Qt.callLater(function(){
@@ -833,10 +928,10 @@ Item {
         if(!importStatus) importStatus=albums>0 ? "Updated " + albums + (albums===1 ? " album." : " albums.") : "No tracks were added.";
     }
     function importLocalFiles(paths) {
-        if(!root.canEnterVinyl) {root.enforceTasteGate();return;}
+        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if (!paths || !paths.length || session.importing) return;
         showLibrary();
-        importStatus = "Opening local music…";
+        importStatus = "";
         try {
             var importId = session.importFilesAsync(paths);
             if (importId <= 0) importStatus = "Could not start the local import.";
@@ -853,6 +948,7 @@ Item {
         if(root.videoDisplayed)root.revealVideoHud();
         if (!world || !(root.activeFocus || world.activeFocus || (root.fullWindowDetail && root.detailView.activeFocus))
                 || [Qt.Key_Up,Qt.Key_Down,Qt.Key_Left,Qt.Key_Right].indexOf(event.key)<0) return;
+        if (root.openingAlbum) return;
         if (root.worldVisible) world.focusCurrent();
         else if (root.page==="album") album.focusPrimaryControl();
         else if (root.page==="song") {
@@ -868,8 +964,15 @@ Item {
         deferInitialRestore: root.deferInitialRestore
         videoSurface: song.videoSurface
         onImportFinished: outcome => root.updateImportStatus(outcome)
+        onBrowseErrorChanged: {
+            if (root.pendingAlbumRoute && browseError && browseOperation === "album") {
+                const origin = root.pendingAlbumRoute;
+                root.pendingAlbumRoute = null;
+                if (!origin.homeAction) root.restoreAlbumOrigin(origin);
+            }
+        }
         onAlbumOpened: {
-            if(!root.canEnterVinyl){session.cancelBrowse();root.pendingAlbumRoute=null;root.enforceTasteGate();return;}
+            if(!root.canEnterVinyl){session.cancelBrowse();root.pendingAlbumRoute=null;root.resetUnavailableSession();return;}
             var pending=root.pendingAlbumRoute;
             if(pending && pending.homeAction) {
                 root.pendingAlbumRoute=null;
@@ -881,6 +984,11 @@ Item {
             root.pendingAlbumRoute=null;root.searchSnapshot=null;root.searchOriginCatalogue=null;root.searchOpen=false;root.artistSearchOpen=false;root.page="album";Qt.callLater(root.parkFocus);
         }
         onPlaybackRequested: {
+            const occurrence = session.activeQueueRow ? session.activeQueueRow.queueId : "";
+            if (occurrence && occurrence !== root.lastHudPlaybackOccurrence) {
+                root.lastHudPlaybackOccurrence = occurrence;
+                if (root.hudHasMedia && root.lifecycleActive && root.page !== "song") root.hudOpen = true;
+            }
             if(root.canEnterVinyl && root.visible && root.lifecycleActive && !root.searchOpen
                     && !root.artistSearchOpen && session.activeQueueRow && session.activeQueueRow.startWithVideo === true)
                 root.pendingVideoOpen={context:root.videoOpenContextKey, startsPlayback:true};
@@ -889,6 +997,7 @@ Item {
         onArtistRequested: name => root.showRecordArtist(name,session.shownEdition.sourceAlbum || {})
         onQueueRequested: if(root.canEnterVinyl)queuePanel.open()
         onProfileGenerationChanged: {
+            root.lastHudPlaybackOccurrence = "";
             root.cancelNamedCollectionOpen();root.namedCollectionReturn=null;root.importStatus="";
             root.feedbackRequest=null;root.feedbackError="";
             root.pendingMixPlay=null;
@@ -899,12 +1008,12 @@ Item {
                 if(!root)return;
                 if(root.deferInitialRestore || root.universeMusicTitle.length || root.pendingAlbumRoute || root.page!=="home")return;
                 if(root.canEnterVinyl){if(root.homeLanding)root.showHome();else root.showLibrary();}
-                else root.enforceTasteGate();
+                else root.resetUnavailableSession();
             });
         }
-        onImportingChanged: {if(!session.importing && root.importStatus==="Opening local music…") root.importStatus="Import cancelled. Your library was kept.";}
     }
     VinylLiveWorldData {id:worldData;session:session;personalLibrary:personalData;recommendationService:recommendations;
+        canEnterVinyl: root.canEnterVinyl
         legacyCarouselEnabled: false
         homePageVisible: root.componentReady && root.visible && root.lifecycleActive && root.canEnterVinyl
             && root.page === "home" && root.world && root.world.currentTab === "home" && !root.world.listKey
@@ -912,9 +1021,6 @@ Item {
         onItemRequested: item => root.activateItem(item);onResumeRequested:root.activateItem({kind:"resume",resumeCurrent:true});onHomeDestinationRequested:(tab,section,id)=>root.openHomeDestination(tab,section,id);onRecommendationActionsRequested:request=>root.showRecommendationActions(request)}
     Connections {
         target:recommendations
-        function onStateChanged() {
-            if(root.componentReady && !recommendations.canEnterVinyl)root.enforceTasteGate();
-        }
         function onHomeChanged() {Qt.callLater(root.restoreHomeRadio);}
         function onHomeRadioBatchReady(songs,append) {
             if(!root.canEnterVinyl || !recommendations.homeRadioActive)return;
@@ -925,7 +1031,7 @@ Item {
                 root.homeListeningError=session.browseError || "Radio could not start.";
                 recommendations.stopHomeRadio();session.setRadioContext({});return;
             }
-            if(!append)root.showSong();
+            if (!append && root.page === "song") root.showSong();
         }
         function onListeningChanged() {
             var pending=root.pendingMixPlay,view=session.plainData(recommendations.homeMixView);
@@ -969,16 +1075,8 @@ Item {
     Connections {
         target:worldData
         function onHomeActionRequested(item,action){root.activateHomeItem(item,action);}
-        function onTastePickerOpenChanged() {
-            if(worldData.tastePickerOpen) Qt.callLater(root.openArtistOnboarding);
-            if(!worldData.tastePickerOpen && root.artistSearchOpen) {
-                root.artistSearchOpen=false;
-                root.searchOpen=false;
-
-            }
-        }
         function onActiveTabChanged() {
-            if(!root.canEnterVinyl && worldData.activeTab!=="home")root.enforceTasteGate();
+            if(!root.canEnterVinyl && worldData.activeTab!=="home")root.resetUnavailableSession();
         }
     }
     VinylPersonalLibraryData {
@@ -992,7 +1090,12 @@ Item {
     Connections {
         target:session
         function onPlaylistAddRequested(rows){if(root.canEnterVinyl)personalData.openAddPicker(rows);}
-        function onProfileActiveChanged(){if(!root.canEnterVinyl)Qt.callLater(root.enforceTasteGate);}
+        function onProfileActiveChanged(){if(!root.canEnterVinyl)Qt.callLater(root.resetUnavailableSession);}
+        function onPendingImportCeremonyChanged() { Qt.callLater(root.importNextDownloadedAlbum); }
+        function onProfileGenerationChanged() {
+            root.pendingAlbumImports = [];
+            if (root.albumSourcesOpen) albumSources.item.hide();
+        }
     }
     VinylLiveArtistData {id:artistData;session:session}
     VinylBrowseSongData {id:browseSong;session:session}
@@ -1007,7 +1110,7 @@ Item {
         onAccepted: root.importLocalFiles([String(selectedFolder)])
         onRejected: root.parkFocus()
     }
-    VinylBackdrop {id:vinylBackdrop;anchors.fill:parent;visible:root.detailBackdrop || !root.browseBackdrop;source:root.page==="song" ? song.pageData.playingEdition.cover : root.page==="album" ? session.shownEdition.cover : ""}
+    VinylBackdrop {id:vinylBackdrop;anchors.fill:parent;visible:root.detailBackdrop || !root.browseBackdrop;source:root.openingAlbum ? "" : root.page==="song" ? song.pageData.playingEdition.cover : root.page==="album" ? session.shownEdition.cover : ""}
     TopBar {
         id:top;objectName:root.browsingShell ? "" : "vinylTopBar"
         visible: !root.browsingShell && !root.fullWindowDetail && !root.videoFullscreen
@@ -1055,7 +1158,7 @@ Item {
         target: root.world
         function onCurrentTabChanged() {
             if (!root.componentReady || !root.world) return;
-            if (!root.canEnterVinyl && root.world.currentTab !== "home") { root.enforceTasteGate(); return; }
+            if (!root.canEnterVinyl && root.world.currentTab !== "home") { root.resetUnavailableSession(); return; }
             if (root.worldVisible) { root.page = root.world.currentTab; root.searchOpen = false; root.artistSearchOpen = false; }
         }
     }
@@ -1063,7 +1166,7 @@ Item {
         id:searchLayer
         anchors.fill:parent;z:30
         active:root.searchOpen
-        visible:active && root.lifecycleActive
+        visible:active && root.lifecycleActive && !root.openingAlbum
         sourceComponent: VinylSearchPage {
             session:root.session;worldData:root.worldData;backdrop:root.browseBackdrop
             artistPicker:root.artistSearchOpen;initialState:root.searchSnapshot
@@ -1078,7 +1181,7 @@ Item {
         id:feedbackLayer
         x:0;y:top.y+top.height+24;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
         active:root.canEnterVinyl && root.page==="feedback" && !!root.feedbackRequest
-        visible:active
+        visible:active && !root.openingAlbum
         sourceComponent: VinylRecommendationPage {
             request:root.feedbackRequest;worldData:root.worldData;backdrop:root.chromeBackdrop;error:root.feedbackError
             contentEndPadding:scrollInsets.endPadding
@@ -1092,40 +1195,48 @@ Item {
         objectName: visible ? "titlePageBar" : ""
         width: root.width
         z: 40
-        visible: root.fullWindowDetails && !root.videoFullscreen && !root.searchOpen
+        inlineWindowControls: true
+        visible: root.fullWindowDetail && !root.videoFullscreen && (!root.searchOpen || root.openingAlbum)
         backLabel: root.detailBackLabel
-        onVisibleChanged: if (!visible && menuOpen) closeMenu(false)
+        world: "Vinyl"
         onBackRequested: {
-            if (root.page === "artist" && artist.selectedCategory.length > 0) artist.closeCategory();
+            if (root.detailView === artist && artist.selectedCategory.length > 0) artist.closeCategory();
             else root.goBack();
         }
-        onSearchRequested: root.enterDiscoverSearch(true, false)
+        onSearchRequested: {
+            if (root.openingAlbum) root.goBack();
+            root.enterDiscoverSearch(true, false);
+        }
         onMinimizeRequested: root.minimizeClicked()
         onFullscreenRequested: root.fullscreenClicked()
         onQuitRequested: root.powerClicked()
     }
     BackAction {
         focusOnPointer: false
-        id:albumBack;objectName:root.fullWindowDetails ? "" : "vinylAlbumBack";x:theme.margin;y:top.y+top.height+24;height:44;label:"Back";visible:!root.fullWindowDetails && root.canEnterVinyl && root.page==="album";onTriggered:root.goBack();Keys.onReturnPressed:root.goBack();Keys.onEnterPressed:root.goBack()}
+        id:albumBack;objectName:root.fullWindowDetails ? "" : "vinylAlbumBack";x:theme.margin;y:top.y+top.height+24;height:44;label:"Back";visible:!root.fullWindowDetails && root.canEnterVinyl && root.detailView===album;onTriggered:root.goBack();Keys.onReturnPressed:root.goBack();Keys.onEnterPressed:root.goBack()}
     VinylAlbumPage {
         id:album;x:0;y:root.fullWindowDetails ? 0 : albumBack.y+albumBack.height+8;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
         titleBarHeight: root.fullWindowDetails ? albumTitle.height : 0
         contentEndPadding:scrollInsets.endPadding
-        visible:root.canEnterVinyl && root.page==="album";pageData:session;backdrop:root.chromeBackdrop;artistNavigationEnabled:true;shuffleEnabled:true;saveEnabled:true;scrollbarVisible:false;songNavigationEnabled:true;queueActionsEnabled:true
+        opening: root.openingAlbum
+        enabled: !root.albumSourcesOpen
+        tankorentEnabled: !!root.albumTorrentService
+        onTankorentRequested: invoker => root.openAlbumSources(invoker)
+        visible:root.canEnterVinyl && root.detailView===album;pageData:session;backdrop:root.chromeBackdrop;artistNavigationEnabled:true;shuffleEnabled:true;saveEnabled:true;scrollbarVisible:false;songNavigationEnabled:true;queueActionsEnabled:true
         onSongRequested: index => {var record=session.shownEdition.sourceAlbum;var flat=index;for(var d=0;d<session.shownDisc;d++)flat+=session.shownEdition.discs[d].length;if(flat>=0)root.showBrowseSong(record,flat,session.shownEditionId);}
         DetailBar {
             id: albumTitle
             y: album.contentY
-            inlineWindowControls: true
             backObjectName: root.fullWindowDetails ? "vinylAlbumBack" : ""
-            solid: album.contentY > 40
+            solid: album.contentY > 40 || album.opening
         }
     }
     VinylArtistPage {
         id:artist;x:0;y:root.fullWindowDetails ? 0 : top.y+top.height+24;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
+        standalone: false
         sharedTitleBar: root.fullWindowDetails ? artistTitle : null
         contentEndPadding:scrollInsets.endPadding
-        visible:root.canEnterVinyl && root.page==="artist";artistData:artistData;worldData:worldData;backdrop:root.chromeBackdrop
+        visible:root.canEnterVinyl && root.detailView===artist;artistData:artistData;worldData:worldData;backdrop:root.chromeBackdrop
         onBackRequested:root.goBack();onArtistRequested:name=>root.showArtist(name)
         onAlbumRequested:record=>root.openAlbum(record.id)
         onSongRequested:value=>root.showBrowseSong(value.album,value.index)
@@ -1139,8 +1250,7 @@ Item {
             y: artist.contentY
             backObjectName: root.fullWindowDetails ? "vinylArtistHeaderBack" : ""
             backLabel: artist.selectedCategory.length > 0 ? qsTr("Artist") : root.detailBackLabel
-            solid: artist.contentY > 40
-            onMenuOpenChanged: if (menuOpen) artist.systemMenuOpen = false
+            solid: artist.contentY > 40 || artistData.loading
         }
     }
     VinylSongPage {
@@ -1151,77 +1261,172 @@ Item {
         contentBottomInset: root.fullWindowDetails ? playerInset : 0
         titleBarHeight: root.fullWindowDetails && !root.videoFullscreen ? songTitle.height : 0
         titleActionsHost: titleBarHeight > 0 ? songTitle.pageActionsHost : null
-        visible:root.canEnterVinyl && root.page==="song";pageData:root.browsingSong && !browseSong.isCurrent ? browseSong : session;browseMode:root.browsingSong && !browseSong.isCurrent;artistNavigationEnabled:true
+        visible:root.canEnterVinyl && root.detailView===song;pageData:root.browsingSong && !browseSong.isCurrent ? browseSong : session;browseMode:root.browsingSong && !browseSong.isCurrent;artistNavigationEnabled:true
         videoFullscreen: root.videoFullscreen
         videoControlsVisible: !root.videoFullscreen || root.videoHudVisible
         onVideoFullscreenRequested: root.toggleVideoFullscreen()
         onVideoInteraction: if(root.videoDisplayed)root.revealVideoHud()
         backLabel:"Back";onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
         onPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
-        onAlbumRequested:{if(!root.canEnterVinyl){root.enforceTasteGate();return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
+        onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(song.albumRef.external){if(song.albumRef.browseId.length)root.openAlbum(song.albumRef.browseId);return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
         DetailBar {
             id: songTitle
-            inlineWindowControls: true
             backObjectName: song.titleBarHeight > 0 ? "vinylSongBack" : ""
         }
     }
     VinylHomeMixPage {
-        id:homeMix;x:0;y:top.y+top.height+24;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
+        id:homeMix;x:0;y:root.fullWindowDetails ? 0 : top.y+top.height+24;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
+        titleBarHeight: root.fullWindowDetails ? mixTitle.height : 0
         contentEndPadding:scrollInsets.endPadding
-        visible:root.canEnterVinyl && root.page==="mix";session:session;backdrop:root.chromeBackdrop
+        visible:root.canEnterVinyl && root.detailView===homeMix;session:session;backdrop:root.chromeBackdrop
         mixView:session.plainData(recommendations.homeMixView)
         onBackRequested:root.goBack()
         onPlayRequested:(index,shuffle)=>session.playHomeSongs(homeMix.songs,index,shuffle,{})
         onQueueRequested:session.appendHomeSongs(homeMix.songs,false)
         onSaveRequested:homeMix.savedPlaylistId=personalData.createPlaylist(homeMix.mixView.title,session.rowsForSongs(homeMix.songs))
         onRetryRequested:recommendations.openHomeMix(String(homeMix.mixView.id || "personal"))
+        DetailBar {
+            id: mixTitle
+            y: homeMix.contentY
+            backObjectName: root.fullWindowDetails ? "vinylHomeMixBack" : ""
+            solid: homeMix.contentY > 40 || homeMix.mixView.status === "loading"
+        }
+    }
+    BusyIndicator {
+        objectName: "vinylLookupIndicator"
+        x: root.footerLeft
+        y: root.contentBottom - height
+        width: 24; height: 24
+        running: visible
+        visible: (!!root.pendingDiscoverItem && !root.hudPendingSong) || (!!root.pendingAlbumRoute && !!root.pendingAlbumRoute.homeAction
+            && session.browsing && session.browseOperation === "album")
     }
     Row {
+        z: root.searchOpen && session.browseError ? searchLayer.z + 1 : 0
         objectName:"vinylStatusRow";x:root.footerLeft;y:root.contentBottom+8;width:parent.width-x-theme.margin;spacing:12
         Text {
             id: statusText
             objectName:"vinylStatus"
-            width:parent.width-(cancelImport.visible ? cancelImport.width+12 : 0)-(retry.visible ? retry.width+12 : 0)-(catalogueRetry.visible ? catalogueRetry.width+12 : 0)-(radioRetry.visible ? radioRetry.width+12 : 0)
-            readonly property string contextualBrowseStatus: {
-                if(session.browseError) return session.browseError;
-                if(root.pendingAlbumRoute && session.browseOperation==="album")
-                    return session.browseError || (session.browsing ? "Opening album…" : "");
-                if(root.page==="discover" && worldData.onlineMode)
-                    return !worldData.query.trim() ? "" : session.browseOperation==="catalogueSearch" ? session.browseError || (session.browsing ? "Loading catalogue…" : session.catalogueNotice) : session.catalogueNotice;
-                if(root.page==="discover" && session.browseOperation==="search")
-                    return session.browseError || (session.browsing ? "Searching local music…" : "");
-                if(root.page==="library" && world.currentTab==="library" && session.browseOperation==="search")
-                    return session.browseError || (session.browsing ? "Searching local music…" : "");
-                return "";
-            }
-            text:session.persistenceError || session.personalError || personalData.error || artistData.persistenceError || worldData.persistenceError || (root.importing ? root.importProgressText : root.discoverStatus || session.error || session.browseError || root.homeListeningError || root.homeRadioStatus || (root.page==="artist" ? artistData.catalogueStatus : contextualBrowseStatus || session.downloadNotice || root.importStatus))
-            color:!root.importing && (session.error || contextualBrowseStatus) ? theme.gold : theme.inkDim
+            width:parent.width-(importProgress.visible ? importProgress.width+12 : 0)-(cancelImport.visible ? cancelImport.width+12 : 0)-(retry.visible ? retry.width+12 : 0)-(catalogueRetry.visible ? catalogueRetry.width+12 : 0)-(radioRetry.visible ? radioRetry.width+12 : 0)
+            readonly property string catalogueNotice: root.page === "discover" && worldData.onlineMode
+                && worldData.query.trim() && !session.browsing ? session.catalogueNotice : ""
+            text: session.persistenceError || session.personalError || personalData.error || artistData.persistenceError
+                || worldData.persistenceError || root.discoverStatus || session.error || session.browseError
+                || root.homeListeningError || root.homeRadioStatus
+                || (bar.slim && root.hudOpen ? session.notice : "")
+                || (root.page === "artist" ? artistData.catalogueStatus : catalogueNotice || (root.importing ? "" : root.importStatus))
+            color:session.error || session.browseError || catalogueNotice ? theme.gold : theme.inkDim
             font.family:theme.ui;font.pixelSize:12;wrapMode:Text.WordWrap
+        }
+        ProgressBar {
+            id: importProgress
+            objectName: "vinylImportProgress"
+            visible: root.importing
+            width: 100
+            anchors.verticalCenter: cancelImport.verticalCenter
+            indeterminate: session.importTotal <= 0
+            // One fraction: separate to/value bindings clamp value against a stale `to`.
+            value: session.importTotal > 0 ? Math.min(1, session.importProcessed / session.importTotal) : 0
         }
         VinylWorldButton {id:cancelImport;objectName:"vinylCancelImport";label:"Cancel import";symbol:"cancel";backdrop:root.chromeBackdrop;visible:root.importing;onTriggered:{session.cancelImport();root.importStatus="Import cancelled. Your library was kept."}}
         VinylWorldButton {id:catalogueRetry;objectName:"vinylCatalogueRetry";label:"Retry catalogue";symbol:"retry";backdrop:root.chromeBackdrop;visible:root.page==="artist" && artistData.online && !artistData.loading && !!artistData.catalogueError;onTriggered:if(artistData.catalogueService)artistData.catalogueService.retryArtist()}
         VinylWorldButton {id:retry;objectName:"vinylRetryTrack";label:"Retry track";symbol:"retry";backdrop:root.chromeBackdrop;visible:session.error!=="";onTriggered:session.retry()}
         VinylWorldButton {id:radioRetry;objectName:"vinylRadioRetry";label:"Retry radio";symbol:"retry";backdrop:root.chromeBackdrop;visible:root.canEnterVinyl && recommendations.homeRadioActive && recommendations.homeRadioState==="error";onTriggered:{session.browseError="";recommendations.refillHomeRadio(root.queuedAudioIds());}}
     }
+    Loader {
+        id: albumSources
+        anchors.fill: parent
+        z: 60
+        active: false
+        sourceComponent: SourcesSheet {
+            anchors.bottomMargin: 0
+            backdrop: root.chromeBackdrop
+            querySource: root.albumTorrentService
+            onDownloadRequested: row => {
+                const release = session.shownEdition;
+                const named = Object.assign({}, row, {
+                    albumTitle: String(release.name || "").trim(),
+                    albumArtist: String((release.artists || []).join(", ") || release.artist || "").trim()
+                });
+                const started = root.albumSourcesAllowed && querySource.downloadAlbum(named, session.profileScope);
+                if (started) {
+                    // The sheet closes (SourcesSheet.activateSource) and the notice shows over the page.
+                    session.downloadNotice = qsTr("Album download started - follow it in Downloads.");
+                } else {
+                    // Stay open and say why, inline.
+                    downloadError = (querySource.lastError || "") || qsTr("Could not start the album download.");
+                }
+            }
+        }
+    }
+    Connections {
+        target: root.albumTorrentService
+        function onAlbumReady(profileScope, paths) {
+            if (!root.canEnterVinyl || profileScope !== session.profileScope) return;
+            root.pendingAlbumImports = root.pendingAlbumImports.concat([Array.from(paths)]);
+            root.importNextDownloadedAlbum();
+        }
+        function onAlbumFailed(profileScope, error) {
+            if (root.canEnterVinyl && profileScope === session.profileScope) session.downloadNotice = error;
+        }
+    }
     VinylPlaylistPicker {id:playlistPicker;libraryData:personalData;backdrop:root.chromeBackdrop}
     Connections {target:session;function onProfileGenerationChanged(){playlistPicker.close();}}
     VinylQueuePanel {id:queuePanel;pageData:session;actionData:root.page==="song" ? song.pageData : session;backdrop:root.chromeBackdrop;onSongRequested:root.showSong()}
     VinylPlayerBar {
-        id:bar;x:root.footerLeft;y:root.height-height-root.playerBottomMargin;width:root.width-x-theme.margin
-        visible: root.canEnterVinyl && (root.page === "song" || (root.hudOpen && root.hudHasMedia))
-            && opacity > 0.01
-        opacity:root.videoFullscreen && root.videoDisplayed && !root.videoHudVisible ? 0 : 1
-        enabled:visible
-        Behavior on opacity { NumberAnimation { duration: 140 } }
-        pageData:session;backdrop:root.chromeBackdrop;page:root.page==="song" ? "song" : "album";queueEnabled:true;trackNavigationEnabled:true
-        videoFullscreen: root.videoFullscreen
-        allowDismiss: true
-        onCloseRequested: {
-            root.cancelPendingVideoOpen(false)
-            root.cancelDiscoverItem()
-            queuePanel.close()
-            session.clearQueue()
+        id: bar
+        parent: root.hudAtShell ? root.shellHudHost : root
+        x: root.footerLeft
+        y: parent.height - height - root.playerBottomMargin
+        width: Math.max(0, parent.width - x - theme.margin)
+        readonly property int transitionDuration: 140
+        property real dockProgress: root.hudOpen ? 0 : 1
+        property point dockTarget: Qt.point(0, 0)
+        // Snapshot the current icon center once per transition instead of tying
+        // the scroll inset or hit geometry to every animation frame.
+        function snapshotDockTarget() {
+            if (!parent) return;
+            const button = root.shellHudButton;
+            dockTarget = button && button.visible
+                ? parent.mapFromItem(button, button.width / 2, button.height / 2)
+                : Qt.point(Math.max(0, x - 12), parent.height - root.playerBottomMargin);
         }
+        function applyKeyboardFocus() {
+            if (!enabled || !root.hudKeyboardFocusRequested) return;
+            root.hudKeyboardFocusRequested = false;
+            focusPlayback();
+        }
+        onParentChanged: snapshotDockTarget()
+        onEnabledChanged: applyKeyboardFocus()
+        Connections {
+            target: root
+            function onHudOpenChanged() { bar.snapshotDockTarget(); }
+        }
+        Behavior on dockProgress {
+            enabled: bar.slim && root.hudHasMedia && (root.lifecycleActive || root.hudAtShell)
+            NumberAnimation { duration: bar.transitionDuration; easing.type: Easing.OutCubic }
+        }
+        transform: Scale {
+            origin.x: bar.dockTarget.x - bar.x
+            origin.y: bar.dockTarget.y - bar.y
+            xScale: bar.slim ? 1 - bar.dockProgress * (1 - Math.min(1, 46 / Math.max(1, bar.width))) : 1
+            yScale: xScale
+        }
+        visible: root.canEnterVinyl && (!slim || (root.hudAtShell ? root.hudHasLoadedMedia : root.hudHasMedia))
+            && opacity > 0.01
+        opacity: slim ? 1 - dockProgress : root.videoFullscreen && root.videoDisplayed && !root.videoHudVisible ? 0 : 1
+        enabled: visible && (!slim || root.hudOpen)
+        Behavior on opacity {
+            enabled: !bar.slim
+            NumberAnimation { duration: bar.transitionDuration }
+        }
+        pageData: session
+        backdrop: root.hudAtShell ? root.backdrop : root.chromeBackdrop
+        page: !root.hudAtShell && root.page === "song" ? "song" : "album"
+        shellControls: root.hudAtShell
+        pendingSong: root.hudAtShell ? null : root.hudPendingSong
+        videoFullscreen: !root.hudAtShell && root.videoFullscreen
+        onMinimiseRequested: viaPointer => root.minimiseHud(viaPointer)
         onVideoRequested: {root.requestHudVideo();}
         onVideoFullscreenRequested: root.toggleVideoFullscreen()
         HoverHandler {
@@ -1231,7 +1436,10 @@ Item {
         songPageData:root.page==="song" ? song.pageData : session
         showSongPlay:root.page==="song" && root.browsingSong && !browseSong.isCurrent
         onSelectedSongPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
-        onSongRequested:root.showSong()
+        onSongRequested: {
+            if (root.hudAtShell) root.shellHudSongRequested();
+            else root.showSong();
+        }
     }
-    Component.onCompleted:{root.componentReady=true;session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.enforceTasteGate();}
+    Component.onCompleted:{root.componentReady=true;session.refreshLibrary();if(root.canEnterVinyl)root.focusLibrary();else root.resetUnavailableSession();}
 }

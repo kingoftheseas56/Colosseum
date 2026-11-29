@@ -30,9 +30,13 @@ TestCase {
         }, "")
     }
     function openDiscoverFilter() {
-        click("vinylDiscoverFilterPickerPill")
-        var list = findChild(host, "vinylDiscoverFilterPickerList")
-        verify(list !== null)
+        var stem = "vinylDiscoverFilterPicker"
+        click(stem + "Pill")
+        var picker = item("discoverFilterPicker")
+        verify(picker !== null)
+        tryCompare(picker, "open", true)
+        var list = findChild(picker, stem + "List")
+        verify(list !== null, "Genre options exist")
         tryCompare(list, "activeFocus", true)
         return list
     }
@@ -85,18 +89,22 @@ TestCase {
         tryCompare(browser, "currentType", "albums")
         replyToCatalogue("chartWeek", "all", [])
 
-        var filter = openDiscoverFilter()
-        keyClick(Qt.Key_Home) // All filters
-        keyClick(Qt.Key_Down) // This week (skips the List heading)
+        click("vinylDiscoverCategoryPicker")
+        tryCompare(browser, "catalogMenuOpen", true)
+        var menu = findChild(browser, "discoverCatalogMenu")
+        var lists = menu.children.find(child => child instanceof ListView)
+        tryCompare(lists, "activeFocus", true)
+        keyClick(Qt.Key_Home) // This week
         keyClick(Qt.Key_Down) // Popular
-        compare(filter.currentItem.modelData.text, "Popular")
+        compare(lists.currentItem.modelData.text, "Popular")
         keyClick(Qt.Key_Return)
+        tryCompare(browser, "catalogMenuOpen", false)
         replyToCatalogue("popular", "all", [])
 
-        filter = openDiscoverFilter()
-        keyClick(Qt.Key_Home)
-        for(var step=0;step<12 && filter.currentItem.modelData.text!=="Rock";step++)
-            keyClick(Qt.Key_Down)
+        var filter = openDiscoverFilter()
+        keyClick(Qt.Key_Home) // All
+        keyClick(Qt.Key_Down) // Pop
+        keyClick(Qt.Key_Down) // Rock
         compare(filter.currentItem.modelData.text, "Rock")
         keyClick(Qt.Key_Return)
         var chosen = host.worldData.catalogue.albums.find(function(album) { return album.tracks.length > 1 })
@@ -108,7 +116,7 @@ TestCase {
         tryCompare(discover, "loading", false)
         compare(discover.items.length, 1)
         compare(browser.filters.Genre, "rock")
-        compare(browser.filters.List, "popular")
+        compare(browser.currentCatalogKey, "popular")
         shot("discover-list")
         tryVerify(function() { return item("discoverCard_journey-album") !== null })
         var origin = click("discoverCard_journey-album")
@@ -128,7 +136,9 @@ TestCase {
         compare(browser.currentType, "albums")
         compare(browser.currentSource, "Vinyl")
         compare(browser.filters.Genre, "rock")
-        compare(browser.filters.List, "popular")
+        compare(browser.currentCatalogKey, "popular")
+        compare(item("vinylDiscoverHeadingProvider").text, "Popular")
+        compare(item("discoverFilterPicker").current.text, "Rock")
         verify(item("discoverCard_journey-album") !== null)
         tryVerify(function(){return Math.abs(host.worldScroll.contentY-origin)<4})
         shot("discover-return")
@@ -144,16 +154,16 @@ TestCase {
         verify(item("vinylPickerSkip")===null)
         for(var i=0;i<4;++i)click("vinylPickerArtist_"+i)
         compare(host.worldData.pickerDraft.length,4)
-        compare(item("vinylPickerDone").enabled,false)
+        compare(item("vinylPickerDone").enabled,true)
         verify(!host.worldData.pickerAnswered)
         tryCompare(item("vinylTastePicker"),"visible",true)
-        shot("home-four-locked")
+        shot("home-four-selected")
         click("vinylPickerArtist_4")
         compare(item("vinylPickerDone").enabled,true)
         click("vinylPickerDone")
         tryCompare(host.worldData,"pickerAnswered",true)
         tryCompare(item("vinylHomeRow_recommend-songs"),"visible",true)
-        shot("home-unlocked")
+        shot("home-choices-saved")
         click("vinylDevResetPicker")
         tryCompare(item("vinylTastePicker"),"visible",true)
         host.worldScroll.contentY=world.contentTop

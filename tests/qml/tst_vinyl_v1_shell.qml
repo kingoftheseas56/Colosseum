@@ -37,9 +37,8 @@ TestCase {
             property var lens:({kind:"albums",genre:"",decade:"",country:"",language:""})
             property bool catalogueReachable:true
             property bool canEnterVinyl:true
-            property int minimumArtistCount:5
+            readonly property int savedArtistCount: picks.length
             property bool tastePickerOpen:false
-            property bool tasteGateLocked:false
             property bool pickerAnswered:true
             property string onboardingState:"answered"
             property string pickerQuery:""
@@ -260,8 +259,9 @@ TestCase {
         var lastRow = findChild(view, "vinylHomeRow_albums-for-you");
         verify(lastRow && lastRow.visible);
         verify(bar.visible && bar.hasPlayingSong);
-        compare(bar.height, 76);
-        compare(bar.y, 606);
+        compare(bar.height, 72);
+        compare(bar.y, 610);
+        verify(view.contentEndPadding >= bar.height + 14);
         compare(bounds(flick).bottom, height, "The player and desktop dock must not clip Home");
         compare(view.contentEndPadding, height - bar.y + 14);
         verify(flick.contentHeight > flick.height);
@@ -275,7 +275,7 @@ TestCase {
         for (const width of [860, 760, 700, 699, 860]) {
             footer.width = width + bar.x + 54;
             compare(bar.width, width);
-            compare(bar.y, width >= 700 ? 606 : 518);
+            compare(bar.y, 610);
             compare(bounds(flick).bottom, height);
             compare(view.contentEndPadding, height - bar.y + 14);
         }
@@ -356,6 +356,45 @@ TestCase {
         gateData.tastePickerOpen=false;tryCompare(shelf,"homePageVisible",true);
         gateData.v1HomeRows=original;
     }
+    function test_homeHasNoArtistsLikeTheOnesYouLoveRow() {
+        const original = gateData.v1HomeRows;
+        try {
+            gateData.v1HomeRows = original.concat([{key:"v1:artists-like-yours", homeKey:"artists-like-yours",
+                title:"Artists like the ones you love", items:cards("artists", 8)}]);
+            wait(50);
+            compare(findChild(view, "vinylHomeRow_artists-like-yours"), null);
+            const sidebar = findChild(view, "vinylHomeRowIndexSidebar");
+            verify(sidebar.visibleRows.every(row => row.key !== "artists-like-yours"));
+            for (const text of collectText(view))
+                verify(text.indexOf("Artists like the ones you love") < 0);
+        } finally {
+            gateData.v1HomeRows = original;
+        }
+    }
+    function collectText(node) {
+        let texts = [];
+        if (node.visible && typeof node.text === "string") texts.push(node.text);
+        for (const child of (node.children || [])) texts = texts.concat(collectText(child));
+        return texts;
+    }
+    function test_becauseYouPlayedAlbumCaptionIsTheArtistNotTheReason() {
+        const original = gateData.v1HomeRows;
+        const title = "More like 50 Cent";
+        const reason = "Listeners of 50 Cent also play Lloyd Banks";
+        const album = Object.assign({}, cards("albums", 1)[0], {anchorReason: title, reason: reason});
+        try {
+            gateData.v1HomeRows = original.concat([{key:"v1:because-you-played", homeKey:"because-you-played",
+                title:title, items:[album]}]);
+            const card = findChild(view, "vinylCard_v1:because-you-played_0");
+            verify(card !== null);
+            verify(card.captionDetail.indexOf("Listeners of") < 0);
+            verify(card.accessibleName.indexOf("Listeners of") < 0);
+            verify(card.accessibleDescription.indexOf("Listeners of") < 0);
+            compare(card.captionDetail, card.artistText);
+        } finally {
+            gateData.v1HomeRows = original;
+        }
+    }
     function test_05_wheelGlidesThroughHome() {
         var flick=view.pageFlickable;
         var tabsTop=view.flowTabs.mapToItem(flick.contentItem,0,0).y;
@@ -423,7 +462,7 @@ TestCase {
             {tag:"spin", cardId:"vinylSpinTile_0", primary:"open"},
             {tag:"because-you-played", cardId:"vinylCard_v1:because-you-played_0", primary:"activate"},
             {tag:"rediscover", cardId:"vinylCard_v1:rediscover_0", primary:"activate"},
-            {tag:"artists-like-yours", cardId:"vinylCard_v1:artists-like-yours_0", primary:"activate"},
+            {tag:"deep-cuts", cardId:"vinylCard_v1:deep-cuts_0", primary:"activate"},
             {tag:"see-all", cardId:"vinylListCard_0", primary:"activate"}
         ];
     }
@@ -526,7 +565,7 @@ TestCase {
             var tile=findChild(view,"vinylCard_v1:mixes-radio_0");
             scrollToCard(tile);
             verify(!tile.wide);
-            compare(tile.captionDetail,"Keeps going");
+            compare(tile.captionDetail,"");
             compare(findChild(tile,tile.objectName+"_artistRadio"),null);
             mouseClick(tile,20,80);
             compare(gateData.actions.length,1);
@@ -537,17 +576,29 @@ TestCase {
             gateData.v1HomeRows=rows;
         }
     }
-    function test_zz_lockedTasteGateShowsOnlyThePicker(){
-        var hero=findChild(view,"vinylHero"),crate=findChild(view,"vinylCrate"),spin=findChild(view,"vinylSpin");
-        var picker=findChild(view,"vinylTastePicker"),tabs=findChild(view,"vinylFlowTabs");
-        verify(hero.visible&&crate.visible&&spin.visible&&tabs.visible);compare(picker.visible,false);
-        gateData.canEnterVinyl=false;gateData.tasteGateLocked=true;gateData.tastePickerOpen=true;
-        tryCompare(picker,"visible",true);
-        compare(hero.visible,false);compare(crate.visible,false);compare(spin.visible,false);compare(tabs.visible,false);
-        compare(findChild(view,"vinylCrateTasteCard"),null);
-        var cancel=findChild(view,"vinylPickerCancel");verify(cancel===null||!cancel.visible);
-        gateData.tasteGateLocked=false;gateData.canEnterVinyl=true;gateData.tastePickerOpen=false;
-        tryCompare(picker,"visible",false);
-        verify(hero.visible&&crate.visible&&spin.visible&&tabs.visible);
+    function test_zz_freshHomeOffersAnOptionalPicker() {
+        var hero = findChild(view, "vinylHero"), crate = findChild(view, "vinylCrate");
+        var spin = findChild(view, "vinylSpin"), tabs = findChild(view, "vinylFlowTabs");
+        var picker = findChild(view, "vinylTastePicker");
+        compare(findChild(crate, "vinylCrateTasteSetup"), null, "Returning listeners keep their existing Crate.");
+        gateData.picks = [];
+        gateData.pickerAnswered = false;
+        gateData.onboardingState = "unanswered";
+        gateData.crateItems = [];
+        gateData.v1HomeRows = [];
+        gateData.homeStatus = "loading";
+        verify(hero.visible && crate.visible && spin.visible && tabs.visible);
+        verify(!picker.visible);
+        var setup = findChild(crate, "vinylCrateTasteSetup");
+        verify(setup && setup.visible);
+        compare(setup.label, "Pick a few artists to personalise Home");
+        setup.activate(Qt.MouseFocusReason);
+        tryCompare(picker, "visible", true);
+        verify(hero.visible && tabs.visible, "Editing does not lock the rest of Vinyl.");
+        var cancel = findChild(picker, "vinylPickerCancel");
+        verify(cancel.visible && cancel.enabled);
+        cancel.activate(Qt.MouseFocusReason);
+        tryCompare(picker, "visible", false);
+        verify(findChild(crate, "vinylCrateTasteSetup").visible);
     }
 }

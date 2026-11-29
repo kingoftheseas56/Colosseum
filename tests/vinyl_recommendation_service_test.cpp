@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <algorithm>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDate>
 #include <QDateTime>
 #include <QEventLoop>
@@ -17,6 +18,7 @@
 
 #include "vinyl/VinylRecommendationService.h"
 #include "vinyl/VinylProvider.h"
+#include "vinyl/VinylRecommendationIdentity.h"
 #include "account/ActivityStore.h"
 #include "account/HistoryStore.h"
 #include <QTemporaryDir>
@@ -41,7 +43,7 @@ QVariantMap localTasteArtist(int index)
     return {{QStringLiteral("kind"), QStringLiteral("artist")},
             {QStringLiteral("provider"), QStringLiteral("local")},
             {QStringLiteral("providerId"), id},
-            {QStringLiteral("name"), id}};
+            {QStringLiteral("name"), QStringLiteral("Fixture Local Artist %1").arg(index)}};
 }
 
 QVariantList withFiveDistinctTasteArtists(QVariantList seeds)
@@ -155,6 +157,8 @@ public:
     int maxConcurrent = 0;
     bool runtimeFixtures = false;
     bool manualDiscography = false;
+    bool manualSimilarity = false;
+    bool manualListening = false;
     QList<QString> cancelledLanes;
     QList<Request> requests;
     QSet<QString> freshCachedArtistIds;
@@ -177,9 +181,9 @@ public:
         // Recommendation service tests exercise Home ranking, not the separate
         // listening provider lanes. Keep those requests from affecting the
         // bounded Home concurrency fixtures.
-        if (lane.startsWith(QStringLiteral("home-listening-")) && !runtimeFixtures)
+        if (lane.startsWith(QStringLiteral("home-listening-")) && !runtimeFixtures && !manualListening)
             return -1;
-        if (!runtimeFixtures && (operation=="chartCandidates" || operation=="similarArtists"
+        if (!runtimeFixtures && (operation=="chartCandidates" || (operation=="similarArtists" && !manualSimilarity)
                                  || (operation=="recommendationDiscography" && !manualDiscography)))
             return -1; // Existing ranker fixtures deliberately provide no optional metadata.
         Request call{lane, operation, value, options, ++m_nextId};
@@ -388,6 +392,57 @@ QVariantMap sectionById(const QVariantList &sections, const QString &id)
 QVariantList sectionItems(const VinylRecommendationService &service, const QString &id)
 {
     return sectionById(service.homeSections(), id).value(QStringLiteral("items")).toList();
+}
+
+QVariantMap homeRow(const VinylRecommendationService &service, const QString &id)
+{
+    return sectionById(service.homeSourcePool().value("rows").toList(), id);
+}
+
+void recordFixturePlay(ActivityStore &activity, int artist, qint64 at, int activeMs, bool skipped=false,
+                       bool includeArtistName=true)
+{
+    const auto seed=artistSeed(artist);
+    const auto id=seed.value("providerId");
+    QVariantMap fact{{"sessionId",QString("played-%1-%2").arg(artist).arg(at)},{"world","vinyl"},{"kind","music"},
+        {"titleKey","album"},{"itemKey","track"},{"title","Track"},{"utcOffsetMinutes",0},{"syncable",false}};
+    auto start=fact;start["atMs"]=at;start["action"]="start";start["origin"]="manual";
+    start["positionMs"]=0;start["durationMs"]=120000;
+    start["entityRef"]=QVariantMap{{"identity","provider"},{"kind","recording"},{"providerId","youtube-music"},{"itemId","Abc123def45"}};
+    start["artistRefs"]=QVariantList{QVariantMap{{"identity","provider"},{"kind","artist"},{"providerId","youtube-music"},{"itemId",id}}};
+    if(includeArtistName)start["artistNames"]=QVariantMap{{id.toString(),seed.value("name")}};
+    QVERIFY(activity.recordMusicAction(start));
+    if(skipped){
+        auto outcome=start;outcome["atMs"]=at+1000+activeMs;outcome["action"]="skip";outcome["positionMs"]=activeMs;
+        QVERIFY(activity.recordMusicAction(outcome));
+    }
+    fact["startAtMs"]=at+1000;fact["endAtMs"]=at+1000+activeMs;fact["activeMs"]=activeMs;fact["rateMilli"]=1000;
+    QVERIFY(activity.recordPlaybackDelta(fact));
+}
+
+QSet<QString> requestedArtists(const FakeSource &source, const QString &operation)
+{
+    QSet<QString> ids;
+    for(const auto &call:source.callsFor(operation))ids.insert(call.value);
+    return ids;
+}
+
+QString fixtureArtistMbid(int artist)
+{
+    return QString("b0000000-0000-4000-8000-%1").arg(artist,12,10,QLatin1Char('0'));
+}
+
+QVariantMap similarityCard(int artist, int rank, bool lastfm)
+{
+    const auto name=artistSeed(artist).value("name");
+    const auto mbid=fixtureArtistMbid(artist);
+    const QString source=lastfm?"lastfm":"listenbrainz";
+    const QString sourceId=lastfm?"mbid:"+mbid:mbid;
+    const QString hash=QString::fromLatin1(QCryptographicHash::hash(sourceId.toUtf8(),QCryptographicHash::Sha256).toHex().left(24));
+    return {{"catalogueCard",true},{"source",source},{"kind","artists"},{"id",source+":artists:"+hash},
+        {"title",name},{"artist",name},{"sourceIds",QVariantMap{{"id",sourceId}}},
+        {"hints",QVariantMap{{"mbidEvidence",QVariantMap{{"artist",mbid}}}}},
+        {"rank",rank},{"similarity",lastfm?1.0/rank:1000.0/rank}};
 }
 
 QString providerItemId(const QVariantMap &card)
@@ -884,13 +939,16 @@ private slots:
     }
 
     void visibleExposureDoesNotRerankTheCurrentVisit() {
-        HomeFixture fixture({artistSeed(1)});ActivityStore activity;fixture.service.setActivityStore(&activity);
+        // A single real pick is valid without the old five-artist gate.
+        HomeFixture fixture({artistSeed(1)},kFixedNowMs,false);
+        ActivityStore activity;fixture.service.setActivityStore(&activity);
+        runHomeVisit(fixture.service);
         const auto call=fixture.source.pendingRequests("artistCandidates").first();
         auto payload=fixture.source.defaultReply(call);QVariantList candidates;
         for(int i=0;i<16;++i)candidates.append(albumCandidate(call.options.value("seed").toMap(),
             QString("MPRE_%1").arg(i,8,10,QLatin1Char('0')),QString("Release %1").arg(i)));
         payload["items"]=candidates;fixture.source.complete(call,payload);QCoreApplication::processEvents();
-        const auto before=sectionItems(fixture.service,"from-your-artists");QCOMPARE(before.size(),3);
+        const auto before=sectionItems(fixture.service,"from-your-artists");QCOMPARE(before.size(),12);
         const auto token=fixture.service.homeSnapshot().value("exposureSnapshotId").toString();
         const auto ref=before.first().toMap().value("ref").toMap();
         QVERIFY(fixture.service.recordVisibleItems("from-your-artists",token,{ref},0));
@@ -898,6 +956,7 @@ private slots:
         // An unrelated input refresh within the visit must not apply the new
         // exposure either. The fatigue is retained for the next Home visit.
         fixture.service.setHomeCollections({{"songs",QVariantList()}});
+        expireHomeInputs(fixture.service);
         QCOMPARE(sectionItems(fixture.service,"from-your-artists"),before);
         runHomeVisit(fixture.service);
         QVERIFY(sectionItems(fixture.service,"from-your-artists")!=before);
@@ -911,8 +970,18 @@ private slots:
         const auto seed=call.options.value("seed").toMap();
         const auto other=artistSeed(2);auto related=other;related["title"]=other.value("name");
         related["relation"]="related-artist";related["seedArtistRef"]=seed;related["artistRefs"]=QVariantList();
-        payload["items"]=QVariantList{own,related};fixture.source.complete(call,payload);QCoreApplication::processEvents();
-        QCOMPARE(sectionItems(fixture.service,"from-your-artists").size(),1);
+        auto credit=seed;credit["name"]="Provider Credit";
+        const auto credited=albumCandidate(seed,"MPRE_provider_credit","Credited Album",{{"artistRefs",QVariantList{credit}}});
+        payload["items"]=QVariantList{own,related,credited};fixture.source.complete(call,payload);QCoreApplication::processEvents();
+        const auto cards=sectionItems(fixture.service,"from-your-artists");
+        QCOMPARE(cards.size(),2);
+        for(const auto &entry:cards) {
+            const auto card=entry.toMap();
+            const auto credits=card.value("artistRefs").toList();
+            QCOMPARE(credits.size(),1);
+            QCOMPARE(credits.first().toMap().value("name").toString(),
+                     card.value("title")==own.value("title")?seed.value("name").toString():QString("Provider Credit"));
+        }
         const QVariantMap artist{{"identity","provider"},{"kind","artist"},{"providerId","youtube-music"},{"itemId",seed.value("providerId")}};
         QVERIFY(fixture.service.setFeedback(artist,"exclude-artist",0));
         QVERIFY(sectionItems(fixture.service,"from-your-artists").isEmpty());
@@ -922,7 +991,7 @@ private slots:
             const auto item=value.toMap();return item.value("title")==own.value("title")&&!item.value("excludedArtistRefs").toList().isEmpty();
         }));
         QVERIFY(fixture.service.setFeedback(artist,"allow-artist",0));
-        QCOMPARE(sectionItems(fixture.service,"from-your-artists").size(),1);
+        QCOMPARE(sectionItems(fixture.service,"from-your-artists").size(),2);
     }
     void retainedLibraryRowsRequireQualifiedHistoryAndOrderByEvidence() {
         HomeFixture fixture({});ActivityStore activity;
@@ -1102,86 +1171,370 @@ private slots:
         QCOMPARE(sectionItems(fixture.service,"from-your-artists").first().toMap().value("score").toLongLong(),card.value("score").toLongLong()+1000);
         QVERIFY(!fixture.preferences.feedback.isEmpty());
     }
-    void becauseYouPlayedUsesQualifiedHistoryWithoutRepeatingAlbumsForYou() {
+    void playedArtistCandidatesDoNotBlockCorePublication()
+    {
         ActivityStore activity;
-        HomeFixture fixture({artistSeed(1),artistSeed(2),artistSeed(3),artistSeed(4)});
+        const auto picked=artistSeed(1);
+        const auto played=artistSeed(11).value("providerId").toString();
+        HomeFixture fixture({picked},kFixedNowMs,false);
+        fixture.source.cacheArtistSeed(picked);
         fixture.service.setActivityStore(&activity);
-        for(int pass=0;pass<32;++pass) {
+        recordFixturePlay(activity,11,kFixedNowMs-30000,12000);
+        runHomeVisit(fixture.service);
+
+        QCOMPARE(fixture.service.homeStatus(),QString("ready"));
+        QVERIFY(fixture.source.callsFor("artistCandidates").isEmpty());
+        QTRY_VERIFY(requestedArtists(fixture.source,"artistCandidates").contains(played));
+        QVERIFY(!fixture.source.pendingRequests("artistCandidates").isEmpty());
+        QCOMPARE(fixture.service.homeStatus(),QString("ready"));
+        QVERIFY(sectionHasProviderId(fixture.service,"from-your-artists","MPRE_00000001"));
+    }
+    void listeningSeedsAlbumsAndDeepCutsWithoutPicks()
+    {
+        ActivityStore activity;
+        HomeFixture fixture({},kFixedNowMs,false,false);
+        auto &service=fixture.service;
+        auto &source=fixture.source;
+        source.manualListening=true;
+        service.setActivityStore(&activity);
+        QSet<QString> played;
+        for(int index:{11,12,13}) {
+            recordFixturePlay(activity,index,kFixedNowMs-index*30000,10000);
+            played.insert(artistSeed(index).value("providerId").toString());
+        }
+        runHomeVisit(service);
+        for(int pass=0;pass<24;++pass){
             QCoreApplication::processEvents(QEventLoop::AllEvents,20);
-            const auto pending=fixture.source.pendingRequests("artistCandidates");
-            if(pending.isEmpty()) {
-                QCoreApplication::processEvents(QEventLoop::AllEvents,20);
-                if(fixture.source.pendingRequests("artistCandidates").isEmpty())break;
-                continue;
-            }
-            for(const auto &call:pending) {
+            const auto pending=source.pendingRequests("artistCandidates");
+            if(pending.isEmpty())break;
+            for(const auto &call:pending){
+                auto reply=source.defaultReply(call);
                 const auto seed=call.options.value("seed").toMap();
+                const auto name=artistSeed(call.value.right(2).toInt()).value("name");
+                auto credit=seed;credit["name"]=name;
                 QVariantList albums;
-                const int count=call.value==artistSeed(4).value("providerId").toString()?3:7;
-                for(int i=0;i<count;++i) {
-                    const auto id=QString("MPRE_%1_%2").arg(call.value.right(2)).arg(i);
-                    albums.append(albumCandidate(seed,id,"Album "+id));
+                for(int n=0;n<4;++n){
+                    const auto id=QString("MPRE_played_%1_%2").arg(call.value.right(2)).arg(n);
+                    albums.append(albumCandidate(seed,id,"Album "+id,{{"artistRefs",QVariantList{credit}}}));
                 }
-                auto payload=fixture.source.defaultReply(call);payload["items"]=albums;
-                fixture.source.complete(call,payload);
+                reply["items"]=albums;reply["artist"]=QVariantMap{{"name",name}};
+                source.complete(call,reply);
             }
         }
-        QCoreApplication::processEvents(QEventLoop::AllEvents,20);
-        const auto rowItems=[&](const QString &key) {
-            return sectionById(fixture.service.homeSourcePool().value("rows").toList(),key).value("items").toList();
+        QVERIFY(service.selectedArtists().isEmpty());
+        QCOMPARE(requestedArtists(source,"artistCandidates"),played); // Fails without organic seeds.
+        const auto seedNameFor=[](const QString &providerId){
+            for(int index:{11,12,13}) {
+                const auto seed=artistSeed(index);
+                if(seed.value("providerId").toString()==providerId)return seed.value("name").toString();
+            }
+            return QString();
         };
-        QCOMPARE(rowItems("albums-for-you").size(),12);
-        QVERIFY(rowItems("because-you-played").isEmpty());
+        const auto checkCard=[&](const QVariantMap &card){
+            const auto credits=card.value("artistRefs").toList();
+            QVERIFY(!credits.isEmpty());
+            const auto seedName=seedNameFor(credits.first().toMap().value("providerId").toString());
+            QVERIFY(!seedName.isEmpty());
+            // The reason names the played artist by display name, never by provider id.
+            QCOMPARE(card.value("reason").toString(),QString("Because you played %1").arg(seedName));
+            for(const auto &value:credits) {
+                const auto creditName=value.toMap().value("name").toString();
+                QCOMPARE(creditName,seedName);
+                QVERIFY(!creditName.startsWith("UC"));
+            }
+        };
+        const auto albums=homeRow(service,"albums-for-you").value("items").toList();
+        QVERIFY(albums.size()>=8);
+        QSet<QString> credited;
+        for(const auto &entry:albums){
+            const auto card=entry.toMap();
+            checkCard(card);
+            credited.insert(card.value("artistRefs").toList().value(0).toMap().value("providerId").toString());
+        }
+        QCOMPARE(credited,played);
+        for(const auto &call:source.callsFor("artistCandidates"))
+            QCOMPARE(call.options.value("seed").toMap().value("name").toString(),seedNameFor(call.value));
+        for(int pass=0;pass<40;++pass){
+            QCoreApplication::processEvents(QEventLoop::AllEvents,20);
+            const auto pending=source.pendingRequests();if(pending.isEmpty())break;
+            for(const auto &call:pending){
+                auto reply=source.defaultReply(call);
+                if(call.operation=="album"){
+                    const auto index=call.value.section('_',2,2).toInt();
+                    const auto seed=artistSeed(index);
+                    const QStringList ids{seed.value("id").toString()},names{seed.value("name").toString()};
+                    const auto video=QString("DeepSong%1").arg(index,3,10,QLatin1Char('0'));
+                    const QVariantMap track{{"id","ytm:track:"+video},{"videoId",video},{"title","Album track"},
+                        {"seconds",170},{"artistIds",ids},{"artists",names},{"available",true}};
+                    reply={{"id",call.value},{"browseId",call.value},{"title",call.value},{"origin","youtube-music"},
+                        {"year",2004},{"type","Album"},{"tracks",QVariantList{track}},{"artistIds",ids},{"artists",names}};
+                }else if(call.operation=="artistTopTracks"){
+                    QCOMPARE(service.homeStatus(),QString("ready"));
+                    reply["status"]="ready";reply["complete"]=true;
+                    reply["provenance"]=QVariantMap{{"source","lastfm"},{"generator","artist-top-tracks"},{"method","artist.getTopTracks"}};
+                    reply["items"]=QVariantList{QVariantMap{{"title","A different hit"},{"artist",call.options.value("seed").toMap().value("name")}}};
+                }else{source.complete(call,{},"Optional fixture unavailable");continue;}
+                source.complete(call,reply);
+            }
+        }
+        QCOMPARE(requestedArtists(source,"artistTopTracks"),played);
+        const auto deep=homeRow(service,"deep-cuts").value("items").toList();
+        QCOMPARE(deep.size(),played.size());
+        QSet<QString> deepArtists;
+        for(const auto &entry:deep) {
+            const auto card=entry.toMap();
+            checkCard(card);
+            deepArtists.insert(card.value("artistRefs").toList().value(0).toMap().value("providerId").toString());
+        }
+        QCOMPARE(deepArtists,played);
 
-        auto listen=[&](int artist,qint64 at,int activeMs) {
-            const auto id=artistSeed(artist).value("providerId");
-            QVariantMap fact{{"sessionId","played-"+QString::number(artist)},{"world","vinyl"},{"kind","music"},
-                {"titleKey","album"},{"itemKey","track"},{"title","Track"},{"utcOffsetMinutes",0},{"syncable",false}};
-            auto start=fact;start["atMs"]=at;start["action"]="start";start["origin"]="manual";
-            start["positionMs"]=0;start["durationMs"]=120000;
-            start["entityRef"]=QVariantMap{{"identity","provider"},{"kind","recording"},{"providerId","youtube-music"},{"itemId","Abc123def45"}};
-            start["artistRefs"]=QVariantList{QVariantMap{{"identity","provider"},{"kind","artist"},{"providerId","youtube-music"},{"itemId",id}}};
-            QVERIFY(activity.recordMusicAction(start));
-            fact["startAtMs"]=at+1000;fact["endAtMs"]=at+1000+activeMs;fact["activeMs"]=activeMs;fact["rateMilli"]=1000;
-            QVERIFY(activity.recordPlaybackDelta(fact));
-            expireHomeInputs(fixture.service);
-        };
-        listen(3,kFixedNowMs-120000,5000);
-        QVERIFY(rowItems("because-you-played").isEmpty());
-        listen(4,kFixedNowMs-90000,12000);
-        QVERIFY(rowItems("because-you-played").isEmpty()); // All three artist 4 albums are in Albums for you.
-        listen(1,kFixedNowMs-60000,12000);
-        auto played=rowItems("because-you-played");
-        QCOMPARE(played.size(),3);
-        const auto forYou=rowItems("albums-for-you");
-        QCOMPARE(forYou,sectionItems(fixture.service,"from-your-artists"));
-        QSet<QString> albumIds;
-        for(const auto &item:forYou)albumIds.insert(providerItemId(item.toMap()));
-        for(const auto &item:played) {
-            const auto card=item.toMap();
+        const auto before=source.requests.size();
+        service.setKeepHistory(false);
+        QVERIFY(service.homeSourcePool().isEmpty());
+        expireHomeInputs(service);pumpAllHomeReplies(source);
+        QCOMPARE(source.requests.size(),before);
+        QVERIFY(service.homeSourcePool().value("rows").toList().isEmpty());
+    }
+    void listeningSeedsUseRemainingCapacityAndRefreshOnlyOnMembershipChange()
+    {
+        ActivityStore activity;
+        QVariantList picks;
+        QSet<QString> explicitIds;
+        for(int index:{1,2,3,4,5}){
+            picks.append(artistSeed(index));explicitIds.insert(artistSeed(index).value("providerId").toString());
+        }
+        HomeFixture fixture(picks,kFixedNowMs,false);
+        const auto id=[](int index){return artistSeed(index).value("providerId").toString();};
+        const auto at=[](int seconds){return kFixedNowMs-seconds*1000LL;};
+        fixture.service.setActivityStore(&activity);
+        const auto legacyArtist=artistSeed(12);
+        const QVariantMap legacyAlbum{{"artistIds",QStringList{"ytm:artist:"+id(12)}},
+            {"artists",QStringList{legacyArtist.value("name").toString()}}};
+        fixture.service.setHomeCollections({{"catalogueAlbums",QVariantList{legacyAlbum}}});
+        recordFixturePlay(activity,11,at(180),12000);
+        recordFixturePlay(activity,11,at(160),12000);
+        recordFixturePlay(activity,12,at(140),12000,false,false); // Use the exact catalogue channel for an older fact.
+        for(int seconds:{260,240,220})recordFixturePlay(activity,13,at(seconds)-75LL*86400000,12000);
+        recordFixturePlay(activity,1,at(120),12000); // Already picked; keep its explicit slot.
+        runHomeVisit(fixture.service);
+        pumpAllHomeReplies(fixture.source);
+        QCOMPARE(requestedArtists(fixture.source,"artistCandidates"),explicitIds+QSet<QString>{id(11)});
+        const auto firstHash=fixture.service.homeSnapshot().value("seedHash");
+        QVERIFY(!firstHash.toString().isEmpty());
+        const auto before=fixture.source.callsFor("artistCandidates").size();
+        recordFixturePlay(activity,11,at(100),12000);
+        expireHomeInputs(fixture.service);pumpAllHomeReplies(fixture.source);
+        QCOMPARE(fixture.service.homeSnapshot().value("seedHash"),firstHash);
+        QCOMPARE(fixture.source.callsFor("artistCandidates").size(),before);
+        for(int seconds:{80,60,40})recordFixturePlay(activity,12,at(seconds),12000,false,false);
+        expireHomeInputs(fixture.service);pumpAllHomeReplies(fixture.source);
+        QVERIFY(fixture.service.homeSnapshot().value("seedHash")!=firstHash);
+        QCOMPARE(fixture.source.callsFor("artistCandidates").size(),before+1);
+        const auto legacyCall=fixture.source.callsFor("artistCandidates").last();
+        QCOMPARE(legacyCall.value,id(12));
+        QCOMPARE(legacyCall.options.value("seed").toMap().value("name"),legacyArtist.value("name"));
+        QVERIFY(!sectionHasProviderId(fixture.service,"from-your-artists","MPRE_00000011"));
+        QVERIFY(sectionHasProviderId(fixture.service,"from-your-artists","MPRE_00000012"));
+        QCOMPARE(fixture.service.selectedArtists().size(),picks.size());
+        QCOMPARE(fixture.preferences.tasteWrites,0);
+    }
+    void emptyOrIneligibleHistoryDoesNotStartPersonalRequests()
+    {
+        ActivityStore activity;
+        HomeFixture fixture({},kFixedNowMs,false,false);
+        fixture.service.setActivityStore(&activity);
+        runHomeVisit(fixture.service);
+        pumpAllHomeReplies(fixture.source);
+        QVERIFY(fixture.source.requests.isEmpty());
+        QVERIFY(fixture.service.homeSourcePool().value("rows").toList().isEmpty());
+        const auto ref=[](int index){return VinylRecommendationIdentity::fromCatalogue(artistSeed(index)).value("ref").toMap();};
+        QVERIFY(fixture.service.setFeedback(ref(23),"hide",0));
+        QVERIFY(fixture.service.setFeedback(ref(24),"exclude-artist",0));
+        recordFixturePlay(activity,21,kFixedNowMs-160000,9999);
+        recordFixturePlay(activity,22,kFixedNowMs-140000,12000,true); // Explicit skip even after 10 s.
+        recordFixturePlay(activity,23,kFixedNowMs-120000,12000);
+        recordFixturePlay(activity,24,kFixedNowMs-100000,12000);
+        recordFixturePlay(activity,25,kFixedNowMs-80000,12000,false,false); // ID-only legacy fact with no catalogue name.
+        expireHomeInputs(fixture.service);pumpAllHomeReplies(fixture.source);
+        QVERIFY(fixture.source.requests.isEmpty());
+        QVERIFY(fixture.service.homeSourcePool().value("rows").toList().isEmpty());
+    }
+    void becauseYouPlayedAndArtistsLikeYoursUseSimilarityWithoutKnownArtists()
+    {
+        ActivityStore activity;
+        HomeFixture fixture({artistSeed(1),artistSeed(2),artistSeed(3),artistSeed(4)},kFixedNowMs,false);
+        auto &service=fixture.service;
+        auto &source=fixture.source;
+        source.manualSimilarity=true;
+        service.setActivityStore(&activity);
+        recordFixturePlay(activity,20,kFixedNowMs-100000,12000); // Played but not picked.
+        recordFixturePlay(activity,1,kFixedNowMs-70000,12000);   // Anchor.
+        recordFixturePlay(activity,3,kFixedNowMs-40000,9000);   // Too short to anchor.
+        runHomeVisit(service);
+        for(int pass=0;pass<80;++pass) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents,20);
+            const auto pending=source.pendingRequests();
+            if(pending.isEmpty())break;
+            for(const auto &call:pending) {
+                auto reply=source.defaultReply(call);
+                const auto seed=call.options.value("seed").toMap();
+                const int index=call.value.right(2).toInt();
+                if(call.operation=="artistCandidates") {
+                    QVariantList items;
+                    for(int n=0;n<(index<5?6:2);++n) {
+                        const auto id=QString("MPRE_%1_%2").arg(index).arg(n);
+                        items.append(albumCandidate(seed,id,"Album "+id));
+                    }
+                    if(index==1)for(int other:{2,20,21,22,23,24}) {
+                        auto item=artistSeed(other);
+                        item["title"]=item.value("name");item["relation"]="related-artist";
+                        item["seedArtistRef"]=seed;item["artistRefs"]=QVariantList{artistSeed(other)};
+                        items.append(item);
+                    }
+                    reply["items"]=items;
+                } else if(call.operation=="recommendationIdentity"&&index<5) {
+                    const auto mbid=fixtureArtistMbid(index);
+                    reply["items"]=QVariantList();reply["provenance"]=QVariantMap{{"source","musicbrainz"}};
+                    reply["complete"]=true;reply["status"]="verified";reply["mbid"]=mbid;
+                    reply["artist"]=QVariantMap{{"id",mbid},{"name",seed.value("name")}};
+                    reply["mapping"]=QVariantMap{{"status","verified"},{"kind","artist"},{"provider","youtube-music"},
+                        {"providerId",call.value},{"mbid",mbid},{"method","external-id"},{"fetchedAtMs",kFixedNowMs}};
+                } else if(call.operation=="similarArtists") {
+                    const bool lastfm=call.options.value("source")=="lastfm";
+                    QVariantList items;
+                    const QList<int> artists=index==1?(lastfm?QList<int>{20,2,22,23,24,25,26,27,28,29,21}
+                                                           :QList<int>{20,21})
+                                                       :index==2?QList<int>{22}:QList<int>{};
+                    int rank=0;for(int other:artists)items.append(similarityCard(other,++rank,lastfm));
+                    reply["items"]=items;reply["complete"]=true;reply["status"]=items.isEmpty()?"empty":"ready";
+                    auto provenance=QVariantMap{{"source",call.options.value("source")},{"generator","artist-similarity"}};
+                    if(lastfm){provenance["method"]="artist.getSimilar";provenance["artistName"]=call.options.value("artistName");}
+                    else provenance["algorithm"]="fixture";
+                    reply["provenance"]=provenance;
+                } else {source.complete(call,{},"Optional fixture unavailable");continue;}
+                source.complete(call,reply);
+            }
+        }
+        QVERIFY(source.pendingRequests().isEmpty());
+        QTRY_VERIFY(!homeRow(service,"because-you-played").isEmpty());
+        const auto row=homeRow(service,"because-you-played");
+        QCOMPARE(row.value("title").toString(),QString("More like Fixture Artist 1"));
+        const auto played=row.value("items").toList();
+        QSet<QString> neighbors;
+        for(const auto &entry:played) {
+            const auto card=entry.toMap();
             QCOMPARE(card.value("kind").toString(),QString("albums"));
-            QCOMPARE(card.value("artistRefs").toList().first().toMap().value("providerId"),artistSeed(1).value("providerId"));
-            const auto id=providerItemId(card);
-            QVERIFY(!albumIds.contains(id));albumIds.insert(id);
+            const auto credit=card.value("artistRefs").toList().first().toMap();
+            const auto name=credit.value("name").toString();
+            QVERIFY(name!=artistSeed(20).value("name").toString()); // Negative control: known-artist gate.
+            QVERIFY(name!=artistSeed(2).value("name").toString());
+            QVERIFY(!neighbors.contains(name));neighbors.insert(name);
+            QCOMPARE(card.value("reason").toString(),QString("Listeners of Fixture Artist 1 also play %1").arg(name));
+        }
+        QCOMPARE(played.size(),4);
+        const auto discoveries=homeRow(service,"artists-like-yours").value("items").toList();
+        QVERIFY(!discoveries.isEmpty());
+        QStringList names;
+        for(const auto &value:discoveries) {
+            const auto card=value.toMap();names.append(card.value("title").toString());
+            const auto reasons=card.value("reasons").toList();
+            QVERIFY(std::any_of(reasons.cbegin(),reasons.cend(),[](const QVariant &entry){
+                return entry.toMap().value("kind")=="calibrated_generator_score";
+            }));
+        }
+        QVERIFY(!names.contains("Fixture Artist 20"));QVERIFY(!names.contains("Fixture Artist 2"));
+        QVERIFY(names.contains("Fixture Artist 21")&&names.contains("Fixture Artist 23"));
+        QVERIFY(names.indexOf("Fixture Artist 21")<names.indexOf("Fixture Artist 23")); // Two sources vs. one.
+        QVERIFY(names.indexOf("Fixture Artist 22")<names.indexOf("Fixture Artist 21")); // Support across two seeds.
+        const auto rows=service.homeSourcePool().value("rows").toList();
+        QVERIFY(!homeRow(service,"albums-for-you").isEmpty());
+        QSet<QString> keys;
+        for(const auto &value:rows)for(const auto &entry:value.toMap().value("items").toList()) {
+            const auto rowKey=value.toMap().value("key").toString();
+            const auto card=entry.toMap();const auto key=card.value("key").toString();
+            QVERIFY2(!key.isEmpty(),qPrintable(rowKey+": missing key for "+card.value("id").toString()));
+            QVERIFY2(!keys.contains(key),qPrintable(rowKey+": repeated key "+key));
+            keys.insert(key);
         }
         const auto ref=played.first().toMap().value("ref").toMap();
-        const auto token=fixture.service.homeSnapshot().value("exposureSnapshotId").toString();
-        QVERIFY(!fixture.service.recordVisibleItems("from-your-artists",token,{ref},0));
-        QVERIFY(fixture.service.recordVisibleItems("because-you-played",token,{ref},0));
+        const auto token=service.homeSnapshot().value("exposureSnapshotId").toString();
+        QVERIFY(service.recordVisibleItems("because-you-played",token,{ref},0));
         QVERIFY(fixture.preferences.exposure.contains("because-you-played"));
-        QVERIFY(fixture.service.setFeedback(ref,"hide",0));
-        QCOMPARE(rowItems("because-you-played").size(),3);
-        for(const auto &item:rowItems("because-you-played"))QVERIFY(item.toMap().value("ref").toMap()!=ref);
-
-        listen(2,kFixedNowMs-30000,12000);
-        played=rowItems("because-you-played");
-        QCOMPARE(played.size(),6);
-        for(int i=0;i<played.size();++i)
-            QCOMPARE(played[i].toMap().value("artistRefs").toList().first().toMap().value("providerId"),
-                artistSeed(i<3?2:1).value("providerId"));
-        QVERIFY(activity.clearAll());expireHomeInputs(fixture.service);
-        QVERIFY(rowItems("because-you-played").isEmpty());
-        QCOMPARE(rowItems("albums-for-you").size(),12);
+        // Three surviving artists (even with spare albums) cannot fill the row.
+        const auto credit=played.first().toMap().value("artistRefs").toList().first().toMap();
+        const auto blocked=VinylRecommendationIdentity::fromCatalogue(credit).value("ref").toMap();
+        QVERIFY(service.setFeedback(blocked,"exclude-artist",0));
+        QVERIFY(homeRow(service,"because-you-played").isEmpty());
+        QVERIFY(activity.clearAll());expireHomeInputs(service);
+        QVERIFY(homeRow(service,"because-you-played").isEmpty());
+    }
+    void deepCutsRequireAgeAndArtistHitEvidence_data()
+    {
+        QTest::addColumn<bool>("lastfmAvailable");
+        QTest::newRow("top-tracks-ready")<<true;
+        QTest::newRow("top-tracks-failure")<<false;
+    }
+    void deepCutsRequireAgeAndArtistHitEvidence()
+    {
+        QFETCH(bool,lastfmAvailable);
+        auto seed=artistSeed(1);seed["name"]="50 Cent";
+        HomeFixture fixture({seed},kFixedNowMs,false);
+        auto &service=fixture.service;
+        auto &source=fixture.source;
+        source.manualListening=true;
+        runHomeVisit(service);
+        for(int pass=0;pass<40;++pass) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents,20);
+            const auto pending=source.pendingRequests();if(pending.isEmpty())break;
+            for(const auto &call:pending) {
+                auto reply=source.defaultReply(call);
+                if(call.operation=="artistCandidates") {
+                    const auto bound=call.options.value("seed").toMap();
+                    reply["items"]=QVariantList{albumCandidate(bound,"MPRE_hit","Hit album"),
+                        albumCandidate(bound,"MPRE_deep","Deep album"),albumCandidate(bound,"MPRE_recent","Recent album")};
+                } else if(call.operation=="album") {
+                    const QStringList ids{"ytm:artist:"+seed.value("providerId").toString()}, names{"50 Cent"};
+                    const auto track=[&](const QString &id,const QString &title) {
+                        return QVariantMap{{"id","ytm:track:"+id},{"videoId",id},{"title",title},{"seconds",170},
+                            {"artistIds",ids},{"artists",names},{"available",true}};
+                    };
+                    const QVariantList tracks=call.value=="MPRE_hit"?QVariantList{track("HitUpload01","In Da Club (2004 Remastered) [Explicit] - Radio Edit")}
+                        :call.value=="MPRE_deep"?QVariantList{track("DeepTrack01","Deep track one"),track("DeepTrack02","Deep track two")}
+                        :QVariantList{track("RecentTrk01","Recent non-hit")};
+                    reply={{"id",call.value},{"browseId",call.value},{"title",call.value},{"origin","youtube-music"},
+                        {"year",call.value=="MPRE_recent"?2023:2004},{"type","Album"},{"tracks",tracks},
+                        {"artistIds",ids},{"artists",names},{"cover","https://fixture.invalid/original.jpg"}};
+                } else if(call.operation=="artistTopTracks") {
+                    QCOMPARE(service.homeStatus(),QString("ready"));
+                    QVERIFY(homeRow(service,"deep-cuts").isEmpty());
+                    if(!lastfmAvailable){source.complete(call,{},"Optional fixture unavailable");continue;}
+                    reply["status"]="ready";reply["complete"]=true;
+                    reply["provenance"]=QVariantMap{{"source","lastfm"},{"generator","artist-top-tracks"},{"method","artist.getTopTracks"}};
+                    // Last.fm supplies title/artist, not a matching YouTube video ID.
+                    reply["items"]=QVariantList{QVariantMap{{"title","in da club!"},{"artist","50 Cent"}},
+                        QVariantMap{{"title","Deep track one"},{"artist","Another artist"}},
+                        QVariantMap{{"title","Deep track two"},{"artist","Another artist"}}};
+                } else {source.complete(call,{},"Optional fixture unavailable");continue;}
+                source.complete(call,reply);
+            }
+        }
+        QTRY_COMPARE(source.callsFor("artistTopTracks").size(),1);
+        QTRY_COMPARE(service.homeSourcePool().value("pendingCount").toInt(),0);
+        QTRY_VERIFY(!homeRow(service,"quick-picks").isEmpty());
+        const auto deep=homeRow(service,"deep-cuts").value("items").toList();
+        if(!lastfmAvailable){QVERIFY(deep.isEmpty());return;}
+        for(const auto &value:deep) {
+            const auto card=value.toMap();
+            QVERIFY(!card.value("title").toString().startsWith("In Da Club")); // Negative control: title gate.
+            QVERIFY(card.value("title")!="Recent non-hit");
+        }
+        QCOMPARE(deep.size(),1);
+        const auto card=deep.first().toMap();
+        QVERIFY(card.value("title").toString().startsWith("Deep track"));
+        QCOMPARE(card.value("record").toMap().value("id").toString(),QString("MPRE_deep"));
+        QCOMPARE(card.value("cover").toString(),QString("https://fixture.invalid/original.jpg"));
+        for(const auto &value:homeRow(service,"quick-picks").value("items").toList())
+            QVERIFY(value.toMap().value("record").toMap().value("id")!="MPRE_deep");
     }
     void retainedManualSessionsDriveOnlySpecifiedSeedDecayBoundaries() {
         HomeFixture fixture({artistSeed(1)});pumpSuccessfulReplies(fixture.source);ActivityStore activity;
@@ -1363,7 +1716,7 @@ private slots:
         fixture.source.runtimeFixtures=true;
         runHomeVisit(fixture.service);
         QTRY_VERIFY_WITH_TIMEOUT(!fixture.source.callsFor("chartCandidates").isEmpty(),5000);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.service.property("homeSourcePool").toMap().value("rows").toList().size()==5
+        QTRY_VERIFY_WITH_TIMEOUT(!homeRow(fixture.service,"artists-like-yours").isEmpty()
             && fixture.service.property("homeSourcePool").toMap().value("pendingCount",-1).toInt()==0
             && fixture.source.pendingRequests().isEmpty(),90000);
         const auto pool=fixture.service.property("homeSourcePool").toMap();
@@ -1419,10 +1772,12 @@ private slots:
         }
         QVERIFY(fixture.source.callsFor("recommendationDiscography").size()>5);
         const auto rows=pool.value("rows").toList();
+        for(const QString &key:{"mixes-radio","new-from-your-artists","albums-for-you","artists-like-yours","quick-picks"})
+            QVERIFY2(!sectionById(rows,key).isEmpty(),qPrintable(key));
         for (const auto &entry:rows) {
             const auto row=entry.toMap();
-            QVERIFY(row.value("items").toList().size()>=8);
-            QVERIFY(row.value("key")!="rediscover" && row.value("key")!="because-you-played");
+            if(row.value("key")!="quick-picks")QVERIFY(row.value("items").toList().size()>=8);
+            QVERIFY(row.value("key")!="rediscover" && row.value("key")!="because-you-played" && row.value("key")!="deep-cuts"); // Fixture album years are unknown.
             if (row.value("key")=="new-from-your-artists")
                 for (const auto &item:row.value("items").toList())
                     QCOMPARE(item.toMap().value("dateSource").toString(),QString("musicbrainz"));
@@ -1603,8 +1958,7 @@ private slots:
     {
         HomeFixture fixture({},QDateTime::fromString("2026-11-13T12:00:00.000Z",Qt::ISODateWithMs).toMSecsSinceEpoch(),false,false);
         QVERIFY(fixture.service.canEnterVinyl());
-        // Native scope access permits background preparation; QML owns tasteGateLocked.
-        QCOMPARE(fixture.service.minimumArtists(),5);
+        QCOMPARE(fixture.service.minimumArtists(),1);
         QVERIFY(fixture.service.selectedArtists().isEmpty());
         fixture.source.runtimeFixtures=true;
         runHomeVisit(fixture.service);
@@ -1675,7 +2029,7 @@ private slots:
         fixture.service.beginTasteEdit();
         QCOMPARE(fixture.service.onboardingState(), QStringLiteral("editing"));
         QVERIFY(fixture.service.canEnterVinyl());
-        QCOMPARE(fixture.service.minimumArtists(), 5); // Changed by Hemanth 2026-11-13: five artists unlock Vinyl.
+        QCOMPARE(fixture.service.minimumArtists(), 1);
         for (int i = 41; i < 46; ++i)
             fixture.service.toggleDraftArtist(artistSeed(i));
         QCOMPARE(fixture.service.draftArtistCount(), 5);
@@ -1694,11 +2048,10 @@ private slots:
         QCOMPARE(dispatchedSeeds.size(), 5);
     }
 
-    void nativeScopeAccessDoesNotReplaceTheFiveArtistUiGate()
+    void nativeScopeAccessIsIndependentOfSavedArtists()
     {
-        // canEnterVinyl is the active-profile seam, not the UI taste lock.
         HomeFixture empty({}, kFixedNowMs, false, true);
-        QCOMPARE(empty.service.minimumArtists(),5);
+        QCOMPARE(empty.service.minimumArtists(),1);
         QVERIFY(empty.service.canEnterVinyl());
         QCOMPARE(empty.service.onboardingState(), QStringLiteral("answered"));
 
@@ -1706,10 +2059,10 @@ private slots:
         for (int i = 50; i < 54; ++i)
             four.append(artistSeed(i));
         four.append(artistSeed(50));
-        HomeFixture underMinimum(four, kFixedNowMs, false, true);
-        QVERIFY(underMinimum.service.canEnterVinyl());
-        QCOMPARE(underMinimum.service.selectedArtists().size(), 4);
-        QCOMPARE(underMinimum.service.onboardingState(), QStringLiteral("answered"));
+        HomeFixture returning(four, kFixedNowMs, false, true);
+        QVERIFY(returning.service.canEnterVinyl());
+        QCOMPARE(returning.service.selectedArtists().size(), 4);
+        QCOMPARE(returning.service.onboardingState(), QStringLiteral("answered"));
 
         four.append(artistSeed(54));
         HomeFixture eligible(four, kFixedNowMs, false, true);
@@ -1735,15 +2088,12 @@ private slots:
         QVERIFY(fixture.service.canEnterVinyl());
         QCOMPARE(fixture.service.onboardingState(), QStringLiteral("answered"));
         fixture.service.beginTasteEdit();
-        QVERIFY(!fixture.service.commitTaste(false));
-        QCOMPARE(fixture.preferences.tasteWrites,0);
-        fixture.service.toggleDraftArtist(artistSeed(65));
-        QCOMPARE(fixture.service.draftArtistCount(),5);
         QVERIFY(fixture.service.commitTaste(false));
         QCOMPARE(fixture.preferences.tasteWrites,1);
+        QCOMPARE(fixture.service.draftArtistCount(),4);
     }
 
-    void tastePickerNeedsFiveArtistsAndKeepsCancelForEdits()
+    void tastePickerSavesOneArtistAndKeepsCancelForEdits()
     {
         HomeFixture fixture({}, kFixedNowMs, false, false);
         runHomeVisit(fixture.service);
@@ -1757,28 +2107,22 @@ private slots:
         QVERIFY(fixture.service.canEnterVinyl());
         fixture.service.beginTasteEdit();
         fixture.service.toggleDraftArtist(artistSeed(70));
-        QVERIFY(!fixture.service.commitTaste(false));
-        QCOMPARE(fixture.preferences.tasteWrites,0);
         QCOMPARE(fixture.service.draftArtistCount(),1);
-        for (int i = 71; i < 74; ++i)
-            fixture.service.toggleDraftArtist(artistSeed(i));
-        QVERIFY(!fixture.service.commitTaste(false));
-        QCOMPARE(fixture.preferences.tasteWrites,0);
-        QCOMPARE(fixture.service.draftArtistCount(),4);
-        fixture.service.toggleDraftArtist(artistSeed(74));
-        QCOMPARE(fixture.service.draftArtistCount(),5);
         QVERIFY(fixture.service.commitTaste(false));
         QCOMPARE(fixture.preferences.tasteWrites,1);
-        QCOMPARE(fixture.service.selectedArtists().size(),5);
+        QCOMPARE(fixture.service.selectedArtists().size(),1);
+        QTRY_VERIFY(!fixture.source.callsFor("artistCandidates").isEmpty());
+        QCOMPARE(fixture.source.callsFor("artistCandidates").first().options.value("seed").toMap().value("providerId"),
+                 artistSeed(70).value("providerId"));
         fixture.service.beginTasteEdit();
         fixture.service.toggleDraftArtist(artistSeed(75));
         QVERIFY(fixture.service.commitTaste(true));
         QCOMPARE(fixture.preferences.tasteWrites,1);
-        QCOMPARE(fixture.service.selectedArtists().size(),5);
+        QCOMPARE(fixture.service.selectedArtists().size(),1);
         QVERIFY(fixture.service.canEnterVinyl());
     }
 
-    void legacyFourArtistSelectionsRequireAFifthToSaveEdits()
+    void returningProfileCanSaveFewerArtists()
     {
         QVariantList legacy{artistSeed(80), artistSeed(81), artistSeed(82), artistSeed(83)};
         HomeFixture fixture(legacy, kFixedNowMs, false, true);
@@ -1791,19 +2135,17 @@ private slots:
         QCOMPARE(fixture.service.onboardingState(), QStringLiteral("editing"));
         fixture.service.toggleDraftArtist(artistSeed(80));
         QCOMPARE(fixture.service.draftArtistCount(), 3);
-        QVERIFY(!fixture.service.commitTaste(false));
-        QCOMPARE(fixture.preferences.tasteWrites,0);
         fixture.service.cancelTasteEdit();
         QCOMPARE(fixture.service.onboardingState(), QStringLiteral("answered"));
         QCOMPARE(fixture.service.selectedArtists().size(), 4);
         QCOMPARE(fixture.service.draftArtistCount(), 4);
         QCOMPARE(fixture.preferences.tasteWrites,0);
         fixture.service.beginTasteEdit();
-        fixture.service.toggleDraftArtist(artistSeed(84));
-        QCOMPARE(fixture.service.draftArtistCount(),5);
+        fixture.service.toggleDraftArtist(artistSeed(80));
+        QCOMPARE(fixture.service.draftArtistCount(),3);
         QVERIFY(fixture.service.commitTaste(false));
         QCOMPARE(fixture.preferences.tasteWrites,1);
-        QCOMPARE(fixture.service.selectedArtists().size(),5);
+        QCOMPARE(fixture.service.selectedArtists().size(),3);
         QVERIFY(fixture.service.canEnterVinyl());
     }
 
@@ -1976,7 +2318,8 @@ private slots:
     void savedCollectionArtistRemainsAvailableAfterTasteReset()
     {
         const QVariantMap seed = artistSeed(51);
-        HomeFixture fixture(withFiveDistinctTasteArtists({}), kFixedNowMs, false);
+        const QVariantList taste{localTasteArtist(0)};
+        HomeFixture fixture(taste, kFixedNowMs, false);
         fixture.source.cacheArtistSeed(seed);
         fixture.service.setHomeCollections({{QStringLiteral("artists"),
                                              QVariantList{savedArtistRecord(seed)}}});
@@ -1986,12 +2329,13 @@ private slots:
 
         fixture.preferences.setTaste({}, true);
         QVERIFY(fixture.service.canEnterVinyl());
+        QVERIFY(fixture.service.selectedArtists().isEmpty());
         QTRY_VERIFY(sectionHasProviderId(fixture.service,"from-your-artists","MPRE_00000051"));
 
-        fixture.preferences.setTaste(withFiveDistinctTasteArtists({}), true);
+        fixture.preferences.setTaste(taste, true);
         QTRY_VERIFY(sectionHasProviderId(fixture.service, QStringLiteral("from-your-artists"),
                                          QStringLiteral("MPRE_00000051")));
-        QCOMPARE(fixture.service.selectedArtists().size(), 5);
+        QCOMPARE(fixture.service.selectedArtists().size(), 1);
         QVERIFY(fixture.source.callsFor("artistCandidates").isEmpty());
     }
 

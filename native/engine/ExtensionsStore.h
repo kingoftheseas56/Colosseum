@@ -51,6 +51,13 @@ public:
 
     int revision() const { return m_revision; }
 
+    static constexpr auto VinylResolverId = "colosseum.vinyl.ytdlp";
+    static constexpr auto TurntableId = "colosseum.catalogue.turntable";
+    void registerVinylPackages(QString resolverUrl, std::function<QString()> resolverVersion,
+                               std::function<void()> install, std::function<void()> uninstall);
+    void vinylPackageChanged() { bump(); }
+    void vinylInstallationFinished(bool success, const QString &error);
+
     bool showExplicit() const { return m_showExplicit; }
     void setShowExplicit(bool v);
 
@@ -150,6 +157,11 @@ private:
     static QVariantMap slimManifest(const QJsonObject& m);
     static bool manifestIsAdult(const QVariantMap& slim);
 
+    QList<QVariantMap> vinylPackages() const;
+    QString m_vinylResolverUrl;
+    std::function<QString()> m_vinylResolverVersion;
+    std::function<void()> m_installVinylResolver;
+    std::function<void()> m_uninstallVinylResolver;
     QNetworkAccessManager* m_nam = nullptr;
     QList<QVariantMap> m_items;                 // ordered — array order IS ask-order
     QList<QVariantMap> m_globalItems;

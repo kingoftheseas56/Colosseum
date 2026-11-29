@@ -15,10 +15,45 @@ bool number(const QVariant &value,double *out) {
     if(!ok||!std::isfinite(n))return false;
     *out=n;return true;
 }
-QString folded(QString text) {
+// Mirror the provider's conservative LRCLIB recording match. Album is a
+// lookup hint (single/compilation vs. original release), not recording identity.
+QString lyricKey(QString text) {
+    static const QRegularExpression ignored(R"([\p{M}'\x{2018}\x{2019}])");
+    static const QRegularExpression separators(R"([^\p{L}\p{N}]+)");
     text=text.normalized(QString::NormalizationForm_KD).toCaseFolded();
-    text.remove(QRegularExpression("[\\p{M}]"));
-    return text.replace(QChar(0x2019),'\'').replace(QChar(0x2010),'-').simplified();
+    return text.remove(ignored).replace(separators," ").simplified();
+}
+QString lyricTitleKey(QString text) {
+    static const QString body=QStringLiteral(R"((?:(?!\s+[-\x{2013}\x{2014}]\s+)[^\[\]()])+)");
+    static const QRegularExpression suffix(
+        QStringLiteral(R"(\s*(?:[\[(]([^\[\]()]+)[\])]|\s+[-\x{2013}\x{2014}]\s+(%1)|(?:,\s*|\s+)((?:feat(?:uring)?|ft)\.?\s+%1))\s*$)").arg(body),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression tag(QRegularExpression::anchoredPattern(
+        R"((?:feat(?:uring)?|ft)\.?\s+.+|(?:\d{4} )?remaster(?:ed)?(?: \d{4})?|(?:explicit|clean)(?: version)?|(?:(?:original|album|single) )?version)"),
+        QRegularExpression::CaseInsensitiveOption);
+    for(auto match=suffix.match(text);match.hasMatch();match=suffix.match(text)) {
+        auto label=match.captured(1);
+        if(label.isEmpty())label=match.captured(2);
+        if(label.isEmpty())label=match.captured(3);
+        if(!tag.match(label.trimmed()).hasMatch())break;
+        text=text.left(match.capturedStart()).trimmed();
+    }
+    return lyricKey(text);
+}
+QString lyricArtist(const QVariantMap &context) {
+    const auto names=context.value("artistNames").toStringList();
+    return !names.isEmpty()&&!names.first().trimmed().isEmpty()?names.first():context.value("artistName").toString();
+}
+bool lyricArtistMatches(const QString &expected,const QString &actual) {
+    static const QRegularExpression feature(R"(\s+[\[(]?(?:feat(?:uring)?|ft)\.?\s+)",
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression credits(QStringLiteral(",\\s*|")+feature.pattern(),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto key=lyricKey(expected);
+    if(key.isEmpty())return false;
+    if(key==lyricKey(actual))return true;
+    const auto primary=lyricKey(expected.section(feature,0,0));
+    return !primary.isEmpty()&&primary==lyricKey(actual.section(credits,0,0));
 }
 bool signature(const QVariantMap &context) {
     auto ref=RecommendationEntityRef::fromJson(QJsonObject::fromVariantMap(context.value("recording").toMap()));
@@ -108,13 +143,17 @@ TimedTextResult<TimedTextDocument> VinylLyricsService::fromLrclib(
     if(!signature(context))return invalid("context","The selected recording has no complete lyric signature.");
     double expected=0,actual=0,id=0;number(context.value("duration"),&expected);
     if(!number(record.value("id"),&id)||id<1||std::floor(id)!=id||id>9007199254740991.0
-        ||!number(record.value("duration"),&actual)||actual<1||actual>3600||std::abs(expected-actual)>2)
+        ||!number(record.value("duration"),&actual)||actual<1||actual>3600||std::abs(expected-actual)>5)
         return invalid("record","The lyric record does not match the selected duration.");
     for(const auto &field:{"trackName","artistName","albumName"}) {
-        if(record.value(field).metaType().id()!=QMetaType::QString||record.value(field).toString().size()>300
-            ||(!context.value(field).toString().isEmpty()&&folded(context.value(field).toString())!=folded(record.value(field).toString())))
-            return invalid(field,"The lyric record does not match the selected version.");
+        if(record.value(field).metaType().id()!=QMetaType::QString||record.value(field).toString().size()>300)
+            return invalid(field,"The lyric record contains invalid metadata.");
     }
+    const auto title=lyricTitleKey(context.value("trackName").toString());
+    if(title.isEmpty()||title!=lyricTitleKey(record.value("trackName").toString()))
+        return invalid("trackName","The lyric record does not match the selected title.");
+    if(!lyricArtistMatches(lyricArtist(context),record.value("artistName").toString()))
+        return invalid("artistName","The lyric record does not match the selected artist.");
     if(record.value("instrumental").metaType().id()!=QMetaType::Bool)return invalid("instrumental","Invalid lyric record.");
     for(const auto &field:{"plainLyrics","syncedLyrics"}) {
         const auto value=record.value(field);
@@ -167,7 +206,8 @@ void VinylLyricsService::request(bool refresh) {
     const QString lane="lyrics",operation="lyrics";
     const auto ref=*RecommendationEntityRef::fromJson(QJsonObject::fromVariantMap(m_context.value("recording").toMap())).value;
     const QString value=ref.stableKey();QVariantMap payload;
-    for(const auto &field:{"trackName","artistName","albumName","duration"})payload[field]=m_context.value(field);
+    for(const auto &field:{"trackName","albumName","duration"})payload[field]=m_context.value(field);
+    payload["artistName"]=lyricArtist(m_context);
     if(refresh)payload["refresh"]=true;
     m_status="loading";m_error.clear();emit documentChanged();
     int result=-1;

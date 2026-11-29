@@ -110,7 +110,9 @@ TestCase {
     function test_artistSearchPopup(data){
         host.width=data.width;world.width=data.width;seed(3);world.showArtist("Local Artist");
         host.requestActivate();tryCompare(host,"active",true);
-        var page=item("vinylArtistPage"),origin=item("vinylArtistSearchButton");
+        var page=item("vinylArtistPage"),origin=findChild(world.detailTitleBar,"titleBarSearch");
+        verify(!item("vinylArtistSearchButton").visible);
+        // Exercise the standalone popup directly; the hosted room only exposes global search.
         origin.forceActiveFocus(Qt.TabFocusReason);
         page.openSearchDialog(origin);
         var popup=item("vinylArtistSearchDialog"),input=item("vinylArtistSearchInput"),results=item("vinylArtistSearchResultsList");
@@ -217,23 +219,23 @@ TestCase {
         world.showLibrary();
         world.session.playAlbum(record(0), 0);
         tryCompare(world.session, "playingIndex", 0);
-        world.toggleHud();
+        compare(world.hudOpen, true);
+        tryCompare(item("vinylPlayerBar"), "visible", true);
         world.shellDockRight = 310;
         world.shellDockBottomExtent = 62;
         host.requestActivate();
         tryCompare(host, "active", true);
 
         world.showArtist({name:"Local Artist", id:"artist-one"});
-        const artistBar = verifyDetailTitlePage("vinylArtistPage", "Vinyl", 76);
+        const artistBar = verifyDetailTitlePage("vinylArtistPage", "Vinyl", 72);
         const artistPage = item("vinylArtistPage");
         tryCompare(artistPage, "activeFocus", true);
         artistPage.contentY = 100;
         tryCompare(artistBar, "solid", true);
         verify(artistPage.contentEndPadding > item("vinylPlayerBar").height);
         verify(item("vinylPlayerBar").x > world.shellDockRight);
-        mouseClick(item("vinylArtistMoreButton"));
-        verify(item("vinylArtistTopOfPageAction").visible);
-        mouseClick(item("vinylArtistTopOfPageAction"));
+        verify(item("vinylArtistScrollToTop").visible);
+        mouseClick(item("vinylArtistScrollToTop"));
         tryCompare(artistBar, "solid", false);
         artistPage.contentY = 100;
         mouseClick(item("vinylBarOpenSong"));
@@ -246,7 +248,7 @@ TestCase {
         world.openAlbum("album-1");
         source.completed("browse", world.session.browseRequest, record(1), "");
         tryCompare(world, "page", "album");
-        const albumBar = verifyDetailTitlePage("vinylAlbumPage", "Artist", 76);
+        const albumBar = verifyDetailTitlePage("vinylAlbumPage", "Artist", 72);
         item("vinylAlbumPage").contentY = 100;
         tryCompare(albumBar, "solid", true);
         verify(item("vinylAlbumPage").contentEndPadding > item("vinylPlayerBar").height);
@@ -264,11 +266,8 @@ TestCase {
         mouseClick(albumBar.backItem);
         compare(world.page, "artist");
         tryCompare(artistBar, "solid", true);
-        mouseClick(findChild(artistBar, "titleBarSystemMenu"));
-        tryCompare(artistBar, "menuOpen", true);
-        keyClick(Qt.Key_Escape);
-        tryCompare(artistBar, "menuOpen", false);
-        compare(world.page, "artist");
+        verify(!findChild(artistBar, "titleBarSystemMenu").visible);
+        verify(findChild(artistBar, "titleBarWindowMinimize").visible);
         mouseClick(findChild(artistBar, "titleBarSearch"));
         tryCompare(world, "searchOpen", true);
         world.closeSearch();
@@ -289,7 +288,10 @@ TestCase {
         compare(world.page,"library");
         source.importProgress(source.lastImportId,2,4,"track.flac");
         tryCompare(world.session,"importProcessed",2);
-        tryVerify(function(){return item("vinylStatus").text.indexOf("2 of 4 files")>=0;});
+        const progress = item("vinylImportProgress");
+        verify(progress.visible);
+        compare(progress.value, 0.5); // 2 of 4 files
+        compare(item("vinylStatus").text, "");
         var firstId=source.lastImportId;
         source.importCompleted(firstId,{importedTracks:7,albums:[record(0),record(1)],errors:[]});
         tryCompare(world,"importing",false);
@@ -583,16 +585,26 @@ TestCase {
         var artists=world.worldData.artistOptions("");compare(artists.length,5);
         compare(new Set(artists.map(function(artist){return artist.id;})).size,5);
         var selectedArtist=artists.find(function(artist){return artist.id==="artist-two";});
+        // Taste is optional: dismissing an empty edit never blocks entry, and
+        // a single canonical artist is enough to save recommendation seeds.
+        verify(world.worldData.canEnterVinyl);
+        verify(!world.worldData.tastePickerOpen);
+        verify(world.worldData.beginTasteEdit());
+        verify(!world.worldData.answerPicker(), "An empty draft cannot be saved as artist picks.");
+        verify(world.worldData.skipPicker());
+        compare(world.worldData.picks.length,0);
+        verify(!preferences.vinylTasteAnswered);
+        verify(world.worldData.canEnterVinyl);
+
+        verify(world.worldData.beginTasteEdit());
         world.worldData.togglePickerArtist(selectedArtist);
         compare(world.worldData.pickerDraft.length,1);
-        verify(!world.worldData.answerPicker());
-        compare(world.worldData.picks.length,0);verify(!world.worldData.canEnterVinyl);
-        artists.filter(function(artist){return artist.id!=="artist-two";})
-            .forEach(function(artist){world.worldData.togglePickerArtist(artist);});
-        compare(world.worldData.pickerDraft.length,5);
-        verify(world.worldData.answerPicker());compare(world.worldData.picks.length,5);
+        verify(world.worldData.answerPicker());
+        compare(world.worldData.picks,["artist-two"]);
+        compare(preferences.vinylTasteArtistIds,["artist-two"]);
+        verify(preferences.vinylTasteAnswered);
         verify(world.worldData.canEnterVinyl);
-        world.activateItem(artists.find(function(artist){return artist.id==="artist-two";}));
+        world.activateItem(selectedArtist);
         compare(world.page,"artist");compare(world.artistData.artistId,"artist-two");
     }
     function test_nestedBackRetainsLibraryAndArtist(){

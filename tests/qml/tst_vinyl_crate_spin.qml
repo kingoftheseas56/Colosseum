@@ -14,6 +14,7 @@ TestCase {
     Flickable { id:page; anchors.fill:parent; contentWidth:width; contentHeight:2000; clip:true }
     Component { id:crateFactory; Vinyl.VinylCrate {} }
     Component { id:spinFactory; Vinyl.VinylSpin {} }
+    Component { id:cardFactory; Vinyl.VinylItemCard { width:130 } }
     Component {
         id: frostFixture
         Item {
@@ -72,10 +73,10 @@ TestCase {
         crate=crateFactory.createObject(page.contentItem,{x:20,y:20,width:1172,compact:true,items:items,backdrop:wallpaper,pageFlick:page});
         verify(crate!==null); verify(waitForRendering(crate)); activated.clear(); opened.clear(); radio.clear(); pinned.clear();
     }
-    function makeSpin() {
-        var songs=[],albums=[],artists=[];
-        for(var i=0;i<13;++i) songs.push(item("songs",i));
-        for(i=0;i<9;++i) { albums.push(item("albums",i)); artists.push(item("artists",i)); }
+    function makeSpin(count) {
+        var songs=[],albums=[],artists=[], n=count || 9;
+        for(var i=0;i<(count ? count : 13);++i) songs.push(item("songs",i));
+        for(i=0;i<n;++i) { albums.push(item("albums",i)); artists.push(item("artists",i)); }
         spin=spinFactory.createObject(page.contentItem,{x:20,y:200,width:1172,songs:songs,albums:albums,artists:artists,backdrop:wallpaper,pageFlick:page});
         verify(spin!==null); verify(waitForRendering(spin)); activated.clear(); opened.clear(); radio.clear(); feedback.clear();
     }
@@ -85,6 +86,25 @@ TestCase {
         page.contentY=0; mouseMove(test,width-2,height-2);
     }
     function click(node,x,y) { verify(node!==null); verify(node.visible && node.enabled); mouseMove(node,x===undefined ? node.width/2 : x,y===undefined ? node.height/2 : y); verify(waitForRendering(node)); mouseClick(node,x,y); }
+    function hoverActions(node) {
+        if (!node.visible || node.opacity === 0) return [];
+        if (node instanceof Vinyl.VinylFeedbackBadge) return [node.symbol];
+        if (node.objectName === "vinylTileHint" && node.item) return ["hint"];
+        return node.children.reduce((actions, child) => actions.concat(hoverActions(child)), []);
+    }
+    function selectContext(card, labels, action, keyboard) {
+        if (keyboard) {
+            card.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_F10, Qt.ShiftModifier);
+        } else {
+            mouseClick(card,20,25,Qt.RightButton);
+        }
+        var menu=findChild(card,"vinylCardContextMenu");
+        verify(menu); tryCompare(menu,"opened",true);
+        compare(Array.from({length:menu.count}, (_, index) => menu.itemAt(index).text),labels);
+        mouseClick(menu.itemAt(labels.indexOf(action)));
+        tryCompare(menu,"opened",false);
+    }
     function test_crateMixedSquareFacesInOneRowOfEight() {
         makeCrate(mixed(16)); compare(crate.objectName,"vinylCrate"); compare(crate.count,16);
         compare(crate.columns,8); compare(crate.pageSize,8); compare(crate.pageCount,2);
@@ -146,16 +166,21 @@ TestCase {
         var rows=mixed(16), before=JSON.stringify(rows);
         for(var row of rows) Object.freeze(row); Object.freeze(rows);
         makeCrate(rows);
-        var tile=findChild(crate,"vinylCrateTile_0"), pin=findChild(crate,"vinylCrateTilePin_0");
-        mouseMove(tile,60,80); tryCompare(pin,"revealed",true); click(pin);
+        var tile=findChild(crate,"vinylCrateTile_0"), card=findChild(tile,"vinylCrateTile_0_card");
+        mouseMove(card,20,40);
+        tryCompare(findChild(card,card.objectName+"_albumPlay"),"opacity",1);
+        compare(hoverActions(tile),["play"]);
+        selectContext(card,["Pin"],"Pin",false);
         compare(pinned.count,1); compare(pinned.signalArguments[0][0].id,rows[0].id); compare(pinned.signalArguments[0][1],true);
         compare(tile.pinned,false); compare(JSON.stringify(rows),before);
-        var missing=findChild(crate,"vinylCrateTile_4"), unpin=findChild(crate,"vinylCrateTilePin_4");
+        var missing=findChild(crate,"vinylCrateTile_4");
         verify(missing!==null && missing.visible); compare(missing.pinned,true); compare(missing.available,false);
-        var card=findChild(missing,"vinylCrateTile_4_card"); verify(!card.enabled); verify(card.opacity<1);
+        card=findChild(missing,"vinylCrateTile_4_card"); verify(!card.primaryAvailable); verify(card.opacity<1);
         verify(findChild(card, card.objectName + "_captionDetail").text.indexOf("✓") < 0, "No tick marks in captions");
-        mouseClick(missing,20,100); compare(activated.count,0);
-        verify(unpin.enabled,"Unavailable pinned tiles must allow unpin"); click(unpin); compare(pinned.count,2); compare(pinned.signalArguments[1][1],false);
+        mouseClick(card,20,90); compare(activated.count,0);
+        compare(hoverActions(missing),[],"Unavailable pinned cards cannot play");
+        selectContext(card,["Unpin"],"Unpin",true);
+        compare(pinned.count,2); compare(pinned.signalArguments[1][0].id,rows[4].id); compare(pinned.signalArguments[1][1],false);
         compare(missing.pinned,true); compare(JSON.stringify(rows),before); compare(activated.count,0);
     }
     function test_crateArtistOpensAndCentreStartsRadio() {
@@ -165,7 +190,9 @@ TestCase {
         compare(opened.count,1); compare(opened.signalArguments[0][0].id,"artists-1");
         compare(activated.count,0); compare(radio.count,0);
         var badge=findChild(card,"vinylCrateTile_1_card_artistRadio");
-        tryCompare(badge,"revealed",true); click(badge);
+        tryCompare(badge,"opacity",1);
+        compare(hoverActions(card.parent),["play"]);
+        click(badge);
         compare(radio.count,1); compare(radio.signalArguments[0][0].id,"artists-1");
         compare(opened.count,1); compare(activated.count,0);
     }
@@ -223,21 +250,30 @@ TestCase {
     }
     function test_spinOpenAndFeedbackAreTypedOwnerSignalsOnly() {
         makeSpin(); var before=JSON.stringify(spin.songs), row=findChild(spin,"vinylSpinSong_0");
-        mouseMove(row,65,24); var open=findChild(spin,"vinylSpinOpen_0"); tryCompare(open,"revealed",true); click(open);
+        mouseMove(row,65,24);
+        tryVerify(() => hoverActions(row).length > 0);
+        compare(hoverActions(row),["hint"]);
+        var labels=["Keep","Not for me","Open details"];
+        selectContext(row,labels,"Open details",false);
         compare(opened.count,1); compare(activated.count,0); compare(opened.signalArguments[0][0].id,"songs-0");
-        click(findChild(spin,"vinylSpinLike_0")); click(findChild(spin,"vinylSpinHide_0"));
+        selectContext(row,labels,"Keep",false);
+        selectContext(row,labels,"Not for me",true);
         compare(feedback.count,2); compare(feedback.signalArguments[0][1],"like"); compare(feedback.signalArguments[1][1],"hide");
         compare(feedback.signalArguments[0][0].id,"songs-0"); compare(JSON.stringify(spin.songs),before);
+        click(findChild(row,"vinylTileHint"));
+        compare(activated.count,1); compare(activated.signalArguments[0][0].id,"songs-0");
+        compare(opened.count,1);
     }
     function test_spinAlbumArtistPagingAndSeparateCentreAction_data() {
         return [{tag:"albums", view:"albums"}, {tag:"artists", view:"artists"}];
     }
     function test_spinAlbumArtistPagingAndSeparateCentreAction(data) {
         makeSpin();
-        click(findChild(spin,"vinylSpinSwitch_"+data.view)); tryCompare(spin,"view",data.view);
-        click(findChild(spin,"vinylSpinNext")); tryCompare(spin,"page",1);
-        verify(findChild(spin,"vinylSpinTile_8")!==null); compare(findChild(spin,"vinylSpinTile_0"),null);
-        click(findChild(spin,"vinylSpinPrevious")); tryCompare(spin,"page",0);
+        click(findChild(spin,"vinylSpinSwitch_"+data.view)); tryCompare(spin,"view",data.view); verify(waitForRendering(spin));
+        var rail=findChild(spin,"vinylSpinRail"); compare(rail.contentX,0);
+        click(findChild(spin,"vinylSpinNext")); tryVerify(()=>rail.contentX>0);
+        verify(findChild(spin,"vinylSpinTile_8")!==null);
+        click(findChild(spin,"vinylSpinPrevious")); tryCompare(rail,"contentX",0);
         var card=findChild(spin,"vinylSpinTile_0"), isArtist=data.view==="artists";
         var secondary=isArtist ? radio : activated;
         click(card,20,100);
@@ -247,10 +283,73 @@ TestCase {
         compare(opened.count,3); compare(secondary.count,0);
         var badge=findChild(card,card.objectName+(isArtist ? "_artistRadio" : "_albumPlay"));
         compare(badge.accessibleName,isArtist ? "Artist radio" : "Play album");
-        tryCompare(badge,"revealed",true); click(badge);
+        tryCompare(badge,"opacity",1);
+        compare(hoverActions(card.parent),["play"]);
+        click(badge);
         compare(secondary.count,1); compare(secondary.signalArguments[0][0].id,data.view+"-0");
         compare(opened.count,3);
         compare((isArtist ? activated : radio).count,0);
+        selectContext(card,["Keep","Not for me"],"Not for me",false);
+        compare(feedback.count,1);
+        compare(feedback.signalArguments[0][0].id,data.view+"-0");
+        compare(feedback.signalArguments[0][1],"hide");
+        compare(secondary.count,1); compare(opened.count,3);
+    }
+    function test_spinCardsCarryNoKeepsGoingOrListenersOfCopy() {
+        var rows=[{kind:"radio",id:"radio-1",title:"Fixture radio",subtitle:"Radio",cover:""},
+            {kind:"mixes",id:"mix-1",title:"Fixture mix",subtitle:"12 songs",cover:""},
+            {kind:"albums",id:"album-1",title:"Fixture album",artist:"Lloyd Banks",anchorReason:"Because you played 50 Cent",
+                reason:"Listeners of 50 Cent also play Lloyd Banks",cover:""}];
+        var texts=[];
+        for(var row of rows){
+            var card=createTemporaryObject(cardFactory,test,{item:row,worldData:null,backdrop:wallpaper,pageFlick:page});
+            verify(card); texts.push(card.captionDetail,card.accessibleName,card.accessibleDescription);
+            if(row.kind==="radio") compare(card.captionDetail,"");
+            if(row.kind==="mixes") compare(card.captionDetail,"12 songs");
+            if(row.kind==="albums") compare(card.captionDetail,"Lloyd Banks");
+        }
+        for(var text of texts){ verify(text.indexOf("Keeps going")<0,text); verify(text.indexOf("Listeners of")<0,text); }
+    }
+    function test_spinScrollRowHasPagesAndNeverEndsInABlankSlot_data() {
+        return [{tag:"albums", view:"albums"}, {tag:"artists", view:"artists"}];
+    }
+    function test_spinScrollRowHasPagesAndNeverEndsInABlankSlot(data) {
+        makeSpin(24);
+        click(findChild(spin,"vinylSpinSwitch_"+data.view)); tryCompare(spin,"view",data.view); verify(waitForRendering(spin));
+        var rail=findChild(spin,"vinylSpinRail"), next=findChild(spin,"vinylSpinNext"), previous=findChild(spin,"vinylSpinPrevious");
+        verify(rail.contentWidth>rail.width,"more items than fit"); compare(rail.contentX,0);
+        verify(next.enabled); verify(!previous.enabled);
+        // Cards run to the viewport edge: the blank run on the right never exceeds one gutter.
+        function covered() {
+            var edge=rail.width-spin.railPad, reach=0;
+            for(var i=0;i<24;++i){
+                var tile=findChild(spin,"vinylSpinTile_"+i); if(!tile) continue;
+                var at=tile.mapToItem(rail,0,0);
+                if(at.x<edge) reach=Math.max(reach,Math.min(edge,at.x+tile.width));
+            }
+            return edge-reach<=18.5;
+        }
+        tryVerify(covered);
+        var before=rail.contentX; click(next); tryVerify(()=>rail.contentX>before); tryVerify(()=>!rail.moving && spin.settledX===rail.contentX);
+        verify(rail.contentX>=spin.stride*(spin.columns-1)); verify(covered()); verify(previous.enabled);
+        for(var guard=0; next.enabled && guard<10; ++guard){ mouseClick(next); tryVerify(()=>!next.enabled || spin.settledX===rail.contentX); verify(covered()); }
+        tryCompare(rail,"contentX",spin.maxScroll); verify(!next.enabled);
+        var last=findChild(spin,"vinylSpinTile_23"), lastEdge=last.mapToItem(spin,0,0).x+last.width;
+        verify(Math.abs(lastEdge-spin.width)<=1,"the true end stops cleanly on the last card");
+        mouseClick(previous); tryVerify(()=>rail.contentX<spin.maxScroll);
+        for(guard=0; previous.enabled && guard<10; ++guard){ mouseClick(previous); tryVerify(()=>!previous.enabled || spin.settledX===rail.contentX); }
+        tryCompare(rail,"contentX",0); verify(!previous.enabled);
+    }
+    function test_spinSongsPageThroughTwentyFour() {
+        makeSpin(24); compare(spin.pageCount,2); verify(findChild(spin,"vinylSpinNext").enabled);
+        click(findChild(spin,"vinylSpinNext")); tryCompare(spin,"page",1);
+        verify(findChild(spin,"vinylSpinSong_12")!==null); verify(findChild(spin,"vinylSpinSong_23")!==null);
+        verify(!findChild(spin,"vinylSpinNext").enabled);
+    }
+    function test_spinHidesArrowsWhenEverythingFits() {
+        makeSpin(5);
+        click(findChild(spin,"vinylSpinSwitch_albums")); tryCompare(spin,"view","albums"); verify(waitForRendering(spin));
+        verify(!findChild(spin,"vinylSpinNext").enabled); verify(!findChild(spin,"vinylSpinPrevious").enabled);
     }
     function test_noNestedVerticalScrollerOrInventedSpinPicks() {
         makeCrate(mixed(16)); makeSpin();
