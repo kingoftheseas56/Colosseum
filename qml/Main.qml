@@ -1451,7 +1451,7 @@ Window {
             // Native Back (PF-03) closes the title's visible transient first (episode
             // context, Sources context/extension menu/sheet, episode jump, season menu);
             // only an unconsumed Back leaves the title. Desktop Escape keeps its key routes.
-            if (win.androidHost && !win.vaultReturnIs("theatre") && theatreSeriesLayer.item
+            if (win.androidHost && theatreSeriesLayer.item
                     && theatreSeriesLayer.item.requestEscape
                     && theatreSeriesLayer.item.requestEscape()) return
             win.closeTheatreSeries(); return
@@ -2446,7 +2446,8 @@ Window {
         return true
     }
     function closeTheatreSeries(returnToPicker) {
-        if (returnToPicker !== false && (theatreSeriesLayer.dockPickReturn || win.vaultReturnIs("theatre")) && theatreSeriesLayer.item
+        if (returnToPicker !== false && (theatreSeriesLayer.dockPickReturn
+                || (!win.androidHost && win.vaultReturnIs("theatre"))) && theatreSeriesLayer.item
                 && theatreSeriesLayer.item.requestEscape && theatreSeriesLayer.item.requestEscape())
             return
         if (win.smartPickPlayerPending) win.closePlayer()
