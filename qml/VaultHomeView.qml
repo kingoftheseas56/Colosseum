@@ -4,19 +4,73 @@ import QtQuick.Controls
 
 Flickable {
     id: home
+    objectName: "vaultHomeView"
     property var heroRows: []
     property var continueRows: []
     property var kindRows: ({})
+    property bool scanActive: false
     property Component footer: null
     signal activated(var row)
     signal resumeRequested(var row)
     signal detailsRequested(var row)
     signal hideRequested(var row)
     signal showKind(string kind)
+    signal artworkDemand(var keys)
     Theme { id: theme }
     contentWidth: width; contentHeight: body.height + 96
     clip: true; boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: HouseScrollBar { flick: home }
+    readonly property var shelfKinds: [
+        {kind: "movie", title: qsTr("Movies")}, {kind: "show", title: qsTr("Shows")},
+        {kind: "book", title: qsTr("Books")}, {kind: "comic", title: qsTr("Comics")},
+        {kind: "audio", title: qsTr("Audio")}
+    ]
+    property var mountedKinds: ({})
+    function mountShelves() {
+        if (!shelfOrder) return
+        for (const shelf of shelfKinds) {
+            if (!mountedKinds[shelf.kind] && (kindRows[shelf.kind] || []).length) {
+                mountedKinds[shelf.kind] = true
+                shelfOrder.append(shelf)
+            }
+        }
+        scheduleArtworkDemand()
+    }
+    onKindRowsChanged: mountShelves()
+    Component.onCompleted: mountShelves()
+    ListModel { id: shelfOrder }
+
+    function scheduleArtworkDemand() {
+        if (visible && demandTimer) demandTimer.start()
+    }
+    onContentYChanged: scheduleArtworkDemand()
+    onHeightChanged: scheduleArtworkDemand()
+    onVisibleChanged: scheduleArtworkDemand()
+    onHeroRowsChanged: scheduleArtworkDemand()
+    Timer {
+        id: demandTimer
+        interval: 100
+        onTriggered: {
+            if (!home.visible) return
+            const top = home.contentY
+            const bottom = top + home.height
+            const keys = new Set()
+            function priority(row) {
+                if (row && row.seriesKey && (row.kind === "book" || row.kind === "movie" || row.kind === "show"))
+                    keys.add(row.seriesKey)
+            }
+            if (billboard.visible && billboard.y < bottom && billboard.y + billboard.height > top)
+                priority(billboard.row)
+            if (continueShelf.visible && continueShelf.y < bottom && continueShelf.y + continueShelf.height > top)
+                continueShelf.visibleRows().forEach(priority)
+            for (let index = 0; index < shelves.count; ++index) {
+                const shelf = shelves.itemAt(index) as VaultLibraryShelf
+                if (shelf && shelf.visible && shelf.y < bottom && shelf.y + shelf.height > top)
+                    shelf.visibleRows().forEach(priority)
+            }
+            if (keys.size) home.artworkDemand(Array.from(keys))
+        }
+    }
     function focusShelf(index) {
         let target = index < 0 ? continueShelf : (shelves.itemAt(index) as VaultLibraryShelf)
         if (index >= 0) {
@@ -28,25 +82,33 @@ Flickable {
     Column {
         id: body; width: home.width; spacing: 28
         VaultBillboard {
+            id: billboard
             objectName: "vaultHomeBillboard"
             width: parent.width; rows: home.heroRows; visible: rows.length > 0; height: visible ? 308 : 0
+            autoAdvance: !home.scanActive
+            onCurrentIndexChanged: home.scheduleArtworkDemand()
             onActivated: row => Number(row.progressFraction || 0) > 0 ? home.resumeRequested(row) : home.activated(row)
             onDetailsRequested: row => home.detailsRequested(row)
             onMoveDown: home.continueRows.length ? home.focusShelf(-1) : home.focusShelf(0)
         }
         VaultLibraryShelf {
             id: continueShelf; width: parent.width; title: "Continue"; rows: home.continueRows; continueShelf: true; visible: rows.length > 0
+            stableRows: true
+            onViewportChanged: home.scheduleArtworkDemand()
             onActivated: row => home.resumeRequested(row)
             onMoveDown: home.focusShelf(0)
         }
         Repeater {
             id: shelves
-            model: [{kind: "movie", title: "Movies"}, {kind: "show", title: "Shows"}, {kind: "book", title: "Books"}, {kind: "comic", title: "Comics"}, {kind: "audio", title: qsTr("Audio")}]
+            model: shelfOrder
             delegate: VaultLibraryShelf {
-                required property var modelData
                 required property int index
-                width: body.width; title: modelData.title; kind: modelData.kind
+                required title
+                required kind
+                width: body.width
+                stableRows: kind === "book" || kind === "movie" || kind === "show"
                 rows: home.kindRows[kind] || []; visible: rows.length > 0
+                onViewportChanged: home.scheduleArtworkDemand()
                 onActivated: row => home.activated(row)
                 onHideRequested: row => home.hideRequested(row)
                 onShowKind: kind => home.showKind(kind)

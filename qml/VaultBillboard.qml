@@ -5,6 +5,8 @@ import QtQuick
 FocusScope {
     id: hero
     property var rows: []
+    property var previousRows: []
+    property bool autoAdvance: true
     property alias currentIndex: carousel.index
     readonly property var row: rows.length ? rows[Math.max(0, Math.min(currentIndex, rows.length - 1))] : ({})
     signal activated(var row)
@@ -17,12 +19,18 @@ FocusScope {
             : (genres ? Array.prototype.slice.call(genres, 0, 2).join(", ") : "")
     }
 
-    onRowsChanged: currentIndex = 0
+    onRowsChanged: {
+        const selected = previousRows[currentIndex]
+        const index = selected ? rows.findIndex(row => (row.seriesKey || row.id) === (selected.seriesKey || selected.id)) : -1
+        if (rows.length) currentIndex = index >= 0 ? index : 0
+        previousRows = rows
+    }
     onActiveFocusChanged: if (activeFocus) carousel.focusSlides(Qt.OtherFocusReason)
 
     FeaturedCarousel {
         id: carousel
         objectName: "vaultFeaturedCarousel"
+        preserveSlideDelegates: true
         anchors.fill: parent
         automationId: "vaultFeaturedCarouselView"
         kicker: Number(hero.row.progressFraction || 0) > 0 ? qsTr("Continue your story") : qsTr("In your library")
@@ -48,7 +56,7 @@ FocusScope {
         objectName: "vaultBillboardAdvance"
         interval: 9000
         repeat: true
-        running: hero.visible && hero.rows.length > 1 && !hero.activeFocus && !hover.hovered
+        running: hero.autoAdvance && hero.visible && hero.rows.length > 1 && !hero.activeFocus && !hover.hovered
         onTriggered: hero.currentIndex = (hero.currentIndex + 1) % hero.rows.length
     }
     HoverHandler { id: hover }

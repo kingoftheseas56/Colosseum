@@ -108,6 +108,8 @@ TestCase {
             signal changed()
             signal browseArtworkReady(string rowKey, string coverUrl)
             property int revision: 1
+            property bool scanning: false
+            property string scanPhase: "processing"
             property bool cardVisible: false
             property var identityCeremonies: []
             property var reads: ({})
@@ -289,14 +291,11 @@ TestCase {
         compare(library.confirmed, true)
         compare(page.cardVisible, false)
         compare(page.vaultState, "scanning")
-        tryCompare(content(), "objectName", "vaultFirstScan")
-        verify(!findChild(page, "vaultScanStrip").visible)
-        const progress = findChild(content(), "vaultFirstScanProgress")
+        tryCompare(content(), "objectName", "vaultHomeView")
+        verify(findChild(page, "vaultScanStrip").visible)
+        const progress = findChild(page, "vaultScanStripProgress")
         verify(progress.indeterminate)
-        compare(progress.Accessible.name, "Finding media")
-        library.scanDone = 7
-        compare(findChild(content(), "vaultFirstScanStage").text, "Finding media · 7 files found")
-        compare(progress.Accessible.name, "Finding media · 7 files found")
+        compare(progress.Accessible.name, "Scanning folders…")
 
         mouseClick(findChild(page, "vaultNav_books"))
         compare(page.currentView, "books")
@@ -304,19 +303,24 @@ TestCase {
         verify(findChild(page, "vaultScanStrip").visible)
         library.scanPhase = "processing"
         library.scanDone = 2
-        compare(findChild(page, "vaultScanStripProgress").Accessible.name, "Preparing files · 2 files prepared")
+        compare(progress.Accessible.name, "Scanning folders…")
         mouseClick(findChild(page, "vaultNav_home"))
-        tryCompare(content(), "objectName", "vaultFirstScan")
-        compare(findChild(content(), "vaultFirstScanStage").text, "Preparing files · 2 files prepared")
+        tryCompare(content(), "objectName", "vaultHomeView")
+        const home = content()
         library.scanPhase = "publishing"
         library.scanCanCancel = false
-        compare(findChild(content(), "vaultFirstScanStage").text, "Updating shelves")
-        verify(!findChild(content(), "vaultCancelIndexing").enabled)
+        compare(progress.Accessible.name, "Scanning folders…")
+        verify(!findChild(page, "vaultScanStripStop").enabled)
         model.books = [book]
         model.allItems = [book]
+        compare(content(), home)
+        compare(home.kindRows.book[0], book)
+        verify(!!findChild(home, "vaultShelfRail_book"))
+        compare(progress.Accessible.name, "Scanning folders…")
+        tryCompare(progress.Accessible, "name", "Scanning folders · 1 title ready", 1500)
         library.finishIndexing()
         compare(page.vaultState, "populated")
-        compare(content().kindRows.book[0], book)
+        compare(content(), home)
         verify(!findChild(page, "vaultScanStrip").visible)
     }
     function test_scanCancellationAndFailedRetry() {
@@ -325,18 +329,78 @@ TestCase {
         model.library = library
         model.roots = [{ path: "/private/stories", available: true }]
         library.startIndexing(true)
-        mouseClick(findChild(content(), "vaultCancelIndexing"))
+        mouseClick(findChild(page, "vaultScanStripStop"))
         compare(library.stops, 1)
         verify(page.notice.indexOf("Scan stopped") >= 0)
-        verify(!findChild(content(), "vaultFirstScanProgress"))
+        verify(!findChild(page, "vaultScanStripProgress").visible)
         mouseClick(findChild(page, "vaultrescanTile"))
         compare(library.retries, 1)
-        tryCompare(content(), "objectName", "vaultFirstScan")
+        tryCompare(content(), "objectName", "vaultHomeView")
         library.finishIndexing()
         library.indexingFailed()
         verify(page.notice.indexOf("Select Rescan in Sources") >= 0)
-        verify(!findChild(content(), "vaultFirstScanProgress"))
+        verify(!findChild(page, "vaultScanStripProgress").visible)
         verify(!findChild(page, "vaultScanStrip").visible)
+    }
+    function test_scanBatchesKeepHomeShelfAndHeroSelection() {
+        clearLibrary()
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        model.roots = [{ path: "/private/stories", available: true }]
+        library.startIndexing(true)
+        const firstBooks = Array.from({length: 12}, (_, i) =>
+            Object.assign({}, book, {id: "book-" + i, seriesKey: "book-" + i, title: "Book " + i}))
+        model.books = firstBooks
+        model.allItems = firstBooks
+        model.heroItems = firstBooks.slice(0, 3)
+        const home = content()
+        const hero = findChild(home, "vaultHomeBillboard")
+        const shelf = findChild(home, "vaultShelfRail_book")
+        tryCompare(shelf, "count", 12)
+        hero.currentIndex = 1
+        tryCompare(hero, "currentIndex", 1)
+        shelf.currentIndex = 5
+        shelf.positionViewAtIndex(4, ListView.Beginning)
+        home.contentY = 140
+        wait(0)
+        const contentX = shelf.contentX
+        const contentY = home.contentY
+        const selection = shelf.currentItem
+        const movie = Object.assign({}, film, {id: "film-new", seriesKey: "film-new"})
+        model.movies = [movie]
+        model.books = firstBooks.map(row => Object.assign({}, row, {subtitle: "Updated"})).concat(
+            [Object.assign({}, book, {id: "book-new", seriesKey: "book-new"})])
+        model.allItems = model.books.concat(model.movies)
+        model.heroItems = model.books.slice(0, 3).concat([movie])
+        tryCompare(shelf, "count", 13)
+        compare(content(), home)
+        compare(hero.currentIndex, 1)
+        compare(hero.row.id, "book-1")
+        compare(hero.row.subtitle, "Updated")
+        compare(shelf.currentIndex, 5)
+        compare(shelf.currentItem, selection)
+        compare(shelf.contentX, contentX)
+        compare(home.contentY, contentY)
+        library.finishIndexing()
+        compare(content(), home)
+        compare(home.contentY, contentY)
+    }
+    function test_scanPublishesBeforeLargeProjectionFinishes() {
+        clearLibrary()
+        const library = createTemporaryObject(projectionLibraryComponent, suite, {
+            counts: []
+        })
+        model.library = library
+        library.scanning = true
+        library.counts = Array.from({length: 120}, () => 0)
+        model.refreshLocal()
+        verify(model.indexing)
+        verify(model.localShelvesUpdating)
+        verify(model.shows.length > 0)
+        verify(model.shows.length < 120)
+        compare(content().kindRows.show.length, model.shows.length)
+        tryCompare(model, "localShelvesUpdating", false)
+        compare(model.shows.length, 120)
     }
     function test_scanGeometryStaysStable_data() {
         return [
@@ -356,8 +420,8 @@ TestCase {
         library.scanPhase = "processing"
         library.scanDone = 13269
         const loader = findChild(page, "vaultLibraryContent")
-        const progress = findChild(page, data.first ? "vaultFirstScanProgress" : "vaultScanStripProgress")
-        const stop = findChild(page, data.first ? "vaultCancelIndexing" : "vaultScanStripStop")
+        const progress = findChild(page, "vaultScanStripProgress")
+        const stop = findChild(page, "vaultScanStripStop")
         wait(0)
         verify(progress.visible)
         verify(stop.visible && stop.enabled)
@@ -370,8 +434,7 @@ TestCase {
             library.scanPhase = phase
             library.scanCanCancel = phase === "processing"
             wait(0)
-            compare(progress.Accessible.name, phase === "publishing" ? "Updating shelves"
-                : "Preparing files · %L1 files prepared".arg(13269))
+            compare(progress.Accessible.name, "Scanning folders · 1 title ready")
             compare(stop.visible, phase === "processing")
             compare(stop.enabled, phase === "processing")
             compare(stop.mapToItem(page, 0, 0), stopPosition)
@@ -390,21 +453,23 @@ TestCase {
         model.roots = [{ path: "/private/stories", available: true }]
         library.startIndexing(false)
         library.scanDone = 852
-        tryCompare(content(), "objectName", "vaultFirstScan")
-        compare(findChild(content(), "vaultFirstScanStage").text, "Finding media · 852 files found")
-        verify(!findChild(page, "vaultScanStrip").visible)
+        tryCompare(content(), "objectName", "vaultHomeView")
+        const home = content()
+        const progress = findChild(page, "vaultScanStripProgress")
+        compare(progress.Accessible.name, "Scanning folders…")
+        verify(progress.visible)
 
         model.projectionBuild = ({})
         library.finishIndexing()
-        compare(content().objectName, "vaultFirstScan")
-        compare(findChild(content(), "vaultFirstScanStage").text, "Updating shelves")
-        verify(!findChild(content(), "vaultCancelIndexing").visible)
+        compare(content(), home)
+        compare(progress.Accessible.name, "Updating shelves")
+        verify(!findChild(page, "vaultScanStripStop").visible)
         model.books = [book]
         model.allItems = [book]
         model.projectionBuild = null
         compare(content().kindRows.book[0], book)
     }
-    function test_populatedRescanKeepsControlsAboveShelvesWhenReopened() {
+    function test_populatedRescanKeepsControlsWithShelvesWhenReopened() {
         clearLibrary()
         const server = createTemporaryObject(serverComponent, suite, { busy: true })
         model.homeServers = server
@@ -423,7 +488,7 @@ TestCase {
         compare(content().kindRows.book[0], book)
         verify(progress.indeterminate)
         library.scanDone = 1
-        compare(progress.Accessible.name, "Finding media · 1 file found")
+        compare(progress.Accessible.name, "Scanning folders · 1 title ready")
 
         page.destroy()
         wait(0)
@@ -435,9 +500,10 @@ TestCase {
         const strip = findChild(page, "vaultScanStrip")
         const loader = findChild(page, "vaultLibraryContent")
         verify(reopenedProgress.visible)
-        compare(reopenedProgress.Accessible.name, "Finding media · 1 file found")
+        compare(reopenedProgress.Accessible.name, "Scanning folders · 1 title ready")
         verify(strip.x >= sidebar.x + sidebar.width)
-        verify(strip.y + strip.height < loader.y)
+        verify(strip.y >= loader.y)
+        verify(strip.y + strip.height <= page.height - page.desktopDockInset)
         verify(loader.height > 100)
         library.scanPhase = "privacy"
         compare(reopenedProgress.Accessible.name, "Applying exclusions")

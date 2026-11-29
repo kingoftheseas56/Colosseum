@@ -17,6 +17,7 @@ Item {
     property string kicker: "Featured"
     property bool artworkOnly: false
     property bool autoAdvance: false
+    property bool preserveSlideDelegates: false
     readonly property bool swiping: view.contentItem && view.contentItem.moving === true
     property string primaryLabel: "Read"
     property string secondaryLabel: "Details"
@@ -43,6 +44,15 @@ Item {
     }
 
     property alias index: view.currentIndex
+    function syncSlideSlots() {
+        if (!preserveSlideDelegates || !slideSlots) return
+        if (slideSlots.count > slides.length) slideSlots.remove(slides.length, slideSlots.count - slides.length)
+        while (slideSlots.count < slides.length) slideSlots.append({})
+    }
+    ListModel { id: slideSlots }
+    onSlidesChanged: syncSlideSlots()
+    onPreserveSlideDelegatesChanged: syncSlideSlots()
+    Component.onCompleted: syncSlideSlots()
     width: parent ? parent.width : 800
     AdaptiveLayout {
         id: adaptive
@@ -130,7 +140,7 @@ Item {
                 event.accepted = false
         }
         Repeater {
-            model: car.slides
+            model: car.preserveSlideDelegates ? slideSlots : car.slides
             delegate: car.slideDelegate || houseSlide
         }
     }
@@ -138,8 +148,8 @@ Item {
     Component {
         id: houseSlide
             CarouselSlide {
-                required property var modelData
                 required property int index
+                readonly property var modelData: car.slides[index] || ({})
                 slide: modelData
                 slideIndex: index
                 artworkOnly: car.artworkOnly

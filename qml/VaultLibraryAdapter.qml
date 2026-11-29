@@ -32,22 +32,28 @@ QtObject {
     readonly property bool busy: localShelvesUpdating || indexing || !!(homeServers && homeServers.busy)
     readonly property bool empty: roots.length === 0 && servers.length === 0 && allItems.length === 0 && unmatchedItems.length === 0
     readonly property string indexingPhase: indexing ? (library.scanPhase || "discovering") : ""
-    readonly property string indexingStage: {
+    readonly property string indexingStatus: {
+        if (!indexing) return ""
         if (indexingPhase === "privacy") return qsTr("Applying exclusions")
-        if (indexingPhase === "publishing") return qsTr("Updating shelves")
-        if (indexingPhase === "processing") return qsTr("Preparing files")
-        return indexing ? qsTr("Finding media") : ""
+        const scanned = displayedScanTitleCount
+        if (scanned === 0) return qsTr("Scanning folders…")
+        return scanned === 1 ? qsTr("Scanning folders · 1 title ready")
+            : qsTr("Scanning folders · %L1 titles ready").arg(scanned)
     }
-    readonly property string indexingCount: {
-        if (indexingPhase !== "discovering" && indexingPhase !== "processing") return ""
-        const files = Number(library.scanDone) || 0
-        if (files <= 0) return ""
-        if (indexingPhase === "processing")
-            return files === 1 ? qsTr("1 file prepared") : qsTr("%L1 files prepared").arg(files)
-        return files === 1 ? qsTr("1 file found") : qsTr("%L1 files found").arg(files)
+    property int displayedScanTitleCount: 0
+    property bool preserveScanOrder: false
+    onIndexingChanged: {
+        if (indexing) {
+            preserveScanOrder = true
+            displayedScanTitleCount = allItems.length
+        }
     }
-    readonly property string indexingStatus: indexingCount
-        ? qsTr("%1 · %2").arg(indexingStage).arg(indexingCount) : indexingStage
+    property var scanStatusTimer: Timer {
+        interval: 750
+        repeat: true
+        running: adapter.indexing
+        onTriggered: adapter.displayedScanTitleCount = adapter.allItems.length
+    }
     readonly property string status: {
         if (indexingStatus.length) return indexingStatus
         var offline = roots.filter(function(r) { return r.available === false }).length
@@ -74,6 +80,7 @@ QtObject {
         ignoreUnknownSignals: true
         function onChanged() { adapter.invalidateProjection() }
         function onPersonalPathsChanged() {
+            adapter.preserveScanOrder = adapter.indexing
             adapter.unmatchedItems = []
             adapter.hiddenItems = []
             adapter.admission = ({})
@@ -174,7 +181,18 @@ QtObject {
             }
             if (Date.now() >= deadline) { ++build.cursor; break }
         }
-        if (build.cursor < total) { buildTimer.start(); return }
+        if (build.cursor < total) {
+            // A busy first scan can invalidate a large projection before its last slice.
+            // Show the first usable set immediately, then reconcile from a complete build.
+            if (indexing && allItems.length === 0 && build.local.length) {
+                const firstRows = Data.deduplicate(build.local.map(Data.copy)).map(joinProgress)
+                if (!buildIsCurrent(build)) { rejectBuild(build); return }
+                publishLocal(firstRows)
+                indexArtwork()
+            }
+            buildTimer.start()
+            return
+        }
         const local = Data.deduplicate(build.local).map(joinProgress)
         if (!buildIsCurrent(build)) { rejectBuild(build); return }
         projectionBuild = null
@@ -190,17 +208,31 @@ QtObject {
             return file.seriesKey ? call("shelfEpisode", [file.seriesKey, file.id], {}) : {}
         })
     }
-    function publishLocal(rows) {
+    function publishLocal(rows, refreshHighlights) {
         allItems = rows
         publishShelf("movies", rows.filter(function(r) { return r.kind === "movie" }))
         publishShelf("shows", rows.filter(function(r) { return r.kind === "show" }))
         publishShelf("books", rows.filter(function(r) { return r.kind === "book" }))
         publishShelf("comics", rows.filter(function(r) { return r.kind === "comic" }))
         publishShelf("audio", rows.filter(function(r) { return r.kind === "audio" }))
-        updateHighlights()
+        updateHighlights(refreshHighlights)
+    }
+    function retainRowOrder(previous, rows) {
+        const remaining = new Map(rows.map(row => [row.seriesKey || row.id, row]))
+        const ordered = []
+        for (const row of previous) {
+            const key = row.seriesKey || row.id
+            if (remaining.has(key)) {
+                ordered.push(remaining.get(key))
+                remaining.delete(key)
+            }
+        }
+        return ordered.concat(Array.from(remaining.values()))
     }
     function publishShelf(name, rows) {
         const previous = adapter[name]
+        if (preserveScanOrder && (name === "movies" || name === "shows" || name === "books"))
+            rows = retainRowOrder(previous, rows)
         if (rows.length !== previous.length || rows.some((row, index) => row !== previous[index]))
             adapter[name] = rows
     }
@@ -213,7 +245,7 @@ QtObject {
             })
         })
         serverRows = mapped; serverGroups = grouped
-        publishLocal(allItems.map(joinProgress))
+        publishLocal(allItems.map(joinProgress), true)
     }
     function indexArtwork() {
         var targets = {}
@@ -296,7 +328,7 @@ QtObject {
         servers = tabs; serverRows = mapped; serverGroups = grouped
         updateHighlights()
     }
-    function updateHighlights() {
+    function updateHighlights(refreshOrder) {
         var local = allItems, remote = []
         Object.keys(serverRows).forEach(function(id) { remote = remote.concat(serverRows[id]) })
         continueItems = Data.continuing(local.concat(remote))
@@ -305,7 +337,14 @@ QtObject {
         var newest = local.slice().sort(function(a,b) { return b.addedAt - a.addedAt })
         for (var n = 0; n < newest.length && heroes.length < 5; ++n)
             if (!seen[newest[n].id]) { heroes.push(newest[n]); seen[newest[n].id] = true }
-        heroItems = heroes
+        heroItems = preserveScanOrder && !refreshOrder
+            ? retainRowOrder(heroItems, continuingHeroRows(local, remote, heroes)).slice(0, 5)
+            : heroes
+    }
+    function continuingHeroRows(local, remote, fallback) {
+        const live = new Map(local.concat(remote).map(row => [row.seriesKey || row.id, row]))
+        const retained = heroItems.map(row => live.get(row.seriesKey || row.id)).filter(Boolean)
+        return retained.concat(fallback)
     }
     function rowsForKind(kind) {
         if (kind === "movie" || kind === "movies") return movies

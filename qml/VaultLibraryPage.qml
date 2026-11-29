@@ -28,9 +28,7 @@ FocusScope {
         && adapter.roots.length > 0 && adapter.localShelvesUpdating
     readonly property string localScanStatus: adapter.indexingStatus
         || (updatingEmptyShelves ? qsTr("Updating shelves") : "")
-    readonly property bool scanOnHome: currentView === "home" && !searchViewActive
-        && localScanStatus.length > 0 && (adapter.firstFolderIndexing || !hasHomeShelves)
-    readonly property bool scanAboveContent: localScanStatus.length > 0 && !scanOnHome && !folderPicker.active
+    readonly property bool scanStripVisible: localScanStatus.length > 0 && !folderPicker.active
     readonly property var searchRows: adapter.search(bar.query, "all", currentView === "server" ? currentServer : "")
     readonly property var selectedServer: adapter.providers.find(s => s.id === currentServer) || ({})
     signal backRequested()
@@ -248,11 +246,12 @@ FocusScope {
     Glass {
         id: scanStrip
         objectName: "vaultScanStrip"
-        x: content.x
-        y: theme.vaultSidebarTop + 12
-        width: content.width
-        height: scanStripRow.implicitHeight + 24
-        visible: root.scanAboveContent
+        x: content.x + content.width - width
+        y: Math.max(theme.vaultSidebarTop, root.height - height - Math.max(24, root.desktopDockInset + 8))
+        z: 1
+        width: Math.min(content.width, 460)
+        height: scanStripRow.implicitHeight + 16
+        visible: root.scanStripVisible
         backdrop: root.backdrop
         radius: theme.vaultRadius
         RowLayout {
@@ -260,8 +259,8 @@ FocusScope {
             anchors.fill: parent
             anchors.leftMargin: 16
             anchors.rightMargin: 16
-            anchors.topMargin: 12
-            anchors.bottomMargin: 12
+            anchors.topMargin: 8
+            anchors.bottomMargin: 8
             spacing: 16
             ColumnLayout {
                 Layout.fillWidth: true
@@ -283,14 +282,14 @@ FocusScope {
         id: content
         objectName: "vaultLibraryContent"
         x: sidebar.x + sidebar.width + (theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
-        y: scanStrip.visible ? scanStrip.y + scanStrip.height + 12 : theme.vaultSidebarTop
+        y: theme.vaultSidebarTop
         width: Math.max(240, root.width - x - theme.vaultContentRight)
         height: Math.max(100, root.height - y - 24)
         visible: !folderPicker.active
         sourceComponent: {
             if (root.searchViewActive) return searchComponent
-            if (root.scanOnHome) return scanComponent
-            if (root.currentView === "home") return root.adapter.empty ? emptyComponent : homeComponent
+            if (root.currentView === "home")
+                return root.adapter.empty && !root.localScanStatus.length ? emptyComponent : homeComponent
             if (root.currentView === "server") return serverComponent
             if (root.currentView === "match" || root.currentView === "hidden") return listComponent
             return kindComponent
@@ -513,52 +512,6 @@ FocusScope {
         Text { id: noticeText; anchors.fill: parent; anchors.margins: 12; text: root.notice; color: theme.ink; font.family: theme.ui; font.pixelSize: theme.vaultBody; wrapMode: Text.Wrap }
     }
     Timer { id: noticeTimer; interval: 5000; onTriggered: root.notice = "" }
-    Component {
-        id: scanComponent
-        Flickable {
-            id: firstScan
-            objectName: "vaultFirstScan"
-            contentWidth: width
-            contentHeight: panel.y + panel.height + 24
-            boundsBehavior: Flickable.StopAtBounds
-            clip: true
-            ScrollBar.vertical: HouseScrollBar { flick: firstScan }
-            Glass {
-                id: panel
-                y: 28
-                width: parent.width
-                height: Math.max(300, details.implicitHeight + 64)
-                backdrop: root.backdrop
-                radius: theme.vaultRadius
-                ColumnLayout {
-                    id: details
-                    anchors.centerIn: parent
-                    width: Math.min(540, parent.width - 48)
-                    spacing: 16
-                    Text {
-                        objectName: "vaultFirstScanHeading"
-                        Layout.fillWidth: true
-                        text: root.adapter.indexing ? qsTr("Vault is scanning your folders") : qsTr("Getting your library ready")
-                        color: theme.ink
-                        font.family: theme.display
-                        font.pixelSize: theme.vaultPageTitle
-                        wrapMode: Text.Wrap
-                    }
-                    ScanStatusText {
-                        objectName: "vaultFirstScanStage"
-                    }
-                    VaultScanProgress {
-                        objectName: "vaultFirstScanProgress"
-                        Layout.fillWidth: true
-                        Accessible.name: root.localScanStatus
-                    }
-                    ScanStopSlot {
-                        buttonName: "vaultCancelIndexing"
-                    }
-                }
-            }
-        }
-    }
     component ScanStatusText: Text {
         id: status
         Layout.fillWidth: true
@@ -589,9 +542,11 @@ FocusScope {
     Component {
         id: homeComponent
         VaultHomeView {
+            scanActive: root.adapter.indexing
             heroRows: root.adapter.heroItems; continueRows: root.adapter.continueItems
             kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books,
                 comic: root.adapter.comics, audio: root.adapter.audio })
+            onArtworkDemand: keys => root.adapter.call("prioritizeShelfArtwork", [keys], null)
             onActivated: row => root.openRow(row)
             onDetailsRequested: row => root.openRow(row)
             onResumeRequested: row => root.resumeRow(row)
