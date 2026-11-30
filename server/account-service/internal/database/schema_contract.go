@@ -54,6 +54,7 @@ type schemaCheckContract struct {
 }
 
 const (
+	checkAccountCredential        = "((password_hash <> ''::text) OR (google_subject IS NOT NULL))"
 	checkAvatarChoice             = "((builtin_avatar_id IS NULL) OR (uploaded_avatar_object_key IS NULL))"
 	checkState                    = "(state = ANY (ARRAY['pending'::text, 'approved'::text, 'denied'::text, 'consumed'::text]))"
 	checkRetryMaterial            = "(((recovery_retry_ciphertext IS NULL) AND (recovery_retry_expires_at IS NULL)) OR ((recovery_retry_ciphertext IS NOT NULL) AND (recovery_retry_expires_at IS NOT NULL)))"
@@ -108,6 +109,7 @@ func schemaContract() []schemaTableContract {
 				"canonical_username", "text", true,
 				"display_username", "text", true,
 				"password_hash", "text", true,
+				"google_subject", "text", false,
 				"recovery_key_verifier", "bytea", true,
 				"recovery_key_version", "integer", true,
 				"protect_new_device_signins", "boolean", true,
@@ -117,15 +119,33 @@ func schemaContract() []schemaTableContract {
 				"created_at", "timestamp with time zone", true,
 				"updated_at", "timestamp with time zone", true),
 			primaryKey: []string{"id"},
-			uniqueKeys: [][]string{{"canonical_username"}},
+			uniqueKeys: [][]string{{"canonical_username"}, {"google_subject"}},
 			foreignKeys: []schemaForeignKeyContract{{
 				columns:    []string{"canonical_username"},
 				referenced: "username_reservations",
 				refColumns: []string{"canonical_username"},
 			}},
-			checks: []string{"accounts_avatar_choice_ck"},
+			checks: []string{"accounts_avatar_choice_ck", "accounts_credential_ck"},
 			checkExpressions: map[string]string{
 				"accounts_avatar_choice_ck": checkAvatarChoice,
+				"accounts_credential_ck":    checkAccountCredential,
+			},
+		},
+
+		{
+			name: "google_auth_challenges",
+			columns: schemaColumns(
+				"nonce_hash", "bytea", true,
+				"device_install_id", "uuid", true,
+				"purpose", "text", true,
+				"platform", "text", true,
+				"expires_at", "timestamp with time zone", true),
+			primaryKey: []string{"nonce_hash"},
+			indexes:    []string{"google_auth_challenges_expiry_idx"},
+			indexDefinitions: map[string]schemaIndexContract{
+				"google_auth_challenges_expiry_idx": {
+					method: "btree", columns: []string{"expires_at"},
+				},
 			},
 		},
 		{

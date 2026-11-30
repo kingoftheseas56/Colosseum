@@ -3,6 +3,7 @@
 #include "AccountController.h"
 
 #include "AccountProfileCoordinator.h"
+#include "GoogleSignIn.h"
 #include "SyncEngine.h"
 
 #include <QDateTime>
@@ -78,6 +79,7 @@ AccountController::AccountController(
     Q_ASSERT(m_bootstrapStore);
     Q_ASSERT(m_oneTimeSecretSink);
 
+    m_googleSignIn = new GoogleSignIn(this);
     setObjectName(QStringLiteral("accountController"));
     m_onboardingRequired = !m_bootstrapStore->onboardingCompleted();
 
@@ -546,6 +548,7 @@ void AccountController::continueWithoutAccount() {
     setUsername(QString());
     setDeviceCount(0);
     setNewDeviceProtectionValue(false);
+    setGooglePasswordRequired(false);
     setSyncStateValue(SyncState::Inactive);
     setPendingOutboxCountValue(0);
     setRestoreStageValue(RestoreStage::None);
@@ -571,6 +574,105 @@ void AccountController::returnToSignIn() {
     clearError();
     m_bootstrapStore->setLocalOnlyChosen(false);
     setMode(Mode::SignedOut);
+}
+
+void AccountController::refreshGoogleAvailability() {
+    if (!accountFeaturesAvailable() || !GoogleSignIn::supported() || m_googleAvailable ||
+        m_googleAvailabilityPending)
+        return;
+    m_googleAvailabilityPending = true;
+    track(m_client->googleAvailability(devicePlatform()));
+}
+
+void AccountController::createGoogleAccount(const QString &username) {
+    beginGoogle(QStringLiteral("signup"), username, {});
+}
+
+void AccountController::signInWithGoogle() {
+    beginGoogle(QStringLiteral("signin"), {}, {});
+}
+
+void AccountController::addGoogleAccountPassword(const QString &newPassword) {
+    beginGoogle(QStringLiteral("set_password"), {}, newPassword);
+}
+
+void AccountController::beginGoogle(const QString &purpose, const QString &username, const QString &newPassword) {
+    const bool setPassword = purpose == QLatin1String("set_password");
+    if (!m_googleAvailable || !m_googlePurpose.isEmpty() ||
+        (setPassword ? (m_mode != Mode::SignedIn || !m_googlePasswordRequired)
+                     : (!m_refreshToken.isEmpty() || busy()))) {
+        setError(ErrorCategory::Unavailable, QStringLiteral("google_unavailable"),
+                 tr("Google sign-in is unavailable right now."));
+        return;
+    }
+    if (!setPassword) {
+        advanceGeneration();
+        m_refreshTimer.stop();
+        setRestoreStageValue(RestoreStage::None);
+        setMode(Mode::Authenticating);
+    }
+    clearError();
+    m_googlePurpose = purpose;
+    m_googleUsername = username;
+    m_googleNewPassword = newPassword;
+    track(m_client->startGoogle({
+        {QStringLiteral("device_install_id"), deviceInstallId()},
+        {QStringLiteral("purpose"), purpose},
+        {QStringLiteral("platform"), devicePlatform()},
+    }));
+}
+
+void AccountController::handleGoogleStart(const AccountTransportReply &reply) {
+    if (m_googlePurpose.isEmpty())
+        return;
+    const QString clientId = reply.body.value(QStringLiteral("client_id")).toString();
+    const QString nonce = reply.body.value(QStringLiteral("nonce")).toString();
+    if (!isSuccess(reply) || clientId.isEmpty() || nonce.size() != 43) {
+        const bool authenticating = m_googlePurpose != QLatin1String("set_password");
+        clearGoogleRequest();
+        if (authenticating)
+            setMode(Mode::SignedOut);
+        if (isSuccess(reply))
+            setError(ErrorCategory::Protocol, QStringLiteral("google_response_invalid"),
+                     tr("Colosseum received an invalid Google sign-in response."));
+        else
+            setErrorFromReply(reply);
+        return;
+    }
+    m_googleSignIn->start(clientId, nonce, [this](QJsonObject proof, QString error) {
+        const QString purpose = m_googlePurpose;
+        const QString username = m_googleUsername;
+        const QString password = m_googleNewPassword;
+        m_googlePurpose.clear();
+        m_googleUsername.clear();
+        m_googleNewPassword.clear();
+        if (!error.isEmpty()) {
+            if (purpose != QLatin1String("set_password"))
+                setMode(Mode::SignedOut);
+            setError(ErrorCategory::Unavailable, QStringLiteral("google_incomplete"), error);
+            return;
+        }
+        proof.insert(QStringLiteral("username"), username);
+        proof.insert(QStringLiteral("new_password"), password);
+        proof.insert(QStringLiteral("device_install_id"), deviceInstallId());
+        proof.insert(QStringLiteral("device_label"), deviceLabel());
+        proof.insert(QStringLiteral("platform"), devicePlatform());
+        track(m_client->finishGoogle(std::move(proof), purpose));
+    });
+}
+
+void AccountController::clearGoogleRequest() {
+    m_googleSignIn->cancel();
+    m_googlePurpose.clear();
+    m_googleUsername.clear();
+    m_googleNewPassword.clear();
+}
+
+void AccountController::setGooglePasswordRequired(bool required) {
+    if (m_googlePasswordRequired == required)
+        return;
+    m_googlePasswordRequired = required;
+    emit googlePasswordRequiredChanged();
 }
 
 void AccountController::createAccount(
@@ -918,6 +1020,8 @@ quint64 AccountController::track(quint64 requestId) {
 }
 
 void AccountController::advanceGeneration() {
+    clearGoogleRequest();
+    m_googleAvailabilityPending = false;
     ++m_generation;
     m_requestGenerations.clear();
     m_revokeDeviceRequests.clear();
@@ -988,6 +1092,21 @@ void AccountController::handleCompleted(
     }
 
     switch (operation) {
+    case AccountOperation::GoogleAvailability: {
+        m_googleAvailabilityPending = false;
+        const bool available = isSuccess(reply) &&
+            reply.body.value(QStringLiteral("available")).toBool();
+        if (m_googleAvailable != available) {
+            m_googleAvailable = available;
+            emit googleAvailableChanged();
+        }
+        return;
+    }
+
+    case AccountOperation::GoogleStart:
+        handleGoogleStart(reply);
+        return;
+
     case AccountOperation::CreateAccount:
         handleCreateAccountReply(reply);
         return;
@@ -1169,6 +1288,7 @@ void AccountController::handleCompleted(
             setErrorFromReply(reply);
             return;
         }
+        setGooglePasswordRequired(false);
         emit passwordChangeSucceeded();
         return;
 
@@ -1211,6 +1331,8 @@ void AccountController::handleCompleted(
                 || reply.body.contains(QStringLiteral("avatar_id"))) {
                 setAvatarId(accountAvatarId(reply.body));
             }
+            setGooglePasswordRequired(reply.body.value(
+                QStringLiteral("google_password_required")).toBool());
             if (reply.body.contains(
                     QStringLiteral("protect_new_device_signins"))) {
                 setNewDeviceProtectionValue(
@@ -1671,6 +1793,8 @@ bool AccountController::adoptSession(
     setAvatarId(accountAvatarId(accountObject));
     m_bootstrapStore->setRememberedIdentity(
         accountId, username, accountAvatarId(accountObject));
+    setGooglePasswordRequired(accountObject.value(
+        QStringLiteral("google_password_required")).toBool());
     setNewDeviceProtectionValue(
         accountObject
             .value(
@@ -2197,6 +2321,7 @@ void AccountController::clearVolatileSession() {
     setAvatarId(QString());
     setDeviceCount(0);
     setNewDeviceProtectionValue(false);
+    setGooglePasswordRequired(false);
     setSyncStateValue(SyncState::Inactive);
     setPendingOutboxCountValue(0);
     setRestoreStageValue(RestoreStage::None);
@@ -2707,6 +2832,8 @@ bool AccountController::operationRequiresActiveSession(
     case AccountOperation::SyncPull:
         return true;
 
+    case AccountOperation::GoogleAvailability:
+    case AccountOperation::GoogleStart:
     case AccountOperation::CreateAccount:
     case AccountOperation::SignIn:
     case AccountOperation::RefreshSession:

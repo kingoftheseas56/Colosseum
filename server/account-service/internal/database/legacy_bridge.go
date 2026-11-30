@@ -41,6 +41,7 @@ var verifiedCanonicalNames = []string{
 	"0008_domain_sync_semantics.sql",
 	"0009_profile_attachments.sql",
 	"0010_ratings_reviews_sync.sql",
+	"0011_google_identity.sql",
 }
 
 // Independent, reviewed SHA-256 of canonicalMigrationSQL for the exact
@@ -58,6 +59,7 @@ var verifiedCanonicalSHA256 = [...]string{
 	"b2f97d1f90b475a8c91ec44f0f9644857ba3d9b4999539f48d736ac60ded1bd7", // 0008_domain_sync_semantics.sql
 	"3f4a2b59e0c4ae7d676571e0c17b89e5371d1f359a299fcbb40764c50f613b6c", // 0009_profile_attachments.sql
 	"b4cd7041a534459fe49c2c36c3cc1cac5fca9795849f2f9e5c21e7a5c0b3e8fe", // 0010_ratings_reviews_sync.sql
+	"6629b840b0e830dc5a0deb3da7008e0e6e6d741a63e6902329a4ed048101a6b3", // 0011_google_identity.sql
 }
 
 // RunLegacyBridge is a fixture/test entrypoint using the same transaction and
@@ -152,6 +154,10 @@ func runLegacyBridgeWithSource(ctx context.Context, beginner migrationBeginner,
 	}
 	if err := executeCanonicalBridgeMigration(ctx, tx, canonical,
 		"0010_ratings_reviews_sync.sql"); err != nil {
+		return err
+	}
+
+	if err := executeCanonicalBridgeMigration(ctx, tx, canonical, "0011_google_identity.sql"); err != nil {
 		return err
 	}
 

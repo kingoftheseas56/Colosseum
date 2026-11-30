@@ -119,6 +119,16 @@ func NewService(dependencies Dependencies) (*Service, error) {
 	}, nil
 }
 
+// An empty hash is reserved for accounts created without a password. Run
+// the dummy verification for those accounts, and reject every password.
+func (s *Service) verifyAccountPassword(hash, password string) (bool, error) {
+	if hash == "" {
+		_, err := s.passwordVerify(s.dummyPasswordHash, password)
+		return false, err
+	}
+	return s.passwordVerify(hash, password)
+}
+
 func (s *Service) PruneAuthRateEvents(ctx context.Context, before time.Time) error {
 	return s.rateLimiter.Prune(ctx, before)
 }

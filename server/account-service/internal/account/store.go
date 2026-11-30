@@ -89,6 +89,7 @@ func scanAuthAccount(row pgx.Row) (authAccount, error) {
 	if err != nil {
 		return authAccount{}, fmt.Errorf("load account: %w", err)
 	}
+	value.GooglePasswordRequired = value.PasswordHash == ""
 	if usernameChanged.Valid {
 		changed := usernameChanged.Time.UTC()
 		value.UsernameChangedAt = &changed

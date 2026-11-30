@@ -43,7 +43,9 @@ enum class AccountOperation {
     SyncSnapshot,
     AccountExport,
     AccountDelete,
-    AccountDeletionRetry
+    AccountDeletionRetry,
+    GoogleAvailability,
+    GoogleStart
 };
 
 Q_DECLARE_METATYPE(AccountOperation)
@@ -80,6 +82,10 @@ public:
         const QString &deviceInstallId,
         const QString &deviceLabel,
         const QString &platform);
+
+    quint64 googleAvailability(const QString &platform);
+    quint64 startGoogle(const QJsonObject &request);
+    quint64 finishGoogle(QJsonObject proof, const QString &purpose);
 
     quint64 refreshSession(const QByteArray &refreshToken);
     quint64 revokeRefreshToken(const QByteArray &refreshToken);

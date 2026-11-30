@@ -20,10 +20,14 @@
 class AccountProfileCoordinator;
 class SyncEngine;
 
+class GoogleSignIn;
+
 class AccountController final : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(QString mode READ mode NOTIFY modeChanged)
+    Q_PROPERTY(bool googleAvailable READ googleAvailable NOTIFY googleAvailableChanged)
+    Q_PROPERTY(bool googlePasswordRequired READ googlePasswordRequired NOTIFY googlePasswordRequiredChanged)
     Q_PROPERTY(QString syncState READ syncState NOTIFY syncStateChanged)
     Q_PROPERTY(QString restoreStage READ restoreStage NOTIFY restoreStageChanged)
     Q_PROPERTY(QString username READ username NOTIFY usernameChanged)
@@ -133,6 +137,8 @@ public:
     QString lastErrorCode() const;
     QString lastErrorMessage() const;
     bool busy() const;
+    bool googleAvailable() const { return m_googleAvailable; }
+    bool googlePasswordRequired() const { return m_googlePasswordRequired; }
 
     // Native-only identity used by later ProfileContext composition.
     QString accountId() const;
@@ -165,6 +171,10 @@ public:
         const QString &username,
         const QString &password);
 
+    Q_INVOKABLE void refreshGoogleAvailability();
+    Q_INVOKABLE void createGoogleAccount(const QString &username);
+    Q_INVOKABLE void signInWithGoogle();
+    Q_INVOKABLE void addGoogleAccountPassword(const QString &newPassword);
     Q_INVOKABLE void pollPendingChallenge();
     Q_INVOKABLE void cancelPendingAuthentication();
     Q_INVOKABLE void useRecoveryKeyForPendingDevice(
@@ -209,6 +219,8 @@ public:
 
 signals:
     void modeChanged();
+    void googleAvailableChanged();
+    void googlePasswordRequiredChanged();
     void syncStateChanged();
     void restoreStageChanged();
     void usernameChanged();
@@ -266,6 +278,11 @@ private:
         Current,
         Everywhere
     };
+
+    void beginGoogle(const QString &purpose, const QString &username, const QString &newPassword);
+    void handleGoogleStart(const AccountTransportReply &reply);
+    void setGooglePasswordRequired(bool required);
+    void clearGoogleRequest();
 
     quint64 track(quint64 requestId);
     void advanceGeneration();
@@ -396,6 +413,13 @@ private:
     quint64 m_refreshRequestId = 0;
     bool m_accessTokenRecoveryInFlight = false;
 
+    GoogleSignIn *m_googleSignIn = nullptr;
+    bool m_googleAvailable = false;
+    bool m_googlePasswordRequired = false;
+    bool m_googleAvailabilityPending = false;
+    QString m_googlePurpose;
+    QString m_googleUsername;
+    QString m_googleNewPassword;
     quint64 m_generation = 1;
     QHash<quint64, quint64> m_requestGenerations;
     QHash<quint64, QByteArray> m_pendingRevocationRequests;

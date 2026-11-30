@@ -1043,7 +1043,7 @@ func (s *Service) DeleteAccount(
 	if err != nil {
 		return DeleteAccountResult{}, err
 	}
-	valid, err := s.passwordVerify(
+	valid, err := s.verifyAccountPassword(
 		account.PasswordHash,
 		norm.NFC.String(input.CurrentPassword))
 	if err != nil {

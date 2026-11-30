@@ -71,6 +71,27 @@ void AccountClient::clearAccessToken() {
         ++m_accessTokenGeneration;
 }
 
+quint64 AccountClient::googleAvailability(const QString &platform) {
+    return send(AccountOperation::GoogleAvailability, QByteArrayLiteral("GET"),
+        QStringLiteral("/v1/google/availability?platform=") + platform,
+        {}, false, kServerWakeTimeoutMs);
+}
+
+quint64 AccountClient::startGoogle(const QJsonObject &request) {
+    return send(AccountOperation::GoogleStart, QByteArrayLiteral("POST"),
+        QStringLiteral("/v1/google/start"), request, false, kServerWakeTimeoutMs);
+}
+
+quint64 AccountClient::finishGoogle(QJsonObject proof, const QString &purpose) {
+    const bool setPassword = purpose == QLatin1String("set_password");
+    const AccountOperation operation = setPassword ? AccountOperation::ChangePassword
+        : purpose == QLatin1String("signup") ? AccountOperation::CreateAccount : AccountOperation::SignIn;
+    proof.insert(QStringLiteral("purpose"), purpose);
+    return send(operation, QByteArrayLiteral("POST"),
+        setPassword ? QStringLiteral("/v1/password/google-setup") : QStringLiteral("/v1/google/finish"),
+        proof, setPassword, kServerWakeTimeoutMs);
+}
+
 quint64 AccountClient::createAccount(
     const QString &username,
     const QString &password,

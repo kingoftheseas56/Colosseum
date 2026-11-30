@@ -9,6 +9,11 @@ AccountPageFrame {
 
     property var controller: null
     property string validationMessage: ""
+
+    Component.onCompleted: {
+        if (controller && typeof controller.refreshGoogleAvailability === "function")
+            controller.refreshGoogleAvailability()
+    }
     property bool stremioAvailable: false
     property bool nuvioAvailable: false
     readonly property string theatreSyncProviders: stremioAvailable && nuvioAvailable
@@ -109,6 +114,22 @@ AccountPageFrame {
         variant: "primary"
         enabled: !root.controller || !root.controller.busy
         onClicked: root.submit()
+    }
+
+    Item { width: 1; height: 12; visible: googleSignIn.visible }
+
+    AccountButton {
+        id: googleSignIn
+        objectName: "accountSignInGoogle"
+        width: parent.width
+        visible: root.controller && root.controller.googleAvailable === true
+        enabled: visible && !root.controller.busy
+        text: qsTr("Sign in with Google")
+        onClicked: {
+            root.validationMessage = ""
+            root.clearSecrets()
+            root.controller.signInWithGoogle()
+        }
     }
 
     Item { width: 1; height: 12 }

@@ -1,0 +1,243 @@
+package httpserver
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+
+	"github.com/kingoftheseas56/Colosseum-Account-Service/internal/account"
+)
+
+const (
+	googleIssuer   = "https://accounts.google.com"
+	googleKeysURL  = "https://www.googleapis.com/oauth2/v3/certs"
+	googleTokenURL = "https://oauth2.googleapis.com/token"
+)
+
+var googlePKCEVerifier = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
+
+type GoogleIdentity struct {
+	androidClientID string
+	desktopClientID string
+	desktopSecret   string
+	androidVerifier *oidc.IDTokenVerifier
+	desktopVerifier *oidc.IDTokenVerifier
+}
+
+func NewGoogleIdentity(ctx context.Context, androidID, desktopID, desktopSecret string) *GoogleIdentity {
+	keys := oidc.NewRemoteKeySet(ctx, googleKeysURL)
+	google := &GoogleIdentity{}
+	if androidID != "" {
+		google.androidClientID = androidID
+		google.androidVerifier = oidc.NewVerifier(googleIssuer, keys, &oidc.Config{ClientID: androidID})
+	}
+	if desktopID != "" {
+		google.desktopClientID = desktopID
+		google.desktopSecret = desktopSecret
+		google.desktopVerifier = oidc.NewVerifier(googleIssuer, keys, &oidc.Config{ClientID: desktopID})
+	}
+	return google
+}
+
+func (g *GoogleIdentity) clientID(platform string) string {
+	if g == nil {
+		return ""
+	}
+	switch strings.ToLower(platform) {
+	case "android":
+		return g.androidClientID
+	case "windows":
+		return g.desktopClientID
+	}
+	return ""
+}
+
+type googleChallengeRequest struct {
+	DeviceInstallID string `json:"device_install_id"`
+	Platform        string `json:"platform"`
+	Purpose         string `json:"purpose"`
+}
+
+type googleProofRequest struct {
+	googleChallengeRequest
+	Nonce        string `json:"nonce"`
+	IDToken      string `json:"id_token"`
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+	RedirectURI  string `json:"redirect_uri"`
+	Username     string `json:"username"`
+	DeviceLabel  string `json:"device_label"`
+	NewPassword  string `json:"new_password"`
+}
+
+func (g *GoogleIdentity) verify(ctx context.Context, proof googleProofRequest) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+
+	var verifier *oidc.IDTokenVerifier
+	rawIDToken := proof.IDToken
+	switch proof.Platform {
+	case "android":
+		if proof.Code != "" || proof.CodeVerifier != "" || proof.RedirectURI != "" {
+			return "", account.ErrInvalidCredentials
+		}
+		verifier = g.androidVerifier
+	case "windows":
+		if rawIDToken != "" || proof.Code == "" || len(proof.Code) > 2048 ||
+			!googlePKCEVerifier.MatchString(proof.CodeVerifier) || !validGoogleLoopbackRedirect(proof.RedirectURI) {
+			return "", account.ErrInvalidCredentials
+		}
+		verifier = g.desktopVerifier
+		config := oauth2.Config{
+			ClientID: g.desktopClientID, ClientSecret: g.desktopSecret,
+			RedirectURL: proof.RedirectURI,
+			Endpoint:    oauth2.Endpoint{TokenURL: googleTokenURL, AuthStyle: oauth2.AuthStyleInParams},
+		}
+		token, err := config.Exchange(ctx, proof.Code, oauth2.VerifierOption(proof.CodeVerifier))
+		if err != nil {
+			return "", account.ErrInvalidCredentials
+		}
+		rawIDToken, _ = token.Extra("id_token").(string)
+	}
+	if verifier == nil || rawIDToken == "" || len(rawIDToken) > 8192 {
+		return "", account.ErrInvalidCredentials
+	}
+	token, err := verifier.Verify(ctx, rawIDToken)
+	if err != nil || len(token.Audience) != 1 || token.Nonce == "" ||
+		subtle.ConstantTimeCompare([]byte(token.Nonce), []byte(proof.Nonce)) != 1 {
+		return "", account.ErrInvalidCredentials
+	}
+	return token.Subject, nil
+}
+
+func validGoogleLoopbackRedirect(raw string) bool {
+	redirect, err := url.Parse(raw)
+	if err != nil || redirect.Scheme != "http" || redirect.Hostname() != "127.0.0.1" ||
+		redirect.User != nil || redirect.Path != "/colosseum/google/callback" ||
+		redirect.RawQuery != "" || redirect.Fragment != "" {
+		return false
+	}
+	port, err := strconv.ParseUint(redirect.Port(), 10, 16)
+	return err == nil && port != 0 && raw == "http://127.0.0.1:"+strconv.FormatUint(port, 10)+"/colosseum/google/callback"
+}
+
+func (h *Handler) googleAvailable(w http.ResponseWriter, r *http.Request) {
+	available := h.google.clientID(r.URL.Query().Get("platform")) != ""
+	writeJSON(w, http.StatusOK, map[string]bool{"available": available})
+}
+
+func (h *Handler) startGoogle(w http.ResponseWriter, r *http.Request) {
+	var request googleChallengeRequest
+	if err := decodeJSON(w, r, &request); err != nil {
+		WriteAPIError(w, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return
+	}
+	clientID := h.google.clientID(request.Platform)
+	if clientID == "" {
+		WriteAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "Google sign-in is unavailable.")
+		return
+	}
+	nonce, err := h.accounts.StartGoogleChallenge(r.Context(), request.DeviceInstallID, request.Purpose, strings.ToLower(request.Platform), clientNetworkKey(r))
+	if err != nil {
+		h.writeAccountError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"nonce": nonce, "client_id": clientID})
+}
+
+func (h *Handler) readGoogleProof(w http.ResponseWriter, r *http.Request, protected bool) (googleProofRequest, string, bool) {
+	var proof googleProofRequest
+	if err := decodeJSON(w, r, &proof); err != nil ||
+		(protected && proof.Purpose != "set_password") ||
+		(!protected && proof.Purpose != "signup" && proof.Purpose != "signin") {
+		WriteAPIError(w, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
+		return googleProofRequest{}, "", false
+	}
+	if h.google.clientID(proof.Platform) == "" {
+		WriteAPIError(w, http.StatusServiceUnavailable, "service_unavailable", "Google sign-in is unavailable.")
+		return googleProofRequest{}, "", false
+	}
+	proof.Platform = strings.ToLower(proof.Platform)
+	if err := h.accounts.ConsumeGoogleChallenge(r.Context(), proof.Nonce, proof.DeviceInstallID, proof.Purpose, proof.Platform); err != nil {
+		h.writeAccountError(w, err)
+		return googleProofRequest{}, "", false
+	}
+	subject, err := h.google.verify(r.Context(), proof)
+	if err != nil {
+		WriteAPIError(w, http.StatusUnauthorized, "google_verification_failed", "Google sign-in could not be verified. Please try again.")
+		return googleProofRequest{}, "", false
+	}
+	return proof, subject, true
+}
+
+func (h *Handler) finishGoogle(w http.ResponseWriter, r *http.Request) {
+	proof, subject, ok := h.readGoogleProof(w, r, false)
+	if !ok {
+		return
+	}
+	sourceKey := clientNetworkKey(r)
+	if proof.Purpose == "signup" {
+		result, err := h.accounts.CreateGoogleAccount(r.Context(), subject, account.CreateAccountInput{
+			Username: proof.Username, DeviceInstallID: proof.DeviceInstallID,
+			DeviceLabel: proof.DeviceLabel, Platform: proof.Platform, SourceKey: sourceKey,
+		})
+		if errors.Is(err, account.ErrGoogleAccountExists) {
+			WriteAPIError(w, http.StatusConflict, "google_account_exists", "This Google account is already registered. Sign in instead.")
+			return
+		}
+		if err != nil {
+			h.writeAccountError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"session": encodeSession(result.Session), "recovery_key": result.RecoveryKey,
+		})
+		return
+	}
+	result, err := h.accounts.SignInGoogle(r.Context(), subject, account.SignInInput{
+		DeviceInstallID: proof.DeviceInstallID, DeviceLabel: proof.DeviceLabel,
+		Platform: proof.Platform, SourceKey: sourceKey,
+	})
+	if errors.Is(err, account.ErrInvalidCredentials) {
+		WriteAPIError(w, http.StatusUnauthorized, "google_account_missing", "There is no Colosseum account for this Google sign-in. Create one first.")
+		return
+	}
+	if err != nil {
+		h.writeAccountError(w, err)
+		return
+	}
+	if result.Session != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"status": result.Status, "session": encodeSession(*result.Session)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": result.Status, "challenge_token": result.ChallengeToken,
+		"challenge_expires_at": result.ChallengeExpiresAt.UTC().Format(time.RFC3339Nano),
+	})
+}
+
+func (h *Handler) setGooglePassword(w http.ResponseWriter, r *http.Request) {
+	proof, subject, ok := h.readGoogleProof(w, r, true)
+	if !ok {
+		return
+	}
+	auth := authenticated(r)
+	if !strings.EqualFold(auth.Device.InstallID, proof.DeviceInstallID) {
+		h.writeAccountError(w, account.ErrInvalidCredentials)
+		return
+	}
+	if err := h.accounts.SetGooglePassword(r.Context(), auth, subject, proof.NewPassword); err != nil {
+		h.writeAccountError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

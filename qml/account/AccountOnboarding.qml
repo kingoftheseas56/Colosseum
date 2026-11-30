@@ -138,7 +138,7 @@ Item {
                 root.clearCurrentSecrets()
             }
             const returningToSignIn = root.controller && root.controller.mode === "signedOut"
-                && !root.controller.onboardingRequired
+                && !root.controller.onboardingRequired && root.routeName !== "create"
             root.synchronizeRoute(returningToSignIn)
         }
         function onOnboardingRequiredChanged() {

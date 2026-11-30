@@ -10,6 +10,11 @@ AccountPageFrame {
     property var controller: null
     property string validationMessage: ""
 
+    Component.onCompleted: {
+        if (controller && typeof controller.refreshGoogleAvailability === "function")
+            controller.refreshGoogleAvailability()
+    }
+
     eyebrow: "COLOSSEUM · ACCOUNT"
     headline: "Create your account."
     detail: "Keep your Collection, progress, reader setup, preferences, and other personal Colosseum state with you across devices."
@@ -85,6 +90,28 @@ AccountPageFrame {
         onAccepted: passwordField.forceInputFocus()
     }
 
+    Item { width: 1; height: 12; visible: googleCreate.visible }
+
+    AccountButton {
+        id: googleCreate
+        objectName: "accountCreateGoogle"
+        width: parent.width
+        visible: root.controller && root.controller.googleAvailable === true
+        enabled: visible && !root.controller.busy
+        text: qsTr("Continue with Google")
+        onClicked: {
+            root.validationMessage = ""
+            const username = usernameField.text.trim()
+            if (!root.usernameValid(username)) {
+                root.validationMessage = qsTr("Choose a Colosseum username with 3–24 letters, numbers, or underscores.")
+                usernameField.forceInputFocus()
+                return
+            }
+            root.clearSecrets()
+            root.controller.createGoogleAccount(username)
+        }
+    }
+
     Item { width: 1; height: 16 }
 
     AccountField {
@@ -119,7 +146,7 @@ AccountPageFrame {
                 && root.controller.lastErrorMessage.length > 0)
         text: root.validationMessage.length > 0
             ? root.validationMessage
-            : root.controller.lastErrorMessage
+            : root.controller ? root.controller.lastErrorMessage || "" : ""
         color: "#f0a3a3"
         font.family: validationTheme.ui
         font.pixelSize: 12

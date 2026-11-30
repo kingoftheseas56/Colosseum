@@ -27,6 +27,7 @@ type Handler struct {
 	pinger           Pinger
 	schemaChecker    SchemaChecker
 	accounts         *account.Service
+	google           *GoogleIdentity
 	readinessTimeout time.Duration
 	logger           *slog.Logger
 }
@@ -38,12 +39,24 @@ func New(
 	logger *slog.Logger,
 	schemaCheckers ...SchemaChecker,
 ) http.Handler {
+	return NewWithGoogle(pinger, accounts, nil, readinessTimeout, logger, schemaCheckers...)
+}
+
+func NewWithGoogle(
+	pinger Pinger,
+	accounts *account.Service,
+	google *GoogleIdentity,
+	readinessTimeout time.Duration,
+	logger *slog.Logger,
+	schemaCheckers ...SchemaChecker,
+) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	handler := &Handler{
 		pinger:           pinger,
 		accounts:         accounts,
+		google:           google,
 		readinessTimeout: readinessTimeout,
 		logger:           logger,
 	}
@@ -56,6 +69,9 @@ func New(
 	mux.HandleFunc("GET /readyz", handler.ready)
 
 	mux.HandleFunc("POST /v1/accounts", handler.createAccount)
+	mux.HandleFunc("GET /v1/google/availability", handler.googleAvailable)
+	mux.HandleFunc("POST /v1/google/start", handler.startGoogle)
+	mux.HandleFunc("POST /v1/google/finish", handler.finishGoogle)
 	mux.HandleFunc("POST /v1/sessions", handler.signIn)
 	mux.HandleFunc("POST /v1/sessions/refresh", handler.refreshSession)
 	mux.HandleFunc("POST /v1/sessions/revoke-refresh", handler.revokeRefresh)
@@ -70,6 +86,7 @@ func New(
 	protected.HandleFunc("DELETE /v1/sessions/current", handler.logoutCurrent)
 	protected.HandleFunc("POST /v1/sessions/logout-all", handler.logoutEverywhere)
 	protected.HandleFunc("POST /v1/password/change", handler.changePassword)
+	protected.HandleFunc("POST /v1/password/google-setup", handler.setGooglePassword)
 	protected.HandleFunc("POST /v1/recovery-key/replace", handler.replaceRecoveryKey)
 	protected.HandleFunc("GET /v1/profile", handler.getProfile)
 	protected.HandleFunc("GET /v1/account/export", handler.exportAccount)
@@ -193,6 +210,12 @@ func newRequestID() string {
 func requestOperation(r *http.Request) string {
 	path := r.URL.Path
 	switch {
+	case r.Method == http.MethodPost && path == "/v1/google/start":
+		return "google_auth_start"
+	case r.Method == http.MethodPost && path == "/v1/google/finish":
+		return "google_auth_finish"
+	case r.Method == http.MethodPost && path == "/v1/password/google-setup":
+		return "google_password_setup"
 	case r.Method == http.MethodGet && path == "/healthz":
 		return "health"
 	case r.Method == http.MethodGet && path == "/readyz":
