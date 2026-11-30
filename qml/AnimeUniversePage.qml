@@ -324,7 +324,7 @@ FocusScope {
             { key: "specials", title: qsTr("Specials"), iconText: "✦", target: specialsSection },
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
-            { key: "information", title: qsTr("Author's Note"), iconPaths: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>', target: informationSection }
+            { key: "information", title: qsTr("Author's Note"), iconPaths: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>', target: informationSection, trackFromMidpoint: true }
         ]
         rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
         onRowRequested: target => {

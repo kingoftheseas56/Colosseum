@@ -59,6 +59,24 @@ Item {
             findChild(sidebar, "wizardingIndexRow_continuationsAction").triggered()
             tryVerify(() => Math.abs(continuations.mapToItem(world, 0, 0).y - world.sectionOffset) < 3)
         }
+        function test_closingSectionClaimsIndexWhenInView() {
+            const sidebar = findChild(world, "wizardingIndexSidebar")
+            const scroll = findChild(world, "wizardingScroll")
+            const closing = findChild(world, "wizardingInformationSection")
+            const top = closing.mapToItem(scroll.contentItem, 0, 0).y
+            scroll.contentY = top - scroll.height / 2 - 12
+            compare(sidebar.automationCurrentRow, "Featured")
+            scroll.contentY = top - scroll.height / 2 + 12
+            verify(scroll.contentY < scroll.contentHeight - scroll.height - world.sectionOffset)
+            compare(sidebar.automationCurrentRow, "The Final Deduction")
+            scroll.contentY = top - scroll.height / 2 - 12
+            compare(sidebar.automationCurrentRow, "Featured")
+            findChild(sidebar, "wizardingIndexRow_informationAction").triggered()
+            compare(sidebar.automationCurrentRow, "The Final Deduction")
+            scroll.contentY = scroll.contentHeight - scroll.height
+            compare(sidebar.automationCurrentRow, "The Final Deduction")
+            scroll.contentY = 0
+        }
         function test_keyedAdaptationTabsRouteToTheatre() {
             const groups = world.screenGroups.slice(3)
             compare(groups.map(group => group.items.length), [13, 3, 7, 3])

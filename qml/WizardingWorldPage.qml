@@ -94,6 +94,13 @@ FocusScope {
         volumes: sagaEntries(profile.comics.volumes || []),
         rows: sagaGroups(profile.comics.rows)
     }) : null
+    // Editorial opt-in: never infer this from issue counts or titles.
+    readonly property var independentComicIds: profile?.comics?.independentSeriesIds || []
+    readonly property var independentComics: (comics?.rows || []).reduce((items, row) => items.concat(row.items), [])
+        .filter(item => independentComicIds.includes(item.id))
+    readonly property var comicPosterRows: (comics?.rows || []).map(row => Object.assign({}, row, {
+        items: row.items.filter(item => !independentComicIds.includes(item.id))
+    })).filter(row => row.items.length > 0)
     readonly property var comicWorks: comics
         ? comics.rows.reduce((works, row) => works.concat(row.items),
             (comics.series ? [comics.series] : []).concat(comics.volumes)) : []
@@ -403,7 +410,7 @@ FocusScope {
             { key: "behindTheScenes", title: qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
-            { key: "information", title: root.informationLabel, iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
+            { key: "information", title: root.informationLabel, iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection, trackFromMidpoint: true }
         ]
         rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
         onRowRequested: target => {
@@ -612,8 +619,25 @@ FocusScope {
                         onActivated: index => root.activate(root.comics.volumes[index])
                     }
                 }
+                SectionHeading { visible: root.independentComics.length > 0; text: qsTr("Standalone Series") }
                 Repeater {
-                    model: root.comics?.rows || []
+                    model: Math.ceil(root.independentComics.length / 5)
+                    delegate: CoverFan {
+                        id: seriesFan
+                        required property int index
+                        readonly property var entries: root.independentComics.slice(index * 5, index * 5 + 5)
+                        objectName: "wizardingComicSeriesFan_" + index
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(sections.width, 560)
+                        compactLayout: width < 530
+                        reducedMotion: root.reducedMotion
+                        books: entries.map(entry => ({ cover: entry.cover, title: entry.title,
+                            c1: "#532f49", c2: "#1d121b" }))
+                        onActivated: coverIndex => root.activate(seriesFan.entries[coverIndex])
+                    }
+                }
+                Repeater {
+                    model: root.comicPosterRows
                     delegate: CatalogueRow {}
                 }
             }

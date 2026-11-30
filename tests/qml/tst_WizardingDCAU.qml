@@ -57,6 +57,22 @@ Item {
             }
             verify(world.episodes.concat(world.films, world.albums, world.recordings).every(c => c.cover))
         }
+        function test_independentComicsFanAndChronologyRail() {
+            const fan = findChild(world, "wizardingComicSeriesFan_0")
+            verify(!!fan)
+            compare(fan.books.map(b => b.title), ["Gotham Girls", "Batman: Harley & Ivy"])
+            comic.clear()
+            fan.activated(1)
+            compare(comic.signalArguments[0][0].gcdId, 19002)
+            const gotham = findChild(world, "wizardingRow_dcau-comics-gotham")
+            verify(!!gotham)
+            const ids = gotham.items.map(c => c.gcdId)
+            verify(ids.indexOf(4374) < ids.indexOf(5222))
+            verify(ids.indexOf(160647) < ids.indexOf(172886))
+            verify(ids.indexOf(172886) < ids.indexOf(194793))
+            verify(!ids.includes(13050) && !ids.includes(19002))
+            comic.clear()
+        }
         function test_catalogueRoutesAndBoundaries() {
             compare(world.episodeGroups.map(g => g.title), ["Gotham", "Metropolis", "Watchtower", "Future Gotham"])
             compare(world.episodes.length, 8)

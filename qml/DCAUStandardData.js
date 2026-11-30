@@ -222,6 +222,7 @@ var profile = {
         }
     ],
     "comics": {
+        "independentSeriesIds": ["gcd:13050", "gcd:19002"],
         "rows": [
             {
                 "title": "Gotham",
