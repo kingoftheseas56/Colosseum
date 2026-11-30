@@ -52,10 +52,11 @@ func (g *GoogleIdentity) clientID(platform string) string {
 	if g == nil {
 		return ""
 	}
-	switch strings.ToLower(platform) {
-	case "android":
+	platform = strings.ToLower(platform)
+	switch {
+	case platform == "android":
 		return g.androidClientID
-	case "windows":
+	case account.IsGoogleDesktopPlatform(platform):
 		return g.desktopClientID
 	}
 	return ""
@@ -86,13 +87,13 @@ func (g *GoogleIdentity) verify(ctx context.Context, proof googleProofRequest) (
 
 	var verifier *oidc.IDTokenVerifier
 	rawIDToken := proof.IDToken
-	switch proof.Platform {
-	case "android":
+	switch {
+	case proof.Platform == "android":
 		if proof.Code != "" || proof.CodeVerifier != "" || proof.RedirectURI != "" {
 			return "", account.ErrInvalidCredentials
 		}
 		verifier = g.androidVerifier
-	case "windows":
+	case account.IsGoogleDesktopPlatform(proof.Platform):
 		if rawIDToken != "" || proof.Code == "" || len(proof.Code) > 2048 ||
 			!googlePKCEVerifier.MatchString(proof.CodeVerifier) || !validGoogleLoopbackRedirect(proof.RedirectURI) {
 			return "", account.ErrInvalidCredentials

@@ -98,6 +98,27 @@ func TestGoogleChallengeBindsDeviceAndPurposeAndIsSingleUse(t *testing.T) {
 	}
 }
 
+func TestGoogleDesktopChallengeBindsPlatform(t *testing.T) {
+	fixture := newServiceFixture(t)
+	ctx := context.Background()
+	const purpose = "continue"
+
+	for _, platform := range []string{"linux", "macos"} {
+		t.Run(platform, func(t *testing.T) {
+			challenge, err := fixture.service.StartGoogleChallenge(ctx, deviceAInstall, purpose, platform, "192.0.2.8")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := fixture.service.ConsumeGoogleChallenge(ctx, challenge, deviceAInstall, purpose, "windows"); !errors.Is(err, ErrInvalidCredentials) {
+				t.Fatalf("challenge accepted for a different desktop platform: %v", err)
+			}
+			if err := fixture.service.ConsumeGoogleChallenge(ctx, challenge, deviceAInstall, purpose, platform); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestGoogleContinueCreatesThenReturnsToTheSameAccount(t *testing.T) {
 	fixture := newServiceFixture(t)
 	ctx := context.Background()

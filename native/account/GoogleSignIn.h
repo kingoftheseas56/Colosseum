@@ -6,7 +6,11 @@
 #include <QTimer>
 #include <functional>
 
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
+#define COLOSSEUM_GOOGLE_DESKTOP_FLOW
+#endif
+
+#ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QHostAddress>
@@ -30,7 +34,7 @@ public:
         connect(&m_timeout, &QTimer::timeout, this, [this] {
             finish({}, tr("Google sign-in timed out. Please try again."));
         });
-#ifdef Q_OS_WIN
+#ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
         m_listener.setProxy(QNetworkProxy::NoProxy);
         m_listener.setMaxPendingConnections(8);
         connect(&m_listener, &QTcpServer::newConnection, this, [this] {
@@ -46,7 +50,7 @@ public:
     ~GoogleSignIn() override { cancel(); }
 
     static bool supported() {
-#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID)
+#if defined(COLOSSEUM_GOOGLE_DESKTOP_FLOW) || defined(Q_OS_ANDROID)
         return true;
 #else
         return false;
@@ -58,8 +62,8 @@ public:
         m_complete = std::move(complete);
         m_nonce = nonce;
         m_timeout.start(180000);
-#ifdef Q_OS_WIN
-        startWindows(clientId);
+#ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
+        startDesktop(clientId);
 #elif defined(Q_OS_ANDROID)
         const auto context = QNativeInterface::QAndroidApplication::context();
         if (!context.isValid()) {
@@ -81,7 +85,7 @@ public:
     void cancel() {
         m_complete = {};
         m_timeout.stop();
-#ifdef Q_OS_WIN
+#ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
         m_listener.close();
         const auto sockets = m_listener.findChildren<QTcpSocket *>();
         for (auto *socket : sockets) {
@@ -114,7 +118,7 @@ private:
         complete(std::move(proof), error);
     }
 
-#ifdef Q_OS_WIN
+#ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
     static QByteArray randomProof() {
         quint32 random[8];
         QRandomGenerator::system()->fillRange(random);
@@ -122,9 +126,9 @@ private:
             .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
     }
 
-    void startWindows(const QString &clientId) {
+    void startDesktop(const QString &clientId) {
         if (!m_listener.listen(QHostAddress::LocalHost, 0)) {
-            finish({}, tr("Colosseum could not open Google sign-in on this PC."));
+            finish({}, tr("Colosseum could not open Google sign-in on this device."));
             return;
         }
         m_state = randomProof();
@@ -232,3 +236,5 @@ private:
     QString m_nonce;
     Complete m_complete;
 };
+
+#undef COLOSSEUM_GOOGLE_DESKTOP_FLOW

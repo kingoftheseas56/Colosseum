@@ -10,6 +10,8 @@ const char *kindName(Kind kind) {
         return "linux";
     case Kind::Android:
         return "android";
+    case Kind::MacOSDesktop:
+        return "macos";
     case Kind::Other:
         return "other";
     }

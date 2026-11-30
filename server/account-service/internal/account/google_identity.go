@@ -11,9 +11,13 @@ import (
 
 const googleChallengeLifetime = 10 * time.Minute
 
+func IsGoogleDesktopPlatform(platform string) bool {
+	return platform == "windows" || platform == "linux" || platform == "macos"
+}
+
 func (s *Service) StartGoogleChallenge(ctx context.Context, installID, purpose, platform, sourceKey string) (string, error) {
 	if (purpose != "signup" && purpose != "signin" && purpose != "continue" && purpose != "set_password") ||
-		(platform != "android" && platform != "windows") ||
+		(platform != "android" && !IsGoogleDesktopPlatform(platform)) ||
 		ValidateDeviceIdentity(installID, "Google sign-in", platform) != nil {
 		return "", ErrInvalidCredentials
 	}

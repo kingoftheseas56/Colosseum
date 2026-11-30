@@ -102,7 +102,7 @@ func TestGoogleAvailabilityAcceptsNativePlatformNames(t *testing.T) {
 		desktopClientID: "windows-client",
 		androidClientID: "android-client",
 	}, time.Second, nil)
-	for _, platform := range []string{"Windows", "Android"} {
+	for _, platform := range []string{"Windows", "Android", "Linux", "macOS"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet,
 			"/v1/google/availability?platform="+platform, nil))

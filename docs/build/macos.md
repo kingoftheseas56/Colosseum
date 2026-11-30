@@ -92,7 +92,7 @@ The state this guide was verified at: the `colosseum` target builds clean (arm64
 Known macOS boundaries at this stage:
 
 - **Exit-time crash (open defect)**: quitting a session can fault in `Colosseum::WatchParty::UiController::~UiController()` while `QGuiApplication` tears down its children — a use-after-free in teardown order, not a build defect. Under investigation; a symbolized backtrace is on file.
-- **Windows-only lanes are dormant**, as on Linux: account credential storage (Windows Credential Manager) and the sensitive-clipboard lane no-op rather than using a Keychain; reveal-in-file-manager returns false; the Stremio stream-server runtime and the self-update/install flow are Windows-shaped and disabled in dev builds.
+- **Account sign-in** uses the system browser for Google and the macOS login Keychain for session credentials. The Windows-specific sensitive clipboard, reveal-in-file-manager, Stremio stream-server runtime, and self-update/install paths are unavailable in this development build.
 - The harness/test targets in `tests/` now configure on this platform but are not yet exercised on it.
 
 The repository's public verification references are indexed from [../README.md](../README.md).

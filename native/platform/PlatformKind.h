@@ -9,6 +9,7 @@ enum class Kind {
     LinuxDesktop,
     Android,
     Other,
+    MacOSDesktop,
 };
 
 struct Capabilities {
@@ -40,6 +41,8 @@ constexpr Kind currentKind() {
     return Kind::WindowsDesktop;
 #elif defined(Q_OS_LINUX)
     return Kind::LinuxDesktop;
+#elif defined(Q_OS_MACOS)
+    return Kind::MacOSDesktop;
 #else
     return Kind::Other;
 #endif
@@ -53,6 +56,8 @@ constexpr Capabilities capabilitiesFor(Kind kind) {
         return {true, false, true, false, false, false, true, true, true};
     case Kind::LinuxDesktop:
         return {false, false, true, false, false, false, true, false, true};
+    case Kind::MacOSDesktop:
+        return {true, false, false, false, false, false, false, false, false};
     case Kind::Other:
         return {};
     }

@@ -57,6 +57,12 @@ std::unique_ptr<AccountCredentialStore> createAccountCredentialStore(
         Q_UNUSED(androidBackend)
         return std::make_unique<UnavailableAccountCredentialStore>();
 #endif
+    case Colosseum::Platform::Kind::MacOSDesktop:
+#if defined(Q_OS_MACOS)
+        return std::make_unique<PlatformAccountCredentialStore>();
+#else
+        return std::make_unique<UnavailableAccountCredentialStore>();
+#endif
     case Colosseum::Platform::Kind::LinuxDesktop:
 #if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
         return std::make_unique<PlatformAccountCredentialStore>();
@@ -80,6 +86,7 @@ std::unique_ptr<AccountSensitiveClipboard> createAccountSensitiveClipboard(
 #endif
     case Colosseum::Platform::Kind::Android:
     case Colosseum::Platform::Kind::LinuxDesktop:
+    case Colosseum::Platform::Kind::MacOSDesktop:
     case Colosseum::Platform::Kind::Other:
         return std::make_unique<AndroidAccountSensitiveClipboard>();
     }
