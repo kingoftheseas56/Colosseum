@@ -94,7 +94,7 @@ Item {
             keyClick(Qt.Key_Return)
             tryCompare(opened, "count", 1)
             compare(opened.signalArguments[0][0].name, "Avatar: The Last Airbender")
-            compare(opened.signalArguments[0][0].page, "shelves")
+            compare(opened.signalArguments[0][0].page, "wizarding")
         }
         function test_carouselButtonsRouteTributeAndUniverse() {
             const carousel = findChild(world, "universesTributeCarousel")
@@ -113,11 +113,21 @@ Item {
         }
         function test_pointedBannerWarmsItsFirstPosters() {
             const ledger = findChild(world, "universesLedger")
+            const warmer = findChild(world, "universesWarmer")
+            world.warming = ""
             ledger.forceActiveFocus()
-            keyClick(Qt.Key_Down)                       // Avatar: a shelves page
-            tryCompare(world, "warming", "Avatar: The Last Airbender")
-            // 3 series + 2 films + 5 books, every one a pinned cover
-            compare(findChild(world, "universesWarmer").count, 10)
+            keyClick(Qt.Key_Down)
+            tryVerify(() => world.pointedAt?.name === "Avatar: The Last Airbender")
+            // Avatar bundles its artwork, so it does not warm the old remote shelves.
+            wait(400)
+            compare(warmer.count, 0)
+
+            const magazine = "Weekly Shonen Jump"
+            const shelfIndex = world.shown.findIndex(e => e.name === magazine && e.page === "shelves")
+            verify(shelfIndex >= 0)
+            ledger.currentIndex = shelfIndex
+            tryCompare(world, "warming", magazine)
+            compare(warmer.count, 16) // first eight in each of the two tables
             ledger.currentIndex = 0
         }
         function test_arrowsWalkFromTheCarouselIntoTheListAndBack() {

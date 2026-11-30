@@ -68,6 +68,26 @@ Item {
             bindingColor: ["#80343d", "#a3602e", "#43407d", "#24464f", "#485f52", "#272b66", "#292d3f"][index % 7]
             reducedMotion: root.reducedMotion
             onTriggered: root.bookRequested(book.modelData)
+
+            Loader {
+                active: book.modelData.upcoming === true
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 4
+                sourceComponent: Rectangle {
+                    implicitWidth: statusText.implicitWidth + 10
+                    implicitHeight: statusText.implicitHeight + 6
+                    color: "#e81a1514"
+                    radius: 3
+                    Text {
+                        id: statusText
+                        anchors.centerIn: parent
+                        text: qsTr("Upcoming")
+                        color: "#ede2d3"
+                        font.pixelSize: 11
+                    }
+                }
+            }
         }
     }
 }

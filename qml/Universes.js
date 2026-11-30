@@ -1000,40 +1000,13 @@ var universes = [
         {"t": "Earwig and the Witch", "id": "tt12441478"}
       ],
       chips: [ { t: "24 Films", ic: "movies" }, { t: "1984\u20132023", ic: "movies" } ] },
-    // ERAS template — THE CANON: both shows are named "Avatar: The Last Airbender" in
-    // Cinemeta (2005 animated vs 2024 live action) — the id-pins are load-bearing.
-    { name: "Avatar: The Last Airbender", c1: "#16262c", category: "eras",
-      archived: true,   // benched 2026-07-18 — returns when custom-made
-      eraKicker: "THE CANON",
-      blurb: "One boy, four nations, a hundred-year war — the animated canon, Korra's age, and the live-action retelling.",
-      banner: "https://live.metahub.space/background/medium/tt0417299/img",
-      eras: [
-        { era: "The Animated Canon", kind: "series",
-          titles: [ { t: "Avatar: The Last Airbender", id: "tt0417299" },
-                    { t: "The Legend of Korra", id: "tt1695360" } ] },
-        { era: "The Live Action", kind: "series",
-          titles: [ { t: "Avatar: The Last Airbender", id: "tt9018736" } ] }
-      ],
-      rails: [
-        { title: "The Films", kind: "movie",
-          titles: [ { t: "The Last Airbender", id: "tt0938283" },
-                    { t: "The Legend of Aang: The Last Airbender", id: "tt18259538" } ] }
-      ],
-      // the canon continues on the page: the GetComics archive (Dark Horse library) as its
-      // own COMICS column in the era gallery (Hemanth 2026-07-12). tagId pinned like an id-pin.
-      comics: { tag: "avatar-the-last-airbender", tagId: 448,
-                line: "The story continues past the finale — the Dark Horse library." },
-      // CHRONICLES OF THE AVATAR (expansion 2026-07-13): all six released prequel novels,
-      // series order — Awakening of Roku landed Dec 30 2025; book 7 exists but is untitled,
-      // so it does not (metadata-id law: no id/title, no entry).
-      novels: [ "The Rise of Kyoshi", "The Shadow of Kyoshi", "The Dawn of Yangchen",
-                "The Legacy of Yangchen", "The Reckoning of Roku", "The Awakening of Roku" ],
-      novelsTitle: "Chronicles of the Avatar",
+    // Separate Cinemeta identities for the original animation and live-action retellings.
+    { name: "Avatar: The Last Airbender", standardPage: "wizarding", c1: "#16262c", category: "eras",
+      wallpaper: "../assets/universes/literary/avatar-the-last-airbender/wallpaper.jpg",
+      banner: "../assets/universes/literary/avatar-the-last-airbender/wallpaper.jpg",
       firstWatch: "Avatar: The Last Airbender", firstWatchKind: "series",
       firstWatchLabel: "Begin Book One — Water",
-      seriesQueries: [ "avatar the last airbender", "the legend of korra" ],
-      movieQueries: [ "the last airbender" ],
-      chips: [ { t: "3 Shows", ic: "movies" }, { t: "2 Films", ic: "movies" }, { t: "6 Novels", ic: "books" }, { t: "Comics", ic: "comics" } ] },
+      chips: [ { t: "Series & Films", ic: "movies" }, { t: "Books", ic: "books" }, { t: "Comics", ic: "comics" } ] },
     { name: "Attack on Titan", standardPage: "animeUniverse", c1: "#2a2018", category: "anime",
       archived: true,   // benched 2026-07-18 — returns when custom-made
       // PINNED 2026-10-04 (Arc 58-D, Preflight; every id re-verified live by Agent 0 against

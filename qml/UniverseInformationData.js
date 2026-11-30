@@ -2,6 +2,19 @@
 
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
+    "Avatar: The Last Airbender": {
+        creator: "Michael Dante DiMartino and Bryan Konietzko",
+        filmPeople: [
+            { role: "Created by", name: "Michael Dante DiMartino" },
+            { role: "Created by", name: "Bryan Konietzko" },
+            { role: "Original animated series score", name: "Jeremy Zuckerman" }
+        ],
+        synopsis: "After a century frozen in ice, young Avatar Aang journeys with friends to master the four elements and bring balance to a world at war with the Fire Nation.",
+        sourceTitle: "Cinemeta · Avatar: The Last Airbender",
+        catalogueMarks: {
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
     "Sherlock Holmes": {
         creator: "Arthur Conan Doyle",
         synopsis: "The complete collection of Sherlock Holmes’s adventures in crime, including all four novels and fifty-six short stories featuring Sir Arthur Conan Doyle’s classic hero.",

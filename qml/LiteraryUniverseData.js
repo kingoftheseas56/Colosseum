@@ -1,7 +1,9 @@
 .pragma library
+.import "AvatarUniverseData.js" as Avatar
 
 // Catalogue identities from the reviewed visual passes and November 2026 audit.
 var profiles = {
+    "Avatar: The Last Airbender": Avatar.profile,
     "Dexter": {
         "title": "Dexter",
         "summary": "The television series and its branches sit beside Jeff Lindsay’s original eight novels. The TV and book stories are separate continuities.",

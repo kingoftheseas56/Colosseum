@@ -23,7 +23,7 @@ FocusScope {
     readonly property real leftGutter: width <= 480 ? 14 : compact ? 24 : 54
     readonly property real rightGutter: compact ? 24 : 64
     readonly property real sectionOffset: compact ? 80 : 96
-    readonly property real titleSize: Math.min(75, Math.max(36, width * 0.06))
+    readonly property real titleSize: Math.min(profile?.titleMaxSize ?? 75, Math.max(36, width * 0.06))
     readonly property real indexGap: Math.min(36, Math.max(24, width * 0.025))
     readonly property string textFamily: cinzel.status === FontLoader.Ready ? cinzel.name : theme.display
     property var openShelf: null
@@ -44,7 +44,7 @@ FocusScope {
     readonly property var informationData: root.universeName === "Dexter"
         ? null : Information.worlds[root.universeName] || null
     readonly property var informationCatalogues: {
-        const works = books.concat(films, screens, episodes, recordings, albums, music, comicWorks)
+        const works = books.concat(films, screens, episodes, liveAction, recordings, albums, music, comicWorks)
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         return Information.catalogues.filter(catalogue => sources.has(catalogue.source || catalogue.name))
@@ -70,6 +70,8 @@ FocusScope {
     readonly property var episodeGroups: profile?.episodeGroups ? sagaGroups(profile.episodeGroups) : []
     readonly property var episodes: episodeGroups.reduce((works, group) => works.concat(group.items), [])
     readonly property var screenGroups: profile ? sagaGroups(profile.screenGroups) : []
+    readonly property var liveActionGroups: sagaGroups(profile?.liveActionGroups || [])
+    readonly property var liveAction: liveActionGroups.reduce((works, group) => works.concat(group.items), [])
     readonly property var books: profile ? bookGroups.reduce((works, group) => works.concat(group.items), [])
                                          : root.withArtwork(Data.books)
     readonly property var films: profile ? screenGroups.reduce((works, group) => works.concat(group.items), []) : root.withArtwork(Data.films)
@@ -85,12 +87,13 @@ FocusScope {
     // A main comics section: a fanned hand of one adaptation's volumes, then companion rows.
     readonly property var comics: profile?.comics ? ({
         title: profile.comics.title,
-        series: sagaEntries([profile.comics.series])[0],
-        volumes: sagaEntries(profile.comics.volumes),
+        series: profile.comics.series ? sagaEntries([profile.comics.series])[0] : null,
+        volumes: sagaEntries(profile.comics.volumes || []),
         rows: sagaGroups(profile.comics.rows)
     }) : null
     readonly property var comicWorks: comics
-        ? comics.rows.reduce((works, row) => works.concat(row.items), [comics.series].concat(comics.volumes)) : []
+        ? comics.rows.reduce((works, row) => works.concat(row.items),
+            (comics.series ? [comics.series] : []).concat(comics.volumes)) : []
 
     function catalogueMark(catalogue) {
         if (filmCredits) {
@@ -381,6 +384,7 @@ FocusScope {
             { key: "comics", title: qsTr("Comics"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 11h18M10 3v8m4 0v10"/>', target: comicsSection },
             { key: "films", title: root.screenLabel, iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
             { key: "television", title: qsTr("Animated Series"), iconPaths: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m7 2 5 5 5-5"/>', target: televisionSection },
+            { key: "liveAction", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="4" width="18" height="15" rx="2"/><path d="m10 8 5 3-5 3z"/>', target: liveActionSection },
             { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
@@ -457,7 +461,7 @@ FocusScope {
             readonly property var targets: ({
                 novels: novelsSection, comics: comicsSection, films: filmsSection, audiobooks: audioSection,
                 soundtracks: albumsSection, beyond: beyondSection, featured: featuredSection,
-                gallery: gallerySection, television: televisionSection, information: infoSection
+                gallery: gallerySection, television: televisionSection, liveAction: liveActionSection, information: infoSection
             })
             readonly property var requestedOrder: root.profile?.order
                 || ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"]
@@ -544,6 +548,7 @@ FocusScope {
                                 compactCase: root.asset("bookcase-compact.png")
                                 singleTierCase: root.asset("bookcase-single-tier.png")
                                 preserveCovers: root.profile !== null
+                                useWorkAuthor: root.profile?.useWorkAuthor === true
                                 reducedMotion: root.reducedMotion
                                 onBookRequested: entry => root.activate(entry)
                             }
@@ -562,6 +567,7 @@ FocusScope {
                 SectionHeading { text: qsTr("Comics") }
                 Rectangle {
                     id: comicsPanel
+                    visible: !!root.comics?.series
                     readonly property bool compactLayout: width < 600
                     width: parent.width
                     height: compactLayout ? 384 : 400
@@ -656,6 +662,32 @@ FocusScope {
                         reelWear: true
                         reducedMotion: root.reducedMotion
                         onFilmRequested: season => root.activate(season)
+                    }
+                }
+            }
+            Column {
+                id: liveActionSection
+                readonly property bool available: root.liveAction.length > 0
+                visible: available
+                y: available ? sections.offsetFor("liveAction") : 0
+                objectName: "wizardingLiveActionSection"
+                width: parent.width
+                spacing: 20
+                SectionHeading { text: qsTr("Live Action") }
+                Loader {
+                    width: parent.width
+                    active: liveActionSection.available
+                    sourceComponent: WizardingCinema {
+                        width: liveActionSection.width
+                        textFamily: root.textFamily
+                        films: root.liveAction
+                        filmGroups: root.liveActionGroups
+                        wall: root.asset("cinema-wall.png")
+                        compactWall: root.asset("cinema-wall-compact.png")
+                        viewportHeight: root.height
+                        expandedWall: !root.compact && indexRail.collapsed
+                        reducedMotion: root.reducedMotion
+                        onFilmRequested: work => root.activate(work)
                     }
                 }
             }
