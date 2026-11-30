@@ -104,7 +104,11 @@ int main(int argc,char** argv) {
     local.configure(nullptr,QUrl(),{},starter);
     verify(local.assetUrl("../assets/universes/test.png")==QUrl::fromLocalFile(localArt.fileName()).toString(),"non-API source app retains safe local artwork");
     verify(local.assetUrl("../assets/../starter.json").isEmpty(),"local fallback rejects traversal");
-    verify(first.assetUrl("../assets/universes/unmapped.png").isEmpty(),"API app never falls back to undeclared local art");
+    verify(first.assetUrl("../assets/universes/unmapped.png").isEmpty(),"API app never invents undeclared art that is not installed");
+    verify(QDir().mkpath(temporary.filePath("assets/wallpaper")),"shipped wallpaper fixture directory");
+    QFile shipped(temporary.filePath("assets/wallpaper/tide.jpg"));verify(shipped.open(QIODevice::WriteOnly),"shipped wallpaper fixture");shipped.write("image");shipped.close();
+    verify(first.assetUrl("../assets/wallpaper/tide.jpg")==QUrl::fromLocalFile(shipped.fileName()).toString(),"API app uses installed artwork the publication does not declare");
+    verify(first.assetUrl("../assets/universes/test.png").startsWith("https://content.example/"),"declared artwork stays online even when a local copy exists");
     verify(QDir::setCurrent(originalDirectory),"restore resource root");
     std::printf("SourceContentStore: %d checks PASS\n",checks);
     return 0;

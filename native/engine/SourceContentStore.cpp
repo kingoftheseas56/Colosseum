@@ -51,17 +51,21 @@ QString SourceContentStore::assetUrl(const QString& relative) const {
     while (path.startsWith(QStringLiteral("./"))) path.remove(0, 2);
     if (!path.startsWith(QStringLiteral("assets/")) || path.contains(QStringLiteral(".."))
         || path.contains('\\') || path.contains('?') || path.contains('#')) return {};
-    if (m_endpoint.isEmpty()) {
+    const auto localUrl = [&path]() -> QString {
         const auto root = QFileInfo(QDir::current().filePath(QStringLiteral("assets"))).canonicalFilePath();
         const QFileInfo local(QDir::current().filePath(path));
         const auto canonical = local.canonicalFilePath();
         if (!root.isEmpty() && local.isFile() && canonical.startsWith(root + QLatin1Char('/')))
             return QUrl::fromLocalFile(canonical).toString();
         return {};
-    }
+    };
+    if (m_endpoint.isEmpty()) return localUrl();
     const auto asset = m_manifest.value(QStringLiteral("assets")).toObject().value(path).toObject();
     const auto target = asset.value(QStringLiteral("path")).toString();
-    if (target.isEmpty() || m_endpoint.isEmpty()) return {};
+    // Published artwork is always served online. Artwork the publication does not
+    // declare is never stripped from a package (stage_api_content.py), so shipped
+    // files such as the default wallpaper still resolve from the installation.
+    if (target.isEmpty()) return localUrl();
     return m_endpoint.resolved(QUrl(target)).toString();
 }
 void SourceContentStore::refresh(const QString& name) {
