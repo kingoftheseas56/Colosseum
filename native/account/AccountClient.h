@@ -45,7 +45,8 @@ enum class AccountOperation {
     AccountDelete,
     AccountDeletionRetry,
     GoogleAvailability,
-    GoogleStart
+    GoogleStart,
+    GoogleContinue
 };
 
 Q_DECLARE_METATYPE(AccountOperation)

@@ -42,6 +42,7 @@ Item {
     property string date: "Wednesday, June 24"
     property var accountController:
         typeof AccountController !== "undefined" ? AccountController : null
+    readonly property string accountUsername: accountController && accountController.username || ""
     readonly property bool accountPresent: accountController
         && (accountController.mode === "signedIn"
             || accountController.mode === "offline")
@@ -422,7 +423,7 @@ Item {
                     objectName: "colosseumTopbarAccountGlyph"
                     anchors.centerIn: parent
                     width: 14; height: 14
-                    visible: !bar.accountPresent
+                    visible: !bar.accountPresent || bar.accountUsername.length === 0
                     opacity: 0.82
                     Rectangle {
                         width: 5; height: 5; radius: 2.5
@@ -439,11 +440,8 @@ Item {
                 }
                 Text {
                     anchors.centerIn: parent
-                    visible: bar.accountPresent
-                    text: {
-                        const who = bar.accountController ? bar.accountController.username : "";
-                        return who.length > 0 ? who.charAt(0).toUpperCase() : "?";
-                    }
+                    visible: bar.accountPresent && bar.accountUsername.length > 0
+                    text: bar.accountUsername.charAt(0).toUpperCase()
                     color: "#f0df9a"
                     font.family: "Inter"
                     font.pixelSize: 11
@@ -455,8 +453,9 @@ Item {
                 objectName: "colosseumTopbarAccountInput"
                 anchors.fill: parent
                 focusOnPointer: false
-                accessibleName: bar.accountPresent
-                    ? qsTr("Account: %1").arg(bar.accountController.username) : qsTr("Account Centre")
+                accessibleName: !bar.accountPresent ? qsTr("Account Centre")
+                    : bar.accountUsername.length > 0 ? qsTr("Account: %1").arg(bar.accountUsername)
+                    : qsTr("Your account")
                 focusRadius: width / 2
                 onTriggered: {
                     const anchor = accountButton.mapToItem(null, accountButton.width, accountButton.height)

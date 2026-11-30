@@ -92,6 +92,24 @@ TestCase {
         controller = null
     }
 
+    function test_unnamed_account_can_choose_a_username() {
+        controller.username = ""
+        const field = byName(page, "accountProfileUsername")
+        compare(byName(page, "accountProfileDisplayName").text, "Your account")
+        compare(page.usernameInitial(), "")
+        compare(field.text, "")
+        compare(field.placeholderText, "Choose a username")
+        verify(!page.saveEnabled)
+
+        field.text = "Chosen_Name"
+        page.saveUsername()
+        compare(controller.lastRename, "Chosen_Name")
+        controller.username = "Chosen_Name"
+        controller.usernameRenameSucceeded()
+        compare(byName(page, "accountProfileDisplayName").text, "Chosen_Name")
+        compare(page.usernameInitial(), "C")
+    }
+
     function test_unrelated_global_error_does_not_eat_username_draft() {
         var field = byName(page, "accountProfileUsername")
         verify(field !== null)

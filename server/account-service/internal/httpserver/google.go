@@ -69,14 +69,15 @@ type googleChallengeRequest struct {
 
 type googleProofRequest struct {
 	googleChallengeRequest
-	Nonce        string `json:"nonce"`
-	IDToken      string `json:"id_token"`
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
-	RedirectURI  string `json:"redirect_uri"`
-	Username     string `json:"username"`
-	DeviceLabel  string `json:"device_label"`
-	NewPassword  string `json:"new_password"`
+	Nonce                      string `json:"nonce"`
+	IDToken                    string `json:"id_token"`
+	Code                       string `json:"code"`
+	CodeVerifier               string `json:"code_verifier"`
+	RedirectURI                string `json:"redirect_uri"`
+	Username                   string `json:"username"`
+	DeviceLabel                string `json:"device_label"`
+	NewPassword                string `json:"new_password"`
+	SupportsUnselectedUsername bool   `json:"supports_unselected_username"`
 }
 
 func (g *GoogleIdentity) verify(ctx context.Context, proof googleProofRequest) (string, error) {
@@ -132,7 +133,10 @@ func validGoogleLoopbackRedirect(raw string) bool {
 
 func (h *Handler) googleAvailable(w http.ResponseWriter, r *http.Request) {
 	available := h.google.clientID(r.URL.Query().Get("platform")) != ""
-	writeJSON(w, http.StatusOK, map[string]bool{"available": available})
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"available": available, "continue_available": available,
+		"supports_unselected_username": available,
+	})
 }
 
 func (h *Handler) startGoogle(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +162,7 @@ func (h *Handler) readGoogleProof(w http.ResponseWriter, r *http.Request, protec
 	var proof googleProofRequest
 	if err := decodeJSON(w, r, &proof); err != nil ||
 		(protected && proof.Purpose != "set_password") ||
-		(!protected && proof.Purpose != "signup" && proof.Purpose != "signin") {
+		(!protected && proof.Purpose != "signup" && proof.Purpose != "signin" && proof.Purpose != "continue") {
 		WriteAPIError(w, http.StatusBadRequest, "invalid_request", "The request body is invalid.")
 		return googleProofRequest{}, "", false
 	}
@@ -203,11 +207,23 @@ func (h *Handler) finishGoogle(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	result, err := h.accounts.SignInGoogle(r.Context(), subject, account.SignInInput{
+	input := account.SignInInput{
 		DeviceInstallID: proof.DeviceInstallID, DeviceLabel: proof.DeviceLabel,
 		Platform: proof.Platform, SourceKey: sourceKey,
-	})
-	if errors.Is(err, account.ErrInvalidCredentials) {
+	}
+	var result account.SignInResult
+	var err error
+	status := http.StatusOK
+	if proof.Purpose == "continue" {
+		var created bool
+		result, created, err = h.accounts.ContinueGoogle(r.Context(), subject, input, proof.SupportsUnselectedUsername)
+		if created {
+			status = http.StatusCreated
+		}
+	} else {
+		result, err = h.accounts.SignInGoogle(r.Context(), subject, input)
+	}
+	if proof.Purpose == "signin" && errors.Is(err, account.ErrInvalidCredentials) {
 		WriteAPIError(w, http.StatusUnauthorized, "google_account_missing", "There is no Colosseum account for this Google sign-in. Create one first.")
 		return
 	}
@@ -216,7 +232,7 @@ func (h *Handler) finishGoogle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.Session != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"status": result.Status, "session": encodeSession(*result.Session)})
+		writeJSON(w, status, map[string]any{"status": result.Status, "session": encodeSession(*result.Session)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

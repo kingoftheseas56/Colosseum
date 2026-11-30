@@ -78,7 +78,9 @@ func TestGoogleRouteDisabledWithoutClient(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet,
 		"/v1/google/availability?platform=windows", nil))
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"available":false`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"available":false`) ||
+		!strings.Contains(response.Body.String(), `"continue_available":false`) ||
+		!strings.Contains(response.Body.String(), `"supports_unselected_username":false`) {
 		t.Fatalf("unexpected availability: %d %s", response.Code, response.Body)
 	}
 	response = httptest.NewRecorder()
@@ -86,6 +88,12 @@ func TestGoogleRouteDisabledWithoutClient(t *testing.T) {
 		strings.NewReader(`{"platform":"windows","purpose":"signup","device_install_id":"11111111-1111-4111-8111-111111111111"}`)))
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("disabled provider start returned %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/google/finish",
+		strings.NewReader(`{"platform":"windows","purpose":"continue"}`)))
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("disabled provider continuation returned %d", response.Code)
 	}
 }
 
@@ -98,7 +106,9 @@ func TestGoogleAvailabilityAcceptsNativePlatformNames(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet,
 			"/v1/google/availability?platform="+platform, nil))
-		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"available":true`) {
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"available":true`) ||
+			!strings.Contains(response.Body.String(), `"continue_available":true`) ||
+			!strings.Contains(response.Body.String(), `"supports_unselected_username":true`) {
 			t.Fatalf("%s availability: %d %s", platform, response.Code, response.Body)
 		}
 	}

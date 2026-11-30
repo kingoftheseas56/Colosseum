@@ -266,6 +266,7 @@ private slots:
     void accountCreationCompletesOnboardingAfterSecretHandoff();
     void createdSessionIsNotAdoptedWhenProfilePreparationFails();
     void ordinarySignInPreparesAccountProfileBeforeCredentialAdoption();
+    void unnamedAccountRestoresAndRemembersChosenUsername();
     void rememberedAccountOpensProfileBeforeOfflineRefresh();
     void offlineLogoutQueuesRevocationAndSealsProfile();
     void bearerRevocationLocksOnlyAfterRefreshAuthorityConfirms();
@@ -479,6 +480,48 @@ ordinarySignInPreparesAccountProfileBeforeCredentialAdoption() {
         fixture.credentials
             .loadActive()
             .has_value());
+}
+
+void tst_account_onboarding::unnamedAccountRestoresAndRemembersChosenUsername() {
+    ScopedEnvironmentVariable restore("COLOSSEUM_APPDATA_TAG");
+    ControllerFixture fixture;
+    const QString accountId = QString::fromLatin1(kAccountId);
+
+    StoredAccountCredential credential;
+    credential.accountId = accountId;
+    credential.deviceId = QString::fromLatin1(kDeviceId);
+    credential.refreshToken = QByteArrayLiteral("unnamed-refresh");
+    QVERIFY(fixture.credentials.saveActive(credential));
+
+    auto session = sessionObject(
+        QString(), QStringLiteral("unnamed-access"), QStringLiteral("unnamed-refreshed"));
+    auto account = session.value(QStringLiteral("account")).toObject();
+    account.insert(QStringLiteral("username_unselected"), true);
+    account.insert(QStringLiteral("google_password_required"), true);
+    session.insert(QStringLiteral("account"), account);
+    fixture.transport->enqueueReply(
+        QByteArrayLiteral("POST"), QStringLiteral("/v1/sessions/refresh"),
+        okReply(200, {{QStringLiteral("session"), session}}));
+
+    fixture.controller->restoreRememberedSession();
+    QTRY_COMPARE(fixture.controller->mode(), QStringLiteral("signedIn"));
+    QCOMPARE(fixture.controller->accountId(), accountId);
+    QVERIFY(fixture.controller->usernameUnselected());
+    QVERIFY(fixture.controller->googlePasswordRequired());
+    QCOMPARE(fixture.bootstrap->rememberedAccountId(), accountId);
+    QVERIFY(fixture.bootstrap->rememberedUsername().isEmpty());
+    QCOMPARE(fixture.secretSink.presentCount(), 0);
+
+    const QString chosen = QStringLiteral("Chosen_Name");
+    fixture.transport->enqueueReply(
+        QByteArrayLiteral("PATCH"), QStringLiteral("/v1/profile/username"),
+        okReply(200, {{QStringLiteral("username"), chosen}}));
+    fixture.controller->renameUsername(chosen);
+    QTRY_COMPARE(fixture.controller->username(), chosen);
+    QVERIFY(!fixture.controller->usernameUnselected());
+    QCOMPARE(fixture.controller->accountId(), accountId);
+    AccountBootstrapStore reopened(fixture.bootstrap->settingsPath());
+    QCOMPARE(reopened.rememberedUsername(), chosen);
 }
 
 void tst_account_onboarding::
@@ -926,9 +969,13 @@ recoveryKeyNeverAppearsInControllerProperties() {
         const QString propertyName =
             QString::fromLatin1(property.name()).toLower();
 
+        const bool passwordStatusOnly =
+            propertyName == QLatin1String("googlepasswordrequired")
+                && property.metaType() == QMetaType::fromType<bool>()
+                && !property.isWritable();
         QVERIFY2(
             !propertyName.contains(QLatin1String("recoverykey"))
-                && !propertyName.contains(QLatin1String("password"))
+                && (!propertyName.contains(QLatin1String("password")) || passwordStatusOnly)
                 && !propertyName.contains(QLatin1String("accesstoken"))
                 && !propertyName.contains(QLatin1String("refreshtoken")),
             qPrintable(

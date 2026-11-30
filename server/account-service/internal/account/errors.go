@@ -10,6 +10,8 @@ var (
 	ErrInvalidUsername       = errors.New("invalid username")
 	ErrUsernameUnavailable   = errors.New("username unavailable")
 	ErrGoogleAccountExists   = errors.New("Google account already enrolled")
+	ErrGoogleUpdateRequired  = errors.New("Google account requires an updated client")
+	ErrUsernameRequired      = errors.New("choose a username first")
 	ErrInvalidPassword       = errors.New("invalid password")
 	ErrInvalidCredentials    = errors.New("invalid credentials")
 	ErrSessionInvalid        = errors.New("session invalid")

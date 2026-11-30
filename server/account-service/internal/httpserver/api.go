@@ -75,6 +75,10 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	switch err {
 	case account.ErrInvalidUsername:
 		WriteAPIError(w, http.StatusBadRequest, "invalid_username", "That username is not valid.")
+	case account.ErrUsernameRequired:
+		WriteAPIError(w, http.StatusConflict, "username_required", "Choose a username in Profile before adding a password.")
+	case account.ErrGoogleUpdateRequired:
+		WriteAPIError(w, http.StatusConflict, "client_update_required", "Update Colosseum to continue with Google for this account.")
 	case account.ErrUsernameUnavailable:
 		WriteAPIError(w, http.StatusConflict, "username_unavailable", "That username is unavailable.")
 	case account.ErrInvalidPassword:

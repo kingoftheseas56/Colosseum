@@ -103,6 +103,7 @@ type accountResponse struct {
 	GooglePasswordRequired  bool   `json:"google_password_required,omitempty"`
 	ID                      string `json:"id"`
 	Username                string `json:"username"`
+	UsernameUnselected      bool   `json:"username_unselected,omitempty"`
 	ProtectNewDeviceSignins bool   `json:"protect_new_device_signins"`
 	BuiltinAvatarID         string `json:"builtin_avatar_id,omitempty"`
 	AvatarURL               string `json:"avatar_url,omitempty"`
@@ -617,6 +618,8 @@ func isExpectedAccountError(err error) bool {
 	}
 	return errors.Is(err, account.ErrInvalidUsername) ||
 		errors.Is(err, account.ErrUsernameUnavailable) ||
+		errors.Is(err, account.ErrUsernameRequired) ||
+		errors.Is(err, account.ErrGoogleUpdateRequired) ||
 		errors.Is(err, account.ErrInvalidPassword) ||
 		errors.Is(err, account.ErrInvalidCredentials) ||
 		errors.Is(err, account.ErrSessionInvalid) ||
@@ -652,6 +655,7 @@ func encodeAccount(value account.Account) accountResponse {
 		GooglePasswordRequired:  value.GooglePasswordRequired,
 		ID:                      value.ID,
 		Username:                value.DisplayUsername,
+		UsernameUnselected:      value.DisplayUsername == "",
 		ProtectNewDeviceSignins: value.ProtectNewDeviceSignins,
 		BuiltinAvatarID:         value.BuiltinAvatarID,
 	}

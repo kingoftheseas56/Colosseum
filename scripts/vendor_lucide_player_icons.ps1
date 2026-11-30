@@ -26,6 +26,8 @@ $icons = @(
   'info','eye','eye-off',
   # manga series library action
   'bookmark-plus','bookmark-check',
+  # account tabs
+  'log-in','user-plus',
   # fallback for any unmapped kind
   'circle-alert'
 )

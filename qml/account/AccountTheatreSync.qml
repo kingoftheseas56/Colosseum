@@ -8,11 +8,15 @@ AccountPageFrame {
     required property var nuvioAccount
     required property var stremioActions
     required property bool stremioAvailable
+    property bool postSignup: false
     property string provider: ""
     property string cancelDetail: qsTr("Return to the welcome screen.")
     signal completed()
     signal cancelRequested()
+    signal providerRequested(string provider)
 
+    centeredCredentials: postSignup
+    panelWidth: postSignup ? 388 : 560
     eyebrow: qsTr("COLOSSEUM · WELCOME")
     headline: qsTr("Sync your Theatre.")
     detail: qsTr("Bring your library, watched items, playback progress and addons into Colosseum. You'll review a preview before anything is imported.")
@@ -33,9 +37,22 @@ AccountPageFrame {
         spacing: 10
 
         AccountPanelHeader {
+            visible: !root.postSignup
             kicker: qsTr("THEATRE SYNC")
             title: qsTr("Which service do you use?")
             copy: qsTr("This service will become your primary Theatre sync connection.")
+        }
+
+        Text {
+            width: parent.width
+            visible: root.postSignup
+            text: qsTr("Sync Theatre")
+            horizontalAlignment: Text.AlignHCenter
+            color: postSignupTheme.ink
+            font.family: root.credentialFont
+            font.pixelSize: postSignupTheme.fontSize(26)
+            font.weight: Font.DemiBold
+            Theme { id: postSignupTheme }
         }
 
         Item { width: 1; height: 12 }
@@ -46,8 +63,14 @@ AccountPageFrame {
             visible: root.stremioAvailable
             iconSource: "../../assets/icons/stremio-official.svg"
             title: qsTr("Stremio")
-            detail: qsTr("Sign in through your browser.")
-            onChosen: root.provider = "stremio"
+            detail: root.postSignup ? "" : qsTr("Sign in through your browser.")
+            displayFamily: root.postSignup ? root.credentialFont : ""
+            onChosen: {
+                if (root.postSignup)
+                    root.providerRequested("stremio")
+                else
+                    root.provider = "stremio"
+            }
         }
 
         AccountChoice {
@@ -56,16 +79,33 @@ AccountPageFrame {
             visible: root.nuvioAccount && root.nuvioAccount.available
             iconSource: "../../assets/icons/nuvio-official.png"
             title: qsTr("Nuvio")
-            detail: qsTr("Sign in and choose the Nuvio profile to import.")
-            onChosen: root.provider = "nuvio"
+            detail: root.postSignup ? "" : qsTr("Sign in and choose the Nuvio profile to import.")
+            displayFamily: root.postSignup ? root.credentialFont : ""
+            onChosen: {
+                if (root.postSignup)
+                    root.providerRequested("nuvio")
+                else
+                    root.provider = "nuvio"
+            }
         }
 
         AccountChoice {
             objectName: "accountTheatrePickerCancel"
             width: parent.width
+            visible: !root.postSignup
             title: qsTr("Cancel")
             detail: root.cancelDetail
             onChosen: root.cancelRequested()
+        }
+
+        AccountButton {
+            objectName: "accountTheatreSkip"
+            width: parent.width
+            visible: root.postSignup
+            text: qsTr("Skip for now")
+            variant: "link"
+            displayFamily: root.credentialFont
+            onClicked: root.cancelRequested()
         }
     }
 

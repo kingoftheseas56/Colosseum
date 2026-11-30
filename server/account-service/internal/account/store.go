@@ -22,7 +22,7 @@ type authAccount struct {
 
 func (s *Service) loadAuthAccountByCanonical(ctx context.Context, canonical string) (authAccount, error) {
 	return scanAuthAccount(s.pool.QueryRow(ctx, accountSelect+`
-        WHERE canonical_username = $1
+        WHERE canonical_username = $1 AND display_username <> ''
     `, canonical))
 }
 
@@ -36,7 +36,7 @@ func loadAuthAccountByCanonicalTx(ctx context.Context,
 	tx pgx.Tx,
 	canonical string) (authAccount, error) {
 	return scanAuthAccount(tx.QueryRow(ctx, accountSelect+`
-        WHERE canonical_username = $1
+        WHERE canonical_username = $1 AND display_username <> ''
         FOR UPDATE
     `, canonical))
 }

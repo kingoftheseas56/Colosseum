@@ -29,10 +29,15 @@ Item {
     property string detail: ""
     property real panelWidth: 560
     property real panelMinimumHeight: 0
+    property bool centeredCredentials: false
+    readonly property string credentialFont: cinzel.status === FontLoader.Ready
+        ? cinzel.name : theme.display
+    readonly property string credentialUiFont: credentialInter.status === FontLoader.Ready
+        ? credentialInter.name : theme.ui
     default property alias panelContent: panelColumn.data
 
     readonly property bool compact: width < 1040
-    readonly property real horizontalMargin: compact ? 34 : theme.margin
+    readonly property real horizontalMargin: centeredCredentials ? 18 : compact ? 34 : theme.margin
     readonly property real panelActualWidth: Math.min(
         panelWidth,
         width - horizontalMargin * 2)
@@ -41,6 +46,15 @@ Item {
         : Math.max(320, width - horizontalMargin * 3 - panelActualWidth - 52)
 
     Theme { id: theme }
+
+    FontLoader {
+        id: cinzel
+        source: root.centeredCredentials ? "../../assets/fonts/cinzel/Cinzel-Variable.ttf" : ""
+    }
+    FontLoader {
+        id: credentialInter
+        source: root.centeredCredentials ? "../../assets/fonts/Inter-Regular.otf" : ""
+    }
 
     KeyboardScrollController {
         id: keyboardScroll
@@ -103,6 +117,7 @@ Item {
 
         Item {
             id: intro
+            visible: !root.centeredCredentials
             x: root.horizontalMargin
             y: root.compact
                 ? 42
@@ -163,29 +178,35 @@ Item {
             }
         }
 
-        Glass {
+        Item {
             id: panel
-            backdrop: wallpaper
             width: root.panelActualWidth
             height: Math.max(
                 root.panelMinimumHeight,
-                panelColumn.implicitHeight + 68)
-            x: root.compact
+                panelColumn.implicitHeight + (root.centeredCredentials ? 0 : 68))
+            x: root.centeredCredentials || root.compact
                 ? (root.width - width) / 2
                 : root.width - root.horizontalMargin - width
-            y: root.compact
-                ? intro.y + intro.height + 44
-                : Math.max(26, (scroller.height - height) / 2)
-            radius: 18
-            tint: 0.09
-            scrim: 0.20
+            y: root.centeredCredentials
+                ? Math.max(24, (scroller.height - height) / 2)
+                : root.compact ? intro.y + intro.height + 44
+                  : Math.max(26, (scroller.height - height) / 2)
+
+            Glass {
+                anchors.fill: parent
+                visible: !root.centeredCredentials
+                backdrop: wallpaper
+                radius: 18
+                tint: 0.09
+                scrim: 0.20
+            }
 
             Column {
                 id: panelColumn
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 34
+                anchors.margins: root.centeredCredentials ? 0 : 34
                 spacing: 0
             }
         }

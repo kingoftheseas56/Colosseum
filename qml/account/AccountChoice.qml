@@ -11,6 +11,7 @@ Control {
     property string detail: ""
     property url iconSource: ""
     property url secondIconSource: ""
+    property string displayFamily: ""
     signal chosen()
 
     Accessible.role: Accessible.Button
@@ -64,7 +65,7 @@ Control {
                 width: parent.width
                 text: control.title
                 color: theme.ink
-                font.family: theme.ui
+                font.family: control.displayFamily || theme.ui
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
@@ -72,6 +73,7 @@ Control {
 
             Text {
                 width: parent.width
+                visible: control.detail.length > 0
                 text: control.detail
                 color: theme.inkDimmer
                 font.family: theme.ui

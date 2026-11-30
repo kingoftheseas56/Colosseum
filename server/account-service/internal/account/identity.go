@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Service) CreateAccount(ctx context.Context, input CreateAccountInput) (CreateAccountResult, error) {
-	return s.createAccount(ctx, input, "")
+	return s.createAccount(ctx, input, "", false)
 }
 
 // CreateGoogleAccount enrolls a new account using a subject authenticated by
@@ -22,10 +22,10 @@ func (s *Service) CreateGoogleAccount(ctx context.Context, subject string, input
 	if !validGoogleSubject(subject) {
 		return CreateAccountResult{}, ErrInvalidCredentials
 	}
-	return s.createAccount(ctx, input, subject)
+	return s.createAccount(ctx, input, subject, false)
 }
 
-func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, googleSubject string) (CreateAccountResult, error) {
+func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, googleSubject string, unselectedUsername bool) (CreateAccountResult, error) {
 	// Rate-limit BEFORE validation so unauthenticated callers cannot probe
 	// usernames (or burn CPU on hashing) without consuming limiter budget —
 	// mirrors SignIn's ordering. TestCreateAttemptRateLimitStopsEleventhAttempt
@@ -43,6 +43,10 @@ func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, g
 	displayUsername, canonicalUsername, err := NormalizeUsername(input.Username)
 	if err != nil {
 		return CreateAccountResult{}, err
+	}
+	// A new Google account has a private canonical reservation and no public handle.
+	if unselectedUsername {
+		displayUsername = ""
 	}
 	if err := ValidateDeviceIdentity(
 		input.DeviceInstallID,
@@ -306,27 +310,45 @@ func (s *Service) SignIn(ctx context.Context, input SignInInput) (SignInResult, 
 
 // SignInGoogle signs in only accounts originally enrolled through Google.
 func (s *Service) SignInGoogle(ctx context.Context, subject string, input SignInInput) (SignInResult, error) {
-	if !validGoogleSubject(subject) ||
-		ValidateDeviceIdentity(input.DeviceInstallID, input.DeviceLabel, input.Platform) != nil {
-		return SignInResult{}, ErrInvalidCredentials
-	}
-	if err := s.rateLimiter.Allow(ctx, "signin_source", []string{normalizedSourceKey(input.SourceKey)}, signInWindow, signInLimit); err != nil {
+	if err := s.allowGoogleSignIn(ctx, subject, input); err != nil {
 		return SignInResult{}, err
 	}
+	result, found, err := s.findAndSignInGoogle(ctx, subject, input, false)
+	if !found && err == nil {
+		return SignInResult{}, ErrInvalidCredentials
+	}
+	return result, err
+}
 
+func (s *Service) allowGoogleSignIn(ctx context.Context, subject string, input SignInInput) error {
+	if !validGoogleSubject(subject) ||
+		ValidateDeviceIdentity(input.DeviceInstallID, input.DeviceLabel, input.Platform) != nil {
+		return ErrInvalidCredentials
+	}
+	return s.rateLimiter.Allow(ctx, "signin_source", []string{normalizedSourceKey(input.SourceKey)}, signInWindow, signInLimit)
+}
+
+func (s *Service) findAndSignInGoogle(ctx context.Context, subject string, input SignInInput, supportsUnselectedUsername bool) (SignInResult, bool, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return SignInResult{}, fmt.Errorf("begin Google sign in: %w", err)
+		return SignInResult{}, false, fmt.Errorf("begin Google sign in: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	lockedAccount, err := scanAuthAccount(tx.QueryRow(ctx, accountSelect+`
         WHERE google_subject = $1
         FOR UPDATE
     `, subject))
-	if err != nil {
-		return SignInResult{}, err
+	if errors.Is(err, ErrInvalidCredentials) {
+		return SignInResult{}, false, nil
 	}
-	return s.finishSignInTx(ctx, tx, lockedAccount, input)
+	if err != nil {
+		return SignInResult{}, false, err
+	}
+	if lockedAccount.DisplayUsername == "" && !supportsUnselectedUsername {
+		return SignInResult{}, true, ErrGoogleUpdateRequired
+	}
+	result, err := s.finishSignInTx(ctx, tx, lockedAccount, input)
+	return result, true, err
 }
 
 func (s *Service) finishSignInTx(ctx context.Context, tx pgx.Tx, lockedAccount authAccount, input SignInInput) (SignInResult, error) {
@@ -521,17 +543,22 @@ func (s *Service) RenameUsername(ctx context.Context,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var currentCanonical string
+	var currentCanonical, currentDisplay string
 	var changedAt sql.NullTime
 	if err := tx.QueryRow(ctx, `
-        SELECT canonical_username, username_changed_at
+        SELECT canonical_username, display_username, username_changed_at
         FROM accounts
         WHERE id = $1::uuid
         FOR UPDATE
-    `, auth.Account.ID).Scan(&currentCanonical, &changedAt); err != nil {
+    `, auth.Account.ID).Scan(&currentCanonical, &currentDisplay, &changedAt); err != nil {
 		return Account{}, fmt.Errorf("lock account for username rename: %w", err)
 	}
 	if canonical == currentCanonical {
+		if currentDisplay == "" {
+			return Account{}, ErrUsernameUnavailable
+		}
+		auth.Account.CanonicalUsername = currentCanonical
+		auth.Account.DisplayUsername = currentDisplay
 		return auth.Account, nil
 	}
 	if changedAt.Valid && now.Before(changedAt.Time.Add(usernameRenameCooldown)) {
@@ -563,6 +590,10 @@ func (s *Service) RenameUsername(ctx context.Context,
 		return Account{}, fmt.Errorf("update username: %w", err)
 	}
 
+	metadata := map[string]any{}
+	if currentDisplay != "" {
+		metadata["previous_username"] = currentCanonical
+	}
 	if err := recordSecurityEventTx(
 		ctx,
 		tx,
@@ -570,7 +601,7 @@ func (s *Service) RenameUsername(ctx context.Context,
 		"username_changed",
 		auth.Device.ID,
 		now,
-		map[string]any{"previous_username": currentCanonical}); err != nil {
+		metadata); err != nil {
 		return Account{}, err
 	}
 

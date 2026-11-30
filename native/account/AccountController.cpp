@@ -577,30 +577,31 @@ void AccountController::returnToSignIn() {
 }
 
 void AccountController::refreshGoogleAvailability() {
-    if (!accountFeaturesAvailable() || !GoogleSignIn::supported() || m_googleAvailable ||
+    if (!accountFeaturesAvailable() || !GoogleSignIn::supported() || m_googleContinueAvailable ||
         m_googleAvailabilityPending)
         return;
     m_googleAvailabilityPending = true;
     track(m_client->googleAvailability(devicePlatform()));
 }
 
-void AccountController::createGoogleAccount(const QString &username) {
-    beginGoogle(QStringLiteral("signup"), username, {});
-}
-
-void AccountController::signInWithGoogle() {
-    beginGoogle(QStringLiteral("signin"), {}, {});
+void AccountController::continueWithGoogle() {
+    beginGoogle(QStringLiteral("continue"), {});
 }
 
 void AccountController::addGoogleAccountPassword(const QString &newPassword) {
-    beginGoogle(QStringLiteral("set_password"), {}, newPassword);
+    if (m_mode == Mode::SignedIn && m_googlePasswordRequired && usernameUnselected()) {
+        setError(ErrorCategory::Validation, QStringLiteral("username_required"),
+                 tr("Choose a username in Profile before adding a password."));
+        return;
+    }
+    beginGoogle(QStringLiteral("set_password"), newPassword);
 }
 
-void AccountController::beginGoogle(const QString &purpose, const QString &username, const QString &newPassword) {
+void AccountController::beginGoogle(const QString &purpose, const QString &newPassword) {
     const bool setPassword = purpose == QLatin1String("set_password");
-    if (!m_googleAvailable || !m_googlePurpose.isEmpty() ||
-        (setPassword ? (m_mode != Mode::SignedIn || !m_googlePasswordRequired)
-                     : (!m_refreshToken.isEmpty() || busy()))) {
+    if (!m_googlePurpose.isEmpty() ||
+        (setPassword ? (!m_googleAvailable || m_mode != Mode::SignedIn || !m_googlePasswordRequired)
+                     : (!m_googleContinueAvailable || !m_refreshToken.isEmpty() || busy()))) {
         setError(ErrorCategory::Unavailable, QStringLiteral("google_unavailable"),
                  tr("Google sign-in is unavailable right now."));
         return;
@@ -613,7 +614,6 @@ void AccountController::beginGoogle(const QString &purpose, const QString &usern
     }
     clearError();
     m_googlePurpose = purpose;
-    m_googleUsername = username;
     m_googleNewPassword = newPassword;
     track(m_client->startGoogle({
         {QStringLiteral("device_install_id"), deviceInstallId()},
@@ -641,10 +641,8 @@ void AccountController::handleGoogleStart(const AccountTransportReply &reply) {
     }
     m_googleSignIn->start(clientId, nonce, [this](QJsonObject proof, QString error) {
         const QString purpose = m_googlePurpose;
-        const QString username = m_googleUsername;
         const QString password = m_googleNewPassword;
         m_googlePurpose.clear();
-        m_googleUsername.clear();
         m_googleNewPassword.clear();
         if (!error.isEmpty()) {
             if (purpose != QLatin1String("set_password"))
@@ -652,8 +650,8 @@ void AccountController::handleGoogleStart(const AccountTransportReply &reply) {
             setError(ErrorCategory::Unavailable, QStringLiteral("google_incomplete"), error);
             return;
         }
-        proof.insert(QStringLiteral("username"), username);
-        proof.insert(QStringLiteral("new_password"), password);
+        if (purpose == QLatin1String("set_password"))
+            proof.insert(QStringLiteral("new_password"), password);
         proof.insert(QStringLiteral("device_install_id"), deviceInstallId());
         proof.insert(QStringLiteral("device_label"), deviceLabel());
         proof.insert(QStringLiteral("platform"), devicePlatform());
@@ -664,7 +662,6 @@ void AccountController::handleGoogleStart(const AccountTransportReply &reply) {
 void AccountController::clearGoogleRequest() {
     m_googleSignIn->cancel();
     m_googlePurpose.clear();
-    m_googleUsername.clear();
     m_googleNewPassword.clear();
 }
 
@@ -1094,17 +1091,24 @@ void AccountController::handleCompleted(
     switch (operation) {
     case AccountOperation::GoogleAvailability: {
         m_googleAvailabilityPending = false;
-        const bool available = isSuccess(reply) &&
+        m_googleAvailable = isSuccess(reply) &&
             reply.body.value(QStringLiteral("available")).toBool();
-        if (m_googleAvailable != available) {
-            m_googleAvailable = available;
-            emit googleAvailableChanged();
+        const bool canContinue = m_googleAvailable &&
+            reply.body.value(QStringLiteral("continue_available")).toBool() &&
+            reply.body.value(QStringLiteral("supports_unselected_username")).toBool();
+        if (m_googleContinueAvailable != canContinue) {
+            m_googleContinueAvailable = canContinue;
+            emit googleContinueAvailableChanged();
         }
         return;
     }
 
     case AccountOperation::GoogleStart:
         handleGoogleStart(reply);
+        return;
+
+    case AccountOperation::GoogleContinue:
+        handleSignInReply(reply, reply.statusCode == 201);
         return;
 
     case AccountOperation::CreateAccount:
@@ -1321,16 +1325,7 @@ void AccountController::handleCompleted(
     case AccountOperation::GetProfile:
     case AccountOperation::SetNewDeviceProtection:
         if (isSuccess(reply)) {
-            if (reply.body.contains(QStringLiteral("username"))) {
-                setUsername(
-                    reply.body
-                        .value(QStringLiteral("username"))
-                        .toString());
-            }
-            if (reply.body.contains(QStringLiteral("builtin_avatar_id"))
-                || reply.body.contains(QStringLiteral("avatar_id"))) {
-                setAvatarId(accountAvatarId(reply.body));
-            }
+            updateAccountIdentity(reply.body);
             setGooglePasswordRequired(reply.body.value(
                 QStringLiteral("google_password_required")).toBool());
             if (reply.body.contains(
@@ -1350,14 +1345,9 @@ void AccountController::handleCompleted(
 
     case AccountOperation::RenameUsername:
         if (isSuccess(reply)) {
-            if (reply.body.contains(QStringLiteral("username")))
-                setUsername(reply.body.value(QStringLiteral("username")).toString());
-            else
+            updateAccountIdentity(reply.body);
+            if (!reply.body.contains(QStringLiteral("username")))
                 refreshProfile();
-            if (reply.body.contains(QStringLiteral("builtin_avatar_id"))
-                || reply.body.contains(QStringLiteral("avatar_id"))) {
-                setAvatarId(accountAvatarId(reply.body));
-            }
             emit usernameRenameSucceeded();
             return;
         }
@@ -1368,14 +1358,10 @@ void AccountController::handleCompleted(
 
     case AccountOperation::SetBuiltinAvatar:
         if (isSuccess(reply)) {
-            if (reply.body.contains(QStringLiteral("username")))
-                setUsername(reply.body.value(QStringLiteral("username")).toString());
-            if (reply.body.contains(QStringLiteral("builtin_avatar_id"))
-                || reply.body.contains(QStringLiteral("avatar_id"))) {
-                setAvatarId(accountAvatarId(reply.body));
-            } else {
+            updateAccountIdentity(reply.body);
+            if (!reply.body.contains(QStringLiteral("builtin_avatar_id"))
+                && !reply.body.contains(QStringLiteral("avatar_id")))
                 refreshProfile();
-            }
             emit builtinAvatarChangeSucceeded();
             return;
         }
@@ -1718,9 +1704,9 @@ bool AccountController::adoptSession(
         .value(QStringLiteral("id"))
         .toString()
         .trimmed();
-    const QString username = accountObject
-        .value(QStringLiteral("username"))
-        .toString();
+    const auto usernameValue = accountObject.value(QStringLiteral("username"));
+    const QString username = usernameValue.toString();
+    const bool usernameUnselected = accountObject.value(QStringLiteral("username_unselected")).toBool();
 
     const QByteArray accessToken = sessionObject
         .value(QStringLiteral("access_token"))
@@ -1736,7 +1722,8 @@ bool AccountController::adoptSession(
 
     if (accountId.isEmpty()
         || deviceId.isEmpty()
-        || username.trimmed().isEmpty()
+        || !usernameValue.isString()
+        || username.trimmed().isEmpty() != usernameUnselected
         || accessToken.isEmpty()
         || refreshToken.isEmpty()
         || accessExpiresAt.trimmed().isEmpty()) {
@@ -1888,11 +1875,14 @@ void AccountController::handleCreateAccountReply(
             QStringLiteral(
                 "The account session could not be stored securely."),
             true);
+        return;
     }
+    emit accountCreatedForOnboarding();
 }
 
 void AccountController::handleSignInReply(
-    const AccountTransportReply &reply) {
+    const AccountTransportReply &reply,
+    bool accountCreated) {
     if (!isSuccess(reply)) {
         setMode(Mode::SignedOut);
         setErrorFromReply(reply);
@@ -1931,7 +1921,7 @@ void AccountController::handleSignInReply(
 
     if (!prepareProfileForSession(
             sessionObject,
-            false)) {
+            accountCreated)) {
         return;
     }
 
@@ -1942,6 +1932,10 @@ void AccountController::handleSignInReply(
             QStringLiteral(
                 "The account session could not be stored securely."),
             true);
+        return;
+    }
+    if (accountCreated) {
+        emit accountCreatedForOnboarding();
     }
 }
 
@@ -2192,6 +2186,21 @@ void AccountController::setUsername(
 
     m_username = username;
     emit usernameChanged();
+}
+
+void AccountController::updateAccountIdentity(const QJsonObject &account) {
+    const QString previousUsername = m_username;
+    const QString previousAvatar = m_avatarId;
+    const auto usernameValue = account.value(QStringLiteral("username"));
+    if (account.value(QStringLiteral("username_unselected")).toBool())
+        setUsername(QString());
+    else if (usernameValue.isString() && !usernameValue.toString().trimmed().isEmpty())
+        setUsername(usernameValue.toString());
+    if (account.contains(QStringLiteral("builtin_avatar_id"))
+        || account.contains(QStringLiteral("avatar_id")))
+        setAvatarId(accountAvatarId(account));
+    if (!m_accountId.isEmpty() && (m_username != previousUsername || m_avatarId != previousAvatar))
+        m_bootstrapStore->setRememberedIdentity(m_accountId, m_username, m_avatarId);
 }
 
 void AccountController::setAvatarId(
@@ -2834,6 +2843,7 @@ bool AccountController::operationRequiresActiveSession(
 
     case AccountOperation::GoogleAvailability:
     case AccountOperation::GoogleStart:
+    case AccountOperation::GoogleContinue:
     case AccountOperation::CreateAccount:
     case AccountOperation::SignIn:
     case AccountOperation::RefreshSession:

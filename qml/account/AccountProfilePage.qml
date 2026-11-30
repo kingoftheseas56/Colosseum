@@ -22,7 +22,7 @@ Item {
     property bool avatarRequestPending: false
     property string operationErrorMessage: ""
 
-    readonly property string currentUsername: controller ? controller.username : ""
+    readonly property string currentUsername: controller && controller.username || ""
     readonly property string persistedAvatarId: normalizedAvatarId(
         controller && controller.avatarId !== undefined ? controller.avatarId : "")
     readonly property bool usernameDirty: usernameDraft !== usernameBaseline
@@ -70,7 +70,7 @@ Item {
 
     function usernameInitial() {
         const value = currentUsername.trim()
-        return value.length > 0 ? value.charAt(0).toUpperCase() : "?"
+        return value.charAt(0).toUpperCase()
     }
 
     function avatarLabel(value) {
@@ -80,7 +80,7 @@ Item {
         case "book": return qsTr("Book")
         case "screen": return qsTr("Screen")
         case "panels": return qsTr("Panels")
-        default: return qsTr("Initial")
+        default: return currentUsername.length > 0 ? qsTr("Initial") : qsTr("Profile")
         }
     }
 
@@ -326,7 +326,8 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: root.currentUsername || qsTr("Colosseum account")
+                            objectName: "accountProfileDisplayName"
+                            text: root.currentUsername || qsTr("Your account")
                             color: theme.ink
                             font.family: theme.ui
                             font.pixelSize: pageColumn.width < 380 ? 18 : 23
@@ -370,7 +371,7 @@ Item {
                     Repeater {
                         id: avatarRepeater
                         model: [
-                            { id: "initial", label: qsTr("Initial") },
+                            { id: "initial", label: root.avatarLabel("initial") },
                             { id: "laurel", label: qsTr("Laurel") },
                             { id: "column", label: qsTr("Column") },
                             { id: "book", label: qsTr("Book") },
@@ -452,6 +453,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     label: qsTr("Username")
+                    placeholderText: root.currentUsername.length === 0 ? qsTr("Choose a username") : ""
                     text: root.usernameDraft
                     enabled: root.controller && root.controller.mode === "signedIn" && !root.usernameRequestPending
                     controlObjectName: "accountProfileUsername"
@@ -469,7 +471,8 @@ Item {
                 AccountButton {
                     Layout.alignment: usernameForm.columns === 1 ? Qt.AlignLeft : Qt.AlignBottom
                     Layout.preferredWidth: Math.min(implicitWidth, usernameForm.width)
-                    text: root.usernameRequestPending ? qsTr("Saving…") : qsTr("Save changes")
+                    text: root.usernameRequestPending ? qsTr("Saving…")
+                        : root.currentUsername.length === 0 ? qsTr("Choose username") : qsTr("Save changes")
                     variant: root.saveEnabled ? "primary" : "secondary"
                     enabled: root.saveEnabled
                     onClicked: root.saveUsername()

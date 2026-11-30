@@ -8089,6 +8089,9 @@ Window {
         recoveryPresenter: typeof AccountRecoveryPresenter !== "undefined" ? AccountRecoveryPresenter : null
         backdrop: wall
         onTheatreSyncSettingsRequested: Qt.callLater(win.openTheatreSyncFromAccount)
+        onTheatreProviderRequested: function(provider) {
+            Qt.callLater(win.openStremioSyncPanel, provider === "nuvio")
+        }
     }
 
     // One shell-wide cover turns the full-monitor geometry jump into a deliberate beat.

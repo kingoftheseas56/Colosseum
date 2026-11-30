@@ -23,6 +23,7 @@ Item {
     signal trackersRequested()
     signal wallpaperRequested()
 
+    readonly property string accountUsername: controller && controller.username || ""
     readonly property bool accountPresent: controller
         && (controller.mode === "signedIn" || controller.mode === "offline")
     readonly property bool localDevice: controller && controller.mode === "localOnly"
@@ -248,7 +249,7 @@ Item {
                         height: 23
                         visible: root.accountPresent
                         avatarId: root.controller && root.controller.avatarId || "initial"
-                        initial: root.initial
+                        initial: root.accountUsername.length > 0 ? root.initial : ""
                         strokeColor: theme.gold
                     }
                 }
@@ -259,7 +260,8 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         objectName: "accountFlyoutUsername"
-                        text: root.accountPresent ? root.controller.username : qsTr("Colosseum account")
+                        text: root.accountPresent ? (root.accountUsername || qsTr("Your account"))
+                                                   : qsTr("Colosseum account")
                         color: theme.ink
                         font.family: theme.ui
                         font.pixelSize: 15

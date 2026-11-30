@@ -63,6 +63,16 @@ TestCase {
         compare(flyout.visible, false)
     }
 
+    function test_unnamed_account_uses_neutral_label() {
+        mockController.mode = "signedIn"
+        mockController.username = ""
+        compare(findChild(flyout, "accountFlyoutUsername").text, "Your account")
+
+        mockController.username = "user_abcdefghijklmnopqrs"
+        compare(findChild(flyout, "accountFlyoutUsername").text, mockController.username)
+        mockController.username = "Synthetic"
+    }
+
     function test_accountModesUnchanged_data() { return [{tag:"signedIn", mode:"signedIn"}, {tag:"offline", mode:"offline"}] }
     function test_accountModesUnchanged(data) {
         mockController.mode = data.mode; flyout.close(); flyout.open(); wait(20)

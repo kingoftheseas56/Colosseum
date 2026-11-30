@@ -25,9 +25,11 @@ Item {
         && controller.accountFeaturesAvailable !== false
         && (stremioAvailable || nuvioAvailable)
 
-    property string routeName: "welcome"
+    property string routeName: "signIn"
     property string theatreReturnRoute: "welcome"
+    property bool postSignupTheatrePending: false
     signal theatreSyncSettingsRequested()
+    signal theatreProviderRequested(string provider)
     readonly property bool presenterActive:
         recoveryPresenter ? recoveryPresenter.active === true : false
     readonly property string controllerMode:
@@ -54,7 +56,7 @@ Item {
         if (controller.mode === "signedOut"
             || controller.mode === "authenticating"
             || controller.mode === "error") {
-            return controller.onboardingRequired ? "welcome" : "signIn"
+            return "signIn"
         }
 
         return routeName
@@ -68,6 +70,11 @@ Item {
 
         if (controllerMode === "awaitingDeviceApproval") {
             routeName = "deviceApproval"
+            return
+        }
+
+        if (postSignupTheatrePending && controllerMode === "signedIn") {
+            routeName = "postSignupTheatre"
             return
         }
 
@@ -129,7 +136,16 @@ Item {
 
     Connections {
         target: root.controller
+        ignoreUnknownSignals: true
+        function onAccountCreatedForOnboarding() {
+            if (root.stremioAvailable || root.nuvioAvailable) {
+                root.postSignupTheatrePending = true
+                root.synchronizeRoute(false)
+            }
+        }
         function onModeChanged() {
+            if (root.controllerMode !== "signedIn")
+                root.postSignupTheatrePending = false
             if (root.controller
                 && (root.controller.mode === "signedIn"
                     || root.controller.mode === "localOnly"
@@ -160,6 +176,8 @@ Item {
         active: true
         sourceComponent: {
             switch (root.routeName) {
+            case "postSignupTheatre":
+                return postSignupTheatreComponent
             case "theatreSync":
                 return theatreSyncComponent
             case "signIn":
@@ -217,14 +235,32 @@ Item {
     }
 
     Component {
+        id: postSignupTheatreComponent
+
+        AccountTheatreSync {
+            backdrop: root.backdrop
+            nuvioAccount: root.nuvioAccount
+            stremioActions: root.stremioActions
+            stremioAvailable: root.stremioAvailable
+            postSignup: true
+            onCancelRequested: {
+                root.routeName = "signIn"
+                root.postSignupTheatrePending = false
+            }
+            onProviderRequested: function(provider) {
+                root.routeName = "signIn"
+                root.postSignupTheatrePending = false
+                root.theatreProviderRequested(provider)
+            }
+        }
+    }
+
+    Component {
         id: signInComponent
 
         AccountSignIn {
             controller: root.controller
             backdrop: root.backdrop
-            stremioAvailable: root.theatreSyncAvailable && root.stremioAvailable
-            nuvioAvailable: root.theatreSyncAvailable && root.nuvioAvailable
-            onTheatreSyncRequested: root.goTheatreSync()
             onForgotPasswordRequested: root.goRecovery()
             onCreateAccountRequested: root.goCreate()
         }

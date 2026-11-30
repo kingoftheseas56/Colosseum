@@ -14,6 +14,7 @@ Item {
     property real topInset: 74
     property Item focusReturnItem: null
     signal theatreSyncSettingsRequested()
+    signal theatreProviderRequested(string provider)
 
     // No-account edition gate: accountFeaturesAvailable === false hides the
     // welcome/sign-in/registration cover — the native side settles local-only
@@ -26,6 +27,7 @@ Item {
         ? controller.mode === "error"
         : (controller.signOutSyncWarningPending
            || recoveryPresenter.active
+           || onboarding.postSignupTheatrePending
            || controller.mode === "signedOut"
            || controller.mode === "authenticating"
            || controller.mode === "awaitingDeviceApproval"
@@ -113,6 +115,7 @@ Item {
         recoveryPresenter: root.recoveryPresenter
         backdrop: root.backdrop
         onTheatreSyncSettingsRequested: root.theatreSyncSettingsRequested()
+        onTheatreProviderRequested: function(provider) { root.theatreProviderRequested(provider) }
         visible:
             !root.controller.signOutSyncWarningPending
         z: 1

@@ -26,11 +26,12 @@ class AccountController final : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(QString mode READ mode NOTIFY modeChanged)
-    Q_PROPERTY(bool googleAvailable READ googleAvailable NOTIFY googleAvailableChanged)
+    Q_PROPERTY(bool googleContinueAvailable READ googleContinueAvailable NOTIFY googleContinueAvailableChanged)
     Q_PROPERTY(bool googlePasswordRequired READ googlePasswordRequired NOTIFY googlePasswordRequiredChanged)
     Q_PROPERTY(QString syncState READ syncState NOTIFY syncStateChanged)
     Q_PROPERTY(QString restoreStage READ restoreStage NOTIFY restoreStageChanged)
     Q_PROPERTY(QString username READ username NOTIFY usernameChanged)
+    Q_PROPERTY(bool usernameUnselected READ usernameUnselected NOTIFY usernameChanged)
     Q_PROPERTY(QString avatarId READ avatarId NOTIFY avatarIdChanged)
     Q_PROPERTY(bool onboardingRequired READ onboardingRequired NOTIFY onboardingRequiredChanged)
     Q_PROPERTY(int deviceCount READ deviceCount NOTIFY deviceCountChanged)
@@ -137,8 +138,9 @@ public:
     QString lastErrorCode() const;
     QString lastErrorMessage() const;
     bool busy() const;
-    bool googleAvailable() const { return m_googleAvailable; }
+    bool googleContinueAvailable() const { return m_googleContinueAvailable; }
     bool googlePasswordRequired() const { return m_googlePasswordRequired; }
+    bool usernameUnselected() const { return m_username.isEmpty(); }
 
     // Native-only identity used by later ProfileContext composition.
     QString accountId() const;
@@ -172,8 +174,7 @@ public:
         const QString &password);
 
     Q_INVOKABLE void refreshGoogleAvailability();
-    Q_INVOKABLE void createGoogleAccount(const QString &username);
-    Q_INVOKABLE void signInWithGoogle();
+    Q_INVOKABLE void continueWithGoogle();
     Q_INVOKABLE void addGoogleAccountPassword(const QString &newPassword);
     Q_INVOKABLE void pollPendingChallenge();
     Q_INVOKABLE void cancelPendingAuthentication();
@@ -219,7 +220,7 @@ public:
 
 signals:
     void modeChanged();
-    void googleAvailableChanged();
+    void googleContinueAvailableChanged();
     void googlePasswordRequiredChanged();
     void syncStateChanged();
     void restoreStageChanged();
@@ -237,6 +238,7 @@ signals:
 
     void signedIn();
     void accountProfileReadyForSync();
+    void accountCreatedForOnboarding();
     void signedOut();
     void currentDeviceLocked();
     void passwordChangeSucceeded();
@@ -279,7 +281,7 @@ private:
         Everywhere
     };
 
-    void beginGoogle(const QString &purpose, const QString &username, const QString &newPassword);
+    void beginGoogle(const QString &purpose, const QString &newPassword);
     void handleGoogleStart(const AccountTransportReply &reply);
     void setGooglePasswordRequired(bool required);
     void clearGoogleRequest();
@@ -307,7 +309,7 @@ private:
     void revokeSessionObjectBestEffort(const QJsonObject &sessionObject);
 
     void handleCreateAccountReply(const AccountTransportReply &reply);
-    void handleSignInReply(const AccountTransportReply &reply);
+    void handleSignInReply(const AccountTransportReply &reply, bool accountCreated = false);
     void handleRefreshReply(const AccountTransportReply &reply);
     void handleDeviceChallengePollReply(const AccountTransportReply &reply);
     void handleTrustedRecoveryPollReply(const AccountTransportReply &reply);
@@ -316,6 +318,7 @@ private:
     void setSyncStateValue(SyncState state);
     void setRestoreStageValue(RestoreStage stage);
     void setUsername(const QString &username);
+    void updateAccountIdentity(const QJsonObject &account);
     void setAvatarId(const QString &avatarId);
     void completeOnboarding();
     void setDeviceCount(int count);
@@ -415,10 +418,10 @@ private:
 
     GoogleSignIn *m_googleSignIn = nullptr;
     bool m_googleAvailable = false;
+    bool m_googleContinueAvailable = false;
     bool m_googlePasswordRequired = false;
     bool m_googleAvailabilityPending = false;
     QString m_googlePurpose;
-    QString m_googleUsername;
     QString m_googleNewPassword;
     quint64 m_generation = 1;
     QHash<quint64, quint64> m_requestGenerations;

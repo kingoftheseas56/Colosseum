@@ -33,7 +33,9 @@ Item {
     readonly property bool passwordMatches: newPasswordField.text === confirmPasswordField.text
     readonly property bool addingGooglePassword: controller
         && controller.googlePasswordRequired === true
+    readonly property bool needsUsername: addingGooglePassword && !controller.username
     readonly property bool passwordFormValid: signedIn
+        && !needsUsername
         && (addingGooglePassword || currentPasswordField.text.length > 0)
         && newPasswordCount >= 8
         && newPasswordCount <= 128
@@ -818,8 +820,10 @@ Item {
 
                                 Text {
                                     width: parent.width
-                                    text: root.addingGooglePassword
-                                        ? qsTr("Add a Colosseum password for recovery and account security settings.")
+                                    text: root.needsUsername
+                                        ? qsTr("Choose a username in Profile before adding a Colosseum password.")
+                                        : root.addingGooglePassword
+                                        ? qsTr("Add a Colosseum password to sign in with your username and generate a recovery key.")
                                         : qsTr("Change the password used to sign in to this Colosseum account.")
                                     color: theme.inkDimmer
                                     font.family: theme.ui
@@ -840,7 +844,7 @@ Item {
                             width: 88
                             height: 34
                             text: root.addingGooglePassword ? qsTr("Add") : qsTr("Change")
-                            enabled: root.signedIn && !root.passwordRequestPending
+                            enabled: root.signedIn && !root.needsUsername && !root.passwordRequestPending
                             onClicked: {
                                 if (root.addingGooglePassword)
                                     root.controller.refreshGoogleAvailability()

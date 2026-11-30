@@ -334,15 +334,30 @@ Rectangle {
                         wrapMode: Text.WordWrap
                     }
 
-                    Text {
-                        objectName: "accountCenterUsername"
+                    Row {
                         width: parent.width
                         visible: root.accountPresent && !root.feriaOnly
-                        text: root.accountPresent ? root.controller.username : ""
-                        color: theme.inkDimmer
-                        font.family: theme.ui
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
+                        spacing: 5
+                        readonly property string username: root.controller && root.controller.username || ""
+
+                        AccountAvatarGlyph {
+                            id: profileGlyph
+                            width: 14
+                            height: width
+                            visible: parent.username.length === 0
+                            initial: ""
+                            strokeColor: theme.inkDimmer
+                        }
+
+                        Text {
+                            objectName: "accountCenterUsername"
+                            width: parent.width - (profileGlyph.visible ? profileGlyph.width + parent.spacing : 0)
+                            text: parent.username || qsTr("Your account")
+                            color: theme.inkDimmer
+                            font.family: theme.ui
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
                     }
                 }
 

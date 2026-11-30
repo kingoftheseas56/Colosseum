@@ -15,10 +15,8 @@ AccountPageFrame {
             controller.refreshGoogleAvailability()
     }
 
-    eyebrow: "COLOSSEUM · ACCOUNT"
-    headline: "Create your account."
-    detail: "Keep your Collection, progress, reader setup, preferences, and other personal Colosseum state with you across devices."
-    panelWidth: 560
+    centeredCredentials: true
+    panelWidth: 388
 
     signal signInRequested()
 
@@ -70,19 +68,24 @@ AccountPageFrame {
             controller.createAccount(username, passwordField.text)
     }
 
-    AccountPanelHeader {
-        kicker: "CREATE ACCOUNT"
-        title: "Choose your login"
-        copy: "No email or phone number required."
+    AccountCredentialHeader {
+        width: parent.width
+        displayFamily: root.credentialFont
+        signingUp: true
+        signInObjectName: "accountCreateSignIn"
+        onSignInRequested: {
+            root.clearSecrets()
+            root.signInRequested()
+        }
     }
 
-    Item { width: 1; height: 24 }
+    Item { width: 1; height: 18 }
 
     AccountField {
         id: usernameField
+        uiFamily: root.credentialUiFont
         width: parent.width
         label: "Username"
-        hint: "This is also your Colosseum handle."
         placeholderText: "Choose a username"
         controlObjectName: "accountCreateUsername"
         maximumLength: 24
@@ -90,32 +93,11 @@ AccountPageFrame {
         onAccepted: passwordField.forceInputFocus()
     }
 
-    Item { width: 1; height: 12; visible: googleCreate.visible }
-
-    AccountButton {
-        id: googleCreate
-        objectName: "accountCreateGoogle"
-        width: parent.width
-        visible: root.controller && root.controller.googleAvailable === true
-        enabled: visible && !root.controller.busy
-        text: qsTr("Continue with Google")
-        onClicked: {
-            root.validationMessage = ""
-            const username = usernameField.text.trim()
-            if (!root.usernameValid(username)) {
-                root.validationMessage = qsTr("Choose a Colosseum username with 3–24 letters, numbers, or underscores.")
-                usernameField.forceInputFocus()
-                return
-            }
-            root.clearSecrets()
-            root.controller.createGoogleAccount(username)
-        }
-    }
-
     Item { width: 1; height: 16 }
 
     AccountField {
         id: passwordField
+        uiFamily: root.credentialUiFont
         width: parent.width
         label: "Password"
         placeholderText: "Create a password"
@@ -129,6 +111,7 @@ AccountPageFrame {
 
     AccountField {
         id: confirmField
+        uiFamily: root.credentialUiFont
         width: parent.width
         label: "Confirm password"
         placeholderText: "Enter it again"
@@ -159,33 +142,27 @@ AccountPageFrame {
     AccountButton {
         objectName: "accountCreateSubmit"
         width: parent.width
-        text: root.controller && root.controller.busy ? "Creating account…" : "Create account"
+        text: root.controller && root.controller.busy ? qsTr("Signing up…") : qsTr("Sign up")
         variant: "primary"
+        displayFamily: root.credentialFont
         enabled: !root.controller || !root.controller.busy
         onClicked: root.submit()
     }
 
-    Item { width: 1; height: 18 }
+    Item { width: 1; height: 12; visible: googleContinue.visible }
 
-    Text {
+    AccountProviderChoices {
+        id: googleContinue
         width: parent.width
-        text: "or"
-        color: dividerTheme.inkDimmer
-        font.family: dividerTheme.ui
-        font.pixelSize: 11
-        horizontalAlignment: Text.AlignHCenter
-        Theme { id: dividerTheme }
-    }
-
-    Item { width: 1; height: 14 }
-
-    AccountButton {
-        objectName: "accountCreateSignIn"
-        width: parent.width
-        text: "Already have an account? Sign in"
-        onClicked: {
+        displayFamily: root.credentialFont
+        signingUp: true
+        googleAvailable: !!root.controller && root.controller.googleContinueAvailable === true
+        googleObjectName: "accountCreateGoogle"
+        enabled: !root.controller || !root.controller.busy
+        onGoogleRequested: {
+            root.validationMessage = ""
             root.clearSecrets()
-            root.signInRequested()
+            root.controller.continueWithGoogle()
         }
     }
 
@@ -194,8 +171,9 @@ AccountPageFrame {
     AccountButton {
         objectName: "accountCreateContinueLocal"
         width: parent.width
-        text: "Continue without account"
-        variant: "link"
+        text: qsTr("Continue without an account")
+        variant: "guest"
+        displayFamily: root.credentialFont
         onClicked: {
             root.clearSecrets()
             if (root.controller)
@@ -203,16 +181,4 @@ AccountPageFrame {
         }
     }
 
-    Item { width: 1; height: 20 }
-
-    Text {
-        width: parent.width
-        text: "Your recovery key is created after your account is created."
-        color: footerTheme.inkDimmer
-        font.family: footerTheme.ui
-        font.pixelSize: 11
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
-        Theme { id: footerTheme }
-    }
 }

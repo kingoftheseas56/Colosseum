@@ -145,9 +145,14 @@ TestCase {
         property string mode: "signedOut"
         property bool onboardingRequired: true
         property bool accountFeaturesAvailable: true
+        property bool googleContinueAvailable: true
+        property bool busy: false
+        property int googleContinues: 0
         property int continued: 0
         property int prepareCalls: 0
         property string lastErrorMessage: ""
+        signal accountCreatedForOnboarding()
+        function continueWithGoogle() { googleContinues++ }
 
         function prepareTheatreFirstRun() {
             prepareCalls++
@@ -174,7 +179,7 @@ TestCase {
     }
 
     SignalSpy { id: trackerSyncSpy; target: trackerPage; signalName: "mainSyncRequested" }
-    SignalSpy { id: returningSyncSpy; target: onboarding; signalName: "theatreSyncSettingsRequested" }
+    SignalSpy { id: providerSpy; target: onboarding; signalName: "theatreProviderRequested" }
 
     Colosseum.NuvioAccountFlow {
         id: flow
@@ -221,8 +226,9 @@ TestCase {
         onboardingController.mode = "signedOut"
         onboardingController.onboardingRequired = true
         onboardingController.accountFeaturesAvailable = true
-        returningSyncSpy.clear()
-        onboarding.routeName = "welcome"
+        onboardingController.googleContinues = 0
+        providerSpy.clear()
+        onboarding.routeName = "signIn"
         stremioActionsFixture.syncCalls = 0
         syncPanel.shown = false
         trackerSyncSpy.clear()
@@ -462,92 +468,53 @@ TestCase {
         compare(trackerSyncSpy.count, 1)
     }
 
-    function test_onboarding_picker_cancels_and_completes_stremio() {
-        accountFixture.available = false
-        const choice = findChild(onboarding, "accountWelcomeTheatreSync")
-        compare(onboarding.theatreSyncAvailable, true)
-        compare(onboarding.stremioFirstRunAvailable, true)
-        compare(choice.visible, true)
-        choice.chosen()
-        verify(findChild(onboarding, "accountTheatreChooseNuvio").visible)
-        findChild(onboarding, "accountTheatrePickerCancel").chosen()
-        compare(onboarding.routeName, "welcome")
+    function test_onboarding_starts_on_sign_in_with_independent_google_action() {
+        compare(onboarding.routeName, "signIn")
+        compare(findChild(onboarding, "accountSignInUsername").text, "")
+        compare(findChild(onboarding, "accountTheatreChooseStremio"), null)
 
-        findChild(onboarding, "accountWelcomeTheatreSync").chosen()
-        findChild(onboarding, "accountTheatreChooseStremio").chosen()
-        const stremioSignIn = findChild(onboarding, "stremioSyncPrimaryAction")
-        verify(stremioSignIn.visible)
-        verify(stremioSignIn.height > 0)
-        stremioSignIn.triggered()
-        compare(stremioActionsFixture.stremioImportPhase, "loading")
-        findChild(onboarding, "stremioCancelAction").triggered()
-        compare(stremioActionsFixture.stremioImportPhase, "idle")
-        compare(onboarding.routeName, "welcome")
+        const signInGoogle = findChild(onboarding, "accountSignInGoogle")
+        verify(signInGoogle && !signInGoogle.visible)
+        findChild(onboarding, "accountProviderOptions").clicked()
+        verify(signInGoogle.visible)
+        signInGoogle.chosen()
+        compare(onboardingController.googleContinues, 1)
 
-        findChild(onboarding, "accountWelcomeTheatreSync").chosen()
-        findChild(onboarding, "accountTheatreChooseStremio").chosen()
-        findChild(onboarding, "stremioSyncPrimaryAction").triggered()
-        stremioActionsFixture.stremioImportPhase = "preview"
-        findChild(onboarding, "stremioApplyImport").triggered()
-        compare(stremioActionsFixture.appliedAsFirstRun, true)
-        compare(findChild(onboarding, "stremioCancelAction").enabled, false)
-        compare(onboardingController.continued, 0)
-        stremioActionsFixture.stremioImportPhase = "done"
-        compare(onboardingController.continued, 1)
-        compare(onboarding.routeName, "welcome")
+        findChild(onboarding, "accountSignInCreate").clicked()
+        compare(onboarding.routeName, "create")
+        compare(findChild(onboarding, "accountCreateSubmit").text, "Sign up")
+        findChild(onboarding, "accountProviderOptions").clicked()
+        findChild(onboarding, "accountCreateGoogle").chosen()
+        compare(onboardingController.googleContinues, 2)
+        findChild(onboarding, "accountCreateSignIn").clicked()
+        compare(onboarding.routeName, "signIn")
     }
 
-    function test_first_run_sign_in_can_open_provider_picker_and_cancel_back() {
-        findChild(onboarding, "accountWelcomeSignIn").chosen()
-        const theatre = findChild(onboarding, "accountSignInTheatreSync")
-        verify(theatre && theatre.visible)
-        findChild(onboarding, "accountSignInPassword").text = "temporary-fixture-password"
-        theatre.chosen()
+    function test_first_account_offers_theatre_and_skips_into_colosseum() {
+        onboardingController.mode = "signedIn"
+        compare(onboarding.postSignupTheatrePending, false)
+        onboardingController.accountCreatedForOnboarding()
+        compare(onboarding.routeName, "postSignupTheatre")
         verify(findChild(onboarding, "accountTheatreChooseStremio").visible)
         verify(findChild(onboarding, "accountTheatreChooseNuvio").visible)
-        findChild(onboarding, "accountTheatrePickerCancel").chosen()
-        compare(onboarding.routeName, "signIn")
-        compare(findChild(onboarding, "accountSignInPassword").text, "")
-        compare(onboardingController.continued, 0)
-        compare(returningSyncSpy.count, 0)
+        findChild(onboarding, "accountTheatreSkip").clicked()
+        compare(onboarding.postSignupTheatrePending, false)
+        compare(onboardingController.mode, "signedIn")
+        compare(providerSpy.count, 0)
     }
 
-    function test_returning_sign_in_opens_settings_without_first_run() {
-        onboardingController.mode = "localOnly"
-        onboardingController.onboardingRequired = false
-        compare(onboarding.routeName, "welcome")
-
-        onboardingController.returnToSignIn()
-        compare(onboarding.routeName, "signIn")
-        findChild(onboarding, "accountSignInTheatreSync").chosen()
-        compare(returningSyncSpy.count, 1)
-        compare(onboardingController.mode, "localOnly")
-        compare(onboardingController.prepareCalls, 0)
-        compare(accountFixture.applyAsPrimary, false)
-    }
-
-    function test_onboarding_nuvio_confirms_before_continuing() {
-        findChild(onboarding, "accountWelcomeTheatreSync").chosen()
+    function test_first_account_opens_regular_theatre_connection() {
+        onboardingController.mode = "signedIn"
+        onboardingController.accountCreatedForOnboarding()
         findChild(onboarding, "accountTheatreChooseNuvio").chosen()
-        const email = findChild(onboarding, "nuvioEmail")
-        const password = findChild(onboarding, "nuvioPassword")
-        verify(email.visible)
-        verify(email.height > 0)
-        email.text = "reader@example.invalid"
-        password.text = "fixture-password"
-        findChild(onboarding, "nuvioSignIn").clicked()
-        findChild(onboarding, "nuvioProfile_3").clicked()
-        findChild(onboarding, "nuvioApplyImport").clicked()
-        compare(findChild(onboarding, "nuvioCancelImport").enabled, false)
-        compare(onboardingController.continued, 0)
-        accountFixture.phase = "done"
-        accountFixture.busy = false
-        compare(onboardingController.continued, 1)
-        compare(onboarding.routeName, "welcome")
+        compare(onboarding.postSignupTheatrePending, false)
+        compare(onboardingController.mode, "signedIn")
+        compare(providerSpy.count, 1)
+        compare(providerSpy.signalArguments[0][0], "nuvio")
     }
 
     function test_onboarding_hides_theatre_sync_for_local_only_edition() {
         onboardingController.accountFeaturesAvailable = false
-        compare(findChild(onboarding, "accountWelcomeTheatreSync").visible, false)
+        compare(findChild(onboarding, "accountTheatreChooseStremio"), null)
     }
 }

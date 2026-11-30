@@ -19,7 +19,7 @@ Item {
 
     Text {
         anchors.centerIn: parent
-        visible: root.avatarId === "initial"
+        visible: root.avatarId === "initial" && root.initial.length > 0
         text: root.initial
         color: root.strokeColor
         font.pixelSize: Math.max(10, root.glyphSize * 0.66)
@@ -31,8 +31,22 @@ Item {
         width: 32
         height: 32
         anchors.centerIn: parent
-        visible: root.avatarId !== "initial"
+        visible: root.avatarId !== "initial" || root.initial.length === 0
         scale: Math.min(root.width / 32, root.height / 32)
+
+        Shape {
+            anchors.fill: parent
+            visible: root.avatarId === "initial" && root.initial.length === 0
+
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: root.strokeColor
+                strokeWidth: root.strokeWidth
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M16 6a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM8 25v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2" }
+            }
+        }
 
         Shape {
             anchors.fill: parent

@@ -22,6 +22,8 @@ Item {
     property string validationMessage: ""
 
     readonly property bool signedIn: controller && controller.mode === "signedIn"
+    readonly property bool needsGooglePassword: controller && controller.googlePasswordRequired === true
+    readonly property bool needsUsername: needsGooglePassword && !controller.username
     readonly property bool compact: scroller.width < 820
 
     Theme { id: theme }
@@ -290,7 +292,7 @@ Item {
 
                         Text {
                             width: Math.min(parent.width, 610)
-                            text: qsTr("Your recovery key can reset your password if you lose access. Colosseum showed the current key once when it was created and does not keep it available for reveal here.")
+                            text: qsTr("A recovery key can reset your password if you lose access. Colosseum shows each key once, when you generate it.")
                             color: theme.inkDimmer
                             font.family: theme.ui
                             font.pixelSize: 12
@@ -385,7 +387,11 @@ Item {
 
                             Text {
                                 width: Math.min(parent.width, 620)
-                                text: qsTr("Generate a new recovery key if the old one is lost, exposed, or no longer somewhere you trust.")
+                                text: root.needsUsername
+                                    ? qsTr("Choose a username in Profile, then add a Colosseum password in Security.")
+                                    : root.needsGooglePassword
+                                    ? qsTr("Add a Colosseum password in Security to generate a recovery key.")
+                                    : qsTr("Generate a recovery key if you need one or want to replace an older key.")
                                 color: theme.inkDimmer
                                 font.family: theme.ui
                                 font.pixelSize: 11
@@ -405,7 +411,7 @@ Item {
                         y: root.compact ? replaceMain.height + 14 : 2
                         text: qsTr("Replace key")
                         visible: !root.replaceExpanded
-                        enabled: root.signedIn && !root.requestPending
+                        enabled: root.signedIn && !root.needsGooglePassword && !root.requestPending
                         Accessible.name: qsTr("Replace recovery key")
                         onClicked: root.beginReplacement()
                     }

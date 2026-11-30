@@ -2848,7 +2848,7 @@ target_link_libraries(tst_account_identity PRIVATE
     Qt6::Network
     Qt6::Test)
 if(WIN32)
-    target_link_libraries(tst_account_identity PRIVATE Advapi32)
+    target_link_libraries(tst_account_identity PRIVATE Qt6::Gui Advapi32)
 endif()
 set_target_properties(tst_account_identity PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
@@ -3133,7 +3133,7 @@ target_link_libraries(tst_account_onboarding PRIVATE
     Qt6::Core
     Qt6::Test)
 if(WIN32)
-    target_link_libraries(tst_account_onboarding PRIVATE User32)
+    target_link_libraries(tst_account_onboarding PRIVATE Qt6::Gui Qt6::Network User32)
 endif()
 set_target_properties(tst_account_onboarding PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
@@ -3227,7 +3227,7 @@ target_link_libraries(tst_no_account_edition PRIVATE
     Qt6::Sql
     Qt6::Test)
 if(WIN32)
-    target_link_libraries(tst_no_account_edition PRIVATE User32)
+    target_link_libraries(tst_no_account_edition PRIVATE Qt6::Gui Qt6::Network User32)
 endif()
 set_target_properties(tst_no_account_edition PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")

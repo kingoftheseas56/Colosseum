@@ -1,7 +1,7 @@
 // PRE-FLIGHT DRAFT STATUS: uncompiled / untested / unexecuted / unadopted / unverified.
 
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import ".."
 
 Item {
@@ -12,6 +12,7 @@ Item {
     property string placeholderText: ""
     property bool password: false
     property bool reveal: false
+    property string uiFamily: theme.ui
     property alias text: field.text
     property alias inputMethodHints: field.inputMethodHints
     property alias maximumLength: field.maximumLength
@@ -33,7 +34,7 @@ Item {
         anchors.top: parent.top
         text: root.label
         color: theme.inkDim
-        font.family: theme.ui
+        font.family: root.uiFamily
         font.pixelSize: theme.fontSize(12)
         font.weight: Font.DemiBold
     }
@@ -47,7 +48,7 @@ Item {
         visible: root.hint.length > 0
         text: root.hint
         color: theme.inkDimmer
-        font.family: theme.ui
+        font.family: root.uiFamily
         font.pixelSize: theme.fontSize(11)
         wrapMode: Text.WordWrap
     }
@@ -66,7 +67,7 @@ Item {
         color: theme.ink
         placeholderTextColor: theme.inkDimmer
         placeholderText: root.placeholderText
-        font.family: theme.ui
+        font.family: root.uiFamily
         font.pixelSize: theme.fontSize(13)
         echoMode: root.password && !root.reveal
             ? TextInput.Password
@@ -96,15 +97,19 @@ Item {
         height: 44
         flat: true
         focusPolicy: Qt.StrongFocus
-        Accessible.name: root.reveal ? "Hide password" : "Show password"
+        Accessible.name: root.reveal ? qsTr("Hide password") : qsTr("Show password")
 
-        contentItem: Text {
-            text: root.reveal ? "○" : "◉"
-            color: revealButton.hovered ? theme.ink : theme.inkDimmer
-            font.family: theme.ui
-            font.pixelSize: theme.fontSize(15)
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Item {
+            Image {
+                anchors.centerIn: parent
+                width: 17
+                height: width
+                source: root.reveal ? "../../assets/icons/lucide/eye-off.svg" : "../../assets/icons/lucide/eye.svg"
+                sourceSize.width: 34
+                sourceSize.height: 34
+                opacity: revealButton.hovered ? 1 : 0.72
+                Accessible.ignored: true
+            }
         }
 
         background: Rectangle {

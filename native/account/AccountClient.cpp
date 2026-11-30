@@ -84,9 +84,10 @@ quint64 AccountClient::startGoogle(const QJsonObject &request) {
 
 quint64 AccountClient::finishGoogle(QJsonObject proof, const QString &purpose) {
     const bool setPassword = purpose == QLatin1String("set_password");
-    const AccountOperation operation = setPassword ? AccountOperation::ChangePassword
-        : purpose == QLatin1String("signup") ? AccountOperation::CreateAccount : AccountOperation::SignIn;
+    const AccountOperation operation = setPassword ? AccountOperation::ChangePassword : AccountOperation::GoogleContinue;
     proof.insert(QStringLiteral("purpose"), purpose);
+    if (!setPassword)
+        proof.insert(QStringLiteral("supports_unselected_username"), true);
     return send(operation, QByteArrayLiteral("POST"),
         setPassword ? QStringLiteral("/v1/password/google-setup") : QStringLiteral("/v1/google/finish"),
         proof, setPassword, kServerWakeTimeoutMs);
