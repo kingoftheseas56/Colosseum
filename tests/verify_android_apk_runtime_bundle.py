@@ -105,12 +105,28 @@ def runtime_manifest_failures(files: dict[str, bytes]) -> list[str]:
 
 def verify_elf_version_dependencies(data: bytes) -> None:
     """Read loader metadata through PT_LOAD, not potentially stale section headers."""
-    if data[:6] != b"\x7fELF\x02\x01":
-        raise ValueError("expected a little-endian ELF64 runtime library")
-    phoff = struct.unpack_from("<Q", data, 32)[0]
-    phsize, phcount = struct.unpack_from("<HH", data, 54)
-    headers = [struct.unpack_from("<IIQQQQQQ", data, phoff + i * phsize)
-               for i in range(phcount)]
+    if data[:6] == b"\x7fELF\x02\x01":
+        phoff = struct.unpack_from("<Q", data, 32)[0]
+        phsize, phcount = struct.unpack_from("<HH", data, 54)
+        phfmt, dynfmt = "<IIQQQQQQ", "<qQ"
+    elif data[:6] == b"\x7fELF\x01\x01":
+        phoff = struct.unpack_from("<I", data, 28)[0]
+        phsize, phcount = struct.unpack_from("<HH", data, 42)
+        phfmt, dynfmt = "<8I", "<iI"
+    else:
+        raise ValueError("expected a little-endian ELF32 or ELF64 runtime library")
+    if not phcount or phsize < struct.calcsize(phfmt) or phoff + phsize * phcount > len(data):
+        raise ValueError("invalid ELF program header table")
+    headers = []
+    for i in range(phcount):
+        header = struct.unpack_from(phfmt, data, phoff + i * phsize)
+        if data[4] == 1:
+            # ELF32 puts p_flags after p_memsz, ELF64 puts it after p_type.
+            t, off, va, pa, fs, ms, flags, align = header
+            header = (t, flags, off, va, pa, fs, ms, align)
+        if header[0] in (1, 2) and (header[2] + header[5] > len(data) or header[5] > header[6]):
+            raise ValueError("invalid ELF segment file range")
+        headers.append(header)
     for header in headers:
         if header[0] == 1 and header[7] > 1 and header[2] % header[7] != header[3] % header[7]:
             raise ValueError("PT_LOAD file/virtual offsets violate segment alignment; Android maps the wrong bytes")
@@ -124,8 +140,11 @@ def verify_elf_version_dependencies(data: bytes) -> None:
     dynamic = next(header for header in headers if header[0] == 2)
     tags = {}
     needed = []
-    for pos in range(dynamic[2], dynamic[2] + dynamic[5], 16):
-        tag, value = struct.unpack_from("<qQ", data, pos)
+    dynsize = struct.calcsize(dynfmt)
+    if dynamic[5] % dynsize:
+        raise ValueError("invalid dynamic table size")
+    for pos in range(dynamic[2], dynamic[2] + dynamic[5], dynsize):
+        tag, value = struct.unpack_from(dynfmt, data, pos)
         if tag == 0:
             break
         if tag == 1:

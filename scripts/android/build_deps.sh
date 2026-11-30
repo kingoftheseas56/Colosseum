@@ -65,6 +65,7 @@ LIBTORRENT_TGZ=$(fetch "https://github.com/arvidn/libtorrent/releases/download/v
 abi_triple() {
     case "$1" in
         arm64-v8a) echo aarch64-linux-android ;;
+        armeabi-v7a) echo armv7a-linux-androideabi ;;
         x86_64)    echo x86_64-linux-android ;;
         *) die "unsupported ABI: $1" ;;
     esac
@@ -72,7 +73,7 @@ abi_triple() {
 
 build_openssl() {  # abi prefix work
     local abi="$1" prefix="$2" work="$3" target
-    case "$abi" in arm64-v8a) target=android-arm64 ;; x86_64) target=android-x86_64 ;; esac
+    case "$abi" in arm64-v8a) target=android-arm64 ;; armeabi-v7a) target=android-arm ;; x86_64) target=android-x86_64 ;; esac
     log "$abi: OpenSSL $OPENSSL_VERSION"
     tar xzf "$OPENSSL_TGZ" -C "$work"
     (
@@ -99,10 +100,11 @@ build_openssl() {  # abi prefix work
 }
 
 build_boost() {  # abi prefix work
-    local abi="$1" prefix="$2" work="$3" triple arch abiflag
+    local abi="$1" prefix="$2" work="$3" triple arch abiflag address_model=64
     triple=$(abi_triple "$abi")
     case "$abi" in
         arm64-v8a) arch=arm; abiflag=aapcs ;;
+        armeabi-v7a) arch=arm; abiflag=aapcs; address_model=32 ;;
         x86_64)    arch=x86; abiflag=sysv ;;
     esac
     log "$abi: Boost $BOOST_VERSION (headers + filesystem)"
@@ -117,7 +119,7 @@ using clang : android : $TOOLCHAIN/bin/${triple}${API}-clang++ :
     <ranlib>$TOOLCHAIN/bin/llvm-ranlib ;
 EOF
         ./b2 -j"$JOBS" -q --user-config="$work/user-config.jam" \
-            toolset=clang-android target-os=android architecture="$arch" address-model=64 \
+            toolset=clang-android target-os=android architecture="$arch" address-model="$address_model" \
             abi="$abiflag" binary-format=elf \
             link=static runtime-link=shared threading=multi variant=release \
             cxxstd=17 cxxflags="-fPIC" \

@@ -14,6 +14,7 @@
 #   QT_ROOT                      aqt output dir              (default: $TOOLCHAIN/Qt)
 #   ANDROID_SDK_ROOT             SDK dir                     (default: $TOOLCHAIN/android-sdk)
 #   SKIP_QT=1 / SKIP_SDK=1       skip a component
+#   COLOSSEUM_ANDROID_QT_ARCHS    space-separated target kits (default: existing arm64/x86_64)
 #
 # Prints shell exports on success (also written to $TOOLCHAIN/env.sh).
 set -euo pipefail
@@ -81,7 +82,9 @@ if [[ "${SKIP_QT:-0}" != 1 ]]; then
         python3 -m pip install --quiet "aqtinstall==3.3.0"
     fi
     install_qt_kit linux desktop linux_gcc_64 gcc_64 bin/qmake
-    for arch in android_arm64_v8a android_x86_64; do
+    read -r -a target_archs <<< "${COLOSSEUM_ANDROID_QT_ARCHS:-android_arm64_v8a android_x86_64}"
+    for arch in "${target_archs[@]}"; do
+        case "$arch" in android_arm64_v8a|android_x86_64|android_armv7) ;; *) log "unsupported Qt target: $arch"; exit 2 ;; esac
         install_qt_kit all_os android "$arch" "$arch" bin/qt-cmake
     done
 fi

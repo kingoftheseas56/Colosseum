@@ -137,7 +137,39 @@ def has_jar_signatures(names: list[str]) -> bool:
     return False
 
 
-def _elf_receipt(name: str, blob: bytes) -> dict:
+def _elf_receipt(name: str, blob: bytes, abi: str = "arm64-v8a") -> dict:
+    if abi == "armeabi-v7a":
+        if len(blob) < 52 or blob[:6] != b"\x7fELF\x01\x01":
+            raise ValueError(f"{name} is not little-endian ELF32")
+        e_type, machine = struct.unpack_from("<HH", blob, 16)
+        flags = struct.unpack_from("<I", blob, 36)[0]
+        if e_type != 3 or machine != 40:
+            raise ValueError(f"{name} is not an ARM shared object")
+        if flags & 0xff000000 != 0x05000000 or flags & 0x400:
+            raise ValueError(f"{name} is not Android ARM EABI5 soft-float ABI")
+        phoff = struct.unpack_from("<I", blob, 28)[0]
+        phentsize, phnum = struct.unpack_from("<HH", blob, 42)
+        if phentsize < 32 or not phnum or phoff < 52 or phoff + phentsize * phnum > len(blob):
+            raise ValueError(f"{name} has invalid ELF32 program headers")
+        aligns = []
+        for i in range(phnum):
+            t, offset, vaddr, _, filesz, memsz, _, align = struct.unpack_from(
+                "<8I", blob, phoff + i * phentsize)
+            if t != 1:
+                continue
+            # 16 KiB Android page-size compatibility is a 64-bit requirement.
+            # The TCL is 32-bit; still require congruent, power-of-two >=4 KiB loads.
+            if align < 4096 or align & (align - 1) or offset % align != vaddr % align:
+                raise ValueError(f"{name} has invalid ARM32 PT_LOAD alignment")
+            if filesz > memsz or (filesz and offset + filesz > len(blob)):
+                raise ValueError(f"{name} has invalid ARM32 PT_LOAD file range")
+            aligns.append(align)
+        if not aligns:
+            raise ValueError(f"{name} lacks PT_LOAD segments")
+        return {"path": name, "bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest(),
+                "ptLoadAlignments": aligns}
+    if abi != "arm64-v8a":
+        raise ValueError(f"unsupported APK qualification ABI: {abi}")
     if len(blob) < 64 or blob[:4] != b"\x7fELF" or blob[4] != 2 or blob[5] != 1:
         raise ValueError(f"{name} is not little-endian ELF64")
     if struct.unpack_from("<H", blob, 18)[0] != 183:
@@ -221,7 +253,15 @@ def _elf_section_names(name: str, blob: bytes) -> list[bytes]:
 
 
 def inspect_apk(apk_path: str, engine_library: str | None = None,
-                require_unsigned: bool = False, require_stripped_app_libs: bool = False) -> dict:
+                require_unsigned: bool = False, require_stripped_app_libs: bool = False,
+                abi: str = "arm64-v8a") -> dict:
+    if abi not in ("arm64-v8a", "armeabi-v7a"):
+        raise ValueError(f"unsupported APK qualification ABI: {abi}")
+    if abi == "armeabi-v7a" and (engine_library or require_stripped_app_libs):
+        raise ValueError("ARM32 reduced-scope gate does not qualify the hardened engine or stripped release libraries")
+    engine_member = f"lib/{abi}/libnuvio_engine.so"
+    app_members = frozenset((f"lib/{abi}/libcolosseum_{abi}.so",
+                             f"lib/{abi}/libcolosseum_nuvio_host_{abi}.so"))
     path = Path(apk_path)
     data = path.read_bytes()
     _, cd_offset, _ = find_eocd(data)
@@ -242,22 +282,37 @@ def inspect_apk(apk_path: str, engine_library: str | None = None,
             abis, libs, app_library_blobs = set(), [], {}
             for info in infos:
                 if not info.filename.startswith("lib/"):
+                    if abi == "armeabi-v7a" and info.filename.endswith(".so"):
+                        raise ValueError(f"unexpected native library outside lib/: {info.filename}")
                     continue
                 parts = info.filename.split("/")
                 if len(parts) < 3 or not parts[1]:
                     raise ValueError(f"invalid native-library path: {info.filename}")
                 abis.add(parts[1])
-                if parts[1] != "arm64-v8a":
+                if parts[1] != abi:
                     raise ValueError(f"unexpected native ABI in APK: {parts[1]}")
                 if re.fullmatch(r"lib/[^/]+/[^/]+[.]so", info.filename):
                     blob = zf.read(info)
-                    libs.append(_elf_receipt(info.filename, blob))
-                    if info.filename in APP_NATIVE_LIBRARY_MEMBERS:
+                    libs.append(_elf_receipt(info.filename, blob, abi))
+                    if info.filename in app_members:
                         app_library_blobs[info.filename] = blob
+                    if abi == "armeabi-v7a":
+                        markers = (b"NUVIO_ANDROID_PROOF=", b"proofWorkerStarted",
+                                   b"proofWorkerFinished", b"__proofNativeCrash")
+                        if any(marker in blob for marker in markers):
+                            raise ValueError(f"proof hooks in normal ARM32 APK: {info.filename}")
+                elif abi == "armeabi-v7a" and not info.is_dir():
+                    raise ValueError(f"unexpected native member path: {info.filename}")
     except zipfile.BadZipFile as exc:
         raise ValueError(f"malformed APK ZIP: {exc}") from exc
-    if abis != {"arm64-v8a"} or not libs:
-        raise ValueError("APK must contain arm64-v8a native libraries only")
+    if abis != {abi} or not libs:
+        raise ValueError(f"APK must contain {abi} native libraries only")
+    if abi == "armeabi-v7a":
+        missing = sorted(app_members - app_library_blobs.keys())
+        if missing:
+            raise ValueError("APK lacks required app native library members: " + ", ".join(missing))
+        if any(item["path"] == engine_member for item in libs):
+            raise ValueError("unqualified hardened Nuvio engine in reduced-scope ARM32 APK")
     if require_stripped_app_libs:
         missing = sorted(APP_NATIVE_LIBRARY_MEMBERS - app_library_blobs.keys())
         if missing:
@@ -277,14 +332,14 @@ def inspect_apk(apk_path: str, engine_library: str | None = None,
         if not engine_path.is_file():
             raise ValueError("hardened Nuvio engine library is missing")
         engine_hash = hashlib.sha256(engine_path.read_bytes()).hexdigest()
-        packaged = next((item for item in libs if item["path"] == ENGINE_MEMBER), None)
+        packaged = next((item for item in libs if item["path"] == engine_member), None)
         if not packaged or packaged["sha256"] != engine_hash:
             raise ValueError("APK Nuvio engine member does not match the verified prefix")
-        engine = {"path": ENGINE_MEMBER, "sha256": engine_hash}
+        engine = {"path": engine_member, "sha256": engine_hash}
     return {
         "zipValid": True, "abis": sorted(abis), "nativeLibraries": libs,
         "engineNativeLibrary": engine,
-        "engineMemberPresent": any(item["path"] == ENGINE_MEMBER for item in libs),
+        "engineMemberPresent": any(item["path"] == engine_member for item in libs),
         "signingBlockPresent": signing_block, "jarSignatureMembersPresent": jar_signatures,
         "externalV4SignaturePresent": external_v4,
         # Observed signing state only; update compatibility requires the installed signer.
@@ -367,6 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     i = sub.add_parser("inspect")
     i.add_argument("--apk", required=True)
     i.add_argument("--engine-library")
+    i.add_argument("--abi", choices=("arm64-v8a", "armeabi-v7a"), default="arm64-v8a")
     i.add_argument("--require-unsigned", action="store_true")
     i.add_argument("--require-stripped-app-libs", action="store_true",
                    help="require both Colosseum app libraries and reject debug/static symbol sections")
@@ -388,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "inspect":
             result = inspect_apk(args.apk, args.engine_library, args.require_unsigned,
-                                 args.require_stripped_app_libs)
+                                 args.require_stripped_app_libs, args.abi)
         elif args.cmd == "identity":
             result = check_identity(parse_aapt_identity(Path(args.aapt_output).read_text(encoding="utf-8")),
                                     args.package, args.version_code, args.version_name)

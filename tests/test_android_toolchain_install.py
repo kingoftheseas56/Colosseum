@@ -73,6 +73,13 @@ for module in args[args.index("-m") + 1:]:
         self.assertEqual(0, self.run_installer().returncode)
         self.assertEqual(3, len(self.calls()))
 
+    def test_arm32_only_install_preserves_required_modules(self):
+        self.env["COLOSSEUM_ANDROID_QT_ARCHS"] = "android_armv7"
+        result = self.run_installer()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["linux_gcc_64", "android_armv7"], [call[4] for call in self.calls()])
+        self.assertTrue({"qtquick3d", "qtshadertools", "qtquicktimeline"} <= set(self.calls()[1]))
+
     def test_old_base_only_kits_are_repaired(self):
         for arch in ("gcc_64", "android_arm64_v8a", "android_x86_64"):
             directory = self.toolchain / "Qt/6.11.1" / arch / "bin"
