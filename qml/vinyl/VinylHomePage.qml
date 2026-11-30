@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "../CatalogueVisualMetrics.js" as Metrics
 
 Item {
     id: root
@@ -98,6 +99,12 @@ Item {
                 : emptyState.y + emptyState.implicitHeight + 24
 
     Theme { id: theme }
+    AdaptiveLayout {
+        id: adaptive
+        viewportWidth: root.width
+        desktopPresentation: adaptive.androidHost
+            && (!root.Window.window || root.Window.window.desktopPresentation !== false)
+    }
 
     Row {
         id: homeActions
@@ -258,7 +265,7 @@ Item {
     Column {
         id: shelves
         width: parent.width
-        spacing: 54
+        spacing: adaptive.phone ? 54 : Metrics.gallery.shelfGap
         visible: !root.showTastePicker && root.hasHomeRows
 
         Repeater {

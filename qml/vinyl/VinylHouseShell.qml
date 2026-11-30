@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import ".."
 import "../ScrollGlideRegistry.js" as ScrollGlides
+import "../CatalogueVisualMetrics.js" as Metrics
 
 WorldPage {
     id: root
@@ -296,6 +297,8 @@ WorldPage {
         visible: root.contentVisible
         width: parent.width
         readonly property bool compactIntro: root.shortDesktop && !hero.narrow
+        readonly property bool houseSpacing: root.currentTab === "home" && !root.listKey
+            && root.layoutClass !== "phone" && root.layoutClass !== "compact-phone"
         VinylWallpaperFrost {
             id: homeFrost
             wallpaper: root.wallpaperImage
@@ -375,7 +378,7 @@ WorldPage {
             onRadioRequested: item => root.worldData.radioHomeItem(item)
             onHideRequested: item => root.worldData.hideHomeItem(item)
         }
-        Item { width: 1; height: surface.compactIntro ? 4 : 30; visible: hero.visible && flowBar.visible }
+        Item { width: 1; height: surface.houseSpacing ? root.boardSectionSpacing : surface.compactIntro ? 4 : 30; visible: hero.visible && flowBar.visible }
         WorldTabBar {
             id: flowBar
             objectName: "vinylFlowTabs"
@@ -390,7 +393,7 @@ WorldPage {
             onTabRequested: tab => root.setTab(tab)
         }
         // Short windows: frosted Crate frames add 12 px; VinylCrate/VinylItemCard trim 4+4+4 inside the row.
-        Item { width: 1; height: surface.compactIntro ? 12 : 30; visible: crate.visible }
+        Item { width: 1; height: surface.houseSpacing ? root.boardSectionSpacing : surface.compactIntro ? 12 : 30; visible: crate.visible }
         VinylCrate {
             id: crate
             objectName: "vinylCrate"
@@ -409,7 +412,7 @@ WorldPage {
             onRadioRequested: item => root.worldData.radioHomeItem(item)
             onPinRequested: (item,pinned) => root.worldData.pinCrateItem(item,pinned)
         }
-        Item { width: 1; height: 30; visible: spin.visible }
+        Item { width: 1; height: surface.houseSpacing ? Metrics.gallery.shelfGap : 30; visible: spin.visible }
         VinylSpin {
             id: spin
             objectName: "vinylSpin"
@@ -426,7 +429,7 @@ WorldPage {
             onRadioRequested: item => root.worldData.radioHomeItem(item)
             onFeedbackRequested: (item,action) => root.worldData.feedbackHomeItem(item,action)
         }
-        Item { id: tabBodyGap; width: 1; height: 30; visible: flowBar.visible && body.visible && body.height > 0 }
+        Item { id: tabBodyGap; width: 1; height: surface.houseSpacing ? Metrics.gallery.shelfGap : 30; visible: flowBar.visible && body.visible && body.height > 0 }
         Item {
             id: body
             visible: root.navigationEnabled && !homeLoading.visible
@@ -443,7 +446,7 @@ WorldPage {
                 readonly property string rowKeys: (root.worldData.v1HomeRows || []).map(function(row){return row.homeKey || row.key;}).join(",")
                 width: parent.width
                 visible: !root.listKey && root.currentTab === "home"
-                spacing: 30
+                spacing: surface.houseSpacing ? Metrics.gallery.shelfGap : 30
                 onPositioningComplete: if (root.trackHomeLayout) {
                     surface.forceLayout();
                     root.updateHomeLayout();

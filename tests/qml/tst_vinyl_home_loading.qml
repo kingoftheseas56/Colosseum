@@ -345,4 +345,47 @@ TestCase {
             fixture.destroy();
         }
     }
+
+    function test_houseSpacing() {
+        var album = {id:"spacing-album",kind:"albums",title:"Album",artist:"Artist",cover:""};
+        var song = {id:"spacing-song",kind:"songs",title:"Song",artist:"Artist",cover:""};
+        var data = createTemporaryObject(dataFactory,test,{
+            homeStatus:"ready",crateItems:[album],spinSongs:[song],
+            heroSlides:[{kind:"topAlbum",item:album,sideItems:[]}],
+            v1HomeRows:[
+                {key:"v1:new-from-your-artists",homeKey:"new-from-your-artists",kind:"albums",title:"New",items:[album]},
+                {key:"v1:albums-for-you",homeKey:"albums-for-you",kind:"albums",title:"For you",items:[album]}
+            ]
+        });
+        verify(data);
+        var shell = createTemporaryObject(shellFactory,test,{
+            worldData:data,runtimeReady:true,hostReady:true,width:1280,height:900
+        });
+        verify(shell);
+        var hero=findChild(shell,"vinylHero"), tabs=findChild(shell,"vinylFlowTabs");
+        var crate=findChild(shell,"vinylCrate"), spin=findChild(shell,"vinylSpin");
+        var first=findChild(shell,"vinylHomeRow_new-from-your-artists");
+        var second=findChild(shell,"vinylHomeRow_albums-for-you");
+        verify(hero && tabs && crate && spin && first && second);
+        function gap(a,b) {
+            return b.mapToItem(shell,0,0).y-a.mapToItem(shell,0,a.height).y;
+        }
+        function checkGaps(intro,firstRow,rowGap) {
+            shell.finishPageLayout();
+            tryVerify(function(){return hero.visible && tabs.visible && crate.visible
+                && spin.visible && first.visible && second.visible;});
+            compare(gap(hero,tabs),intro,"hero to tabs");
+            compare(gap(tabs,crate),firstRow,"tabs to Crate");
+            compare(gap(crate,spin),rowGap,"Crate to Spin");
+            compare(gap(spin,first),rowGap,"Spin to first body shelf");
+            compare(gap(first,second),rowGap,"consecutive body shelves");
+        }
+        checkGaps(36,36,46);
+        shell.height=720;
+        checkGaps(36,36,46); // Hemanth's 1280x720 screen gets the mock's gaps too
+        shell.width=390;
+        shell.height=900;
+        compare(shell.layoutClass,"compact-phone");
+        checkGaps(30,30,30);
+    }
 }

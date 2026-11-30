@@ -363,4 +363,23 @@ TestCase {
         compare(probe.data.activatedItem.id,"radio-a",
             "mixes and radio cards must use the same worldData.activate path")
     }
+
+    function test_houseShelfSpacing() {
+        var album={id:"spacing-album",kind:"albums",title:"Album",cover:""};
+        var probe=createHomeProbe([
+            {key:"spacing-first",kind:"albums",title:"First",items:[album]},
+            {key:"spacing-second",kind:"albums",title:"Second",items:[album]}
+        ]);
+        var first=findChild(probe.home,"vinylHomeRow_spacing-first");
+        var second=findChild(probe.home,"vinylHomeRow_spacing-second");
+        verify(first && second);
+        function gap() {
+            first.parent.forceLayout();
+            return second.y-first.y-first.height;
+        }
+        probe.home.width=1280;
+        compare(gap(),46,"desktop shelf gap");
+        probe.home.width=390;
+        compare(gap(),54,"phone shelf gap remains unchanged");
+    }
 }
