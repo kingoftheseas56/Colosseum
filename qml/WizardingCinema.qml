@@ -173,6 +173,26 @@ Column {
                     }
                 }
                 Loader {
+                    active: !!slot.modelData.mark
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 9
+                    sourceComponent: Rectangle {
+                        implicitWidth: markText.implicitWidth + 12
+                        implicitHeight: markText.implicitHeight + 6
+                        radius: 3
+                        color: "#db1a1514"
+                        Text {
+                            id: markText
+                            anchors.centerIn: parent
+                            color: "#ede2d3"
+                            font.family: root.textFamily
+                            font.pixelSize: 11
+                            text: slot.modelData.mark || ""
+                        }
+                    }
+                }
+                Loader {
                     anchors.fill: parent
                     anchors.margins: 1
                     active: root.reelWear

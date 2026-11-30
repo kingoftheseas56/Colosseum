@@ -2,6 +2,16 @@
 
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
+    "James Bond": {
+        creator: "Ian Fleming",
+        synopsis: "Fleming’s first novel, Casino Royale, was published in 1953, a spy thriller which introduced James Bond to the world.",
+        sourceTitle: "Ian Fleming Publications · Ian Fleming"
+    },
+    "Studio Ghibli": {
+        creator: "Hayao Miyazaki, Isao Takahata and Toshio Suzuki",
+        synopsis: "Studio Ghibli is one of the most acclaimed and influential animation studios in the world.",
+        sourceTitle: "GKIDS · Studio Ghibli Collection"
+    },
     "Harry Potter": { creator: "J. K. Rowling" },
     "Slow Horses": { creator: "Mick Herron" },
     "Percy Jackson": { creator: "Rick Riordan" },
