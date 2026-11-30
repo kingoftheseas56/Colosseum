@@ -1,0 +1,866 @@
+{
+  "carousel-tt0088509.jpg": {
+    "cinemetaId": "tt0088509",
+    "identity": "https://v3-cinemeta.strem.io/meta/series/tt0088509.json",
+    "source": "https://images.metahub.space/background/medium/tt0088509/img"
+  },
+  "carousel-tt0121220.jpg": {
+    "cinemetaId": "tt0121220",
+    "identity": "https://v3-cinemeta.strem.io/meta/series/tt0121220.json",
+    "source": "https://images.metahub.space/background/medium/tt0121220/img"
+  },
+  "carousel-tt0139774.jpg": {
+    "cinemetaId": "tt0139774",
+    "identity": "https://v3-cinemeta.strem.io/meta/series/tt0139774.json",
+    "source": "https://images.metahub.space/background/medium/tt0139774/img"
+  },
+  "carousel-tt29485149.jpg": {
+    "cinemetaId": "tt29485149",
+    "identity": "https://v3-cinemeta.strem.io/meta/series/tt29485149.json",
+    "source": "https://images.metahub.space/background/medium/tt29485149/img"
+  },
+  "carousel-tt4644488.jpg": {
+    "cinemetaId": "tt4644488",
+    "identity": "https://v3-cinemeta.strem.io/meta/series/tt4644488.json",
+    "source": "https://images.metahub.space/background/medium/tt4644488/img"
+  },
+  "clip-0v9dPRPJIKo.jpg": {
+    "identity": "https://www.youtube.com/watch?v=0v9dPRPJIKo",
+    "source": "https://i.ytimg.com/vi/0v9dPRPJIKo/maxresdefault.jpg"
+  },
+  "clip-2NnQj-aerhY.jpg": {
+    "identity": "https://www.youtube.com/watch?v=2NnQj-aerhY",
+    "source": "https://i.ytimg.com/vi/2NnQj-aerhY/sddefault.jpg"
+  },
+  "clip-7BNJhj5HTwc.jpg": {
+    "identity": "https://www.youtube.com/watch?v=7BNJhj5HTwc",
+    "source": "https://i.ytimg.com/vi/7BNJhj5HTwc/maxresdefault.jpg"
+  },
+  "clip-86B7AtVdSVI.jpg": {
+    "identity": "https://www.youtube.com/watch?v=86B7AtVdSVI",
+    "source": "https://i.ytimg.com/vi/86B7AtVdSVI/sddefault.jpg"
+  },
+  "clip-D8iSBl1cpyo.jpg": {
+    "identity": "https://www.youtube.com/watch?v=D8iSBl1cpyo",
+    "source": "https://i.ytimg.com/vi/D8iSBl1cpyo/sddefault.jpg"
+  },
+  "clip-FpFINOI03cQ.jpg": {
+    "identity": "https://www.youtube.com/watch?v=FpFINOI03cQ",
+    "source": "https://i.ytimg.com/vi/FpFINOI03cQ/sddefault.jpg"
+  },
+  "clip-Pwc4xjZrs4s.jpg": {
+    "identity": "https://www.youtube.com/watch?v=Pwc4xjZrs4s",
+    "source": "https://i.ytimg.com/vi/Pwc4xjZrs4s/hqdefault.jpg"
+  },
+  "clip-S7QsHpLU1Sw.jpg": {
+    "identity": "https://www.youtube.com/watch?v=S7QsHpLU1Sw",
+    "source": "https://i.ytimg.com/vi/S7QsHpLU1Sw/maxresdefault.jpg"
+  },
+  "clip-UMu8uOZhBh4.jpg": {
+    "identity": "https://www.youtube.com/watch?v=UMu8uOZhBh4",
+    "source": "https://i.ytimg.com/vi/UMu8uOZhBh4/maxresdefault.jpg"
+  },
+  "clip-YUDbl9qBihk.jpg": {
+    "identity": "https://www.youtube.com/watch?v=YUDbl9qBihk",
+    "source": "https://i.ytimg.com/vi/YUDbl9qBihk/maxresdefault.jpg"
+  },
+  "clip-hcdDnwm4pAE.jpg": {
+    "identity": "https://www.youtube.com/watch?v=hcdDnwm4pAE",
+    "source": "https://i.ytimg.com/vi/hcdDnwm4pAE/maxresdefault.jpg"
+  },
+  "clip-qfUbqI_q0Ho.jpg": {
+    "identity": "https://www.youtube.com/watch?v=qfUbqI_q0Ho",
+    "source": "https://i.ytimg.com/vi/qfUbqI_q0Ho/hqdefault.jpg"
+  },
+  "clip-vcQMA7RVmiQ.jpg": {
+    "identity": "https://www.youtube.com/watch?v=vcQMA7RVmiQ",
+    "source": "https://i.ytimg.com/vi/vcQMA7RVmiQ/maxresdefault.jpg"
+  },
+  "clip-xMRIpVBXGvY.jpg": {
+    "identity": "https://www.youtube.com/watch?v=xMRIpVBXGvY",
+    "source": "https://i.ytimg.com/vi/xMRIpVBXGvY/maxresdefault.jpg"
+  },
+  "clip-yQcGKQk4StU.jpg": {
+    "identity": "https://www.youtube.com/watch?v=yQcGKQk4StU",
+    "source": "https://i.ytimg.com/vi/yQcGKQk4StU/maxresdefault.jpg"
+  },
+  "db-vol-01.jpg": {
+    "canonicalVolume": 1,
+    "edition": "Dragon Ball, Vol. 1",
+    "identity": "https://books.apple.com/us/book/id722016295",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/92/d4/d6/92d4d679-2f4d-c3a9-3569-6224c88862fa/9781421545752.jpg/600x600bb.jpg"
+  },
+  "db-vol-02.jpg": {
+    "canonicalVolume": 2,
+    "edition": "Dragon Ball, Vol. 2",
+    "identity": "https://books.apple.com/us/book/id721976474",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/13/16/ae/1316ae07-f5bc-4d5d-8396-466ce368cbce/9781421545769.jpg/600x600bb.jpg"
+  },
+  "db-vol-03.jpg": {
+    "canonicalVolume": 3,
+    "edition": "Dragon Ball, Vol. 3",
+    "identity": "https://books.apple.com/us/book/id722016196",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/53/92/7b/53927b31-b357-a595-ff8b-d7f5d45c6120/9781421545776.jpg/600x600bb.jpg"
+  },
+  "db-vol-04.jpg": {
+    "canonicalVolume": 4,
+    "edition": "Dragon Ball, Vol. 4",
+    "identity": "https://books.apple.com/us/book/id722016406",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/57/9d/a5/579da51a-4d7d-c812-b016-0d4e1ee394c9/9781421545783.jpg/600x600bb.jpg"
+  },
+  "db-vol-05.jpg": {
+    "canonicalVolume": 5,
+    "edition": "Dragon Ball, Vol. 5",
+    "identity": "https://books.apple.com/us/book/id722016475",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/17/90/08/17900840-b9b2-8b92-c114-35f05411a430/9781421545790.jpg/600x600bb.jpg"
+  },
+  "db-vol-06.jpg": {
+    "canonicalVolume": 6,
+    "edition": "Dragon Ball, Vol. 6",
+    "identity": "https://books.apple.com/us/book/id722016488",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/f4/8b/81/f48b8192-9574-a531-906b-6b0e98a411fe/9781421545813.jpg/600x600bb.jpg"
+  },
+  "db-vol-07.jpg": {
+    "canonicalVolume": 7,
+    "edition": "Dragon Ball, Vol. 7",
+    "identity": "https://books.apple.com/us/book/id722016643",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/ce/7c/bb/ce7cbbe3-9d8d-a367-f403-5035e4815738/9781421545844.jpg/600x600bb.jpg"
+  },
+  "db-vol-08.jpg": {
+    "canonicalVolume": 8,
+    "edition": "Dragon Ball, Vol. 8",
+    "identity": "https://books.apple.com/us/book/id722563996",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/13/9b/ab/139bab39-0b5a-a054-d40e-5ee4ff7a336c/9781421545929.jpg/600x600bb.jpg"
+  },
+  "db-vol-09.jpg": {
+    "canonicalVolume": 9,
+    "edition": "Dragon Ball, Vol. 9",
+    "identity": "https://books.apple.com/us/book/id721978657",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/4f/96/af/4f96af37-d5dc-d276-c6ec-840e906058bb/9781421545882.jpg/600x600bb.jpg"
+  },
+  "db-vol-10.jpg": {
+    "canonicalVolume": 10,
+    "edition": "Dragon Ball, Vol. 10",
+    "identity": "https://books.apple.com/us/book/id722061181",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/8e/ae/b6/8eaeb692-259c-a88b-ea8a-7e62cdf72d35/9781421545974.jpg/600x600bb.jpg"
+  },
+  "db-vol-11.jpg": {
+    "canonicalVolume": 11,
+    "edition": "Dragon Ball, Vol. 11",
+    "identity": "https://books.apple.com/us/book/id721978493",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/19/05/91/190591d2-d768-172a-9347-e8fe452f3b28/9781421545998.jpg/600x600bb.jpg"
+  },
+  "db-vol-12.jpg": {
+    "canonicalVolume": 12,
+    "edition": "Dragon Ball, Vol. 12",
+    "identity": "https://books.apple.com/us/book/id722005458",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/18/72/4d/18724d4a-ff50-57b5-da84-a6423ac546eb/9781421546001.jpg/600x600bb.jpg"
+  },
+  "db-vol-13.jpg": {
+    "canonicalVolume": 13,
+    "edition": "Dragon Ball, Vol. 13",
+    "identity": "https://books.apple.com/us/book/id721982357",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/d8/6a/f0/d86af0f3-1878-e98c-23d4-f6385be91084/9781421546018.jpg/600x600bb.jpg"
+  },
+  "db-vol-14.jpg": {
+    "canonicalVolume": 14,
+    "edition": "Dragon Ball, Vol. 14",
+    "identity": "https://books.apple.com/us/book/id721984992",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/cd/78/d6/cd78d6fb-9687-7647-625e-f9d8d0473eef/9781421546025.jpg/600x600bb.jpg"
+  },
+  "db-vol-15.jpg": {
+    "canonicalVolume": 15,
+    "edition": "Dragon Ball, Vol. 15",
+    "identity": "https://books.apple.com/us/book/id721990253",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/23/86/74/23867481-0a77-1a2b-f012-f6d75fc4d2d9/9781421546032.jpg/600x600bb.jpg"
+  },
+  "db-vol-16.jpg": {
+    "canonicalVolume": 16,
+    "edition": "Dragon Ball, Vol. 16",
+    "identity": "https://books.apple.com/us/book/id721997591",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/bf/84/31/bf843185-e19a-7bfc-f828-ea46d0ebd76a/9781421546063.jpg/600x600bb.jpg"
+  },
+  "featured.jpg": {
+    "identity": "https://www.youtube.com/watch?v=CFgEL7ei8VE",
+    "source": "https://i.ytimg.com/vi/CFgEL7ei8VE/maxresdefault.jpg"
+  },
+  "portrait.jpg": {
+    "source": "Hemanth’s supplied crop from VIZ Dragon Ball Z volume 26, author’s note"
+  },
+  "poster-tt0142232.jpg": {
+    "cinemetaId": "tt0142232",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142232.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142232/img"
+  },
+  "poster-tt0142233.jpg": {
+    "cinemetaId": "tt0142233",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142233.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142233/img"
+  },
+  "poster-tt0142234.jpg": {
+    "cinemetaId": "tt0142234",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142234.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142234/img"
+  },
+  "poster-tt0142235.jpg": {
+    "cinemetaId": "tt0142235",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142235.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142235/img"
+  },
+  "poster-tt0142236.jpg": {
+    "cinemetaId": "tt0142236",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142236.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142236/img"
+  },
+  "poster-tt0142237.jpg": {
+    "cinemetaId": "tt0142237",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142237.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142237/img"
+  },
+  "poster-tt0142238.jpg": {
+    "cinemetaId": "tt0142238",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142238.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142238/img"
+  },
+  "poster-tt0142239.jpg": {
+    "cinemetaId": "tt0142239",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142239.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142239/img"
+  },
+  "poster-tt0142240.jpg": {
+    "cinemetaId": "tt0142240",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142240.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142240/img"
+  },
+  "poster-tt0142241.jpg": {
+    "cinemetaId": "tt0142241",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142241.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142241/img"
+  },
+  "poster-tt0142242.jpg": {
+    "cinemetaId": "tt0142242",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142242.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142242/img"
+  },
+  "poster-tt0142243.jpg": {
+    "cinemetaId": "tt0142243",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142243.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142243/img"
+  },
+  "poster-tt0142244.jpg": {
+    "cinemetaId": "tt0142244",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142244.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142244/img"
+  },
+  "poster-tt0142245.jpg": {
+    "cinemetaId": "tt0142245",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142245.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142245/img"
+  },
+  "poster-tt0142247.jpg": {
+    "cinemetaId": "tt0142247",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142247.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142247/img"
+  },
+  "poster-tt0142248.jpg": {
+    "cinemetaId": "tt0142248",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142248.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142248/img"
+  },
+  "poster-tt0142249.jpg": {
+    "cinemetaId": "tt0142249",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142249.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142249/img"
+  },
+  "poster-tt0142250.jpg": {
+    "cinemetaId": "tt0142250",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142250.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142250/img"
+  },
+  "poster-tt0142251.jpg": {
+    "cinemetaId": "tt0142251",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt0142251.json",
+    "source": "https://images.metahub.space/poster/medium/tt0142251/img"
+  },
+  "poster-tt1125254.jpg": {
+    "cinemetaId": "tt1125254",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt1125254.json",
+    "source": "https://images.metahub.space/poster/medium/tt1125254/img"
+  },
+  "poster-tt1286785.jpg": {
+    "cinemetaId": "tt1286785",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt1286785.json",
+    "source": "https://upload.wikimedia.org/wikipedia/en/2/26/Dragon_Ball_Z_Plan_to_Eradicate_the_Saiyans_Video_1.jpg"
+  },
+  "poster-tt1317478.jpg": {
+    "cinemetaId": "tt1317478",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt1317478.json",
+    "source": "https://live.metahub.space/poster/medium/tt1317478/img"
+  },
+  "poster-tt1409055.jpg": {
+    "cinemetaId": "tt1409055",
+    "identity": "https://v3-cinemeta.strem.io/meta/series/tt1409055.json",
+    "source": "https://images.metahub.space/poster/medium/tt1409055/img"
+  },
+  "poster-tt14614892.jpg": {
+    "cinemetaId": "tt14614892",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt14614892.json",
+    "source": "https://images.metahub.space/poster/medium/tt14614892/img"
+  },
+  "poster-tt2263944.jpg": {
+    "cinemetaId": "tt2263944",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt2263944.json",
+    "source": "https://images.metahub.space/poster/medium/tt2263944/img"
+  },
+  "poster-tt2980736.jpg": {
+    "cinemetaId": "tt2980736",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt2980736.json",
+    "source": "https://images.metahub.space/poster/medium/tt2980736/img"
+  },
+  "poster-tt3819668.jpg": {
+    "cinemetaId": "tt3819668",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt3819668.json",
+    "source": "https://images.metahub.space/poster/medium/tt3819668/img"
+  },
+  "poster-tt4008518.jpg": {
+    "cinemetaId": "tt4008518",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt4008518.json",
+    "source": "https://images.metahub.space/poster/medium/tt4008518/img"
+  },
+  "poster-tt7961060.jpg": {
+    "cinemetaId": "tt7961060",
+    "identity": "https://v3-cinemeta.strem.io/meta/movie/tt7961060.json",
+    "source": "https://images.metahub.space/poster/medium/tt7961060/img"
+  },
+  "poster-tt8433216.jpg": {
+    "cinemetaId": "tt8433216",
+    "identity": "https://v3-cinemeta.strem.io/meta/series/tt8433216.json",
+    "source": "https://images.metahub.space/poster/medium/tt8433216/img"
+  },
+  "super-vol-01.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 1,
+    "edition": "Dragon Ball Super, Vol. 1",
+    "identity": "https://books.apple.com/us/book/id1213538320",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_ab428ecc477445a3987eb53f9b809c7b.jpg"
+  },
+  "super-vol-02.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 2,
+    "edition": "Dragon Ball Super, Vol. 2",
+    "identity": "https://books.apple.com/us/book/id1293907266",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_5d0b447810d34fca9a9540eb22150147.jpg"
+  },
+  "super-vol-03.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 3,
+    "edition": "Dragon Ball Super, Vol. 3",
+    "identity": "https://books.apple.com/us/book/id1379937702",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_14a81d999c3d4eec86c9bf5267c7d56d.jpg"
+  },
+  "super-vol-04.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 4,
+    "edition": "Dragon Ball Super, Vol. 4",
+    "identity": "https://books.apple.com/us/book/id1446962881",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_2ae7df5c7ac94be0be3bca2aab283fd2.jpg"
+  },
+  "super-vol-05.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 5,
+    "edition": "Dragon Ball Super, Vol. 5",
+    "identity": "https://books.apple.com/us/book/id1460434156",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_09724da59b5d47d79d04cba4a1f273aa.jpg"
+  },
+  "super-vol-06.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 6,
+    "edition": "Dragon Ball Super, Vol. 6",
+    "identity": "https://books.apple.com/us/book/id1476615053",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_842685fe53724cb695c7f1f2a0158fd3.jpg"
+  },
+  "super-vol-07.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 7,
+    "edition": "Dragon Ball Super, Vol. 7",
+    "identity": "https://books.apple.com/us/book/id1488520440",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_de0aed1a625146c59d783ada2aa6f5a0.jpg"
+  },
+  "super-vol-08.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 8,
+    "edition": "Dragon Ball Super, Vol. 8",
+    "identity": "https://books.apple.com/us/book/id1499581795",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_fbcf1fe7630f44b0b8f71420f3f9d89e.jpg"
+  },
+  "super-vol-09.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 9,
+    "edition": "Dragon Ball Super, Vol. 9",
+    "identity": "https://books.apple.com/us/book/id1514333162",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_a844b3f6770d4971871037db2861daf8.jpg"
+  },
+  "super-vol-10.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 10,
+    "edition": "Dragon Ball Super, Vol. 10",
+    "identity": "https://books.apple.com/us/book/id1528232373",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_914ae70473a545529f5f708221ca44eb.jpg"
+  },
+  "super-vol-11.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 11,
+    "edition": "Dragon Ball Super, Vol. 11",
+    "identity": "https://books.apple.com/us/book/id1540872985",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_92d6b54c47f94d9eb54d176ffd0e3474.jpg"
+  },
+  "super-vol-12.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 12,
+    "edition": "Dragon Ball Super, Vol. 12",
+    "identity": "https://books.apple.com/us/book/id1554034967",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_5676da87de5d499fa83bc9005ec80bc6.jpg"
+  },
+  "super-vol-13.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 13,
+    "edition": "Dragon Ball Super, Vol. 13",
+    "identity": "https://books.apple.com/us/book/id1567953602",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_21fb0a64cb01443f84a5b279c8738be4.jpg"
+  },
+  "super-vol-14.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 14,
+    "edition": "Dragon Ball Super, Vol. 14",
+    "identity": "https://books.apple.com/us/book/id1582688329",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_8c611b45852140e488b458c61b03c257.jpg"
+  },
+  "super-vol-15.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 15,
+    "edition": "Dragon Ball Super, Vol. 15",
+    "identity": "https://books.apple.com/us/book/id1589841736",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_69c52d9d9882405d99d28493ffb3358d.jpg"
+  },
+  "super-vol-16.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 16,
+    "edition": "Dragon Ball Super, Vol. 16",
+    "identity": "https://books.apple.com/us/book/id1590968332",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_e0fa9ec52aac463991c04202ea19f18b.jpg"
+  },
+  "super-vol-17.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 17,
+    "edition": "Dragon Ball Super, Vol. 17",
+    "identity": "https://books.apple.com/us/book/id1611847433",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_a3ac46f168884342afa408a1a999f061.jpg"
+  },
+  "super-vol-18.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 18,
+    "edition": "Dragon Ball Super, Vol. 18",
+    "identity": "https://books.apple.com/us/book/id6443836334",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_4c3a401b0aef433d955d3f479b28110e.jpg"
+  },
+  "super-vol-19.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 19,
+    "edition": "Dragon Ball Super, Vol. 19",
+    "identity": "https://books.apple.com/us/book/id6445639054",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_f33b2d35f7054722927abb4415d6d946.jpg"
+  },
+  "super-vol-20.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 20,
+    "edition": "Dragon Ball Super, Vol. 20",
+    "identity": "https://books.apple.com/us/book/id6450223547",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_e805b993a17c4fd582ddbb5fb5d49d27.jpg"
+  },
+  "super-vol-21.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 21,
+    "edition": "Dragon Ball Super, Vol. 21",
+    "identity": "https://books.apple.com/us/book/id6469645376",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_7f9950d6dc6b467aa90e984ffc9f1e50.jpg"
+  },
+  "super-vol-22.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 22,
+    "edition": "Dragon Ball Super, Vol. 22",
+    "identity": "https://books.apple.com/us/book/id6477965357",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_b8c19fe7e4f347b398b7abddde5e942e.jpg"
+  },
+  "super-vol-23.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 23,
+    "edition": "Dragon Ball Super, Vol. 23",
+    "identity": "https://books.apple.com/us/book/id6503721847",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_134f7aa7184c43e19d8371f52403b9b1.jpg"
+  },
+  "super-vol-24.jpg": {
+    "artVerification": "Supplied BookWalker art compared to English VIZ Apple Books edition",
+    "canonicalVolume": 24,
+    "edition": "Dragon Ball Super, Vol. 24",
+    "identity": "https://books.apple.com/us/book/id6747052636",
+    "language": "en-US",
+    "malId": 89734,
+    "publisher": "VIZ Media",
+    "source": "https://c.bookwalker.jp/coverImage_f660f595d5a04e7f8fb6b440b9ff3c16.jpg"
+  },
+  "yamcha.jpg": {
+    "identity": "https://c.bookwalker.jp/coverImage_5eccf8fd46fa423c8dd479a2cc42b1f3.jpg",
+    "source": "https://c.bookwalker.jp/coverImage_5eccf8fd46fa423c8dd479a2cc42b1f3.jpg"
+  },
+  "z-vol-01.jpg": {
+    "canonicalVolume": 17,
+    "edition": "Dragon Ball Z, Vol. 1",
+    "identity": "https://books.apple.com/us/book/id721977463",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/4a/46/89/4a468988-2559-38dd-25b5-918c93c2a87f/9781421544847.jpg/600x600bb.jpg"
+  },
+  "z-vol-02.jpg": {
+    "canonicalVolume": 18,
+    "edition": "Dragon Ball Z, Vol. 2",
+    "identity": "https://books.apple.com/us/book/id721977741",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/e9/82/02/e9820227-0bee-ebbb-8ff3-c478a209de36/9781421544892.jpg/600x600bb.jpg"
+  },
+  "z-vol-03.jpg": {
+    "canonicalVolume": 19,
+    "edition": "Dragon Ball Z, Vol. 3",
+    "identity": "https://books.apple.com/us/book/id721977772",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/4d/99/ad/4d99ad12-5577-26aa-5e4d-4db2b2aa74ad/9781421544953.jpg/600x600bb.jpg"
+  },
+  "z-vol-04.jpg": {
+    "canonicalVolume": 20,
+    "edition": "Dragon Ball Z, Vol. 4",
+    "identity": "https://books.apple.com/us/book/id721977920",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/63/ac/90/63ac901d-53be-8f2c-aab5-c4f2ef47cff2/9781421544991.jpg/600x600bb.jpg"
+  },
+  "z-vol-05.jpg": {
+    "canonicalVolume": 21,
+    "edition": "Dragon Ball Z, Vol. 5",
+    "identity": "https://books.apple.com/us/book/id721977942",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/bd/33/3d/bd333d2c-0e8d-14c0-dae4-5eb95bde0303/9781421545028.jpg/600x600bb.jpg"
+  },
+  "z-vol-06.jpg": {
+    "canonicalVolume": 22,
+    "edition": "Dragon Ball Z, Vol. 6",
+    "identity": "https://books.apple.com/us/book/id721978333",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/83/47/99/83479918-c133-00e4-6913-81134d9933dc/9781421545097.jpg/600x600bb.jpg"
+  },
+  "z-vol-07.jpg": {
+    "canonicalVolume": 23,
+    "edition": "Dragon Ball Z, Vol. 7",
+    "identity": "https://books.apple.com/us/book/id721978426",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/b2/4f/04/b24f0433-88e1-7c43-dfa7-b5f0046bb9e8/9781421545127.jpg/600x600bb.jpg"
+  },
+  "z-vol-08.jpg": {
+    "canonicalVolume": 24,
+    "edition": "Dragon Ball Z, Vol. 8",
+    "identity": "https://books.apple.com/us/book/id721979136",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/79/c3/58/79c35817-e19c-bebc-74ef-e76b84a76807/9781421545158.jpg/600x600bb.jpg"
+  },
+  "z-vol-09.jpg": {
+    "canonicalVolume": 25,
+    "edition": "Dragon Ball Z, Vol. 9",
+    "identity": "https://books.apple.com/us/book/id721979446",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/bd/bf/55/bdbf55df-424e-2adf-7a98-01e5605e8598/9781421545189.jpg/600x600bb.jpg"
+  },
+  "z-vol-10.jpg": {
+    "canonicalVolume": 26,
+    "edition": "Dragon Ball Z, Vol. 10",
+    "identity": "https://books.apple.com/us/book/id721979445",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/d0/35/e0/d035e0f9-2cf7-863a-2e32-424c915a25c5/9781421545219.jpg/600x600bb.jpg"
+  },
+  "z-vol-11.jpg": {
+    "canonicalVolume": 27,
+    "edition": "Dragon Ball Z, Vol. 11",
+    "identity": "https://books.apple.com/us/book/id721978960",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/6d/81/d4/6d81d4a0-e8b8-289f-f1e0-10247fa73811/9781421545240.jpg/600x600bb.jpg"
+  },
+  "z-vol-12.jpg": {
+    "canonicalVolume": 28,
+    "edition": "Dragon Ball Z, Vol. 12",
+    "identity": "https://books.apple.com/us/book/id721980268",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/b0/ab/43/b0ab433b-138e-282e-4dd9-c02b4282d20c/9781421545288.jpg/600x600bb.jpg"
+  },
+  "z-vol-13.jpg": {
+    "canonicalVolume": 29,
+    "edition": "Dragon Ball Z, Vol. 13",
+    "identity": "https://books.apple.com/us/book/id721981248",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/6e/dc/e4/6edce4e8-5f74-5376-e8a3-0ab64525b5b0/9781421545332.jpg/600x600bb.jpg"
+  },
+  "z-vol-14.jpg": {
+    "canonicalVolume": 30,
+    "edition": "Dragon Ball Z, Vol. 14",
+    "identity": "https://books.apple.com/us/book/id721984267",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/62/cf/99/62cf99f2-293b-9f52-bb8d-f05ddfbb791e/9781421545387.jpg/600x600bb.jpg"
+  },
+  "z-vol-15.jpg": {
+    "canonicalVolume": 31,
+    "edition": "Dragon Ball Z, Vol. 15",
+    "identity": "https://books.apple.com/us/book/id721987713",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/61/32/b5/6132b510-3ede-4417-e613-dc650d282aa2/9781421545424.jpg/600x600bb.jpg"
+  },
+  "z-vol-16.jpg": {
+    "canonicalVolume": 32,
+    "edition": "Dragon Ball Z, Vol. 16",
+    "identity": "https://books.apple.com/us/book/id721995000",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/f2/f5/03/f2f50313-9ec1-352e-7716-d63bd37467eb/9781421545479.jpg/600x600bb.jpg"
+  },
+  "z-vol-17.jpg": {
+    "canonicalVolume": 33,
+    "edition": "Dragon Ball Z, Vol. 17",
+    "identity": "https://books.apple.com/us/book/id722004126",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/e5/f1/f6/e5f1f6d7-e28a-8246-088b-a22952924da2/9781421545530.jpg/600x600bb.jpg"
+  },
+  "z-vol-18.jpg": {
+    "canonicalVolume": 34,
+    "edition": "Dragon Ball Z, Vol. 18",
+    "identity": "https://books.apple.com/us/book/id722005149",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/d5/72/0c/d5720c8f-17ed-29ce-1012-37a2b4126ca5/9781421545547.jpg/600x600bb.jpg"
+  },
+  "z-vol-19.jpg": {
+    "canonicalVolume": 35,
+    "edition": "Dragon Ball Z, Vol. 19",
+    "identity": "https://books.apple.com/us/book/id722009156",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/36/bd/03/36bd0328-cfe9-fd59-6c36-76c0c4566c4a/9781421545578.jpg/600x600bb.jpg"
+  },
+  "z-vol-20.jpg": {
+    "canonicalVolume": 36,
+    "edition": "Dragon Ball Z, Vol. 20",
+    "identity": "https://books.apple.com/us/book/id722013966",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication4/v4/bf/7e/eb/bf7eebe1-1f55-4c00-871b-175d3ce3b0ea/9781421545592.jpg/600x600bb.jpg"
+  },
+  "z-vol-21.jpg": {
+    "canonicalVolume": 37,
+    "edition": "Dragon Ball Z, Vol. 21",
+    "identity": "https://books.apple.com/us/book/id722015928",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/f2/87/12/f2871250-7a46-b5e5-8ee9-df0cdbc6fd2e/9781421545622.jpg/600x600bb.jpg"
+  },
+  "z-vol-22.jpg": {
+    "canonicalVolume": 38,
+    "edition": "Dragon Ball Z, Vol. 22",
+    "identity": "https://books.apple.com/us/book/id722025029",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/4b/25/dd/4b25ddd0-ac05-69b0-f827-eca1e6c6ddec/9781421545646.jpg/600x600bb.jpg"
+  },
+  "z-vol-23.jpg": {
+    "canonicalVolume": 39,
+    "edition": "Dragon Ball Z, Vol. 23",
+    "identity": "https://books.apple.com/us/book/id722032201",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/10/3f/83/103f83f1-23ad-7aaf-1c37-e76319b66f22/9781421545653.jpg/600x600bb.jpg"
+  },
+  "z-vol-24.jpg": {
+    "canonicalVolume": 40,
+    "edition": "Dragon Ball Z, Vol. 24",
+    "identity": "https://books.apple.com/us/book/id722040160",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/37/c8/81/37c881f1-502e-28aa-f55d-fec6b937e57b/9781421545684.jpg/600x600bb.jpg"
+  },
+  "z-vol-25.jpg": {
+    "canonicalVolume": 41,
+    "edition": "Dragon Ball Z, Vol. 25",
+    "identity": "https://books.apple.com/us/book/id722046540",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/1a/29/1b/1a291b0d-a3ca-382e-d147-66ef1541ed2e/9781421545707.jpg/600x600bb.jpg"
+  },
+  "z-vol-26.jpg": {
+    "canonicalVolume": 42,
+    "edition": "Dragon Ball Z, Vol. 26",
+    "identity": "https://books.apple.com/us/book/id722062933",
+    "language": "en-US",
+    "malId": 42,
+    "publisher": "VIZ Media",
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Publication6/v4/87/97/aa/8797aadf-f3a5-938f-e6a9-3b5ea2827125/9781421545721.jpg/600x600bb.jpg"
+  }
+}

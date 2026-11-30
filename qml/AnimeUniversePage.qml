@@ -77,6 +77,7 @@ FocusScope {
     readonly property var bookends: themeGroup?.bookends || profile?.bookends || ({})
     readonly property var albums: entries(profile?.albums)
     readonly property var shelves: (profile?.shelves || []).map(group => Object.assign({}, group, { items: entries(group.items) }))
+    readonly property var specials: entries(profile?.specials)
     readonly property var feature: profile?.feature || null
     readonly property var information: profile?.information || null
 
@@ -86,7 +87,7 @@ FocusScope {
         "YouTube Music": "youtubemusic-black.svg", "Apple Books": "apple-books-black.svg"
     })
     readonly property var catalogues: {
-        const works = seasons.concat(animeSlides, films, liveFilms, novels, albums)
+        const works = seasons.concat(animeSlides, films, liveFilms, novels, albums, specials)
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         if (manga) sources.add("MyAnimeList")
@@ -116,7 +117,8 @@ FocusScope {
 
     function openBookend(which) {
         const first = which === "start"
-        const work = themeGroup ? mangaSeries.find(series => series.malId === themeGroup.malId) : manga
+        const work = themeGroup ? mangaSeries.find(series => themeGroup.mangaKey
+                    ? series.key === themeGroup.mangaKey : series.malId === themeGroup.malId) : manga
         if (!work) return
         const number = first ? bookends.firstVolume : bookends.lastVolume
         const volumes = work.volumes || []
@@ -319,6 +321,7 @@ FocusScope {
             { key: "novels", title: qsTr("Light Novels"), iconPaths: '<path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4zM20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z"/>', target: novelsSection },
             { key: "themes", title: qsTr("OPs & EDs"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: themesSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: soundtracksSection },
+            { key: "specials", title: qsTr("Specials"), iconText: "✦", target: specialsSection },
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "information", title: qsTr("Author's Note"), iconPaths: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>', target: informationSection }
@@ -391,11 +394,11 @@ FocusScope {
             readonly property real spacing: root.compact ? 48 : 62
             readonly property var targets: ({
                 manga: mangaSection, anime: animeSection, films: filmsSection, live: liveSection,
-                novels: novelsSection, themes: themesSection, soundtracks: soundtracksSection, beyond: beyondSection,
+                novels: novelsSection, themes: themesSection, soundtracks: soundtracksSection, specials: specialsSection, beyond: beyondSection,
                 featured: featuredSection, information: informationSection
             })
             readonly property var requestedOrder: ["manga", "anime", "films", "live", "novels", "themes",
-                                                   "soundtracks", "beyond", "featured", "information"]
+                                                   "soundtracks", "specials", "beyond", "featured", "information"]
             readonly property var order: requestedOrder.filter(key => targets[key]?.available)
             implicitHeight: offsetFor("") - (order.length ? spacing : 0)
             function offsetFor(key) {
@@ -637,7 +640,11 @@ FocusScope {
             Column {
                 id: themesSection
                 objectName: "animeUniverseThemesSection"
-                readonly property bool available: root.openings.length > 0 || root.endings.length > 0
+                readonly property bool available: root.themeGroups.length
+                    ? root.themeGroups.some(group => group.openings?.length || group.endings?.length)
+                    : root.openings.length > 0 || root.endings.length > 0
+                readonly property bool showOpenings: root.openings.length > 0 || !!root.bookends.firstFront || !!root.bookends.lastFront
+                readonly property bool showEndings: root.endings.length > 0 || !!root.bookends.firstBack || !!root.bookends.lastBack
                 visible: available
                 y: sections.offsetFor("themes")
                 width: parent.width
@@ -664,10 +671,11 @@ FocusScope {
                         }
                     }
                 }
-                SectionHeading { text: qsTr("Openings"); font.pixelSize: 19 }
+                SectionHeading { visible: themesSection.showOpenings; text: qsTr("Openings"); font.pixelSize: 19 }
                 UniverseThemeReel {
                     id: openingReel
                     objectName: "animeUniverseOpenings"
+                    visible: themesSection.showOpenings
                     width: parent.width
                     textFamily: root.textFamily
                     face: "front"
@@ -678,11 +686,12 @@ FocusScope {
                     onClipRequested: clip => root.activate(clip)
                     onCoverRequested: which => root.openBookend(which)
                 }
-                Item { width: 1; height: 8 }
-                SectionHeading { text: qsTr("Endings"); font.pixelSize: 19 }
+                Item { visible: themesSection.showOpenings && themesSection.showEndings; width: 1; height: 8 }
+                SectionHeading { visible: themesSection.showEndings; text: qsTr("Endings"); font.pixelSize: 19 }
                 UniverseThemeReel {
                     id: endingReel
                     objectName: "animeUniverseEndings"
+                    visible: themesSection.showEndings
                     width: parent.width
                     textFamily: root.textFamily
                     face: "back"
@@ -725,6 +734,37 @@ FocusScope {
                     }
                 }
             }
+            component UniverseShelf: PosterRail {
+                id: row
+                required property var shelfModel
+                objectName: "animeUniverseRow_" + row.shelfModel.key
+                width: sections.width
+                title: row.shelfModel.title
+                headerTextFamily: root.textFamily
+                items: row.shelfModel.items
+                visualProfile: "gallery"
+                itemLimit: 8
+                squareArtwork: row.shelfModel.square === true
+                fitArtwork: squareArtwork
+                seeAllAutomationId: row.objectName + "SeeAll"
+                seeAllPin: row.items.length > 0 ? row.shelfModel : null
+                onItemRequested: item => root.activate(item)
+                onSeeAllRequested: pin => {
+                    root.overlayInvoker = root.Window.window?.activeFocusItem || null
+                    root.openShelf = pin
+                }
+            }
+            Column {
+                id: specialsSection
+                objectName: "animeUniverseSpecialsSection"
+                readonly property bool available: root.specials.length > 0
+                visible: available
+                y: sections.offsetFor("specials")
+                width: parent.width
+                UniverseShelf {
+                    shelfModel: ({ key: "specials", title: qsTr("Specials"), items: root.specials })
+                }
+            }
             Column {
                 id: beyondSection
                 objectName: "animeUniverseBeyondSection"
@@ -741,26 +781,7 @@ FocusScope {
                 }
                 Repeater {
                     model: root.shelves
-                    delegate: PosterRail {
-                        id: row
-                        required property var modelData
-                        objectName: "animeUniverseRow_" + row.modelData.key
-                        width: sections.width
-                        title: row.modelData.title
-                        headerTextFamily: root.textFamily
-                        items: row.modelData.items
-                        visualProfile: "gallery"
-                        itemLimit: 8
-                        squareArtwork: row.modelData.square === true
-                        fitArtwork: squareArtwork
-                        seeAllAutomationId: row.objectName + "SeeAll"
-                        seeAllPin: row.items.length > 0 ? row.modelData : null
-                        onItemRequested: item => root.activate(item)
-                        onSeeAllRequested: pin => {
-                            root.overlayInvoker = root.Window.window?.activeFocusItem || null
-                            root.openShelf = pin
-                        }
-                    }
+                    delegate: UniverseShelf { required property var modelData; shelfModel: modelData }
                 }
             }
             Column {

@@ -2392,5 +2392,1284 @@ var profiles = {
             "trailer": "yKELA1qBAKA",
             "cover": "anime/naruto/featured-official.jpg"
         }
+    },
+    "Dragon Ball": {
+        "title": "Dragon Ball",
+        "wallpaper": "anime/dragon-ball/carousel-tt0088509.jpg",
+        "manga": {
+            "series": [
+                {
+                    "key": "db",
+                    "title": "Dragon Ball",
+                    "label": "Dragon Ball",
+                    "malId": 42,
+                    "volumes": [
+                        {
+                            "number": 1,
+                            "publisherNumber": 1,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-01.jpg",
+                            "appleId": 722016295
+                        },
+                        {
+                            "number": 2,
+                            "publisherNumber": 2,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-02.jpg",
+                            "appleId": 721976474
+                        },
+                        {
+                            "number": 3,
+                            "publisherNumber": 3,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-03.jpg",
+                            "appleId": 722016196
+                        },
+                        {
+                            "number": 4,
+                            "publisherNumber": 4,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-04.jpg",
+                            "appleId": 722016406
+                        },
+                        {
+                            "number": 5,
+                            "publisherNumber": 5,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-05.jpg",
+                            "appleId": 722016475
+                        },
+                        {
+                            "number": 6,
+                            "publisherNumber": 6,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-06.jpg",
+                            "appleId": 722016488
+                        },
+                        {
+                            "number": 7,
+                            "publisherNumber": 7,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-07.jpg",
+                            "appleId": 722016643
+                        },
+                        {
+                            "number": 8,
+                            "publisherNumber": 8,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-08.jpg",
+                            "appleId": 722563996
+                        },
+                        {
+                            "number": 9,
+                            "publisherNumber": 9,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-09.jpg",
+                            "appleId": 721978657
+                        },
+                        {
+                            "number": 10,
+                            "publisherNumber": 10,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-10.jpg",
+                            "appleId": 722061181
+                        },
+                        {
+                            "number": 11,
+                            "publisherNumber": 11,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-11.jpg",
+                            "appleId": 721978493
+                        },
+                        {
+                            "number": 12,
+                            "publisherNumber": 12,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-12.jpg",
+                            "appleId": 722005458
+                        },
+                        {
+                            "number": 13,
+                            "publisherNumber": 13,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-13.jpg",
+                            "appleId": 721982357
+                        },
+                        {
+                            "number": 14,
+                            "publisherNumber": 14,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-14.jpg",
+                            "appleId": 721984992
+                        },
+                        {
+                            "number": 15,
+                            "publisherNumber": 15,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-15.jpg",
+                            "appleId": 721990253
+                        },
+                        {
+                            "number": 16,
+                            "publisherNumber": 16,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/db-vol-16.jpg",
+                            "appleId": 721997591
+                        }
+                    ]
+                },
+                {
+                    "key": "z",
+                    "title": "Dragon Ball",
+                    "label": "Dragon Ball Z",
+                    "malId": 42,
+                    "volumes": [
+                        {
+                            "number": 17,
+                            "publisherNumber": 1,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-01.jpg",
+                            "appleId": 721977463
+                        },
+                        {
+                            "number": 18,
+                            "publisherNumber": 2,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-02.jpg",
+                            "appleId": 721977741
+                        },
+                        {
+                            "number": 19,
+                            "publisherNumber": 3,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-03.jpg",
+                            "appleId": 721977772
+                        },
+                        {
+                            "number": 20,
+                            "publisherNumber": 4,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-04.jpg",
+                            "appleId": 721977920
+                        },
+                        {
+                            "number": 21,
+                            "publisherNumber": 5,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-05.jpg",
+                            "appleId": 721977942
+                        },
+                        {
+                            "number": 22,
+                            "publisherNumber": 6,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-06.jpg",
+                            "appleId": 721978333
+                        },
+                        {
+                            "number": 23,
+                            "publisherNumber": 7,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-07.jpg",
+                            "appleId": 721978426
+                        },
+                        {
+                            "number": 24,
+                            "publisherNumber": 8,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-08.jpg",
+                            "appleId": 721979136
+                        },
+                        {
+                            "number": 25,
+                            "publisherNumber": 9,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-09.jpg",
+                            "appleId": 721979446
+                        },
+                        {
+                            "number": 26,
+                            "publisherNumber": 10,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-10.jpg",
+                            "appleId": 721979445
+                        },
+                        {
+                            "number": 27,
+                            "publisherNumber": 11,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-11.jpg",
+                            "appleId": 721978960
+                        },
+                        {
+                            "number": 28,
+                            "publisherNumber": 12,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-12.jpg",
+                            "appleId": 721980268
+                        },
+                        {
+                            "number": 29,
+                            "publisherNumber": 13,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-13.jpg",
+                            "appleId": 721981248
+                        },
+                        {
+                            "number": 30,
+                            "publisherNumber": 14,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-14.jpg",
+                            "appleId": 721984267
+                        },
+                        {
+                            "number": 31,
+                            "publisherNumber": 15,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-15.jpg",
+                            "appleId": 721987713
+                        },
+                        {
+                            "number": 32,
+                            "publisherNumber": 16,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-16.jpg",
+                            "appleId": 721995000
+                        },
+                        {
+                            "number": 33,
+                            "publisherNumber": 17,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-17.jpg",
+                            "appleId": 722004126
+                        },
+                        {
+                            "number": 34,
+                            "publisherNumber": 18,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-18.jpg",
+                            "appleId": 722005149
+                        },
+                        {
+                            "number": 35,
+                            "publisherNumber": 19,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-19.jpg",
+                            "appleId": 722009156
+                        },
+                        {
+                            "number": 36,
+                            "publisherNumber": 20,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-20.jpg",
+                            "appleId": 722013966
+                        },
+                        {
+                            "number": 37,
+                            "publisherNumber": 21,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-21.jpg",
+                            "appleId": 722015928
+                        },
+                        {
+                            "number": 38,
+                            "publisherNumber": 22,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-22.jpg",
+                            "appleId": 722025029
+                        },
+                        {
+                            "number": 39,
+                            "publisherNumber": 23,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-23.jpg",
+                            "appleId": 722032201
+                        },
+                        {
+                            "number": 40,
+                            "publisherNumber": 24,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-24.jpg",
+                            "appleId": 722040160
+                        },
+                        {
+                            "number": 41,
+                            "publisherNumber": 25,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-25.jpg",
+                            "appleId": 722046540
+                        },
+                        {
+                            "number": 42,
+                            "publisherNumber": 26,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/z-vol-26.jpg",
+                            "appleId": 722062933
+                        }
+                    ]
+                },
+                {
+                    "key": "super",
+                    "title": "Dragon Ball Super",
+                    "label": "Dragon Ball Super",
+                    "malId": 89734,
+                    "volumes": [
+                        {
+                            "number": 1,
+                            "publisherNumber": 1,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-01.jpg",
+                            "appleId": 1213538320
+                        },
+                        {
+                            "number": 2,
+                            "publisherNumber": 2,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-02.jpg",
+                            "appleId": 1293907266
+                        },
+                        {
+                            "number": 3,
+                            "publisherNumber": 3,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-03.jpg",
+                            "appleId": 1379937702
+                        },
+                        {
+                            "number": 4,
+                            "publisherNumber": 4,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-04.jpg",
+                            "appleId": 1446962881
+                        },
+                        {
+                            "number": 5,
+                            "publisherNumber": 5,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-05.jpg",
+                            "appleId": 1460434156
+                        },
+                        {
+                            "number": 6,
+                            "publisherNumber": 6,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-06.jpg",
+                            "appleId": 1476615053
+                        },
+                        {
+                            "number": 7,
+                            "publisherNumber": 7,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-07.jpg",
+                            "appleId": 1488520440
+                        },
+                        {
+                            "number": 8,
+                            "publisherNumber": 8,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-08.jpg",
+                            "appleId": 1499581795
+                        },
+                        {
+                            "number": 9,
+                            "publisherNumber": 9,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-09.jpg",
+                            "appleId": 1514333162
+                        },
+                        {
+                            "number": 10,
+                            "publisherNumber": 10,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-10.jpg",
+                            "appleId": 1528232373
+                        },
+                        {
+                            "number": 11,
+                            "publisherNumber": 11,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-11.jpg",
+                            "appleId": 1540872985
+                        },
+                        {
+                            "number": 12,
+                            "publisherNumber": 12,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-12.jpg",
+                            "appleId": 1554034967
+                        },
+                        {
+                            "number": 13,
+                            "publisherNumber": 13,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-13.jpg",
+                            "appleId": 1567953602
+                        },
+                        {
+                            "number": 14,
+                            "publisherNumber": 14,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-14.jpg",
+                            "appleId": 1582688329
+                        },
+                        {
+                            "number": 15,
+                            "publisherNumber": 15,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-15.jpg",
+                            "appleId": 1589841736
+                        },
+                        {
+                            "number": 16,
+                            "publisherNumber": 16,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-16.jpg",
+                            "appleId": 1590968332
+                        },
+                        {
+                            "number": 17,
+                            "publisherNumber": 17,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-17.jpg",
+                            "appleId": 1611847433
+                        },
+                        {
+                            "number": 18,
+                            "publisherNumber": 18,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-18.jpg",
+                            "appleId": 6443836334
+                        },
+                        {
+                            "number": 19,
+                            "publisherNumber": 19,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-19.jpg",
+                            "appleId": 6445639054
+                        },
+                        {
+                            "number": 20,
+                            "publisherNumber": 20,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-20.jpg",
+                            "appleId": 6450223547
+                        },
+                        {
+                            "number": 21,
+                            "publisherNumber": 21,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-21.jpg",
+                            "appleId": 6469645376
+                        },
+                        {
+                            "number": 22,
+                            "publisherNumber": 22,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-22.jpg",
+                            "appleId": 6477965357
+                        },
+                        {
+                            "number": 23,
+                            "publisherNumber": 23,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-23.jpg",
+                            "appleId": 6503721847
+                        },
+                        {
+                            "number": 24,
+                            "publisherNumber": 24,
+                            "binding": "right",
+                            "cover": "anime/dragon-ball/super-vol-24.jpg",
+                            "appleId": 6747052636
+                        }
+                    ]
+                }
+            ]
+        },
+        "animeCarousel": [
+            {
+                "title": "Dragon Ball",
+                "id": "tt0088509",
+                "medium": "screen",
+                "type": "series",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1986",
+                "cover": "anime/dragon-ball/carousel-tt0088509.jpg",
+                "blurb": "A young martial artist named Goku teams up with inventor Bulma and other quirky allies on a globe-trotting quest to find the seven Dragon Balls, mystical orbs that can summon a wish-granting dragon.",
+                "seriesId": "tt0088509",
+                "ghost": "S"
+            },
+            {
+                "title": "Dragon Ball Z",
+                "id": "tt0121220",
+                "medium": "screen",
+                "type": "series",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1989",
+                "cover": "anime/dragon-ball/carousel-tt0121220.jpg",
+                "blurb": "Goku, his son Gohan and their allies defend Earth from increasingly powerful enemies, pushing their extraordinary abilities to the limit in battles that reach far beyond the planet.",
+                "seriesId": "tt0121220",
+                "ghost": "S"
+            },
+            {
+                "title": "Dragon Ball GT",
+                "id": "tt0139774",
+                "medium": "screen",
+                "type": "series",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1996",
+                "cover": "anime/dragon-ball/carousel-tt0139774.jpg",
+                "blurb": "After Goku is made a kid again by the Black Star Dragon Balls, he goes on a journey to get back to his old self.",
+                "seriesId": "tt0139774",
+                "ghost": "S"
+            },
+            {
+                "title": "Dragon Ball Super",
+                "id": "tt4644488",
+                "medium": "screen",
+                "type": "series",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2015",
+                "cover": "anime/dragon-ball/carousel-tt4644488.jpg",
+                "blurb": "Six months after the defeat of Majin Buu, the mighty Saiyan Son Goku continues his quest on becoming stronger.",
+                "seriesId": "tt4644488",
+                "ghost": "S"
+            },
+            {
+                "title": "Dragon Ball Daima",
+                "id": "tt29485149",
+                "medium": "screen",
+                "type": "series",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2024",
+                "cover": "anime/dragon-ball/carousel-tt29485149.jpg",
+                "blurb": "Due to a conspiracy, Goku and friends are transformed into children. They intend to travel to a mysterious new world to undo this change.",
+                "seriesId": "tt29485149",
+                "ghost": "S"
+            }
+        ],
+        "films": [
+            {
+                "title": "Curse of the Blood Rubies",
+                "id": "tt0142251",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1986",
+                "cover": "anime/dragon-ball/poster-tt0142251.jpg"
+            },
+            {
+                "title": "Sleeping Princess in Devil's Castle",
+                "id": "tt0142249",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1987",
+                "cover": "anime/dragon-ball/poster-tt0142249.jpg"
+            },
+            {
+                "title": "Mystical Adventure",
+                "id": "tt0142248",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1988",
+                "cover": "anime/dragon-ball/poster-tt0142248.jpg"
+            },
+            {
+                "title": "The Path to Power",
+                "id": "tt0142250",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1996",
+                "cover": "anime/dragon-ball/poster-tt0142250.jpg"
+            },
+            {
+                "title": "Dead Zone",
+                "id": "tt0142235",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1989",
+                "cover": "anime/dragon-ball/poster-tt0142235.jpg"
+            },
+            {
+                "title": "The World's Strongest",
+                "id": "tt0142240",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1990",
+                "cover": "anime/dragon-ball/poster-tt0142240.jpg"
+            },
+            {
+                "title": "The Tree of Might",
+                "id": "tt0142233",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1990",
+                "cover": "anime/dragon-ball/poster-tt0142233.jpg"
+            },
+            {
+                "title": "Lord Slug",
+                "id": "tt0142244",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1991",
+                "cover": "anime/dragon-ball/poster-tt0142244.jpg"
+            },
+            {
+                "title": "Cooler's Revenge",
+                "id": "tt1125254",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1991",
+                "cover": "anime/dragon-ball/poster-tt1125254.jpg"
+            },
+            {
+                "title": "The Return of Cooler",
+                "id": "tt0142237",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1992",
+                "cover": "anime/dragon-ball/poster-tt0142237.jpg"
+            },
+            {
+                "title": "Super Android 13!",
+                "id": "tt0142241",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1992",
+                "cover": "anime/dragon-ball/poster-tt0142241.jpg"
+            },
+            {
+                "title": "Broly — The Legendary Super Saiyan",
+                "id": "tt0142242",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1993",
+                "cover": "anime/dragon-ball/poster-tt0142242.jpg"
+            },
+            {
+                "title": "Bojack Unbound",
+                "id": "tt0142238",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1993",
+                "cover": "anime/dragon-ball/poster-tt0142238.jpg"
+            },
+            {
+                "title": "Broly — Second Coming",
+                "id": "tt0142239",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1994",
+                "cover": "anime/dragon-ball/poster-tt0142239.jpg"
+            },
+            {
+                "title": "Bio-Broly",
+                "id": "tt0142234",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1994",
+                "cover": "anime/dragon-ball/poster-tt0142234.jpg"
+            },
+            {
+                "title": "Fusion Reborn",
+                "id": "tt0142236",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1995",
+                "cover": "anime/dragon-ball/poster-tt0142236.jpg"
+            },
+            {
+                "title": "Wrath of the Dragon",
+                "id": "tt0142243",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1995",
+                "cover": "anime/dragon-ball/poster-tt0142243.jpg"
+            },
+            {
+                "title": "Battle of Gods",
+                "id": "tt2263944",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2013",
+                "cover": "anime/dragon-ball/poster-tt2263944.jpg"
+            },
+            {
+                "title": "Resurrection 'F'",
+                "id": "tt3819668",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2015",
+                "cover": "anime/dragon-ball/poster-tt3819668.jpg"
+            },
+            {
+                "title": "Dragon Ball Super: Broly",
+                "id": "tt7961060",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2018",
+                "cover": "anime/dragon-ball/poster-tt7961060.jpg"
+            },
+            {
+                "title": "Dragon Ball Super: Super Hero",
+                "id": "tt14614892",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2022",
+                "cover": "anime/dragon-ball/poster-tt14614892.jpg"
+            }
+        ],
+        "filmEras": [
+            {
+                "title": "The Dragon Ball Films",
+                "items": [
+                    {
+                        "title": "Curse of the Blood Rubies",
+                        "id": "tt0142251",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1986",
+                        "cover": "anime/dragon-ball/poster-tt0142251.jpg"
+                    },
+                    {
+                        "title": "Sleeping Princess in Devil's Castle",
+                        "id": "tt0142249",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1987",
+                        "cover": "anime/dragon-ball/poster-tt0142249.jpg"
+                    },
+                    {
+                        "title": "Mystical Adventure",
+                        "id": "tt0142248",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1988",
+                        "cover": "anime/dragon-ball/poster-tt0142248.jpg"
+                    },
+                    {
+                        "title": "The Path to Power",
+                        "id": "tt0142250",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1996",
+                        "cover": "anime/dragon-ball/poster-tt0142250.jpg"
+                    }
+                ]
+            },
+            {
+                "title": "The Z Films",
+                "items": [
+                    {
+                        "title": "Dead Zone",
+                        "id": "tt0142235",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1989",
+                        "cover": "anime/dragon-ball/poster-tt0142235.jpg"
+                    },
+                    {
+                        "title": "The World's Strongest",
+                        "id": "tt0142240",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1990",
+                        "cover": "anime/dragon-ball/poster-tt0142240.jpg"
+                    },
+                    {
+                        "title": "The Tree of Might",
+                        "id": "tt0142233",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1990",
+                        "cover": "anime/dragon-ball/poster-tt0142233.jpg"
+                    },
+                    {
+                        "title": "Lord Slug",
+                        "id": "tt0142244",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1991",
+                        "cover": "anime/dragon-ball/poster-tt0142244.jpg"
+                    },
+                    {
+                        "title": "Cooler's Revenge",
+                        "id": "tt1125254",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1991",
+                        "cover": "anime/dragon-ball/poster-tt1125254.jpg"
+                    },
+                    {
+                        "title": "The Return of Cooler",
+                        "id": "tt0142237",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1992",
+                        "cover": "anime/dragon-ball/poster-tt0142237.jpg"
+                    },
+                    {
+                        "title": "Super Android 13!",
+                        "id": "tt0142241",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1992",
+                        "cover": "anime/dragon-ball/poster-tt0142241.jpg"
+                    },
+                    {
+                        "title": "Broly — The Legendary Super Saiyan",
+                        "id": "tt0142242",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1993",
+                        "cover": "anime/dragon-ball/poster-tt0142242.jpg"
+                    },
+                    {
+                        "title": "Bojack Unbound",
+                        "id": "tt0142238",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1993",
+                        "cover": "anime/dragon-ball/poster-tt0142238.jpg"
+                    },
+                    {
+                        "title": "Broly — Second Coming",
+                        "id": "tt0142239",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1994",
+                        "cover": "anime/dragon-ball/poster-tt0142239.jpg"
+                    },
+                    {
+                        "title": "Bio-Broly",
+                        "id": "tt0142234",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1994",
+                        "cover": "anime/dragon-ball/poster-tt0142234.jpg"
+                    },
+                    {
+                        "title": "Fusion Reborn",
+                        "id": "tt0142236",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1995",
+                        "cover": "anime/dragon-ball/poster-tt0142236.jpg"
+                    },
+                    {
+                        "title": "Wrath of the Dragon",
+                        "id": "tt0142243",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "1995",
+                        "cover": "anime/dragon-ball/poster-tt0142243.jpg"
+                    }
+                ]
+            },
+            {
+                "title": "The Modern Films",
+                "items": [
+                    {
+                        "title": "Battle of Gods",
+                        "id": "tt2263944",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "2013",
+                        "cover": "anime/dragon-ball/poster-tt2263944.jpg"
+                    },
+                    {
+                        "title": "Resurrection 'F'",
+                        "id": "tt3819668",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "2015",
+                        "cover": "anime/dragon-ball/poster-tt3819668.jpg"
+                    },
+                    {
+                        "title": "Dragon Ball Super: Broly",
+                        "id": "tt7961060",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "2018",
+                        "cover": "anime/dragon-ball/poster-tt7961060.jpg"
+                    },
+                    {
+                        "title": "Dragon Ball Super: Super Hero",
+                        "id": "tt14614892",
+                        "medium": "screen",
+                        "type": "movie",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "2022",
+                        "cover": "anime/dragon-ball/poster-tt14614892.jpg"
+                    }
+                ]
+            }
+        ],
+        "themes": [
+            {
+                "label": "Dragon Ball",
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "0v9dPRPJIKo",
+                        "videoId": "0v9dPRPJIKo",
+                        "number": 1,
+                        "title": "Makafushigi Adventure!",
+                        "artist": "Hiroki Takahashi",
+                        "cover": "anime/dragon-ball/clip-0v9dPRPJIKo.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "FpFINOI03cQ",
+                        "videoId": "FpFINOI03cQ",
+                        "number": 1,
+                        "title": "Romantic Ageru Yo",
+                        "artist": "Ushio Hashimoto",
+                        "cover": "anime/dragon-ball/clip-FpFINOI03cQ.jpg"
+                    }
+                ],
+                "malId": 42,
+                "mangaKey": "db",
+                "bookends": {
+                    "firstVolume": 1,
+                    "lastVolume": 16,
+                    "firstFront": "anime/dragon-ball/db-vol-01.jpg",
+                    "lastFront": "anime/dragon-ball/db-vol-16.jpg"
+                }
+            },
+            {
+                "label": "Z",
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "hcdDnwm4pAE",
+                        "videoId": "hcdDnwm4pAE",
+                        "number": 1,
+                        "title": "Cha-La Head-Cha-La",
+                        "artist": "Hironobu Kageyama",
+                        "cover": "anime/dragon-ball/clip-hcdDnwm4pAE.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "vcQMA7RVmiQ",
+                        "videoId": "vcQMA7RVmiQ",
+                        "number": 2,
+                        "title": "We Gotta Power",
+                        "artist": "Hironobu Kageyama",
+                        "cover": "anime/dragon-ball/clip-vcQMA7RVmiQ.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "UMu8uOZhBh4",
+                        "videoId": "UMu8uOZhBh4",
+                        "number": 1,
+                        "title": "Dete Koi Tobikiri Zenkai Power!",
+                        "artist": "Manna",
+                        "cover": "anime/dragon-ball/clip-UMu8uOZhBh4.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "86B7AtVdSVI",
+                        "videoId": "86B7AtVdSVI",
+                        "number": 2,
+                        "title": "Bokutachi wa Tenshi Datta",
+                        "artist": "Hironobu Kageyama",
+                        "cover": "anime/dragon-ball/clip-86B7AtVdSVI.jpg"
+                    }
+                ],
+                "malId": 42,
+                "mangaKey": "z",
+                "bookends": {
+                    "firstVolume": 17,
+                    "lastVolume": 42,
+                    "firstFront": "anime/dragon-ball/z-vol-01.jpg",
+                    "lastFront": "anime/dragon-ball/z-vol-26.jpg"
+                }
+            },
+            {
+                "label": "Kai",
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "D8iSBl1cpyo",
+                        "videoId": "D8iSBl1cpyo",
+                        "number": 1,
+                        "title": "Dragon Soul",
+                        "artist": "Takayoshi Tanimoto",
+                        "cover": "anime/dragon-ball/clip-D8iSBl1cpyo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "2NnQj-aerhY",
+                        "videoId": "2NnQj-aerhY",
+                        "number": 2,
+                        "title": "Kuu-Zen-Zetsu-Go",
+                        "artist": "Takayoshi Tanimoto",
+                        "cover": "anime/dragon-ball/clip-2NnQj-aerhY.jpg"
+                    }
+                ],
+                "endings": [],
+                "malId": 42,
+                "mangaKey": "z",
+                "bookends": {
+                    "firstVolume": 17,
+                    "lastVolume": 42,
+                    "firstFront": "anime/dragon-ball/z-vol-01.jpg",
+                    "lastFront": "anime/dragon-ball/z-vol-26.jpg"
+                }
+            },
+            {
+                "label": "GT",
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "qfUbqI_q0Ho",
+                        "videoId": "qfUbqI_q0Ho",
+                        "number": 1,
+                        "title": "Dan Dan Kokoro Hikareteku",
+                        "artist": "Field of View",
+                        "cover": "anime/dragon-ball/clip-qfUbqI_q0Ho.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "Pwc4xjZrs4s",
+                        "videoId": "Pwc4xjZrs4s",
+                        "number": 1,
+                        "title": "Hitori Ja Nai",
+                        "artist": "Deen",
+                        "cover": "anime/dragon-ball/clip-Pwc4xjZrs4s.jpg"
+                    }
+                ]
+            },
+            {
+                "label": "Super",
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "xMRIpVBXGvY",
+                        "videoId": "xMRIpVBXGvY",
+                        "number": 1,
+                        "title": "Chouzetsu Dynamic!",
+                        "artist": "Kazuya Yoshii",
+                        "cover": "anime/dragon-ball/clip-xMRIpVBXGvY.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "S7QsHpLU1Sw",
+                        "videoId": "S7QsHpLU1Sw",
+                        "number": 2,
+                        "title": "Genkai Toppa × Survivor",
+                        "artist": "Kiyoshi Hikawa",
+                        "cover": "anime/dragon-ball/clip-S7QsHpLU1Sw.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "yQcGKQk4StU",
+                        "videoId": "yQcGKQk4StU",
+                        "number": 10,
+                        "title": "70cm Shihou no Madobe",
+                        "artist": "ROTTENGRAFFTY",
+                        "cover": "anime/dragon-ball/clip-yQcGKQk4StU.jpg"
+                    }
+                ],
+                "malId": 89734,
+                "mangaKey": "super",
+                "bookends": {
+                    "firstVolume": 1,
+                    "lastVolume": 24,
+                    "firstFront": "anime/dragon-ball/super-vol-01.jpg",
+                    "lastFront": "anime/dragon-ball/super-vol-24.jpg"
+                }
+            },
+            {
+                "label": "Daima",
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "YUDbl9qBihk",
+                        "videoId": "YUDbl9qBihk",
+                        "number": 1,
+                        "title": "Jaka Jaan",
+                        "artist": "Zedd feat. C&K",
+                        "cover": "anime/dragon-ball/clip-YUDbl9qBihk.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "7BNJhj5HTwc",
+                        "videoId": "7BNJhj5HTwc",
+                        "number": 1,
+                        "title": "Nakama",
+                        "artist": "Zedd feat. Ai",
+                        "cover": "anime/dragon-ball/clip-7BNJhj5HTwc.jpg"
+                    }
+                ]
+            }
+        ],
+        "specials": [
+            {
+                "title": "Bardock — The Father of Goku",
+                "id": "tt0142245",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1990",
+                "cover": "anime/dragon-ball/poster-tt0142245.jpg"
+            },
+            {
+                "title": "The History of Trunks",
+                "id": "tt0142247",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1993",
+                "cover": "anime/dragon-ball/poster-tt0142247.jpg"
+            },
+            {
+                "title": "Plan to Eradicate the Saiyans",
+                "id": "tt1286785",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1993",
+                "cover": "anime/dragon-ball/poster-tt1286785.jpg"
+            },
+            {
+                "title": "GT: A Hero's Legacy",
+                "id": "tt0142232",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "1997",
+                "cover": "anime/dragon-ball/poster-tt0142232.jpg"
+            },
+            {
+                "title": "Yo! Son Goku and His Friends Return!!",
+                "id": "tt1317478",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2008",
+                "cover": "anime/dragon-ball/poster-tt1317478.jpg"
+            },
+            {
+                "title": "Plan to Eradicate the Super Saiyans",
+                "id": "tt4008518",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2010",
+                "cover": "anime/dragon-ball/poster-tt4008518.jpg"
+            },
+            {
+                "title": "Dragon Ball: Episode of Bardock",
+                "id": "tt2980736",
+                "medium": "screen",
+                "type": "movie",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2011",
+                "cover": "anime/dragon-ball/poster-tt2980736.jpg"
+            }
+        ],
+        "shelves": [
+            {
+                "key": "spinoff-anime",
+                "title": "Spin-off Anime",
+                "items": [
+                    {
+                        "title": "Dragon Ball Z Kai",
+                        "id": "tt1409055",
+                        "medium": "screen",
+                        "type": "series",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "2009",
+                        "cover": "anime/dragon-ball/poster-tt1409055.jpg"
+                    },
+                    {
+                        "title": "Super Dragon Ball Heroes",
+                        "id": "tt8433216",
+                        "medium": "screen",
+                        "type": "series",
+                        "ratingSource": "Cinemeta",
+                        "releaseInfo": "2018",
+                        "cover": "anime/dragon-ball/poster-tt8433216.jpg"
+                    }
+                ]
+            },
+            {
+                "key": "spinoff-manga",
+                "title": "Spin-off Manga",
+                "items": [
+                    {
+                        "id": "mal:103047",
+                        "title": "That Time I Got Reincarnated as Yamcha!",
+                        "medium": "manga",
+                        "ratingSource": "MyAnimeList",
+                        "malId": 103047,
+                        "cover": "anime/dragon-ball/yamcha.jpg"
+                    }
+                ]
+            }
+        ],
+        "information": {
+            "quote": "I'm sure you'll see me again, and I'm sure it'll be fun (or at least, I hope so), so stay tuned! Until we meet again—so long!",
+            "signature": "—Akira Toriyama, 1995",
+            "emblem": "../assets/universes/marks/dragon-ball.png",
+            "portrait": "anime/dragon-ball/portrait.jpg"
+        },
+        "feature": {
+            "title": "Dragon Ball Super: Beerus",
+            "trailer": "CFgEL7ei8VE",
+            "cover": "anime/dragon-ball/featured.jpg"
+        }
     }
 };
