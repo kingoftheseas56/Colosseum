@@ -456,8 +456,11 @@ FocusScope {
                 visible: available
                 y: sections.offsetFor("novels")
                 objectName: "wizardingNovelsSection"
-                width: Math.min(parent.width, 788)
-                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width
+                // the case fills the content area; past its 788px design width it gains books
+                // per shelf at the same cover size (~170-180px a slot) instead of stretching covers
+                readonly property int perShelf: width < 788 ? 4
+                    : Math.max(4, Math.floor((width - 70) / 170))
 
                 Item {
                     visible: !root.profile
@@ -494,11 +497,13 @@ FocusScope {
                             width: parent.width
                         }
                         Repeater {
-                            model: Math.ceil(branch.modelData.items.length / 8)
+                            model: Math.ceil(branch.modelData.items.length / (2 * novelsSection.perShelf))
                             delegate: WizardingBookcase {
                                 required property int index
                                 width: branch.width
-                                books: branch.modelData.items.slice(index * 8, index * 8 + 8)
+                                perShelf: novelsSection.perShelf
+                                books: branch.modelData.items.slice(index * 2 * novelsSection.perShelf,
+                                                                    (index + 1) * 2 * novelsSection.perShelf)
                                 desktopCase: root.asset("bookcase-desktop.png")
                                 compactCase: root.asset("bookcase-compact.png")
                                 preserveCovers: root.profile !== null
@@ -631,8 +636,7 @@ FocusScope {
                 spacing: 15
                 SectionHeading { text: qsTr("Soundtracks") }
                 Column {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width, 1040)
+                    width: parent.width
                     Text {
                         visible: !root.profile || !!root.profile.albumHeading
                         height: 32

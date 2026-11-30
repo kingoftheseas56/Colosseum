@@ -14,16 +14,20 @@ Item {
     property string selectedId: ""
     signal itemRequested(var entry)
 
-    readonly property int columns: width <= 590 ? 2 : 4
+    // wider walls take more covers per row at about the same size, not bigger covers
+    readonly property int columns: width <= 590 ? 2 : Math.max(4, Math.floor(width / 250))
     readonly property real gap: Math.min(7, Math.max(4, width * 0.0056))
     readonly property real side: Math.min(12, Math.max(8, width * 0.0093))
     readonly property real rail: Math.min(14, Math.max(9, width * 0.0105))
     readonly property real railGap: rail - Math.min(6, Math.max(4, width * 0.0045))
     readonly property real tile: (width - 2 * side - (columns - 1) * gap) / columns
     readonly property int slots: entries.length + (firstTile ? 1 : 0)
-    readonly property int rows: Math.ceil(slots / columns)
-    readonly property int dividerRow: dividerTitle ? Math.ceil(dividerAfter / columns) : rows + 1
-    readonly property int dividerHeight: dividerTitle ? 30 : 0
+    // a divider always opens a fresh row, so the second group never shares a row with the first
+    readonly property bool divided: dividerTitle.length > 0 && slots > dividerAfter
+    readonly property int dividerRow: divided ? Math.ceil(dividerAfter / columns) : rows + 1
+    readonly property int rows: divided ? dividerRow + Math.ceil((slots - dividerAfter) / columns)
+                                        : Math.ceil(slots / columns)
+    readonly property int dividerHeight: divided ? 30 : 0
     height: railGap + rows * (tile + railGap) + dividerHeight
 
     function rowTop(row) {
@@ -61,8 +65,10 @@ Item {
             readonly property var entry: voice ? null : root.entries[index - (root.firstTile ? 1 : 0)]
             width: root.tile
             height: width
-            x: root.side + (index % root.columns) * (width + root.gap)
-            y: root.rowTop(Math.floor(index / root.columns))
+            readonly property int place: root.divided && index >= root.dividerAfter
+                ? root.dividerRow * root.columns + index - root.dividerAfter : index
+            x: root.side + (place % root.columns) * (width + root.gap)
+            y: root.rowTop(Math.floor(place / root.columns))
             z: work.highlighted ? 2 : 1
 
             Loader {
