@@ -301,7 +301,7 @@ FocusScope {
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: soundtracksSection },
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
-            { key: "information", title: qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: informationSection }
+            { key: "information", title: qsTr("Author's Note"), iconPaths: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>', target: informationSection }
         ]
         rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
         onRowRequested: target => {
@@ -682,7 +682,7 @@ FocusScope {
                 width: parent.width
                 height: Math.max(implicitHeight, root.height - root.sectionOffset - 96)
                 spacing: 20
-                SectionHeading { text: qsTr("Information") }
+                SectionHeading { text: qsTr("Author's Note") }  // Hemanth 2026-11-30: manga-led Universes
                 AnimeAuthorNote {
                     width: parent.width
                     textFamily: "Switzer"
