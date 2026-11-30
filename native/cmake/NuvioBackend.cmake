@@ -39,14 +39,21 @@ if(COLOSSEUM_ANDROID_NUVIO_BACKEND)
         "Allow the hardened Nuvio backend in an x86_64 emulator diagnostic build"
         OFF
     )
+    option(
+        COLOSSEUM_ANDROID_NUVIO_ARM32_EXPERIMENT
+        "Allow a separately verified ARMv7 Android TV experimental engine"
+        OFF
+    )
     if(ANDROID_ABI STREQUAL "arm64-v8a")
         set(COLOSSEUM_NUVIO_ENGINE_ABI "arm64-v8a")
+    elseif(ANDROID_ABI STREQUAL "armeabi-v7a" AND COLOSSEUM_ANDROID_NUVIO_ARM32_EXPERIMENT)
+        set(COLOSSEUM_NUVIO_ENGINE_ABI "armeabi-v7a")
     elseif(ANDROID_ABI STREQUAL "x86_64" AND COLOSSEUM_ANDROID_NUVIO_X86_64_DIAGNOSTIC)
         set(COLOSSEUM_NUVIO_ENGINE_ABI "x86_64")
     else()
         message(
             FATAL_ERROR
-            "COLOSSEUM_ANDROID_NUVIO_BACKEND supports arm64-v8a; ANDROID_ABI=${ANDROID_ABI} requires COLOSSEUM_ANDROID_NUVIO_X86_64_DIAGNOSTIC=ON (x86_64 only)."
+            "COLOSSEUM_ANDROID_NUVIO_BACKEND supports arm64-v8a; armeabi-v7a requires COLOSSEUM_ANDROID_NUVIO_ARM32_EXPERIMENT=ON; x86_64 requires its diagnostic option. ANDROID_ABI=${ANDROID_ABI}"
         )
     endif()
     set(
@@ -65,7 +72,7 @@ if(COLOSSEUM_ANDROID_NUVIO_BACKEND)
     endif()
     # The gate validates the CONTENTS of the stamp and the artifact it
     # describes (pinned source commit, vendored patch identity, library
-    # SHA-256, arm64 ELF identity) — stamp existence alone proves nothing.
+    # SHA-256, exact ABI ELF identity) — stamp existence alone proves nothing.
     find_package(Python3 COMPONENTS Interpreter)
     if(NOT Python3_Interpreter_FOUND)
         message(

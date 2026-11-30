@@ -93,6 +93,30 @@ if(NOT COLOSSEUM_NUVIO_ANDROID)
     file(WRITE "${_nuvio_manifest}" "${_nuvio_manifest_content}")
 endif()
 
+# The experimental TV variant has its own launcher entry and banner.
+if(ANDROID_ABI STREQUAL "armeabi-v7a" AND COLOSSEUM_ANDROID_NUVIO_ARM32_EXPERIMENT)
+    set(_tv_manifest "${COLOSSEUM_ANDROID_PACKAGE_DIR}/AndroidManifest.xml")
+    file(READ "${_tv_manifest}" _tv_manifest_content)
+    string(REPLACE
+        "<!-- %%INSERT_FEATURES -->"
+        "<!-- %%INSERT_FEATURES -->\n    <uses-feature android:name=\"android.software.leanback\" android:required=\"false\" />\n    <uses-feature android:name=\"android.hardware.touchscreen\" android:required=\"false\" />"
+        _tv_manifest_content "${_tv_manifest_content}")
+    string(REPLACE
+        "android:icon=\"@mipmap/ic_launcher\""
+        "android:icon=\"@mipmap/ic_launcher\" android:banner=\"@drawable/colosseum_tv_banner\""
+        _tv_manifest_content "${_tv_manifest_content}")
+    string(REPLACE
+        "<category android:name=\"android.intent.category.LAUNCHER\" />"
+        "<category android:name=\"android.intent.category.LAUNCHER\" />\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\" />"
+        _tv_manifest_content "${_tv_manifest_content}")
+    file(WRITE "${_tv_manifest}" "${_tv_manifest_content}")
+    file(MAKE_DIRECTORY "${COLOSSEUM_ANDROID_PACKAGE_DIR}/res/drawable-xhdpi")
+    configure_file(
+        "${CMAKE_CURRENT_LIST_DIR}/../platform/android-tv/colosseum_tv_banner.png"
+        "${COLOSSEUM_ANDROID_PACKAGE_DIR}/res/drawable-xhdpi/colosseum_tv_banner.png"
+        COPYONLY)
+endif()
+
 file(GLOB_RECURSE COLOSSEUM_ANDROID_QML_FILES CONFIGURE_DEPENDS
     LIST_DIRECTORIES false RELATIVE "${COLOSSEUM_QML_SOURCE_ROOT}"
     "${COLOSSEUM_QML_SOURCE_ROOT}/*")

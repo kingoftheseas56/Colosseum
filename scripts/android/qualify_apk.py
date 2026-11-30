@@ -257,8 +257,8 @@ def inspect_apk(apk_path: str, engine_library: str | None = None,
                 abi: str = "arm64-v8a") -> dict:
     if abi not in ("arm64-v8a", "armeabi-v7a"):
         raise ValueError(f"unsupported APK qualification ABI: {abi}")
-    if abi == "armeabi-v7a" and (engine_library or require_stripped_app_libs):
-        raise ValueError("ARM32 reduced-scope gate does not qualify the hardened engine or stripped release libraries")
+    if abi == "armeabi-v7a" and require_stripped_app_libs:
+        raise ValueError("ARM32 experiment does not qualify stripped release libraries")
     engine_member = f"lib/{abi}/libnuvio_engine.so"
     app_members = frozenset((f"lib/{abi}/libcolosseum_{abi}.so",
                              f"lib/{abi}/libcolosseum_nuvio_host_{abi}.so"))
@@ -311,7 +311,7 @@ def inspect_apk(apk_path: str, engine_library: str | None = None,
         missing = sorted(app_members - app_library_blobs.keys())
         if missing:
             raise ValueError("APK lacks required app native library members: " + ", ".join(missing))
-        if any(item["path"] == engine_member for item in libs):
+        if not engine_library and any(item["path"] == engine_member for item in libs):
             raise ValueError("unqualified hardened Nuvio engine in reduced-scope ARM32 APK")
     if require_stripped_app_libs:
         missing = sorted(APP_NATIVE_LIBRARY_MEMBERS - app_library_blobs.keys())
@@ -331,7 +331,16 @@ def inspect_apk(apk_path: str, engine_library: str | None = None,
         engine_path = Path(engine_library)
         if not engine_path.is_file():
             raise ValueError("hardened Nuvio engine library is missing")
-        engine_hash = hashlib.sha256(engine_path.read_bytes()).hexdigest()
+        engine_bytes = engine_path.read_bytes()
+        if abi == "armeabi-v7a":
+            # Require the same strict ELF/export gate as engine preparation.
+            # The workflow separately proves the full pinned provenance stamp.
+            from verify_nuvio_hardened_artifact import (
+                elf_matches_abi, elf_dynamic_exports_and_alignment, REQUIRED_API_EXPORTS)
+            exports, aligned = elf_dynamic_exports_and_alignment(engine_bytes)
+            if not elf_matches_abi(engine_bytes, abi) or not aligned or not REQUIRED_API_EXPORTS.issubset(exports):
+                raise ValueError("ARM32 Nuvio engine failed hardened ELF/export validation")
+        engine_hash = hashlib.sha256(engine_bytes).hexdigest()
         packaged = next((item for item in libs if item["path"] == engine_member), None)
         if not packaged or packaged["sha256"] != engine_hash:
             raise ValueError("APK Nuvio engine member does not match the verified prefix")

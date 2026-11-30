@@ -12,7 +12,7 @@ describes:
     matches the actual file (stale or swapped binaries fail);
   * the recorded patch identity matches the vendored hardening patch shipped
     in this repository (artifacts built from anything else fail);
-  * the library is a 64-bit little-endian ELF shared object for the expected
+  * the library is a little-endian ELF shared object of the expected class and
     machine (an unpatched release AAR/JAR is a zip and fails here).
 
 Usage:
@@ -38,6 +38,7 @@ PINNED_API_VERSION = 3
 PINNED_LIBTORRENT_PATCH_COUNT = 12
 
 ELF_MAGIC = b"\x7fELF"
+ELFCLASS32 = 1
 ELFCLASS64 = 2
 ELFDATA2LSB = 1
 ET_DYN = 3
@@ -64,13 +65,20 @@ def sha256_file(path: pathlib.Path) -> str:
 
 def elf_matches_abi(data: bytes, abi: str) -> bool:
     machine = ELF_MACHINE_FOR_ABI.get(abi)
-    if machine is None or len(data) < 20 or data[:4] != ELF_MAGIC:
+    elf_class = ELFCLASS32 if abi == "armeabi-v7a" else ELFCLASS64
+    header_size = 52 if elf_class == ELFCLASS32 else 64
+    if machine is None or len(data) < header_size or data[:4] != ELF_MAGIC:
         return False
-    if data[4] != ELFCLASS64 or data[5] != ELFDATA2LSB:
+    if data[4] != elf_class or data[5] != ELFDATA2LSB:
         return False
-    e_type = struct.unpack_from("<H", data, 16)[0]
-    e_machine = struct.unpack_from("<H", data, 18)[0]
-    return e_type == ET_DYN and e_machine == machine
+    e_type, e_machine = struct.unpack_from("<HH", data, 16)
+    if e_type != ET_DYN or e_machine != machine:
+        return False
+    if elf_class == ELFCLASS32:
+        flags = struct.unpack_from("<I", data, 36)[0]
+        if flags & 0xff000000 != 0x05000000 or flags & 0x400:
+            return False  # Android ARM EABI5, not the hard-float calling ABI
+    return True
 
 
 # Dynamic export and 16 KiB PT_LOAD alignment checks are independent of the
@@ -85,34 +93,54 @@ REQUIRED_API_EXPORTS = {
 
 
 def elf_dynamic_exports_and_alignment(data: bytes) -> tuple[set[str], bool]:
-    if len(data) < 64:
+    # ELF32 and ELF64 have different header, program-header, section-header
+    # and symbol layouts. Parse each explicitly; preserve the 16 KiB engine
+    # alignment contract on both ABIs (the donor links with max-page-size=16384).
+    if len(data) < 52 or data[:4] != ELF_MAGIC or data[5] != ELFDATA2LSB:
         return set(), False
-    shoff = struct.unpack_from("<Q", data, 40)[0]
-    phoff = struct.unpack_from("<Q", data, 32)[0]
-    phentsize, phnum = struct.unpack_from("<HH", data, 54)
-    shentsize, shnum = struct.unpack_from("<HH", data, 58)
-    aligned = False
+    cls = data[4]
+    if cls == ELFCLASS32:
+        ehsize, phsize, shsize, symsize = 52, 32, 40, 16
+        phoff, shoff = struct.unpack_from("<II", data, 28)
+        phentsize, phnum = struct.unpack_from("<HH", data, 42)
+        shentsize, shnum = struct.unpack_from("<HH", data, 46)
+        section_format = "<10I"
+    elif cls == ELFCLASS64 and len(data) >= 64:
+        ehsize, phsize, shsize, symsize = 64, 56, 64, 24
+        phoff, shoff = struct.unpack_from("<QQ", data, 32)
+        phentsize, phnum = struct.unpack_from("<HH", data, 54)
+        shentsize, shnum = struct.unpack_from("<HH", data, 58)
+        section_format = "<IIQQQQIIQQ"
+    else:
+        return set(), False
+
+    if (phentsize < phsize or not phnum or phoff < ehsize
+            or phoff + phentsize * phnum > len(data)
+            or shentsize < shsize or not shnum or shoff < ehsize
+            or shoff + shentsize * shnum > len(data)):
+        return set(), False
     loads = 0
     for index in range(phnum):
         off = phoff + index * phentsize
-        if off + 56 > len(data) or phentsize < 56:
-            return set(), False
-        ptype = struct.unpack_from("<I", data, off)[0]
+        if cls == ELFCLASS32:
+            ptype, poffset, vaddr, _, filesz, memsz, _, align = struct.unpack_from("<8I", data, off)
+        else:
+            ptype, _, poffset, vaddr, _, filesz, memsz, align = struct.unpack_from("<II6Q", data, off)
         if ptype != 1:
             continue
         loads += 1
-        poffset, vaddr = struct.unpack_from("<QQ", data, off + 8)
-        align = struct.unpack_from("<Q", data, off + 48)[0]
-        if align < 16384 or (poffset - vaddr) % 16384:
+        if (align < 16384 or align & (align - 1)
+                or (poffset - vaddr) % align
+                or filesz > memsz or poffset + filesz > len(data)):
             return set(), False
-        aligned = True
-    if not aligned or not loads or not shnum or shentsize < 64:
+    if not loads:
         return set(), False
+
     def section(i: int):
-        off = shoff + i * shentsize
-        if i < 0 or i >= shnum or off + 64 > len(data):
+        if i < 0 or i >= shnum:
             return None
-        return struct.unpack_from("<IIQQQQIIQQ", data, off)
+        return struct.unpack_from(section_format, data, shoff + i * shentsize)
+
     exports = set()
     for index in range(shnum):
         header = section(index)
@@ -121,20 +149,26 @@ def elf_dynamic_exports_and_alignment(data: bytes) -> tuple[set[str], bool]:
         linked = section(header[6])
         if not linked or linked[1] != 3:  # SHT_STRTAB
             continue
+        if linked[4] + linked[5] > len(data):
+            continue
         strings = data[linked[4]:linked[4] + linked[5]]
         start, size, stride = header[4], header[5], header[9]
-        if stride < 24 or start + size > len(data):
+        if stride < symsize or size % stride or start + size > len(data):
             continue
         for symbol_off in range(start, start + size, stride):
-            if symbol_off + 24 > len(data):
-                break
             name_off = struct.unpack_from("<I", data, symbol_off)[0]
-            shndx = struct.unpack_from("<H", data, symbol_off + 6)[0]
-            if shndx == 0 or name_off >= len(strings):
+            info_off, shndx_off = (12, 14) if cls == ELFCLASS32 else (4, 6)
+            info, other = struct.unpack_from("<BB", data, symbol_off + info_off)
+            shndx = struct.unpack_from("<H", data, symbol_off + shndx_off)[0]
+            if (shndx == 0 or name_off >= len(strings)
+                    or info >> 4 not in (1, 2) or info & 0xf not in (0, 2)
+                    or other & 3 not in (0, 3)):
+                continue  # Only defined, globally visible dynamic functions.
+            end = strings.find(b"\0", name_off)
+            if end < 0:
                 continue
-            name = strings[name_off:].split(b"\0", 1)[0].decode("ascii", errors="ignore")
-            exports.add(name)
-    return exports, aligned
+            exports.add(strings[name_off:end].decode("ascii", errors="ignore"))
+    return exports, True
 
 
 def verify(prefix: pathlib.Path, abi: str, patch: pathlib.Path, source_arg=None) -> dict:
@@ -205,7 +239,7 @@ def verify(prefix: pathlib.Path, abi: str, patch: pathlib.Path, source_arg=None)
     library_bytes = library.read_bytes()
     if not elf_matches_abi(library_bytes, abi):
         die(
-            f"library is not a 64-bit {abi} ELF shared object: an unpatched "
+            f"library is not a valid {abi} ELF shared object: an unpatched "
             "release AAR/JAR or wrong-ABI binary never qualifies as hardened"
         )
     exports, aligned = elf_dynamic_exports_and_alignment(library_bytes)

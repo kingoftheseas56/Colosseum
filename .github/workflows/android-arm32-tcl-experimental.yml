@@ -1,4 +1,4 @@
-name: Colosseum ARM32 TCL experiment (reduced scope)
+name: Colosseum ARM32 TCL experiment (native Nuvio engine)
 
 on:
   push:
@@ -58,6 +58,7 @@ jobs:
           python tests/test_android_toolchain_install.py
           python tests/test_android_apk_qualification.py
           python tests/test_android_arm32_qualification.py
+          python tests/test_android_arm32_nuvio_engine.py
           BASH
       - name: Free disk space and install Linux build tools
         run: |
@@ -112,6 +113,57 @@ jobs:
         with:
           path: ${{ steps.android-paths.outputs.deps }}/armeabi-v7a
           key: android-experimental-armeabi-v7a-ndk27-api28-v1-${{ hashFiles('scripts/android/build_deps.sh', 'scripts/android/openssl_3_qt_android.patch', 'scripts/android/install_toolchain.sh') }}
+      - name: Fetch pinned donor and apply audited hardening
+        run: |
+          set -euo pipefail
+          donor="$RUNNER_TEMP/nuvio-engine"
+          git -c core.autocrlf=false clone --depth 1 --branch v0.1.5 https://github.com/NuvioMedia/nuvio-engine.git "$donor"
+          test "$(git -C "$donor" rev-parse HEAD)" = "99a18601fa12858cc8c62576dc72b87edbd81b9a"
+          git -C "$donor" apply --check --binary "$GITHUB_WORKSPACE/native/third_party/nuvio-engine/patches/0001-android-hardening.patch"
+          git -C "$donor" apply --index --binary "$GITHUB_WORKSPACE/native/third_party/nuvio-engine/patches/0001-android-hardening.patch"
+          python scripts/android/prepare_nuvio_engine.py --source "$donor" --verify-only
+      - name: Build donor-pinned ARMv7 static OpenSSL
+        run: |
+          set -euo pipefail
+          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+          # Run the exact donor recipe, selecting only ARMv7 in a runner-local copy.
+          # Do not change the donor worktree or its pinned download/validation logic.
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          s = (root / "nuvio-engine/scripts/build-android-openssl.sh").read_text()
+          for before, after in (
+              ("abis=(armeabi-v7a arm64-v8a x86 x86_64)", "abis=(armeabi-v7a)"),
+              ("targets=(android-arm android-arm64 android-x86 android-x86_64)", "targets=(android-arm)"),
+          ):
+              if s.count(before) != 1:
+                  raise SystemExit("pinned donor recipe changed")
+              s = s.replace(before, after)
+          (root / "build-nuvio-openssl-armv7.sh").write_text(s)
+          PY
+          NUVIO_BUILD_JOBS="$JOBS" bash "$RUNNER_TEMP/build-nuvio-openssl-armv7.sh" "$ANDROID_NDK_ROOT" "$RUNNER_TEMP/nuvio-openssl" 2>&1 | tee build-nuvio-openssl.log
+          readelf -h "$RUNNER_TEMP/nuvio-openssl/install/armeabi-v7a/lib/libssl.a" "$RUNNER_TEMP/nuvio-openssl/install/armeabi-v7a/lib/libcrypto.a" > "$RUNNER_TEMP/nuvio-openssl-elf.txt"
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          text = (Path(os.environ["RUNNER_TEMP"]) / "nuvio-openssl-elf.txt").read_text()
+          cls = re.findall(r"^\s*Class:\s*(\S+)", text, re.M)
+          machine = re.findall(r"^\s*Machine:\s*(.+?)\s*$", text, re.M)
+          if not cls or len(cls) != len(machine) or set(cls) != {"ELF32"} or set(machine) != {"ARM"}:
+              raise SystemExit("donor OpenSSL is not all ELF32 ARM")
+          PY
+      - name: Build and verify hardened ARMv7 Nuvio engine
+        run: |
+          set -euo pipefail
+          source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
+          python scripts/android/prepare_nuvio_engine.py \
+            --source "$RUNNER_TEMP/nuvio-engine" \
+            --ndk "$ANDROID_NDK_ROOT" --abi armeabi-v7a --api 28 \
+            --openssl-prefix "$RUNNER_TEMP/nuvio-openssl/install/armeabi-v7a" \
+            --prefix "$RUNNER_TEMP/nuvio-engine-prefix" 2>&1 | tee build-nuvio-engine.log
+          python scripts/android/verify_nuvio_hardened_artifact.py --prefix "$RUNNER_TEMP/nuvio-engine-prefix" --abi armeabi-v7a
+          echo "COLOSSEUM_NUVIO_ENGINE_PREFIX=$RUNNER_TEMP/nuvio-engine-prefix" >> "$GITHUB_ENV"
       - name: Decode existing stable test-only signing key (if available)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_B64 }}
@@ -124,14 +176,15 @@ jobs:
           umask 077
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/colosseum-test.jks"
           echo "COLOSSEUM_ANDROID_KEYSTORE=$RUNNER_TEMP/colosseum-test.jks" >> "$GITHUB_ENV"
-      - name: Build standalone ARM32 APK (provider helper ON, native torrent streaming backend OFF)
+      - name: Build standalone ARM32 APK with hardened native streaming backend
         env:
-          COLOSSEUM_ANDROID_CMAKE_ARGS: -DCOLOSSEUM_NUVIO_ANDROID=ON -DCOLOSSEUM_NUVIO_ANDROID_PROOF=OFF -DCOLOSSEUM_ANDROID_NUVIO_BACKEND=OFF -DCOLOSSEUM_ANDROID_APPLICATION_ID=world.getcolosseum.app.arm32 -DCOLOSSEUM_ANDROID_APP_NAME=Colosseum-ARM32 -DCOLOSSEUM_ANDROID_VERSION_NAME=1.5.0-arm32-experimental -DCOLOSSEUM_ANDROID_VERSION_CODE=15000
+          COLOSSEUM_ANDROID_CMAKE_ARGS: -DCOLOSSEUM_NUVIO_ANDROID=ON -DCOLOSSEUM_NUVIO_ANDROID_PROOF=OFF -DCOLOSSEUM_ANDROID_NUVIO_BACKEND=ON -DCOLOSSEUM_ANDROID_NUVIO_ARM32_EXPERIMENT=ON -DCOLOSSEUM_ANDROID_APPLICATION_ID=world.getcolosseum.app.arm32 -DCOLOSSEUM_ANDROID_APP_NAME=Colosseum-ARM32 -DCOLOSSEUM_ANDROID_VERSION_NAME=1.5.0-arm32-experimental-engine -DCOLOSSEUM_ANDROID_VERSION_CODE=15001
           COLOSSEUM_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
           COLOSSEUM_TMDB_KEY: ${{ secrets.COLOSSEUM_TMDB_KEY }}
         run: |
           source "$COLOSSEUM_ANDROID_TOOLCHAIN/env.sh"
           set -o pipefail
+          export COLOSSEUM_ANDROID_CMAKE_ARGS="$COLOSSEUM_ANDROID_CMAKE_ARGS -DCOLOSSEUM_NUVIO_ENGINE_PREFIX=$COLOSSEUM_NUVIO_ENGINE_PREFIX"
           scripts/android/build_apk.sh armeabi-v7a apk-out 2>&1 | tee build-armeabi-v7a.log
       - name: Qualify final signed package and exact ABI
         run: |
@@ -143,16 +196,22 @@ jobs:
           "$tools/aapt" dump badging "$apk" > apk-out/badging.txt
           grep -Fx "sdkVersion:'28'" apk-out/badging.txt
           grep -Fx "targetSdkVersion:'36'" apk-out/badging.txt
-          python scripts/android/qualify_apk.py inspect --apk "$apk" --abi armeabi-v7a --output apk-out/inspection.json
-          python scripts/android/qualify_apk.py identity --aapt-output apk-out/badging.txt --package world.getcolosseum.app.arm32 --version-code 15000 --version-name 1.5.0-arm32-experimental --output apk-out/identity.json
+          python scripts/android/qualify_apk.py inspect --apk "$apk" --abi armeabi-v7a --engine-library "$COLOSSEUM_NUVIO_ENGINE_PREFIX/android/armeabi-v7a/lib/libnuvio_engine.so" --output apk-out/inspection.json
+          python scripts/android/qualify_apk.py identity --aapt-output apk-out/badging.txt --package world.getcolosseum.app.arm32 --version-code 15001 --version-name 1.5.0-arm32-experimental-engine --output apk-out/identity.json
+          grep -q "leanback-launchable-activity:" apk-out/badging.txt
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > apk-out/manifest.txt
+          grep -q "android.intent.category.LEANBACK_LAUNCHER" apk-out/manifest.txt
+          grep -q "android:banner" apk-out/manifest.txt
+          grep -q "android.software.leanback" apk-out/manifest.txt
+          cp "$COLOSSEUM_NUVIO_ENGINE_PREFIX/.colosseum-nuvio-hardened-stamp" apk-out/nuvio-hardened-provenance.json
           bash scripts/android/verify_apk_openssl_pair.sh "$apk" armeabi-v7a
           (cd apk-out && sha256sum -c colosseum-armeabi-v7a-debug.apk.sha256)
-          printf '%s\n' "Experimental ARM32 standalone package; source $GITHUB_SHA" "Nuvio JS provider helper enabled; hardened native Nuvio torrent-streaming backend intentionally absent/unqualified." "Device installation, launch, navigation and playback are not proven by this CI run." > apk-out/LIMITATIONS.txt
+          printf '%s\n' "Experimental ARM32 standalone package; source $GITHUB_SHA" "Nuvio JS provider helper and provenance-verified native engine included. Runtime playback still requires real TV qualification." "Device installation, launch, navigation and playback are not proven by this CI run." > apk-out/LIMITATIONS.txt
           cat apk-out/LIMITATIONS.txt >> "$GITHUB_STEP_SUMMARY"
           cat apk-out/*.sha256 >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: colosseum-arm32-tcl-experimental-reduced-scope
+          name: colosseum-arm32-tcl-experimental-native-engine
           path: apk-out/
           retention-days: 1
           if-no-files-found: error
@@ -163,6 +222,7 @@ jobs:
           path: |
             build-*.log
             android-preflight.log
+            build-nuvio-*.log
             qt-host-dependencies.log
             qml-*.log
           retention-days: 1
