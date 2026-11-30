@@ -57,6 +57,7 @@ TestCase {
             compare(item.videoId, row.id)
             verify(!item.browseId, "a browseId would override the exact song route")
             compare(target.trackIndex, 0)
+            compare(target.playOnOpen, true, "a Universe song opens playing")
             compare(target.record.type, "Song")
             compare(target.record.origin, "youtube-music")
             compare(target.record.title, item.title)
@@ -67,6 +68,7 @@ TestCase {
             compare(target.record.tracks[0].artists, item.artists)
         } else {
             compare(item.browseId, row.id)
+            compare(target.playOnOpen, undefined, "soundtrack albums stay browse-only")
         }
     }
 }

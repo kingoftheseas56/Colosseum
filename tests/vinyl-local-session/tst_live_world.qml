@@ -1,5 +1,7 @@
 import QtQuick
 import QtTest
+import Colosseum.Vinyl 1.0
+import "../../qml/UniverseAudio.js" as UniverseAudio
 TestCase {
     id:test
     name:"VinylLiveWorldPages"
@@ -16,6 +18,7 @@ TestCase {
         function setVinylTaste(answered,ids){vinylTasteAnswered=answered;vinylTasteArtistIds=ids;vinylTasteChanged();return true;}
     }
     property var source
+    Component {id:videoSourceFactory;VideoTestSource {}}
     Component {id:windowFactory;Window {width:1280;height:720;visible:true}}
     Component {id:sourceFactory;QtObject {
         property var artist: ({})
@@ -619,6 +622,55 @@ TestCase {
         verify(world.goBack());compare(world.page,"album");verify(world.goBack());compare(world.page,"artist");compare(world.artistData.activeTab,"singles");
         verify(world.goBack());compare(world.page,"discover");compare(world.worldView.listKey,"local-albums");compare(world.worldData.lens.genre,"Jazz");wait(0);compare(world.worldScroll.contentY,y);
         verify(world.goBack());compare(world.worldView.listKey,"");
+    }
+    function test_songChosenToListenOpensPlaying_data() {
+        return [
+            {tag:"Dexter",videoId:"KWnhuDZMkuc",title:"Dexter Main Title",artists:["Rolfe Kent"]},
+            {tag:"Wizarding World",videoId:"FbbmkxtD3aI",title:"Hedwig's Theme",artists:["Anne-Sophie Mutter"]}
+        ];
+    }
+    function test_songChosenToListenOpensPlaying(data) {
+        seed(3);verify(world.worldData.canEnterVinyl);
+        var transport=createTemporaryObject(videoSourceFactory,test);
+        verify(transport!==null);
+        var requests=[],returns=0;
+        transport.requested.connect(function(lane,id,operation,value,options){
+            if(lane==="play") requests.push({operation:operation,value:value});
+        });
+        world.session.source=transport;
+        world.externalDetailBackRequested.connect(function(){returns++;});
+
+        var target=UniverseAudio.vinylItem({medium:"music",videoId:data.videoId,title:data.title,
+                                            artists:data.artists,cover:""});
+        var browse=Object.assign({},target);
+        delete browse.playOnOpen;
+        var depth=world.routeStack.length;
+        world.activateItem(browse);
+        compare(world.page,"song");
+        wait(0);
+        compare(world.session.playingIndex,-1,"Ordinary Vinyl browsing stays silent");
+        compare(requests.length,0);
+        verify(!world.hudHasMedia);
+        verify(world.goBack());
+        compare(world.routeStack.length,depth);
+
+        // Main.qml marks the route depth before activating an external detail.
+        world.externalDetailReturnDepth=depth;
+        world.activateItem(target);
+        compare(world.page,"song");
+        tryCompare(world.session,"playingIndex",0,2000);
+        compare(world.session.queue.length,1);
+        compare(world.session.playingTrack.id,"ytm:song:"+data.videoId);
+        compare(world.session.playingTrack.videoId,data.videoId);
+        verify(world.hudHasMedia,"Selected Universe song has now-playing media");
+        tryVerify(function(){return requests.length===1;},2000,"Exact audio resolver request");
+        compare(requests[0].operation,"resolve");
+        compare(requests[0].value,"ytm:song:"+data.videoId);
+        verify(world.goBack());
+        compare(returns,1,"Back requests restoration of the parked Universe");
+        compare(world.externalDetailReturnDepth,-1);
+        compare(world.routeStack.length,depth);
+        compare(world.session.playingTrack.videoId,data.videoId,"Back preserves playback");
     }
     function test_browsedAlbumBackRestoresOriginal(){
         seed(3);world.session.shownEdition=world.session.normalize(record(0));world.page="album";

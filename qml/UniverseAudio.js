@@ -151,6 +151,8 @@ function vinylItem(item) {
     return {
         destination: { kind: "song", provider: "youtube-music", providerId: item.videoId },
         trackIndex: 0,
+        // A song on a Universe page is a listening choice: Vinyl opens it playing.
+        playOnOpen: true,
         record: {
             id: id, type: "Song", origin: "youtube-music", title: item.title, artists: item.artists,
             cover: item.cover,

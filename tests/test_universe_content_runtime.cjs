@@ -154,7 +154,7 @@ const shell = {
 };
 shell.win = shell;
 vm.createContext(shell);
-for (const name of ['openUniverseAudio', 'openUniverseTrailer', 'startPendingUniverseTrailer', 'closeUniverseTrailer', 'openUniverseVinyl', 'hasPendingUniverseVinyl', 'applyUniverseVinyl']) {
+for (const name of ['openUniverseAudio', 'openUniverseTrailer', 'startPendingUniverseTrailer', 'closeUniverseTrailer', 'openUniverseVinyl', 'hasPendingUniverseVinyl', 'applyUniverseVinyl', 'restoreUniverseFromVinyl']) {
   const declaration = main.match(new RegExp('^    function ' + name + '\\([^\\n]*\\n[\\s\\S]*?^    }', 'm'));
   assert.ok(declaration, 'missing Main route ' + name);
   vm.runInContext(declaration[0], shell);
@@ -178,6 +178,7 @@ shell.applyUniverseVinyl();
 shell.applyUniverseVinyl();
 assert.equal(activated.length, 1, 'readiness only opens the exact destination once');
 assert.equal(activated[0].destination.providerId, 'abcdefghijk');
+assert.equal(activated[0].playOnOpen, true, 'deferred route retains explicit playback intent');
 assert.equal(shell.hasPendingUniverseVinyl(), false);
 
 shell.universeLayer = { parkedForVinyl: false };
@@ -194,8 +195,27 @@ assert.equal(shell.vinylWorld.externalDetailReturnDepth, 1, 'Back works even bef
 shell.vinylWorld.canEnterVinyl = true;
 shell.applyUniverseVinyl();
 assert.equal(activated[1].destination.providerId, 'MPREb_x');
+assert.equal(activated[1].playOnOpen, undefined, 'soundtrack album remains browse-only');
 assert.equal(shell.hasPendingUniverseVinyl(), false);
+// The parked song route returns to its original world, not a new detail page.
 shell.worldStack.current = 'Universes';
+shell.universeLayer = { active: true, parkedForVinyl: false };
+shell.vinylWorld.externalDetailReturnDepth = -1;
+shell.openUniverseAudio(full, true);
+shell.applyUniverseVinyl();
+assert.equal(activated[2].destination.providerId, 'abcdefghijk');
+assert.equal(activated[2].playOnOpen, true);
+assert.equal(shell.vinylWorld.externalDetailReturnDepth, 1);
+assert.equal(shell.universeLayer.parkedForVinyl, true);
+let restoredWorld = '';
+let focusRestored = 0;
+shell.universeLayer.item = { takeKeyboardFocus: () => focusRestored++ };
+shell.openWorld = medium => { restoredWorld = medium; shell.worldStack.current = medium; };
+queuedCalls.length = 0;
+assert.equal(shell.restoreUniverseFromVinyl(), true);
+assert.equal(restoredWorld, 'Universes');
+queuedCalls.shift()();
+assert.equal(focusRestored, 1);
 // a trailer plays full screen over the Universe through Vinyl's video player, never in Vinyl
 const played = [];
 let cleared = 0;

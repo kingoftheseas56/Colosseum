@@ -791,8 +791,11 @@ Item {
                 var trackIds=[String(item.trackId || ""),String(destination.id || ""),String(destination.providerId || "")];
                 trackIndex=tracks.findIndex(function(track){return track && trackIds.indexOf(String(track.id || ""))>=0;});
             }
-            if(record && trackIndex>=0 && trackIndex<tracks.length)
+            if(record && trackIndex>=0 && trackIndex<tracks.length) {
                 showBrowseSong(record,trackIndex,String(item.editionId || ""));
+                // Browsing never starts playback; a song chosen to listen to (Universe pages) does.
+                if(item.playOnOpen===true && browseSong.playingTrack.available!==false) browseSong.play();
+            }
             else session.browseError="Song details are not available.";
             return;
         }
