@@ -22,6 +22,7 @@ class ToolchainInstallTests(unittest.TestCase):
                         COLOSSEUM_ANDROID_TOOLCHAIN=self.toolchain.as_posix(),
                         QT_ROOT=(self.toolchain / "Qt").as_posix(), QT_VERSION="6.11.1",
                         SKIP_SDK="1", SKIP_QT="0", TEST_AQT_LOG=str(self.log))
+        self.env.pop("COLOSSEUM_ANDROID_QT_ARCHS", None)
         java = self.bin / "java"
         java.write_text('#!/bin/sh\necho \'openjdk version "21.0.1"\' >&2\n')
         java.chmod(0o755)
