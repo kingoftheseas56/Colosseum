@@ -334,11 +334,11 @@ TestCase {
         const tile = findChild(page,"vaultsourcesTile")
         const sheet = findChild(page,"vaultStorageSheet")
         for (let i=0;i<2;++i) {
-            mouseClick(tile); compare(page.sourcesOpen,true); wait(260)
+            mouseClick(tile); compare(page.sourcesOpen,true)
             const panel = findChild(page,"vaultSourcesPanel")
+            tryVerify(() => Math.abs(panel.x + panel.width + 24 - page.width) < 0.5)
             verify(panel.x >= 0 && panel.x+panel.width <= page.width)
             verify(panel.y+panel.height <= page.height)
-            tryVerify(() => Math.abs(panel.x + panel.width + 24 - page.width) < 0.5)
             compare(findChild(page,"vaultSourcesFolderList").count,1)
             keyClick(Qt.Key_Escape); compare(page.sourcesOpen,false); wait(260)
         }
