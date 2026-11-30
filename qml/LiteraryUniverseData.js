@@ -9,6 +9,7 @@ var profiles = {
         "screenLabel": "TV Shows",
         "informationStyle": "filmCredits",
         "informationTitle": "Written in Blood",
+        "screenTabs": true,
         "bookGroups": [
             {
                 "title": "The Dexter novels",
@@ -26,10 +27,9 @@ var profiles = {
         ],
         "screenGroups": [
             {
-                "title": "The original run",
+                "title": "The Original Series",
                 "items": [
                     {"id": "tt0773262:1", "medium": "screen", "title": "Dexter · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt0773262", "type": "series", "requestedSeason": 1, "cover": "saga/74cce0fd4059bed24a10.jpg", "releaseInfo": "2006", "synopsis": "He's smart. He's lovable. He's Dexter Morgan, America's favorite serial killer, who spends his days solving crimes and his nights committing them."},
-                    {"id": "tt1595870", "medium": "screen", "title": "Dexter: Early Cuts", "ratingSource": "Cinemeta", "seriesId": "tt1595870", "type": "series", "cover": "saga/477b470973db77280d80.jpg", "releaseInfo": "2009", "synopsis": "Animated web series providing background and depth to Dexter's character and relationships."},
                     {"id": "tt0773262:2", "medium": "screen", "title": "Dexter · Season 2", "ratingSource": "Cinemeta", "seriesId": "tt0773262", "type": "series", "requestedSeason": 2, "cover": "saga/48a60c9b0d98d2ecfc21.jpg", "releaseInfo": "2007", "synopsis": "He's smart. He's lovable. He's Dexter Morgan, America's favorite serial killer, who spends his days solving crimes and his nights committing them."},
                     {"id": "tt0773262:3", "medium": "screen", "title": "Dexter · Season 3", "ratingSource": "Cinemeta", "seriesId": "tt0773262", "type": "series", "requestedSeason": 3, "cover": "saga/d6dbfb93c3739c8e5fc5.jpg", "releaseInfo": "2008", "synopsis": "He's smart. He's lovable. He's Dexter Morgan, America's favorite serial killer, who spends his days solving crimes and his nights committing them."},
                     {"id": "tt0773262:4", "medium": "screen", "title": "Dexter · Season 4", "ratingSource": "Cinemeta", "seriesId": "tt0773262", "type": "series", "requestedSeason": 4, "cover": "saga/885918268beeb86dfcdf.jpg", "releaseInfo": "2009", "synopsis": "He's smart. He's lovable. He's Dexter Morgan, America's favorite serial killer, who spends his days solving crimes and his nights committing them."},
@@ -40,11 +40,26 @@ var profiles = {
                 ]
             },
             {
-                "title": "The continuation",
+                "title": "The Continuation",
                 "items": [
                     {"id": "tt14164730:1", "medium": "screen", "title": "Dexter: New Blood · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt14164730", "type": "series", "requestedSeason": 1, "cover": "saga/fe63581a7964a3f55987.jpg", "releaseInfo": "2021", "synopsis": "Ten years after faking his death in Miami and moving to Upstate New York under an assumed name, Dexter gets an unexpected visit from the son he abandoned."},
                     {"id": "tt33043892:1", "medium": "screen", "title": "Dexter: Resurrection · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt33043892", "type": "series", "requestedSeason": 1, "cover": "saga/b6acdbb4db0ca1451965.jpg", "releaseInfo": "2025", "synopsis": "Dexter Morgan awakens from a coma and sets out for New York City, determined to find Harrison and make things right. But when Miami Metro's Angel Batista arrives with questions, Dexter realizes his past is catching up to him fast."},
                     {"id": "tt33043892:2", "medium": "screen", "title": "Dexter: Resurrection · Season 2", "ratingSource": "Cinemeta", "seriesId": "tt33043892", "type": "series", "requestedSeason": 2, "cover": "saga/bc12096f612a11b0f696.jpg", "releaseInfo": "2026", "synopsis": "Dexter Morgan awakens from a coma and sets out for New York City, determined to find Harrison and make things right. But when Miami Metro's Angel Batista arrives with questions, Dexter realizes his past is catching up to him fast."}
+                ]
+            },
+            {
+                "title": "The Prequel",
+                "items": [
+                    {"id": "tt32252772:1", "medium": "screen", "title": "Dexter: Original Sin · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt32252772", "type": "series", "requestedSeason": 1, "cover": "saga/610f7fad1c6ff156232d.jpg", "releaseInfo": "2024", "synopsis": "A young Dexter Morgan transitions into an avenging serial killer."}
+                ]
+            },
+            {
+                "title": "Early Cuts & Companions",
+                "items": [
+                    {"id": "tt1595870", "medium": "screen", "title": "Dexter: Early Cuts", "ratingSource": "Cinemeta", "seriesId": "tt1595870", "type": "series", "cover": "saga/477b470973db77280d80.jpg", "releaseInfo": "2009", "synopsis": "Animated web series providing background and depth to Dexter's character and relationships."},
+                    {"id": "tt2820528", "medium": "screen", "title": "Dexter: The Dark Defender", "ratingSource": "Cinemeta", "seriesId": "tt2820528", "type": "series", "cover": "saga/8eba6ca52522de2d7a98.jpg", "releaseInfo": "2007", "synopsis": "A highly stylized web-series dedicated to the victims of the popular TV Series main hero Dexter Morgan, a serial killer of serial killers. Done in the style similar to comic books."},
+                    {"id": "tt35429558", "medium": "screen", "title": "Dexter: Final Cut", "ratingSource": "Cinemeta", "seriesId": "tt35429558", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35429558/img", "releaseInfo": "2024", "synopsis": "The official after show for Dexter: Original Sin."},
+                    {"id": "tt35513085", "medium": "screen", "title": "Dexter's Kill Room", "ratingSource": "Cinemeta", "seriesId": "tt35513085", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35513085/img", "releaseInfo": "2024", "synopsis": "Welcome to Dexter's Kill Room, where the knives are sharp, and the commentary's even sharper. Get ready for shocking twists, hilarious reactions, and behind-the-scenes secrets you won't want to miss."}
                 ]
             }
         ],
@@ -68,24 +83,6 @@ var profiles = {
             {"id": "MPREb_KAEnb7dRu4O", "medium": "music", "title": "Dexter: Resurrection, Vol. 1 (Original Series Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_KAEnb7dRu4O", "artists": ["Pat Irwin"], "year": "2026", "cover": "saga/72a775d87e6d80fff421.jpg"}
         ],
         "shelves": [
-            {
-                "key": "screen-prequel",
-                "title": "Prequel",
-                "items": [
-                    {"id": "tt32252772:1", "medium": "screen", "title": "Dexter: Original Sin · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt32252772", "type": "series", "requestedSeason": 1, "cover": "saga/610f7fad1c6ff156232d.jpg", "releaseInfo": "2024", "synopsis": "A young Dexter Morgan transitions into an avenging serial killer."}
-                ],
-                "square": false
-            },
-            {
-                "key": "screen-companions",
-                "title": "Companion shows",
-                "items": [
-                    {"id": "tt2820528", "medium": "screen", "title": "Dexter: The Dark Defender", "ratingSource": "Cinemeta", "seriesId": "tt2820528", "type": "series", "cover": "saga/8eba6ca52522de2d7a98.jpg", "releaseInfo": "2007", "synopsis": "A highly stylized web-series dedicated to the victims of the popular TV Series main hero Dexter Morgan, a serial killer of serial killers. Done in the style similar to comic books."},
-                    {"id": "tt35429558", "medium": "screen", "title": "Dexter: Final Cut", "ratingSource": "Cinemeta", "seriesId": "tt35429558", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35429558/img", "releaseInfo": "2024", "synopsis": "The official after show for Dexter: Original Sin."},
-                    {"id": "tt35513085", "medium": "screen", "title": "Dexter's Kill Room", "ratingSource": "Cinemeta", "seriesId": "tt35513085", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35513085/img", "releaseInfo": "2024", "synopsis": "Welcome to Dexter's Kill Room, where the knives are sharp, and the commentary's even sharper. Get ready for shocking twists, hilarious reactions, and behind-the-scenes secrets you won't want to miss."}
-                ],
-                "square": false
-            },
             {
                 "key": "comics",
                 "title": "Comics",

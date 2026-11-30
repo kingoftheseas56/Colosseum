@@ -15,6 +15,7 @@ FocusScope {
     property bool reducedMotion: false
     property int narrator: 0
     property int albumGroupIndex: 0
+    property int screenGroupIndex: 0
     property int picture: -1
     property string selectedRecording: ""
     property bool compactIndexOpen: false
@@ -59,6 +60,7 @@ FocusScope {
     readonly property var feature: profile ? profile.feature : Data.feature
     onProfileChanged: {
         albumGroupIndex = 0
+        screenGroupIndex = 0
         narrator = 0
         picture = -1
         selectedRecording = ""
@@ -72,6 +74,7 @@ FocusScope {
     readonly property var episodeGroups: profile?.episodeGroups ? sagaGroups(profile.episodeGroups) : []
     readonly property var episodes: episodeGroups.reduce((works, group) => works.concat(group.items), [])
     readonly property var screenGroups: profile ? sagaGroups(profile.screenGroups) : []
+    readonly property bool screenTabsEnabled: profile?.screenTabs === true && screenGroups.length > 1
     readonly property var books: profile ? bookGroups.reduce((works, group) => works.concat(group.items), [])
                                          : root.withArtwork(Data.books)
     readonly property var films: profile ? screenGroups.reduce((works, group) => works.concat(group.items), []) : root.withArtwork(Data.films)
@@ -619,11 +622,56 @@ FocusScope {
                 width: parent.width
                 spacing: 20
                 SectionHeading { text: root.screenLabel }
+                // Opt-in: keep the house cinema wall, but give the screen groups
+                // explicit page-level tab navigation. Legacy profiles use the
+                // cinema's existing grouping/navigation unchanged.
+                WizardingGroupTabs {
+                    id: screenTabs
+                    objectName: "wizardingScreenTabs"
+                    width: parent.width
+                    titles: root.screenTabsEnabled ? root.screenGroups.map(group => group.title) : []
+                    textFamily: root.textFamily
+                    currentIndex: root.screenGroupIndex
+                    automationPrefix: "wizardingScreenSeries_"
+                    onGroupRequested: index => root.screenGroupIndex = index
+
+                    function focusTab(index) {
+                        for (const child of children) {
+                            if (child.objectName === automationPrefix + index) {
+                                child.forceActiveFocus(Qt.TabFocusReason)
+                                return true
+                            }
+                        }
+                        return false
+                    }
+
+                    Keys.onPressed: event => {
+                        const focused = root.Window.window?.activeFocusItem
+                        if (!focused || !focused.objectName.startsWith(automationPrefix)) return
+                        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                            const index = Number(focused.objectName.slice(automationPrefix.length))
+                            const next = Math.max(0, Math.min(titles.length - 1,
+                                index + (event.key === Qt.Key_Left ? -1 : 1)))
+                            event.accepted = focusTab(next)
+                        } else if (event.key === Qt.Key_Down) {
+                            for (const child of screenCinema.children) {
+                                if (child.objectName === "wizardingCinemaStage") {
+                                    child.forceActiveFocus(Qt.TabFocusReason)
+                                    event.accepted = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
                 WizardingCinema {
+                    id: screenCinema
+                    objectName: "wizardingScreenCinema"
                     width: parent.width
                     textFamily: root.textFamily
                     films: root.films
-                    filmGroups: root.profile ? root.screenGroups : [{ title: qsTr("Harry Potter"), items: root.films.slice(0, 8) },
+                    filmGroups: root.screenTabsEnabled ? [root.screenGroups[root.screenGroupIndex] || root.screenGroups[0]]
+                        : root.profile ? root.screenGroups : [{ title: qsTr("Harry Potter"), items: root.films.slice(0, 8) },
                            { title: qsTr("Fantastic Beasts"), items: root.films.slice(8) }]
                     wall: root.asset("cinema-wall.png")
                     compactWall: root.asset("cinema-wall-compact.png")

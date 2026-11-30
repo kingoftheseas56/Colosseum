@@ -246,7 +246,7 @@ Item {
 
         function test_literaryProfiles_data() {
             return [
-                { tag: "Dexter", universe: "Dexter", wallSize: 12, order: "films" },
+                { tag: "Dexter", universe: "Dexter", wallSize: 16, order: "films" },
                 { tag: "Slow Horses", universe: "Slow Horses", wallSize: 6, order: "films" },
                 { tag: "Percy Jackson", universe: "Percy Jackson", wallSize: 5, order: "novels" },
                 { tag: "Dune", universe: "Dune", wallSize: 7, order: "novels" },
@@ -279,10 +279,12 @@ Item {
                 verify(String(audio.signalArguments[0][0].cover).startsWith("file:"))
 
                 if (data.universe === "Dexter") {
+                    // every show lives in the TV Shows wall, in four tabs (Hemanth 2026-11-30)
                     const original = world.profile.screenGroups[0].items
-                    compare(original[1].seriesId, "tt1595870")
-                    compare(new Set(original.map(entry => entry.cover)).size, 9)
+                    compare(original.length, 8)
+                    compare(new Set(original.map(entry => entry.cover)).size, 8)
                     compare(world.profile.screenGroups[1].items[2].requestedSeason, 2)
+                    compare(world.profile.screenGroups[3].items[0].seriesId, "tt1595870")
                     const artwork = findChild(world, "wizardingFilm_tt0773262:1_art")
                     verify(artwork !== null)
                     tryCompare(artwork, "status", Image.Ready)
