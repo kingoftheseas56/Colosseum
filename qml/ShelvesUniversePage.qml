@@ -1173,13 +1173,17 @@ Item {
             return out
         }
         readonly property int total: table.rows.length
+        readonly property Item jumpHallItem: jumpHall.item
+        readonly property bool useJumpHall: root.universeName === "Weekly Shonen Jump" && shelf.kind === "manga"
         readonly property bool twoColumns: !root.compact && table.total > 1
         readonly property int perColumn: table.twoColumns ? Math.ceil(table.total / 2) : table.total
         readonly property real rowH: 78
         readonly property real columnSeam: 40
         readonly property real naturalWidth: root.contentWidth
         // 20 top + 30 heading + 14 gap + the rows + 14 bottom
-        readonly property real naturalHeight: 64 + table.perColumn * table.rowH + 14
+        readonly property real naturalHeight: 64 + (table.useJumpHall
+            ? (jumpHall.item ? jumpHall.item.implicitHeight : 0)
+            : table.perColumn * table.rowH) + 14
         readonly property var slot: root.panelLayout.placed[table.key]
                 || { x: 0, y: 0, width: root.contentWidth, height: table.naturalHeight }
         property int currentIndex: 0
@@ -1227,8 +1231,38 @@ Item {
                 }
             }
 
+            Loader {
+                id: jumpHall
+                x: 24; y: 64
+                width: parent.width - 48
+                active: table.useJumpHall
+                sourceComponent: JumpMangaHall {
+                    works: table.rows
+                    reducedMotion: root.reducedMotion
+                    onOpening: {
+                        for (let i = 0; i < tableRepeater.count; ++i) {
+                            const other = tableRepeater.itemAt(i)
+                            if (other && other !== table && other.jumpHallItem)
+                                other.jumpHallItem.expandedMal = 0
+                        }
+                    }
+                    onHeaderFocused: banner => {
+                        const top = banner.mapToItem(page.contentItem, 0, 0).y
+                        const bottom = top + banner.restHeight
+                        if (top < page.contentY + 110)
+                            page.contentY = Math.max(0, top - 110)
+                        else if (bottom > page.contentY + page.height - 96)
+                            page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
+                                                    bottom - page.height + 96)
+                    }
+                    onVolumeRequested: entry => root.seriesEntryRequested(entry)
+                    onSeriesRequested: entry => root.openWork(entry)
+                }
+            }
+
             Item {
                 id: tableBody
+                visible: !table.useJumpHall
                 x: 24; y: 64
                 width: parent.width - 48
                 height: table.perColumn * table.rowH
@@ -1236,7 +1270,7 @@ Item {
 
                 Repeater {
                     id: tableRows
-                    model: table.rows
+                    model: table.useJumpHall ? [] : table.rows
                     delegate: Item {
                         id: line
                         required property var modelData
@@ -1337,7 +1371,7 @@ Item {
                     id: tableFocus
                     objectName: "shelvesTableFocus_" + table.key
                     anchors.fill: parent
-                    focusPolicy: table.total > 0 ? Qt.TabFocus : Qt.NoFocus
+                    focusPolicy: !table.useJumpHall && table.total > 0 ? Qt.TabFocus : Qt.NoFocus
                     onActiveFocusChanged: if (activeFocus) table.keepRowInView(table.currentIndex)
                     Keys.onPressed: (event) => {
                         const step = event.key === Qt.Key_Down ? 1 : event.key === Qt.Key_Up ? -1
