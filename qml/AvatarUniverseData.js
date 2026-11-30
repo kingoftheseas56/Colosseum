@@ -7,7 +7,7 @@ var profile = {
     "title": "Avatar: The Last Airbender",
     "screenLabel": "Animated Film",
     "informationStyle": "filmCredits",
-    "order": ["television", "films", "liveAction", "comics", "novels", "audiobooks", "soundtracks", "beyond", "featured", "information"],
+    "order": ["television", "films", "liveAction", "comics", "novels", "audiobooks", "soundtracks", "behindTheScenes", "featured", "information"],
     "episodeGroups": [
         {
             "title": "Aang",
@@ -74,6 +74,13 @@ var profile = {
                 "items": [
                     {"id": "gcd:115630", "medium": "comic", "title": "The Legend of Korra: Turf Wars", "ratingSource": "Grand Comics Database", "gcdId": 115630, "nativeCatalogueOnly": true, "catalogueUrl": "https://www.comics.org/series/115630/", "cover": "literary/avatar-the-last-airbender/comic-115630.webp", "issueIds": [{"id": 1723954, "title": "The Legend of Korra: Turf Wars #1"}, {"id": 1776713, "title": "The Legend of Korra: Turf Wars #2"}, {"id": 1838629, "title": "The Legend of Korra: Turf Wars #3"}]},
                     {"id": "gcd:239469", "medium": "comic", "title": "The Legend of Korra: Kya and the Secret of the Sand", "ratingSource": "Grand Comics Database", "gcdId": 239469, "nativeCatalogueOnly": true, "catalogueUrl": "https://www.comics.org/series/239469/", "cover": "literary/avatar-the-last-airbender/comic-239469.webp", "issueIds": [{"id": 2856009, "title": "The Legend of Korra: Kya and the Secret of the Sand #1"}]}
+                ]
+            },
+            {
+                "key": "adaptation-comics",
+                "title": "Adaptation Comics",
+                "items": [
+                    {"id": "gcd:155552", "medium": "comic", "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga)", "ratingSource": "Grand Comics Database", "gcdId": 155552, "nativeCatalogueOnly": true, "catalogueUrl": "https://www.comics.org/series/155552/", "cover": "literary/avatar-the-last-airbender/comic-155552.webp", "issueIds": [{"id": 2064789, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #1"}, {"id": 2064790, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #2"}, {"id": 2064791, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #3"}, {"id": 2064792, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #4"}, {"id": 2064793, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #5"}, {"id": 2064794, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #6"}, {"id": 2064795, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #7"}, {"id": 2064796, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #8"}]}
                 ]
             }
         ]
@@ -151,7 +158,8 @@ var profile = {
         }
     ],
     "gallery": [],
-    "shelves": [
+    "shelves": [],
+    "bookShelves": [
         {
             "key": "related-books",
             "title": "Stories from the Four Nations",
@@ -218,14 +226,9 @@ var profile = {
                 {"id": "626911744", "appleId": "626911744", "medium": "book", "title": "The Ultimate Pocket Guide", "ratingSource": "Apple Books", "author": "Nickelodeon Publishing", "year": "", "cover": "literary/avatar-the-last-airbender/book-626911744.webp"},
                 {"id": "6443437651", "appleId": "6443437651", "medium": "book", "title": "Avatar: The Last Airbender: The Official Cookbook", "ratingSource": "Apple Books", "author": "Nickelodeon Publishing", "year": "2022", "cover": "literary/avatar-the-last-airbender/book-6443437651.webp"}
             ]
-        },
-        {
-            "key": "adaptation-comics",
-            "title": "Adaptation Comics",
-            "items": [
-                {"id": "gcd:155552", "medium": "comic", "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga)", "ratingSource": "Grand Comics Database", "gcdId": 155552, "nativeCatalogueOnly": true, "catalogueUrl": "https://www.comics.org/series/155552/", "cover": "literary/avatar-the-last-airbender/comic-155552.webp", "issueIds": [{"id": 2064789, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #1"}, {"id": 2064790, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #2"}, {"id": 2064791, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #3"}, {"id": 2064792, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #4"}, {"id": 2064793, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #5"}, {"id": 2064794, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #6"}, {"id": 2064795, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #7"}, {"id": 2064796, "title": "Avatar: The Last Airbender (Tokyopop Cine-Manga) #8"}]}
-            ]
-        },
+        }
+    ],
+    "behindTheScenesShelves": [
         {
             "key": "behind-the-scenes",
             "title": "Behind the Scenes",

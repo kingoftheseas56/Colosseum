@@ -45,7 +45,7 @@ FocusScope {
         ? null : Information.worlds[root.universeName] || null
     readonly property var informationCatalogues: {
         const works = books.concat(films, screens, episodes, liveAction, recordings, albums, music, comicWorks)
-        for (const shelf of shelves) works.push(...shelf.items)
+        for (const shelf of shelves.concat(bookShelves, behindTheScenesShelves)) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         return Information.catalogues.filter(catalogue => sources.has(catalogue.source || catalogue.name))
             .map(catalogue => ({ name: catalogue.name,
@@ -124,6 +124,8 @@ FocusScope {
         record.workId === workId && (narration.suffix ? record.recordingId === narration.suffix
             : !/^(stephen-fry|jim-dale)-/.test(record.recordingId)))).filter(Boolean)
 
+    readonly property var bookShelves: sagaGroups(profile?.bookShelves || [])
+    readonly property var behindTheScenesShelves: sagaGroups(profile?.behindTheScenesShelves || [])
     readonly property var shelves: profile ? sagaGroups(profile.shelves) : [
         { key: "scripts", title: qsTr("The Stage Play & Screenplays"), items: bookGroup("scripts") },
         { key: "lore", title: qsTr("Hogwarts Library & Lore"), items: bookGroup("lore") },
@@ -388,6 +390,7 @@ FocusScope {
             { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
+            { key: "behindTheScenes", title: qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
             { key: "information", title: root.filmCredits ? qsTr("End Credits") : qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
@@ -460,7 +463,8 @@ FocusScope {
             readonly property real spacing: root.compact ? 48 : 62
             readonly property var targets: ({
                 novels: novelsSection, comics: comicsSection, films: filmsSection, audiobooks: audioSection,
-                soundtracks: albumsSection, beyond: beyondSection, featured: featuredSection,
+                soundtracks: albumsSection, beyond: beyondSection, behindTheScenes: behindTheScenesSection,
+                featured: featuredSection,
                 gallery: gallerySection, television: televisionSection, liveAction: liveActionSection, information: infoSection
             })
             readonly property var requestedOrder: root.profile?.order
@@ -490,7 +494,7 @@ FocusScope {
 
             Column {
                 id: novelsSection
-                readonly property bool available: root.novels.length > 0
+                readonly property bool available: root.novels.length > 0 || root.bookShelves.length > 0
                 visible: available
                 y: sections.offsetFor("novels")
                 objectName: "wizardingNovelsSection"
@@ -553,6 +557,15 @@ FocusScope {
                                 onBookRequested: entry => root.activate(entry)
                             }
                         }
+                    }
+                }
+                Column {
+                    visible: root.bookShelves.length > 0
+                    width: parent.width
+                    spacing: 28
+                    Repeater {
+                        model: root.bookShelves
+                        delegate: CatalogueRow {}
                     }
                 }
             }
@@ -779,6 +792,19 @@ FocusScope {
                 }
                 Repeater {
                     model: root.shelves
+                    delegate: CatalogueRow {}
+                }
+            }
+            Column {
+                id: behindTheScenesSection
+                readonly property bool available: root.behindTheScenesShelves.length > 0
+                visible: available
+                y: available ? sections.offsetFor("behindTheScenes") : 0
+                objectName: "wizardingBehindTheScenesSection"
+                width: parent.width
+                spacing: 28
+                Repeater {
+                    model: root.behindTheScenesShelves
                     delegate: CatalogueRow {}
                 }
             }

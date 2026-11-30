@@ -39,6 +39,23 @@ Item {
             }
         }
 
+        function test_companionWorksHaveSpecificHeaders() {
+            const sidebar = findChild(world, "wizardingIndexSidebar")
+            verify(!!findChild(sidebar, "wizardingIndexRow_behindTheScenesAction"))
+            verify(!findChild(sidebar, "wizardingIndexRow_beyondAction"))
+            verify(!findChild(world, "wizardingBeyondSection").visible)
+            const novels = findChild(world, "wizardingNovelsSection")
+            const comics = findChild(world, "wizardingComicsSection")
+            const docs = findChild(world, "wizardingBehindTheScenesSection")
+            verify(!!docs && docs.visible)
+            verify(!!findChild(novels, "wizardingRow_lost-scrolls"))
+            verify(!!findChild(comics, "wizardingRow_adaptation-comics"))
+            const row = findChild(docs, "wizardingRow_behind-the-scenes")
+            verify(!!row && row.visible)
+            row.itemRequested(row.items[0])
+            compare(screen.signalArguments[0][0].id, "tt1900832")
+        }
+
         function test_seasonRoutesKeepParentIds() {
             verify(world.episodeGroups.length >= 2)
             compare(world.episodeGroups[0].items.length, 3)
@@ -133,7 +150,7 @@ Item {
         function test_localArtworkAndMetadata() {
             verify(world.episodes.length > 0)
             const entries = world.episodes.concat(world.films, world.liveAction, world.books, world.comicWorks,
-                world.albums, world.recordings, ...world.shelves.map(s => s.items))
+                world.albums, world.recordings, ...world.bookShelves.map(s => s.items), ...world.behindTheScenesShelves.map(s => s.items))
             verify(entries.filter(i => !!i.cover).length >= 16)
             for (const entry of entries) {
                 if (!entry.cover) continue
