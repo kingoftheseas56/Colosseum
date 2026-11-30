@@ -778,8 +778,7 @@ FocusScope {
                         width: infoSection.width
                         viewportHeight: root.height
                         title: root.heading
-                        textFamily: root.textFamily
-                        creator: root.informationData?.creator || ""
+                        people: root.informationData?.filmPeople || []
                         summary: root.informationSummary
                         sourceTitle: root.informationData?.sourceTitle || ""
                         catalogues: root.informationCatalogues

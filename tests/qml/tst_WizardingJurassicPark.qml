@@ -64,6 +64,26 @@ Item {
             compare(featured.signalArguments[0][0].videoId, "smavD1fopZ8")
         }
 
+        function test_creditBanksReadInOrderAndStackOnPhone() {
+            const credits = findChild(world, "universeFilmCredits")
+            const people = findChild(credits, "filmCreditPeople")
+            const metadata = findChild(credits, "filmCreditMetadata")
+            verify(!!people && !!metadata)
+            compare(credits.people.map(person => person.name),
+                    ["Michael Crichton", "Steven Spielberg", "John Williams", "Stan Winston"])
+            compare(credits.catalogues.length, 4)
+            verify(people.x < metadata.x)
+            compare(people.y, metadata.y)
+            try {
+                harness.width = 420
+                tryCompare(people, "x", metadata.x)
+                verify(metadata.y >= people.y + people.height)
+                verify(metadata.x + metadata.width <= credits.width)
+            } finally {
+                harness.width = 1280
+            }
+        }
+
         function test_creditsAreOptInAndUsePageScroll() {
             verify(world.profile !== null)
             const section = findChild(world, "wizardingInformationSection")

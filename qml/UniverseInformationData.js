@@ -4,6 +4,12 @@
 var worlds = {
     "Jurassic Park": {
         creator: "Michael Crichton",
+        filmPeople: [
+            { role: "Original novels", name: "Michael Crichton" },
+            { role: "Original film director", name: "Steven Spielberg" },
+            { role: "Original film score", name: "John Williams" },
+            { role: "Animatronics", name: "Stan Winston" }
+        ],
         synopsis: "An astonishing technique for recovering and cloning dinosaur DNA has been discovered. Creatures once extinct now roam Jurassic Park.",
         sourceTitle: "Michael Crichton · Jurassic Park"
     },
