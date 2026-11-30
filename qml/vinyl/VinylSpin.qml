@@ -13,49 +13,70 @@ Item {
     property Item backdrop: null
     property Flickable pageFlick: null
     property VinylWallpaperFrost frost: null
-    readonly property bool hasSongPanel: view === "songs" && pageItems.length > 0
+    readonly property bool hasSongPanel: !scrolling && pageItems.length > 0
     readonly property real songInsetX: 12
     readonly property real songInsetY: 10
-    property real tileSize:130
     property int page:0
     readonly property var items: view==="albums" ? albums : view==="artists" ? artists : songs
-    readonly property int columns: view === "songs" ? 3
-        : Math.max(1, Math.min(8, Math.floor((width + grid.columnSpacing) / (tileSize + grid.columnSpacing))))
-    readonly property int pageSize: view==="songs" ? 12 : columns
+    readonly property int columns: 3
+    readonly property int pageSize: 12
     readonly property int pageCount: Math.ceil((items ? items.length : 0)/pageSize)
     readonly property var pageItems: items ? items.slice(page*pageSize,(page+1)*pageSize) : []
     readonly property int currentPage:page
-    // Albums and artists scroll as one continuous row; songs page in a grid of 12.
-    readonly property bool scrolling: view !== "songs"
-    readonly property int firstIndex: scrolling ? 0 : page*pageSize
-    readonly property real railPad: scrolling ? 3 : 0
-    readonly property real stride: tileSize + grid.columnSpacing
-    readonly property real maxScroll: Math.max(0, rail.contentWidth - rail.width)
-    readonly property real settledX: scrollAnim.running ? scrollAnim.to : rail.contentX
-    readonly property bool canGoBack: scrolling ? settledX > 0.5 : page > 0
-    readonly property bool canGoNext: scrolling ? settledX < maxScroll - 0.5 : page + 1 < pageCount
+    // All Spin views share the paged line panel; the rail never scrolls.
+    readonly property bool scrolling: false
+    readonly property int firstIndex: page*pageSize
+    readonly property bool canGoBack: page > 0
+    readonly property bool canGoNext: page + 1 < pageCount
     implicitHeight: header.height + (grid.height > 0
         ? 20 + grid.height + (hasSongPanel ? 2 * songInsetY : 0) : 0)
     signal activateRequested(var item)
     signal openRequested(var item)
     signal radioRequested(var item)
     signal feedbackRequested(var item,string action)
-    onViewChanged: { if(["songs","albums","artists"].indexOf(view)<0) view="songs"; page=0; scrollAnim.stop(); rail.contentX=0; }
-    onMaxScrollChanged: if (!scrollAnim.running && rail.contentX > maxScroll) rail.contentX = maxScroll
-    function step(direction) {
-        if (!scrolling) { page += direction; return; }
-        var base = scrollAnim.running ? scrollAnim.to : rail.contentX;
-        var target = Math.max(0, Math.min(maxScroll, (Math.round(base / stride) + direction * columns) * stride));
-        scrollAnim.stop();
-        scrollAnim.from = rail.contentX;
-        scrollAnim.to = target;
-        scrollAnim.duration = Window.window && Window.window["reducedMotion"] === true ? 0 : 260;
-        scrollAnim.start();
-    }
+    onViewChanged: { if(["songs","albums","artists"].indexOf(view)<0) view="songs"; page=0; rail.contentX=0; }
+    function step(direction) { page += direction; }
     onPageCountChanged:clampPage()
     onPageChanged:clampPage()
     function clampPage() { var bounded=Math.max(0,Math.min(page,pageCount-1)); if(page!==bounded) page=bounded; }
     function artwork(value) { return worldData && typeof worldData.artwork==="function" ? worldData.artwork(value) : String(value || ""); }
+    function albumYear(item) {
+        var record = item.record || item.album || {}, hints = item.hints || {};
+        var values = [item.year, item.releaseYear, item.releaseDate,
+                      record.year, record.releaseYear, record.releaseDate, hints.year, hints.releaseDate];
+        for (var i = 0; i < values.length; ++i) {
+            var match = String(values[i] || "").trim().match(/^([1-9]\d{3})(?:$|[-/])/);
+            if (match) return match[1];
+        }
+        return "";
+    }
+    function firstGenre(values) {
+        if (!values) return "";
+        if (typeof values === "string") return values.trim();
+        if (typeof values.length !== "number") {
+            if (values.tag && typeof values.tag !== "string") return firstGenre(values.tag);
+            var name = values.name || values.title || values.tag;
+            return typeof name === "string" ? name.trim() : "";
+        }
+        for (var i = 0; i < values.length; ++i) {
+            var genre = firstGenre(values[i]);
+            if (genre) return genre;
+        }
+        return "";
+    }
+    function lineDetail(item) {
+        if (view === "songs")
+            return Presentation.artist(item)+(item.albumTitle ? " \u00b7 "+item.albumTitle : "");
+        if (view === "albums") {
+            var artist = Presentation.artist(item) || Presentation.names(item.artists);
+            return [artist, albumYear(item)].filter(value => !!value).join(" \u00b7 ");
+        }
+        return firstGenre(item.tags) || firstGenre(item.genres) || firstGenre(item.genre);
+    }
+    function secondaryRequested(item) {
+        if (view === "artists") radioRequested(item);
+        else if (view === "albums") activateRequested(item);
+    }
     Theme { id:theme }
     component PageArrow: KeyboardAction {
         id: arrow
@@ -116,52 +137,72 @@ Item {
     Flickable {
         id:rail
         objectName:"vinylSpinRail"
-        x:-root.railPad; y:header.height + 20 - root.railPad
-        width:root.width + 2*root.railPad
-        height:grid.y + grid.height + (root.hasSongPanel ? root.songInsetY : root.railPad)
-        contentWidth:grid.x + grid.width + root.railPad
+        x:0; y:header.height + 20
+        width:root.width
+        height:grid.y + grid.height + (root.hasSongPanel ? root.songInsetY : 0)
+        contentWidth:grid.x + grid.width
         contentHeight:height
         clip:root.scrolling
         interactive:root.scrolling
         flickableDirection:Flickable.HorizontalFlick
         boundsBehavior:Flickable.StopAtBounds
-        NumberAnimation { id:scrollAnim; target:rail; property:"contentX"; easing.type:Easing.OutCubic }
     Grid {
         id:grid
-        x: root.hasSongPanel ? root.songInsetX : root.railPad
-        y: (root.hasSongPanel ? root.songInsetY : 0) + root.railPad
-        columns:root.scrolling ? Math.max(1, (root.items || []).length) : root.columns
-        columnSpacing:root.view==="songs" ? 20 : 18
+        objectName:"vinylSpinGrid"
+        x: root.hasSongPanel ? root.songInsetX : 0
+        y: root.hasSongPanel ? root.songInsetY : 0
+        columns:root.columns
+        columnSpacing:20
         rowSpacing:8
         Repeater {
-            model:root.scrolling ? (root.items || []).length
-                : Math.max(0,Math.min(root.pageSize,(root.items || []).length-root.page*root.pageSize))
+            model:root.pageItems.length
             delegate:Loader {
                 id:entry
-                readonly property var modelData: root.items[itemIndex]
-                onModelDataChanged: if (root.view === "songs" && item && item.dismissContextMenu) item.dismissContextMenu()
+                readonly property var modelData: root.pageItems[index] || ({})
+                onModelDataChanged: if (item && item.dismissContextMenu) item.dismissContextMenu()
                 required property int index
                 readonly property int itemIndex:root.firstIndex+index
-                width: root.view === "songs"
-                    ? Math.max(0, (root.width - 2 * root.songInsetX - 2 * grid.columnSpacing) / 3) : root.tileSize
+                width: Math.max(0, (root.width - 2 * root.songInsetX - 2 * grid.columnSpacing) / 3)
                 height:item ? item.implicitHeight : 0
-                sourceComponent:root.view==="songs" ? songRow : widget
+                sourceComponent:songRow
                 Component {
                     id:songRow
                     KeyboardAction {
                         id:song
-                        objectName:"vinylSpinSong_"+entry.itemIndex
+                        objectName:(root.view === "songs" ? "vinylSpinSong_" : "vinylSpinTile_")+entry.itemIndex
+                        readonly property var item: entry.modelData
+                        readonly property string presentationKind: root.view
+                        readonly property string captionTitle: String(item.title || "")
+                        readonly property string captionDetail: root.lineDetail(item)
+                        readonly property bool markedUnavailable: root.view !== "songs" && !!root.worldData
+                            && !!root.worldData.session && !!root.worldData.session.unavailableCatalogueIds
+                            && root.worldData.session.unavailableCatalogueIds[String((item.catalogueItem || item).id || "")] === true
+                        readonly property string secondaryLabel: root.view === "artists" ? qsTr("Artist radio")
+                            : item.resumeTrack > 0 ? qsTr("Resume album") : qsTr("Play album")
                         implicitHeight:70; showFocusFrame:false // Hemanth 2026-11-28: "the songs in the spin are small"
-                        enabled:entry.modelData.available!==false && entry.modelData.unavailable!==true
-                        accessibleName:entry.modelData.title
-                        onTriggered:root.activateRequested(entry.modelData)
+                        enabled:item.available!==false && item.unavailable!==true && !markedUnavailable
+                        accessibleName:root.view === "songs" ? item.title
+                            : captionTitle + (captionDetail ? ". " + captionDetail : "")
+                        accessibleDescription: {
+                            if (root.view === "songs") return "";
+                            var secondary = Presentation.secondary(item, Presentation.artist(item));
+                            return secondary === captionDetail ? "" : secondary;
+                        }
+                        focusOnPointer: root.view === "songs"
+                        spaceActivates: root.view !== "songs"
+                        onTriggered: {
+                            if (root.view === "songs") root.activateRequested(item);
+                            else root.openRequested(item);
+                        }
                         contextEnabled: true
                         onContextRequested: songMenu.popup(!hovered)
                         function dismissContextMenu() { songMenu.dismiss(); }
                         VinylCardContextMenu {
                             id: songMenu
                             feedbackAction: action => root.feedbackRequested(entry.modelData, action)
-                            openAction: () => root.openRequested(entry.modelData)
+                            openAction: root.view === "songs" ? () => root.openRequested(entry.modelData) : null
+                            playAction: root.view !== "songs" ? () => root.secondaryRequested(entry.modelData) : null
+                            playLabel: song.secondaryLabel
                         }
                         Loader {
                             anchors.fill: parent
@@ -174,16 +215,16 @@ Item {
                                 border.color: theme.gold
                             }
                         }
-                        RoundedPosterImage { x:5; y:5; width:60; height:60; radius:8; sources:[root.artwork(entry.modelData.cover)] }
+                        RoundedPosterImage { objectName: song.objectName + "_cover"; x:5; y:5; width:60; height:60; radius:root.view === "artists" ? width/2 : 8; sources:[root.artwork(entry.modelData.cover)] }
                         Column {
                             x:78; y:(parent.height-height)/2; width:Math.max(0,parent.width-x-10); spacing:5
-                            Text { width:parent.width; text:entry.modelData.title; textFormat:Text.PlainText; color:theme.ink; font.family:theme.ui; font.pixelSize:16; font.weight:Font.Bold; elide:Text.ElideRight }
-                            Text { width:parent.width; text:Presentation.artist(entry.modelData)+(entry.modelData.albumTitle ? " · "+entry.modelData.albumTitle : ""); textFormat:Text.PlainText; color:theme.inkDimmer; font.family:theme.ui; font.pixelSize:13; elide:Text.ElideRight }
+                            Text { objectName: song.objectName + "_captionTitle"; width:parent.width; text:entry.modelData.title; textFormat:Text.PlainText; color:theme.ink; font.family:theme.ui; font.pixelSize:16; font.weight:Font.Bold; elide:Text.ElideRight }
+                            Text { objectName: song.objectName + "_captionDetail"; width:parent.width; text:song.captionDetail; visible:root.view === "songs" || text.length > 0; textFormat:Text.PlainText; color:theme.inkDimmer; font.family:theme.ui; font.pixelSize:13; elide:Text.ElideRight }
                         }
                         Loader {
                             objectName: "vinylTileHint"
                             x: 20; y: 20; width: 30; height: 30
-                            active: song.enabled && (song.hovered || song.activeFocus)
+                            active: root.view === "songs" && song.enabled && (song.hovered || song.activeFocus)
                             sourceComponent: Rectangle {
                                 radius: width / 2
                                 color: Qt.rgba(0.025, 0.025, 0.035, 0.58)
@@ -195,40 +236,23 @@ Item {
                                 }
                             }
                         }
-                    }
-                }
-                Component {
-                    id:widget
-                    Item {
-                        implicitHeight:card.implicitHeight
-                        QtObject {
-                            id: actions
-                            property var session: root.worldData && root.worldData.session ? root.worldData.session : null
-                            function artwork(value) { return root.artwork(value); }
-                            function activate(item) {
-                                if (card.presentationKind === "artists" || card.presentationKind === "albums") root.openRequested(item);
-                                else root.activateRequested(item);
+                        Loader {
+                            x:20; y:20; width:30; height:30; z:2
+                            active: root.view !== "songs" && song.enabled
+                            sourceComponent: VinylFeedbackBadge {
+                                objectName: song.objectName + (root.view === "artists" ? "_artistRadio" : "_albumPlay")
+                                enabled: song.enabled
+                                revealed: song.hovered || song.activeFocus || hovered || activeFocus
+                                symbol: "play"
+                                accessibleName: song.secondaryLabel
+                                spaceActivates: true
+                                onTriggered: root.secondaryRequested(entry.modelData)
                             }
-                        }
-                        VinylItemCard {
-                            id: card
-                            objectName: "vinylSpinTile_" + entry.itemIndex
-                            width: parent.width; height: implicitHeight
-                            item: entry.modelData; worldData: actions
-                            backdrop: root.backdrop; pageFlick: root.pageFlick
-                            artistRadioAction: function(item) { root.radioRequested(item); }
-                            albumPlayAction: function(item) { root.activateRequested(item); }
-                            feedbackAction: action => root.feedbackRequested(entry.modelData, action)
                         }
                     }
                 }
             }
         }
     }
-    }
-    Rectangle {
-        visible:root.view!=="songs" && root.pageItems.length>0 && root.canGoNext
-        x:root.width*0.92; y:rail.y+grid.y; width:root.width*0.08; height:grid.height
-        gradient:Gradient { orientation:Gradient.Horizontal; GradientStop { position:0; color:"transparent" } GradientStop { position:1; color:"#06070b" } }
     }
 }

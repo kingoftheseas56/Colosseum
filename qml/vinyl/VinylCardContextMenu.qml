@@ -10,8 +10,10 @@ Loader {
     property var feedbackAction: null
     property var pinAction: null
     property var openAction: null
+    property var playAction: null
+    property string playLabel: ""
     property bool pinned: false
-    readonly property bool hasActions: !!(feedbackAction || pinAction || openAction)
+    readonly property bool hasActions: !!(feedbackAction || pinAction || openAction || playAction)
 
     function popup(keyboard) {
         if (!hasActions) return;
@@ -26,18 +28,20 @@ Loader {
         objectName: "vinylCardContextMenu"
         Instantiator {
             model: (root.feedbackAction ? ["keep", "hide"] : [])
-                .concat(root.pinAction ? ["pin"] : [], root.openAction ? ["open"] : [])
+                .concat(root.pinAction ? ["pin"] : [], root.openAction ? ["open"] : [], root.playAction ? ["play"] : [])
             delegate: MenuItem {
                 required property string modelData
                 objectName: "vinylCardContext_" + modelData
                 text: modelData === "keep" ? qsTr("Keep") : modelData === "hide" ? qsTr("Not for me")
-                    : modelData === "pin" ? (root.pinned ? qsTr("Unpin") : qsTr("Pin")) : qsTr("Open details")
+                    : modelData === "pin" ? (root.pinned ? qsTr("Unpin") : qsTr("Pin"))
+                    : modelData === "play" ? root.playLabel : qsTr("Open details")
                 onTriggered: {
                     switch (modelData) {
                     case "keep": if (root.feedbackAction) root.feedbackAction("like"); break;
                     case "hide": if (root.feedbackAction) root.feedbackAction("hide"); break;
                     case "pin": if (root.pinAction) root.pinAction(!root.pinned); break;
                     case "open": if (root.openAction) root.openAction(); break;
+                    case "play": if (root.playAction) root.playAction(); break;
                     }
                 }
             }

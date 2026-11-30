@@ -190,7 +190,11 @@ TestCase {
             tryCompare(sidebar, "width", sidebar.openWidth);
             compare(crate.tileSize, crateSize);
             spin.view = "artists";
-            const lastTile = findChild(spin, "vinylSpinTile_" + (spin.pageSize - 1));
+            // Switching from twelve songs to nine artists removes one panel row.
+            // The sidebar target must be measured after the new panel height settles.
+            tryCompare(spin, "height", 38 + 20 + 3 * 70 + 2 * 8 + 20);
+            view.finishPageLayout();
+            const lastTile = findChild(spin, "vinylSpinTile_" + (spin.pageItems.length - 1));
             verify(lastTile && bounds(lastTile).right <= bounds(spin).right);
             view.parkPage(0);
             const y = Math.min(view.parkY(albums), view.pageFlickable.contentHeight - view.pageFlickable.height);
@@ -484,14 +488,15 @@ TestCase {
             compare(radio.symbol,"play");
             tryCompare(radio,"opacity",0);
 
-            mouseClick(tile,20,80);
+            var clickX=data.tag==="spin" ? 80 : 20, clickY=data.tag==="spin" ? 35 : 80;
+            mouseClick(tile,clickX,clickY);
             compare(gateData.actions.length,1,"Clicking the tile must not request radio");
             compare(gateData.actions[0].action,data.primary);
             compare(gateData.actions[0].item.id,tile.item.id);
             compare(gateData.actions[0].item.destination.kind,"artist");
             compare(gateData.actions[0].item.destination.id,tile.item.id);
 
-            mouseMove(tile,20,80);
+            mouseMove(tile,clickX,clickY);
             tryCompare(radio,"opacity",1);
             mouseClick(radio);
             compare(gateData.actions.length,2,"Clicking the centre must not also open the tile");

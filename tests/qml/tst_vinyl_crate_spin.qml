@@ -76,7 +76,11 @@ TestCase {
     function makeSpin(count) {
         var songs=[],albums=[],artists=[], n=count || 9;
         for(var i=0;i<(count ? count : 13);++i) songs.push(item("songs",i));
-        for(i=0;i<n;++i) { albums.push(item("albums",i)); artists.push(item("artists",i)); }
+        for(i=0;i<n;++i) {
+            albums.push(item("albums",i)); artists.push(item("artists",i));
+        }
+        if(n>0) { albums[0].releaseDate="2024-03-17"; artists[0].tags=[{name:"Jazz"}]; }
+        if(n>1) { albums[1].year=1999; artists[1].genres=["Soul"]; }
         spin=spinFactory.createObject(page.contentItem,{x:20,y:200,width:1172,songs:songs,albums:albums,artists:artists,backdrop:wallpaper,pageFlick:page});
         verify(spin!==null); verify(waitForRendering(spin)); activated.clear(); opened.clear(); radio.clear(); feedback.clear();
     }
@@ -207,6 +211,7 @@ TestCase {
     }
     function test_spinSongsTwelveCompactRowsAndPaging() {
         makeSpin(); compare(spin.view,"songs"); compare(spin.pageSize,12); compare(spin.pageCount,2);
+        compare(spin.columns,3); compare(spin.scrolling,false); compare(spin.pageItems.length,12);
         for(var i=0;i<12;++i) {var row=findChild(spin,"vinylSpinSong_"+i); verify(row!==null); compare(row.height,70);}
         var first=findChild(spin,"vinylSpinSong_0"), fourth=findChild(spin,"vinylSpinSong_3");
         var origin=first.mapToItem(spin,0,0), next=fourth.mapToItem(spin,0,0); compare(origin.x,next.x); verify(next.y>origin.y);
@@ -215,7 +220,11 @@ TestCase {
         var panelInset = first.mapToItem(panel, 0, 0);
         compare(panelInset.x, 12); compare(panelInset.y, 10);
         compare(panel.height, 4 * 70 + 3 * 8 + 2 * 10);
-        compare(first.children.find(child => child.width === 60).height, 60);
+        var art=findChild(first,first.objectName+"_cover");
+        compare([art.width,art.height,art.radius],[60,60,8]);
+        var title=findChild(first,first.objectName+"_captionTitle"), detail=findChild(first,first.objectName+"_captionDetail");
+        compare(title.font.pixelSize,16); compare(title.font.weight,Font.Bold);
+        compare(detail.font.pixelSize,13); compare(detail.text,"Fixture artist · Fixture album");
         compare(findChild(spin,"vinylSpinSong_12"),null);
         mouseMove(first,65,24);
         tryVerify(() => findChild(first,first.objectName+"_lineHighlight") !== null);
@@ -235,16 +244,16 @@ TestCase {
         for(var view of ["albums","artists","songs"]){
             click(findChild(spin,"vinylSpinSwitch_"+view)); tryCompare(spin,"view",view);
             compare(findChild(spin,"vinylSpinSwitch").view,view); compare(page.contentY,before);
+            var row=findChild(spin,(view==="songs" ? "vinylSpinSong_" : "vinylSpinTile_")+0);
+            verify(row!==null); verify(findChild(spin,"vinylQuickPicksFrost")!==null);
+            compare(row.presentationKind,view); compare(spin.pageSize,12); compare(spin.page,0);
+            var detail=view==="albums" ? "Fixture artist \u00b7 2024" : view==="artists" ? "Jazz" : "Fixture artist \u00b7 Fixture album";
+            compare(row.captionDetail,detail);
             if(view!=="songs") {
-                tryVerify(() => !findChild(spin, "vinylQuickPicksFrost"));
-                var card=findChild(spin,"vinylSpinTile_0"); verify(card!==null); compare(card.presentationKind,view);
-                var detail=view==="albums" ? "Fixture artist" : "";
-                compare(card.captionDetail,detail);
-                compare(card.accessibleName, card.captionTitle + (detail ? ". " + detail : ""));
-                if (view === "artists") compare(card.accessibleDescription,"Close to your city pop");
-                card.exposureRail=page;
-                compare(card.captionDetail,detail);
-                compare(spin.pageSize,8); compare(spin.pageCount,2);
+                compare(row.accessibleName,row.captionTitle+". "+detail);
+                compare(row.accessibleDescription,"Close to your city pop");
+                compare(row.focusOnPointer,false);
+                compare(spin.pageCount,1);
             }
         }
     }
@@ -268,15 +277,18 @@ TestCase {
         return [{tag:"albums", view:"albums"}, {tag:"artists", view:"artists"}];
     }
     function test_spinAlbumArtistPagingAndSeparateCentreAction(data) {
-        makeSpin();
-        click(findChild(spin,"vinylSpinSwitch_"+data.view)); tryCompare(spin,"view",data.view); verify(waitForRendering(spin));
+        makeSpin(13);
+        var switchButton=findChild(spin,"vinylSpinSwitch_"+data.view);
+        switchButton.forceActiveFocus(Qt.TabFocusReason); keyClick(Qt.Key_Return);
+        tryCompare(spin,"view",data.view);
+        tryVerify(() => findChild(spin,"vinylSpinTile_0") !== null);
         var rail=findChild(spin,"vinylSpinRail"); compare(rail.contentX,0);
-        click(findChild(spin,"vinylSpinNext")); tryVerify(()=>rail.contentX>0);
-        verify(findChild(spin,"vinylSpinTile_8")!==null);
-        click(findChild(spin,"vinylSpinPrevious")); tryCompare(rail,"contentX",0);
+        click(findChild(spin,"vinylSpinNext")); tryCompare(spin,"page",1);
+        verify(findChild(spin,"vinylSpinTile_12")!==null); compare(findChild(spin,"vinylSpinTile_0"),null);
+        click(findChild(spin,"vinylSpinPrevious")); tryCompare(spin,"page",0); compare(rail.contentX,0);
         var card=findChild(spin,"vinylSpinTile_0"), isArtist=data.view==="artists";
         var secondary=isArtist ? radio : activated;
-        click(card,20,100);
+        click(card,80,35);
         compare(opened.count,1); compare(opened.signalArguments[0][0].id,data.view+"-0");
         card.forceActiveFocus(Qt.TabFocusReason);
         keyClick(Qt.Key_Return); keyClick(Qt.Key_Space);
@@ -284,16 +296,20 @@ TestCase {
         var badge=findChild(card,card.objectName+(isArtist ? "_artistRadio" : "_albumPlay"));
         compare(badge.accessibleName,isArtist ? "Artist radio" : "Play album");
         tryCompare(badge,"opacity",1);
-        compare(hoverActions(card.parent),["play"]);
+        compare(hoverActions(card),["play"]);
         click(badge);
         compare(secondary.count,1); compare(secondary.signalArguments[0][0].id,data.view+"-0");
         compare(opened.count,3);
         compare((isArtist ? activated : radio).count,0);
-        selectContext(card,["Keep","Not for me"],"Not for me",false);
+        var labels=["Keep","Not for me",isArtist ? "Artist radio" : "Play album"];
+        selectContext(card,labels,"Not for me",false);
         compare(feedback.count,1);
         compare(feedback.signalArguments[0][0].id,data.view+"-0");
         compare(feedback.signalArguments[0][1],"hide");
         compare(secondary.count,1); compare(opened.count,3);
+        selectContext(card,labels,labels[2],true);
+        compare(secondary.count,2); compare(secondary.signalArguments[1][0].id,data.view+"-0");
+        compare(opened.count,3);
     }
     function test_spinCardsCarryNoKeepsGoingOrListenersOfCopy() {
         var rows=[{kind:"radio",id:"radio-1",title:"Fixture radio",subtitle:"Radio",cover:""},
@@ -310,35 +326,66 @@ TestCase {
         }
         for(var text of texts){ verify(text.indexOf("Keeps going")<0,text); verify(text.indexOf("Listeners of")<0,text); }
     }
-    function test_spinScrollRowHasPagesAndNeverEndsInABlankSlot_data() {
-        return [{tag:"albums", view:"albums"}, {tag:"artists", view:"artists"}];
+    function test_spinPanelPagesThreeColumns_data() {
+        return [{tag:"albums",view:"albums"},{tag:"artists",view:"artists"}];
     }
-    function test_spinScrollRowHasPagesAndNeverEndsInABlankSlot(data) {
+    function test_spinPanelPagesThreeColumns(data) {
         makeSpin(24);
-        click(findChild(spin,"vinylSpinSwitch_"+data.view)); tryCompare(spin,"view",data.view); verify(waitForRendering(spin));
+        click(findChild(spin,"vinylSpinSwitch_"+data.view)); tryCompare(spin,"view",data.view);
+        verify(waitForRendering(spin));
+        var panel=findChild(spin,"vinylQuickPicksFrost");
+        verify(panel && panel.visible,"Albums and Artists use the shared glass panel");
+        compare(spin.scrolling,false); compare(spin.columns,3); compare(spin.pageSize,12);
+        compare(findChild(spin,"vinylSpinGrid").columns,3);
+        compare(spin.pageCount,2);
         var rail=findChild(spin,"vinylSpinRail"), next=findChild(spin,"vinylSpinNext"), previous=findChild(spin,"vinylSpinPrevious");
-        verify(rail.contentWidth>rail.width,"more items than fit"); compare(rail.contentX,0);
-        verify(next.enabled); verify(!previous.enabled);
-        // Cards run to the viewport edge: the blank run on the right never exceeds one gutter.
-        function covered() {
-            var edge=rail.width-spin.railPad, reach=0;
-            for(var i=0;i<24;++i){
-                var tile=findChild(spin,"vinylSpinTile_"+i); if(!tile) continue;
-                var at=tile.mapToItem(rail,0,0);
-                if(at.x<edge) reach=Math.max(reach,Math.min(edge,at.x+tile.width));
+        compare(rail.interactive,false); compare(rail.contentX,0);
+        checkFilm(panel,15);
+        function checkPage(firstIndex) {
+            compare(spin.pageItems.length,12);
+            var first=findChild(spin,"vinylSpinTile_"+firstIndex);
+            verify(first);
+            var inset=first.mapToItem(panel,0,0);
+            compare(inset.x,12); compare(inset.y,10);
+            compare(panel.height,4*70+3*8+2*10);
+            for(var i=0;i<12;++i) {
+                var row=findChild(spin,"vinylSpinTile_"+(firstIndex+i));
+                verify(row); compare(row.height,70);
+                var point=row.mapToItem(panel,0,0);
+                fuzzyCompare(point.x,inset.x+(i%3)*(first.width+20),0.1);
+                compare(point.y,inset.y+Math.floor(i/3)*78);
+                var art=findChild(row,row.objectName+"_cover");
+                compare([art.width,art.height,art.radius],[60,60,data.view==="artists" ? 30 : 8]);
+                compare(findChild(row,row.objectName+"_captionTitle").font.pixelSize,16);
+                compare(findChild(row,row.objectName+"_captionDetail").font.pixelSize,13);
             }
-            return edge-reach<=18.5;
         }
-        tryVerify(covered);
-        var before=rail.contentX; click(next); tryVerify(()=>rail.contentX>before); tryVerify(()=>!rail.moving && spin.settledX===rail.contentX);
-        verify(rail.contentX>=spin.stride*(spin.columns-1)); verify(covered()); verify(previous.enabled);
-        for(var guard=0; next.enabled && guard<10; ++guard){ mouseClick(next); tryVerify(()=>!next.enabled || spin.settledX===rail.contentX); verify(covered()); }
-        tryCompare(rail,"contentX",spin.maxScroll); verify(!next.enabled);
-        var last=findChild(spin,"vinylSpinTile_23"), lastEdge=last.mapToItem(spin,0,0).x+last.width;
-        verify(Math.abs(lastEdge-spin.width)<=1,"the true end stops cleanly on the last card");
-        mouseClick(previous); tryVerify(()=>rail.contentX<spin.maxScroll);
-        for(guard=0; previous.enabled && guard<10; ++guard){ mouseClick(previous); tryVerify(()=>!previous.enabled || spin.settledX===rail.contentX); }
-        tryCompare(rail,"contentX",0); verify(!previous.enabled);
+        verify(next.enabled); verify(!previous.enabled); checkPage(0);
+        compare(findChild(spin,"vinylSpinTile_12"),null);
+        click(next); tryCompare(spin,"page",1); checkPage(12);
+        compare(findChild(spin,"vinylSpinTile_0"),null); verify(!next.enabled); verify(previous.enabled);
+        click(previous); tryCompare(spin,"page",0); checkPage(0);
+        verify(!previous.enabled); compare(rail.contentX,0);
+    }
+    function test_spinAlbumYearAndArtistGenreWhenSupplied() {
+        makeSpin(13);
+        click(findChild(spin,"vinylSpinSwitch_albums")); tryCompare(spin,"view","albums");
+        function detail(index) {
+            var row=findChild(spin,"vinylSpinTile_"+index);
+            return findChild(row,row.objectName+"_captionDetail");
+        }
+        compare(detail(0).text,"Fixture artist \u00b7 2024");
+        compare(detail(1).text,"Fixture artist \u00b7 1999");
+        compare(detail(2).text,"Fixture artist");
+        click(findChild(spin,"vinylSpinSwitch_artists")); tryCompare(spin,"view","artists");
+        compare(detail(0).text,"Jazz"); compare(detail(1).text,"Soul");
+        compare(detail(2).text,""); compare(detail(2).visible,false);
+        var row=findChild(spin,"vinylSpinTile_2");
+        var title=findChild(row,row.objectName+"_captionTitle");
+        tryVerify(() => Math.abs(title.mapToItem(row,0,0).y+title.height/2-row.height/2)<0.1,
+            2000,"Single-line artist name must be centered after the positioner polishes");
+        click(findChild(spin,"vinylSpinSwitch_songs")); tryCompare(spin,"view","songs");
+        compare(findChild(spin,"vinylSpinSong_0_captionDetail").text,"Fixture artist \u00b7 Fixture album");
     }
     function test_spinSongsPageThroughTwentyFour() {
         makeSpin(24); compare(spin.pageCount,2); verify(findChild(spin,"vinylSpinNext").enabled);
