@@ -796,8 +796,7 @@ var universes = [
     // stories + the series in live/animated rails. Canon names verified against Cinemeta's
     // own catalog 2026-07-12 (modern shows don't CONTAIN "Star Wars" — Andor, The
     // Mandalorian — which is exactly why the name-relevance generic page starved empty).
-    { name: "Star Wars", c1: "#14181c", category: "galaxy",
-      archived: true,   // benched 2026-07-18 — returns when custom-made
+    { name: "Star Wars", standardPage: "wizarding", c1: "#14181c", category: "galaxy",
       blurb: "A galaxy far, far away — the nine-episode Skywalker Saga, the standalone stories, and the age of The Mandalorian.",
       banner: "https://live.metahub.space/background/medium/tt0080684/img",
       trilogies: [
