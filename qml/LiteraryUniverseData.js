@@ -96,7 +96,7 @@ var profiles = {
                 "key": "score-releases",
                 "title": "Additional scores",
                 "items": [
-                    {"id": "MPREb_TEX2udedmaS", "medium": "music", "title": "Draw the Circle (From \"Dexter,\" Season 7, Ep. 6: \"Do the Wrong Thing\")", "ratingSource": "YouTube Music", "browseId": "MPREb_TEX2udedmaS", "artists": [], "year": "2014", "cover": "saga/79a3074421dc9bacff06.jpg"}
+                    {"id": "MPREb_TEX2udedmaS", "medium": "music", "title": "Draw the Circle (From \"Dexter,\" Season 7, Ep. 6: \"Do the Wrong Thing\")", "ratingSource": "YouTube Music", "browseId": "MPREb_TEX2udedmaS", "artists": ["Fresh Body Shop"], "year": "2014", "cover": "saga/79a3074421dc9bacff06.jpg"}
                 ],
                 "square": true
             },
@@ -104,13 +104,13 @@ var profiles = {
                 "key": "songs",
                 "title": "Songs & recordings",
                 "items": [
-                    {"id": "KWnhuDZMkuc", "medium": "music", "title": "Dexter Main Title", "ratingSource": "YouTube Music", "videoId": "KWnhuDZMkuc", "artists": [], "year": "2007", "cover": "https://i.ytimg.com/vi/KWnhuDZMkuc/hqdefault.jpg"},
-                    {"id": "76RD456vU7I", "medium": "music", "title": "Dexter Main Title (Remix)", "ratingSource": "YouTube Music", "videoId": "76RD456vU7I", "artists": [], "year": "2007", "cover": "https://i.ytimg.com/vi/76RD456vU7I/hqdefault.jpg"},
-                    {"id": "4yMX84KyfKM", "medium": "music", "title": "Blood Theme", "ratingSource": "YouTube Music", "videoId": "4yMX84KyfKM", "artists": [], "year": "2007", "cover": "https://i.ytimg.com/vi/4yMX84KyfKM/hqdefault.jpg"},
-                    {"id": "MvB89DjM7k8", "medium": "music", "title": "Blood Theme Variations", "ratingSource": "YouTube Music", "videoId": "MvB89DjM7k8", "artists": [], "year": "2012", "cover": "https://i.ytimg.com/vi/MvB89DjM7k8/hqdefault.jpg"},
-                    {"id": "StMTBpPIgrg", "medium": "music", "title": "Blood Theme (Alaska In Winter Remix)", "ratingSource": "YouTube Music", "videoId": "StMTBpPIgrg", "artists": [], "year": "2012", "cover": "https://i.ytimg.com/vi/StMTBpPIgrg/hqdefault.jpg"},
-                    {"id": "5atZk-a5jBk", "medium": "music", "title": "Tonight's the Night (The Ice Truckers)", "ratingSource": "YouTube Music", "videoId": "5atZk-a5jBk", "artists": [], "year": "2012", "cover": "https://i.ytimg.com/vi/5atZk-a5jBk/hqdefault.jpg"},
-                    {"id": "lTPdLyhchZo", "medium": "music", "title": "Blood Theme (Resurrection, Vol. 1)", "ratingSource": "YouTube Music", "videoId": "lTPdLyhchZo", "artists": [], "year": "2026", "cover": "https://i.ytimg.com/vi/lTPdLyhchZo/hqdefault.jpg"}
+                    {"id": "KWnhuDZMkuc", "medium": "music", "title": "Dexter Main Title", "ratingSource": "YouTube Music", "videoId": "KWnhuDZMkuc", "artists": ["Rolfe Kent"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
+                    {"id": "76RD456vU7I", "medium": "music", "title": "Dexter Main Title (Remix)", "ratingSource": "YouTube Music", "videoId": "76RD456vU7I", "artists": ["Kinky"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
+                    {"id": "4yMX84KyfKM", "medium": "music", "title": "Blood Theme", "ratingSource": "YouTube Music", "videoId": "4yMX84KyfKM", "artists": ["Daniel Licht"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
+                    {"id": "MvB89DjM7k8", "medium": "music", "title": "Blood Theme Variations", "ratingSource": "YouTube Music", "videoId": "MvB89DjM7k8", "artists": ["Daniel Licht"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"},
+                    {"id": "StMTBpPIgrg", "medium": "music", "title": "Blood Theme (Alaska In Winter Remix)", "ratingSource": "YouTube Music", "videoId": "StMTBpPIgrg", "artists": ["Daniel Licht"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"},
+                    {"id": "5atZk-a5jBk", "medium": "music", "title": "Tonight's the Night (The Ice Truckers)", "ratingSource": "YouTube Music", "videoId": "5atZk-a5jBk", "artists": ["The Ice Truckers"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"},
+                    {"id": "lTPdLyhchZo", "medium": "music", "title": "Blood Theme (Resurrection, Vol. 1)", "ratingSource": "YouTube Music", "videoId": "lTPdLyhchZo", "artists": ["Daniel Licht"], "year": "2026", "cover": "saga/72a775d87e6d80fff421.jpg"}
                 ],
                 "square": true
             }
