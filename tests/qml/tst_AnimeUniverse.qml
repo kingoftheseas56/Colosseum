@@ -63,7 +63,7 @@ Item {
             compare(world.endings.length, 8)
             compare(world.albums.length, 11)
             compare(world.shelves.map(s => s.key),
-                    ["spinoffs", "novels", "guidebooks", "songs"])
+                    ["spinoffs", "novels", "guidebooks"])
             verify(!world.shelves.some(s => /ova|recap|short/i.test(s.key)), "no episode lists")
             compare(world.catalogues.map(c => c.name),
                     ["MyAnimeList", "Cinemeta", "YouTube Music", "Apple Books"])
@@ -165,12 +165,12 @@ Item {
         }
 
         function test_seeAllListsTheWholeRow() {
-            const row = findChild(world, "animeUniverseRow_songs")
+            const row = findChild(world, "animeUniverseRow_spinoffs")
             verify(row !== null)
             row.seeAllRequested(row.seeAllPin)
             const seeAll = findChild(world, "animeUniverseSeeAll")
             tryVerify(() => seeAll !== null || findChild(world, "animeUniverseSeeAll") !== null)
-            compare(findChild(world, "animeUniverseSeeAll").items.length, 11)
+            compare(findChild(world, "animeUniverseSeeAll").items.length, 4)
             verify(world.requestEscape())
         }
     }

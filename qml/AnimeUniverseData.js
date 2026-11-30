@@ -139,24 +139,6 @@ var profiles = {
                     {"id": "1407024433", "medium": "book", "title": "Character Encyclopedia", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1407024433.jpg"},
                     {"id": "1556201727", "medium": "book", "title": "The Anime Guide", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1556201727.jpg"}
                 ]
-            },
-            {
-                "key": "songs",
-                "title": "Songs & performances",
-                "square": true,
-                "items": [
-                    {"id": "Dl2mFdZN6M0", "medium": "music", "title": "Nisennen... Moshiku wa... Nimannen Go no Kimi e", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-Dl2mFdZN6M0.jpg", "artists": ["Linked Horizon"], "videoId": "Dl2mFdZN6M0"},
-                    {"id": "v9V5aByfeCM", "medium": "music", "title": "ANTI-HERO", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-v9V5aByfeCM.jpg", "artists": ["SEKAI NO OWARI"], "videoId": "v9V5aByfeCM"},
-                    {"id": "NYbZ4nR0g38", "medium": "music", "title": "SOS", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-NYbZ4nR0g38.jpg", "artists": ["SEKAI NO OWARI"], "videoId": "NYbZ4nR0g38"},
-                    {"id": "a6Fl1Xl1ogg", "medium": "music", "title": "Attack on Titan Suite", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-a6Fl1Xl1ogg.jpg", "artists": ["Hiroyuki Sawano"], "videoId": "a6Fl1Xl1ogg"},
-                    {"id": "r1XE8ON8fos", "medium": "music", "title": "Red Swan", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-r1XE8ON8fos.jpg", "artists": ["YOSHIKI feat. HYDE"], "videoId": "r1XE8ON8fos"},
-                    {"id": "OBqw818mQ1E", "medium": "music", "title": "The Rumbling", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-OBqw818mQ1E.jpg", "artists": ["SiM"], "videoId": "OBqw818mQ1E"},
-                    {"id": "-QUchKTgo6o", "medium": "music", "title": "Memory Lane", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-_QUchKTgo6o.jpg", "artists": ["KOHTA YAMAMOTO"], "videoId": "-QUchKTgo6o"},
-                    {"id": "dVCV7jcwPmQ", "medium": "music", "title": "No matter where you are", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-dVCV7jcwPmQ.jpg", "artists": ["Yui Ishikawa"], "videoId": "dVCV7jcwPmQ"},
-                    {"id": "aiWwhVGsqpM", "medium": "music", "title": "No matter where you are (instrumental)", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-aiWwhVGsqpM.jpg", "artists": ["Yui Ishikawa"], "videoId": "aiWwhVGsqpM"},
-                    {"id": "cnyecqZGsMQ", "medium": "music", "title": "Far away", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-cnyecqZGsMQ.jpg", "artists": ["Marina Inoue"], "videoId": "cnyecqZGsMQ"},
-                    {"id": "GamWNEqwXsA", "medium": "music", "title": "Dark Side Of The Moon", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/song-GamWNEqwXsA.jpg", "artists": ["Hiroshi Kamiya"], "videoId": "GamWNEqwXsA"}
-                ]
             }
         ],
         "feature": {
