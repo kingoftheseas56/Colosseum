@@ -146,16 +146,13 @@ TestCase {
         property bool onboardingRequired: true
         property bool accountFeaturesAvailable: true
         property bool googleContinueAvailable: true
-        property bool microsoftAvailable: true
         property bool busy: false
         property int googleContinues: 0
-        property int microsoftContinues: 0
         property int continued: 0
         property int prepareCalls: 0
         property string lastErrorMessage: ""
         signal accountCreatedForOnboarding()
         function continueWithGoogle() { googleContinues++ }
-        function continueWithMicrosoft() { microsoftContinues++ }
 
         function prepareTheatreFirstRun() {
             prepareCalls++
@@ -230,8 +227,8 @@ TestCase {
         onboardingController.onboardingRequired = true
         onboardingController.accountFeaturesAvailable = true
         onboardingController.googleContinues = 0
-        onboardingController.microsoftContinues = 0
         providerSpy.clear()
+        onboarding.width = 1280
         onboarding.routeName = "signIn"
         stremioActionsFixture.syncCalls = 0
         syncPanel.shown = false
@@ -240,6 +237,14 @@ TestCase {
         flow.clearSecrets()
         completedSpy.clear()
         canceledSpy.clear()
+    }
+
+    function verifyAuthFace(textItem, family, weight) {
+        verify(textItem)
+        compare(textItem.fontInfo.family, family)
+        compare(textItem.fontInfo.weight, weight)
+        compare(textItem.font.letterSpacing, 0)
+        verify(textItem.paintedWidth <= textItem.width + 1)
     }
 
     function test_first_run_unlocked_profile_requires_explicit_apply() {
@@ -477,25 +482,103 @@ TestCase {
         compare(findChild(onboarding, "accountSignInUsername").text, "")
         compare(findChild(onboarding, "accountTheatreChooseStremio"), null)
 
+        const signInPage = findChild(onboarding, "accountSignIn")
+        const signInActionFont = findChild(signInPage, "accountCredentialActionFont")
+        const signInWordmarkFont = findChild(signInPage, "accountCredentialWordmarkFont")
+        tryCompare(signInActionFont, "status", FontLoader.Ready)
+        tryCompare(signInWordmarkFont, "status", FontLoader.Ready)
+        compare(signInActionFont.name, "Alegreya Sans")
+        compare(signInWordmarkFont.name, "Alegreya")
+        verifyAuthFace(findChild(signInPage, "accountCredentialWordmark"),
+                       signInWordmarkFont.name, Font.DemiBold)
+        verifyAuthFace(findChild(signInPage, "accountSignInCreate").contentItem,
+                       signInActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(signInPage, "accountSignInSubmit").contentItem,
+                       signInActionFont.name, Font.Medium)
+        compare(findChild(signInPage, "accountSignInUsername").font.family,
+                signInPage.credentialUiFont)
+        compare(findChild(signInPage, "accountSignInUsernameLabel").font.family,
+                signInPage.credentialUiFont)
+        compare(findChild(signInPage, "accountSignInForgot").contentItem.fontInfo.family,
+                signInPage.credentialUiFont)
+
         const signInGoogle = findChild(onboarding, "accountSignInGoogle")
-        verify(signInGoogle && !signInGoogle.visible)
-        findChild(onboarding, "accountProviderOptions").clicked()
+        verify(signInGoogle && signInGoogle.visible)
+        compare(signInGoogle.title, "Sign in with Google")
+        verify(signInGoogle.enabled)
+        verifyAuthFace(findChild(signInPage, "accountSignInGoogleTitle"),
+                       signInActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(signInPage, "accountSignInContinueLocal").contentItem,
+                       signInActionFont.name, Font.Medium)
+        verify(findChild(onboarding, "accountSignInForgot").visible)
+        verify(findChild(onboarding, "accountSignInContinueLocal").visible)
+        compare(findChild(onboarding, "accountProviderOptions"), null)
+        compare(findChild(onboarding, "accountSignInMicrosoft"), null)
+
+        onboardingController.googleContinueAvailable = false
+        verify(!signInGoogle.visible)
+        onboardingController.googleContinueAvailable = true
         verify(signInGoogle.visible)
         signInGoogle.chosen()
         compare(onboardingController.googleContinues, 1)
-        const signInMicrosoft = findChild(onboarding, "accountSignInMicrosoft")
-        verify(signInMicrosoft && signInMicrosoft.visible)
-        signInMicrosoft.chosen()
-        compare(onboardingController.microsoftContinues, 1)
+
+        onboarding.width = 360
+        wait(50)
+        verifyAuthFace(findChild(signInPage, "accountCredentialWordmark"),
+                       signInWordmarkFont.name, Font.DemiBold)
+        verifyAuthFace(findChild(signInPage, "accountSignInCreate").contentItem,
+                       signInActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(signInPage, "accountSignInSubmit").contentItem,
+                       signInActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(signInPage, "accountSignInGoogleTitle"),
+                       signInActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(signInPage, "accountSignInContinueLocal").contentItem,
+                       signInActionFont.name, Font.Medium)
 
         findChild(onboarding, "accountSignInCreate").clicked()
         compare(onboarding.routeName, "create")
+        onboarding.width = 1280
+        wait(50)
         compare(findChild(onboarding, "accountCreateSubmit").text, "Sign up")
-        findChild(onboarding, "accountProviderOptions").clicked()
-        findChild(onboarding, "accountCreateGoogle").chosen()
+        const createPage = findChild(onboarding, "accountCreate")
+        const createActionFont = findChild(createPage, "accountCredentialActionFont")
+        const createWordmarkFont = findChild(createPage, "accountCredentialWordmarkFont")
+        tryCompare(createActionFont, "status", FontLoader.Ready)
+        tryCompare(createWordmarkFont, "status", FontLoader.Ready)
+        compare(createActionFont.name, "Alegreya Sans")
+        compare(createWordmarkFont.name, "Alegreya")
+        verifyAuthFace(findChild(createPage, "accountCredentialWordmark"),
+                       createWordmarkFont.name, Font.DemiBold)
+        verifyAuthFace(findChild(createPage, "accountCreateSignIn").contentItem,
+                       createActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(createPage, "accountCreateSubmit").contentItem,
+                       createActionFont.name, Font.Medium)
+        const createGoogle = findChild(onboarding, "accountCreateGoogle")
+        verify(createGoogle && createGoogle.visible)
+        compare(createGoogle.title, "Sign up with Google")
+        verifyAuthFace(findChild(createPage, "accountCreateGoogleTitle"),
+                       createActionFont.name, Font.Medium)
+        verify(findChild(onboarding, "accountCreateContinueLocal").visible)
+        verifyAuthFace(findChild(createPage, "accountCreateContinueLocal").contentItem,
+                       createActionFont.name, Font.Medium)
+        compare(findChild(onboarding, "accountCreateMicrosoft"), null)
+
+        onboarding.width = 360
+        wait(50)
+        compare(createPage.width, 360)
+        verifyAuthFace(findChild(createPage, "accountCredentialWordmark"),
+                       createWordmarkFont.name, Font.DemiBold)
+        verifyAuthFace(findChild(createPage, "accountCreateSignIn").contentItem,
+                       createActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(createPage, "accountCreateSubmit").contentItem,
+                       createActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(createPage, "accountCreateGoogleTitle"),
+                       createActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(createPage, "accountCreateContinueLocal").contentItem,
+                       createActionFont.name, Font.Medium)
+
+        createGoogle.chosen()
         compare(onboardingController.googleContinues, 2)
-        findChild(onboarding, "accountCreateMicrosoft").chosen()
-        compare(onboardingController.microsoftContinues, 2)
         findChild(onboarding, "accountCreateSignIn").clicked()
         compare(onboarding.routeName, "signIn")
     }
@@ -505,6 +588,15 @@ TestCase {
         compare(onboarding.postSignupTheatrePending, false)
         onboardingController.accountCreatedForOnboarding()
         compare(onboarding.routeName, "postSignupTheatre")
+        const theatrePage = findChild(onboarding, "accountTheatreSync")
+        const theatreActionFont = findChild(theatrePage, "accountCredentialActionFont")
+        tryCompare(theatreActionFont, "status", FontLoader.Ready)
+        verifyAuthFace(findChild(theatrePage, "accountTheatreChooseStremioTitle"),
+                       theatreActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(theatrePage, "accountTheatreChooseNuvioTitle"),
+                       theatreActionFont.name, Font.Medium)
+        verifyAuthFace(findChild(theatrePage, "accountTheatreSkip").contentItem,
+                       theatreActionFont.name, Font.Medium)
         verify(findChild(onboarding, "accountTheatreChooseStremio").visible)
         verify(findChild(onboarding, "accountTheatreChooseNuvio").visible)
         findChild(onboarding, "accountTheatreSkip").clicked()

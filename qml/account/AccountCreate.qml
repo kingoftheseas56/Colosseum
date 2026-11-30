@@ -13,8 +13,6 @@ AccountPageFrame {
     Component.onCompleted: {
         if (controller && typeof controller.refreshGoogleAvailability === "function")
             controller.refreshGoogleAvailability()
-        if (controller && typeof controller.refreshMicrosoftAvailability === "function")
-            controller.refreshMicrosoftAvailability()
     }
 
     centeredCredentials: true
@@ -73,6 +71,7 @@ AccountPageFrame {
     AccountCredentialHeader {
         width: parent.width
         displayFamily: root.credentialFont
+        wordmarkFamily: root.credentialWordmarkFont
         signingUp: true
         signInObjectName: "accountCreateSignIn"
         onSignInRequested: {
@@ -147,34 +146,26 @@ AccountPageFrame {
         text: root.controller && root.controller.busy ? qsTr("Signing up…") : qsTr("Sign up")
         variant: "primary"
         displayFamily: root.credentialFont
+        displayWeight: Font.Medium
         enabled: !root.controller || !root.controller.busy
         onClicked: root.submit()
     }
 
     Item { width: 1; height: 12; visible: googleContinue.visible }
 
-    AccountProviderChoices {
+    AccountGoogleButton {
         id: googleContinue
         width: parent.width
         displayFamily: root.credentialFont
         signingUp: true
         googleAvailable: !!root.controller && root.controller.googleContinueAvailable === true
-        microsoftAvailable: !!root.controller && root.controller.microsoftAvailable === true
-        microsoftPending: !!root.controller && root.controller.microsoftBrowserPending === true
         googleObjectName: "accountCreateGoogle"
-        microsoftObjectName: "accountCreateMicrosoft"
         busy: !!root.controller && root.controller.busy === true
         onGoogleRequested: {
             root.validationMessage = ""
             root.clearSecrets()
             root.controller.continueWithGoogle()
         }
-        onMicrosoftRequested: {
-            root.validationMessage = ""
-            root.clearSecrets()
-            root.controller.continueWithMicrosoft()
-        }
-        onMicrosoftCancelRequested: root.controller.cancelMicrosoftSignIn()
     }
 
     Item { width: 1; height: 10 }
@@ -185,6 +176,7 @@ AccountPageFrame {
         text: qsTr("Continue without an account")
         variant: "guest"
         displayFamily: root.credentialFont
+        displayWeight: Font.Medium
         onClicked: {
             root.clearSecrets()
             if (root.controller)

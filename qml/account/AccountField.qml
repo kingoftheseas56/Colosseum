@@ -30,6 +30,8 @@ Item {
 
     Text {
         id: labelText
+        objectName: root.controlObjectName.length > 0
+            ? root.controlObjectName + "Label" : ""
         anchors.left: parent.left
         anchors.top: parent.top
         text: root.label

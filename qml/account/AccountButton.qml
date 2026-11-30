@@ -10,6 +10,7 @@ Button {
     property string variant: "secondary"
     property color primaryInk: "#141207"
     property string displayFamily: ""
+    property int displayWeight: Font.DemiBold
     property bool selected: false
     readonly property string labelFamily: displayFamily.length > 0 ? displayFamily : theme.ui
     readonly property int labelSize: theme.fontSize(13)
@@ -29,7 +30,8 @@ Button {
         opacity: control.enabled ? 1.0 : 0.58
         font.family: control.labelFamily
         font.pixelSize: control.labelSize
-        font.weight: Font.DemiBold
+        font.weight: control.displayWeight
+        font.letterSpacing: 0
         leftPadding: actionIcon.visible ? 21 : 0
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

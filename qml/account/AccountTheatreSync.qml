@@ -51,7 +51,7 @@ AccountPageFrame {
             color: postSignupTheme.ink
             font.family: root.credentialFont
             font.pixelSize: postSignupTheme.fontSize(26)
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
             Theme { id: postSignupTheme }
         }
 
@@ -65,6 +65,7 @@ AccountPageFrame {
             title: qsTr("Stremio")
             detail: root.postSignup ? "" : qsTr("Sign in through your browser.")
             displayFamily: root.postSignup ? root.credentialFont : ""
+            displayWeight: root.postSignup ? Font.Medium : Font.DemiBold
             onChosen: {
                 if (root.postSignup)
                     root.providerRequested("stremio")
@@ -81,6 +82,7 @@ AccountPageFrame {
             title: qsTr("Nuvio")
             detail: root.postSignup ? "" : qsTr("Sign in and choose the Nuvio profile to import.")
             displayFamily: root.postSignup ? root.credentialFont : ""
+            displayWeight: root.postSignup ? Font.Medium : Font.DemiBold
             onChosen: {
                 if (root.postSignup)
                     root.providerRequested("nuvio")
@@ -105,6 +107,7 @@ AccountPageFrame {
             text: qsTr("Skip for now")
             variant: "link"
             displayFamily: root.credentialFont
+            displayWeight: Font.Medium
             onClicked: root.cancelRequested()
         }
     }

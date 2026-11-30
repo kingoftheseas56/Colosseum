@@ -12,6 +12,7 @@ Control {
     property url iconSource: ""
     property url secondIconSource: ""
     property string displayFamily: ""
+    property int displayWeight: Font.DemiBold
     signal chosen()
 
     Accessible.role: Accessible.Button
@@ -62,12 +63,15 @@ Control {
             spacing: 5
 
             Text {
+                objectName: control.objectName.length > 0
+                    ? control.objectName + "Title" : ""
                 width: parent.width
                 text: control.title
                 color: theme.ink
                 font.family: control.displayFamily || theme.ui
                 font.pixelSize: 15
-                font.weight: Font.DemiBold
+                font.weight: control.displayWeight
+                font.letterSpacing: 0
                 elide: Text.ElideRight
             }
 

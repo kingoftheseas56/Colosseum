@@ -7,6 +7,7 @@ Column {
 
     required property string displayFamily
     required property bool signingUp
+    property string wordmarkFamily: ""
     property string signInObjectName: ""
     property string signUpObjectName: ""
 
@@ -29,13 +30,15 @@ Column {
     }
 
     Text {
+        objectName: "accountCredentialWordmark"
         width: parent.width
         text: qsTr("Colosseum")
         color: theme.ink
         horizontalAlignment: Text.AlignHCenter
-        font.family: root.displayFamily
+        font.family: root.wordmarkFamily.length > 0 ? root.wordmarkFamily : root.displayFamily
         font.pixelSize: theme.fontSize(32)
         font.weight: Font.DemiBold
+        font.letterSpacing: 0
         elide: Text.ElideRight
     }
 
@@ -62,6 +65,7 @@ Column {
                 variant: "tab"
                 selected: !root.signingUp
                 displayFamily: root.displayFamily
+                displayWeight: Font.Medium
                 onClicked: if (root.signingUp) root.signInRequested()
             }
 
@@ -74,6 +78,7 @@ Column {
                 variant: "tab"
                 selected: root.signingUp
                 displayFamily: root.displayFamily
+                displayWeight: Font.Medium
                 onClicked: if (!root.signingUp) root.signUpRequested()
             }
         }

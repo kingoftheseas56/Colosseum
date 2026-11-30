@@ -30,8 +30,10 @@ Item {
     property real panelWidth: 560
     property real panelMinimumHeight: 0
     property bool centeredCredentials: false
-    readonly property string credentialFont: cinzel.status === FontLoader.Ready
-        ? cinzel.name : theme.display
+    readonly property string credentialFont: credentialActions.status === FontLoader.Ready
+        ? credentialActions.name : theme.ui
+    readonly property string credentialWordmarkFont: credentialWordmark.status === FontLoader.Ready
+        ? credentialWordmark.name : theme.display
     readonly property string credentialUiFont: credentialInter.status === FontLoader.Ready
         ? credentialInter.name : theme.ui
     default property alias panelContent: panelColumn.data
@@ -48,8 +50,16 @@ Item {
     Theme { id: theme }
 
     FontLoader {
-        id: cinzel
-        source: root.centeredCredentials ? "../../assets/fonts/cinzel/Cinzel-Variable.ttf" : ""
+        id: credentialActions
+        objectName: "accountCredentialActionFont"
+        source: root.centeredCredentials
+            ? "../../assets/fonts/alegreyasans/AlegreyaSans-Medium.ttf" : ""
+    }
+    FontLoader {
+        id: credentialWordmark
+        objectName: "accountCredentialWordmarkFont"
+        source: root.centeredCredentials
+            ? "../../assets/fonts/alegreya/Alegreya[wght].ttf" : ""
     }
     FontLoader {
         id: credentialInter
