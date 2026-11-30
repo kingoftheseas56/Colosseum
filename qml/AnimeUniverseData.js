@@ -2045,6 +2045,15 @@ var profiles = {
                     },
                     {
                         "medium": "clip",
+                        "id": "wa52F28rtZw",
+                        "videoId": "wa52F28rtZw",
+                        "number": 2,
+                        "title": "OVER",
+                        "artist": "Little Glee Monster",
+                        "cover": "anime/naruto/clip-wa52F28rtZw.jpg"
+                    },
+                    {
+                        "medium": "clip",
                         "id": "FBX11V6yObw",
                         "videoId": "FBX11V6yObw",
                         "number": 3,
@@ -2110,6 +2119,78 @@ var profiles = {
                     },
                     {
                         "medium": "clip",
+                        "id": "vah0HHJriPM",
+                        "videoId": "vah0HHJriPM",
+                        "number": 3,
+                        "title": "Boku wa Hashiri Tsuzukeru",
+                        "artist": "Melofloat",
+                        "cover": "anime/naruto/clip-vah0HHJriPM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "vpG9wKE8dAE",
+                        "videoId": "vpG9wKE8dAE",
+                        "number": 4,
+                        "title": "Denshin Tamashii",
+                        "artist": "Game Jikkyousha Wakuwaku Band",
+                        "cover": "anime/naruto/clip-vpG9wKE8dAE.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "uPEjdVFVXeo",
+                        "videoId": "uPEjdVFVXeo",
+                        "number": 5,
+                        "title": "Kachou Fuugetsu",
+                        "artist": "Coala Mode.",
+                        "cover": "anime/naruto/clip-uPEjdVFVXeo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "eYVcNdZYxCs",
+                        "videoId": "eYVcNdZYxCs",
+                        "number": 6,
+                        "title": "Laika",
+                        "artist": "Bird Bear Hare and Fish",
+                        "cover": "anime/naruto/clip-eYVcNdZYxCs.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "p-CXqMw-MC4",
+                        "videoId": "p-CXqMw-MC4",
+                        "number": 7,
+                        "title": "Polaris",
+                        "artist": "Hitorie",
+                        "cover": "anime/naruto/clip-p-CXqMw-MC4.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "u_wkUHjOGYA",
+                        "videoId": "u_wkUHjOGYA",
+                        "number": 8,
+                        "title": "Tsuyogari LOSER",
+                        "artist": "ЯeaL",
+                        "cover": "anime/naruto/clip-u_wkUHjOGYA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "yyduI3Z3Nqo",
+                        "videoId": "yyduI3Z3Nqo",
+                        "number": 9,
+                        "title": "Ride or Die",
+                        "artist": "Sky Peace",
+                        "cover": "anime/naruto/clip-yyduI3Z3Nqo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "avHDSGr7nDQ",
+                        "videoId": "avHDSGr7nDQ",
+                        "number": 10,
+                        "title": "Mikansei na Hikaritachi",
+                        "artist": "Haruka Fukuhara",
+                        "cover": "anime/naruto/clip-avHDSGr7nDQ.jpg"
+                    },
+                    {
+                        "medium": "clip",
                         "id": "9FM-JEhSgFw",
                         "videoId": "9FM-JEhSgFw",
                         "number": 11,
@@ -2134,6 +2215,15 @@ var profiles = {
                         "title": "Maybe I",
                         "artist": "Seven Billion Dots",
                         "cover": "anime/naruto/clip-Loh-_TtXkts.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "GFukF9I9Rqg",
+                        "videoId": "GFukF9I9Rqg",
+                        "number": 14,
+                        "title": "Central",
+                        "artist": "Ami Sakaguchi",
+                        "cover": "anime/naruto/clip-GFukF9I9Rqg.jpg"
                     },
                     {
                         "medium": "clip",

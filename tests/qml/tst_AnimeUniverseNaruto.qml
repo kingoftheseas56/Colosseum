@@ -80,8 +80,8 @@ Item {
         }
         function test_localArtAndThemes() {
             const groups = world.themeGroups
-            compare(groups.map(g => g.openings.length), [9,20,6])
-            compare(groups.map(g => g.endings.length), [15,40,6])
+            compare(groups.map(g => g.openings.length), [9,20,7])
+            compare(groups.map(g => g.endings.length), [15,40,15])
             const every = world.mangaSeries.reduce((all, work) => all.concat(world.entries(work.volumes)), [])
                 .concat(world.animeSlides, world.films, world.novels,
                         world.shelves.reduce((all, shelf) => all.concat(shelf.items), []))

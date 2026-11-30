@@ -1330,5 +1330,65 @@
     "width": 900,
     "height": 506,
     "sha256": "a360e209b45ddf3a9682c022b9a273b55aa9fb0c66c0075a4a7c2d7e11aedf89"
+  },
+  "clip-wa52F28rtZw.jpg": {
+    "source": "https://i.ytimg.com/vi/wa52F28rtZw/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "1afb339f183b8a92be2fb5c62ae35b0bb51e816231c99a427490a204b4d8dbf9"
+  },
+  "clip-vah0HHJriPM.jpg": {
+    "source": "https://i.ytimg.com/vi/vah0HHJriPM/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "0daad63f6c60bfb2632bdac056aaaa553c293861af2da96cafea38a90600d162"
+  },
+  "clip-vpG9wKE8dAE.jpg": {
+    "source": "https://i.ytimg.com/vi/vpG9wKE8dAE/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "b4a753ae54b42496f2f38d0f9da68a03c0d9e459bd4fdbb6ce579857c0a95f73"
+  },
+  "clip-uPEjdVFVXeo.jpg": {
+    "source": "https://i.ytimg.com/vi/uPEjdVFVXeo/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "2f3ac9893e86d57e48800ba29abdaf96c525c4fc148706e382e9ebcd1ee911d3"
+  },
+  "clip-eYVcNdZYxCs.jpg": {
+    "source": "https://i.ytimg.com/vi/eYVcNdZYxCs/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "8a8bcc5ed31905e44e76c16672fc1c8c9f8ae6fc039ce3040b10b2d49f2a7195"
+  },
+  "clip-p-CXqMw-MC4.jpg": {
+    "source": "https://i.ytimg.com/vi/p-CXqMw-MC4/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "1ca79845bf798b40b4d4585647823a4dc21220db87d990cafad1558d4591403b"
+  },
+  "clip-u_wkUHjOGYA.jpg": {
+    "source": "https://i.ytimg.com/vi/u_wkUHjOGYA/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "6c9bdb72768679887b0f54c9e9c2e3b3ccb7d710124b8d0097512503ae2b5715"
+  },
+  "clip-yyduI3Z3Nqo.jpg": {
+    "source": "https://i.ytimg.com/vi/yyduI3Z3Nqo/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "9bbc33c050d238ed6a9e569d4e2a4fd03a0f02043c1dcf38f03e5e5786efa079"
+  },
+  "clip-avHDSGr7nDQ.jpg": {
+    "source": "https://i.ytimg.com/vi/avHDSGr7nDQ/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "a12f74017d4ad0a772dee6428fcec9592eb7b3e95a502cebf6b3fbe58949207a"
+  },
+  "clip-GFukF9I9Rqg.jpg": {
+    "source": "https://i.ytimg.com/vi/GFukF9I9Rqg/hqdefault.jpg",
+    "width": 640,
+    "height": 360,
+    "sha256": "66b751dda35220c2f296021e1f64e8368941fb923e2ad3d5293e5982a564a624"
   }
 }
