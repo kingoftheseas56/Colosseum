@@ -14,7 +14,7 @@ Column {
         const w = cont.Window.window
         return !!(w && w["televisionMode"] === true)
     }
-    property int currentIndex: ordered.length > 0 ? 0 : -1
+    property alias currentIndex: continueFlick.currentIndex
 
     // the resume tiles now share the catalogue gallery poster geometry (see ContinueTile world variant)
     readonly property int tileHeight: Math.round(Metrics.gallery.posterWidth * Metrics.gallery.posterRatio)
@@ -54,25 +54,6 @@ Column {
     onOrderedChanged: {
         if (ordered.length === 0) currentIndex = -1
         else currentIndex = Math.max(0, Math.min(currentIndex, ordered.length - 1))
-    }
-    function ensureCurrentVisible() {
-        var item = tileRepeater.itemAt(cont.currentIndex)
-        if (!item) return
-        var left = item.x
-        var right = item.x + item.width
-        var maxX = Math.max(0, continueFlick.contentWidth - continueFlick.width)
-        if (left < continueFlick.contentX)
-            continueFlick.contentX = Math.max(0, left)
-        else if (right > continueFlick.contentX + continueFlick.width)
-            continueFlick.contentX = Math.min(maxX, right - continueFlick.width)
-    }
-    function navigate(delta) {
-        if (ordered.length === 0) return false
-        var next = Math.max(0, Math.min(ordered.length - 1, currentIndex + delta))
-        if (next === currentIndex) return false
-        currentIndex = next
-        ensureCurrentVisible()
-        return true
     }
     function activateCurrent() {
         if (currentIndex < 0 || currentIndex >= ordered.length) return
@@ -146,15 +127,8 @@ Column {
         Keys.onPressed: (event) => {
             // TV remote Select keeps the Android resume-first contract. Directional keys use
             // the same index/visibility law as Arc 41, and boundary arrows remain unaccepted.
-            if (cont.televisionMode && event.key === Qt.Key_Left) {
-                event.accepted = cont.navigate(-1)
-                return
-            }
-            if (cont.televisionMode && event.key === Qt.Key_Right) {
-                event.accepted = cont.navigate(1)
-                return
-            }
-            if (cont.televisionMode && event.key === Qt.Key_Select) {
+            if (cont.televisionMode && (event.key === Qt.Key_Select
+                    || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                 cont.activateCurrent()
                 event.accepted = true
                 return

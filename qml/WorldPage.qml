@@ -29,6 +29,10 @@ Item {
     KeyboardSpatialNavigator {
         id: spatialNav
         root: world
+        onBoundaryRequested: (key, fromItem) => {
+            if (world.televisionMode && key === Qt.Key_Down && world.lifecycleActive)
+                world.dockFocusRequested()
+        }
         onLanded: (target, key) => {
             if (key === Qt.Key_Up || key === Qt.Key_Down)
                 world.parkRow(target)
@@ -88,12 +92,9 @@ Item {
             event.accepted = true
             return
         }
-        if (world.televisionMode && event.key === Qt.Key_Up)
-            event.accepted = world.moveVerticalFocus(false)
-        else if (world.televisionMode && event.key === Qt.Key_Down)
-            event.accepted = world.moveVerticalFocus(true)
-        else
-            event.accepted = spatialNav.handle(event)
+        // TV is not a global Tab chain. Preserve rail ownership and directional
+        // row/viewport logic, including remembered return positions.
+        event.accepted = spatialNav.handle(event)
     }
     Keys.onReleased: function(event) { spatialNav.handleRelease(event) }
     KeyboardSectionCoordinator { id: keyboardSections }
@@ -106,17 +107,13 @@ Item {
         if (!lifecycleActive)
             keyboardSections.clear()
         else if (visible)
-            Qt.callLater(function() { if (world.visible && world.lifecycleActive) world.forceActiveFocus(Qt.TabFocusReason) })
+            Qt.callLater(world.focusEntry)
     }
     onVisibleChanged: {
         if (!visible)
             keyboardSections.clear()
         else if (lifecycleActive) {
-            Qt.callLater(function() {
-                if (!world.visible || !world.lifecycleActive) return
-                if (world.televisionMode) topbar.focusFirst()
-                else world.forceActiveFocus(Qt.TabFocusReason)
-            })
+            Qt.callLater(world.focusEntry)
         }
     }
     onEnabledChanged: if (!enabled) keyboardSections.clear()
@@ -182,39 +179,15 @@ Item {
     }
     default property alias content: board.data
 
-    function isInside(item, ancestor) {
-        var p = item
-        while (p) {
-            if (p === ancestor) return true
-            p = p.parent
-        }
-        return false
+    function focusEntry() {
+        if (!world.visible || !world.enabled || !world.lifecycleActive)
+            return false
+        if (world.televisionMode && topbar.focusFirst())
+            return true
+        world.forceActiveFocus(Qt.TabFocusReason)
+        return world.activeFocus === true
     }
-    function revealFocusedItem(item) {
-        if (!item || !world.isInside(item, page)) return
-        var point = item.mapToItem(page, 0, 0)
-        if (point.y < 18)
-            page.contentY = Math.max(0, page.contentY + point.y - 18)
-        else if (point.y + item.height > page.height - 18)
-            page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
-                                     page.contentY + point.y + item.height - page.height + 18)
-    }
-    function moveVerticalFocus(forward) {
-        const w = world.Window.window
-        const from = w ? w.activeFocusItem : null
-        if (!from || !world.isInside(from, world)) return false
-        var target = from.nextItemInFocusChain(forward)
-        var guard = 0
-        while (target && target !== from && guard++ < 96) {
-            if (target.visible && target.enabled && target.activeFocusOnTab) {
-                target.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
-                world.revealFocusedItem(target)
-                return true
-            }
-            target = target.nextItemInFocusChain(forward)
-        }
-        return false
-    }
+    signal dockFocusRequested()
 
     Keys.priority: Keys.AfterItem
 
@@ -283,7 +256,7 @@ Item {
     }
 
     Component.onCompleted: if (world.televisionMode && world.visible)
-        Qt.callLater(function() { topbar.focusFirst() })
+        Qt.callLater(world.focusEntry)
 
     // Read-only viewport seam for viewport-aware lazy shelves (LazyPosterShelf). These expose the
     // existing page Flickable's scroll offset and height WITHOUT adding a second vertical scroller or

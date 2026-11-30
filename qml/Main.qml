@@ -1533,6 +1533,8 @@ Window {
     function focusHomePrimary() {
         if (!page.visible || worldStack.current !== "" || win.immersiveSurfaceOpen)
             return false
+        if (win.televisionMode && topbar.focusFirst())
+            return true
         if (homePageSpatialNav.focusNamed("homeHeroExplore", Qt.TabFocusReason))
             return true
         return homeTopSpatialNav.focusNamed("modePillFocus_Tankoban", Qt.TabFocusReason)
@@ -1618,7 +1620,8 @@ Window {
         const player = playerLayer.item
         if (win.playerOpen && player && player.visible && player.enabled)
             player.forceActiveFocus(Qt.OtherFocusReason)
-        else
+        else if (!(win.televisionMode && !boot.visible && !accountHost.visible
+                   && !taskbar.pickerShown && win.focusHomePrimary()))
             keyboardIgnition.forceActiveFocus(Qt.OtherFocusReason)
     }
 
@@ -1760,6 +1763,11 @@ Window {
         refreshWallpaper()
         win.armHomeIntroWidgets()
         win.armHomeContinueRail()
+        if (win.televisionMode)
+            Qt.callLater(function() {
+                if (!accountHost.visible && !taskbar.pickerShown)
+                    win.focusHomePrimary()
+            })
     }
 
     function openGenre(name) {
@@ -4857,8 +4865,12 @@ Window {
             id: homePageSpatialNav
             root: page
             onBoundaryRequested: (key, fromItem) => {
-                if (key === Qt.Key_Up && topbar.visible)
-                    homeTopSpatialNav.moveFrom(fromItem, key)
+                if (key === Qt.Key_Up && topbar.visible) {
+                    if (!homeTopSpatialNav.moveFrom(fromItem, key) && win.televisionMode)
+                        topbar.focusFirst()
+                } else if (key === Qt.Key_Down && win.televisionMode) {
+                    win.focusTvDock()
+                }
             }
         }
         Keys.onReleased: function(event) { homePageSpatialNav.handleRelease(event) }
@@ -4866,47 +4878,10 @@ Window {
         // one raw Flickable left (Hemanth: rough on the hand, 2026-07-12)
         ScrollGlide { id: homeGlide; flick: page }
 
-        function isInsidePage(item) {
-            var p = item
-            while (p) {
-                if (p === page) return true
-                p = p.parent
-            }
-            return false
-        }
-        function revealFocusedItem(item) {
-            if (!item || !page.isInsidePage(item)) return
-            var point = item.mapToItem(page, 0, 0)
-            if (point.y < 18)
-                page.contentY = Math.max(0, page.contentY + point.y - 18)
-            else if (point.y + item.height > page.height - 18)
-                page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
-                                         page.contentY + point.y + item.height - page.height + 18)
-        }
-        function moveVerticalFocus(forward) {
-            var from = win.activeFocusItem
-            if (!from || !page.isInsidePage(from)) return false
-            var target = from.nextItemInFocusChain(forward)
-            var guard = 0
-            while (target && target !== from && guard++ < 96) {
-                if (target.visible && target.enabled && target.activeFocusOnTab) {
-                    target.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
-                    page.revealFocusedItem(target)
-                    return true
-                }
-                target = target.nextItemInFocusChain(forward)
-            }
-            return false
-        }
+        // Keep rail-owned arrows first. TV uses the same spatial, clip-aware
+        // directional navigation as the desktop keyboard, not global Tab order.
         Keys.priority: Keys.AfterItem
-        Keys.onPressed: (event) => {
-            if (win.televisionMode && event.key === Qt.Key_Up)
-                event.accepted = page.moveVerticalFocus(false)
-            else if (win.televisionMode && event.key === Qt.Key_Down)
-                event.accepted = page.moveVerticalFocus(true)
-            else
-                homePageSpatialNav.handle(event)
-        }
+        Keys.onPressed: (event) => homePageSpatialNav.handle(event)
 
         Column {
             id: contentCol
@@ -5441,6 +5416,8 @@ Window {
                     item.backdrop = wall
                     item.homeRequested.connect(win.closeWorld)
                     item.mediumSelected.connect(win.openWorld)
+                    if (item.dockFocusRequested !== undefined)
+                        item.dockFocusRequested.connect(win.focusTvDock)
                     if (mode === "Vinyl") {
                         item.accountClicked.connect(function(anchorRight, anchorBottom) {
                             accountFlyout.toggleAt(anchorRight, anchorBottom)
@@ -7086,9 +7063,56 @@ Window {
         showExplicit: contentPreferences.showExplicit
     }
 
+    // A TV boundary may enter the closed dock from the current browsing surface.
+    // Remember its actual focus owner (a rail may own the selected delegate).
+    property Item tvDockReturnItem: null
+    property string tvDockReturnWorld: ""
+    readonly property bool tvBrowseFocusAvailable: !win.immersiveSurfaceOpen && !win.fullWindowPageOpen
+        && !downloadsLayer.active && !extensionsLayer.active && !historyStatsLayer.active
+        && !syncCenterLayer.active && !updateLayer.active && !wallpaperLayer.active
+        && !accountHost.visible && !accountCenter.visible && !accountFlyout.visible
+        && !watchPartyJoinSheet.opened && !openRecentPanel.visible
+    function focusTvDock() {
+        if (!win.televisionMode || !win.tvBrowseFocusAvailable
+                || !taskbar.visible || !taskbar.enabled || taskbar.dockExpanded)
+            return false
+        const previous = win.activeFocusItem
+        if (!taskbar.focusPickerButton())
+            return false
+        win.tvDockReturnItem = previous
+        win.tvDockReturnWorld = worldStack.current
+        return true
+    }
+    function returnFromTvDock() {
+        if (!win.tvBrowseFocusAvailable) {
+            win.tvDockReturnItem = null
+            return false
+        }
+        const previous = win.tvDockReturnItem
+        const sameWorld = win.tvDockReturnWorld === worldStack.current
+        win.tvDockReturnItem = null
+        if (sameWorld && previous && previous.visible && previous.enabled) {
+            previous.forceActiveFocus(Qt.BacktabFocusReason)
+            if (previous.activeFocus) return true
+        }
+        if (worldStack.current === "")
+            return win.focusHomePrimary()
+        for (let i = 0; i < worldRepeater.count; ++i) {
+            const loader = worldRepeater.itemAt(i)
+            if (loader && loader.visible && loader.item
+                    && typeof loader.item.focusEntry === "function")
+                return loader.item.focusEntry()
+        }
+        return false
+    }
+
     Taskbar {
         id: taskbar
         pickerScene: dockScene
+        onBoundaryArrowRequested: (key, fromItem) => {
+            if (win.televisionMode && key === Qt.Key_Up && !taskbar.dockExpanded)
+                win.returnFromTvDock()
+        }
         pickerPicks: dockCatalog.picks
         pickerUtilityShortcuts: !win.desktopPickerUtilities ? [] : [
             {
@@ -7535,7 +7559,10 @@ Window {
             if (accountHost.visible)
                 accountHost.focusFirstInside()
             else if (win.televisionMode)
-                Qt.callLater(function() { topbar.focusFirst() })
+                Qt.callLater(function() {
+                    if (!accountHost.visible && !win.focusHomePrimary())
+                        win.recoverKeyboardFocus()
+                })
             else
                 win.recoverKeyboardFocus()
         }

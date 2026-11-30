@@ -156,6 +156,23 @@ TestCase {
         verify(findChild(bar, "colosseumTopbarAccountButton") !== null)
     }
 
+    function test_tv_entry_uses_shared_topbar_and_selected_world() {
+        bar.androidHost = true
+        bar.width = 1120
+        bar.activeMedium = ""
+        wait(30)
+        verify(bar.focusFirst())
+        tryVerify(function() { return findChild(bar, "modePillFocus_Tankoban").activeFocus })
+        keyClick(Qt.Key_Right)
+        tryVerify(function() { return findChild(bar, "modePillFocus_Biblio").activeFocus })
+        bar.activeMedium = "Theatre"
+        wait(30)
+        verify(bar.focusFirst())
+        tryVerify(function() { return findChild(bar, "modePillFocus_Theatre").activeFocus })
+        bar.androidHost = false
+        bar.width = 1040
+    }
+
     function test_right_moves_between_visible_mode_pills() {
         var tankoban = focusableFace(findChild(bar, "modePill_Tankoban"))
         var biblio = focusableFace(findChild(bar, "modePill_Biblio"))

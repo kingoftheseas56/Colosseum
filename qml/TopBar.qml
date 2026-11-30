@@ -67,6 +67,7 @@ Item {
     readonly property bool accountEntryAvailable: accountController
         && accountController.accountFeaturesAvailable !== false
     Keys.onPressed: (event) => spatialNav.handle(event)
+    Keys.onReleased: (event) => spatialNav.handleRelease(event)
 
     signal mediumSelected(string medium)
     signal homeRequested()
@@ -103,6 +104,28 @@ Item {
             return "ok"
         return "pending"
     }
+    // Shared Android packaging uses this TopBar, not the retired +android selector.
+    // Enter the selected world when available; Home begins at Tankoban.
+    function focusFirst() {
+        if (!bar.visible || !bar.enabled || !bar.lifecycleActive)
+            return false
+        if (!bar.backOnly) {
+            const preferred = bar.activeMedium.length ? bar.activeMedium : "Tankoban"
+            if (spatialNav.focusNamed("modePillFocus_" + preferred))
+                return true
+            if (preferred !== "Tankoban" && spatialNav.focusNamed("modePillFocus_Tankoban"))
+                return true
+        }
+        if (backAction.visible && backAction.enabled) {
+            backAction.focusControl(Qt.TabFocusReason)
+            if (backAction.automationActiveFocus) return true
+        }
+        const stops = spatialNav.focusableItems()
+        if (stops.length === 0) return false
+        stops[0].forceActiveFocus(Qt.TabFocusReason)
+        return stops[0].activeFocus === true
+    }
+
     function focusTrackersButton() {
         if (trackersButton.visible)
             trackersInput.forceActiveFocus(Qt.TabFocusReason)
