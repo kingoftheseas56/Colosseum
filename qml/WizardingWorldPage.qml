@@ -379,6 +379,10 @@ FocusScope {
         }
     }
 
+    // the main worlds' wheel glide (WorldPage's ScrollGlide): notches pile up and glide out,
+    // instead of Qt's raw wheel nudges (Hemanth 2026-11-30: "absolutely tuff to scroll")
+    ScrollGlide { id: pageGlide; flick: page }
+
     Flickable {
         id: page
         objectName: "wizardingScroll"

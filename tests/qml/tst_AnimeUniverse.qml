@@ -123,6 +123,16 @@ Item {
             }
         }
 
+        function test_wheelGlidesLikeTheMainWorlds() {
+            const page = findChild(world, "animeUniverseScroll")
+            page.contentY = 0
+            // one ordinary notch on the page's edge, clear of the Cover Flow's sideways wheel
+            mouseWheel(page, page.width - 4, page.height / 2, 0, -120)
+            // the glide lands the whole ~168 px notch over a few frames, not Qt's short nudge
+            tryVerify(() => page.contentY > 150, 2000, "one notch glides ~168 px")
+            page.contentY = 0
+        }
+
         function test_seeAllListsTheWholeRow() {
             const row = findChild(world, "animeUniverseRow_songs")
             verify(row !== null)
