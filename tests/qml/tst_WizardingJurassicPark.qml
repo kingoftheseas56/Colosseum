@@ -98,6 +98,47 @@ Item {
             ]
         }
 
+        function creditText(item, value) {
+            if (item.text === value && item.font !== undefined)
+                return item
+            for (const child of item.children || []) {
+                const match = creditText(child, value)
+                if (match) return match
+            }
+            return null
+        }
+
+        function test_sharedFilmCreditsTypography_data() {
+            return [
+                { tag: "Bond", title: "James Bond" },
+                { tag: "Ghibli", title: "Studio Ghibli" },
+                { tag: "Jurassic", title: "Jurassic Park" }
+            ]
+        }
+
+        function test_sharedFilmCreditsTypography(data) {
+            try {
+                world.universeName = data.title
+                const credits = findChild(world, "universeFilmCredits")
+                verify(!!credits)
+                const heading = creditText(credits, "End Credits")
+                const people = findChild(credits, "filmCreditPeople")
+                const metadata = findChild(credits, "filmCreditMetadata")
+                const person = creditText(people, credits.people[0].name)
+                const catalogue = creditText(metadata, credits.catalogues[0].name)
+                const role = creditText(people, credits.people[0].role)
+                verify(!!heading && !!person && !!catalogue && !!role)
+                compare(heading.font.family, "Cinzel")
+                compare(heading.font.capitalization, Font.AllUppercase)
+                verify(heading.font.letterSpacing > 0)
+                compare(person.font.family, "Fraunces")
+                compare(role.font.family, catalogue.font.family)
+                verify(catalogue.font.family !== "Fraunces")
+            } finally {
+                world.universeName = "Jurassic Park"
+            }
+        }
+
         function test_sharedFilmCredits(data) {
             try {
                 world.universeName = data.title

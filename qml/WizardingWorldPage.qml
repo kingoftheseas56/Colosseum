@@ -227,7 +227,7 @@ FocusScope {
     Theme { id: theme }
     FontLoader { source: "../assets/fonts/Switzer-Regular.otf" }
     FontLoader { source: "../assets/fonts/Switzer-Semibold.otf" }
-    FontLoader { source: "../assets/fonts/Fraunces-Regular.ttf" }
+    FontLoader { id: fraunces; source: "../assets/fonts/Fraunces-Regular.ttf" }
     FontLoader {
         id: cinzel
         source: "../assets/fonts/cinzel/Cinzel-Variable.ttf"
@@ -808,6 +808,8 @@ FocusScope {
                     sourceComponent: UniverseFilmCredits {
                         width: infoSection.width
                         viewportHeight: root.height
+                        headingFamily: root.textFamily
+                        peopleNameFamily: fraunces.status === FontLoader.Ready ? fraunces.name : theme.ui
                         title: root.heading
                         people: root.informationData?.filmPeople || []
                         summary: root.informationSummary

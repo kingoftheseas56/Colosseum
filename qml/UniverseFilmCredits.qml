@@ -10,6 +10,8 @@ Rectangle {
     required property string summary
     required property string sourceTitle
     required property var catalogues
+    required property string headingFamily
+    required property string peopleNameFamily
     required property real viewportHeight
 
     readonly property int creditSize: Math.min(19, Math.max(13, Math.round(width / 42)))
@@ -38,9 +40,10 @@ Rectangle {
             width: parent.width
             text: qsTr("End Credits")
             horizontalAlignment: Text.AlignHCenter
-            font.family: theme.ui
-            font.weight: Font.DemiBold
-            font.pixelSize: root.creditSize + 9
+            font.family: root.headingFamily
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 2.8
+            font.pixelSize: root.creditSize + 4
             color: "#ffffff"
             Accessible.role: Accessible.Heading
             Accessible.name: qsTr("%1 credits").arg(root.title)
@@ -67,6 +70,7 @@ Rectangle {
                         width: peopleBank.width
                         label: modelData.role
                         name: modelData.name
+                        nameFamily: root.peopleNameFamily
                     }
                 }
             }
@@ -124,6 +128,7 @@ Rectangle {
         id: pair
         required property string label
         required property string name
+        property string nameFamily: theme.ui
         property url mark: ""
         readonly property real seam: Math.round(width * 0.47)
         readonly property real pairGap: Math.max(10, root.creditSize + 1)
@@ -164,7 +169,7 @@ Rectangle {
             text: pair.name
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
-            font.family: theme.ui
+            font.family: pair.nameFamily
             font.pixelSize: root.creditSize
             color: "#dedede"
         }
