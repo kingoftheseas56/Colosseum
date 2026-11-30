@@ -178,7 +178,28 @@ Use these; extend them with opt-in properties; never copy them.
 - A short, sourced, spoiler-light excerpt.
 - Verified monochrome provider marks, or the name alone when a mark is unverified.
 
-## 8. Building a new Universe
+## 8. Franchise decisions
+
+Each franchise with decided structure has a spec in [docs/universes/](universes/). The spec says what the page is; Preflight's consolidated audit (`UCM-<CODE>`) says which identities qualify.
+
+- **James Bond** (2026-11-30): literary template; [spec](universes/JAMES_BOND.md).
+  - One cinema showcase **per Bond actor**. Lazenby's is a single poster. *Never Say Never Again* closes Connery's as unofficial. The 1967 spoof is left out.
+  - A record wall that mirrors the actors ("Bond music too iconic").
+  - Fleming's 14 books in a bookcase.
+  - No audiobooks, comics or manga.
+- **Studio Ghibli** (2026-11-30): literary template; [spec](universes/STUDIO_GHIBLI.md).
+  - Film showcases **by director**: Miyazaki, Takahata, then the studio's others.
+  - A **music showcase**: one score per film, mirroring the walls.
+  - Beyond the Saga holds Nausicaä's manga and English studio books.
+- **One Piece** (2026-11-30): anime template.
+  - Classic carousel of One Piece, One Pace and the Fish-Man Island special edition.
+  - Specials kept.
+  - No soundtracks.
+- **Naruto** (2026-11-30): anime template, handed to Dots.
+  - Manga series tabs; carousel; Light Novels section; OP/ED tabs per anime.
+  - No soundtracks.
+
+## 9. Building a new Universe
 
 1. **Review first, against this law.** List what breaks §1, which template and section variants apply, and which inputs §4 needs from Hemanth.
 2. **Data:**
