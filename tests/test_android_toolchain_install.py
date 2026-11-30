@@ -40,7 +40,15 @@ if "--noarchives" not in args:
     for name in ("qmake", "qt-cmake"):
         executable = kit / "bin" / name
         executable.write_text("#!/bin/sh\\nexit 0\\n")
-        executable.chmod(0o755)
+        executable.chmod(0o644 if args[4] == "android_armv7" else 0o755)
+    if args[4] == "android_armv7":
+        gradlew = kit / "src/3rdparty/gradle/gradlew"
+        gradlew.parent.mkdir(parents=True, exist_ok=True)
+        gradlew.write_text("#!/bin/sh\\nexit 0\\n")
+        gradlew.chmod(0o644)
+        toolchain = kit / "lib/cmake/Qt6/qt.toolchain.cmake"
+        toolchain.parent.mkdir(parents=True, exist_ok=True)
+        toolchain.write_text("# fixture\\n")
 module_files = {
     "qtwebsockets": ("lib/cmake/Qt6WebSockets/Qt6WebSocketsConfig.cmake",),
     "qtimageformats": ("plugins/imageformats/libqwebp.so",),
@@ -80,6 +88,15 @@ for module in args[args.index("-m") + 1:]:
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(["linux_gcc_64", "android_armv7"], [call[4] for call in self.calls()])
         self.assertTrue({"qtquick3d", "qtshadertools", "qtquicktimeline"} <= set(self.calls()[1]))
+        kit = self.toolchain / "Qt/6.11.1/android_armv7"
+        for launcher in ("bin/qt-cmake", "src/3rdparty/gradle/gradlew"):
+            path = kit / launcher
+            self.assertTrue(os.access(path, os.X_OK))
+            path.chmod(0o644)
+        self.assertEqual(0, self.run_installer().returncode)
+        self.assertEqual(2, len(self.calls()))  # no redownload to repair modes
+        for launcher in ("bin/qt-cmake", "src/3rdparty/gradle/gradlew"):
+            self.assertTrue(os.access(kit / launcher, os.X_OK))
 
     def test_old_base_only_kits_are_repaired(self):
         for arch in ("gcc_64", "android_arm64_v8a", "android_x86_64"):
