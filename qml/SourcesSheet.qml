@@ -18,6 +18,7 @@ import "Magnet.js" as Magnet
 import "TrackLanguage.js" as TrackLanguage
 import "SmartPlayPreferences.js" as SmartPlayPreferences
 import "LocalLibrarySources.js" as LocalLibrarySources
+import "EssentialInstall.js" as EssentialInstall
 
 Item {
     id: sheet
@@ -79,6 +80,10 @@ Item {
     property string backdropUrl: ""
     property string subType: ""   // "movie" | "series" — carried to the player for online subtitle fetch
     property string subId: ""     // "tt..." (movie) or "tt...:s:e" (episode)
+    readonly property bool canOfferTorrentio: EssentialInstall.torrentioTitle(sheet.subId)
+        && !!(sheet.Window.window && sheet.Window.window.requestEssentialInstall)
+    readonly property bool canInstallTorrentio: sheet.canOfferTorrentio && !!sheet.extensionsService
+        && (sheet.extensionsService.revision, !AddonClient.torrentioEnabled(sheet.extensionsService.installed()))
     property var playbackContext: ({})
     property var mediaMetadata: ({})
     property bool open: false
@@ -419,6 +424,18 @@ Item {
             sheet.loading = false;
         }
     }
+    function requestTorrentio() {
+        const generation = sheet.gen;
+        const type = sheet.subType, id = sheet.subId, label = sheet.label;
+        const context = sheet.playbackContext;
+        const returnFocus = sheet.focusReturnItem;
+        return EssentialInstall.request(sheet, sheet.Window.window, "com.stremio.torrentio.addon", function() {
+            if (!sheet.open || sheet.gen !== generation) return;
+            sheet.show(type, id, label, context, "play");
+            sheet.focusReturnItem = returnFocus;
+        });
+    }
+
     function show(type, id, lbl, context, pickMode, query) {
         sheet.cancelQuery();
         sheet.sourceQuery = "";
@@ -476,6 +493,23 @@ Item {
         sheet.homeServerProfileGeneration = sheet.homeServerSourceService ? sheet.homeServerSourceService.profileGeneration : -1;
         sheet.refreshHomeServerRows();
         sheet.refreshVaultLocalRows();
+        var installedList = sheet.extensionsService ? sheet.extensionsService.installed() : [];
+        // Every enabled stream extension that accepts this title, in installed order.
+        var exts = AddonClient.streamExtensions(installedList, type, id);
+        sheet.askedNames = exts.map(function(e) {
+            return (e.manifest && e.manifest.name) || e.id;
+        });
+        sheet.startNuvio(type, id, sheet.playbackContext);
+        if (sheet.mode === "play" && sheet.canOfferTorrentio
+                && !exts.length && !sheet.nuvioAsked && !sheet.vaultLocalRows.length
+                && !sheet.homeServerRows.length && sheet.requestTorrentio()) {
+            sheet.smartPickInPlayer = false;
+            sheet.loading = false;
+            timeout.stop();
+            smartGraceTimer.stop();
+            smartCapTimer.stop();
+            return;
+        }
         // Local copies retain their existing explicit-choice protection.
         if (sheet.smartPlayCancelled) sheet.smartPickInPlayer = false;
         if (sheet.smartPickInPlayer)
@@ -487,14 +521,6 @@ Item {
         sheet.smartPickGraceElapsed = false;
         if (sheet.smartPlayEnabled) smartCapTimer.restart(); else smartCapTimer.stop();
 
-        var installedList = sheet.extensionsService ? sheet.extensionsService.installed() : [];
-
-        // every enabled stream extension that accepts this title, installed order
-        var exts = AddonClient.streamExtensions(installedList, type, id);
-        sheet.askedNames = exts.map(function(e) {
-            return (e.manifest && e.manifest.name) || e.id;
-        });
-        sheet.startNuvio(type, id, sheet.playbackContext);
         if (!exts.length) { sheet.loading = false; seasonSettle(); return; }
 
         sheet.loadStremioStreams(exts, type, id,
@@ -1161,16 +1187,20 @@ Item {
             message: sheet.smartPlayStatus || sheet.queryError || (sheet.loading ? "Finding sources…"
                   : sheet.nuvioPending ? qsTr("Finding Nuvio sources…")
                   : (sheet.timedOut ? "Sources timed out. Try again."
-                     : (sheet.askedCount === 0 && !sheet.nuvioAsked
+                     : (sheet.askedCount === 0 && !sheet.nuvioAsked && sheet.canOfferTorrentio
+                        ? qsTr("No online source is enabled for this title.")
+                        : sheet.askedCount === 0 && !sheet.nuvioAsked
                         ? (sheet.androidHost
                             ? "No stream extension carries this title — add one on the Extensions page."
                             : "No stream source is enabled for this title. Enable one in Extensions.")
                         : "No sources found.")))
             messageColor: sheet.timedOut ? "#e6a3a3" : theme.inkDim
+            actionLabel: sheet.canInstallTorrentio ? qsTr("Set up Torrentio") : ""
             actionVisible: sheet.open && sheet.mode === "play" && !sheet.loading && !sheet.nuvioPending && !sheet.timedOut
-                     && sheet.rowCount === 0 && (!sheet.androidHost || sheet.askedCount === 0)
+                     && sheet.rowCount === 0 && (sheet.canInstallTorrentio || !sheet.androidHost || sheet.askedCount === 0)
             onOpenExtensionsRequested: {
                 var browseMoreSources = sheet.askedCount > 0 || sheet.nuvioAsked
+                if (sheet.canInstallTorrentio && sheet.requestTorrentio()) return
                 sheet.hide()
                 sheet.openExtensionsRequested(browseMoreSources)
             }

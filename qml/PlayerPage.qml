@@ -13,6 +13,7 @@ import Colosseum.Activity
 import "Subtitles.js" as Subtitles
 import "Torrentio.js" as Torrentio
 import "AddonClient.js" as AddonClient
+import "EssentialInstall.js" as EssentialInstall
 import "DirectSourcePolicy.js" as DirectSourcePolicy
 import "SkipSegments.js" as SkipSegments
 import "TrackLanguage.js" as TrackLanguage
@@ -2405,12 +2406,12 @@ Item {
         return !!(ep && ep.id && String(ep.id).length)
     }
 
-    function goToAdjacentEpisode(which) {
+    function goToAdjacentEpisode(which, automatic) {
         var ep = root.adjacentEpisodes ? root.adjacentEpisodes[which] : null
         if (!ep || !ep.id)
             return
         root.jumpToEpisode(ep, which === "next" ? "Next episode..." : "Previous episode...",
-                           which === "next" ? "next episode." : "previous episode.")
+                           which === "next" ? "next episode." : "previous episode.", automatic)
     }
 
     function downloadedEpisodeTarget(ep) {
@@ -2459,7 +2460,7 @@ Item {
 
     // Feature 8: the Next-Episode pipeline, generalized to ANY episode target
     // ({id, title, type, backdrop, context}) — the drawer's episode taps land here.
-    function jumpToEpisode(ep, startLabel, failLabel) {
+    function jumpToEpisode(ep, startLabel, failLabel, automatic) {
         if (!ep || !ep.id)
             return
         root.requestAudioPlayback()
@@ -2472,6 +2473,12 @@ Item {
             root.playLocalFile(localTarget)
             return
         }
+        var installed = (typeof Extensions !== "undefined") ? Extensions.installed() : []
+        var exts = AddonClient.streamExtensions(installed, ep.type || "series", ep.id)
+        if (!automatic && !exts.length && EssentialInstall.torrentioTitle(ep.id)
+                && EssentialInstall.request(root, root.Window.window, "com.stremio.torrentio.addon", function() {
+                    if (myGen === root.adjacentResolveGen) root.jumpToEpisode(ep, startLabel, failLabel)
+                })) return
         root.errored = false
         root.starting = true
         root.fileReady = false
@@ -2503,8 +2510,6 @@ Item {
         // never worse than before. Removed and nothing else answering: startWith([])
         // is already the honest landing ("No stream found for …"), not a dead spinner.
         // (2026-07-25, A5 — Torrentio-honesty fix.)
-        var installed = (typeof Extensions !== "undefined") ? Extensions.installed() : []
-        var exts = AddonClient.streamExtensions(installed, ep.type || "series", ep.id)
         var lastResort = function() {
             if (!AddonClient.torrentioEnabled(installed)) {
                 startWith([])
@@ -2543,9 +2548,9 @@ Item {
         root.upNextRemainingSec = 0
     }
 
-    function confirmUpNext() {
+    function confirmUpNext(automatic) {
         root.cancelUpNext()
-        root.goToAdjacentEpisode("next")
+        root.goToAdjacentEpisode("next", automatic)
     }
 
     function upNextEpisode() {
@@ -4997,7 +5002,7 @@ Item {
             if (root.audioHandoffPaused) return
             root.upNextRemainingSec -= 1
             if (root.upNextRemainingSec <= 0)
-                root.confirmUpNext()
+                root.confirmUpNext(true)
         }
     }
 

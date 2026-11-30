@@ -1272,6 +1272,7 @@ Window {
     Connections {
         target: typeof NamedCollectionsProfileScope !== "undefined" ? NamedCollectionsProfileScope : null
         function onStoresAboutToChange() {
+            essentialInstallDialog.close()
             win.audiobookReaderArrival = null
             win.namedCollectionsProfileGeneration++
             win.clearDockPickReturns()
@@ -1433,6 +1434,10 @@ Window {
         var keyboard = win.shellInputMethod
         if (win.androidHost && keyboard.visible) {
             keyboard.hide()
+            return
+        }
+        if (essentialInstallDialog.visible) {
+            essentialInstallDialog.close()
             return
         }
         win.cancelCatalogueRoute();
@@ -6626,38 +6631,34 @@ Window {
         onPlaybackRequested: win.claimAudio("audiobook")
     }
 
-    Popup {
-        id: vinylResolverPrompt
-        objectName: "vinylResolverPrompt"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        focus: true
-        width: Math.min(360, parent.width - 32)
-        padding: 24
-        background: Rectangle {
-            radius: 16
-            color: theme.vaultSurface
-            border.color: theme.edge
-        }
-        contentItem: SourceExtensionPrompt {
-            namePrefix: "vinylResolver"
-            message: qsTr("Install yt-dlp to play music")
-            actionLabel: qsTr("Open yt-dlp in Extensions")
-            onOpenExtensionsRequested: {
-                vinylResolverPrompt.close()
-                win.openExtensionsPage("", "", "vinylResolver")
-            }
-        }
+    EssentialInstallDialog {
+        id: essentialInstallDialog
+        // The Overlay is a sibling of the application scene. Sampling dockScene
+        // keeps the glass grounded in the current page, outside the dialog itself.
+        backdrop: dockScene
+    }
+
+    function requestEssentialInstall(id, owner, resume) {
+        const generation = win.namedCollectionsProfileGeneration
+        return essentialInstallDialog.ask(id, owner, function() {
+            if (generation === win.namedCollectionsProfileGeneration && resume) resume()
+        })
     }
 
     Connections {
         target: win.vinylWorld ? win.vinylWorld.session : null
         ignoreUnknownSignals: true
         function onResolverInstallationRequired() {
-            if (win.vinylProfileActive && typeof VinylResolverAddon !== "undefined" && VinylResolverAddon
-                    && !VinylResolverAddon.version.length)
-                vinylResolverPrompt.open()
+            const session = win.vinylWorld ? win.vinylWorld.session : null
+            if (!win.vinylProfileActive || !session || !session.activeQueueRow) return
+            const occurrence = session.readingContextKey
+            const audioFailed = session.sourceState === "error"
+            win.requestEssentialInstall("colosseum.vinyl.ytdlp", win.contentItem, function() {
+                if (!win.vinylProfileActive || win.vinylWorld.session !== session
+                        || session.readingContextKey !== occurrence) return
+                if (audioFailed && session.sourceState === "error") session.retry()
+                else if (!audioFailed && session.videoError.length) session.toggleVideo()
+            })
         }
         function onAudioResumeRequested() { win.claimAudio("vinyl") }
         function onIdentityDecisionRequested(ceremony) {
@@ -6670,7 +6671,8 @@ Window {
     Connections {
         target: typeof VinylLocalSource !== "undefined" ? VinylLocalSource : null
         function onProfileLeaving() {
-            vinylResolverPrompt.close()
+            if (essentialInstallDialog.request?.addon.id === "colosseum.vinyl.ytdlp")
+                essentialInstallDialog.close()
             if (win.pendingIdentityRoute && win.pendingIdentityRoute.vinylImport) win.cancelPendingIdentityCeremony()
             win.leaveVinylProfile()
         }

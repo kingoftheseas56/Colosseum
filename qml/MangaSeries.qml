@@ -411,7 +411,7 @@ Item {
             page.chapterSourceSeriesId = ""
             page.chaptersModel = []
             page.chaptersLoading = false
-            page.chaptersError = "Tankoyomi is off. Enable it in Extensions to load chapters."
+            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
             return
         }
         if (!page._chapterLanguageAvailable(page.selectedChapterLanguage)) {
@@ -459,7 +459,7 @@ Item {
             page._loadChapterCatalogue(true)
         } else {
             page.chaptersLoading = false
-            page.chaptersError = "Tankoyomi is off. Enable it in Extensions to load chapters."
+            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
         }
     }
 
@@ -471,6 +471,11 @@ Item {
         page._refreshChapterLanguages()
         page.chapterMode = true
         page._loadChapterCatalogue(false)
+    }
+
+    function requestChapterMode() {
+        page._enterChapterMode()
+        if (!page.tankoyomiEnabled && !page.chaptersModel.length) chapterSeriesView.requestExtensions()
     }
 
     function _enterTankobanMode() {
@@ -633,7 +638,7 @@ Item {
                         title: rows[i].name || "" })
         page.tankobanVolumesRef.prepareSeries({
             seriesId: page.seriesId, title: page.seriesTitle,
-            author: page.author, aliases: [],
+            author: page.author, aliases: page.nyaaCatalogueAliases,
             discoveryTitle: page.sourceSearchTitle,
             discoveryAliases: page.sourceSearchAliases,
             requiredTitleMarkers: page.sourceRequiredMarkers
@@ -684,11 +689,15 @@ Item {
     // Slice 4, 2026-08-20): the SAME picker chrome as _openSources() below, but
     // in series mode — a volume-agnostic query from the series title, since a
     // shelf-less series has no volume 1 to target. One acquisition path only.
+    readonly property var nyaaCatalogueAliases: [
+        String(catalogRow.title || ""), String(catalogRow.title_english || "")
+    ].filter(function(name) { return name.length && name !== page.seriesTitle })
     function _openSeriesSearch() {
         sourcesPage.show({
             seriesMode: true,
             seriesId: page.seriesId,
             seriesTitle: page.seriesTitle,
+            seriesAliases: page.nyaaCatalogueAliases,
             volumeId: "series:" + (page.seriesId.length ? page.seriesId : page.seriesTitle),
             volumeNumber: "", volumeTitle: "", cover: page.cover, synopsis: page.synopsis
         })
@@ -987,7 +996,7 @@ Item {
     }
     function readPrimary() {
         if (page.malMatches.length > 1) return
-        if (page.isManhwa) { page._enterChapterMode(); return }
+        if (page.isManhwa) { page.requestChapterMode(); return }
         // resume beats everything — it is the only target the user already chose
         if (readingRoom.library.continueVolumeId.length) { page._readVolume(readingRoom.library.continueVolumeId); return }
         var rows = readingRoom.library.volumeRows || []
@@ -1279,7 +1288,7 @@ Item {
         onReadVolumeRequested: (volumeId) => page._readVolume(volumeId)
         onSourcesRequested: (ctx) => page._openSources(ctx)
         onBatchRequested: (numbers, label) => page._requestBatch(numbers, label)
-        onChapterModeRequested: page._enterChapterMode()
+        onChapterModeRequested: page.requestChapterMode()
     }
 
     MangaChapterSeriesView {
@@ -1445,7 +1454,6 @@ Item {
         anchors.fill: parent
         z: 70
         backdrop: page.backdrop
-        onOpenExtensionsRequested: page.openExtensionsRequested()
         onConsumeReady: (volumeId, generation) => page._completePendingRead(volumeId, generation)
         onConsumeAbandoned: (volumeId, generation) => {
             if (page._readIntentMatches(volumeId, generation)) page._invalidateReadIntent()

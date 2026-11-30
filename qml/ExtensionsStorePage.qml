@@ -285,7 +285,7 @@ Item {
             root.activate(addon)
     }
     function configureEssential(addon) {
-        if (addon.id === "colosseum.well.tankoyomi") {
+        if (addon.id === "colosseum.well.tankoyomi" || addon.id === "colosseum.well.indexers") {
             root.openConfiguration(addon.id)
             return
         }
@@ -363,6 +363,11 @@ Item {
     }
 
     function openConfiguration(extensionId) {
+        if (extensionId === "colosseum.well.indexers") {
+            if (Extensions.isInstalled(extensionId))
+                tankorentConfiguration.open()
+            return
+        }
         root.replacingInstance = null
         root.configuringExtensionId = extensionId
     }
@@ -384,14 +389,14 @@ Item {
         return total > 1 ? qsTr("Instance %1").arg(ordinal) : ""
     }
     function canConfigure(entry) {
-        if (entry.id === "colosseum.well.tankoyomi") return true
+        if (entry.id === "colosseum.well.tankoyomi" || entry.id === "colosseum.well.indexers") return true
         var hints = entry.manifest ? entry.manifest.behaviorHints : null
         return !entry.core && /^https?:\/\//i.test(String(entry.transportUrl))
                 && !!(hints && (hints.configurable || hints.configurationRequired))
     }
     function configureInstalled(entry) {
         if (!root.canConfigure(entry)) return
-        if (entry.id === "colosseum.well.tankoyomi") {
+        if (entry.id === "colosseum.well.tankoyomi" || entry.id === "colosseum.well.indexers") {
             root.replacingInstance = null
             root.openConfiguration(entry.id)
             return
@@ -550,6 +555,7 @@ Item {
     }
     // Main asks first: setup closes, then a settings page, then search / See all, then the world.
     function requestEscape() {
+        if (tankorentConfiguration.opened) { tankorentConfiguration.close(); return true }
         if (urlTextMenu.opened) { urlTextMenu.close(); return true }
         if (root.installUrlOpen) { root.closeUrlInstaller(); return true }
         if (setup && setup.open) { root.closeSetup(); return true }
@@ -1199,6 +1205,29 @@ Item {
             }
             if (!root.beginInstall(root.setup.pendingUrl, operation)) return
             Extensions.install(url)
+        }
+    }
+
+    Dialog {
+        id: tankorentConfiguration
+        objectName: "tankorentConfiguration"
+        parent: root
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Tankorent")
+        standardButtons: Dialog.Close
+        onOpened: tankorentNyaaSwitch.forceActiveFocus()
+        contentItem: Switch {
+            id: tankorentNyaaSwitch
+            objectName: "tankorentNyaaSwitch"
+            text: qsTr("Nyaa manga volumes")
+            checked: Extensions.tankorentNyaaSelected === true
+            onToggled: {
+                if (!Extensions.setTankorentNyaaSelected(checked)) {
+                    checked = Qt.binding(function() { return Extensions.tankorentNyaaSelected })
+                    root.showInstallError(qsTr("Couldn't save the Nyaa setting. Try again."))
+                }
+            }
         }
     }
 

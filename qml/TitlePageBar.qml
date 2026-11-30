@@ -130,7 +130,8 @@ Item {
         spacing: 10
         Item {
             id: pageActionsSlot
-            visible: width > 0
+            // The hosted row needs to be visible before it can measure its children.
+            visible: children.length > 0
             width: children.length ? children[0].width : 0
             height: 40
         }

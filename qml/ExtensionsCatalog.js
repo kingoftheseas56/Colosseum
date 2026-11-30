@@ -312,15 +312,14 @@ function isWell(entry) {
 // table and NOT a manifest field: slimManifest keeps only a fixed key allowlist, so
 // a custom field would survive seeding and be silently dropped on re-install. It
 // also can't be derived from `types`, because two wells can share one type
-// (Tankoyomi "chapter pages" and Nyaa "volume torrents" are both `manga`).
+// (both Tankoyomi chapter pages and Tankorent volume torrents support manga).
 // Mirrors AddonLogos.js's table pattern.  (spec §3.3, and A5's own spec self-review)
 // ─────────────────────────────────────────────────────────────────────────────
 var JOB = {
-    "colosseum.well.nyaa":              "volume torrents",
     "colosseum.well.tankoyomi":          "chapter pages",
     "colosseum.well.getcomics.issues":  "issue downloads",
     "colosseum.well.libgen":            "book files",
-    "colosseum.well.indexers":          "comic, book and audiobook torrents",
+    "colosseum.well.indexers":          "manga, comic, book and audiobook torrents",
     "colosseum.well.audiobookbay":      "audiobook torrents"
 };
 

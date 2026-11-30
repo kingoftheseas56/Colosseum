@@ -12,6 +12,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import "MangaChapterGrouping.js" as Grouping
+import "EssentialInstall.js" as EssentialInstall
 
 Item {
     id: root
@@ -65,7 +66,11 @@ Item {
     signal readModeRequested(bool live)
     signal openExtensionsRequested()
 
-    function requestExtensions() { root.openExtensionsRequested() }
+    function requestExtensions() {
+        // The series listens for registry changes and loads this chapter list once enabled.
+        if (!EssentialInstall.request(root, root.Window.window, "colosseum.well.tankoyomi"))
+            root.openExtensionsRequested()
+    }
     function selectPage(index) {
         var i = Math.max(0, Math.min(Number(index), root.pageCount - 1))
         if (!isFinite(i)) i = 0
@@ -633,14 +638,14 @@ Item {
                         Text {
                             id: extensionsLabel
                             anchors.centerIn: parent
-                            text: "Open Extensions"
+                            text: qsTr("Set up Tankoyomi")
                             color: theme.ink
                             font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
                         }
                         KeyboardAction {
                             id: extensionsAction
                             anchors.fill: parent
-                            accessibleName: "Open Extensions"
+                            accessibleName: extensionsLabel.text
                             focusRadius: 18
                             focusColor: root.focusGold
                             onTriggered: root.requestExtensions()

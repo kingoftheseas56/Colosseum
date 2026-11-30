@@ -3,6 +3,7 @@
 // One page selector only; every page materializes at most ten chapter thumbnail delegates.
 import QtQuick
 import QtQuick.Controls
+import "EssentialInstall.js" as EssentialInstall
 import "MangaChapterGrouping.js" as Grouping
 
 Item {
@@ -96,7 +97,11 @@ Item {
     signal continueChapterRequested()
     signal openExtensionsRequested()
 
-    function requestExtensions() { root.openExtensionsRequested() }
+    function requestExtensions() {
+        // The series listens for registry changes and loads this chapter list once enabled.
+        if (!EssentialInstall.request(root, root.Window.window, "colosseum.well.tankoyomi"))
+            root.openExtensionsRequested()
+    }
     function setPageMenuOpen(open) {
         if (open && root.pageCount > 0) pagePopup.open()
         else pagePopup.close()
@@ -491,7 +496,7 @@ Item {
                             Text {
                                 id: extensionsLabel
                                 anchors.centerIn: parent
-                                text: "Open Extensions"
+                                text: qsTr("Set up Tankoyomi")
                                 color: extensionsMouse.containsMouse ? theme.gold : theme.ink
                                 font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold
                             }

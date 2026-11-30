@@ -12,7 +12,7 @@
 
 namespace MangaTankoban {
 
-const char* const MangaTorrentIndex::kParserVersion = "arc18.1";
+const char* const MangaTorrentIndex::kParserVersion = "arc18.2";
 
 namespace {
 

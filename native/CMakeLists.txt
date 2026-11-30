@@ -2785,19 +2785,20 @@ target_link_libraries(manga_torrent_index_harness PRIVATE Qt6::Core Qt6::Sql)
 # Arc 18 M4 — indexing-coordinator harness. Real libtorrent-built .torrents
 # through the REAL resolver + REAL SQLite store, fully offline: one pack → many
 # verified mappings, combined/ambiguous/title-claim/named refusals, infoHash
-# mismatch fail-closed. The indexer consumes the MangaNyaaCandidate aggregate
-# header-only (no Nyaa source symbols needed), so no Qt6::Network here.
+# mismatch fail-closed and the same work identity used by Nyaa discovery.
 add_executable(manga_torrent_indexer_harness
     ../tests/manga_torrent_indexer_harness.cpp
     torrent/MangaTorrentIndexer.cpp
     torrent/MangaTorrentIndex.cpp
     torrent/MangaTorrentMetainfoResolver.cpp
+    torrent/MangaNyaaSource.cpp
+    torrent/MangaTorrentDiscovery.cpp
     torrent/MangaVolumeIdentity.cpp
     engine/MangaTankobanLogic.cpp
 )
 target_include_directories(manga_torrent_indexer_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(manga_torrent_indexer_harness PRIVATE
-    Qt6::Core Qt6::Sql colosseum_libtorrent)
+    Qt6::Core Qt6::Network Qt6::Sql colosseum_libtorrent)
 
 # ── lanista bridge harness ─────────────────────────────────────────────────
 # Boots a real QQmlApplicationEngine over tests/lanista_harness_scene.qml,

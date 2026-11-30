@@ -13,6 +13,7 @@ import QtQuick
 import QtQuick.Controls
 import "ComicResolve.js" as Resolve
 import "ExtensionsCatalog.js" as ExtensionCatalog
+import "EssentialInstall.js" as EssentialInstall
 import "collections" as CollectionsUi
 import "CollectionsReferences.js" as CollectionsReferences
 
@@ -42,6 +43,11 @@ Item {
 
     // ---- group editions by format, in a sensible collection-type order ----
     readonly property var formatGroups: computeGroups(dbSeries && dbSeries.editions ? dbSeries.editions : [])
+    function requestGetComics(owner, resume) {
+        if (!EssentialInstall.request(owner, ledger.Window.window, "colosseum.well.getcomics.issues", resume))
+            ledger.openExtensionsRequested()
+    }
+
     function computeGroups(eds) {
         var order = ["Compendium", "Omnibus", "Complete Library", "Ultimate Collection",
                      "Epic Collection", "Absolute", "Deluxe", "Hardcover", "Trade Paperback",
@@ -181,8 +187,9 @@ Item {
             width: ledger.width
             visible: !ledger.getComicsEnabled
             namePrefix: "comicLedgerSource"
-            message: qsTr("No comic download source is enabled for this title. Enable one in Extensions.")
-            onOpenExtensionsRequested: ledger.openExtensionsRequested()
+            message: qsTr("GetComics is needed to download these editions.")
+            actionLabel: qsTr("Set up GetComics")
+            onOpenExtensionsRequested: ledger.requestGetComics(ledger)
         }
 
         // ================= FORMAT GROUPS =================
@@ -257,7 +264,7 @@ Item {
                             if (dlState === "done") { ledger.readRequested(chId, String(ed.modelData.display_title || ed.modelData.title || "")); return }
                             if (inFlight) return
                             if (!ledger.getComicsEnabled) {
-                                ledger.openExtensionsRequested()
+                                ledger.requestGetComics(ed, function() { ed.primary() })
                                 return
                             }
                             ed.dlState = "queued"

@@ -63,7 +63,7 @@ FocusScope {
         const action = BookData.primaryAction(built, actionRecording, local, downloadState)
         if (action.kind !== "download" || !action.enabled) return action
         if (!sourceEnabled)
-            return { kind: "extensions", label: qsTr("Enable AudioBookBay in Extensions"), enabled: true, progress: -1 }
+            return { kind: "extensions", label: qsTr("Find downloads"), enabled: true, progress: -1 }
         if (smartRecoveryRequired)
             return { kind: "download", label: qsTr("Choose another release"), enabled: true, progress: -1 }
         if (lookupError)

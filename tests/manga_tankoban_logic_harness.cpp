@@ -284,6 +284,47 @@ int main()
         require(hashHits == 1, "duplicate infohash deduped to a single survivor");
     }
 
+    // A franchise title matches its own volumes and aliases, not derivatives.
+    {
+        const SeriesSnapshot main{"mal:23390", "Shingeki no Kyojin", "Hajime Isayama",
+                                  {"Attack on Titan"}, {}};
+        const SeriesSnapshot derivative{"mal:60095", "Shingeki no Kyojin: Kuinaki Sentaku", {},
+                                        {"Attack on Titan: No Regrets", "Shingeki no Kyojin - Birth of Levi"},
+                                        {}};
+        const auto pack = MangaNyaaSource::parseRss(rssItem(
+            "Shingeki no Kyojin / Attack on Titan (2012-2021) (Digital) (danke-Empire)",
+            "danke-Empire", "de8da114c42f73875e516e874a69aafec9b38697"));
+        const auto levi = MangaNyaaSource::parseRss(rssItem(
+            "Shingeki no Kyojin - Birth of Levi vol. 01 (Astro)",
+            "Astro", "1111111111111111111111111111111111111112"));
+        const auto before = MangaNyaaSource::parseRss(rssItem(
+            "Attack on Titan Before the Fall Volume 01-17 (Completed)",
+            "other", "1111111111111111111111111111111111111113"));
+        const auto anthology = MangaNyaaSource::parseRss(rssItem(
+            "The Best of Attack on Titan - In Color v01 (2022) (Digital)",
+            "danke-Empire", "1111111111111111111111111111111111111114"));
+        const auto chapter = MangaNyaaSource::parseRss(rssItem(
+            "Shingeki no Kyojin / Attack on Titan 139 (2021) (Digital)",
+            "danke-Empire", "1111111111111111111111111111111111111115"));
+        const auto mainVolume = MangaNyaaSource::parseRss(rssItem(
+            "Shingeki no Kyojin (Attack on Titan) - Vol. 01",
+            "other", "1111111111111111111111111111111111111116"));
+        require(pack.size() == 1 && levi.size() == 1 && mainVolume.size() == 1,
+                "main pack, derivative and main volume parse before work matching");
+        const auto input = pack + levi + before + anthology + chapter + mainVolume;
+        const auto mainRows = MangaNyaaSource::filterAndRank(main, "1", input, TrustTable{});
+        require(mainRows.size() == 2, "only main-series volume and unnumbered pack survive");
+        require(mainRows[0].infoHash == mainVolume[0].infoHash
+                    && mainRows[1].infoHash == pack[0].infoHash,
+                "bilingual main work matches while spinoff/anthology/chapter do not");
+        require(mainRows[1].coverageLo.isEmpty() && mainRows[1].coverageHi.isEmpty(),
+                "release years cannot prove any particular volume");
+        const auto derivativeRows =
+            MangaNyaaSource::filterAndRank(derivative, "1", input, TrustTable{});
+        require(derivativeRows.size() == 1 && derivativeRows[0].infoHash == levi[0].infoHash,
+                "a matching derivative appears when its own work is requested");
+    }
+
     // ── Arc 18 M2: alias-aware bounded discovery family ─────────────────────
     {
         const SeriesSnapshot noAliases{"s1", "Grand Blue Dreaming", "Kenji Inoue", {}, {}};

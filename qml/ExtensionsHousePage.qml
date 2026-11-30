@@ -387,9 +387,6 @@ Item {
                 tileName: "Grand Database"; extensionId: ""; icon: "../assets/addon-logos/colosseum-grand-database.png"; tileKind: "database"; downloadable: false
             }
             ListElement {
-                tileName: "Nyaa"; extensionId: "colosseum.well.nyaa"; icon: "../assets/addon-logos/nyaa.png"; tileKind: "nyaa"; downloadable: true
-            }
-            ListElement {
                 tileName: "Tankoyomi"; extensionId: "colosseum.well.tankoyomi"; icon: "../assets/addon-logos/tankoyomi.png"; tileKind: "tankoyomi"; downloadable: true
             }
             ListElement {
@@ -460,7 +457,7 @@ Item {
                                   : tileItem.tileKind === "tankoyomi" ? parent.width * 0.60
                                   : tileItem.tileKind === "database" ? parent.width * 0.60
                                   : tileItem.tileKind === "universes" ? parent.width * 0.60
-                                  : (tileItem.tileKind === "nyaa" || tileItem.tileKind === "libgen" || tileItem.tileKind === "abb") ? parent.width * 0.55
+                                  : (tileItem.tileKind === "libgen" || tileItem.tileKind === "abb") ? parent.width * 0.55
                                   : parent.width * 0.58
                             height: width
                             sourceComponent: tileItem.tileKind === "universes" ? universeIcon : imageIcon

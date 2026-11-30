@@ -19,6 +19,7 @@ Item {
     property string manifestLogo: ""       // remote URL (e.g. installed rows' manifest.logo)
     property bool preferManifestLogo: false
     property bool showPlate: true
+    property bool showFallback: true
     property bool waitForArtworkResolution: false
     property int artworkResolutionTimeoutMs: 3000
     property int size: 44
@@ -86,7 +87,7 @@ Item {
     //      gradient + letter when we have no logo ----
     Rectangle {
         anchors.fill: parent
-        visible: root.showPlate || !root._showImage
+        visible: root.showPlate || (root.showFallback && !root._showImage)
         radius: root.radius
         border.width: 1
         border.color: root._showImage ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.14)
@@ -96,7 +97,7 @@ Item {
         }
         Text {
             anchors.centerIn: parent
-            visible: !root._showImage
+            visible: root.showFallback && !root._showImage
             text: (root.addonName || "?").charAt(0).toUpperCase()
             color: theme.ink
             font.family: theme.display

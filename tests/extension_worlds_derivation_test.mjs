@@ -38,11 +38,10 @@ const roster = [
   E('colosseum.catalogue.vault',       true,  CAT, ['manga', 'comic']),
   E('colosseum.catalogue.anilist',     true,  CAT, ['manga']),
   E('colosseum.catalogue.applebooks',  true,  CAT, ['book']),
-  E('colosseum.well.nyaa',             false, STR, ['manga']),
   E('colosseum.well.tankoyomi',false, STR, ['manga']),
   E('colosseum.well.getcomics.issues', false, STR, ['comic']),
   E('colosseum.well.libgen',           false, STR, ['book']),
-  E('colosseum.well.indexers',         false, STR, ['comic', 'book', 'audiobook']),
+  E('colosseum.well.indexers',         false, STR, ['comic', 'book', 'audiobook', 'manga']),
   E('colosseum.well.audiobookbay',     false, STR, ['audiobook']),
   // NoTorrent: direct-HTTP streams. A plain `stream` well; types movie+series put it in
   // Theatre only, exactly like Torrentio — one tab, no scatter. (Gen 9; VidKing retired
@@ -55,7 +54,7 @@ const cats = l => l.filter(mod.isCatalogue);
 const wells = l => l.filter(mod.isWell);
 
 console.log('acceptance 1 — per-world catalogue/well counts');
-eq([cats(inW('tankoban')).length, wells(inW('tankoban')).length], [2, 4], 'Tankoban [catalogues, wells]');
+eq([cats(inW('tankoban')).length, wells(inW('tankoban')).length], [2, 3], 'Tankoban [catalogues, wells]');
 eq([cats(inW('biblio')).length,   wells(inW('biblio')).length],   [1, 3], 'Biblio [catalogues, wells]');
 eq(cats(inW('theatre')).length, 1, 'Theatre catalogues (Cinemeta only)');
 
@@ -74,7 +73,7 @@ const idx = roster.find(e => e.id === 'colosseum.well.indexers');
 eq(mod.worldsFor(idx), ['tankoban', 'biblio'], 'Torrent Indexers worlds');
 
 console.log('per-world rank is the filtered index, so one row ranks differently in each');
-eq(wells(inW('tankoban')).findIndex(e => e.id === 'colosseum.well.indexers') + 1, 4, 'Indexers rank in Tankoban');
+eq(wells(inW('tankoban')).findIndex(e => e.id === 'colosseum.well.indexers') + 1, 3, 'Indexers rank in Tankoban');
 eq(wells(inW('biblio')).findIndex(e => e.id === 'colosseum.well.indexers') + 1, 2, 'Indexers rank in Biblio');
 
 console.log('roles: catalogue and well stay independent, so a site COULD hold both');
@@ -96,14 +95,13 @@ eq([mod.inWorld(uni, 'theatre'), mod.inWorld(uni, 'tankoban'), mod.inWorld(uni, 
    [false, false, false], 'universe absent from the three media worlds');
 
 console.log('job lines come from the id table, not from types');
-eq(mod.jobFor('colosseum.well.nyaa'),              'volume torrents', 'Nyaa job');
+eq(mod.jobFor('colosseum.well.indexers'), 'manga, comic, book and audiobook torrents', 'Tankorent job');
 eq(mod.jobFor('colosseum.well.tankoyomi'), 'chapter pages',   'Tankoyomi chapter sources job');
 eq(mod.jobFor('com.stremio.torrentio.addon'),      '',                'a remote addon has no house job');
 // Two wells share the type `manga`, which is exactly why the line cannot be derived.
-eq([mod.jobFor('colosseum.well.nyaa') !== mod.jobFor('colosseum.well.tankoyomi'),
-    JSON.stringify(roster.find(e => e.id === 'colosseum.well.nyaa').manifest.types) ===
-    JSON.stringify(roster.find(e => e.id === 'colosseum.well.tankoyomi').manifest.types)],
-   [true, true], 'same type, different job');
+eq([mod.jobFor(idx.id) !== mod.jobFor('colosseum.well.tankoyomi'),
+    idx.manifest.types.includes('manga')],
+   [true, true], 'shared manga type, different jobs');
 
 console.log('every well in the roster has a job line');
 const jobless = wells(roster).filter(e => !mod.jobFor(e.id) && e.id.startsWith('colosseum.'));

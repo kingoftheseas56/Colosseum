@@ -168,20 +168,52 @@ bool isRaw(const QString& title, bool seriesHasRawWord)
     return false;
 }
 
-// The title must strongly match the series title or one of its aliases.
-bool strongSeriesMatch(const QString& title, const SeriesSnapshot& series)
+bool matchWorkTitle(const QString& title, const SeriesSnapshot& series)
 {
-    const QString hay = foldWords(title);
-    QStringList needles;
-    if (!series.title.isEmpty())
-        needles << series.title;
-    needles << series.aliases;
-    for (const QString& n : needles) {
-        const QString fn = foldWords(n);
-        if (!fn.isEmpty() && hay.contains(fn))
-            return true;
+    // Leading square brackets conventionally identify the release group.
+    static const QRegularExpression groups(QStringLiteral(R"(^\s*(?:\[[^\]]+\]\s*)+)"));
+    static const QRegularExpression volumeStart(QStringLiteral(R"(^v(?:ol(?:ume)?s?)?(?:\s|[0-9]))"));
+    static const QRegularExpression metadata(QStringLiteral(
+        R"(^(?:digital|official|english|complete[d]?|collection|batch|omnibus|(?:19|20)[0-9]{2})(?: |$))"));
+    static const QRegularExpression colorEdition(QStringLiteral(
+        R"(^(?:(?:digital )?colou?red(?: comics)?|full colou?r)(?: |$))"));
+
+    QStringList names = series.aliases;
+    names.prepend(series.title);
+    if (!series.requiredTitleMarkers.isEmpty()) {
+        names.append(series.discoveryTitle);
+        names.append(series.discoveryAliases);
     }
-    return false;
+    for (QString& name : names)
+        name = foldWords(name);
+    names.removeAll(QString());
+    std::sort(names.begin(), names.end(), [](const QString& a, const QString& b) {
+        return a.size() > b.size();
+    });
+
+    QString remainder = foldWords(QString(title).remove(groups));
+    bool matched = false;
+    // A release can begin with multiple complete names for the same work, as in
+    // "Shingeki no Kyojin / Attack on Titan". A subtitle belonging to a
+    // different work remains in the remainder.
+    while (!remainder.isEmpty()) {
+        const auto name = std::find_if(names.cbegin(), names.cend(), [&](const QString& n) {
+            return remainder == n || remainder.startsWith(n + QLatin1Char(' '));
+        });
+        if (name == names.cend())
+            break;
+        remainder = remainder.mid(name->size()).trimmed();
+        matched = true;
+    }
+    if (!matched)
+        return false;
+    if (!series.requiredTitleMarkers.isEmpty()) {
+        const auto edition = colorEdition.match(remainder);
+        if (edition.hasMatch())
+            remainder = remainder.mid(edition.capturedLength()).trimmed();
+    }
+    return remainder.isEmpty() || volumeStart.match(remainder).hasMatch()
+        || metadata.match(remainder).hasMatch();
 }
 
 bool matchesRequiredTitleMarker(const QString& title, const QStringList& requiredMarkers)
@@ -191,10 +223,19 @@ bool matchesRequiredTitleMarker(const QString& title, const QStringList& require
     const QString hay = foldWords(title);
     for (const QString& marker : requiredMarkers) {
         const QString needle = foldWords(marker);
-        if (!needle.isEmpty() && hay.contains(needle))
+        if (!needle.isEmpty() && (QLatin1Char(' ') + hay + QLatin1Char(' '))
+                .contains(QLatin1Char(' ') + needle + QLatin1Char(' ')))
             return true;
     }
     return false;
+}
+
+bool looksLikeUnnumberedPack(const QString& title)
+{
+    static const QRegularExpression hint(QStringLiteral(
+        R"((?:\((?:19|20)[0-9]{2}\s*[-–—]\s*(?:19|20)[0-9]{2}\)|\b(?:complete[d]?|batch|collection)\b))"),
+        QRegularExpression::CaseInsensitiveOption);
+    return hint.match(title).hasMatch();
 }
 
 // Does the [lo,hi] coverage include the exact target volume? Rebuilt as a
@@ -255,6 +296,8 @@ QStringList queryVariants(const QString& rawSeriesTitle, const QString& volumeNu
         if (c.category() == QChar::Punctuation_Dash)
             c = QLatin1Char(' ');
     }
+    if (seriesTitle.trimmed().isEmpty())
+        return {};
 
     QStringList out;
     const auto add = [&out](const QString& q) {
@@ -433,6 +476,12 @@ QList<MangaNyaaCandidate> MangaNyaaSource::parseRss(const QByteArray& payload)
     return candidates;
 }
 
+bool MangaNyaaSource::matchesSeriesTitle(const QString& title, const SeriesSnapshot& series)
+{
+    return matchWorkTitle(title, series)
+        && matchesRequiredTitleMarker(title, series.requiredTitleMarkers);
+}
+
 QList<MangaNyaaCandidate> MangaNyaaSource::filterAndRank(const SeriesSnapshot& series,
                                                         const QString& targetVolume,
                                                         const QList<MangaNyaaCandidate>& parsed,
@@ -460,14 +509,16 @@ QList<MangaNyaaCandidate> MangaNyaaSource::filterAndRank(const SeriesSnapshot& s
             continue;
         if (isRaw(c.title, seriesHasRawWord))
             continue;                       // raw / untranslated Japanese release
-        if (!strongSeriesMatch(c.title, series))
-            continue;                       // weak series-title / alias match
-        if (!matchesRequiredTitleMarker(c.title, series.requiredTitleMarkers))
-            continue;                       // wrong edition (e.g. B&W result for Color)
+        if (!matchesSeriesTitle(c.title, series))
+            continue;                       // wrong work or edition
         // Series mode has no volume to target — every strongly-matched, kept
         // release is in scope regardless of what it covers.
-        if (!seriesMode && !coverageIncludesTarget(c.coverageLo, c.coverageHi, targetVolume))
-            continue;                       // wrong target or no volume coverage
+        if (!seriesMode && !coverageIncludesTarget(c.coverageLo, c.coverageHi, targetVolume)) {
+            if (!c.coverageLo.isEmpty() || c.torrentUrl.isEmpty()
+                || !looksLikeUnnumberedPack(c.title))
+                continue;
+            c.requiresMetainfo = true;
+        }
 
         QString uploader = c.uploader;
         if (uploader.trimmed().isEmpty())

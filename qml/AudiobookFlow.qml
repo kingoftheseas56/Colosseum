@@ -7,6 +7,7 @@ import "AudiobookBridgeData.js" as Bridge
 import "AudiobookSmartDownload.js" as SmartDownload
 import "AbbApi.js" as Abb
 import "ExtensionsCatalog.js" as ExtensionCatalog
+import "EssentialInstall.js" as EssentialInstall
 
 FocusScope {
     id: flow
@@ -39,6 +40,11 @@ FocusScope {
     signal minimizeRequested()
     signal fullscreenRequested()
     signal quitRequested()
+
+    function requestAudioBookBay(owner, resume) {
+        if (!EssentialInstall.request(owner, flow.Window.window, "colosseum.well.audiobookbay", resume))
+            flow.openExtensionsRequested()
+    }
 
     property int downloadsRevision: 0
     property var failedKeys: ({})
@@ -534,7 +540,14 @@ FocusScope {
             onSaveRequested: if (canSave) flow.toggleSaved(workId, shownRecording.id, built.title, built.authors, coverUrl)
             onBackRequested: flow.back()
             onDownloadRequested: findSources()
-            onEnableSourceRequested: flow.openExtensionsRequested()
+            onEnableSourceRequested: {
+                const work = detail.workId
+                const recording = detail.shownRecording.id
+                flow.requestAudioBookBay(detail, function() {
+                    if (flow.currentPage === detail && detail.workId === work
+                            && detail.shownRecording.id === recording) detail.findSources()
+                })
+            }
             onCancelLookupRequested: cancelSourceLookup()
             onLocalCopyRequested: (copy) => flow.openVaultListen(copy, detail)
             onListenRequested: (key) => flow.openListen(key, detail.chosenUpload || {
@@ -567,7 +580,7 @@ FocusScope {
                                                    : { state: "disabled", rows: [] } })
             recordingStatus: key => { flow.downloadsRevision; return flow.downloadStatus(key).state }
             onBackRequested: flow.back()
-            onExtensionsRequested: flow.openExtensionsRequested()
+            onExtensionsRequested: flow.requestAudioBookBay(sources)
             onSourcePicked: row => {
                 const request = row.request
                 if (flow.currentPage !== sources || !request || request.sourceKind !== "abb" || !flow.abbEnabled) return
@@ -664,7 +677,7 @@ FocusScope {
             })
             onBackRequested: flow.back()
             onRetryRequested: search()
-            onExtensionsRequested: flow.openExtensionsRequested()
+            onExtensionsRequested: flow.requestAudioBookBay(replacement)
             onSourcePicked: row => {
                 if (flow.currentPage !== replacement || !canSearch || !row.request) return
                 if (flow.downloads.replaceStalledDownload(stalled.id, stalled.attempt, row.request)) {

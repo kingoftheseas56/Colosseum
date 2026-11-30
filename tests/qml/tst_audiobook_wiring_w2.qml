@@ -293,7 +293,7 @@ TestCase {
     function test_disabled_audiobookbay_opens_extensions_without_lookup() {
         const view = setup([upload(exactHash)], false)
         const detail = book(view)
-        compare(detail.primary.label, "Enable AudioBookBay in Extensions")
+        compare(detail.primary.label, "Find downloads")
         press(detail)
         compare(view.flow.currentPage, detail)
         compare(view.abb.requests, 0)
