@@ -7,6 +7,8 @@ var profiles = {
         "summary": "The television series and its branches sit beside Jeff Lindsay’s original eight novels. The TV and book stories are separate continuities.",
         "order": ["films", "soundtracks", "novels", "audiobooks", "beyond", "featured", "gallery", "information"],
         "screenLabel": "TV Shows",
+        "informationStyle": "filmCredits",
+        "informationTitle": "Written in Blood",
         "bookGroups": [
             {
                 "title": "The Dexter novels",

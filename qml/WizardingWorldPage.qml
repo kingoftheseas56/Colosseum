@@ -41,8 +41,10 @@ FocusScope {
 
     readonly property var profile: Literary.profiles[universeName] || null
     readonly property bool filmCredits: profile?.informationStyle === "filmCredits"
-    readonly property var informationData: root.universeName === "Dexter"
-        ? null : Information.worlds[root.universeName] || null
+    readonly property var informationData: Information.worlds[root.universeName] || null
+    // a franchise may name its credits section (Dexter: "Written in Blood")
+    readonly property string informationTitle: profile?.informationTitle
+        || (filmCredits ? qsTr("End Credits") : qsTr("Information"))
     readonly property var informationCatalogues: {
         const works = books.concat(films, screens, episodes, recordings, albums, music, comicWorks)
         for (const shelf of shelves) works.push(...shelf.items)
@@ -385,7 +387,7 @@ FocusScope {
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
-            { key: "information", title: root.filmCredits ? qsTr("End Credits") : qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
+            { key: "information", title: root.informationTitle, iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
         ]
         rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
         onRowRequested: target => {
@@ -799,6 +801,8 @@ FocusScope {
                 spacing: 20
                 Loader {
                     width: infoSection.width
+                    // an unloaded roll keeps no height (switching from Dexter to a folio Universe)
+                    height: status === Loader.Ready && item ? item.implicitHeight : 0
                     active: root.filmCredits
                     sourceComponent: UniverseFilmCredits {
                         width: infoSection.width
@@ -806,13 +810,14 @@ FocusScope {
                         headingFamily: root.textFamily
                         peopleNameFamily: fraunces.status === FontLoader.Ready ? fraunces.name : theme.ui
                         title: root.heading
+                        heading: root.informationTitle
                         people: root.informationData?.filmPeople || []
                         summary: root.informationSummary
                         sourceTitle: root.informationData?.sourceTitle || ""
                         catalogues: root.informationCatalogues
                     }
                 }
-                SectionHeading { visible: !root.filmCredits; text: qsTr("Information") }
+                SectionHeading { visible: !root.filmCredits; text: root.informationTitle }
                 WizardingInformation {
                     visible: !root.filmCredits
                     anchors.horizontalCenter: parent.horizontalCenter

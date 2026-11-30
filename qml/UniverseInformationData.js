@@ -2,6 +2,16 @@
 
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
+    // a TV-show Universe: the End Credits roll, named "Written in Blood" (Hemanth 2026-11-30)
+    "Dexter": {
+        creator: "Jeff Lindsay",
+        filmPeople: [
+            { role: "Original novels", name: "Jeff Lindsay" },
+            { role: "Original showrunner", name: "Clyde Phillips" },
+            { role: "Dexter Morgan", name: "Michael C. Hall" }
+        ],
+        synopsis: "Tonight’s the night."
+    },
     "Jurassic Park": {
         creator: "Michael Crichton",
         filmPeople: [

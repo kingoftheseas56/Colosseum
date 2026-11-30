@@ -6,6 +6,7 @@ Rectangle {
     id: root
     objectName: "universeFilmCredits"
     required property string title
+    property string heading: qsTr("End Credits")
     required property var people
     required property string summary
     required property string sourceTitle
@@ -38,7 +39,7 @@ Rectangle {
 
         Text {
             width: parent.width
-            text: qsTr("End Credits")
+            text: root.heading
             horizontalAlignment: Text.AlignHCenter
             font.family: root.headingFamily
             font.capitalization: Font.AllUppercase

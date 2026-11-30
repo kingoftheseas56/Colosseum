@@ -226,27 +226,19 @@ Item {
             }
         }
 
-        function test_dexterInformationKeepsLegacySynopsisFactsAndCatalogues() {
+        function test_dexterRollsEndCreditsAsWrittenInBlood() {
+            // Dexter is a TV-show Universe: the End Credits roll, named "Written in Blood" (Hemanth 2026-11-30)
             const previousWorld = world.universeName
             try {
                 world.universeName = "Dexter"
-                const folio = findChild(world, "wizardingInformationFolio")
-                verify(world.profile !== null)
-                compare(world.informationData, null)
-                compare(folio.folioMode, false)
-                compare(folio.summary, world.profile.summary)
-                compare(folio.summaryFormat, Text.PlainText)
-                compare(JSON.stringify(folio.facts), JSON.stringify(world.profile.facts))
-                const summary = findChild(folio, "wizardingLegacySummary")
-                compare(summary.text, world.profile.summary)
-                compare(summary.textFormat, Text.PlainText)
-                compare(summary.font.family, world.textFamily)
-                const factValues = descendantsByObjectName(folio, "wizardingLegacyFactValue").map(item => item.text)
-                compare(JSON.stringify(factValues), JSON.stringify(world.profile.facts.map(fact => fact.value)))
-                const legacyCatalogues = descendantsByObjectName(folio, "wizardingLegacyCatalogueName").map(item => item.text)
-                compare(JSON.stringify(legacyCatalogues), JSON.stringify(["Apple Books", "Cinemeta"]))
-                verify(!findChild(folio, "wizardingCatalogueHeading").visible)
-                verify(!findChild(folio, "wizardingSynopsisAttribution").visible)
+                verify(world.filmCredits)
+                compare(world.informationTitle, "Written in Blood")
+                compare(world.informationData.synopsis, "Tonight’s the night.")
+                compare(JSON.stringify(world.informationData.filmPeople.map(person => person.name)),
+                        JSON.stringify(["Jeff Lindsay", "Clyde Phillips", "Michael C. Hall"]))
+                verify(!findChild(world, "wizardingInformationFolio").visible)
+                world.universeName = "Dune"
+                compare(world.informationTitle, "Information")
             } finally {
                 world.universeName = previousWorld
             }
