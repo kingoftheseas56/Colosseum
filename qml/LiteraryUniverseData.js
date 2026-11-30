@@ -2,12 +2,14 @@
 .import "AvatarUniverseData.js" as Avatar
 .import "DCAUStandardData.js" as DCAU
 .import "StarWarsStandardData.js" as StarWars
+.import "StarTrekUniverseData.js" as StarTrek
 
 // Catalogue identities from the reviewed visual passes and November 2026 audit.
 var profiles = {
     "Avatar: The Last Airbender": Avatar.profile,
     "DC Animated Universe": DCAU.profile,
     "Star Wars": StarWars.profile,
+    "Star Trek": StarTrek.profile,
     "Dexter": {
         "title": "Dexter",
         "summary": "The television series and its branches sit beside Jeff Lindsay’s original eight novels. The TV and book stories are separate continuities.",

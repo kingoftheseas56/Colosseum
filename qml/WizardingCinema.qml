@@ -15,6 +15,7 @@ Column {
     required property real viewportHeight
     property bool expandedWall: false
     property bool reducedMotion: false
+    property bool numberedScreens: false
     property bool reelWear: false          // worn steel frame edges, for TV season reels
     property int series: 0
     property var positions: []
@@ -52,7 +53,8 @@ Column {
 
     WizardingGroupTabs {
         width: root.width
-        titles: root.filmGroups.map(group => group.title)
+        titles: root.filmGroups.map((group, index) => root.numberedScreens
+            ? qsTr("Screen %1 · %2").arg(index + 1).arg(group.title) : group.title)
         textFamily: root.textFamily
         currentIndex: root.series
         automationPrefix: "wizardingFilmSeries_"

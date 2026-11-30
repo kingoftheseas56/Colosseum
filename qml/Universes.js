@@ -753,7 +753,7 @@ var universes = [
     // ERAS template — THE FLEET: the chronology in five formations. Cinemeta traps
     // (researched): TAS needs its own query; films III/V/VI need numbered queries;
     // 'Into Darkness'/'Beyond' carry no colon while the TNG-era films do.
-    { name: "Star Trek", c1: "#10141f", category: "eras",
+    { name: "Star Trek", standardPage: "wizarding", c1: "#10141f", category: "eras",
       archived: true,   // benched 2026-07-18 — returns when custom-made
       eraKicker: "THE FLEET",
       blurb: "The final frontier, charted end to end — every series and film from Kirk's five-year mission to the streaming age.",

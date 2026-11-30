@@ -2,6 +2,19 @@
 
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
+    "Star Trek": {
+        creditsOnly: true,
+        creditsPeopleHeading: "Special Thanks",
+        filmPeople: [
+            { role: "Created by", name: "Gene Roddenberry" },
+            { role: "Original series story editor", name: "D. C. Fontana" },
+            { role: "Original series theme", name: "Alexander Courage" },
+            { role: "The Original Series", name: "William Shatner · Leonard Nimoy · Nichelle Nichols" }
+        ],
+        catalogueMarks: {
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
     "Star Wars": {
         creditsBackdrop: "literary/star-wars/credits-starfield.svg",
         creditsPeopleHeading: "Special Thanks",

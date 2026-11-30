@@ -58,6 +58,8 @@ FocusScope {
     readonly property string informationSummary: root.synopsisFor(root.informationData)
     readonly property string heading: profile?.title || qsTr("The Wizarding World")
     readonly property string televisionLabel: profile?.televisionLabel || qsTr("Animated Series")
+    readonly property string carouselLabel: profile?.carouselLabel || qsTr("Series")
+    readonly property string seriesReelLabel: profile?.seriesReelLabel || qsTr("Series Reels")
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
     readonly property var feature: profile ? profile.feature : Data.feature
     onProfileChanged: {
@@ -417,8 +419,8 @@ FocusScope {
             { key: "comics", title: qsTr("Comics"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 11h18M10 3v8m4 0v10"/>', target: comicsSection, trackFromMidpoint: root.comicFanGroups.length > 0 },
             { key: "films", title: root.screenLabel, iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
             { key: "television", title: root.televisionLabel, iconPaths: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m7 2 5 5 5-5"/>', target: televisionSection },
-            { key: "seriesCarousel", title: qsTr("Series"), iconPaths: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m7 2 5 5 5-5"/>', target: seriesCarouselSection },
-            { key: "seriesReels", title: qsTr("Series Reels"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: seriesReelsSection },
+            { key: "seriesCarousel", title: root.carouselLabel, iconPaths: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m7 2 5 5 5-5"/>', target: seriesCarouselSection },
+            { key: "seriesReels", title: root.seriesReelLabel, iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: seriesReelsSection },
             { key: "manga", title: qsTr("Manga"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 11h18M10 3v8m4 0v10"/>', target: mangaSection },
             { key: "liveAction", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="4" width="18" height="15" rx="2"/><path d="m10 8 5 3-5 3z"/>', target: liveActionSection },
             { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
@@ -554,9 +556,29 @@ FocusScope {
                 Item { visible: !root.profile; width: 1; height: Math.min(34, Math.max(18, root.width * 0.0235)) }
                 SectionHeading { text: root.profile ? qsTr("Books") : qsTr("The novels") }
                 Item { width: 1; height: 20 }
+                Loader {
+                    active: root.profile?.continuousLibrary === true
+                    visible: active
+                    width: novelsSection.width
+                    sourceComponent: WizardingBookcase {
+                        objectName: "wizardingContinuousLibrary"
+                        groups: root.bookGroups.concat(root.companionBookGroups)
+                        books: []
+                        columns: width < 788 ? 4 : Math.max(4, Math.floor((width - 70) / 170))
+                        textFamily: root.textFamily
+                        desktopCase: root.asset("bookcase-desktop.png")
+                        compactCase: root.asset("bookcase-compact.png")
+                        singleTierCase: root.asset("bookcase-single-tier.png")
+                        preserveCovers: true
+                        useWorkAuthor: root.profile?.useWorkAuthor === true
+                        reducedMotion: root.reducedMotion
+                        onBookRequested: entry => root.activate(entry)
+                    }
+                }
                 Repeater {
-                    model: root.profile ? root.bookGroups.concat(root.companionBookGroups)
-                                        : [{ title: "", items: root.novels }]
+                    model: root.profile?.continuousLibrary ? []
+                        : root.profile ? root.bookGroups.concat(root.companionBookGroups)
+                                       : [{ title: "", items: root.novels }]
                     delegate: BookcaseGroup {}
                 }
                 Column {
@@ -700,6 +722,7 @@ FocusScope {
                     width: parent.width
                     textFamily: root.textFamily
                     films: root.films
+                    numberedScreens: root.profile?.numberedScreens === true
                     filmGroups: root.profile ? root.screenGroups : [{ title: qsTr("Harry Potter"), items: root.films.slice(0, 8) },
                            { title: qsTr("Fantastic Beasts"), items: root.films.slice(8) }]
                     wall: root.asset("cinema-wall.png")
@@ -726,6 +749,7 @@ FocusScope {
                         width: televisionSection.width
                         textFamily: root.textFamily
                         films: root.episodes
+                        numberedScreens: root.profile?.numberedScreens === true
                         filmGroups: root.episodeGroups
                         wall: root.asset("cinema-wall.png")
                         compactWall: root.asset("cinema-wall-compact.png")
@@ -739,19 +763,20 @@ FocusScope {
             }
             Column {
                 id: seriesCarouselSection
+                objectName: "wizardingSeriesCarouselSection"
                 readonly property bool available: root.seriesSlides.length > 0
                 visible: available
                 y: available ? sections.offsetFor("seriesCarousel") : 0
                 width: parent.width
                 spacing: 20
-                SectionHeading { text: qsTr("Series") }
+                SectionHeading { text: root.carouselLabel }
                 Loader {
                     width: parent.width
                     active: seriesCarouselSection.available
                     sourceComponent: FeaturedCarousel {
                         objectName: "wizardingSeriesCarousel"
                         width: seriesCarouselSection.width
-                        kicker: qsTr("Series")
+                        kicker: root.carouselLabel
                         primaryLabel: qsTr("Watch")
                         secondaryLabel: ""
                         slides: root.seriesSlides
@@ -761,12 +786,13 @@ FocusScope {
             }
             Column {
                 id: seriesReelsSection
+                objectName: "wizardingSeriesReelsSection"
                 readonly property bool available: root.seriesReels.length > 0
                 visible: available
                 y: available ? sections.offsetFor("seriesReels") : 0
                 width: parent.width
                 spacing: 24
-                SectionHeading { text: qsTr("Series Reels") }
+                SectionHeading { text: root.seriesReelLabel }
                 WizardingGroupTabs {
                     width: parent.width
                     titles: root.seriesReels.map(group => group.title)
