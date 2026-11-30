@@ -1,0 +1,8 @@
+<svg fill="#ffffff" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <title>Cinemeta provider mark</title>
+  <desc>Original monochrome provider identifier drawn by Colosseum for the Universes app mock.</desc>
+  <g fill="#ffffff">
+    <path fill-rule="evenodd" d="M3 3h18l2 2v14l-2 2H3l-2-2V5l2-2Zm3.4 3.5v11h11.2v-11H6.4ZM3 6.6v3h1.45v-3H3Zm0 7.8v3h1.45v-3H3ZM19.55 6.6v3H21v-3h-1.45Zm0 7.8v3H21v-3h-1.45Z"/>
+    <path d="M9.1 8.7h5.8a.7.7 0 0 1 0 1.4H9.1a.7.7 0 0 1 0-1.4Zm0 2.6h5.8a.7.7 0 0 1 0 1.4H9.1a.7.7 0 0 1 0-1.4Zm0 2.6h3.45a.7.7 0 0 1 0 1.4H9.1a.7.7 0 0 1 0-1.4Z"/>
+  </g>
+</svg>

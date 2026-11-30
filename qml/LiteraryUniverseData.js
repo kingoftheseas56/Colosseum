@@ -1345,5 +1345,173 @@ var profiles = {
             "cover": "https://images.metahub.space/background/medium/tt11198330/img",
             "credit": "HBO"
         }
+    },
+    "Jurassic Park": {
+        "title": "Jurassic Park",
+        "order": ["films", "soundtracks", "television", "novels", "audiobooks", "beyond", "featured", "information"],
+        "informationStyle": "filmCredits",
+        "screenLabel": "Films",
+        "screenGroups": [
+            {
+                "title": "Jurassic Park",
+                "items": [
+                    {"id": "tt0107290", "seriesId": "tt0107290", "type": "movie", "title": "Jurassic Park", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1993", "cover": "literary/jurassic-park/film-tt0107290.jpg"},
+                    {"id": "tt0119567", "seriesId": "tt0119567", "type": "movie", "title": "The Lost World: Jurassic Park", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1997", "cover": "literary/jurassic-park/film-tt0119567.jpg"},
+                    {"id": "tt0163025", "seriesId": "tt0163025", "type": "movie", "title": "Jurassic Park III", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2001", "cover": "literary/jurassic-park/film-tt0163025.jpg"}
+                ]
+            },
+            {
+                "title": "Jurassic World",
+                "items": [
+                    {"id": "tt0369610", "seriesId": "tt0369610", "type": "movie", "title": "Jurassic World", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2015", "cover": "literary/jurassic-park/film-tt0369610.jpg"},
+                    {"id": "tt4881806", "seriesId": "tt4881806", "type": "movie", "title": "Jurassic World: Fallen Kingdom", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2018", "cover": "literary/jurassic-park/film-tt4881806.jpg"},
+                    {"id": "tt8041270", "seriesId": "tt8041270", "type": "movie", "title": "Jurassic World: Dominion", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2022", "cover": "literary/jurassic-park/film-tt8041270.jpg"},
+                    {"id": "tt31036941", "seriesId": "tt31036941", "type": "movie", "title": "Jurassic World: Rebirth", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2025", "cover": "literary/jurassic-park/film-tt31036941.jpg"}
+                ]
+            }
+        ],
+        "episodeGroups": [
+            {
+                "title": "Camp Cretaceous",
+                "items": [
+                    {"id": "tt10436228:1", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 1", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-1.jpg", "requestedSeason": 1},
+                    {"id": "tt10436228:2", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 2", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-2.jpg", "requestedSeason": 2},
+                    {"id": "tt10436228:3", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 3", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-3.jpg", "requestedSeason": 3},
+                    {"id": "tt10436228:4", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 4", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-4.jpg", "requestedSeason": 4},
+                    {"id": "tt10436228:5", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 5", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-5.jpg", "requestedSeason": 5}
+                ]
+            },
+            {
+                "title": "Chaos Theory",
+                "items": [
+                    {"id": "tt29899148:1", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 1", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-1.jpg", "requestedSeason": 1},
+                    {"id": "tt29899148:2", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 2", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-2.jpg", "requestedSeason": 2},
+                    {"id": "tt29899148:3", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 3", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-3.jpg", "requestedSeason": 3},
+                    {"id": "tt29899148:4", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 4", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-4.jpg", "requestedSeason": 4}
+                ]
+            }
+        ],
+        "bookGroups": [
+            {
+                "title": "Michael Crichton",
+                "items": [
+                    {"id": "522236288", "title": "Jurassic Park", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-522236288.jpg", "author": "Michael Crichton"},
+                    {"id": "419956429", "title": "The Lost World", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-419956429.jpg", "author": "Michael Crichton"}
+                ]
+            }
+        ],
+        "albums": [
+            {"id": "MPREb_TTd1AymO2ca", "browseId": "MPREb_TTd1AymO2ca", "title": "Jurassic Park", "medium": "music", "ratingSource": "YouTube Music", "artists": ["John Williams"], "cover": "literary/jurassic-park/album-MPREb_TTd1AymO2ca.jpg"},
+            {"id": "MPREb_ud5vWwGU9cd", "browseId": "MPREb_ud5vWwGU9cd", "title": "The Lost World: Jurassic Park (Original Motion Picture Score)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["John Williams"], "cover": "literary/jurassic-park/album-MPREb_ud5vWwGU9cd.jpg"},
+            {"id": "MPREb_TqKtkWMGyt4", "browseId": "MPREb_TqKtkWMGyt4", "title": "Jurassic Park III", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Various Artists"], "cover": "literary/jurassic-park/album-MPREb_TqKtkWMGyt4.jpg"},
+            {"id": "MPREb_NmjXQas1f5s", "browseId": "MPREb_NmjXQas1f5s", "title": "Jurassic World (Original Motion Picture Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Michael Giacchino"], "cover": "literary/jurassic-park/album-MPREb_NmjXQas1f5s.jpg"},
+            {"id": "MPREb_MEcOqJZHaVz", "browseId": "MPREb_MEcOqJZHaVz", "title": "Jurassic World: Fallen Kingdom (Original Motion Picture Soundtrack) (Deluxe Edition)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Michael Giacchino"], "cover": "literary/jurassic-park/album-MPREb_MEcOqJZHaVz.jpg"},
+            {"id": "MPREb_rEdeKsprA59", "browseId": "MPREb_rEdeKsprA59", "title": "Jurassic World Dominion (Original Motion Picture Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Michael Giacchino"], "cover": "literary/jurassic-park/album-MPREb_rEdeKsprA59.jpg"},
+            {"id": "MPREb_OujBS09MAIl", "browseId": "MPREb_OujBS09MAIl", "title": "Jurassic World Rebirth (Original Motion Picture Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Alexandre Desplat"], "cover": "literary/jurassic-park/album-MPREb_OujBS09MAIl.jpg"}
+        ],
+        "recordings": [
+            {"id": "audiosilo:jurassic-park:scott-brick-2015", "medium": "audiobook", "workId": "jurassic-park", "recordingId": "scott-brick-2015", "title": "Jurassic Park", "ratingSource": "AudioSilo", "author": "Michael Crichton", "year": "2015", "narrator": "Scott Brick", "editionKeys": ["Scott Brick"], "synopsis": "Brilliance Audio", "runtime": 910, "cover": "literary/jurassic-park/audio-jurassic-park-scott-brick-2015.jpg"},
+            {"id": "audiosilo:the-lost-world-michael-crichton:scott-brick-2007", "medium": "audiobook", "workId": "the-lost-world-michael-crichton", "recordingId": "scott-brick-2007", "title": "The Lost World", "ratingSource": "AudioSilo", "author": "Michael Crichton", "year": "2007", "narrator": "Scott Brick", "editionKeys": ["Scott Brick"], "synopsis": "Random House Audio", "runtime": 918, "cover": "literary/jurassic-park/audio-the-lost-world-michael-crichton-scott-brick-2007.jpg"},
+            {"id": "audiosilo:the-lost-world-michael-crichton:anthony-heald-2001", "medium": "audiobook", "workId": "the-lost-world-michael-crichton", "recordingId": "anthony-heald-2001", "title": "The Lost World", "ratingSource": "AudioSilo", "author": "Michael Crichton", "year": "2001", "narrator": "Anthony Heald", "editionKeys": ["Anthony Heald"], "synopsis": "Random House Audio", "runtime": 231, "cover": "literary/jurassic-park/audio-the-lost-world-michael-crichton-anthony-heald-2001.jpg"}
+        ],
+        "editions": [
+            {
+                "key": "Scott Brick",
+                "name": "Scott Brick",
+                "label": "Unabridged"
+            },
+            {
+                "key": "Anthony Heald",
+                "name": "Anthony Heald",
+                "label": "Abridged"
+            }
+        ],
+        "shelves": [
+            {
+                "key": "jp-0",
+                "title": "LEGO Jurassic World",
+                "items": [
+                    {"id": "tt10872880", "seriesId": "tt10872880", "type": "series", "title": "Lego Jurassic World: Legend of Isla Nublar", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2018–2020", "cover": "literary/jurassic-park/film-tt10872880.jpg"}
+                ]
+            },
+            {
+                "key": "jp-1",
+                "title": "Documentaries",
+                "items": [
+                    {"id": "tt0256908", "seriesId": "tt0256908", "type": "movie", "title": "The Making of 'Jurassic Park'", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1995", "cover": "literary/jurassic-park/film-tt0256908.jpg"},
+                    {"id": "tt0254542", "seriesId": "tt0254542", "type": "movie", "title": "The Making of 'The Lost World'", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1997", "cover": "literary/jurassic-park/film-tt0254542.jpg"},
+                    {"id": "tt0362841", "seriesId": "tt0362841", "type": "movie", "title": "The Making Of  Jurassic Park III", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2001", "cover": "literary/jurassic-park/film-tt0362841.jpg"},
+                    {"id": "tt20857638", "seriesId": "tt20857638", "type": "movie", "title": "Jurassic Greatest Moments: Jurassic Park to Jurassic World", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2022", "cover": "literary/jurassic-park/film-tt20857638.jpg"},
+                    {"id": "tt37520402", "seriesId": "tt37520402", "type": "movie", "title": "Jurassic World Rebirth: The Making of a New Era", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2025", "cover": "literary/jurassic-park/film-tt37520402.jpg"},
+                    {"id": "tt16368084", "seriesId": "tt16368084", "type": "movie", "title": "The Making of Jurassic World VelociCoaster", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2021", "cover": "literary/jurassic-park/film-tt16368084.jpg"}
+                ]
+            },
+            {
+                "key": "jp-2",
+                "title": "Film Novelizations",
+                "items": [
+                    {"id": "1294049256", "title": "Jurassic Park: The Deluxe Novelization (Jurassic Park)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1294049256.jpg", "author": ""},
+                    {"id": "965654125", "title": "Jurassic World Special Edition Junior Novelization ", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-965654125.jpg", "author": ""},
+                    {"id": "1323714029", "title": "Jurassic World: Fallen Kingdom: The Junior Novelization (Jurassic World: Fallen  Kingdom)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1323714029.jpg", "author": ""},
+                    {"id": "1591535029", "title": "Jurassic World Dominion: The Junior Novelization  (Jurassic World Dominion)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1591535029.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-3",
+                "title": "Camp Cretaceous Novels",
+                "items": [
+                    {"id": "1499290610", "title": "Camp Cretaceous, Volume One: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1499290610.jpg", "author": ""},
+                    {"id": "1536070020", "title": "Camp Cretaceous, Volume Two: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1536070020.jpg", "author": ""},
+                    {"id": "1536236947", "title": "Camp Cretaceous, Volume Three: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1536236947.jpg", "author": ""},
+                    {"id": "1585275555", "title": "Camp Cretaceous, Volume Four: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1585275555.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-4",
+                "title": "Chaos Theory Novels",
+                "items": [
+                    {"id": "6474380980", "title": "Chaos Theory, Volume One: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6474380980.jpg", "author": ""},
+                    {"id": "6621189965", "title": "Chaos Theory, Volume Two: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6621189965.jpg", "author": ""},
+                    {"id": "6740839598", "title": "Chaos Theory, Volume Three: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6740839598.jpg", "author": ""},
+                    {"id": "6749725499", "title": "Chaos Theory, Volume Four: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6749725499.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-5",
+                "title": "Companion Books",
+                "items": [
+                    {"id": "1323714268", "title": "The Evolution of Claire (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1323714268.jpg", "author": ""},
+                    {"id": "1591535408", "title": "Maisie Lockwood Adventures #1: Off the Grid (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1591535408.jpg", "author": ""},
+                    {"id": "1610664048", "title": "Maisie Lockwood Adventures #2: The Yosemite Six (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1610664048.jpg", "author": ""},
+                    {"id": "6466819592", "title": "Jurassic Park: The Official Script Book", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6466819592.jpg", "author": ""},
+                    {"id": "965654048", "title": "Jurassic World Dinosaur Field Guide (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-965654048.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-series-scores",
+                "title": "Chaos Theory Scores",
+                "items": [
+                    {"id": "MPREb_sIQVFRqguI4", "browseId": "MPREb_sIQVFRqguI4", "title": "Jurassic World: Chaos Theory (Original Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Leo Birenberg"], "cover": "literary/jurassic-park/album-MPREb_sIQVFRqguI4.jpg"},
+                    {"id": "MPREb_N1JtYgwMbBm", "browseId": "MPREb_N1JtYgwMbBm", "title": "Jurassic World: Chaos Theory (Music from the Original Series)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Leo Birenberg"], "cover": "literary/jurassic-park/album-MPREb_N1JtYgwMbBm.jpg"}
+                ],
+                "square": true
+            },
+            {
+                "key": "jp-maisie-audio",
+                "title": "Maisie Lockwood Audiobooks",
+                "items": [
+                    {"id": "audiosilo:maisie-lockwood-adventures-1-off-the-grid-jurassic-world:rachel-l-jacobs-2022", "medium": "audiobook", "workId": "maisie-lockwood-adventures-1-off-the-grid-jurassic-world", "recordingId": "rachel-l-jacobs-2022", "title": "Maisie Lockwood Adventures #1: Off the Grid (Jurassic World)", "ratingSource": "AudioSilo", "author": "Tess Sharpe", "year": "2022", "narrator": "Rachel L. Jacobs", "editionKeys": ["Rachel L. Jacobs"], "synopsis": "Listening Library", "runtime": 242, "cover": "literary/jurassic-park/audio-maisie-lockwood-adventures-1-off-the-grid-jurassic-world-rachel-l-jacobs-2022.jpg"},
+                    {"id": "audiosilo:maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world:rachel-l-jacobs-2022", "medium": "audiobook", "workId": "maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world", "recordingId": "rachel-l-jacobs-2022", "title": "Maisie Lockwood Adventures #2: The Yosemite Six (Jurassic World)", "ratingSource": "AudioSilo", "author": "Tess Sharpe", "year": "2022", "narrator": "Rachel L. Jacobs", "editionKeys": ["Rachel L. Jacobs"], "synopsis": "Listening Library", "runtime": 238, "cover": "literary/jurassic-park/audio-maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world-rachel-l-jacobs-2022.jpg"}
+                ],
+                "square": true
+            }
+        ],
+        "gallery": [],
+        "feature": {
+            "title": "Jurassic World Rebirth",
+            "credit": "Universal Pictures",
+            "trailer": "smavD1fopZ8",
+            "cover": "literary/jurassic-park/featured-smavD1fopZ8.jpg"
+        }
     }
 };

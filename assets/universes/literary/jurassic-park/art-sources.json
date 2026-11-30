@@ -1,0 +1,828 @@
+{
+  "album-MPREb_MEcOqJZHaVz.jpg": {
+    "providerId": "MPREb_MEcOqJZHaVz",
+    "url": "https://yt3.googleusercontent.com/slCsv3n3UM93voywrp335kXpTFLE3Cu4uAZpzEPEFyoXY2DPJhTrSwSYdkxQ4WyQ65djlbctGfLdK2k=w544-h544-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_MEcOqJZHaVz",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "f2ffa305237d4a1afbf4b7824bbbf2d7d7e51aca49cad447caf6d93317bbfb4f",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "album-MPREb_TTd1AymO2ca.jpg": {
+    "providerId": "MPREb_TTd1AymO2ca",
+    "url": "https://yt3.googleusercontent.com/ERQZ4U6-6jsLNx2riR7V2FB-5d8ewMSXRbdal37JpyaUj0BIYkUYWIcNGT8D1KzDxUPfWWLnzfqCIAz20Q=w544-h544-s-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_TTd1AymO2ca",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "a29ebfe64397fc01212883ed7c8bf92d2de46d19230410ddcbba1f90e6a052e1",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "album-MPREb_TqKtkWMGyt4.jpg": {
+    "providerId": "MPREb_TqKtkWMGyt4",
+    "url": "https://yt3.googleusercontent.com/kH7jsEtg3ubRPhIqL_MtFcomTq6U9uqd1th3yvaLGny7kv4ue4V8GomDHE6CvkxxjIG8oRT-dFmIu2Or=w544-h544-s-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_TqKtkWMGyt4",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "358569f7c102c31fbe493da82d1445d1759100d4cd676bf9b06bdc83b96a5db1",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "album-MPREb_rEdeKsprA59.jpg": {
+    "providerId": "MPREb_rEdeKsprA59",
+    "url": "https://yt3.googleusercontent.com/EuwIUH7faZi_yoFB9no2m0D7rmOlQU51_iga9iM2ITT0JAV7Q15ryGJs331xEkINikaa35Q3eZq3rsXH=w544-h544-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_rEdeKsprA59",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "b06053b5293c5625ce55629b3d65c90b08350ce25119690973e2d106312b7873",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "album-MPREb_OujBS09MAIl.jpg": {
+    "providerId": "MPREb_OujBS09MAIl",
+    "url": "https://yt3.googleusercontent.com/ETP05nxty238Xj8fwTwa99FMYkPLIye7_s6XDtaFwBrMGkwbdyF1glFYFsT3_rz9yF4Vp1yy7J6P7rE=w544-h544-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_OujBS09MAIl",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "7d5a28daa67f3623b7d764e09eb3c61cf725604d210c80cdc7b05308576522ca",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "album-MPREb_ud5vWwGU9cd.jpg": {
+    "providerId": "MPREb_ud5vWwGU9cd",
+    "url": "https://yt3.googleusercontent.com/qooNWWLApNrKCpzrPDNIPT1sIsOApmYrTc5pRp_8S8PQwV-Hs-Hjq_fHVGlXhq7_ROa37Lwf0sM7jA4=w544-h544-s-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_ud5vWwGU9cd",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "54e61451368aaba59e626501ea5dc7f866507eed59e1e38233bbf5561d690634",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "album-MPREb_NmjXQas1f5s.jpg": {
+    "providerId": "MPREb_NmjXQas1f5s",
+    "url": "https://yt3.googleusercontent.com/WwmqGaSagwvabSY-FQbDsoBefgtXRR4JeDDikE-1yyawGykQ0dSCfiCqXcHwpXBxSFprka2hU6nsDSvC=w544-h544-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_NmjXQas1f5s",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "a905122c74a185126585423a10bd884dbb7e1d553813fa50499add38850b9882",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "audio-maisie-lockwood-adventures-1-off-the-grid-jurassic-world-rachel-l-jacobs-2022.jpg": {
+    "providerId": "maisie-lockwood-adventures-1-off-the-grid-jurassic-world/rachel-l-jacobs-2022",
+    "url": "https://m.media-amazon.com/images/I/91lGvwFhzuL.jpg",
+    "source": "https://meta.audiosilo.app/api/v1/works/maisie-lockwood-adventures-1-off-the-grid-jurassic-world",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "4fb7c8bf8b7f285d670ab6eae26673a278a29aacf41c644da5cc68e1ca47807e",
+    "originalSize": [
+      2400,
+      2400
+    ]
+  },
+  "audio-jurassic-park-scott-brick-2015.jpg": {
+    "providerId": "jurassic-park/scott-brick-2015",
+    "url": "https://m.media-amazon.com/images/I/81FDWSjje3L.jpg",
+    "source": "https://meta.audiosilo.app/api/v1/works/jurassic-park",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "bd0fe4426f9b5559bba72b6e3c6505e6301f72c662d42f0e4aac8734502bc27b",
+    "originalSize": [
+      2400,
+      2400
+    ]
+  },
+  "audio-the-lost-world-michael-crichton-scott-brick-2007.jpg": {
+    "providerId": "the-lost-world-michael-crichton/scott-brick-2007",
+    "url": "https://m.media-amazon.com/images/I/81lt88etmsL.jpg",
+    "source": "https://meta.audiosilo.app/api/v1/works/the-lost-world-michael-crichton",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "bd04cd1fb03edc67dd43a0dc8cb809e5ffe09e89eebef438124713c5f09577b2",
+    "originalSize": [
+      2400,
+      2400
+    ]
+  },
+  "audio-the-lost-world-michael-crichton-anthony-heald-2001.jpg": {
+    "providerId": "the-lost-world-michael-crichton/anthony-heald-2001",
+    "url": "https://m.media-amazon.com/images/I/71c8JnzEcBL.jpg",
+    "source": "https://meta.audiosilo.app/api/v1/works/the-lost-world-michael-crichton",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "d841faedae40079f0a135c6fe23e9dccca6c5a24b22da744ab02605be3ef7b1d",
+    "originalSize": [
+      1725,
+      1725
+    ]
+  },
+  "audio-maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world-rachel-l-jacobs-2022.jpg": {
+    "providerId": "maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world/rachel-l-jacobs-2022",
+    "url": "https://m.media-amazon.com/images/I/91ZvA09YM4L.jpg",
+    "source": "https://meta.audiosilo.app/api/v1/works/maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "05540fc97fd682776c1e0b681a543225b6f6f7cecc1f4128faa2e8320e45174e",
+    "originalSize": [
+      2400,
+      2400
+    ]
+  },
+  "album-MPREb_sIQVFRqguI4.jpg": {
+    "providerId": "MPREb_sIQVFRqguI4",
+    "url": "https://yt3.googleusercontent.com/MHTT-8094CwyqEkfhdd2QOLyuYGHLc01Y99K4R9tBHXGLHkMacrw20GKkcB9iVvqtrRwsx-98Q8Mexc=w544-h544-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_sIQVFRqguI4",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "c4f9d1b39afe9d9c0f08af4d392f7dc7edce9a7b277af2f4af531d45e3b224d2",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "album-MPREb_N1JtYgwMbBm.jpg": {
+    "providerId": "MPREb_N1JtYgwMbBm",
+    "url": "https://yt3.googleusercontent.com/xiFgzbQTXfhy2eGvAmSWp1vVBWUm-lxoJ1xC8pYWhsFDRkGGgF8WSGKz3Vd7AvaTHVPQAidY9l04mRC_NQ=w544-h544-l90-rj",
+    "source": "https://music.youtube.com/browse/MPREb_N1JtYgwMbBm",
+    "size": [
+      360,
+      360
+    ],
+    "sha256": "8a26cdd384bbf7debf225ec997c5417f188dcc5add49d33767fa63aaac339994",
+    "originalSize": [
+      544,
+      544
+    ]
+  },
+  "film-tt31036941.jpg": {
+    "providerId": "tt31036941",
+    "url": "https://images.metahub.space/poster/small/tt31036941/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt31036941.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "3dbe1864c582422e5169f2c17a337e8ebff8e2db182510536f7a5fa89fa12df4",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt0107290.jpg": {
+    "providerId": "tt0107290",
+    "url": "https://images.metahub.space/poster/small/tt0107290/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt0107290.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "79c2600a812a4cc7ce907b24b8d341cd7e73b3daa617d87055f413827925525e",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt0119567.jpg": {
+    "providerId": "tt0119567",
+    "url": "https://images.metahub.space/poster/small/tt0119567/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt0119567.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "89b9c21d876e6d5fb95726cb71f2f53f253c6ba0d1dcbf625ecf17317d755861",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt4881806.jpg": {
+    "providerId": "tt4881806",
+    "url": "https://images.metahub.space/poster/small/tt4881806/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt4881806.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "d5b3b9d259d82c04da8f5ff95a15bfa480fbea98017f048ec3307a7a2e4fa7f2",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt0163025.jpg": {
+    "providerId": "tt0163025",
+    "url": "https://images.metahub.space/poster/small/tt0163025/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt0163025.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "41185385e49bf29e6b83aa40067d2336ebd5dcac9e3acd33f2443683165799ab",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt0369610.jpg": {
+    "providerId": "tt0369610",
+    "url": "https://images.metahub.space/poster/small/tt0369610/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt0369610.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "b00298fe5fe5cc9d18bffbb40373a325c31dcd3fbea2d4b18b1012722d27c99f",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt8041270.jpg": {
+    "providerId": "tt8041270",
+    "url": "https://images.metahub.space/poster/small/tt8041270/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt8041270.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "d57aae1c11a0fda4efa96b4c8bf19d8bcfc700939dc006836a0c1fb3cff080db",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt29899148.jpg": {
+    "providerId": "tt29899148",
+    "url": "https://images.metahub.space/poster/small/tt29899148/img",
+    "source": "https://v3-cinemeta.strem.io/meta/series/tt29899148.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "e2839f5d99d5c4e679a47bbc0df16f50e71d4173e33c37444b54490c46e6212c",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt10436228.jpg": {
+    "providerId": "tt10436228",
+    "url": "https://images.metahub.space/poster/small/tt10436228/img",
+    "source": "https://v3-cinemeta.strem.io/meta/series/tt10436228.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "04bfea4d6950ef0b4c48174701cddaad4dbecc3fff3e5a5aca96f08b88a5e486",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt0256908.jpg": {
+    "providerId": "tt0256908",
+    "url": "https://images.metahub.space/poster/small/tt0256908/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt0256908.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "acb929d525cae855374038bef5ffbff144053946b33b069f9a12b457af07af1f",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt10872880.jpg": {
+    "providerId": "tt10872880",
+    "url": "https://images.metahub.space/poster/small/tt10872880/img",
+    "source": "https://v3-cinemeta.strem.io/meta/series/tt10872880.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "ee3f09a47ece40d8a9aafea3a4fea3f98cf331f924d0c86b2cda6ad49b600fd2",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "book-419956429.jpg": {
+    "providerId": "419956429",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication/v4/f6/ca/a2/f6caa237-bca5-6af0-0864-02922aeff1f8/9780375412202.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/the-lost-world/id419956429",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "564f2236749b15d220a2fa4a8971463eec71c53762d208a5e307999100b2a5bc",
+    "originalSize": [
+      402,
+      720
+    ]
+  },
+  "film-tt0254542.jpg": {
+    "providerId": "tt0254542",
+    "url": "https://live.metahub.space/poster/small/tt0254542/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt0254542.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "d70e7be6de2e05a048070a031e9e945234179eab505f3b4e4ea81d4349ede499",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt20857638.jpg": {
+    "providerId": "tt20857638",
+    "url": "https://live.metahub.space/poster/small/tt20857638/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt20857638.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "0ab95c9cc28f43788a9e9c8d1702191afa8c77149155eff299f44e45cf7a5ecc",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "book-522236288.jpg": {
+    "providerId": "522236288",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication124/v4/77/07/de/7707deb5-468f-4d16-2dfa-e68274d3d972/9780307763051.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/jurassic-park/id522236288",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "b48731a762ddb34056ccc1b34ee0573c1edb496ad522be88b2f140f19419f4e6",
+    "originalSize": [
+      505,
+      900
+    ]
+  },
+  "film-tt16368084.jpg": {
+    "providerId": "tt16368084",
+    "url": "https://live.metahub.space/poster/small/tt16368084/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt16368084.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "61377cf0cc41d30182687cc81a901af2b9aea356905dc124fcd99b17fcd6c462",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "film-tt37520402.jpg": {
+    "providerId": "tt37520402",
+    "url": "https://live.metahub.space/poster/small/tt37520402/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt37520402.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "d185adb73b58faf3030886b62aff794a1290472bc826379fb77aed57a970c4cc",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "book-965654125.jpg": {
+    "providerId": "965654125",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication1/v4/55/df/b9/55dfb94d-708a-1d64-d1a0-5d3f941f9da4/9780553536911.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/jurassic-world-special-edition-junior-novelization/id965654125",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "f11022d9ed92036b00e8943e1c7d524b82a51c38bd15b7229e19c405c7b175bf",
+    "originalSize": [
+      600,
+      888
+    ]
+  },
+  "book-1294049256.jpg": {
+    "providerId": "1294049256",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication118/v4/87/67/d1/8767d183-f9c9-f3ff-0aed-d1888249157a/9780525580713.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/jurassic-park-the-deluxe-novelization-jurassic-park/id1294049256",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "69460dc4071d2ef188c7a8855afb6d2d512b1ba2d46785eef3e796fc5ca6e4b6",
+    "originalSize": [
+      600,
+      865
+    ]
+  },
+  "film-tt0362841.jpg": {
+    "providerId": "tt0362841",
+    "url": "https://live.metahub.space/poster/small/tt0362841/img",
+    "source": "https://v3-cinemeta.strem.io/meta/movie/tt0362841.json",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "3d9fc7653063819ade1acf8eeb8174270f622e96d8e89ba1e54e70217a8d9211",
+    "originalSize": [
+      300,
+      450
+    ]
+  },
+  "book-6621189965.jpg": {
+    "providerId": "6621189965",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication221/v4/fa/2c/39/fa2c393c-04da-977f-2c3e-3b2d8b393ad3/9780593901410.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/chaos-theory-volume-two-the-junior-novelization/id6621189965",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "8361ccb29daab680caa63a0f4c387ec59e18688ba4db29393b72d9042a9c8e5b",
+    "originalSize": [
+      600,
+      883
+    ]
+  },
+  "book-1499290610.jpg": {
+    "providerId": "1499290610",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication124/v4/96/cc/85/96cc856b-6cf2-31ed-2e4d-0ca3b168681b/9780593303399.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/camp-cretaceous-volume-one-the-deluxe-junior/id1499290610",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "6afbf9e7cb136c664b54e5b48fe4fc733f38215fd26a8dc3188dc06631172585",
+    "originalSize": [
+      600,
+      889
+    ]
+  },
+  "book-1323714029.jpg": {
+    "providerId": "1323714029",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication115/v4/9b/15/f9/9b15f977-4373-007a-f3d0-8854472de9cb/9780525580775.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/jurassic-world-fallen-kingdom-the-junior-novelization/id1323714029",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "36e6acc66e2b2c02aca8a96d1a5cec93e52050801db921d44cfa663135670e3b",
+    "originalSize": [
+      600,
+      882
+    ]
+  },
+  "book-6474380980.jpg": {
+    "providerId": "6474380980",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/7b/58/8f/7b588f07-ecc4-1273-d99a-38127698cc12/9780593483107.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/chaos-theory-volume-one-the-junior-novelization/id6474380980",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "ffc50878df1c87e7f61e39625312206a8e381d1a1548b45ccb75a4668e8ac553",
+    "originalSize": [
+      600,
+      884
+    ]
+  },
+  "book-1591535029.jpg": {
+    "providerId": "1591535029",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication116/v4/7c/66/59/7c66599e-429f-4c01-cda1-3e9ad5dc3a4f/9780593310656.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/jurassic-world-dominion-the-junior-novelization/id1591535029",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "5c3a97e011cc92234dfe0b8d8efc8527e861ef94eb67278235193d69f92feecc",
+    "originalSize": [
+      600,
+      883
+    ]
+  },
+  "book-6740839598.jpg": {
+    "providerId": "6740839598",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/d2/6c/54/d26c5499-00ac-feb5-ae60-196ea32198ef/9798217032310.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/chaos-theory-volume-three-the-junior-novelization/id6740839598",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "2d9fa9af48cfeb3d3f5ac834cd0eb7124ce8663047c799c7c5115c430e9a030c",
+    "originalSize": [
+      600,
+      882
+    ]
+  },
+  "book-1536070020.jpg": {
+    "providerId": "1536070020",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication124/v4/f2/3d/d6/f23dd6a1-bffb-f6fe-cfbf-e05a9f715be8/9780525643920.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/camp-cretaceous-volume-two-the-deluxe-junior/id1536070020",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "0a5abaf01f8d1fd15d7963a0a849fd9e17be47e6c0a391557288e26afbf1a506",
+    "originalSize": [
+      600,
+      889
+    ]
+  },
+  "book-1585275555.jpg": {
+    "providerId": "1585275555",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication116/v4/1d/a8/c3/1da8c383-5029-cf59-4859-0a82b09f581b/9780593430712.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/camp-cretaceous-volume-four-the-deluxe-junior/id1585275555",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "51f3f70db3e165d7ebdff7d9b2a1168b9b8b511167fe432155d5f1ef44e94274",
+    "originalSize": [
+      600,
+      889
+    ]
+  },
+  "book-1536236947.jpg": {
+    "providerId": "1536236947",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication124/v4/34/f5/c0/34f5c074-8638-0653-a370-ac170d3e1ff5/9780593310281.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/camp-cretaceous-volume-three-the-deluxe-junior/id1536236947",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "0a65230204a3e395956e8a4a25f5a23f781ec13243f714995f3decd4f6418120",
+    "originalSize": [
+      600,
+      889
+    ]
+  },
+  "book-1323714268.jpg": {
+    "providerId": "1323714268",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication128/v4/b0/83/51/b0835127-e374-7d1e-4f77-f8f5c58c7206/9780525580737.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/the-evolution-of-claire-jurassic-world/id1323714268",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "d208707c27be194c055e5e91990d81d9eddb588ea6d7cbb91d9674b5d7e78638",
+    "originalSize": [
+      596,
+      900
+    ]
+  },
+  "book-6749725499.jpg": {
+    "providerId": "6749725499",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/a1/0c/a9/a10ca932-503a-beaf-7a31-352b69c98b80/9798217121199.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/chaos-theory-volume-four-the-junior-novelization/id6749725499",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "35dcbb9edd4c7e3f5be1cc27b2a437611e7b02bf9d1812ddb514695e9bfe0531",
+    "originalSize": [
+      600,
+      886
+    ]
+  },
+  "book-1610664048.jpg": {
+    "providerId": "1610664048",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication122/v4/a6/37/78/a6377889-3f78-ed3f-40da-9bc230716359/9780593380376.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/maisie-lockwood-adventures-2-the-yosemite-six/id1610664048",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "9fd8aa784ddd7a0967ff9d766c9e75445534342c197edf1ecae44e6230f1709a",
+    "originalSize": [
+      595,
+      900
+    ]
+  },
+  "book-965654048.jpg": {
+    "providerId": "965654048",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication5/v4/c1/63/57/c16357f5-ebe5-47ce-96cb-9801f7fba0e8/9780553536867.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/jurassic-world-dinosaur-field-guide-jurassic-world/id965654048",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "c7e6d4881a00f093dc0aa3baedc7986aa52975396b2b0e64f7368d7c44dc63a9",
+    "originalSize": [
+      600,
+      900
+    ]
+  },
+  "book-6466819592.jpg": {
+    "providerId": "6466819592",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/55/bf/97/55bf97be-34f0-d723-3e11-51e65669d325/9798886633320.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/mx/book/jurassic-park-the-official-script-book/id6466819592",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "0defdd40db45fcca752e5dcfc7becf6538dfcc3895e42c2ac36e48c1b0fb35aa",
+    "originalSize": [
+      600,
+      711
+    ]
+  },
+  "book-1591535408.jpg": {
+    "providerId": "1591535408",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Publication116/v4/03/26/ad/0326ad76-de56-b459-520b-6f8a62dfabe5/9780593373156.d.jpg/600x900bb.jpg",
+    "source": "https://books.apple.com/us/book/maisie-lockwood-adventures-1-off-the-grid-jurassic-world/id1591535408",
+    "size": [
+      400,
+      600
+    ],
+    "sha256": "d885eb23b7070120bf46d4934e3aeccd314ae1bdcd61fadb53dae3b3bbe2368e",
+    "originalSize": [
+      595,
+      900
+    ]
+  },
+  "season-tt10436228-1.jpg": {
+    "providerId": "tt10436228:1",
+    "url": "https://static.tvmaze.com/uploads/images/original_untouched/392/980900.jpg",
+    "source": "https://api.tvmaze.com/shows/42435/seasons",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "6f24e8503cf6f6a399ca3480f021f5fb11797c6e4ff421070e8692563c74ca80",
+    "originalSize": [
+      800,
+      1169
+    ]
+  },
+  "season-tt10436228-2.jpg": {
+    "providerId": "tt10436228:2",
+    "url": "https://static.tvmaze.com/uploads/images/original_untouched/392/980899.jpg",
+    "source": "https://api.tvmaze.com/shows/42435/seasons",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "12715ddd9604be9af5f5fa7c9d47781d9a96bb4f64202740c4b07fc35344f996",
+    "originalSize": [
+      2112,
+      3264
+    ]
+  },
+  "season-tt10436228-3.jpg": {
+    "providerId": "tt10436228:3",
+    "url": "https://static.tvmaze.com/uploads/images/original_untouched/392/980901.jpg",
+    "source": "https://api.tvmaze.com/shows/42435/seasons",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "db482b51edf52d61924f5e9f782fddc1063ba797baca695413f8be078eaec49e",
+    "originalSize": [
+      2000,
+      3091
+    ]
+  },
+  "season-tt10436228-4.jpg": {
+    "providerId": "tt10436228:4",
+    "url": "https://static.tvmaze.com/uploads/images/original_untouched/392/980898.jpg",
+    "source": "https://api.tvmaze.com/shows/42435/seasons",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "c49a48a561cb9eab660f821ddd673487c55c0dba7c556302fc1862480ec541e9",
+    "originalSize": [
+      2000,
+      3000
+    ]
+  },
+  "season-tt10436228-5.jpg": {
+    "providerId": "tt10436228:5",
+    "url": "https://static.tvmaze.com/uploads/images/original_untouched/417/1043708.jpg",
+    "source": "https://api.tvmaze.com/shows/42435/seasons",
+    "size": [
+      300,
+      450
+    ],
+    "sha256": "80921f61775cb7dd0bdc05192ec26d487d9acd74739990ae22e36e4610dd3c54",
+    "originalSize": [
+      2000,
+      3000
+    ]
+  },
+  "featured-smavD1fopZ8.jpg": {
+    "providerId": "smavD1fopZ8",
+    "url": "https://i.ytimg.com/vi/smavD1fopZ8/maxresdefault.jpg",
+    "source": "https://www.youtube.com/watch?v=smavD1fopZ8",
+    "size": [
+      1280,
+      720
+    ],
+    "sha256": "b1176fbda2d148e902967c3bbe5e63b81d329c5ba38a5fd25613695d6efd72ce",
+    "originalSize": [
+      1280,
+      720
+    ]
+  },
+  "season-tt29899148-1.jpg": {
+    "providerId": "tt29899148:1",
+    "url": "https://artworks.thetvdb.com/banners/v4/season/2089280/posters/6a7f513788821.jpg",
+    "source": "https://thetvdb.com/series/jurassic-world-chaos-theory/seasons/official/1",
+    "size": [
+      300,
+      450
+    ],
+    "originalSize": [
+      680,
+      1000
+    ],
+    "sha256": "a769f31668fc78be0f0b0d010f2ffc9a4584a845f40e967eec7d460bcf3382ba"
+  },
+  "season-tt29899148-2.jpg": {
+    "providerId": "tt29899148:2",
+    "url": "https://amblin.com/wp-content/uploads/2024/06/JWCT_s2_KeyArt_Oct17_4x5-819x1024.png",
+    "source": "https://amblin.com/tv/jurassic-world-chaos-theory/",
+    "size": [
+      300,
+      450
+    ],
+    "originalSize": [
+      819,
+      1024
+    ],
+    "sha256": "4f7f80d82acadcf40395f14378199d09194f128ee417f568365801ddce64505e"
+  },
+  "season-tt29899148-3.jpg": {
+    "providerId": "tt29899148:3",
+    "url": "https://amblin.com/wp-content/uploads/2024/06/JWCT-S3-Key-Art_11x17-662x1024.png",
+    "source": "https://amblin.com/tv/jurassic-world-chaos-theory/",
+    "size": [
+      300,
+      450
+    ],
+    "originalSize": [
+      662,
+      1024
+    ],
+    "sha256": "409d23098047fc91eddc1da51b57498776fe307eb5d4421e1b5047b5446c6711"
+  },
+  "season-tt29899148-4.jpg": {
+    "providerId": "tt29899148:4",
+    "url": "https://artworks.thetvdb.com/banners/v4/season/2194978/posters/6a7f5185515e3.jpg",
+    "source": "https://thetvdb.com/series/jurassic-world-chaos-theory/seasons/official/4",
+    "size": [
+      300,
+      450
+    ],
+    "originalSize": [
+      680,
+      1000
+    ],
+    "sha256": "f88e48309f70db0c647fcd33a7f5957b2fdda76f20600e1dddea91f0ca4ae54a"
+  }
+}

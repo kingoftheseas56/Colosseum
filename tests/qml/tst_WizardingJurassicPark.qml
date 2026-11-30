@@ -1,0 +1,96 @@
+import QtQuick
+import QtTest
+import "../../qml" as House
+
+Item {
+    id: harness
+    width: 1280
+    height: 720
+
+    House.WizardingWorldPage {
+        id: world
+        anchors.fill: parent
+        universeName: "Jurassic Park"
+        reducedMotion: true
+    }
+
+    SignalSpy { id: theatre; target: world; signalName: "watchRequested" }
+    SignalSpy { id: biblio; target: world; signalName: "bookRequested" }
+    SignalSpy { id: audio; target: world; signalName: "audioRequested" }
+    SignalSpy { id: featured; target: world; signalName: "trailerRequested" }
+    Component { id: artworkProbe; Image { asynchronous: false } }
+
+    TestCase {
+        name: "WizardingJurassicPark"
+        when: windowShown
+
+        function test_movieFirstAndExactCatalogues() {
+            verify(world.profile !== null)
+            compare(world.profile.order[0], "films")
+            compare(world.profile.order[world.profile.order.length - 1], "information")
+            compare(world.screenGroups.map(g => g.items.length), [3, 4])
+            compare(world.films.map(f => f.id), ["tt0107290", "tt0119567", "tt0163025", "tt0369610", "tt4881806", "tt8041270", "tt31036941"])
+            compare(world.episodeGroups.map(g => g.items.length), [5, 4])
+            compare(world.albums.length, 7)
+            compare(world.books.map(b => b.id), ["522236288", "419956429"])
+            compare(world.narration.name, "Scott Brick")
+            const season = world.episodeGroups[1].items[3]
+            theatre.clear()
+            world.activate(season)
+            compare(theatre.signalArguments[0][0].id, "tt29899148")
+            compare(theatre.signalArguments[0][0].requestedSeason, 4)
+            biblio.clear()
+            world.activate(world.books[1])
+            compare(biblio.signalArguments[0][0].id, "419956429")
+            audio.clear()
+            world.activate(world.albums[0])
+            compare(audio.signalArguments[0][0].browseId, "MPREb_TTd1AymO2ca")
+        }
+
+        function test_localArtworkAndFeatured() {
+            verify(world.profile !== null)
+            const entries = world.films.concat(world.episodes, world.albums, world.books, world.recordings,
+                ...world.shelves.map(g => g.items))
+            for (const entry of entries) {
+                const probe = createTemporaryObject(artworkProbe, world, { source: entry.cover })
+                verify(String(probe.source).startsWith("file:") || String(probe.source).startsWith("qrc:"), entry.title)
+                compare(probe.status, Image.Ready, entry.title)
+                probe.destroy()
+            }
+            compare(new Set(world.episodes.map(s => s.cover)).size, 9)
+            const trailer = findChild(world, "wizardingLatestTeaser")
+            verify(trailer !== null)
+            trailer.triggered()
+            compare(featured.signalArguments[0][0].videoId, "smavD1fopZ8")
+        }
+
+        function test_creditsAreOptInAndUsePageScroll() {
+            verify(world.profile !== null)
+            const section = findChild(world, "wizardingInformationSection")
+            const viewport = findChild(world, "wizardingScroll")
+            const credits = findChild(world, "universeFilmCredits")
+            compare(credits.visible, true)
+            compare(credits.color, "#000000")
+            verify(credits.implicitHeight > 390)
+            world.revealSection(section, false)
+            verify(viewport.contentY > 0)
+            const top = viewport.contentY
+            world.forceActiveFocus()
+            keyClick(Qt.Key_PageDown)
+            tryVerify(() => viewport.contentY > top)
+            wait(500)
+            world.revealSection(section, false)
+            const beforeWheel = viewport.contentY
+            mouseWheel(viewport, viewport.width / 2, 255, 0, -120)
+            tryVerify(() => viewport.contentY > beforeWheel)
+            const ground = findChild(world, "universeFilmCreditsGround")
+            compare(ground.width, harness.width)
+            harness.width = 420
+            tryVerify(() => credits.width < 420)
+            world.universeName = "Dune"
+            tryVerify(() => !findChild(world, "universeFilmCredits"))
+            world.universeName = "Jurassic Park"
+            harness.width = 1280
+        }
+    }
+}

@@ -2,6 +2,11 @@
 
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
+    "Jurassic Park": {
+        creator: "Michael Crichton",
+        synopsis: "An astonishing technique for recovering and cloning dinosaur DNA has been discovered. Creatures once extinct now roam Jurassic Park.",
+        sourceTitle: "Michael Crichton · Jurassic Park"
+    },
     "Harry Potter": { creator: "J. K. Rowling" },
     "Slow Horses": { creator: "Mick Herron" },
     "Percy Jackson": { creator: "Rick Riordan" },
