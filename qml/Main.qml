@@ -3205,22 +3205,40 @@ Window {
     // yt-dlp video player, without switching to Vinyl; Back returns to the page (Hemanth 2026-11-30).
     function openUniverseTrailer(video) {
         if (!video || !/^[A-Za-z0-9_-]{11}$/.test(String(video.videoId || ""))) return
-        if (!vinylEnabled || !vinylProfileActive || !win.vinylWorld || !win.vinylWorld.canEnterVinyl) return
+        if (!vinylEnabled || !vinylProfileActive) return
+        // The layer shows at once. Vinyl's player is built hidden on first use (it is not
+        // warmed at boot), so the clip starts when Vinyl is ready, never by switching to it.
         universeTrailer.invoker = win.activeFocusItem
         universeTrailer.title = String(video.title || "")
+        universeTrailer.pending = { videoId: video.videoId, title: video.title, cover: video.cover || "" }
         universeTrailer.active = true
+        universeTrailer.item.takeKeyboardFocus()
+        if (!win.vinylWorld) {
+            var found = false
+            for (var i = 0; i < openModes.count; ++i)
+                if (openModes.get(i).mode === "Vinyl") found = true
+            if (!found) openModes.append({ mode: "Vinyl" })
+        }
+        win.startPendingUniverseTrailer()
+    }
+    function startPendingUniverseTrailer() {
+        const video = universeTrailer.pending
+        if (!video || !universeTrailer.active || !win.vinylWorld || !win.vinylWorld.canEnterVinyl) return
+        universeTrailer.pending = null
         win.vinylWorld.trailerSurface = universeTrailer.item.surface
-        win.vinylWorld.session.playArtistVideo({ videoId: video.videoId, title: video.title,
-                                                 cover: video.cover || "" }, "", "")
+        win.vinylWorld.session.playArtistVideo(video, "", "")
+        // a freshly built Vinyl world may have taken focus; Back/Esc stay with the trailer
         universeTrailer.item.takeKeyboardFocus()
     }
     function closeUniverseTrailer() {
         if (!universeTrailer.active) return
+        const started = !universeTrailer.pending
+        universeTrailer.pending = null
         universeTrailer.active = false
         // the clip leaves nothing behind in Vinyl: no now-playing bar, no queue entry
         if (win.vinylWorld) {
             win.vinylWorld.trailerSurface = null
-            win.vinylWorld.session.clearQueue()
+            if (started) win.vinylWorld.session.clearQueue()
         }
         const invoker = universeTrailer.invoker
         universeTrailer.invoker = null
@@ -6972,6 +6990,23 @@ Window {
         active: false
         property string title: ""
         property var invoker: null
+        property var pending: null      // the clip waiting for Vinyl's player to be ready
+        // Vinyl's world finishes building, or becomes able to play
+        Connections {
+            target: win
+            function onVinylWorldChanged() { win.startPendingUniverseTrailer() }
+        }
+        Connections {
+            target: win.vinylWorld
+            ignoreUnknownSignals: true
+            function onCanEnterVinylChanged() { win.startPendingUniverseTrailer() }
+        }
+        // never a black screen forever: if Vinyl cannot play within 20 s, go back
+        Timer {
+            interval: 20000
+            running: universeTrailer.active && !!universeTrailer.pending
+            onTriggered: win.closeUniverseTrailer()
+        }
         sourceComponent: UniverseTrailerLayer {
             session: win.vinylWorld ? win.vinylWorld.session : null
             title: universeTrailer.title

@@ -154,7 +154,7 @@ const shell = {
 };
 shell.win = shell;
 vm.createContext(shell);
-for (const name of ['openUniverseAudio', 'openUniverseTrailer', 'closeUniverseTrailer', 'openUniverseVinyl', 'hasPendingUniverseVinyl', 'applyUniverseVinyl']) {
+for (const name of ['openUniverseAudio', 'openUniverseTrailer', 'startPendingUniverseTrailer', 'closeUniverseTrailer', 'openUniverseVinyl', 'hasPendingUniverseVinyl', 'applyUniverseVinyl']) {
   const declaration = main.match(new RegExp('^    function ' + name + '\\([^\\n]*\\n[\\s\\S]*?^    }', 'm'));
   assert.ok(declaration, 'missing Main route ' + name);
   vm.runInContext(declaration[0], shell);
@@ -205,7 +205,8 @@ shell.vinylProfileActive = true;
 shell.universeLayer = { parkedForVinyl: false, item: null };
 shell.vinylWorld.trailerSurface = null;
 shell.vinylWorld.session = { playArtistVideo: (record, artist, id) => played.push(record), clearQueue: () => cleared++ };
-shell.universeTrailer = { active: false, title: '', invoker: null,
+shell.vinylWorld.canEnterVinyl = true;
+shell.universeTrailer = { active: false, title: '', invoker: null, pending: null,
   get item() { return this.active ? { surface, takeKeyboardFocus() {} } : null } };
 shell.openWorld = medium => assert.fail('a trailer must not open ' + medium);
 shell.openUniverseTrailer({videoId: 'UrJmNU1GeMg', title: 'Percy Jackson trailer', cover: 'featured.jpg'});
@@ -217,6 +218,34 @@ shell.closeUniverseTrailer();
 assert.equal(shell.universeTrailer.active, false);
 assert.equal(shell.vinylWorld.trailerSurface, null);
 assert.equal(cleared, 1, 'the clip leaves nothing queued in Vinyl');
+// Vinyl not built yet (it is not warmed at boot): the layer opens at once, Vinyl is built
+// hidden, and the clip starts when Vinyl is ready, without ever switching to it
+const world = shell.vinylWorld;
+shell.vinylWorld = null;
+const appended = [];
+shell.openModes = { count: 0, get: () => null, append: entry => appended.push(entry.mode) };
+shell.openUniverseTrailer({videoId: 'UrJmNU1GeMg', title: 'Percy Jackson trailer', cover: 'featured.jpg'});
+assert.equal(shell.universeTrailer.active, true, 'the layer opens before Vinyl exists');
+assert.deepEqual(appended.slice(), ['Vinyl']);
+assert.equal(played.length, 1, 'nothing plays until Vinyl is ready');
+shell.vinylWorld = world;
+world.canEnterVinyl = false;
+shell.startPendingUniverseTrailer();
+assert.equal(played.length, 1, 'still waiting while Vinyl cannot play');
+world.canEnterVinyl = true;
+shell.startPendingUniverseTrailer();
+assert.equal(played.length, 2);
+assert.equal(world.trailerSurface, surface);
+shell.closeUniverseTrailer();
+assert.equal(cleared, 2);
+// closing before Vinyl was ready leaves Vinyl's queue alone
+shell.vinylWorld = null;
+shell.openUniverseTrailer({videoId: 'UrJmNU1GeMg', title: 'again'});
+shell.closeUniverseTrailer();
+shell.vinylWorld = world;
+shell.startPendingUniverseTrailer();
+assert.equal(played.length, 2, 'a cancelled pending clip never starts');
+assert.equal(cleared, 2, 'a clip that never started clears nothing');
 shell.openUniverseTrailer({videoId: 'bad', title: 'x'});
 assert.equal(shell.universeTrailer.active, false, 'only exact YouTube ids play');
 console.log('PASS: in-process roster/story/art refresh, exact identity, offline retained values and extension cache invalidation');

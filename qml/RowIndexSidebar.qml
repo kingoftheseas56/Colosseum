@@ -86,26 +86,62 @@ Item {
             names.push(String(rail.visibleRows[i].title || ""))
         return names.join("\n")
     }
+    function _targetTop(target) {
+        // mapToItem is not itself a binding dependency. Read every ancestor's
+        // geometry, including a Repeater shelf's containing Column.
+        for (var item = target; item && item !== rail.pageFlick.contentItem; item = item.parent) {
+            item.x
+            item.y
+            item.width
+            item.height
+            item.scale
+            item.rotation
+            item.transformOrigin
+        }
+        return target.mapToItem(rail.pageFlick.contentItem, 0, 0).y
+    }
+
+    // Cache mapped tops reactively, independently of the scroll position.
+    // Visit every target so a later row can move across the line on reflow.
+    readonly property var _rowTops: {
+        var tops = []
+        if (rail.pageFlick) {
+            for (var i = 0; i < rail.visibleRows.length; i++)
+                tops.push(rail._targetTop(rail.visibleRows[i].target))
+        }
+        return tops
+    }
+
+    // The scroll offset is the host's parking inset, not the reading line.
+    // Read a third of the way into the viewport, but never so far beyond the
+    // parking inset that clicking a short shelf immediately selects its successor.
+    readonly property real _readingInset: {
+        if (!rail.pageFlick)
+            return 0
+        var park = Math.max(0, rail.currentOffset)
+        var inset = Math.max(park, rail.pageFlick.height / 3)
+        for (var i = 1; i < rail._rowTops.length; i++) {
+            var gap = rail._rowTops[i] - rail._rowTops[i - 1]
+            if (gap > 0)
+                inset = Math.min(inset, park + Math.max(0, gap - Math.max(1, rail.currentEpsilon)))
+        }
+        return inset
+    }
+
     readonly property int currentIndex: {
-        if (!rail.pageFlick || rail.visibleRows.length === 0)
+        if (!rail.pageFlick || rail._rowTops.length === 0)
             return -1
-        var maxY = Math.max(0, rail.pageFlick.contentHeight - rail.pageFlick.height)
-        if (maxY > 0.5
-                && rail.pageFlick.contentY >= maxY - Math.max(0.5, rail.currentOffset))
-            return rail.visibleRows.length - 1
-        var line = rail.pageFlick.contentY + rail.currentOffset + rail.currentEpsilon
+        var flick = rail.pageFlick
+        var maxY = flick.originY + Math.max(0, flick.contentHeight - flick.height)
+        // Only force the final row at the actual end (subpixel rounding).
+        // The parking inset must not make the last row light up early.
+        if (maxY > flick.originY + 0.5 && flick.contentY >= maxY - 0.5)
+            return rail._rowTops.length - 1
+        var line = flick.contentY + rail._readingInset
         var current = 0
-        for (var i = 0; i < rail.visibleRows.length; i++) {
-            var target = rail.visibleRows[i].target
-            if (!target)
-                continue
-            target.y
-            target.height
-            var top = target.mapToItem(rail.pageFlick.contentItem, 0, 0).y
-            if (top <= line)
+        for (var i = 0; i < rail._rowTops.length; i++) {
+            if (rail._rowTops[i] <= line + 0.001)
                 current = i
-            else
-                break
         }
         return current
     }
