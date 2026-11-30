@@ -7,6 +7,7 @@ Button {
     property bool quiet: false
     property bool selected: false
     property bool centerContent: false
+    property bool solidSurface: false
     property string iconPath: ""
     property int iconSize: 18
     property string accessibleName: text
@@ -47,8 +48,12 @@ Button {
     }
     background: Rectangle {
         radius: skin.vaultControlRadius
-        color: control.primary ? skin.gold : control.down ? skin.glassHi : control.selected || control.hovered ? skin.glassHi : control.quiet ? "transparent" : skin.glassTint
-        border.width: control.visualFocus || !control.quiet ? 1 : 0
+        color: control.primary ? skin.gold
+             : control.solidSurface ? (control.down || control.selected || control.hovered ? skin.vaultSurfaceHi : skin.vaultSurface)
+             : control.down || control.selected || control.hovered ? skin.glassHi
+             : control.quiet ? "transparent" : skin.glassTint
+        border.width: control.visualFocus
+                      || (!control.quiet && !(control.solidSurface && control.primary)) ? 1 : 0
         border.color: control.visualFocus || control.selected ? skin.gold : skin.edge
         scale: control.down ? 0.97 : 1
         Behavior on color { ColorAnimation { duration: skin.vaultMotionDuration } }

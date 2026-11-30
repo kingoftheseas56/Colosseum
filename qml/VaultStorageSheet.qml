@@ -119,9 +119,11 @@ FocusScope {
                     font.pixelSize: theme.vaultSectionTitle
                     wrapMode: Text.Wrap
                 }
-                VaultLibraryButton {
+                SourceButton {
                     id: closeButton
                     objectName: "vaultSourcesClose"
+                    implicitWidth: implicitHeight
+                    horizontalPadding: 0
                     iconPath: root.pendingSource || root.editingIgnore
                               ? "../assets/icons/lucide/arrow-left.svg" : "../assets/icons/lucide/x.svg"
                     accessibleName: root.pendingSource || root.editingIgnore ? qsTr("Back to sources") : qsTr("Close sources")
@@ -142,18 +144,18 @@ FocusScope {
                 font.pixelSize: theme.vaultBody
             }
 
-            RowLayout {
+            Flow {
                 visible: !root.editingIgnore && !root.pendingSource
                 Layout.fillWidth: true
                 spacing: 8
-                VaultLibraryButton {
+                SourceButton {
                     objectName: "vaultSourcesAddFolder"
                     text: qsTr("Add folder")
                     iconPath: "../assets/icons/lucide/folder-open.svg"
                     primary: true
                     onClicked: root.addFolderRequested()
                 }
-                VaultLibraryButton {
+                SourceButton {
                     objectName: "vaultSourcesConnectServer"
                     text: qsTr("Connect a server")
                     onClicked: root.connectServerRequested()
@@ -214,14 +216,14 @@ FocusScope {
                         Flow {
                             Layout.fillWidth: true
                             spacing: 6
-                            VaultLibraryButton {
+                            SourceButton {
                                 objectName: "vaultSourcesRescan"
                                 text: qsTr("Rescan")
                                 implicitHeight: 34
                                 enabled: !root.adapter.busy && !folder.modelData.accessOff
                                 onClicked: root.adapter.rescan(folder.modelData.path)
                             }
-                            VaultLibraryButton {
+                            SourceButton {
                                 objectName: "vaultSourcesAllowAccess"
                                 text: qsTr("Allow access again")
                                 primary: true
@@ -229,7 +231,7 @@ FocusScope {
                                 visible: !!folder.modelData.accessOff
                                 onClicked: root.allowAccessRequested()
                             }
-                            VaultLibraryButton {
+                            SourceButton {
                                 objectName: "vaultSourcesEditFolder"
                                 text: qsTr("Choose files")
                                 implicitHeight: 34
@@ -237,7 +239,7 @@ FocusScope {
                                          && typeof root.adapter.library.openFolderSelection === "function"
                                 onClicked: root.editFolderRequested(folder.modelData.path)
                             }
-                            VaultLibraryButton {
+                            SourceButton {
                                 id: forgetButton
                                 objectName: "vaultSourcesForget"
                                 text: qsTr("Forget")
@@ -261,7 +263,7 @@ FocusScope {
                 }
             }
 
-            VaultLibraryButton {
+            SourceButton {
                 id: patternsButton
                 objectName: "vaultEditIgnorePatterns"
                 visible: !root.editingIgnore && !root.pendingSource
@@ -296,12 +298,12 @@ FocusScope {
             RowLayout {
                 visible: root.editingIgnore
                 Layout.alignment: Qt.AlignRight
-                VaultLibraryButton {
+                SourceButton {
                     objectName: "vaultCancelIgnorePatterns"
                     text: qsTr("Cancel")
                     onClicked: root.finishEditing()
                 }
-                VaultLibraryButton {
+                SourceButton {
                     objectName: "vaultSaveIgnorePatterns"
                     text: qsTr("Save patterns")
                     primary: true
@@ -342,13 +344,13 @@ FocusScope {
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignRight
-                    VaultLibraryButton {
+                    SourceButton {
                         id: cancelButton
                         objectName: "vaultCancelForgetSource"
                         text: qsTr("Cancel")
                         onClicked: root.cancelForget()
                     }
-                    VaultLibraryButton {
+                    SourceButton {
                         objectName: "vaultConfirmForgetSource"
                         text: qsTr("Forget source")
                         onClicked: {
@@ -361,6 +363,17 @@ FocusScope {
                 Item { Layout.fillHeight: true }
             }
         }
+    }
+
+    component SourceButton: VaultLibraryButton {
+        centerContent: true
+        solidSurface: true
+        horizontalPadding: 14
+        verticalPadding: 0
+        leftInset: 0
+        rightInset: 0
+        topInset: 0
+        bottomInset: 0
     }
 
     component SourceIdentity: RowLayout {
