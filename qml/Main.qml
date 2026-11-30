@@ -2315,14 +2315,15 @@ Window {
     //      `?p=<id>` is GetComics' permalink; ComicSeries.qml:531 feeds it to downloadIssue.
     //      d: { title, posts:[Number], year?, gcdId? } ----
     function openUniverseComicCatalogue(entry) {
+        const nativeCatalogueOnly = entry.nativeCatalogueOnly === true
         const rows = (entry.issueIds || []).map(issue => ({
             id: "gcd:" + issue.id, name: issue.title || entry.title,
             catalogueUrl: "https://www.comics.org/issue/" + issue.id + "/",
-            cover: "", collection: false
+            cover: "", collection: false, nativeCatalogueOnly
         })).filter(issue => /^gcd:\d+$/.test(issue.id))
         if (!rows.length)
             rows.push({ id: entry.id, name: entry.title, catalogueUrl: entry.catalogueUrl,
-                        cover: entry.cover || "", collection: true })
+                        cover: entry.cover || "", collection: true, nativeCatalogueOnly })
         westernLayer.baked = { gcdId: Number(entry.gcdId) || 0, packSeriesId: entry.id,
                                releases: rows, cover: entry.cover || "" }
         westernLayer.title = entry.title || ""

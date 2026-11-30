@@ -2,6 +2,16 @@
 
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
+    "Sherlock Holmes": {
+        creator: "Arthur Conan Doyle",
+        synopsis: "The complete collection of Sherlock Holmes’s adventures in crime, including all four novels and fifty-six short stories featuring Sir Arthur Conan Doyle’s classic hero.",
+        sourceTitle: "Penguin Random House · The Complete Sherlock Holmes",
+        catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg",
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
     "Jurassic Park": {
         creator: "Michael Crichton",
         filmPeople: [

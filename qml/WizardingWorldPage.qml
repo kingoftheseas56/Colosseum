@@ -100,7 +100,8 @@ FocusScope {
             const mark = names[catalogue.name]
             if (mark) return Qt.resolvedUrl("../assets/universes/information/" + mark + "-film-credit.svg")
         }
-        return catalogue.mark ? Qt.resolvedUrl(catalogue.mark) : ""
+        const override = root.informationData?.catalogueMarks?.[catalogue.name]
+        return override ? Qt.resolvedUrl(override) : (catalogue.mark ? Qt.resolvedUrl(catalogue.mark) : "")
     }
 
     function synopsisFor(information) {

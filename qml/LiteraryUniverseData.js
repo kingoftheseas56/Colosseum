@@ -1772,5 +1772,1911 @@ var profiles = {
             "trailer": "t5khm-VjEu4",
             "cover": "literary/studio-ghibli/featured-t5khm-VjEu4.jpg"
         }
+    },
+    "Sherlock Holmes": {
+        "title": "Sherlock Holmes",
+        "screenLabel": "Screen Adaptations",
+        "order": [
+            "novels",
+            "films",
+            "soundtracks",
+            "audiobooks",
+            "beyond",
+            "featured",
+            "information"
+        ],
+        "bookGroups": [
+            {
+                "title": "The Doyle Canon",
+                "items": [
+                    {
+                        "id": "395540660",
+                        "title": "A Study in Scarlet",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-395540660.jpg",
+                        "appleId": "395540660",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1887"
+                    },
+                    {
+                        "id": "395537209",
+                        "title": "The Sign of the Four",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-395537209.jpg",
+                        "appleId": "395537209",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1890"
+                    },
+                    {
+                        "id": "1070877076",
+                        "title": "The Adventures of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1070877076.jpg",
+                        "appleId": "1070877076",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1892"
+                    },
+                    {
+                        "id": "492292162",
+                        "title": "The Memoirs of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-492292162.jpg",
+                        "appleId": "492292162",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1894"
+                    },
+                    {
+                        "id": "496782692",
+                        "title": "The Hound of the Baskervilles",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-496782692.jpg",
+                        "appleId": "496782692",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1902"
+                    },
+                    {
+                        "id": "395539542",
+                        "title": "The Return of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-395539542.jpg",
+                        "appleId": "395539542",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1905"
+                    },
+                    {
+                        "id": "501906639",
+                        "title": "The Valley of Fear",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-501906639.jpg",
+                        "appleId": "501906639",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1915"
+                    },
+                    {
+                        "id": "498694520",
+                        "title": "His Last Bow",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-498694520.jpg",
+                        "appleId": "498694520",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1917"
+                    },
+                    {
+                        "id": "807489521",
+                        "title": "The Case-Book of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-807489521.jpg",
+                        "appleId": "807489521",
+                        "author": "Arthur Conan Doyle & W.W. Robson",
+                        "year": "1927"
+                    }
+                ]
+            }
+        ],
+        "screenGroups": [
+            {
+                "title": "Granada",
+                "items": [
+                    {
+                        "id": "tt0086661",
+                        "title": "The Adventures of Sherlock Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0086661.jpg",
+                        "seriesId": "tt0086661",
+                        "type": "series",
+                        "releaseInfo": "1984",
+                        "synopsis": "Sherlock Holmes and Dr Watson solve the mysteries of copper beeches, a Greek interpreter, the Norwood builder, a resident patient, the red-headed league, and one final problem."
+                    }
+                ]
+            },
+            {
+                "title": "BBC Sherlock",
+                "items": [
+                    {
+                        "id": "tt1475582:1",
+                        "title": "Sherlock · Season 1",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-1.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2010",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 1
+                    },
+                    {
+                        "id": "tt1475582:2",
+                        "title": "Sherlock · Season 2",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-2.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2012",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 2
+                    },
+                    {
+                        "id": "tt1475582:3",
+                        "title": "Sherlock · Season 3",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-3.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2014",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 3
+                    },
+                    {
+                        "id": "tt1475582:4",
+                        "title": "Sherlock · Season 4",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-4.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2017",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 4
+                    }
+                ]
+            },
+            {
+                "title": "Guy Ritchie",
+                "items": [
+                    {
+                        "id": "tt0988045",
+                        "title": "Sherlock Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0988045.jpg",
+                        "seriesId": "tt0988045",
+                        "type": "movie",
+                        "releaseInfo": "2009",
+                        "synopsis": "Detective Sherlock Holmes and his stalwart partner Watson engage in a battle of wits and brawn with a nemesis whose plot is a threat to all of England."
+                    },
+                    {
+                        "id": "tt1515091",
+                        "title": "Sherlock Holmes: A Game of Shadows",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt1515091.jpg",
+                        "seriesId": "tt1515091",
+                        "type": "movie",
+                        "releaseInfo": "2011",
+                        "synopsis": "Detective Sherlock Holmes is on the trail of criminal mastermind Professor Moriarty, who is carrying out a string of random crimes across Europe."
+                    }
+                ]
+            }
+        ],
+        "albumGroups": [
+            {
+                "title": "Granada",
+                "items": [
+                    {
+                        "id": "MPREb_QjvQizHeWbz",
+                        "title": "Sherlock Holmes (Original TV Soundtrack) (2024 DigiMIX)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_QjvQizHeWbz.jpg",
+                        "browseId": "MPREb_QjvQizHeWbz",
+                        "artists": [
+                            "Patrick Gowers"
+                        ],
+                        "year": ""
+                    }
+                ]
+            },
+            {
+                "title": "BBC Sherlock",
+                "items": [
+                    {
+                        "id": "MPREb_mEKI5iSmVWB",
+                        "title": "Sherlock (Soundtrack from the TV series)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_mEKI5iSmVWB.jpg",
+                        "browseId": "MPREb_mEKI5iSmVWB",
+                        "artists": [
+                            "David Arnold",
+                            "Michael Price"
+                        ],
+                        "year": "2012"
+                    },
+                    {
+                        "id": "MPREb_QdalvAQMADU",
+                        "title": "Sherlock - Series 2 (Soundtrack from the TV Series)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_QdalvAQMADU.jpg",
+                        "browseId": "MPREb_QdalvAQMADU",
+                        "artists": [
+                            "David Arnold",
+                            "Michael Price"
+                        ],
+                        "year": "2012"
+                    },
+                    {
+                        "id": "MPREb_YdSIdukj1ps",
+                        "title": "Sherlock: Music from Series 3 (Original Television Soundtrack)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_YdSIdukj1ps.jpg",
+                        "browseId": "MPREb_YdSIdukj1ps",
+                        "artists": [
+                            "David Arnold",
+                            "Michael Price"
+                        ],
+                        "year": "2014"
+                    },
+                    {
+                        "id": "MPREb_NEr8LOWWJ00",
+                        "title": "Sherlock: The Abominable Bride (Original Television Soundtrack)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_NEr8LOWWJ00.jpg",
+                        "browseId": "MPREb_NEr8LOWWJ00",
+                        "artists": [
+                            "David Arnold",
+                            "Michael Price"
+                        ],
+                        "year": "2017"
+                    },
+                    {
+                        "id": "MPREb_ZasWdmBl5fw",
+                        "title": "Sherlock Series 4 (Original Television Soundtrack)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_ZasWdmBl5fw.jpg",
+                        "browseId": "MPREb_ZasWdmBl5fw",
+                        "artists": [
+                            "David Arnold",
+                            "Michael Price"
+                        ],
+                        "year": ""
+                    }
+                ]
+            },
+            {
+                "title": "Guy Ritchie",
+                "items": [
+                    {
+                        "id": "MPREb_cDh7XNoXfXz",
+                        "title": "Sherlock Holmes (Original Motion Picture Soundtrack)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_cDh7XNoXfXz.jpg",
+                        "browseId": "MPREb_cDh7XNoXfXz",
+                        "artists": [
+                            "Hans Zimmer"
+                        ],
+                        "year": "2010"
+                    },
+                    {
+                        "id": "MPREb_Ie05zEMDin7",
+                        "title": "Sherlock Holmes: A Game of Shadows (Original Motion Picture Soundtrack)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_Ie05zEMDin7.jpg",
+                        "browseId": "MPREb_Ie05zEMDin7",
+                        "artists": [
+                            "Hans Zimmer"
+                        ],
+                        "year": "2011"
+                    }
+                ]
+            }
+        ],
+        "recordings": [
+            {
+                "id": "audiosilo:a-study-in-scarlet-a-sherlock-holmes-mystery-unabridged:ben-werling-2023",
+                "title": "A Study in Scarlet",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-a-study-in-scarlet-a-sherlock-holmes-mystery-unabridged-ben-werling-2023.jpg",
+                "workId": "a-study-in-scarlet-a-sherlock-holmes-mystery-unabridged",
+                "recordingId": "ben-werling-2023",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 242,
+                "date": "2023-03-17",
+                "year": "2023",
+                "synopsis": "Soundcraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:the-sign-of-the-four-soundcraft-audiobooks:ben-werling-2023",
+                "title": "The Sign of the Four",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-sign-of-the-four-soundcraft-audiobooks-ben-werling-2023.jpg",
+                "workId": "the-sign-of-the-four-soundcraft-audiobooks",
+                "recordingId": "ben-werling-2023",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 237,
+                "date": "2023-01-01",
+                "year": "2023",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:the-adventures-of-sherlock-holmes:ben-werling-2023",
+                "title": "The Adventures of Sherlock Holmes",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-adventures-of-sherlock-holmes-ben-werling-2023.jpg",
+                "workId": "the-adventures-of-sherlock-holmes",
+                "recordingId": "ben-werling-2023",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 575,
+                "date": "2023-05-25",
+                "year": "2023",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:the-memoirs-of-sherlock-holmes:ben-werling-2024",
+                "title": "The Memoirs of Sherlock Holmes",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-memoirs-of-sherlock-holmes-ben-werling-2024.jpg",
+                "workId": "the-memoirs-of-sherlock-holmes",
+                "recordingId": "ben-werling-2024",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 533,
+                "date": "2024-03-01",
+                "year": "2024",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:the-hound-of-the-baskervilles:ben-werling-2024",
+                "title": "The Hound of the Baskervilles",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-hound-of-the-baskervilles-ben-werling-2024.jpg",
+                "workId": "the-hound-of-the-baskervilles",
+                "recordingId": "ben-werling-2024",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 322,
+                "date": "2024-05-14",
+                "year": "2024",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:return-of-sherlock-holmes:ben-werling-2025",
+                "title": "The Return of Sherlock Holmes",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-return-of-sherlock-holmes-ben-werling-2025.jpg",
+                "workId": "return-of-sherlock-holmes",
+                "recordingId": "ben-werling-2025",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 638,
+                "date": "2025-01-06",
+                "year": "2025",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:the-valley-of-fear:ben-werling-2025",
+                "title": "The Valley of Fear",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-valley-of-fear-ben-werling-2025.jpg",
+                "workId": "the-valley-of-fear",
+                "recordingId": "ben-werling-2025",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 327,
+                "date": "2025-06-24",
+                "year": "2025",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:his-last-bow:ben-werling-2026",
+                "title": "His Last Bow",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-his-last-bow-ben-werling-2026.jpg",
+                "workId": "his-last-bow",
+                "recordingId": "ben-werling-2026",
+                "author": "Arthur Conan Doyle, Bert Coules",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 346,
+                "date": "2026-01-29",
+                "year": "2026",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:the-case-book-of-sherlock-holmes:ben-werling-2022",
+                "title": "The Case-Book of Sherlock Holmes",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-case-book-of-sherlock-holmes-ben-werling-2022.jpg",
+                "workId": "the-case-book-of-sherlock-holmes",
+                "recordingId": "ben-werling-2022",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                "runtime": 474,
+                "date": "2022-12-12",
+                "year": "2022",
+                "synopsis": "SoundCraft Audiobooks",
+                "editionKeys": [
+                    "soundcraft"
+                ]
+            },
+            {
+                "id": "audiosilo:the-adventures-of-sherlock-holmes:david-clarke",
+                "title": "The Adventures of Sherlock Holmes",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-adventures-of-sherlock-holmes-david-clarke.jpg",
+                "workId": "the-adventures-of-sherlock-holmes",
+                "recordingId": "david-clarke",
+                "author": "Arthur Conan Doyle",
+                "narrator": "David Clarke",
+                "runtime": 656,
+                "date": "",
+                "year": "",
+                "synopsis": "LibriVox",
+                "editionKeys": [
+                    "clarke"
+                ]
+            },
+            {
+                "id": "audiosilo:the-memoirs-of-sherlock-holmes:david-clarke",
+                "title": "The Memoirs of Sherlock Holmes",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-memoirs-of-sherlock-holmes-david-clarke.jpg",
+                "workId": "the-memoirs-of-sherlock-holmes",
+                "recordingId": "david-clarke",
+                "author": "Arthur Conan Doyle",
+                "narrator": "David Clarke",
+                "runtime": 533,
+                "date": "",
+                "year": "",
+                "synopsis": "LibriVox",
+                "editionKeys": [
+                    "clarke"
+                ]
+            },
+            {
+                "id": "audiosilo:the-adventures-of-sherlock-holmes:derek-jacobi-2009",
+                "title": "The Adventures of Sherlock Holmes",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-adventures-of-sherlock-holmes-derek-jacobi-2009.jpg",
+                "workId": "the-adventures-of-sherlock-holmes",
+                "recordingId": "derek-jacobi-2009",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Derek Jacobi",
+                "runtime": 664,
+                "date": "2009-09-08",
+                "year": "2009",
+                "synopsis": "Audible Studios",
+                "editionKeys": [
+                    "jacobi"
+                ]
+            },
+            {
+                "id": "audiosilo:sherlock-holmes-the-definitive-collection:stephen-fry-2017",
+                "title": "Sherlock Holmes: The Definitive Collection",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-definitive-collection-stephen-fry-2017.jpg",
+                "workId": "sherlock-holmes-the-definitive-collection",
+                "recordingId": "stephen-fry-2017",
+                "author": "Arthur Conan Doyle, Stephen Fry",
+                "narrator": "Stephen Fry",
+                "runtime": 4317,
+                "date": "2017-02-27",
+                "year": "2017",
+                "synopsis": "Audible Studios",
+                "editionKeys": [
+                    "fry"
+                ]
+            },
+            {
+                "id": "audiosilo:the-complete-sherlock-holmes-the-heirloom-collection:simon-vance-2013",
+                "title": "The Complete Sherlock Holmes: The Heirloom Collection",
+                "medium": "audiobook",
+                "ratingSource": "AudioSilo",
+                "cover": "literary/sherlock-holmes/audio-the-complete-sherlock-holmes-the-heirloom-collection-simon-vance-2013.jpg",
+                "workId": "the-complete-sherlock-holmes-the-heirloom-collection",
+                "recordingId": "simon-vance-2013",
+                "author": "Arthur Conan Doyle",
+                "narrator": "Simon Vance",
+                "runtime": 3485,
+                "date": "2013",
+                "year": "2013",
+                "synopsis": "Brilliance Audio",
+                "editionKeys": [
+                    "vance"
+                ]
+            }
+        ],
+        "editions": [
+            {
+                "key": "soundcraft",
+                "name": "Ben Werling & cast",
+                "label": "SoundCraft",
+                "portrait": "literary/sherlock-holmes/audio-a-study-in-scarlet-a-sherlock-holmes-mystery-unabridged-ben-werling-2023.jpg"
+            },
+            {
+                "key": "clarke",
+                "name": "David Clarke",
+                "label": "LibriVox",
+                "portrait": "literary/sherlock-holmes/audio-the-adventures-of-sherlock-holmes-david-clarke.jpg"
+            },
+            {
+                "key": "jacobi",
+                "name": "Derek Jacobi",
+                "label": "Audible Studios",
+                "portrait": "literary/sherlock-holmes/audio-the-adventures-of-sherlock-holmes-derek-jacobi-2009.jpg"
+            },
+            {
+                "key": "fry",
+                "name": "Stephen Fry",
+                "label": "Definitive Collection",
+                "portrait": "literary/sherlock-holmes/audio-sherlock-holmes-the-definitive-collection-stephen-fry-2017.jpg"
+            },
+            {
+                "key": "vance",
+                "name": "Simon Vance",
+                "label": "Heirloom Collection",
+                "portrait": "literary/sherlock-holmes/audio-the-complete-sherlock-holmes-the-heirloom-collection-simon-vance-2013.jpg"
+            }
+        ],
+        "shelves": [
+            {
+                "title": "Basil Rathbone & Nigel Bruce",
+                "items": [
+                    {
+                        "id": "tt0031448",
+                        "title": "The Hound of the Baskervilles",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0031448.jpg",
+                        "seriesId": "tt0031448",
+                        "type": "movie",
+                        "releaseInfo": "1939",
+                        "synopsis": "Sherlock Holmes and Dr Watson investigate the legend of a supernatural hound, a beast that may be stalking a young heir on the fog-shrouded moorland that makes up his estate."
+                    },
+                    {
+                        "id": "tt0031022",
+                        "title": "The Adventures of Sherlock Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0031022.jpg",
+                        "seriesId": "tt0031022",
+                        "type": "movie",
+                        "releaseInfo": "1939",
+                        "synopsis": "The master sleuth hunts his archenemy, Professor Moriarty, who is planning the crime of the century."
+                    },
+                    {
+                        "id": "tt0035318",
+                        "title": "Sherlock Holmes and the Voice of Terror",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0035318.jpg",
+                        "seriesId": "tt0035318",
+                        "type": "movie",
+                        "releaseInfo": "1942",
+                        "synopsis": "When a German saboteur jeeringly predicts to the nation new depredations, via their radio \"Voice of Terror\", the Intelligence Inner Council summons Sherlock Holmes (Basil Rathbone) to help in the crisis."
+                    },
+                    {
+                        "id": "tt0035317",
+                        "title": "Sherlock Holmes and the Secret Weapon",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0035317.jpg",
+                        "seriesId": "tt0035317",
+                        "type": "movie",
+                        "releaseInfo": "1943",
+                        "synopsis": "Sherlock Holmes and Doctor Watson must protect a Swiss inventor of an advanced bomb sight from falling into German hands."
+                    },
+                    {
+                        "id": "tt0036348",
+                        "title": "Sherlock Holmes Faces Death",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0036348.jpg",
+                        "seriesId": "tt0036348",
+                        "type": "movie",
+                        "releaseInfo": "1943",
+                        "synopsis": "During WWII, several murders occur at a convalescent home where Dr. Watson has volunteered his services. He summons Holmes for help and the master detective proceeds to solve the crime from a long list of suspects including the ow..."
+                    },
+                    {
+                        "id": "tt0037303",
+                        "title": "The Spider Woman",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037303.jpg",
+                        "seriesId": "tt0037303",
+                        "type": "movie",
+                        "releaseInfo": "1944",
+                        "synopsis": "Sherlock Holmes investigates a series of so-called \"pajama suicides\". He knows the female villain behind them is as cunning as Moriarty and as venomous as a spider."
+                    },
+                    {
+                        "id": "tt0037248",
+                        "title": "The Scarlet Claw",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037248.jpg",
+                        "seriesId": "tt0037248",
+                        "type": "movie",
+                        "releaseInfo": "1944",
+                        "synopsis": "After a gentlewoman is found dead with her throat torn out, the villagers blame a supernatural monster. But Sherlock Holmes, who gets drawn into the case from nearby Quebec, suspects a human murderer."
+                    },
+                    {
+                        "id": "tt0037168",
+                        "title": "The Pearl of Death",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037168.jpg",
+                        "seriesId": "tt0037168",
+                        "type": "movie",
+                        "releaseInfo": "1944",
+                        "synopsis": "After a valuable pearl with a sinister reputation is stolen, Sherlock Holmes must investigate its link to a series of brutal murders."
+                    },
+                    {
+                        "id": "tt0037794",
+                        "title": "The House of Fear",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037794.jpg",
+                        "seriesId": "tt0037794",
+                        "type": "movie",
+                        "releaseInfo": "1945",
+                        "synopsis": "Sherlock Holmes investigates a series of deaths at a castle with each foretold by the delivery of orange pips to the victims."
+                    },
+                    {
+                        "id": "tt0038259",
+                        "title": "The Woman in Green",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0038259.jpg",
+                        "seriesId": "tt0038259",
+                        "type": "movie",
+                        "releaseInfo": "1945",
+                        "synopsis": "Sherlock Holmes investigates when young women around London turn up murdered."
+                    },
+                    {
+                        "id": "tt0038008",
+                        "title": "Pursuit to Algiers",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0038008.jpg",
+                        "seriesId": "tt0038008",
+                        "type": "movie",
+                        "releaseInfo": "1945",
+                        "synopsis": "Holmes is recruited to escort the heir to a European throne safely back to his homeland after his father's assassination."
+                    },
+                    {
+                        "id": "tt0039017",
+                        "title": "Terror by Night",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0039017.jpg",
+                        "seriesId": "tt0039017",
+                        "type": "movie",
+                        "releaseInfo": "1946",
+                        "synopsis": "When the fabled Star of Rhodesia diamond is stolen on a London to Edinburgh train and the son of its owner is murdered, Sherlock Holmes must discover which of his suspicious fellow passengers is responsible."
+                    },
+                    {
+                        "id": "tt0038494",
+                        "title": "Dressed to Kill",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0038494.jpg",
+                        "seriesId": "tt0038494",
+                        "type": "movie",
+                        "releaseInfo": "1946",
+                        "synopsis": "A trio of music boxes contains the hidden secret to riches, and a group of criminals will kill for them. In Vibrant Color."
+                    }
+                ],
+                "key": "rathbone",
+                "square": false
+            },
+            {
+                "title": "Enola Holmes",
+                "items": [
+                    {
+                        "id": "tt7846844",
+                        "title": "Enola Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt7846844.jpg",
+                        "seriesId": "tt7846844",
+                        "type": "movie",
+                        "releaseInfo": "2020",
+                        "synopsis": "When Enola Holmes, Sherlock's sister, discovers her mother is missing, she endeavors to find her, becoming a super-sleuth in her own right as she outwits her famous brother and unravels a dangerous conspiracy."
+                    },
+                    {
+                        "id": "tt14641788",
+                        "title": "Enola Holmes 2",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt14641788.jpg",
+                        "seriesId": "tt14641788",
+                        "type": "movie",
+                        "releaseInfo": "2022",
+                        "synopsis": "Now a detective-for-hire, Enola Holmes takes on her first official case to find a missing girl as the sparks of a dangerous conspiracy ignite a mystery that requires the help of friends - and Sherlock himself - to unravel."
+                    },
+                    {
+                        "id": "tt32278481",
+                        "title": "Enola Holmes 3",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt32278481.jpg",
+                        "seriesId": "tt32278481",
+                        "type": "movie",
+                        "releaseInfo": "2026",
+                        "synopsis": "Detective Enola Holmes heads to Malta, where her aspirations merge in her most complex and dangerous case yet."
+                    }
+                ],
+                "key": "enola",
+                "square": false
+            },
+            {
+                "title": "Other Screen Interpretations",
+                "items": [
+                    {
+                        "id": "tt2191671",
+                        "title": "Elementary",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt2191671.jpg",
+                        "seriesId": "tt2191671",
+                        "type": "series",
+                        "releaseInfo": "2012",
+                        "synopsis": "A crime-solving duo that cracks the NYPD's most impossible cases. Following his fall from grace in London, eccentric Sherlock escapes to New York where his father forces him to live with his worst nightmare--a sober companion, Dr...."
+                    },
+                    {
+                        "id": "tt3168230",
+                        "title": "Mr. Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt3168230.jpg",
+                        "seriesId": "tt3168230",
+                        "type": "movie",
+                        "releaseInfo": "2015",
+                        "synopsis": "An aged, retired Sherlock Holmes deals with dementia, as he tries to remember his final case, and a mysterious woman, whose memory haunts him. He also befriends a fan, the young son of his housekeeper, who wants him to work again."
+                    },
+                    {
+                        "id": "tt7755494",
+                        "title": "Miss Sherlock",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt7755494.jpg",
+                        "seriesId": "tt7755494",
+                        "type": "series",
+                        "releaseInfo": "2018",
+                        "synopsis": "Inspired by Sir Arthur Conan Doyle's classic literary characters, the series follows Dr. Wato-san Tachibana and Sara Shelly \"Sherlock\" Futaba, an eccentric police consultant who uses deduction to solve strange cases in modern-day ..."
+                    },
+                    {
+                        "id": "tt10893694",
+                        "title": "The Irregulars",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt10893694.jpg",
+                        "seriesId": "tt10893694",
+                        "type": "series",
+                        "releaseInfo": "2021",
+                        "synopsis": "Set in Victorian London, the series follows a gang of troubled street teens who are manipulated into solving crimes for the sinister Doctor Watson and his mysterious business partner, the elusive Sherlock Holmes."
+                    },
+                    {
+                        "id": "tt31322085",
+                        "title": "Sherlock & Daughter",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt31322085.jpg",
+                        "seriesId": "tt31322085",
+                        "type": "series",
+                        "releaseInfo": "2025",
+                        "synopsis": "Sherlock Holmes faces a sinister case risking friends' lives. American Amelia joins, seeking her father after her mother's murder. Despite differences, they solve a conspiracy and her mother's case."
+                    },
+                    {
+                        "id": "tt8599532",
+                        "title": "Young Sherlock",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt8599532.jpg",
+                        "seriesId": "tt8599532",
+                        "type": "series",
+                        "releaseInfo": "2026",
+                        "synopsis": "A disgraced, young Sherlock Holmes finds himself wrapped up in a murder case that threatens his liberty. His first ever case unravels a globe-trotting conspiracy, culminating in an explosive showdown that changes his life forever."
+                    },
+                    {
+                        "id": "tt42451288",
+                        "title": "The Death of Sherlock Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt42451288.jpg",
+                        "seriesId": "tt42451288",
+                        "type": "series",
+                        "releaseInfo": "2027",
+                        "synopsis": "A man, rescued half-dead from an icy mountain stream in the Bernese Alps, begins the search for his identity with no memory, and in doing so uncovers a bloody conspiracy."
+                    }
+                ],
+                "key": "other-screen",
+                "square": false
+            },
+            {
+                "title": "Animation",
+                "items": [
+                    {
+                        "id": "tt0088109",
+                        "title": "Sherlock Hound",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0088109.jpg",
+                        "seriesId": "tt0088109",
+                        "type": "series",
+                        "releaseInfo": "1984",
+                        "synopsis": "The adventures of the canine detective Sherlock Hound and his loyal companions Dr. Watson, Mrs. Hudson and Inspector Lestrade."
+                    },
+                    {
+                        "id": "tt12831098",
+                        "title": "Moriarty the Patriot",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt12831098.jpg",
+                        "seriesId": "tt12831098",
+                        "type": "series",
+                        "releaseInfo": "2020",
+                        "synopsis": "William James Moriarty lives as a regular noble while also being a consultant for the common folk to solve their problems. However, deep inside him lies a desire to destroy the current structure that dominates British society."
+                    },
+                    {
+                        "id": "tt0091149",
+                        "title": "The Great Mouse Detective",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0091149.jpg",
+                        "seriesId": "tt0091149",
+                        "type": "movie",
+                        "releaseInfo": "1986",
+                        "synopsis": "Basil, the rodent Sherlock Holmes, investigates the kidnapping of a toy maker and uncovers its link to his archenemy, Professor Ratigan."
+                    }
+                ],
+                "key": "animation",
+                "square": false
+            },
+            {
+                "title": "Documentaries",
+                "items": [
+                    {
+                        "id": "tt2632340",
+                        "title": "How Sherlock Changed the World",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt2632340.jpg",
+                        "seriesId": "tt2632340",
+                        "type": "movie",
+                        "releaseInfo": "2013",
+                        "synopsis": "Special reveals for the first time the astonishing impact that Holmes has had on the development of real criminal investigation and forensic techniques."
+                    }
+                ],
+                "key": "documentary",
+                "square": false
+            },
+            {
+                "title": "Young Sherlock Holmes · Andrew Lane",
+                "items": [
+                    {
+                        "id": "426351580",
+                        "title": "Death Cloud",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-426351580.jpg",
+                        "appleId": "426351580",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "426337265",
+                        "title": "Red Leech",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-426337265.jpg",
+                        "appleId": "426337265",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "441675922",
+                        "title": "Black Ice",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-441675922.jpg",
+                        "appleId": "441675922",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "480091600",
+                        "title": "Fire Storm",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-480091600.jpg",
+                        "appleId": "480091600",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "551907715",
+                        "title": "Snake Bite",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-551907715.jpg",
+                        "appleId": "551907715",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "702717552",
+                        "title": "Knife Edge",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-702717552.jpg",
+                        "appleId": "702717552",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "893068391",
+                        "title": "Stone Cold",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-893068391.jpg",
+                        "appleId": "893068391",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "1014320620",
+                        "title": "Night Break",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1014320620.jpg",
+                        "appleId": "1014320620",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "485508411",
+                        "title": "Young Sherlock Holmes: Bedlam: Short Reads",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-485508411.jpg",
+                        "appleId": "485508411",
+                        "author": "Andrew Lane",
+                        "year": "2011"
+                    }
+                ],
+                "key": "young-holmes-books",
+                "square": false
+            },
+            {
+                "title": "Continuation Novels",
+                "items": [
+                    {
+                        "id": "431730541",
+                        "title": "The House of Silk",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-431730541.jpg",
+                        "appleId": "431730541",
+                        "author": "Anthony Horowitz",
+                        "year": "2011"
+                    },
+                    {
+                        "id": "885044841",
+                        "title": "Moriarty",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-885044841.jpg",
+                        "appleId": "885044841",
+                        "author": "Anthony Horowitz",
+                        "year": "2014"
+                    },
+                    {
+                        "id": "1063531765",
+                        "title": "The House at Baker Street",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1063531765.jpg",
+                        "appleId": "1063531765",
+                        "author": "Michelle Birkby",
+                        "year": "2016"
+                    },
+                    {
+                        "id": "1138295019",
+                        "title": "The Women of Baker Street",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1138295019.jpg",
+                        "appleId": "1138295019",
+                        "author": "Michelle Birkby",
+                        "year": "2017"
+                    },
+                    {
+                        "id": "1195993655",
+                        "title": "The Perils of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1195993655.jpg",
+                        "appleId": "1195993655",
+                        "author": "Loren D. Estleman",
+                        "year": "2012"
+                    },
+                    {
+                        "id": "1196078620",
+                        "title": "Sons of Moriarty and More Stories of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1196078620.jpg",
+                        "appleId": "1196078620",
+                        "author": "Loren D. Estleman",
+                        "year": "2013"
+                    }
+                ],
+                "key": "continuations",
+                "square": false
+            },
+            {
+                "title": "Doyle & Companion Books",
+                "items": [
+                    {
+                        "id": "419950563",
+                        "title": "Sherlock Holmes: The Complete Novels and Stories, Volumes I and II",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-419950563.jpg",
+                        "appleId": "419950563",
+                        "author": "Arthur Conan Doyle",
+                        "year": ""
+                    },
+                    {
+                        "id": "1094988781",
+                        "title": "The Field Bazaar",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1094988781.jpg",
+                        "appleId": "1094988781",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1896"
+                    },
+                    {
+                        "id": "1225026030",
+                        "title": "How Watson Learned the Trick",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1225026030.jpg",
+                        "appleId": "1225026030",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1924"
+                    },
+                    {
+                        "id": "814041104",
+                        "title": "The Theatrical Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-814041104.jpg",
+                        "appleId": "814041104",
+                        "author": "Arthur Conan Doyle & William Gillette",
+                        "year": ""
+                    },
+                    {
+                        "id": "6751455181",
+                        "title": "Sherlock Holmes: A Drama in Four Acts",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-6751455181.jpg",
+                        "appleId": "6751455181",
+                        "author": "William Gillette & Arthur Conan Doyle & Rafat Allam (ebook record credit)",
+                        "year": "1899"
+                    },
+                    {
+                        "id": "6751455260",
+                        "title": "The Crown Diamond",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-6751455260.jpg",
+                        "appleId": "6751455260",
+                        "author": "Arthur Conan Doyle & Rafat Allam (ebook record credit)",
+                        "year": "1921"
+                    },
+                    {
+                        "id": "1151497627",
+                        "title": "Sherlock Holmes and the Disappearing Diamond",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1151497627.jpg",
+                        "appleId": "1151497627",
+                        "author": "Sam Hearn",
+                        "year": "2016"
+                    },
+                    {
+                        "id": "1489445219",
+                        "title": "The Art of Sherlock Holmes: West Palm Beach",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1489445219.jpg",
+                        "appleId": "1489445219",
+                        "author": "Various authors and artists",
+                        "year": "2019"
+                    },
+                    {
+                        "id": "6781305956",
+                        "title": "The Art of Sherlock Holmes: USA Edition 1",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-6781305956.jpg",
+                        "appleId": "6781305956",
+                        "author": "Various authors and artists",
+                        "year": ""
+                    },
+                    {
+                        "id": "1544224923",
+                        "title": "The Art of Sherlock Holmes: Global 1",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1544224923.jpg",
+                        "appleId": "1544224923",
+                        "author": "Various authors and artists",
+                        "year": "2020"
+                    },
+                    {
+                        "id": "1544224530",
+                        "title": "The Art of Sherlock Holmes: Global 2",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1544224530.jpg",
+                        "appleId": "1544224530",
+                        "author": "Various authors and artists",
+                        "year": "2020"
+                    }
+                ],
+                "key": "companion-books",
+                "square": false
+            },
+            {
+                "title": "Radio Dramas & Full-Cast Adaptations",
+                "items": [
+                    {
+                        "id": "audiosilo:sherlock-holmes-the-complete-bbc-collection:clive-merrison-2023",
+                        "title": "Sherlock Holmes: The Complete BBC Collection",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-complete-bbc-collection-clive-merrison-2023.jpg",
+                        "workId": "sherlock-holmes-the-complete-bbc-collection",
+                        "recordingId": "clive-merrison-2023",
+                        "author": "Bert Coules, Arthur Conan Doyle",
+                        "narrator": "Clive Merrison, Michael Williams, Brian Blessed, Judi Dench, Andrew Sachs, Robert Glenister, Harriet Walters, Full Cast",
+                        "runtime": 2914,
+                        "date": "2023",
+                        "year": "2023",
+                        "synopsis": "BBC Audio",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:the-further-adventures-of-sherlock-holmes:andrew-sachs-2018",
+                        "title": "The Further Adventures of Sherlock Holmes",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-the-further-adventures-of-sherlock-holmes-andrew-sachs-2018.jpg",
+                        "workId": "the-further-adventures-of-sherlock-holmes",
+                        "recordingId": "andrew-sachs-2018",
+                        "author": "Bert Coules",
+                        "narrator": "Andrew Sachs, Clive Merrison, Full Cast",
+                        "runtime": 708,
+                        "date": "2018-06-28",
+                        "year": "2018",
+                        "synopsis": "BBC Audio",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:the-adventures-of-sherlock-holmes:clive-merrison-2017",
+                        "title": "The Adventures of Sherlock Holmes",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-the-adventures-of-sherlock-holmes-clive-merrison-2017.jpg",
+                        "workId": "the-adventures-of-sherlock-holmes",
+                        "recordingId": "clive-merrison-2017",
+                        "author": "Arthur Conan Doyle",
+                        "narrator": "Clive Merrison, Full Cast, Michael Williams",
+                        "runtime": 524,
+                        "date": "2017-07-27",
+                        "year": "2017",
+                        "synopsis": "BBC Audio",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:return-of-sherlock-holmes:clive-merrison-2017",
+                        "title": "The Return of Sherlock Holmes",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-return-of-sherlock-holmes-clive-merrison-2017.jpg",
+                        "workId": "return-of-sherlock-holmes",
+                        "recordingId": "clive-merrison-2017",
+                        "author": "Arthur Conan Doyle",
+                        "narrator": "Clive Merrison, Full Cast, Michael Williams",
+                        "runtime": 525,
+                        "date": "2017-10-05",
+                        "year": "2017",
+                        "synopsis": "BBC Audio",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:his-last-bow:clive-merrison-2017",
+                        "title": "His Last Bow",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-his-last-bow-clive-merrison-2017.jpg",
+                        "workId": "his-last-bow",
+                        "recordingId": "clive-merrison-2017",
+                        "author": "Arthur Conan Doyle, Bert Coules",
+                        "narrator": "Clive Merrison, Full Cast, Michael Williams",
+                        "runtime": 352,
+                        "date": "2017-06-01",
+                        "year": "2017",
+                        "synopsis": "BBC Audio",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:the-case-book-of-sherlock-holmes:clive-merrison-2017",
+                        "title": "The Case-Book of Sherlock Holmes",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-the-case-book-of-sherlock-holmes-clive-merrison-2017.jpg",
+                        "workId": "the-case-book-of-sherlock-holmes",
+                        "recordingId": "clive-merrison-2017",
+                        "author": "Arthur Conan Doyle",
+                        "narrator": "Clive Merrison, Full Cast, Michael Williams",
+                        "runtime": 526,
+                        "date": "2017-07-27",
+                        "year": "2017",
+                        "synopsis": "BBC Audio",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:sherlock-holmes-the-final-problem-and-the-empty-house:alan-cox-2015",
+                        "title": "The Final Problem and The Empty House",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-final-problem-and-the-empty-house-alan-cox-2015.jpg",
+                        "workId": "sherlock-holmes-the-final-problem-and-the-empty-house",
+                        "recordingId": "alan-cox-2015",
+                        "author": "Arthur Conan Doyle, Nicholas Briggs",
+                        "narrator": "Alan Cox, Beth Chalmers, John Banks, Nicholas Briggs, Richard Earl",
+                        "runtime": 146,
+                        "date": "2015-09-11",
+                        "year": "2015",
+                        "synopsis": "Big Finish Productions",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:sherlock-holmes-the-hound-of-the-baskervilles-dramatized:barnaby-edwards-2015",
+                        "title": "The Hound of the Baskervilles",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-hound-of-the-baskervilles-dramatized-barnaby-edwards-2015.jpg",
+                        "workId": "sherlock-holmes-the-hound-of-the-baskervilles-dramatized",
+                        "recordingId": "barnaby-edwards-2015",
+                        "author": "Arthur Conan Doyle, Richard Dinnick",
+                        "narrator": "Barnaby Edwards, John Banks, Nicholas Briggs, Richard Earl, Samuel Clemens",
+                        "runtime": 155,
+                        "date": "2015-09-21",
+                        "year": "2015",
+                        "synopsis": "Big Finish Productions",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:sherlock-holmes-the-reification-of-hans-gerber:nicholas-briggs-2011",
+                        "title": "The Reification of Hans Gerber",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-reification-of-hans-gerber-nicholas-briggs-2011.jpg",
+                        "workId": "sherlock-holmes-the-reification-of-hans-gerber",
+                        "recordingId": "nicholas-briggs-2011",
+                        "author": "George Mann",
+                        "narrator": "Nicholas Briggs, Richard Earl, James Albrecht, John Dorney, Andrew Havill, Terry Molloy, Dan Starkey, Rebecca Tanwen",
+                        "runtime": 151,
+                        "date": "2011",
+                        "year": "2011",
+                        "synopsis": "Big Finish",
+                        "editionKeys": []
+                    }
+                ],
+                "key": "radio-dramas",
+                "square": true
+            },
+            {
+                "title": "Companion Audiobooks",
+                "items": [
+                    {
+                        "id": "audiosilo:the-best-of-sherlock-holmes-volume-ii:ben-werling-2025",
+                        "title": "The Best of Sherlock Holmes, Volume II",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-the-best-of-sherlock-holmes-volume-ii-ben-werling-2025.jpg",
+                        "workId": "the-best-of-sherlock-holmes-volume-ii",
+                        "recordingId": "ben-werling-2025",
+                        "author": "Arthur Conan Doyle",
+                        "narrator": "Ben Werling, Kevin Theis, Sara Nichols",
+                        "runtime": 1488,
+                        "date": "2025",
+                        "year": "2025",
+                        "synopsis": "SoundCraft Audiobooks",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:sherlock-holmes-the-speckled-band-dramatized:jane-goddard-2015",
+                        "title": "The Speckled Band",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-speckled-band-dramatized-jane-goddard-2015.jpg",
+                        "workId": "sherlock-holmes-the-speckled-band-dramatized",
+                        "recordingId": "jane-goddard-2015",
+                        "author": "Arthur Conan Doyle",
+                        "narrator": "Jane Goddard, Nicholas Briggs, Richard Earl",
+                        "runtime": 60,
+                        "date": "2015-08-24",
+                        "year": "2015",
+                        "synopsis": "Big Finish Productions",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:the-house-of-silk:derek-jacobi-2011",
+                        "title": "The House of Silk",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-the-house-of-silk-derek-jacobi-2011.jpg",
+                        "workId": "the-house-of-silk",
+                        "recordingId": "derek-jacobi-2011",
+                        "author": "Anthony Horowitz",
+                        "narrator": "Derek Jacobi",
+                        "runtime": 642,
+                        "date": "2011",
+                        "year": "2011",
+                        "synopsis": "Hachette Audio",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:the-house-of-silk-a-sherlock-holmes-novel-booktrack-edition:derek-jacobi-2018",
+                        "title": "The House of Silk: Booktrack Edition",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-the-house-of-silk-a-sherlock-holmes-novel-booktrack-edition-derek-jacobi-2018.jpg",
+                        "workId": "the-house-of-silk-a-sherlock-holmes-novel-booktrack-edition",
+                        "recordingId": "derek-jacobi-2018",
+                        "author": "Anthony Horowitz",
+                        "narrator": "Derek Jacobi",
+                        "runtime": 623,
+                        "date": "2018-09-14",
+                        "year": "2018",
+                        "synopsis": "Little, Brown & Company",
+                        "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:moriarty-sherlock-holmes-horowitz-book-2:julian-rhind-tutt-2014",
+                        "title": "Moriarty",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-moriarty-sherlock-holmes-horowitz-book-2-julian-rhind-tutt-2014.jpg",
+                        "workId": "moriarty-sherlock-holmes-horowitz-book-2",
+                        "recordingId": "julian-rhind-tutt-2014",
+                        "author": "Anthony Horowitz",
+                        "narrator": "Julian Rhind-Tutt",
+                        "runtime": 597,
+                        "date": "2014",
+                        "year": "2014",
+                        "synopsis": "HarperAudio",
+                        "editionKeys": []
+                    }
+                ],
+                "key": "companion-audio",
+                "square": true
+            },
+            {
+                "title": "Comics",
+                "items": [
+                    {
+                        "id": "gcd:36141",
+                        "gcdId": 36141,
+                        "title": "The Trial of Sherlock Holmes",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/36141/",
+                        "cover": "literary/sherlock-holmes/comic-36141.jpg",
+                        "issueIds": [
+                            {
+                                "id": "643441",
+                                "title": "The Trial of Sherlock Holmes #2"
+                            },
+                            {
+                                "id": "623626",
+                                "title": "The Trial of Sherlock Holmes #1"
+                            },
+                            {
+                                "id": "656033",
+                                "title": "The Trial of Sherlock Holmes #3"
+                            },
+                            {
+                                "id": "673922",
+                                "title": "The Trial of Sherlock Holmes #4"
+                            },
+                            {
+                                "id": "673923",
+                                "title": "The Trial of Sherlock Holmes #5"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2009"
+                    },
+                    {
+                        "id": "gcd:55671",
+                        "gcdId": 55671,
+                        "title": "Sherlock Holmes: Year One",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/55671/",
+                        "cover": "literary/sherlock-holmes/comic-55671.jpg",
+                        "issueIds": [
+                            {
+                                "id": "835007",
+                                "title": "Sherlock Holmes: Year One #4"
+                            },
+                            {
+                                "id": "806493",
+                                "title": "Sherlock Holmes: Year One #1"
+                            },
+                            {
+                                "id": "812236",
+                                "title": "Sherlock Holmes: Year One #2"
+                            },
+                            {
+                                "id": "815764",
+                                "title": "Sherlock Holmes: Year One #3"
+                            },
+                            {
+                                "id": "857297",
+                                "title": "Sherlock Holmes: Year One #5"
+                            },
+                            {
+                                "id": "875793",
+                                "title": "Sherlock Holmes: Year One #6"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2011"
+                    },
+                    {
+                        "id": "gcd:70394",
+                        "gcdId": 70394,
+                        "title": "Sherlock Holmes: The Liverpool Demon",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/70394/",
+                        "cover": "literary/sherlock-holmes/comic-70394.jpg",
+                        "issueIds": [
+                            {
+                                "id": "1079811",
+                                "title": "Sherlock Holmes: The Liverpool Demon #2"
+                            },
+                            {
+                                "id": "1038201",
+                                "title": "Sherlock Holmes: The Liverpool Demon #1"
+                            },
+                            {
+                                "id": "1096782",
+                                "title": "Sherlock Holmes: The Liverpool Demon #3"
+                            },
+                            {
+                                "id": "1108071",
+                                "title": "Sherlock Holmes: The Liverpool Demon #4"
+                            },
+                            {
+                                "id": "1120205",
+                                "title": "Sherlock Holmes: The Liverpool Demon #5"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2012"
+                    },
+                    {
+                        "id": "gcd:123949",
+                        "gcdId": 123949,
+                        "title": "Sherlock Holmes: The Vanishing Man",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/123949/",
+                        "cover": "literary/sherlock-holmes/comic-123949.jpg",
+                        "issueIds": [
+                            {
+                                "id": "1802244",
+                                "title": "Sherlock Holmes: The Vanishing Man #1"
+                            },
+                            {
+                                "id": "1814750",
+                                "title": "Sherlock Holmes: The Vanishing Man #2"
+                            },
+                            {
+                                "id": "1825112",
+                                "title": "Sherlock Holmes: The Vanishing Man #3"
+                            },
+                            {
+                                "id": "1836138",
+                                "title": "Sherlock Holmes: The Vanishing Man #4"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2018"
+                    },
+                    {
+                        "id": "gcd:40871",
+                        "gcdId": 40871,
+                        "title": "Victorian Undead",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/40871/",
+                        "cover": "literary/sherlock-holmes/comic-40871.jpg",
+                        "issueIds": [
+                            {
+                                "id": "691909",
+                                "title": "Victorian Undead #2"
+                            },
+                            {
+                                "id": "691908",
+                                "title": "Victorian Undead #1"
+                            },
+                            {
+                                "id": "705455",
+                                "title": "Victorian Undead #3"
+                            },
+                            {
+                                "id": "728279",
+                                "title": "Victorian Undead #4"
+                            },
+                            {
+                                "id": "739567",
+                                "title": "Victorian Undead #5"
+                            },
+                            {
+                                "id": "750756",
+                                "title": "Victorian Undead #6"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2010"
+                    },
+                    {
+                        "id": "gcd:62410",
+                        "gcdId": 62410,
+                        "title": "Moriarty",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/62410/",
+                        "cover": "literary/sherlock-holmes/comic-62410.jpg",
+                        "issueIds": [
+                            {
+                                "id": "904825",
+                                "title": "Moriarty #8"
+                            },
+                            {
+                                "id": "900484",
+                                "title": "Moriarty #1"
+                            },
+                            {
+                                "id": "900485",
+                                "title": "Moriarty #2"
+                            },
+                            {
+                                "id": "900486",
+                                "title": "Moriarty #3"
+                            },
+                            {
+                                "id": "900487",
+                                "title": "Moriarty #4"
+                            },
+                            {
+                                "id": "900488",
+                                "title": "Moriarty #5"
+                            },
+                            {
+                                "id": "900489",
+                                "title": "Moriarty #6"
+                            },
+                            {
+                                "id": "900497",
+                                "title": "Moriarty #7"
+                            },
+                            {
+                                "id": "920769",
+                                "title": "Moriarty #9"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2011"
+                    },
+                    {
+                        "id": "gcd:98150",
+                        "gcdId": 98150,
+                        "title": "The Baker Street Peculiars",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/98150/",
+                        "cover": "literary/sherlock-holmes/comic-98150.jpg",
+                        "issueIds": [
+                            {
+                                "id": "1542798",
+                                "title": "The Baker Street Peculiars #1"
+                            },
+                            {
+                                "id": "1553570",
+                                "title": "The Baker Street Peculiars #2"
+                            },
+                            {
+                                "id": "1570240",
+                                "title": "The Baker Street Peculiars #3"
+                            },
+                            {
+                                "id": "1579010",
+                                "title": "The Baker Street Peculiars #4"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2016"
+                    }
+                ],
+                "key": "comics",
+                "square": false
+            },
+            {
+                "title": "Collected Comics",
+                "items": [
+                    {
+                        "id": "gcd:92121",
+                        "gcdId": 92121,
+                        "title": "Sherlock Holmes vs. Harry Houdini",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/92121/",
+                        "cover": "literary/sherlock-holmes/comic-92121.jpg",
+                        "issueIds": [],
+                        "nativeCatalogueOnly": true,
+                        "year": "2015"
+                    },
+                    {
+                        "id": "gcd:137881",
+                        "gcdId": 137881,
+                        "title": "Sherlock Holmes: The Vanishing Man",
+                        "ratingSource": "Grand Comics Database",
+                        "medium": "comic",
+                        "catalogueUrl": "https://www.comics.org/series/137881/",
+                        "cover": "literary/sherlock-holmes/comic-137881.jpg",
+                        "issueIds": [
+                            {
+                                "id": "1814750",
+                                "title": "Sherlock Holmes: The Vanishing Man #2"
+                            },
+                            {
+                                "id": "1825112",
+                                "title": "Sherlock Holmes: The Vanishing Man #3"
+                            },
+                            {
+                                "id": "1836138",
+                                "title": "Sherlock Holmes: The Vanishing Man #4"
+                            }
+                        ],
+                        "nativeCatalogueOnly": true,
+                        "year": "2019"
+                    }
+                ],
+                "key": "collected-comics",
+                "square": false
+            },
+            {
+                "title": "Additional Scores",
+                "items": [
+                    {
+                        "id": "MPREb_cp0uQYkM4zf",
+                        "title": "Enola Holmes (Music from the Netflix Film)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_cp0uQYkM4zf.jpg",
+                        "browseId": "MPREb_cp0uQYkM4zf",
+                        "artists": [
+                            "Daniel Pemberton"
+                        ],
+                        "year": "2020"
+                    },
+                    {
+                        "id": "MPREb_7WGI3ZlHOSI",
+                        "title": "Enola Holmes 2 (Music from the Netflix Film)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_7WGI3ZlHOSI.jpg",
+                        "browseId": "MPREb_7WGI3ZlHOSI",
+                        "artists": [
+                            "Daniel Pemberton"
+                        ],
+                        "year": "2022"
+                    },
+                    {
+                        "id": "MPREb_8Mp4aVkKZGq",
+                        "title": "Enola Holmes 3 (Music from the Netflix Film)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_8Mp4aVkKZGq.jpg",
+                        "browseId": "MPREb_8Mp4aVkKZGq",
+                        "artists": [
+                            "Aaron May",
+                            "David Ridley"
+                        ],
+                        "year": "2026"
+                    },
+                    {
+                        "id": "MPREb_EE2EMky9pue",
+                        "title": "Young Sherlock (Prime Original Series Soundtrack)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_EE2EMky9pue.jpg",
+                        "browseId": "MPREb_EE2EMky9pue",
+                        "artists": [
+                            "Chris Benstead"
+                        ],
+                        "year": "2026"
+                    },
+                    {
+                        "id": "MPREb_yufGDZV4N5O",
+                        "title": "TV Animation MORIARTY THE PATRIOT Original Sound Track",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_yufGDZV4N5O.jpg",
+                        "browseId": "MPREb_yufGDZV4N5O",
+                        "artists": [
+                            "Asami Tachibana"
+                        ],
+                        "year": "2021"
+                    },
+                    {
+                        "id": "MPREb_ZIcSfNV9zxy",
+                        "title": "Sherlock Holmes (Classic Themes From 221B Baker Street)",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/album-MPREb_ZIcSfNV9zxy.jpg",
+                        "browseId": "MPREb_ZIcSfNV9zxy",
+                        "artists": [
+                            "Lanny Meyers"
+                        ],
+                        "year": "1996"
+                    }
+                ],
+                "key": "additional-scores",
+                "square": true
+            },
+            {
+                "title": "Moriarty the Patriot · Themes",
+                "items": [
+                    {
+                        "id": "hWPfPXLXF-o",
+                        "title": "DYING WISH",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/theme-hWPfPXLXF-o.jpg",
+                        "videoId": "hWPfPXLXF-o",
+                        "artists": [
+                            "Tasuku Hatanaka"
+                        ],
+                        "year": ""
+                    },
+                    {
+                        "id": "Xe9c85B9Uc8",
+                        "title": "ALPHA",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/theme-Xe9c85B9Uc8.jpg",
+                        "videoId": "Xe9c85B9Uc8",
+                        "artists": [
+                            "STEREO DIVE FOUNDATION"
+                        ],
+                        "year": ""
+                    },
+                    {
+                        "id": "Vq3zc1dcd9U",
+                        "title": "TWISTED HEARTS",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/theme-Vq3zc1dcd9U.jpg",
+                        "videoId": "Vq3zc1dcd9U",
+                        "artists": [
+                            "Tasuku Hatanaka"
+                        ],
+                        "year": ""
+                    },
+                    {
+                        "id": "D6n2rPCO238",
+                        "title": "OMEGA",
+                        "medium": "music",
+                        "ratingSource": "YouTube Music",
+                        "cover": "literary/sherlock-holmes/theme-D6n2rPCO238.jpg",
+                        "videoId": "D6n2rPCO238",
+                        "artists": [
+                            "STEREO DIVE FOUNDATION"
+                        ],
+                        "year": ""
+                    }
+                ],
+                "key": "anime-themes",
+                "square": true
+            }
+        ],
+        "gallery": [],
+        "facts": [],
+        "feature": {
+            "title": "Enola Holmes 3",
+            "credit": "Netflix",
+            "trailer": "n_pEJjq-9xQ",
+            "cover": "literary/sherlock-holmes/featured-enola-3.jpg"
+        }
     }
 };

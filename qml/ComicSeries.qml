@@ -821,6 +821,7 @@ Item {
                                         objectName: "comicReleaseRow_" + String(row.modelData.id || "")
                                         width: tableInner.width; height: 96
 
+                                        readonly property bool nativeCatalogueOnly: row.modelData.nativeCatalogueOnly === true
                                         readonly property bool catalogueOnly: !!row.modelData.catalogueUrl
                                         property string relId: String(row.modelData.id || "")
                                         property string dlState: "none"   // none|resolving|queued|downloading|extracting|done|error
@@ -848,6 +849,7 @@ Item {
                                             return bits.join(" · ")
                                         }
                                         function primary() {
+                                            if (row.nativeCatalogueOnly) return
                                             if (row.catalogueOnly) {
                                                 Qt.openUrlExternally(row.modelData.catalogueUrl)
                                                 return
@@ -901,7 +903,7 @@ Item {
                                             id: rowKeyboard
                                             anchors.fill: parent
                                             pointerEnabled: false
-                                            focusEnabled: row.dlState !== "dead"
+                                            focusEnabled: !row.nativeCatalogueOnly && row.dlState !== "dead"
                                             accessibleName: row.catalogueOnly ? qsTr("Open catalogue record for %1").arg(row.modelData.name)
                                                 : "Read " + String(row.modelData.name || "release")
                                             onTriggered: row.primary()
@@ -951,6 +953,7 @@ Item {
                                         // Transport state may change the helper text, never the user's intent.
                                         Item {
                                             id: readAction
+                                            visible: !row.nativeCatalogueOnly
                                             objectName: "comicReadAction_" + row.relId
                                             anchors.right: trailing.left; anchors.rightMargin: 10
                                             anchors.verticalCenter: parent.verticalCenter
@@ -1018,7 +1021,7 @@ Item {
                                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                                             color: Qt.rgba(1,1,1,0.05) }
                                         MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: true
-                                            cursorShape: row.dlState === "dead" ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                            cursorShape: row.nativeCatalogueOnly || row.dlState === "dead" ? Qt.ArrowCursor : Qt.PointingHandCursor
                                             onClicked: row.primary() }
                                     }
                                 }
