@@ -8,6 +8,7 @@ Item {
     required property url desktopCase
     required property url compactCase
     property bool reducedMotion: false
+    property bool useWorkAuthor: false
     property bool preserveCovers: false
     signal bookRequested(var book)
 
@@ -45,6 +46,7 @@ Item {
             title: book.modelData.title
             artwork: book.modelData.shelfCover || book.modelData.cover
             treatment: "book"
+            bookAuthor: root.useWorkAuthor ? (book.modelData.author || "") : "J.K. Rowling"
             fitArtwork: root.preserveCovers
             pageDepth: Math.min(14, Math.max(6, root.width * 0.013))
             restingAngle: [-5, -5.3, -4.7, -5, -4.5, -5.1, -4.8][index % 7]

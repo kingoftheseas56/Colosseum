@@ -175,6 +175,8 @@ Item {
         id: bookend
         required property string which
         required property url source
+        objectName: "universeThemeBookend_" + which
+        visible: String(source).length > 0
         readonly property bool front: root.face === "front"
         width: root.coverWidth
         height: root.coverHeight
@@ -247,5 +249,6 @@ Item {
         }
     }
 
+    function scrollToStart() { flick.contentX = 0 }
     function scrollToEnd() { flick.contentX = Math.max(0, flick.contentWidth - flick.width) }
 }
