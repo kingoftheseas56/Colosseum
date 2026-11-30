@@ -21,6 +21,7 @@ Item {
     property bool clearable: true             // an active filter shows an ✕ that resets it
     property string actionAccessibleName: "" // optional stable name for embedded keyboard action
     property Item focusReturn: null
+    property Item mouseFocusTarget: picker // neutral focus on pointer dismissal; Discover uses its wall
     // Lanista identity stem, world-namespaced by the host ("" = unnamed): <stem>Pill and
     // <stem>Option_<index>. Discover sidebar plan Slice 1 regression; the picker goes in Slice 3.
     property string automationName: ""
@@ -95,7 +96,10 @@ Item {
     }
 
     function openPopup(invoker) {
-        picker.focusReturn = invoker || pillAction
+        picker.focusReturn = invoker === null ? picker.mouseFocusTarget : invoker || pillAction
+        // Popup also remembers the pre-open focus item for outside dismissal.
+        if (invoker === null && picker.focusReturn && picker.focusReturn.visible && picker.focusReturn.enabled)
+            picker.focusReturn.forceActiveFocus(Qt.MouseFocusReason)
         picker.open = true
     }
     function closePopup(restoreFocus) {
@@ -103,7 +107,7 @@ Item {
         picker.open = false
         picker.focusReturn = null
         if (restoreFocus !== false && target)
-            Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(Qt.PopupFocusReason) })
+            Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(target === picker.mouseFocusTarget ? Qt.MouseFocusReason : Qt.PopupFocusReason) })
     }
     function togglePopup(invoker) {
         if (picker.open) picker.closePopup(true)
@@ -116,13 +120,14 @@ Item {
         picker.open = false
         picker.focusReturn = null
         picker.picked(key)
-        Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(Qt.PopupFocusReason) })
+        Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(target === picker.mouseFocusTarget ? Qt.MouseFocusReason : Qt.PopupFocusReason) })
     }
-    function clearSelection() {
+    function clearSelection(invoker) {
+        const target = invoker === null ? picker.mouseFocusTarget : pillAction
         picker.open = false
         picker.focusReturn = null
         picker.cleared()
-        Qt.callLater(function() { pillAction.forceActiveFocus(Qt.PopupFocusReason) })
+        Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(target === picker.mouseFocusTarget ? Qt.MouseFocusReason : Qt.PopupFocusReason) })
     }
 
     Theme { id: theme }
@@ -177,7 +182,7 @@ Item {
             objectName: picker.automationName.length ? picker.automationName + "Pill" : ""
             anchors.fill: parent
             hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: picker.togglePopup(pillAction)
+            onClicked: picker.togglePopup(null)
         }
         KeyboardAction {
             id: pillAction
@@ -202,7 +207,7 @@ Item {
             anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
             width: 36
             hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: picker.clearSelection()
+            onClicked: picker.clearSelection(null)
         }
         KeyboardAction {
             id: clearAction

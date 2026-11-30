@@ -329,18 +329,18 @@ Item {
         Qt.callLater(function() { menuList.forceActiveFocus(Qt.PopupFocusReason) })
     }
     function closeCatalogMenu(restoreFocus) {
-        const target = catalogFocusReturn
+        const target = catalogFocusReturn || wall
         catalogFocusReturn = null
         catalogMenuOpen = false
         if (restoreFocus !== false && target)
-            Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(Qt.PopupFocusReason) })
+            Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(target === wall ? Qt.MouseFocusReason : Qt.PopupFocusReason) })
     }
     function chooseCatalog(index) {
         if (index < 0 || index >= sourceCatalogs.length) return
-        const target = catalogFocusReturn || catalogAction
+        const target = catalogFocusReturn || wall
         catalogFocusReturn = null
         selectCatalog(sourceCatalogs[index].key)
-        Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(Qt.PopupFocusReason) })
+        Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(target === wall ? Qt.MouseFocusReason : Qt.PopupFocusReason) })
     }
 
     onVisibleChanged: if (visible && active && wall) wall.forceActiveFocus()
@@ -864,7 +864,7 @@ Item {
                 hoverEnabled: true
                 cursorShape: browser.categoryPickable ? Qt.PointingHandCursor : Qt.ArrowCursor
                 enabled: browser.categoryPickable
-                onClicked: browser.catalogMenuOpen ? browser.closeCatalogMenu(false) : browser.openCatalogMenu(catalogAction)
+                onClicked: browser.catalogMenuOpen ? browser.closeCatalogMenu(false) : browser.openCatalogMenu(null)
             }
             KeyboardAction {
                 id: catalogAction
@@ -995,6 +995,7 @@ Item {
         }
         DiscoverPicker {
             id: filterPicker
+            mouseFocusTarget: wall
             objectName: "discoverFilterPicker"
             automationName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverFilterPicker" : ""
             label: browser.filterPickerLabel
@@ -1003,7 +1004,8 @@ Item {
             currentKey: browser.filterKey.length ? (browser.filterGroup + browser._filterSep + browser.filterKey) : ""
             onPicked: (key) => browser._applyFilterKey(key)
             onCleared: browser.clearFilter()
-            onOpenChanged: if (open && browser.catalogMenuOpen) browser.closeCatalogMenu(true)
+            // The filter popup owns focus now; do not queue a return from the category menu.
+            onOpenChanged: if (open && browser.catalogMenuOpen) browser.closeCatalogMenu(false)
         }
     }
 

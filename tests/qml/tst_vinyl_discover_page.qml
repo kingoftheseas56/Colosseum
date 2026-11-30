@@ -79,6 +79,142 @@ TestCase {
         verify(index>=0,key+" must be offered by the title picker");
         browser.chooseCatalog(index);
     }
+    function categoryAction(trigger) {
+        var action = trigger.parent.children.find(child => child.accessibleName === "Choose category");
+        verify(action !== undefined && action !== null);
+        return action;
+    }
+    function test_mouse_category_choose_no_focus() {
+        var trigger = findChild(browser, "vinylDiscoverCategoryPicker");
+        verify(trigger !== null && trigger.visible && trigger.enabled);
+        var action = categoryAction(trigger);
+        mouseClick(trigger);
+        tryCompare(browser, "catalogMenuOpen", true);
+        var menu = findChild(browser, "discoverCatalogMenu");
+        var list = menu.children.find(child => child instanceof ListView);
+        tryCompare(list, "activeFocus", true);
+        var popular = findChild(menu, "vinylDiscoverCategory_popular");
+        verify(popular !== null && popular.visible);
+        mouseClick(popular);
+        tryCompare(browser, "catalogMenuOpen", false);
+        compare(last().options.list, "popular");
+        wait(50); // Allow the queued focus restoration to execute.
+        compare(action.activeFocus, false, "Mouse choice must not restore keyboard focus to the category action");
+    }
+    function test_mouse_category_outside_close_no_focus() {
+        var trigger = findChild(browser, "vinylDiscoverCategoryPicker");
+        verify(trigger !== null && trigger.visible && trigger.enabled);
+        var action = categoryAction(trigger);
+        mouseClick(trigger);
+        tryCompare(browser, "catalogMenuOpen", true);
+        var menu = findChild(browser, "discoverCatalogMenu");
+        var list = menu.children.find(child => child instanceof ListView);
+        tryCompare(list, "activeFocus", true);
+        mouseClick(browser, 20, 20);
+        tryCompare(browser, "catalogMenuOpen", false);
+        wait(50);
+        compare(action.activeFocus, false);
+    }
+    function test_keyboard_category_escape_restores_focus() {
+        var trigger = findChild(browser, "vinylDiscoverCategoryPicker");
+        verify(trigger !== null && trigger.visible && trigger.enabled);
+        var action = categoryAction(trigger);
+        action.forceActiveFocus(Qt.TabFocusReason);
+        tryCompare(action, "activeFocus", true);
+        keyClick(Qt.Key_Return);
+        tryCompare(browser, "catalogMenuOpen", true);
+        var menu = findChild(browser, "discoverCatalogMenu");
+        var list = menu.children.find(child => child instanceof ListView);
+        tryCompare(list, "activeFocus", true);
+        keyClick(Qt.Key_Escape);
+        tryCompare(browser, "catalogMenuOpen", false);
+        tryCompare(action, "activeFocus", true);
+    }
+    function test_keyboard_category_choose_restores_focus() {
+        var action = categoryAction(findChild(browser, "vinylDiscoverCategoryPicker"));
+        action.forceActiveFocus(Qt.TabFocusReason);
+        tryCompare(action, "activeFocus", true);
+        keyClick(Qt.Key_Return);
+        tryCompare(browser, "catalogMenuOpen", true);
+        var menu = findChild(browser, "discoverCatalogMenu");
+        var list = menu.children.find(child => child instanceof ListView);
+        tryCompare(list, "activeFocus", true);
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Return);
+        tryCompare(browser, "catalogMenuOpen", false);
+        compare(last().options.list, "popular");
+        tryCompare(action, "activeFocus", true);
+    }
+    function filterPart(suffix) {
+        var name = "vinylDiscoverFilterPicker" + suffix;
+        var part = findChild(filterPicker(), name) || findChild(test, name);
+        verify(part !== null && part !== undefined, name);
+        return part;
+    }
+    function openFilterWithMouse() {
+        var action = filterPart("Action");
+        action.forceActiveFocus(Qt.TabFocusReason);
+        tryCompare(action, "activeFocus", true);
+        mouseClick(filterPart("Pill"));
+        tryCompare(filterPicker(), "open", true);
+        var list = filterPart("List");
+        tryCompare(list, "activeFocus", true);
+        return list;
+    }
+    function test_mouse_filter_choose_no_focus() {
+        var list = openFilterWithMouse();
+        var index = filterPicker().options.findIndex(option => option.key === "Genre|pop");
+        verify(index >= 0);
+        tryVerify(() => list.itemAtIndex(index) !== null);
+        mouseClick(list.itemAtIndex(index));
+        tryCompare(filterPicker(), "open", false);
+        compare(last().options.genre, "pop");
+        wait(50);
+        compare(filterPart("Action").activeFocus, false);
+    }
+    function test_mouse_filter_outside_close_no_focus() {
+        openFilterWithMouse();
+        mouseClick(browser, 20, 20);
+        tryCompare(filterPicker(), "open", false);
+        compare(last().options.genre, "all");
+        wait(50);
+        compare(filterPart("Action").activeFocus, false);
+    }
+    function test_keyboard_filter_escape_restores_focus() {
+        var action = filterPart("Action");
+        action.forceActiveFocus(Qt.TabFocusReason);
+        tryCompare(action, "activeFocus", true);
+        keyClick(Qt.Key_Return);
+        tryCompare(filterPicker(), "open", true);
+        tryCompare(filterPart("List"), "activeFocus", true);
+        keyClick(Qt.Key_Escape);
+        tryCompare(filterPicker(), "open", false);
+        tryCompare(action, "activeFocus", true);
+    }
+    function test_keyboard_filter_choose_restores_focus() {
+        var action = filterPart("Action");
+        action.forceActiveFocus(Qt.TabFocusReason);
+        tryCompare(action, "activeFocus", true);
+        keyClick(Qt.Key_Return);
+        tryCompare(filterPicker(), "open", true);
+        tryCompare(filterPart("List"), "activeFocus", true);
+        keyClick(Qt.Key_Down);
+        keyClick(Qt.Key_Return);
+        tryCompare(filterPicker(), "open", false);
+        compare(last().options.genre, "pop");
+        tryCompare(action, "activeFocus", true);
+    }
+    function test_mouse_filter_clear_no_focus() {
+        pickGenre("pop");
+        var action = filterPart("Action");
+        action.forceActiveFocus(Qt.TabFocusReason);
+        tryCompare(action, "activeFocus", true);
+        var pill = filterPart("Pill");
+        mouseClick(pill, pill.width - 14, pill.height / 2);
+        compare(last().options.genre, "all");
+        wait(50);
+        compare(action.activeFocus, false);
+    }
     function test_one_source_and_raw_activation() {
         compare(browser.posterVisualProfile,"gallery");compare(browser.currentType,"songs");
         verify(findChild(browser,"vinylDiscoverWall").reuseItems);
