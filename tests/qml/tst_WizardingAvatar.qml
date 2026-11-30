@@ -147,6 +147,28 @@ Item {
             compare(world.feature.trailer, "nhdh962_ee0")
         }
 
+        function test_creditsSplitOriginalSeriesFromCatalogue() {
+            const show = findChild(world, "scenicOriginalShow")
+            const catalogue = findChild(world, "scenicCatalogue")
+            verify(!!show && !!catalogue)
+            verify(show.y < catalogue.y)
+            const jump = findChild(world, "wizardingIndexRow_informationAction")
+            verify(!!jump)
+            jump.triggered()
+            tryVerify(() => Math.abs(show.mapToItem(world, 0, 0).y - world.sectionOffset) < 2)
+            tryCompare(findChild(show, "scenicCreditArtwork"), "status", Image.Ready)
+            tryCompare(findChild(catalogue, "scenicCreditArtwork"), "status", Image.Ready)
+            verify(!findChild(world, "filmCreditPeople").visible)
+            verify(!findChild(world, "filmCreditMetadata").visible)
+            const groups = world.informationData.filmPeople
+            verify(groups.find(g => g.role === "Executive Producers").name.includes("Michael Dante DiMartino"))
+            verify(groups.some(g => g.name.includes("Nickelodeon")))
+            verify(groups.some(g => g.name.includes("Aaron Ehasz")))
+            const mark = findChild(catalogue, "scenicMarker_4")
+            verify(!!mark)
+            tryCompare(mark, "status", Image.Ready)
+        }
+
         function test_localArtworkAndMetadata() {
             verify(world.episodes.length > 0)
             const entries = world.episodes.concat(world.films, world.liveAction, world.books, world.comicWorks,
@@ -160,7 +182,7 @@ Item {
                 probe.destroy()
             }
             verify(world.filmCredits)
-            verify(world.informationData.filmPeople.some(p => p.name === "Bryan Konietzko"))
+            verify(world.informationData.filmPeople.some(p => p.name.includes("Bryan Konietzko")))
             verify(world.informationCatalogues.every(p => !!p.mark))
         }
     }

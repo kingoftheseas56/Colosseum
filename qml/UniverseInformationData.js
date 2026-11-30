@@ -4,14 +4,23 @@
 var worlds = {
     "Avatar: The Last Airbender": {
         creator: "Michael Dante DiMartino and Bryan Konietzko",
+        scenicCredits: {
+            art: "literary/avatar-the-last-airbender/credits-diptych.webp",
+            sourceWidth: 1182,
+            panelHeight: 665
+        },
         filmPeople: [
-            { role: "Created by", name: "Michael Dante DiMartino" },
-            { role: "Created by", name: "Bryan Konietzko" },
-            { role: "Original animated series score", name: "Jeremy Zuckerman" }
+            { role: "Executive Producers", name: "Michael Dante DiMartino\nBryan Konietzko" },
+            { role: "Head Writer", name: "Aaron Ehasz" },
+            { role: "Writers", name: "John O’Bryan · Elizabeth Welch Ehasz · Tim Hedrick" },
+            { role: "Original Score", name: "Jeremy Zuckerman" },
+            { role: "Production", name: "Nickelodeon Animation Studio" }
         ],
         synopsis: "After a century frozen in ice, young Avatar Aang journeys with friends to master the four elements and bring balance to a world at war with the Fire Nation.",
         sourceTitle: "Cinemeta · Avatar: The Last Airbender",
         catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg",
             "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
         }
     },

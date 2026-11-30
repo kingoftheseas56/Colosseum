@@ -96,7 +96,7 @@ FocusScope {
             (comics.series ? [comics.series] : []).concat(comics.volumes)) : []
 
     function catalogueMark(catalogue) {
-        if (filmCredits) {
+        if (filmCredits && !root.informationData?.scenicCredits) {
             const names = { "Apple Books": "apple-books", "AudioSilo": "audiosilo",
                 "YouTube Music": "youtubemusic", "Cinemeta": "cinemeta",
                 "MyAnimeList (MAL)": "myanimelist" }
@@ -869,6 +869,8 @@ FocusScope {
                         summary: root.informationSummary
                         sourceTitle: root.informationData?.sourceTitle || ""
                         catalogues: root.informationCatalogues
+                        scenic: root.informationData?.scenicCredits || null
+                        scenicArtwork: root.sagaAsset(scenic?.art)
                     }
                 }
                 SectionHeading { visible: !root.filmCredits; text: qsTr("Information") }
