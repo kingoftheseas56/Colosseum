@@ -260,6 +260,7 @@ class tst_account_onboarding : public QObject {
 private slots:
     void initTestCase();
 
+    void microsoftRequestsUseCanonicalDevicePlatform();
     void freshInstallSettlesIntoLocalOnly();
     void continueLocalCompletesOnboardingDurably();
     void rememberedLocalOnlyPreparesProfileOwnership();
@@ -285,6 +286,39 @@ private slots:
 void tst_account_onboarding::initTestCase() {
     qRegisterMetaType<AccountOperation>();
     qRegisterMetaType<AccountTransportReply>();
+}
+
+void tst_account_onboarding::microsoftRequestsUseCanonicalDevicePlatform() {
+#if defined(Q_OS_WIN)
+    const QString platform = QStringLiteral("windows");
+#elif defined(Q_OS_ANDROID)
+    const QString platform = QStringLiteral("android");
+#else
+    QSKIP("Microsoft account entry is supported on Windows and Android.");
+    const QString platform;
+#endif
+
+    ScopedEnvironmentVariable restore("COLOSSEUM_APPDATA_TAG");
+    ControllerFixture fixture;
+    DelayedAccountTransport transport;
+    AccountClient client(&transport);
+    AccountController controller(
+        &client, &fixture.credentials, fixture.deviceIdentity.get(),
+        fixture.bootstrap.get(), &fixture.secretSink);
+
+    controller.refreshMicrosoftAvailability();
+
+    QCOMPARE(transport.sendCount(), 1);
+    QCOMPARE(transport.request().path,
+             QStringLiteral("/v1/microsoft/availability?platform=") + platform);
+    transport.complete(okReply(200, {{QStringLiteral("available"), true}}));
+    QTRY_VERIFY(controller.microsoftAvailable());
+
+    controller.continueWithMicrosoft();
+
+    QCOMPARE(transport.sendCount(), 2);
+    QCOMPARE(transport.request().path, QStringLiteral("/v1/microsoft/start"));
+    QCOMPARE(transport.request().body.value(QStringLiteral("platform")).toString(), platform);
 }
 
 void tst_account_onboarding::freshInstallSettlesIntoLocalOnly() {

@@ -680,7 +680,7 @@ void AccountController::setGooglePasswordRequired(bool required) {
 void AccountController::refreshMicrosoftAvailability() {
     if (!accountFeaturesAvailable() || m_microsoftAvailable || m_microsoftAvailabilityPending)
         return;
-    const QString platform = devicePlatform();
+    const QString platform = devicePlatform().toLower();
     if (platform != QLatin1String("windows") && platform != QLatin1String("android"))
         return;
     m_microsoftAvailabilityPending = true;
@@ -720,7 +720,7 @@ void AccountController::beginMicrosoft(bool addingPassword, const QString &newPa
     track(m_client->startMicrosoft({
         {QStringLiteral("device_install_id"), deviceInstallId()},
         {QStringLiteral("device_label"), deviceLabel()},
-        {QStringLiteral("platform"), devicePlatform()},
+        {QStringLiteral("platform"), devicePlatform().toLower()},
     }, addingPassword));
 }
 
