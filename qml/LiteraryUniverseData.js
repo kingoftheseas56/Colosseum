@@ -1348,6 +1348,7 @@ var profiles = {
     },
     "Jurassic Park": {
         "title": "Jurassic Park",
+        "fillShelfWalls": true,
         "order": ["films", "soundtracks", "television", "novels", "audiobooks", "beyond", "featured", "information"],
         "informationStyle": "filmCredits",
         "screenLabel": "Films",
@@ -1516,6 +1517,7 @@ var profiles = {
     },
     "James Bond": {
         "title": "James Bond",
+        "fillShelfWalls": true,
         "informationStyle": "filmCredits",
         "order": ["films", "soundtracks", "novels", "information"],
         "screenLabel": "Films",
@@ -1658,6 +1660,7 @@ var profiles = {
     },
     "Studio Ghibli": {
         "title": "Studio Ghibli",
+        "fillShelfWalls": true,
         "informationStyle": "filmCredits",
         "order": ["films", "soundtracks", "beyond", "featured", "information"],
         "screenLabel": "Films",

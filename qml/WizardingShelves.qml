@@ -8,18 +8,20 @@ Item {
     required property var entries
     property bool available: true
     property bool reducedMotion: false
+    property bool fillWall: false
     property Component firstTile: null
     property string dividerTitle: ""
     property int dividerAfter: 8
     property string selectedId: ""
     signal itemRequested(var entry)
 
-    readonly property int columns: width <= 590 ? 2 : 4
+    readonly property int columns: width <= 590 ? 2
+        : (fillWall ? Math.max(4, Math.ceil((width - 2 * side + gap) / (251 + gap))) : 4)
     readonly property real gap: Math.min(7, Math.max(4, width * 0.0056))
     readonly property real side: Math.min(12, Math.max(8, width * 0.0093))
     readonly property real rail: Math.min(14, Math.max(9, width * 0.0105))
     readonly property real railGap: rail - Math.min(6, Math.max(4, width * 0.0045))
-    readonly property real tile: (width - 2 * side - (columns - 1) * gap) / columns
+    readonly property real tile: Math.max(0, (width - 2 * side - (columns - 1) * gap) / columns)
     readonly property int slots: entries.length + (firstTile ? 1 : 0)
     readonly property int rows: Math.ceil(slots / columns)
     readonly property int dividerRow: dividerTitle ? Math.ceil(dividerAfter / columns) : rows + 1

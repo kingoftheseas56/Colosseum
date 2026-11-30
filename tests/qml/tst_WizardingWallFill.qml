@@ -1,0 +1,105 @@
+import QtQuick
+import QtTest
+import "../../qml" as House
+
+Item {
+    id: harness
+    width: 1280
+    height: 720
+    House.WizardingWorldPage {
+        id: world
+        anchors.fill: parent
+        universeName: "James Bond"
+        reducedMotion: true
+    }
+
+    TestCase {
+        name: "WizardingWallFill"
+        when: windowShown
+
+        function section(name) {
+            return findChild(world, "wizarding" + name + "Section")
+        }
+
+        function test_alignedWalls_data() {
+            return [
+                { tag: "Bond", title: "James Bond" },
+                { tag: "Ghibli", title: "Studio Ghibli" },
+                { tag: "Jurassic", title: "Jurassic Park" }
+            ]
+        }
+
+        function test_alignedWalls(data) {
+            world.universeName = data.title
+            const rail = findChild(world, "wizardingIndexSidebar")
+            const films = section("Films")
+            const stage = findChild(films, "wizardingCinemaStage")
+            const rack = findChild(section("Soundtracks"), "wizardingSoundtrackRack")
+            verify(!!stage && !!rack)
+            try {
+                for (const size of [[1280, 720], [1920, 1080]]) {
+                    harness.width = size[0]
+                    harness.height = size[1]
+                    for (const collapsed of [false, true]) {
+                        rail.collapsed = collapsed
+                        wait(300)
+                        const width = films.width
+                        compare(stage.width, width)
+                        compare(rack.width, width)
+                        compare(rack.mapToItem(films, 0, 0).x, 0)
+                        if (section("Novels").available) {
+                            compare(section("Novels").width, width)
+                            compare(section("Novels").x, films.x)
+                            if (data.title === "Jurassic Park")
+                                compare(findChild(section("Novels"), "wizardingBookcase_0").shelfRows, 1)
+                        }
+                        if (section("Beyond").available)
+                            compare(section("Beyond").width, width)
+                    }
+                }
+            } finally {
+                rail.collapsed = false
+                harness.width = 1280
+                harness.height = 720
+            }
+        }
+
+        function test_bondAddsSpotsNotCoverSize() {
+            world.universeName = "James Bond"
+            const novels = section("Novels")
+            const rail = findChild(world, "wizardingIndexSidebar")
+            rail.collapsed = false
+            harness.width = 1280
+            const smallCase = () => findChild(novels, "wizardingBookcase_0")
+            const first = smallCase()
+            verify(!!first)
+            const original = first.bookWidth
+            const originalColumns = first.columns
+            try {
+                harness.width = 1920
+                tryVerify(() => smallCase().columns > originalColumns)
+                verify(smallCase().bookWidth <= original + 0.1)
+                const firstCase = smallCase()
+                const secondCase = findChild(novels, "wizardingBookcase_1")
+                const ordered = firstCase.books.concat(secondCase ? secondCase.books : [])
+                compare(ordered.map(book => book.id), world.books.map(book => book.id))
+            } finally {
+                harness.width = 1280
+            }
+        }
+
+        function test_oldPagesKeepExistingBookcase() {
+            world.universeName = "Harry Potter"
+            try {
+                harness.width = 1920
+                compare(section("Novels").width, 788)
+                compare(findChild(section("Novels"), "wizardingBookcase_0").shelfRows, 2)
+                const rack = findChild(section("Soundtracks"), "wizardingSoundtrackRack")
+                compare(rack.width, 1040)
+            } finally {
+                harness.width = 1280
+                world.universeName = "James Bond"
+            }
+        }
+    }
+}

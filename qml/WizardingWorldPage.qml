@@ -40,6 +40,7 @@ FocusScope {
     signal seriesEntryRequested(var item)
 
     readonly property var profile: Literary.profiles[universeName] || null
+    readonly property bool fillShelfWalls: profile?.fillShelfWalls === true
     readonly property bool filmCredits: profile?.informationStyle === "filmCredits"
     readonly property var informationData: root.universeName === "Dexter"
         ? null : Information.worlds[root.universeName] || null
@@ -489,8 +490,11 @@ FocusScope {
                 visible: available
                 y: sections.offsetFor("novels")
                 objectName: "wizardingNovelsSection"
-                width: Math.min(parent.width, 788)
+                width: root.fillShelfWalls ? parent.width : Math.min(parent.width, 788)
                 anchors.horizontalCenter: parent.horizontalCenter
+                // Keep four across until there is room for another full bay.
+                readonly property int bookColumns: root.fillShelfWalls ? Math.max(4, Math.floor((width - 70) / 230)) : 4
+                readonly property int booksPerCase: bookColumns * 2
 
                 Item {
                     visible: !root.profile
@@ -527,13 +531,19 @@ FocusScope {
                             width: parent.width
                         }
                         Repeater {
-                            model: Math.ceil(branch.modelData.items.length / 8)
+                            model: Math.ceil(branch.modelData.items.length / novelsSection.booksPerCase)
                             delegate: WizardingBookcase {
+                                id: bookcase
                                 required property int index
+                                objectName: "wizardingBookcase_" + index
                                 width: branch.width
-                                books: branch.modelData.items.slice(index * 8, index * 8 + 8)
+                                columns: novelsSection.bookColumns
+                                fillWall: root.fillShelfWalls
+                                readonly property int firstBook: index * novelsSection.booksPerCase
+                                books: branch.modelData.items.slice(firstBook, firstBook + novelsSection.booksPerCase)
                                 desktopCase: root.asset("bookcase-desktop.png")
                                 compactCase: root.asset("bookcase-compact.png")
+                                singleTierCase: root.fillShelfWalls ? root.asset("bookcase-single-tier.png") : ""
                                 preserveCovers: root.profile !== null
                                 reducedMotion: root.reducedMotion
                                 onBookRequested: entry => root.activate(entry)
@@ -663,6 +673,7 @@ FocusScope {
                     width: parent.width
                     textFamily: root.textFamily
                     entries: root.narrated
+                    fillWall: root.fillShelfWalls
                     selectedId: root.selectedRecording || root.narrated[0]?.id || ""
                     reducedMotion: root.reducedMotion
                     firstTile: Component {
@@ -692,7 +703,7 @@ FocusScope {
                 SectionHeading { text: qsTr("Soundtracks") }
                 Column {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width, 1040)
+                    width: root.fillShelfWalls ? parent.width : Math.min(parent.width, 1040)
                     Text {
                         visible: !root.profile || !!root.profile.albumHeading
                         height: 32
@@ -712,6 +723,7 @@ FocusScope {
                     WizardingShelves {
                         objectName: "wizardingSoundtrackRack"
                         width: parent.width
+                        fillWall: root.fillShelfWalls
                         textFamily: root.textFamily
                         entries: root.albumGroups.length
                             ? root.albumGroups[root.albumGroupIndex]?.items || []
