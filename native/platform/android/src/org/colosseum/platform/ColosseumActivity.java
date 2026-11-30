@@ -123,7 +123,11 @@ public final class ColosseumActivity extends QtActivity {
         // Keep desktop size when the canvas fits; preserve the fitted phone composition otherwise.
         // The non-persistent colosseum_visual_zoom extra still overrides either default (0.9-1.6).
         float baselineScale = DesktopPresentationScale.forBounds(width, height, metrics.density);
-        float visualZoom = DesktopPresentationScale.defaultVisualZoom(baselineScale);
+        final android.app.UiModeManager uiMode = getSystemService(android.app.UiModeManager.class);
+        final boolean television = (uiMode != null
+            && uiMode.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION)
+            || getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK);
+        float visualZoom = DesktopPresentationScale.defaultVisualZoom(baselineScale, television);
         Intent launchIntent = getIntent();
         if (launchIntent != null) {
             float requestedZoom = launchIntent.getFloatExtra("colosseum_visual_zoom", visualZoom);
@@ -141,7 +145,7 @@ public final class ColosseumActivity extends QtActivity {
         }
         android.util.Log.i("ColosseumPresentation", "startup window=" + drawable[2] + "x" + drawable[3]
             + " drawable=" + drawable[0] + "x" + drawable[1] + " landscape-reference=" + width + "x" + height
-            + " density=" + metrics.density + " baselineScale=" + baselineScale
+            + " density=" + metrics.density + " television=" + television + " baselineScale=" + baselineScale
             + " visualZoom=" + visualZoom + " scale=" + scale
             + (Build.VERSION.SDK_INT >= 30 ? " cutout-aware" : " legacy-app-metrics; verify cutout geometry"));
     }
