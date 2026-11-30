@@ -51,6 +51,35 @@ Item {
             }
         }
 
+        function test_soundtrackTabsMatchFilmGroupsAndOpenExactAlbums() {
+            const section = findChild(world, "wizardingSoundtracksSection")
+            world.revealSection(section, false)
+            const rack = findChild(section, "wizardingSoundtrackRack")
+            verify(!!rack)
+            const groups = world.albumGroups
+            for (let index = 0; index < groups.length; ++index) {
+                const tab = findChild(section, "wizardingAlbumSeries_" + index)
+                verify(!!tab)
+                compare(tab.accessibleName, world.screenGroups[index].title)
+                if (index % 2 === 0) {
+                    mouseClick(tab)
+                } else {
+                    tab.forceActiveFocus()
+                    keyClick(Qt.Key_Return)
+                }
+                tryCompare(world, "albumGroupIndex", index)
+                const albums = groups[index].items
+                compare(rack.entries.map(item => item.id), albums.map(item => item.id))
+                const card = findChild(rack, "wizardingWork_" + albums[0].id)
+                verify(!!card)
+                audio.clear()
+                card.triggered()
+                compare(audio.count, 1)
+                compare(audio.signalArguments[0][0].browseId, albums[0].id)
+            }
+            verify(!findChild(section, "wizardingAlbumSeries_" + groups.length))
+        }
+
         function test_scrollInput() {
             const scroller = findChild(world, "wizardingScroll")
             scroller.contentY = 0

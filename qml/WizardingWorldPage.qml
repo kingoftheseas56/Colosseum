@@ -14,6 +14,7 @@ FocusScope {
     property bool musicAvailable: true
     property bool reducedMotion: false
     property int narrator: 0
+    property int albumGroupIndex: 0
     property int picture: -1
     property string selectedRecording: ""
     property bool compactIndexOpen: false
@@ -55,6 +56,7 @@ FocusScope {
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
     readonly property var feature: profile ? profile.feature : Data.feature
     onProfileChanged: {
+        albumGroupIndex = 0
         narrator = 0
         picture = -1
         selectedRecording = ""
@@ -383,7 +385,7 @@ FocusScope {
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
-            { key: "information", title: root.filmCredits ? qsTr("Credits") : qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
+            { key: "information", title: root.filmCredits ? qsTr("End Credits") : qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
         ]
         rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
         onRowRequested: target => {
@@ -699,34 +701,21 @@ FocusScope {
                         font.pixelSize: 19
                         text: root.profile?.albumHeading || qsTr("Harry Potter")
                     }
-                    Repeater {
-                        model: root.albumGroups
-                        delegate: Column {
-                            id: recordGroup
-                            required property var modelData
-                            width: parent.width
-                            spacing: 10
-                            bottomPadding: 20
-                            SectionHeading {
-                                width: parent.width
-                                text: recordGroup.modelData.title
-                                wrapMode: Text.Wrap
-                            }
-                            WizardingShelves {
-                                width: parent.width
-                                textFamily: root.textFamily
-                                entries: recordGroup.modelData.items
-                                available: root.musicAvailable
-                                reducedMotion: root.reducedMotion
-                                onItemRequested: entry => root.activate(entry)
-                            }
-                        }
+                    WizardingGroupTabs {
+                        width: parent.width
+                        titles: root.albumGroups.map(group => group.title)
+                        textFamily: root.textFamily
+                        currentIndex: root.albumGroupIndex
+                        automationPrefix: "wizardingAlbumSeries_"
+                        onGroupRequested: index => root.albumGroupIndex = index
                     }
                     WizardingShelves {
-                        visible: root.albumGroups.length === 0
+                        objectName: "wizardingSoundtrackRack"
                         width: parent.width
                         textFamily: root.textFamily
-                        entries: root.albumGroups.length ? [] : root.albums
+                        entries: root.albumGroups.length
+                            ? root.albumGroups[root.albumGroupIndex]?.items || []
+                            : root.albums
                         dividerTitle: root.profile ? (root.profile.albumDividerTitle || "") : qsTr("Fantastic Beasts")
                         available: root.musicAvailable
                         reducedMotion: root.reducedMotion

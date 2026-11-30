@@ -36,7 +36,7 @@ Rectangle {
 
         Text {
             width: parent.width
-            text: qsTr("Credits")
+            text: qsTr("End Credits")
             horizontalAlignment: Text.AlignHCenter
             font.family: theme.ui
             font.weight: Font.DemiBold

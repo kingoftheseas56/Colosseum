@@ -50,42 +50,13 @@ Column {
 
     Theme { id: theme }
 
-    Flow {
+    WizardingGroupTabs {
         width: root.width
-        visible: root.filmGroups.length > 1
-        spacing: 4
-        Repeater {
-            model: root.filmGroups.map(group => group.title)
-            delegate: KeyboardAction {
-                id: seriesButton
-                required property string modelData
-                required property int index
-                width: Math.min(root.width, seriesText.implicitWidth + 32)
-                height: 40
-                accessibleName: seriesButton.modelData
-                objectName: "wizardingFilmSeries_" + seriesButton.index
-                onTriggered: root.series = seriesButton.index
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 18
-                    color: root.series === seriesButton.index ? "#15f0c44a"
-                         : seriesButton.interactionActive ? "#0cffffff" : "transparent"
-                    border.color: root.series === seriesButton.index ? "#b3f0c44a" : "transparent"
-                }
-                Text {
-                    id: seriesText
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, parent.width - 24)
-                    elide: Text.ElideRight
-                    text: seriesButton.modelData
-                    color: root.series === seriesButton.index ? theme.ink : theme.inkDim
-                    font.family: root.textFamily
-                    font.weight: Font.DemiBold
-                    font.pixelSize: 14
-                }
-            }
-        }
+        titles: root.filmGroups.map(group => group.title)
+        textFamily: root.textFamily
+        currentIndex: root.series
+        automationPrefix: "wizardingFilmSeries_"
+        onGroupRequested: index => root.series = index
     }
 
     KeyboardAction {
