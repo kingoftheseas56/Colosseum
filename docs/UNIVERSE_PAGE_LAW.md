@@ -83,7 +83,7 @@ Follows the approved franchise order (§7).
 **What counts as a work.**
 - Whole works only. Episode-level cataloguing belongs to Tributes.
 - OVAs, recaps, shorts and events are left out (Attack on Titan, 2026-11-30).
-- **Exception:** One Piece keeps its TV specials as a Beyond the Saga shelf ("One Piece specials are different").
+- **Exceptions:** One Piece keeps its TV specials as a Beyond the Saga shelf ("One Piece specials are different"); Dragon Ball keeps its TV specials and OVAs the same way (Hemanth 2026-11-30: "specials are in").
 
 **Volume covers.**
 - English volume covers come from the app's own Tankoban catalogue (`tankoban_catalog.db`, BookWalker English art).
