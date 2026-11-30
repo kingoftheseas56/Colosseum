@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import "../../qml" as Colosseum
 
-// The template's second layout (One Piece, 2026-11-30): the anime strip, one live-action
+// The template's second layout (One Piece, 2026-11-30): the anime carousel, one live-action
 // billboard, a further manga edition, and no soundtracks.
 Item {
     id: harness
@@ -43,35 +43,33 @@ Item {
         function test_catalogueCoverage() {
             compare(world.volumes.length, 113)
             compare(world.volumes[112].number, 113)
-            compare(world.stripEntries.map(entry => entry.title),
-                    ["One Piece", "One Pace", "One Piece Log: Fish-Man Island Saga", "One Piece in Love", "THE ONE PIECE"])
+            compare(world.animeSlides.map(entry => entry.title),
+                    ["One Piece", "One Pace", "One Piece Log: Fish-Man Island Saga"])
             compare(world.seasons.length, 0)
             compare(world.films.length, 15)
             compare(world.liveFilms.length, 1)
             compare(world.openings.length, 28)
             compare(world.endings.length, 24)
             compare(world.shelves.map(s => s.key), ["spinoff-manga", "specials", "novels"])
-            compare(world.shelves[1].items.length, 17)
+            compare(world.shelves[1].items.length, 18)
+            compare(world.shelves[1].items[0].id, "tt36600601")
             compare(world.catalogues.map(c => c.name), ["MyAnimeList", "Cinemeta", "Apple Books"])
-            const every = world.stripEntries.concat(world.films, world.liveFilms, world.openings, world.endings,
+            const every = world.animeSlides.concat(world.films, world.liveFilms, world.openings, world.endings,
                 world.shelves.reduce((all, shelf) => all.concat(shelf.items), []))
             verify(every.every(work => String(work.cover).startsWith("file:")), "every work has real art")
         }
 
-        function test_stripFramesOpenTheirOwnEntry() {
-            const strip = findChild(world, "animeUniverseStrip")
-            verify(strip !== null)
-            strip.frameRequested(strip.stills[0])
+        function test_carouselSlidesOpenTheirOwnEntry() {
+            const carousel = findChild(world, "animeUniverseCarousel")
+            verify(carousel !== null && carousel.visible)
+            compare(carousel.slides.length, 3)
+            carousel.primaryClicked(0)
             compare(watch.signalArguments[0][0].id, "tt0388629")
-            strip.frameRequested(strip.stills[1])
+            carousel.primaryClicked(1)
             compare(pace.signalArguments[0][0].id, "pp_onepace")
-            compare(watch.count, 1)
-            // every entry is reachable from the keyboard, once
-            const frame = findChild(strip, "theatreFrame_tt36600601")
-            verify(frame !== null)
-            frame.forceActiveFocus(Qt.TabFocusReason)
-            keyClick(Qt.Key_Return)
-            compare(watch.signalArguments[1][0].id, "tt36600601")
+            carousel.secondaryClicked(2)
+            compare(watch.signalArguments[1][0].id, "tt33992229")
+            compare(watch.count, 2)
         }
 
         function test_liveBillboardEditionAndBookends() {

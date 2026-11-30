@@ -6,8 +6,8 @@ import "AnimeUniverseData.js" as Anime
 // The manga/anime Universe template: the glass-table manga flow, season and film walls, the
 // live-action bill, openings and endings, the record shelves, Beyond the Saga, Featured and the
 // author's-note Information page. A franchise supplies its profile in AnimeUniverseData.js; a
-// section without data does not render. A series without seasons shows the anime strip instead
-// of the season wall, one live-action series gets a billboard instead of the two-film bill, and
+// section without data does not render. A series without seasons shows the house carousel
+// instead of the season wall, one live-action series gets a billboard instead of the two-film bill, and
 // a manga may offer further editions beside its Cover Flow.
 FocusScope {
     id: root
@@ -58,8 +58,9 @@ FocusScope {
     readonly property var volumes: (manga?.volumes || []).map(volume => Object.assign({}, volume, { cover: asset(volume.cover) }))
     readonly property var seasons: entries(profile?.seasons)
     readonly property var editions: manga?.editions || []
-    readonly property var animeStrip: profile?.animeStrip || null
-    readonly property var stripEntries: entries(animeStrip?.entries).map(entry => Object.assign(entry, { art: entry.cover }))
+    // the classic Colosseum carousel for a series without seasons (Hemanth 2026-11-30)
+    readonly property var animeSlides: entries(profile?.animeCarousel).map(entry => Object.assign(entry, {
+        art: entry.cover, qualifiedArt: true, c1: entry.c1 || "#1b1a20", c2: entry.c2 || "#0d0d10" }))
     readonly property var films: entries(profile?.films)
     readonly property var liveFilms: entries(profile?.live)
     readonly property var openings: entries(profile?.openings).map(clip => Object.assign(clip, { thumb: clip.cover }))
@@ -76,7 +77,7 @@ FocusScope {
         "YouTube Music": "youtubemusic-black.svg", "Apple Books": "apple-books-black.svg"
     })
     readonly property var catalogues: {
-        const works = seasons.concat(stripEntries, films, liveFilms, albums)
+        const works = seasons.concat(animeSlides, films, liveFilms, albums)
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         if (manga) sources.add("MyAnimeList")
@@ -451,12 +452,12 @@ FocusScope {
             Column {
                 id: animeSection
                 objectName: "animeUniverseAnimeSection"
-                readonly property bool available: root.seasons.length > 0 || root.stripEntries.length > 0
+                readonly property bool available: root.seasons.length > 0 || root.animeSlides.length > 0
                 visible: available
                 y: sections.offsetFor("anime")
                 width: parent.width
                 spacing: 20
-                SectionHeading { text: root.stripEntries.length > 0 ? qsTr("Anime") : qsTr("Anime \u00b7 TV seasons") }
+                SectionHeading { text: root.animeSlides.length > 0 ? qsTr("Anime") : qsTr("Anime \u00b7 TV seasons") }
                 Loader {
                     width: parent.width
                     active: root.seasons.length > 0
@@ -475,21 +476,16 @@ FocusScope {
                         onFilmRequested: film => root.activate(film)
                     }
                 }
-                Loader {
+                FeaturedCarousel {
+                    objectName: "animeUniverseCarousel"
                     width: parent.width
-                    active: root.stripEntries.length > 0
-                    visible: active
-                    sourceComponent: TheatreStrip {
-                        objectName: "animeUniverseStrip"
-                        backdrop: pageBackdrop
-                        heading: root.animeStrip?.heading || ""
-                        cornerLabel: root.animeStrip?.label || ""
-                        selfLoading: false
-                        framesOpen: true
-                        reducedMotion: root.reducedMotion
-                        stills: root.stripEntries
-                        onFrameRequested: entry => root.activate(entry)
-                    }
+                    visible: root.animeSlides.length > 0
+                    kicker: qsTr("Anime")
+                    primaryLabel: qsTr("Watch")
+                    secondaryLabel: qsTr("Details")
+                    slides: root.animeSlides
+                    onPrimaryClicked: index => root.activate(root.animeSlides[index])
+                    onSecondaryClicked: index => root.activate(root.animeSlides[index])
                 }
             }
             Column {

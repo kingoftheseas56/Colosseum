@@ -3,7 +3,7 @@
 // Manga/anime Universe profiles, rendered by AnimeUniversePage.qml. Identities: the UCM audit,
 // official creditless uploads and live exact-ID Apple Books lookups (2026-11-30). One Piece
 // takes its identities from the verified Universes.js shelves, its English volume covers from
-// the Tankoban catalogue, and its anime strip, single live-action series and Colour edition
+// the Tankoban catalogue, and its anime carousel, single live-action series and Colour edition
 // from the template's second layout.
 var profiles = {
     "Attack on Titan": {
@@ -304,17 +304,11 @@ var profiles = {
                 {"id": "one-piece-color", "label": "Colour edition", "title": "One Piece (Color)", "provider": "tankoban", "malId": "13", "seriesId": "mal:13:color", "sourceSearchTitle": "One Piece Colored", "sourceSearchAliases": ["One Piece Digital Colored Comics"], "sourceRequiredMarkers": ["colored", "full color", "full colour"]}
             ]
         },
-        "animeStrip": {
-            "heading": "One Piece on screen",
-            "label": "Series",
-            "entries": [
-                {"id": "tt0388629", "medium": "screen", "title": "One Piece", "ratingSource": "Cinemeta", "seriesId": "tt0388629", "type": "series", "cover": "anime/one-piece/strip-tt0388629.jpg", "releaseInfo": "1999", "lane": "Anime", "c1": "#523331", "c2": "#17151d"},
-                {"id": "pp_onepace", "medium": "onePace", "title": "One Pace", "lane": "One Pace", "cover": "anime/one-piece/strip-one-pace.jpg", "c1": "#523331", "c2": "#17151d"},
-                {"id": "tt33992229", "medium": "screen", "title": "One Piece Log: Fish-Man Island Saga", "ratingSource": "Cinemeta", "seriesId": "tt33992229", "type": "series", "cover": "anime/one-piece/strip-tt33992229.jpg", "releaseInfo": "2024", "lane": "Anime", "c1": "#523331", "c2": "#17151d"},
-                {"id": "tt36600601", "medium": "screen", "title": "One Piece in Love", "ratingSource": "Cinemeta", "seriesId": "tt36600601", "type": "series", "cover": "anime/one-piece/strip-tt36600601.jpg", "releaseInfo": "2025", "lane": "Anime", "c1": "#523331", "c2": "#17151d"},
-                {"id": "tt30476502", "medium": "screen", "title": "THE ONE PIECE", "ratingSource": "Cinemeta", "seriesId": "tt30476502", "type": "series", "cover": "anime/one-piece/strip-tt30476502.jpg", "releaseInfo": "2027", "lane": "Upcoming", "c1": "#523331", "c2": "#17151d", "upcoming": true}
-            ]
-        },
+        "animeCarousel": [
+            {"id": "tt0388629", "medium": "screen", "title": "One Piece", "ratingSource": "Cinemeta", "seriesId": "tt0388629", "type": "series", "releaseInfo": "1999", "ghost": "S", "blurb": "A spirited young pirate sets sail with a growing crew in search of the legendary One Piece, facing dangerous seas and powerful rivals on his quest to become King of the Pirates.", "cover": "anime/one-piece/carousel-tt0388629.jpg"},
+            {"id": "pp_onepace", "medium": "onePace", "title": "One Pace", "ghost": "S", "cta": "Watch", "blurb": "One Pace is a fan project that recuts the One Piece anime in an endeavor to bring it more in line with the pacing of the original manga by Eiichiro Oda.", "cover": "anime/one-piece/carousel-one-pace.jpg"},
+            {"id": "tt33992229", "medium": "screen", "title": "One Piece Log: Fish-Man Island Saga", "ratingSource": "Cinemeta", "seriesId": "tt33992229", "type": "series", "releaseInfo": "2024", "ghost": "S", "blurb": "Special Edited Version of the Fish-Man Island arc. Two years after the Summit War, Luffy regroups with his friends aboard the Thousand Sunny to set sail for the New World.", "cover": "anime/one-piece/carousel-tt33992229.jpg"}
+        ],
         "films": [
             {"id": "tt0814243", "medium": "screen", "title": "One Piece: The Movie", "ratingSource": "Cinemeta", "seriesId": "tt0814243", "type": "movie", "cover": "anime/one-piece/film-tt0814243.jpg", "releaseInfo": "2000"},
             {"id": "tt0832449", "medium": "screen", "title": "Clockwork Island Adventure", "ratingSource": "Cinemeta", "seriesId": "tt0832449", "type": "movie", "cover": "anime/one-piece/film-tt0832449.jpg", "releaseInfo": "2001"},
@@ -413,6 +407,7 @@ var profiles = {
                 "title": "Specials",
                 "square": false,
                 "items": [
+                    {"id": "tt36600601", "medium": "screen", "title": "One Piece in Love", "ratingSource": "Cinemeta", "seriesId": "tt36600601", "type": "series", "cover": "anime/one-piece/screen-tt36600601.jpg", "releaseInfo": "2025"},
                     {"id": "tt1012788", "medium": "screen", "title": "Defeat the Pirate Ganzak!", "ratingSource": "Cinemeta", "seriesId": "tt1012788", "type": "movie", "cover": "anime/one-piece/film-tt1012788.jpg", "releaseInfo": "1998"},
                     {"id": "tt0975705", "medium": "screen", "title": "Adventure in the Ocean's Navel", "ratingSource": "Cinemeta", "seriesId": "tt0975705", "type": "movie", "cover": "anime/one-piece/film-tt0975705.jpg", "releaseInfo": "2000"},
                     {"id": "tt1003286", "medium": "screen", "title": "Open Upon the Great Sea! A Father's Huge, HUGE Dream!", "ratingSource": "Cinemeta", "seriesId": "tt1003286", "type": "movie", "cover": "anime/one-piece/film-tt1003286.jpg", "releaseInfo": "2003"},
