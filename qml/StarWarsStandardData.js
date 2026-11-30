@@ -1433,6 +1433,7 @@ var profile = {
       {
         "key": "high-republic-comics",
         "title": "High Republic · Canon Comics",
+        "previewIds": ["gc:posts:276678", "gc:posts:264449", "gc:posts:310048", "gc:posts:374787", "gc:posts:214639"],
         "items": [
           {
             "provider": "getcomics",
@@ -1597,6 +1598,7 @@ var profile = {
       {
         "key": "fall-empire-comics",
         "title": "Fall of the Jedi & Imperial Era · Canon Comics",
+        "previewIds": ["gc:posts:383037", "gc:posts:65203", "gc:posts:277237", "gc:posts:156988", "gc:posts:143338"],
         "items": [
           {
             "provider": "getcomics",
@@ -1761,6 +1763,7 @@ var profile = {
       {
         "key": "rebellion-comics",
         "title": "Age of Rebellion · Canon Comics",
+        "previewIds": ["gc:posts:26442", "gc:posts:118465", "gc:posts:157677", "gc:posts:158373", "gc:posts:150155"],
         "items": [
           {
             "provider": "getcomics",
@@ -2160,6 +2163,7 @@ var profile = {
       {
         "key": "new-republic-first-order-comics",
         "title": "New Republic & First Order · Canon Comics",
+        "previewIds": ["gc:posts:158343", "gc:posts:66476", "gc:posts:156957", "gc:posts:143931", "gc:posts:367547"],
         "items": [
           {
             "provider": "getcomics",
@@ -2372,12 +2376,14 @@ var profile = {
     {
       "key": "visions-manga",
       "title": "Visions · Manga",
+      "volumeShowcase": true,
       "items": [
         {
           "id": "148967",
           "provider": "anilist",
           "malId": "154395",
-          "cover": "",
+          "cover": "literary/star-wars/manga-visions-en.webp",
+          "coverEditionIsbn": "9781974746842",
           "title": "Star Wars: Visions: The Manga Anthology",
           "year": "2022",
           "note": "AniList 148967; MAL 154395",

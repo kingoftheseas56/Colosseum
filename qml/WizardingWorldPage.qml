@@ -796,7 +796,38 @@ FocusScope {
                 width: parent.width
                 Repeater {
                     model: root.mangaShelves
-                    delegate: CatalogueRow {}
+                    delegate: Loader {
+                        id: mangaShelf
+                        required property var modelData
+                        width: mangaSection.width
+                        sourceComponent: modelData.volumeShowcase && modelData.items.length === 1
+                                         ? anthologyShowcase : standardMangaRow
+
+                        Component {
+                            id: standardMangaRow
+                            CatalogueRow { modelData: mangaShelf.modelData }
+                        }
+                        Component {
+                            id: anthologyShowcase
+                            Column {
+                                width: mangaShelf.width
+                                spacing: 12
+                                SectionHeading { text: mangaShelf.modelData.title }
+                                MangaUniverseCoverFlow {
+                                    objectName: "wizardingMangaFlow_" + mangaShelf.modelData.key
+                                    width: parent.width
+                                    // A single English anthology uses the widget's short-series cover display.
+                                    // Activate the catalogue work, not an inferred provider volume.
+                                    height: Math.min(implicitHeight, 440)
+                                    volumes: mangaShelf.modelData.items
+                                    seriesTitle: volumes[0].title
+                                    tokenFor: () => "1"
+                                    reducedMotion: root.reducedMotion
+                                    onVolumeRequested: work => root.activate(work)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Column {
@@ -1015,6 +1046,7 @@ FocusScope {
                         catalogues: root.informationCatalogues
                         scenic: root.informationData?.scenicCredits || null
                         scenicArtwork: root.sagaAsset(scenic?.art)
+                        backdrop: root.sagaAsset(root.informationData?.creditsBackdrop)
                     }
                 }
                 SectionHeading {

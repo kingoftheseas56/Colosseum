@@ -3,6 +3,7 @@
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
     "Star Wars": {
+        creditsBackdrop: "literary/star-wars/credits-starfield.svg",
         creditsPeopleHeading: "Special Thanks",
         creditsOnly: true,
         filmPeople: [

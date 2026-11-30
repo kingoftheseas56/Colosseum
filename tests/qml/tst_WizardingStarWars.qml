@@ -48,6 +48,65 @@ Item {
             world.seriesReelIndex = 0
             screen.clear()
         }
+        function test_comicFansOpenOriginalEraShelves() {
+            const sidebar = findChild(world, "wizardingIndexSidebar")
+            findChild(sidebar, "wizardingIndexRow_comicsAction").triggered()
+            const sizes = [11, 12, 16, 14]
+            const keys = ["high-republic-comics", "fall-empire-comics",
+                          "rebellion-comics", "new-republic-first-order-comics"]
+            const fans = keys.map(key => findChild(world, "wizardingComicGroup_" + key))
+            verify(fans.every(fan => !!fan))
+            compare(fans[0].y, fans[1].y)
+            verify(fans[2].y > fans[0].y)
+            for (let i = 0; i < keys.length; ++i) {
+                const fan = fans[i]
+                const art = findChild(fan, "wizardingComicGroupArt")
+                compare(art.books.length, 5)
+                verify(art.books.every(book => String(book.cover).startsWith("file:")))
+                comic.clear()
+                mouseClick(fan, fan.width / 2, fan.height / 2)
+                compare(world.openShelf.key, keys[i])
+                compare(world.openShelf.items.length, sizes[i])
+                compare(comic.count, 0)
+                const first = world.openShelf.items[0]
+                findChild(world, "wizardingSeeAll").itemRequested(first)
+                compare(comic.signalArguments[0][0].posts, first.posts)
+                world.closeOverlay()
+                tryCompare(fan, "activeFocus", true)
+            }
+        }
+        function test_anthologyUsesMangaWidgetAndExactSeriesRoute() {
+            const flow = findChild(world, "wizardingMangaFlow_visions-manga")
+            verify(!!flow)
+            compare(flow.count, 1)
+            compare(flow.volumeWheel, false)
+            verify(String(flow.volumes[0].cover).endsWith("manga-visions-en.webp"))
+            const cover = findChild(flow, "tankobanVolumeCard_1")
+            verify(!!cover)
+            findChild(findChild(world, "wizardingIndexSidebar"), "wizardingIndexRow_mangaAction").triggered()
+            manga.clear()
+            flow.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(manga.count, 1)
+            compare(manga.signalArguments[0][0].seriesId, "148967")
+            compare(manga.signalArguments[0][0].malId, "154395")
+            compare(manga.signalArguments[0][0].requestedVolumeNumber, undefined)
+            manga.clear()
+        }
+        function test_starfieldPreservesBothCreditBanks() {
+            const credits = findChild(world, "universeFilmCredits")
+            verify(!!credits)
+            const starfield = findChild(credits, "filmCreditBackdrop")
+            verify(!!starfield)
+            tryCompare(starfield, "status", Image.Ready)
+            verify(String(starfield.source).endsWith("credits-starfield.svg"))
+            compare(credits.people.length, 4)
+            verify(credits.catalogues.length > 0)
+            compare(credits.scenicEnabled, false)
+            const left = findChild(credits, "filmCreditPeople")
+            const right = findChild(credits, "filmCreditMetadata")
+            verify(left.visible && right.visible && left.x < right.x)
+        }
         function test_routesAndQualifiedCatalogueCounts() {
             compare(world.books.length, 72)
             compare(world.comicWorks.length, 53)

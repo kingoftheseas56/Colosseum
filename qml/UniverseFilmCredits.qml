@@ -18,6 +18,7 @@ Rectangle {
     // Optional two-panel credit artwork. Other film-led profiles retain the black reel.
     property var scenic: null
     property url scenicArtwork: ""
+    property url backdrop: ""
     readonly property bool scenicEnabled: !!scenic && scenicArtwork.toString().length > 0
 
     readonly property int creditSize: Math.min(19, Math.max(13, Math.round(width / 42)))
@@ -35,6 +36,14 @@ Rectangle {
                                   : leadIn + reel.implicitHeight + Math.round(viewportHeight * 0.34)
 
     Theme { id: theme }
+
+    Image {
+        objectName: "filmCreditBackdrop"
+        anchors.fill: parent
+        visible: !root.scenicEnabled && status === Image.Ready
+        source: root.backdrop
+        fillMode: Image.PreserveAspectCrop
+    }
 
     Column {
         id: reel
