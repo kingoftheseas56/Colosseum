@@ -91,28 +91,6 @@ var profiles = {
                     {"id": "gcd:79114", "medium": "comic", "title": "Dexter Down Under", "ratingSource": "Grand Comics Database", "gcdId": 79114, "issueIds": [{"id": "1180324", "title": "Dexter Down Under #1"}, {"id": "1189793", "title": "Dexter Down Under #2"}, {"id": "1198570", "title": "Dexter Down Under #3"}, {"id": "1208434", "title": "Dexter Down Under #4"}, {"id": "1216261", "title": "Dexter Down Under #5"}], "catalogueUrl": "https://www.comics.org/series/79114/", "cover": "saga/d916314b792c2aa1426e.jpg"}
                 ],
                 "square": false
-            },
-            {
-                "key": "score-releases",
-                "title": "Additional scores",
-                "items": [
-                    {"id": "MPREb_TEX2udedmaS", "medium": "music", "title": "Draw the Circle (From \"Dexter,\" Season 7, Ep. 6: \"Do the Wrong Thing\")", "ratingSource": "YouTube Music", "browseId": "MPREb_TEX2udedmaS", "artists": ["Fresh Body Shop"], "year": "2014", "cover": "saga/79a3074421dc9bacff06.jpg"}
-                ],
-                "square": true
-            },
-            {
-                "key": "songs",
-                "title": "Songs & recordings",
-                "items": [
-                    {"id": "KWnhuDZMkuc", "medium": "music", "title": "Dexter Main Title", "ratingSource": "YouTube Music", "videoId": "KWnhuDZMkuc", "artists": ["Rolfe Kent"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
-                    {"id": "76RD456vU7I", "medium": "music", "title": "Dexter Main Title (Remix)", "ratingSource": "YouTube Music", "videoId": "76RD456vU7I", "artists": ["Kinky"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
-                    {"id": "4yMX84KyfKM", "medium": "music", "title": "Blood Theme", "ratingSource": "YouTube Music", "videoId": "4yMX84KyfKM", "artists": ["Daniel Licht"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
-                    {"id": "MvB89DjM7k8", "medium": "music", "title": "Blood Theme Variations", "ratingSource": "YouTube Music", "videoId": "MvB89DjM7k8", "artists": ["Daniel Licht"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"},
-                    {"id": "StMTBpPIgrg", "medium": "music", "title": "Blood Theme (Alaska In Winter Remix)", "ratingSource": "YouTube Music", "videoId": "StMTBpPIgrg", "artists": ["Daniel Licht"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"},
-                    {"id": "5atZk-a5jBk", "medium": "music", "title": "Tonight's the Night (The Ice Truckers)", "ratingSource": "YouTube Music", "videoId": "5atZk-a5jBk", "artists": ["The Ice Truckers"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"},
-                    {"id": "lTPdLyhchZo", "medium": "music", "title": "Blood Theme (Resurrection, Vol. 1)", "ratingSource": "YouTube Music", "videoId": "lTPdLyhchZo", "artists": ["Daniel Licht"], "year": "2026", "cover": "saga/72a775d87e6d80fff421.jpg"}
-                ],
-                "square": true
             }
         ],
         "gallery": [
@@ -275,8 +253,7 @@ var profiles = {
                 "key": "oxford-scores",
                 "title": "Oxford soundtrack",
                 "items": [
-                    {"id": "MPREb_cfCCbsWl0A6", "medium": "music", "title": "Down Cemetery Road: Season 1 (Apple Original Series Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_cfCCbsWl0A6", "artists": [], "year": "2025", "cover": "saga/31e20c6b2109e122e27f.jpg"},
-                    {"id": "CEsH33b0_ys", "medium": "music", "title": "Woman's Touch — Down Cemetery Road opening title sequence", "ratingSource": "YouTube Music", "videoId": "CEsH33b0_ys", "artists": [], "year": "2025", "cover": "https://i.ytimg.com/vi/CEsH33b0_ys/hqdefault.jpg"}
+                    {"id": "MPREb_cfCCbsWl0A6", "medium": "music", "title": "Down Cemetery Road: Season 1 (Apple Original Series Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_cfCCbsWl0A6", "artists": [], "year": "2025", "cover": "saga/31e20c6b2109e122e27f.jpg"}
                 ],
                 "square": true
             },
@@ -287,15 +264,6 @@ var profiles = {
                     {"id": "6758462894", "medium": "book", "title": "Watch the Quiet Snow: The Slough House Novellas", "ratingSource": "Apple Books", "author": "Mick Herron", "year": "2026", "cover": "saga/9b4fbc2c3bd4809dda77.jpg"}
                 ],
                 "square": false
-            },
-            {
-                "key": "songs",
-                "title": "Songs & recordings",
-                "items": [
-                    {"id": "tegw25qqbAs", "medium": "music", "title": "Strange Game", "ratingSource": "YouTube Music", "videoId": "tegw25qqbAs", "artists": [], "year": "2022", "cover": "https://i.ytimg.com/vi/tegw25qqbAs/hqdefault.jpg"},
-                    {"id": "mmuW6XCvBcw", "medium": "music", "title": "Slough House (Strange Game)", "ratingSource": "YouTube Music", "videoId": "mmuW6XCvBcw", "artists": [], "year": "2022", "cover": "https://i.ytimg.com/vi/mmuW6XCvBcw/hqdefault.jpg"}
-                ],
-                "square": true
             }
         ],
         "gallery": [
@@ -805,27 +773,6 @@ var profiles = {
                 "square": false
             },
             {
-                "key": "songs",
-                "title": "Songs & recordings",
-                "items": [
-                    {"id": "92UHxNergwE", "medium": "music", "title": "Desert Chant (from \"Dune: Part Three\")", "ratingSource": "YouTube Music", "videoId": "92UHxNergwE", "artists": [], "year": "2026", "cover": "https://i.ytimg.com/vi/92UHxNergwE/hqdefault.jpg"},
-                    {"id": "BdtiYwSP9ko", "medium": "music", "title": "Paul's Dream", "ratingSource": "YouTube Music", "videoId": "BdtiYwSP9ko", "artists": [], "year": "2021", "cover": "https://i.ytimg.com/vi/BdtiYwSP9ko/hqdefault.jpg"},
-                    {"id": "AgzE2TeXCl0", "medium": "music", "title": "Ripples in the Sand", "ratingSource": "YouTube Music", "videoId": "AgzE2TeXCl0", "artists": [], "year": "2021", "cover": "https://i.ytimg.com/vi/AgzE2TeXCl0/hqdefault.jpg"},
-                    {"id": "Czil7hiZPR0", "medium": "music", "title": "Main Titles | Dune: Prophecy (Soundtrack from the HBO® Original Series)", "ratingSource": "YouTube Music", "videoId": "Czil7hiZPR0", "artists": [], "year": "2024", "cover": "https://i.ytimg.com/vi/Czil7hiZPR0/hqdefault.jpg"},
-                    {"id": "rP-qyILyw9Y", "medium": "music", "title": "Dune: House Atreides (Live)", "ratingSource": "YouTube Music", "videoId": "rP-qyILyw9Y", "artists": [], "year": "2023", "cover": "https://i.ytimg.com/vi/rP-qyILyw9Y/hqdefault.jpg"},
-                    {"id": "DMRgiIFOIu4", "medium": "music", "title": "Dune: Paul's Dream (Live)", "ratingSource": "YouTube Music", "videoId": "DMRgiIFOIu4", "artists": [], "year": "2025", "cover": "https://i.ytimg.com/vi/DMRgiIFOIu4/hqdefault.jpg"},
-                    {"id": "wO8Zr_q3YK4", "medium": "music", "title": "Dune II Suite: Part 1, Intro", "ratingSource": "YouTube Music", "videoId": "wO8Zr_q3YK4", "artists": [], "year": "2025", "cover": "https://i.ytimg.com/vi/wO8Zr_q3YK4/hqdefault.jpg"},
-                    {"id": "gMWIjDsskis", "medium": "music", "title": "Dune II Suite: Part 2, A Time of Quiet Between the Storms", "ratingSource": "YouTube Music", "videoId": "gMWIjDsskis", "artists": [], "year": "2025", "cover": "https://i.ytimg.com/vi/gMWIjDsskis/hqdefault.jpg"},
-                    {"id": "KdogwoaZRoU", "medium": "music", "title": "Prophecy Theme", "ratingSource": "YouTube Music", "videoId": "KdogwoaZRoU", "artists": [], "year": "1984", "cover": "https://i.ytimg.com/vi/KdogwoaZRoU/hqdefault.jpg"},
-                    {"id": "yE4pPzrkgsM", "medium": "music", "title": "Main Title", "ratingSource": "YouTube Music", "videoId": "yE4pPzrkgsM", "artists": [], "year": "1984", "cover": "https://i.ytimg.com/vi/yE4pPzrkgsM/hqdefault.jpg"},
-                    {"id": "6Aea290NCzo", "medium": "music", "title": "Main Theme", "ratingSource": "YouTube Music", "videoId": "6Aea290NCzo", "artists": [], "cover": "https://i.ytimg.com/vi/6Aea290NCzo/hqdefault.jpg"},
-                    {"id": "YKMlu-eF4ik", "medium": "music", "title": "Main Title (House Atreides)", "ratingSource": "YouTube Music", "videoId": "YKMlu-eF4ik", "artists": [], "year": "2003", "cover": "https://i.ytimg.com/vi/YKMlu-eF4ik/hqdefault.jpg"},
-                    {"id": "05m-aCed9KQ", "medium": "music", "title": "End Title", "ratingSource": "YouTube Music", "videoId": "05m-aCed9KQ", "artists": [], "year": "2003", "cover": "https://i.ytimg.com/vi/05m-aCed9KQ/hqdefault.jpg"},
-                    {"id": "44GwH-KUFEc", "medium": "music", "title": "House Atreides", "ratingSource": "YouTube Music", "videoId": "44GwH-KUFEc", "artists": [], "year": "2021", "cover": "https://i.ytimg.com/vi/44GwH-KUFEc/hqdefault.jpg"}
-                ],
-                "square": true
-            },
-            {
                 "key": "companion-scores",
                 "title": "Companion music",
                 "items": [
@@ -1052,25 +999,6 @@ var profiles = {
                 "square": true
             },
             {
-                "key": "songs",
-                "title": "Songs & recordings",
-                "items": [
-                    {"id": "nt3Ggo1CE3g", "medium": "music", "title": "May It Be", "ratingSource": "YouTube Music", "videoId": "nt3Ggo1CE3g", "artists": [], "year": "2020", "cover": "https://i.ytimg.com/vi/nt3Ggo1CE3g/hqdefault.jpg"},
-                    {"id": "yPwZQiYsL4w", "medium": "music", "title": "Gollum's Song", "ratingSource": "YouTube Music", "videoId": "yPwZQiYsL4w", "artists": [], "cover": "https://i.ytimg.com/vi/yPwZQiYsL4w/hqdefault.jpg"},
-                    {"id": "MNJ0vIUj4ww", "medium": "music", "title": "Song of the Lonely Mountain", "ratingSource": "YouTube Music", "videoId": "MNJ0vIUj4ww", "artists": [], "cover": "https://i.ytimg.com/vi/MNJ0vIUj4ww/hqdefault.jpg"},
-                    {"id": "LKCojXWLNEM", "medium": "music", "title": "I See Fire", "ratingSource": "YouTube Music", "videoId": "LKCojXWLNEM", "artists": [], "year": "2022", "cover": "https://i.ytimg.com/vi/LKCojXWLNEM/hqdefault.jpg"},
-                    {"id": "q8ir8rVl2Z4", "medium": "music", "title": "The Last Goodbye", "ratingSource": "YouTube Music", "videoId": "q8ir8rVl2Z4", "artists": [], "year": "2014", "cover": "https://i.ytimg.com/vi/q8ir8rVl2Z4/hqdefault.jpg"},
-                    {"id": "DsHDUIxNX3o", "medium": "music", "title": "The Rider", "ratingSource": "YouTube Music", "videoId": "DsHDUIxNX3o", "artists": [], "year": "2024", "cover": "https://i.ytimg.com/vi/DsHDUIxNX3o/hqdefault.jpg"},
-                    {"id": "oemkWt36hvk", "medium": "music", "title": "The Rider", "ratingSource": "YouTube Music", "videoId": "oemkWt36hvk", "artists": [], "year": "2024", "cover": "https://i.ytimg.com/vi/oemkWt36hvk/hqdefault.jpg"},
-                    {"id": "F1efWC-qEjM", "medium": "music", "title": "The Rings of Power Main Title", "ratingSource": "YouTube Music", "videoId": "F1efWC-qEjM", "artists": [], "cover": "https://i.ytimg.com/vi/F1efWC-qEjM/hqdefault.jpg"},
-                    {"id": "KqC0YxJROP0", "medium": "music", "title": "Where the Shadows Lie", "ratingSource": "YouTube Music", "videoId": "KqC0YxJROP0", "artists": [], "year": "2022", "cover": "https://i.ytimg.com/vi/KqC0YxJROP0/hqdefault.jpg"},
-                    {"id": "1Iga35OFeNE", "medium": "music", "title": "Morning Shall Come", "ratingSource": "YouTube Music", "videoId": "1Iga35OFeNE", "artists": [], "year": "2026", "cover": "https://i.ytimg.com/vi/1Iga35OFeNE/hqdefault.jpg"},
-                    {"id": "t15lgu_vk2Q", "medium": "music", "title": "Morning Shall Come", "ratingSource": "YouTube Music", "videoId": "t15lgu_vk2Q", "artists": [], "year": "2026", "cover": "https://i.ytimg.com/vi/t15lgu_vk2Q/hqdefault.jpg"},
-                    {"id": "7XX0KPpkr8Y", "medium": "music", "title": "A Long-Expected Party (Live from Paris)", "ratingSource": "YouTube Music", "videoId": "7XX0KPpkr8Y", "artists": [], "year": "2024", "cover": "https://i.ytimg.com/vi/7XX0KPpkr8Y/hqdefault.jpg"}
-                ],
-                "square": true
-            },
-            {
                 "key": "upcoming-film",
                 "title": "Upcoming films",
                 "items": [
@@ -1288,26 +1216,6 @@ var profiles = {
                     {"id": "tt4215716", "medium": "screen", "title": "Thronecast", "ratingSource": "Cinemeta", "seriesId": "tt4215716", "type": "series", "cover": "saga/999b675ce7a08977f278.jpg"}
                 ],
                 "square": false
-            },
-            {
-                "key": "songs",
-                "title": "Themes & songs",
-                "items": [
-                    {"id": "Ov5ljc44Ajs", "medium": "music", "title": "Main Title", "ratingSource": "YouTube Music", "videoId": "Ov5ljc44Ajs", "artists": ["Ramin Djawadi"], "cover": "saga/75487bf7978cd25ac424.jpg"},
-                    {"id": "4Ax_XbFLAuM", "medium": "music", "title": "Main Title (House of the Dragon season 3)", "ratingSource": "YouTube Music", "videoId": "4Ax_XbFLAuM", "artists": ["WaterTower Music"], "cover": "saga/74065eefcc2568a6db60.jpg"},
-                    {"id": "FJ_eHXN6gRg", "medium": "music", "title": "The Prince That Was Promised", "ratingSource": "YouTube Music", "videoId": "FJ_eHXN6gRg", "artists": ["Ramin Djawadi"], "cover": "saga/a6f0ef316c268352fa7c.jpg"},
-                    {"id": "2-F7K6UZEVg", "medium": "music", "title": "Jenny of Oldstones", "ratingSource": "YouTube Music", "videoId": "2-F7K6UZEVg", "artists": ["Florence + The Machine"], "cover": "saga/b2891073b30d8fae5f0b.jpg"}
-                ],
-                "square": true
-            },
-            {
-                "key": "performances",
-                "title": "Official performances",
-                "items": [
-                    {"id": "vz7t36Ks_yY", "medium": "music", "title": "Truth (Live on KCRW)", "ratingSource": "YouTube Music", "videoId": "vz7t36Ks_yY", "artists": ["KCRW"], "cover": "saga/1847fc6e3fec871dffe6.jpg"},
-                    {"id": "RZ07zICTCcc", "medium": "music", "title": "Needle (Live on KCRW)", "ratingSource": "YouTube Music", "videoId": "RZ07zICTCcc", "artists": ["KCRW"], "cover": "saga/89bb5bc05f9cbf9c466c.jpg"}
-                ],
-                "square": true
             },
             {
                 "key": "other-editions",

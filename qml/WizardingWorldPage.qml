@@ -134,8 +134,7 @@ FocusScope {
         { key: "screens", title: qsTr("Series & Screen Specials"), items: screens },
         { key: "recordings", title: qsTr("Companion Audiobooks & Documentaries"),
           items: recordings.filter(record => !Data.novelWorks.includes(record.workId)), square: true },
-        { key: "scores", title: qsTr("Additional Scores"), items: music.filter(record => record.browseId), square: true },
-        { key: "cues", title: qsTr("Songs & Recordings"), items: music.filter(record => record.videoId), square: true }
+        { key: "scores", title: qsTr("Additional Scores"), items: music.filter(record => record.browseId), square: true }
     ]
 
     function sagaAsset(path) {

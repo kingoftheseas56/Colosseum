@@ -56,7 +56,7 @@ Fixed order. A section without data does not render, and the index rail lists on
    - The theme reels: openings, then endings.
    - Front covers of the first and last volume bookend the openings, and back covers bookend the endings.
    - A franchise with several anime gets one tab per anime, each with its own volume bookends.
-7. **Soundtracks.** The record shelves. One Piece, Naruto and Dragon Ball have none.
+7. **Soundtracks.** The record shelves. One Piece, Naruto and Dragon Ball have none. Music on a Universe page means soundtrack albums only: no rows of single songs, themes or performances (Hemanth 2026-11-30, "songs go"). An anime page's OPs & EDs are the one song section.
 8. **Extras, each its own section.** Poster rows with See all, each a section of its own in the index, named for what it holds: **Spin-offs** (spin-off manga and anime together), **Novels**, **Guidebooks**, **Specials**, **Comics**. There is no "Beyond the Saga" catch-all (Hemanth 2026-11-30).
 9. **Featured.** One official trailer: the latest relevant one, from an official channel.
 10. **Author's Note** (Hemanth 2026-11-30; film-led Universes call theirs **End Credits**). The author's-note page: emblem, the author's portrait, one quote supplied by Hemanth, and the catalogue marks.
