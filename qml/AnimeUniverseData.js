@@ -452,5 +452,1944 @@ var profiles = {
             "emblem": "../assets/universes/marks/one-piece.png",
             "portrait": "anime/one-piece/portrait.jpg"
         }
+    },
+    "Naruto": {
+        "title": "Naruto",
+        "wallpaper": "anime/naruto/backdrop.jpg",
+        "manga": {
+            "series": [
+                {
+                    "title": "Naruto",
+                    "label": "Naruto",
+                    "malId": 11,
+                    "volumes": [
+                        {
+                            "number": 1,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-01.jpg"
+                        },
+                        {
+                            "number": 2,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-02.jpg"
+                        },
+                        {
+                            "number": 3,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-03.jpg"
+                        },
+                        {
+                            "number": 4,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-04.jpg"
+                        },
+                        {
+                            "number": 5,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-05.jpg"
+                        },
+                        {
+                            "number": 6,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-06.jpg"
+                        },
+                        {
+                            "number": 7,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-07.jpg"
+                        },
+                        {
+                            "number": 8,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-08.jpg"
+                        },
+                        {
+                            "number": 9,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-09.jpg"
+                        },
+                        {
+                            "number": 10,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-10.jpg"
+                        },
+                        {
+                            "number": 11,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-11.jpg"
+                        },
+                        {
+                            "number": 12,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-12.jpg"
+                        },
+                        {
+                            "number": 13,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-13.jpg"
+                        },
+                        {
+                            "number": 14,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-14.jpg"
+                        },
+                        {
+                            "number": 15,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-15.jpg"
+                        },
+                        {
+                            "number": 16,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-16.jpg"
+                        },
+                        {
+                            "number": 17,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-17.jpg"
+                        },
+                        {
+                            "number": 18,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-18.jpg"
+                        },
+                        {
+                            "number": 19,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-19.jpg"
+                        },
+                        {
+                            "number": 20,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-20.jpg"
+                        },
+                        {
+                            "number": 21,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-21.jpg"
+                        },
+                        {
+                            "number": 22,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-22.jpg"
+                        },
+                        {
+                            "number": 23,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-23.jpg"
+                        },
+                        {
+                            "number": 24,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-24.jpg"
+                        },
+                        {
+                            "number": 25,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-25.jpg"
+                        },
+                        {
+                            "number": 26,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-26.jpg"
+                        },
+                        {
+                            "number": 27,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-27.jpg"
+                        },
+                        {
+                            "number": 28,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-28.jpg"
+                        },
+                        {
+                            "number": 29,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-29.jpg"
+                        },
+                        {
+                            "number": 30,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-30.jpg"
+                        },
+                        {
+                            "number": 31,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-31.jpg"
+                        },
+                        {
+                            "number": 32,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-32.jpg"
+                        },
+                        {
+                            "number": 33,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-33.jpg"
+                        },
+                        {
+                            "number": 34,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-34.jpg"
+                        },
+                        {
+                            "number": 35,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-35.jpg"
+                        },
+                        {
+                            "number": 36,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-36.jpg"
+                        },
+                        {
+                            "number": 37,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-37.jpg"
+                        },
+                        {
+                            "number": 38,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-38.jpg"
+                        },
+                        {
+                            "number": 39,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-39.jpg"
+                        },
+                        {
+                            "number": 40,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-40.jpg"
+                        },
+                        {
+                            "number": 41,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-41.jpg"
+                        },
+                        {
+                            "number": 42,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-42.jpg"
+                        },
+                        {
+                            "number": 43,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-43.jpg"
+                        },
+                        {
+                            "number": 44,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-44.jpg"
+                        },
+                        {
+                            "number": 45,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-45.jpg"
+                        },
+                        {
+                            "number": 46,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-46.jpg"
+                        },
+                        {
+                            "number": 47,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-47.jpg"
+                        },
+                        {
+                            "number": 48,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-48.jpg"
+                        },
+                        {
+                            "number": 49,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-49.jpg"
+                        },
+                        {
+                            "number": 50,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-50.jpg"
+                        },
+                        {
+                            "number": 51,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-51.jpg"
+                        },
+                        {
+                            "number": 52,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-52.jpg"
+                        },
+                        {
+                            "number": 53,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-53.jpg"
+                        },
+                        {
+                            "number": 54,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-54.jpg"
+                        },
+                        {
+                            "number": 55,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-55.jpg"
+                        },
+                        {
+                            "number": 56,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-56.jpg"
+                        },
+                        {
+                            "number": 57,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-57.jpg"
+                        },
+                        {
+                            "number": 58,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-58.jpg"
+                        },
+                        {
+                            "number": 59,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-59.jpg"
+                        },
+                        {
+                            "number": 60,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-60.jpg"
+                        },
+                        {
+                            "number": 61,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-61.jpg"
+                        },
+                        {
+                            "number": 62,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-62.jpg"
+                        },
+                        {
+                            "number": 63,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-63.jpg"
+                        },
+                        {
+                            "number": 64,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-64.jpg"
+                        },
+                        {
+                            "number": 65,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-65.jpg"
+                        },
+                        {
+                            "number": 66,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-66.jpg"
+                        },
+                        {
+                            "number": 67,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-67.jpg"
+                        },
+                        {
+                            "number": 68,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-68.jpg"
+                        },
+                        {
+                            "number": 69,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-69.jpg"
+                        },
+                        {
+                            "number": 70,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-70.jpg"
+                        },
+                        {
+                            "number": 71,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-71.jpg"
+                        },
+                        {
+                            "number": 72,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-11-72.jpg"
+                        }
+                    ]
+                },
+                {
+                    "title": "Boruto: Naruto Next Generations",
+                    "label": "Boruto",
+                    "malId": 95210,
+                    "volumes": [
+                        {
+                            "number": 1,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-01.jpg"
+                        },
+                        {
+                            "number": 2,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-02.jpg"
+                        },
+                        {
+                            "number": 3,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-03.jpg"
+                        },
+                        {
+                            "number": 4,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-04.jpg"
+                        },
+                        {
+                            "number": 5,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-05.jpg"
+                        },
+                        {
+                            "number": 6,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-06.jpg"
+                        },
+                        {
+                            "number": 7,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-07.jpg"
+                        },
+                        {
+                            "number": 8,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-08.jpg"
+                        },
+                        {
+                            "number": 9,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-09.jpg"
+                        },
+                        {
+                            "number": 10,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-10.jpg"
+                        },
+                        {
+                            "number": 11,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-11.jpg"
+                        },
+                        {
+                            "number": 12,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-12.jpg"
+                        },
+                        {
+                            "number": 13,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-13.jpg"
+                        },
+                        {
+                            "number": 14,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-14.jpg"
+                        },
+                        {
+                            "number": 15,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-15.jpg"
+                        },
+                        {
+                            "number": 16,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-16.jpg"
+                        },
+                        {
+                            "number": 17,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-17.jpg"
+                        },
+                        {
+                            "number": 18,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-18.jpg"
+                        },
+                        {
+                            "number": 19,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-19.jpg"
+                        },
+                        {
+                            "number": 20,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-95210-20.jpg"
+                        }
+                    ]
+                },
+                {
+                    "title": "Boruto: Two Blue Vortex",
+                    "label": "Two Blue Vortex",
+                    "malId": 160786,
+                    "volumes": [
+                        {
+                            "number": 1,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-160786-01.jpg",
+                            "appleId": 6503720482
+                        },
+                        {
+                            "number": 2,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-160786-02.jpg",
+                            "appleId": 6736632711
+                        },
+                        {
+                            "number": 3,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-160786-03.jpg",
+                            "appleId": 6741085096
+                        },
+                        {
+                            "number": 4,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-160786-04.jpg",
+                            "appleId": 6747052593
+                        },
+                        {
+                            "number": 5,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-160786-05.jpg",
+                            "appleId": 6754257689
+                        },
+                        {
+                            "number": 6,
+                            "binding": "right",
+                            "cover": "anime/naruto/manga-160786-06.jpg",
+                            "appleId": 6759576532
+                        }
+                    ]
+                }
+            ]
+        },
+        "animeCarousel": [
+            {
+                "title": "Naruto",
+                "id": "tt0409591",
+                "type": "series",
+                "medium": "screen",
+                "releaseInfo": "2002",
+                "seriesId": "tt0409591",
+                "ratingSource": "Cinemeta",
+                "ghost": "S",
+                "blurb": "Naruto Uzumaki, a mischievous adolescent ninja, struggles as he searches for recognition and dreams of becoming the Hokage, the village's leader and strongest ninja.",
+                "cover": "anime/naruto/carousel-tt0409591.jpg"
+            },
+            {
+                "title": "Naruto: Shippuden",
+                "id": "tt0988824",
+                "type": "series",
+                "medium": "screen",
+                "releaseInfo": "2007",
+                "seriesId": "tt0988824",
+                "ratingSource": "Cinemeta",
+                "ghost": "S",
+                "blurb": "Naruto Uzumaki, is a loud, hyperactive, adolescent ninja who constantly searches for approval and recognition, as well as to become Hokage, who is acknowledged as the leader and strongest of all ninja in the village.",
+                "cover": "anime/naruto/carousel-tt0988824.jpg"
+            },
+            {
+                "title": "Boruto: Naruto Next Generations",
+                "id": "tt6342474",
+                "type": "series",
+                "medium": "screen",
+                "releaseInfo": "2017",
+                "seriesId": "tt6342474",
+                "ratingSource": "Cinemeta",
+                "ghost": "S",
+                "blurb": "Son of Naruto Uzumaki, Boruto, follows his father's footsteps along with his friends to become great ninja. Throughout all their adventures, Boruto is determined to make his mark in the ninja world and live outside of his father's...",
+                "cover": "anime/naruto/carousel-tt6342474.jpg"
+            }
+        ],
+        "films": [
+            {
+                "title": "Naruto the Movie: Ninja Clash in the Land of Snow",
+                "id": "tt0476680",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2004",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt0476680",
+                "cover": "anime/naruto/poster-tt0476680.jpg"
+            },
+            {
+                "title": "Naruto the Movie 2: Legend of the Stone of Gelel",
+                "id": "tt0791188",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2005",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt0791188",
+                "cover": "anime/naruto/poster-tt0791188.jpg"
+            },
+            {
+                "title": "Naruto the Movie 3: Guardians of the Crescent Moon Kingdom",
+                "id": "tt1071815",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2006",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt1071815",
+                "cover": "anime/naruto/poster-tt1071815.jpg"
+            },
+            {
+                "title": "Naruto Shippûden: The Movie",
+                "id": "tt0988982",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2007",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt0988982",
+                "cover": "anime/naruto/poster-tt0988982.jpg"
+            },
+            {
+                "title": "Naruto Shippuden: The Movie - Bonds",
+                "id": "tt1160524",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2008",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt1160524",
+                "cover": "anime/naruto/poster-tt1160524.jpg"
+            },
+            {
+                "title": "Naruto Shippûden: The Movie 3: Inheritors of the Will of Fire",
+                "id": "tt1481363",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2009",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt1481363",
+                "cover": "anime/naruto/poster-tt1481363.jpg"
+            },
+            {
+                "title": "Naruto Shippûden: The Lost Tower",
+                "id": "tt1703048",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2010",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt1703048",
+                "cover": "anime/naruto/poster-tt1703048.jpg"
+            },
+            {
+                "title": "Naruto Shippuden the Movie: Blood Prison",
+                "id": "tt1999167",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2011",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt1999167",
+                "cover": "anime/naruto/poster-tt1999167.jpg"
+            },
+            {
+                "title": "Road to Ninja - Naruto the Movie",
+                "id": "tt2290828",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2012",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt2290828",
+                "cover": "anime/naruto/poster-tt2290828.jpg"
+            },
+            {
+                "title": "The Last: Naruto the Movie",
+                "id": "tt3717532",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2014",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt3717532",
+                "cover": "anime/naruto/poster-tt3717532.jpg"
+            },
+            {
+                "title": "Boruto: Naruto the Movie",
+                "id": "tt4618398",
+                "type": "movie",
+                "medium": "screen",
+                "releaseInfo": "2015",
+                "ratingSource": "Cinemeta",
+                "seriesId": "tt4618398",
+                "cover": "anime/naruto/poster-tt4618398.jpg"
+            }
+        ],
+        "novels": [
+            {
+                "id": "1051140307",
+                "title": "Naruto: Kakashi's Story--Lightning in the Frozen Sky",
+                "medium": "book",
+                "appleId": 1051140307,
+                "releaseInfo": "2015",
+                "author": "Akira Higashiyama",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1051140307.jpg"
+            },
+            {
+                "id": "1074095480",
+                "title": "Naruto: Shikamaru's Story--A Cloud Drifting in the Silent Dark",
+                "medium": "book",
+                "appleId": 1074095480,
+                "releaseInfo": "2016",
+                "author": "Takashi Yano",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1074095480.jpg"
+            },
+            {
+                "id": "1100454596",
+                "title": "Naruto: Sakura's Story--Love Riding on the Spring Breeze",
+                "medium": "book",
+                "appleId": 1100454596,
+                "releaseInfo": "2016",
+                "author": "Tomohito Ohsaki",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1100454596.jpg"
+            },
+            {
+                "id": "1164244390",
+                "title": "Naruto: Itachi's Story, Vol. 1",
+                "medium": "book",
+                "appleId": 1164244390,
+                "releaseInfo": "2016",
+                "author": "Takashi Yano",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1164244390.jpg"
+            },
+            {
+                "id": "1206630594",
+                "title": "Naruto: Sasuke's Story--Sunrise",
+                "medium": "book",
+                "appleId": 1206630594,
+                "releaseInfo": "2017",
+                "author": "Shin Towada",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1206630594.jpg"
+            },
+            {
+                "id": "1524572355",
+                "title": "Naruto: Naruto's Story--Family Day",
+                "medium": "book",
+                "appleId": 1524572355,
+                "releaseInfo": "2020",
+                "author": "Mirei Miyamoto",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1524572355.jpg"
+            },
+            {
+                "id": "1533115240",
+                "title": "Naruto: Sasuke's Story--Star Pupil",
+                "medium": "book",
+                "appleId": 1533115240,
+                "releaseInfo": "2020",
+                "author": "Jun Esaka",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1533115240.jpg"
+            },
+            {
+                "id": "1553987642",
+                "title": "Naruto: Shikamaru's Story--Mourning Clouds",
+                "medium": "book",
+                "appleId": 1553987642,
+                "releaseInfo": "2021",
+                "author": "Takashi Yano",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1553987642.jpg"
+            },
+            {
+                "id": "1590967444",
+                "title": "Naruto: Kakashi's Story—The Sixth Hokage and the Failed Prince",
+                "medium": "book",
+                "appleId": 1590967444,
+                "releaseInfo": "2022",
+                "author": "Jun Esaka",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1590967444.jpg"
+            },
+            {
+                "id": "1610393822",
+                "title": "Naruto: Sasuke's Story—The Uchiha and the Heavenly Stardust",
+                "medium": "book",
+                "appleId": 1610393822,
+                "releaseInfo": "2022",
+                "author": "Jun Esaka",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-1610393822.jpg"
+            },
+            {
+                "id": "6443278687",
+                "title": "Naruto: Naruto's Story—Uzumaki Naruto and the Spiral Destiny",
+                "medium": "book",
+                "appleId": 6443278687,
+                "releaseInfo": "2023",
+                "author": "Jun Esaka",
+                "ratingSource": "Apple Books",
+                "cover": "anime/naruto/novel-6443278687.jpg"
+            }
+        ],
+        "themes": [
+            {
+                "label": "Naruto",
+                "malId": 11,
+                "bookends": {
+                    "firstVolume": 1,
+                    "lastVolume": 27,
+                    "firstFront": "anime/naruto/manga-11-01.jpg",
+                    "lastFront": "anime/naruto/manga-11-27.jpg"
+                },
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "q1aq9GEHR8Q",
+                        "videoId": "q1aq9GEHR8Q",
+                        "number": 1,
+                        "title": "R★O★C★K★S",
+                        "artist": "HOUND DOG",
+                        "cover": "anime/naruto/clip-q1aq9GEHR8Q.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "k_Cf6ddCKB4",
+                        "videoId": "k_Cf6ddCKB4",
+                        "number": 2,
+                        "title": "Haruka Kanata",
+                        "artist": "ASIAN KUNG-FU GENERATION",
+                        "cover": "anime/naruto/clip-k_Cf6ddCKB4.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "2l8ZowvGNXM",
+                        "videoId": "2l8ZowvGNXM",
+                        "number": 3,
+                        "title": "Kanashimi wo Yasashisa ni",
+                        "artist": "little by little",
+                        "cover": "anime/naruto/clip-2l8ZowvGNXM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "GBE1VkrL8b0",
+                        "videoId": "GBE1VkrL8b0",
+                        "number": 4,
+                        "title": "GO!!!",
+                        "artist": "FLOW",
+                        "cover": "anime/naruto/clip-GBE1VkrL8b0.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "dGbIvb55N-U",
+                        "videoId": "dGbIvb55N-U",
+                        "number": 5,
+                        "title": "Seishun Kyousou Kyoku",
+                        "artist": "Sambomaster",
+                        "cover": "anime/naruto/clip-dGbIvb55N-U.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "c-PA71grfSI",
+                        "videoId": "c-PA71grfSI",
+                        "number": 6,
+                        "title": "No Boy, No Cry",
+                        "artist": "STANCE PUNKS",
+                        "cover": "anime/naruto/clip-c-PA71grfSI.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "EtBseVengvI",
+                        "videoId": "EtBseVengvI",
+                        "number": 7,
+                        "title": "Namikaze Satellite",
+                        "artist": "Snowkel",
+                        "cover": "anime/naruto/clip-EtBseVengvI.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "FzHoVZgcX6g",
+                        "videoId": "FzHoVZgcX6g",
+                        "number": 8,
+                        "title": "Re:member",
+                        "artist": "FLOW",
+                        "cover": "anime/naruto/clip-FzHoVZgcX6g.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "HH8jBJUxfww",
+                        "videoId": "HH8jBJUxfww",
+                        "number": 9,
+                        "title": "Yura Yura",
+                        "artist": "Hearts Grow",
+                        "cover": "anime/naruto/clip-HH8jBJUxfww.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "wzoIZO8WbI8",
+                        "videoId": "wzoIZO8WbI8",
+                        "number": 1,
+                        "title": "Wind",
+                        "artist": "Akeboshi",
+                        "cover": "anime/naruto/clip-wzoIZO8WbI8.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "8sWGIN7FQ74",
+                        "videoId": "8sWGIN7FQ74",
+                        "number": 2,
+                        "title": "Harmonia",
+                        "artist": "RYTHEM",
+                        "cover": "anime/naruto/clip-8sWGIN7FQ74.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "BK6GHY1b8S4",
+                        "videoId": "BK6GHY1b8S4",
+                        "number": 3,
+                        "title": "Viva☆Rock ~japanese side~",
+                        "artist": "ORANGE RANGE",
+                        "cover": "anime/naruto/clip-BK6GHY1b8S4.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "Ll1CkY33AhU",
+                        "videoId": "Ll1CkY33AhU",
+                        "number": 4,
+                        "title": "ALIVE",
+                        "artist": "Raico",
+                        "cover": "anime/naruto/clip-Ll1CkY33AhU.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "3Qu6Lo6ZrNY",
+                        "videoId": "3Qu6Lo6ZrNY",
+                        "number": 5,
+                        "title": "Ima made Nandomo",
+                        "artist": "The Mass Missile",
+                        "cover": "anime/naruto/clip-3Qu6Lo6ZrNY.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "8FV2ZRNgsLA",
+                        "videoId": "8FV2ZRNgsLA",
+                        "number": 6,
+                        "title": "Ryuusei",
+                        "artist": "TiA",
+                        "cover": "anime/naruto/clip-8FV2ZRNgsLA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "rOIVqoIbCOM",
+                        "videoId": "rOIVqoIbCOM",
+                        "number": 7,
+                        "title": "Mountain A Go Go Two",
+                        "artist": "Captain Straydum",
+                        "cover": "anime/naruto/clip-rOIVqoIbCOM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "Aj4d835NWjw",
+                        "videoId": "Aj4d835NWjw",
+                        "number": 8,
+                        "title": "Hajimete Kimi to Shabetta",
+                        "artist": "GaGaGa SP",
+                        "cover": "anime/naruto/clip-Aj4d835NWjw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "xhZ8LKbiXkw",
+                        "videoId": "xhZ8LKbiXkw",
+                        "number": 9,
+                        "title": "Nakushita Kotoba",
+                        "artist": "No Regret Life",
+                        "cover": "anime/naruto/clip-xhZ8LKbiXkw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "zue1zjda-CY",
+                        "videoId": "zue1zjda-CY",
+                        "number": 10,
+                        "title": "Speed",
+                        "artist": "Analogfish",
+                        "cover": "anime/naruto/clip-zue1zjda-CY.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "IwMb7sOKr_g",
+                        "videoId": "IwMb7sOKr_g",
+                        "number": 11,
+                        "title": "Soba ni Irukara",
+                        "artist": "AMADORI",
+                        "cover": "anime/naruto/clip-IwMb7sOKr_g.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "cekB9mrtZWE",
+                        "videoId": "cekB9mrtZWE",
+                        "number": 12,
+                        "title": "Parade",
+                        "artist": "CHABA",
+                        "cover": "anime/naruto/clip-cekB9mrtZWE.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "g9UObsBMQSM",
+                        "videoId": "g9UObsBMQSM",
+                        "number": 13,
+                        "title": "Yellow moon",
+                        "artist": "Akeboshi",
+                        "cover": "anime/naruto/clip-g9UObsBMQSM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "_5EhbFkht_w",
+                        "videoId": "_5EhbFkht_w",
+                        "number": 14,
+                        "title": "Pinocchio",
+                        "artist": "ORESKABAND",
+                        "cover": "anime/naruto/clip-_5EhbFkht_w.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "sXRwBUinVt4",
+                        "videoId": "sXRwBUinVt4",
+                        "number": 15,
+                        "title": "Scenario",
+                        "artist": "SABOTEN",
+                        "cover": "anime/naruto/clip-sXRwBUinVt4.jpg"
+                    }
+                ]
+            },
+            {
+                "label": "Shippuden",
+                "malId": 11,
+                "bookends": {
+                    "firstVolume": 28,
+                    "lastVolume": 72,
+                    "firstFront": "anime/naruto/manga-11-28.jpg",
+                    "lastFront": "anime/naruto/manga-11-72.jpg"
+                },
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "EBNl8bwdVcA",
+                        "videoId": "EBNl8bwdVcA",
+                        "number": 1,
+                        "title": "Hero's Come Back!!",
+                        "artist": "nobodyknows+",
+                        "cover": "anime/naruto/clip-EBNl8bwdVcA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "r6EPMvIhtyA",
+                        "videoId": "r6EPMvIhtyA",
+                        "number": 2,
+                        "title": "distance",
+                        "artist": "LONG SHOT PARTY",
+                        "cover": "anime/naruto/clip-r6EPMvIhtyA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "2upuBiEiXDk",
+                        "videoId": "2upuBiEiXDk",
+                        "number": 3,
+                        "title": "Blue Bird",
+                        "artist": "Ikimonogakari",
+                        "cover": "anime/naruto/clip-2upuBiEiXDk.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "BTLFZ2DCjn0",
+                        "videoId": "BTLFZ2DCjn0",
+                        "number": 4,
+                        "title": "CLOSER",
+                        "artist": "Joe Inoue",
+                        "cover": "anime/naruto/clip-BTLFZ2DCjn0.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "miFqf3Zedpw",
+                        "videoId": "miFqf3Zedpw",
+                        "number": 5,
+                        "title": "Hotaru no Hikari",
+                        "artist": "Ikimonogakari",
+                        "cover": "anime/naruto/clip-miFqf3Zedpw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "97dkzVU4p-M",
+                        "videoId": "97dkzVU4p-M",
+                        "number": 6,
+                        "title": "Sign",
+                        "artist": "FLOW",
+                        "cover": "anime/naruto/clip-97dkzVU4p-M.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "06EjEq_7RJY",
+                        "videoId": "06EjEq_7RJY",
+                        "number": 7,
+                        "title": "Toumei Datta Sekai",
+                        "artist": "Motohiro Hata",
+                        "cover": "anime/naruto/clip-06EjEq_7RJY.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "P1yJ51DH-18",
+                        "videoId": "P1yJ51DH-18",
+                        "number": 8,
+                        "title": "DIVER",
+                        "artist": "NICO Touches the Walls",
+                        "cover": "anime/naruto/clip-P1yJ51DH-18.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "Oim_0n0nSWM",
+                        "videoId": "Oim_0n0nSWM",
+                        "number": 9,
+                        "title": "Lovers",
+                        "artist": "7!! (seven oops)",
+                        "cover": "anime/naruto/clip-Oim_0n0nSWM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "VijSxQ27-mw",
+                        "videoId": "VijSxQ27-mw",
+                        "number": 10,
+                        "title": "newsong",
+                        "artist": "tacica",
+                        "cover": "anime/naruto/clip-VijSxQ27-mw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "VO-df6nkLhc",
+                        "videoId": "VO-df6nkLhc",
+                        "number": 11,
+                        "title": "Totsugeki Rock",
+                        "artist": "The Cro-Magnons",
+                        "cover": "anime/naruto/clip-VO-df6nkLhc.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "ta48lV6pnok",
+                        "videoId": "ta48lV6pnok",
+                        "number": 12,
+                        "title": "Moshimo",
+                        "artist": "DaisukE",
+                        "cover": "anime/naruto/clip-ta48lV6pnok.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "BylkQHFemTw",
+                        "videoId": "BylkQHFemTw",
+                        "number": 13,
+                        "title": "Niwaka Ame ni mo Makezu",
+                        "artist": "NICO Touches the Walls",
+                        "cover": "anime/naruto/clip-BylkQHFemTw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "YxR3D_a7jUU",
+                        "videoId": "YxR3D_a7jUU",
+                        "number": 14,
+                        "title": "Tsuki no Ookisa",
+                        "artist": "Nogizaka46",
+                        "cover": "anime/naruto/clip-YxR3D_a7jUU.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "a5l2OF1byrE",
+                        "videoId": "a5l2OF1byrE",
+                        "number": 15,
+                        "title": "Guren",
+                        "artist": "DOES",
+                        "cover": "anime/naruto/clip-a5l2OF1byrE.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "zVgKnfN9i34",
+                        "videoId": "zVgKnfN9i34",
+                        "number": 16,
+                        "title": "Silhouette",
+                        "artist": "KANA-BOON",
+                        "cover": "anime/naruto/clip-zVgKnfN9i34.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "PZ5jBl3yJ0s",
+                        "videoId": "PZ5jBl3yJ0s",
+                        "number": 17,
+                        "title": "Kaze",
+                        "artist": "Yamazaru",
+                        "cover": "anime/naruto/clip-PZ5jBl3yJ0s.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "X_tmHq4yhuY",
+                        "videoId": "X_tmHq4yhuY",
+                        "number": 18,
+                        "title": "LINE",
+                        "artist": "Sukima Switch",
+                        "cover": "anime/naruto/clip-X_tmHq4yhuY.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "cxbnTMrU3H0",
+                        "videoId": "cxbnTMrU3H0",
+                        "number": 19,
+                        "title": "Blood Circulator",
+                        "artist": "ASIAN KUNG-FU GENERATIONN",
+                        "cover": "anime/naruto/clip-cxbnTMrU3H0.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "v8OhPW-Yb0k",
+                        "videoId": "v8OhPW-Yb0k",
+                        "number": 20,
+                        "title": "Kara no Kokoro",
+                        "artist": "Anly",
+                        "cover": "anime/naruto/clip-v8OhPW-Yb0k.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "rNa1rMkO3Mk",
+                        "videoId": "rNa1rMkO3Mk",
+                        "number": 1,
+                        "title": "Nagareboshi",
+                        "artist": "Home Made Kazoku",
+                        "cover": "anime/naruto/clip-rNa1rMkO3Mk.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "jufVjjtiDko",
+                        "videoId": "jufVjjtiDko",
+                        "number": 2,
+                        "title": "Michi ~ to you all",
+                        "artist": "aluto",
+                        "cover": "anime/naruto/clip-jufVjjtiDko.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "4LBF4B_c89U",
+                        "videoId": "4LBF4B_c89U",
+                        "number": 3,
+                        "title": "Kimi Monogatari",
+                        "artist": "little by little",
+                        "cover": "anime/naruto/clip-4LBF4B_c89U.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "9FsGH1nT_k0",
+                        "videoId": "9FsGH1nT_k0",
+                        "number": 4,
+                        "title": "Mezamero! Yasei",
+                        "artist": "MATCHY with QUESTION",
+                        "cover": "anime/naruto/clip-9FsGH1nT_k0.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "HdqlpZO-Mlg",
+                        "videoId": "HdqlpZO-Mlg",
+                        "number": 5,
+                        "title": "Sunao na Niji",
+                        "artist": "surface",
+                        "cover": "anime/naruto/clip-HdqlpZO-Mlg.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "rHB2vlTFEiA",
+                        "videoId": "rHB2vlTFEiA",
+                        "number": 6,
+                        "title": "Broken Youth",
+                        "artist": "NICO Touches the Walls",
+                        "cover": "anime/naruto/clip-rHB2vlTFEiA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "K7Ql4jcciEY",
+                        "videoId": "K7Ql4jcciEY",
+                        "number": 7,
+                        "title": "Long Kiss Good Bye",
+                        "artist": "HALCARI",
+                        "cover": "anime/naruto/clip-K7Ql4jcciEY.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "ScQKD9vS5ag",
+                        "videoId": "ScQKD9vS5ag",
+                        "number": 8,
+                        "title": "Bacchikoi!!!",
+                        "artist": "DEV PARADE",
+                        "cover": "anime/naruto/clip-ScQKD9vS5ag.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "lBES1aPv9yQ",
+                        "videoId": "lBES1aPv9yQ",
+                        "number": 9,
+                        "title": "Shinkokyu",
+                        "artist": "SUPER BEAVER",
+                        "cover": "anime/naruto/clip-lBES1aPv9yQ.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "ZQEHw4gaBF4",
+                        "videoId": "ZQEHw4gaBF4",
+                        "number": 10,
+                        "title": "My ANSWER",
+                        "artist": "SEAMO",
+                        "cover": "anime/naruto/clip-ZQEHw4gaBF4.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "209y6fh-7VM",
+                        "videoId": "209y6fh-7VM",
+                        "number": 11,
+                        "title": "Omae Dattanda",
+                        "artist": "Kishidan",
+                        "cover": "anime/naruto/clip-209y6fh-7VM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "zCjW8qc1aGo",
+                        "videoId": "zCjW8qc1aGo",
+                        "number": 12,
+                        "title": "For You",
+                        "artist": "AZU",
+                        "cover": "anime/naruto/clip-zCjW8qc1aGo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "qAm4I-6LkYA",
+                        "videoId": "qAm4I-6LkYA",
+                        "number": 13,
+                        "title": "Jitensha",
+                        "artist": "ORESKABAND",
+                        "cover": "anime/naruto/clip-qAm4I-6LkYA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "c5BMGIu6Uqw",
+                        "videoId": "c5BMGIu6Uqw",
+                        "number": 14,
+                        "title": "Utakata Hanabi",
+                        "artist": "supercell",
+                        "cover": "anime/naruto/clip-c5BMGIu6Uqw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "fU4zb23tKLM",
+                        "videoId": "fU4zb23tKLM",
+                        "number": 15,
+                        "title": "You can do it!!",
+                        "artist": "DOMINO",
+                        "cover": "anime/naruto/clip-fU4zb23tKLM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "We-Lea2MLJc",
+                        "videoId": "We-Lea2MLJc",
+                        "number": 16,
+                        "title": "Mayonaka no Orchestra",
+                        "artist": "Aqua Timez",
+                        "cover": "anime/naruto/clip-We-Lea2MLJc.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "oN5dOuUGFoo",
+                        "videoId": "oN5dOuUGFoo",
+                        "number": 17,
+                        "title": "FREEDOM",
+                        "artist": "Home Made Kazoku",
+                        "cover": "anime/naruto/clip-oN5dOuUGFoo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "BkaUKX7q5nk",
+                        "videoId": "BkaUKX7q5nk",
+                        "number": 18,
+                        "title": "Yokubo Wo Sakebe!!!!",
+                        "artist": "OKAMOTO'S",
+                        "cover": "anime/naruto/clip-BkaUKX7q5nk.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "3c95DbA3cjU",
+                        "videoId": "3c95DbA3cjU",
+                        "number": 19,
+                        "title": "Place to Try",
+                        "artist": "TOTALFAT",
+                        "cover": "anime/naruto/clip-3c95DbA3cjU.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "_6NEXNPZHt8",
+                        "videoId": "_6NEXNPZHt8",
+                        "number": 20,
+                        "title": "By My Side",
+                        "artist": "Hemenway",
+                        "cover": "anime/naruto/clip-_6NEXNPZHt8.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "ocBWoIJul5M",
+                        "videoId": "ocBWoIJul5M",
+                        "number": 21,
+                        "title": "Cascade",
+                        "artist": "UNLIMITS",
+                        "cover": "anime/naruto/clip-ocBWoIJul5M.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "MobZfmsAJlA",
+                        "videoId": "MobZfmsAJlA",
+                        "number": 22,
+                        "title": "Kono Koe Karashite feat. CHEHON",
+                        "artist": "AISHA",
+                        "cover": "anime/naruto/clip-MobZfmsAJlA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "S0CY5wrFe7g",
+                        "videoId": "S0CY5wrFe7g",
+                        "number": 23,
+                        "title": "MOTHER",
+                        "artist": "MUCC",
+                        "cover": "anime/naruto/clip-S0CY5wrFe7g.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "fjR48Lxp_O0",
+                        "videoId": "fjR48Lxp_O0",
+                        "number": 24,
+                        "title": "Sayonara Memory",
+                        "artist": "7!!(seven oops)",
+                        "cover": "anime/naruto/clip-fjR48Lxp_O0.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "WZhtqfs-Wzw",
+                        "videoId": "WZhtqfs-Wzw",
+                        "number": 25,
+                        "title": "I Can Hear",
+                        "artist": "DISH//",
+                        "cover": "anime/naruto/clip-WZhtqfs-Wzw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "mrxZ4W4OL4E",
+                        "videoId": "mrxZ4W4OL4E",
+                        "number": 26,
+                        "title": "Yume wo Daite ~ Hajimari no Crissroad ~",
+                        "artist": "RAKE",
+                        "cover": "anime/naruto/clip-mrxZ4W4OL4E.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "oUeIrEEBReE",
+                        "videoId": "oUeIrEEBReE",
+                        "number": 27,
+                        "title": "Black Night Town",
+                        "artist": "Akihisa Kondo",
+                        "cover": "anime/naruto/clip-oUeIrEEBReE.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "p3zsRbVo1T8",
+                        "videoId": "p3zsRbVo1T8",
+                        "number": 28,
+                        "title": "Niji",
+                        "artist": "Shinku Horou",
+                        "cover": "anime/naruto/clip-p3zsRbVo1T8.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "c_UbPcln5ac",
+                        "videoId": "c_UbPcln5ac",
+                        "number": 29,
+                        "title": "FLAME",
+                        "artist": "DISH//",
+                        "cover": "anime/naruto/clip-c_UbPcln5ac.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "4RLl6FS6PaA",
+                        "videoId": "4RLl6FS6PaA",
+                        "number": 30,
+                        "title": "Never Change feat.Lyu:Lyu",
+                        "artist": "SHUN",
+                        "cover": "anime/naruto/clip-4RLl6FS6PaA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "yEnq97qDHEc",
+                        "videoId": "yEnq97qDHEc",
+                        "number": 31,
+                        "title": "Damedameda",
+                        "artist": "Shiori Tomita",
+                        "cover": "anime/naruto/clip-yEnq97qDHEc.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "inZbsqMxjj0",
+                        "videoId": "inZbsqMxjj0",
+                        "number": 32,
+                        "title": "Spinning World",
+                        "artist": "Diana Garnet",
+                        "cover": "anime/naruto/clip-inZbsqMxjj0.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "TFuEemFXsYQ",
+                        "videoId": "TFuEemFXsYQ",
+                        "number": 33,
+                        "title": "Kotoba no Iranai Yakusoku",
+                        "artist": "sana",
+                        "cover": "anime/naruto/clip-TFuEemFXsYQ.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "MRUzsjdYPNE",
+                        "videoId": "MRUzsjdYPNE",
+                        "number": 34,
+                        "title": "Niji no Sora",
+                        "artist": "FLOW",
+                        "cover": "anime/naruto/clip-MRUzsjdYPNE.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "uv_AkGUdh2A",
+                        "videoId": "uv_AkGUdh2A",
+                        "number": 35,
+                        "title": "Trouble Maker",
+                        "artist": "KANIKAPILA",
+                        "cover": "anime/naruto/clip-uv_AkGUdh2A.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "6R_ibD8VMOM",
+                        "videoId": "6R_ibD8VMOM",
+                        "number": 36,
+                        "title": "Sonna Kimi, Konna Boku",
+                        "artist": "Thinking Dogs",
+                        "cover": "anime/naruto/clip-6R_ibD8VMOM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "HuHun17X7uo",
+                        "videoId": "HuHun17X7uo",
+                        "number": 37,
+                        "title": "Ao no Lullaby",
+                        "artist": "Kuroneko Chelsea",
+                        "cover": "anime/naruto/clip-HuHun17X7uo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "oqrtyq8-Bxc",
+                        "videoId": "oqrtyq8-Bxc",
+                        "number": 38,
+                        "title": "Pino To Ameri",
+                        "artist": "Huwie Ishizaki",
+                        "cover": "anime/naruto/clip-oqrtyq8-Bxc.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "h6nOfejdAoM",
+                        "videoId": "h6nOfejdAoM",
+                        "number": 39,
+                        "title": "Tabidachi no Uta",
+                        "artist": "Ayumikurikamaki",
+                        "cover": "anime/naruto/clip-h6nOfejdAoM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "vu7RJo-44S0",
+                        "videoId": "vu7RJo-44S0",
+                        "number": 40,
+                        "title": "Zetsu Zetsu",
+                        "artist": "Swimy",
+                        "cover": "anime/naruto/clip-vu7RJo-44S0.jpg"
+                    }
+                ]
+            },
+            {
+                "label": "Boruto",
+                "malId": 95210,
+                "bookends": {
+                    "firstVolume": 1,
+                    "lastVolume": 20,
+                    "firstFront": "anime/naruto/manga-95210-01.jpg",
+                    "lastFront": "anime/naruto/manga-95210-20.jpg"
+                },
+                "openings": [
+                    {
+                        "medium": "clip",
+                        "id": "unR1h10HPsk",
+                        "videoId": "unR1h10HPsk",
+                        "number": 1,
+                        "title": "Baton Road",
+                        "artist": "KANA-BOON",
+                        "cover": "anime/naruto/clip-unR1h10HPsk.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "wa52F28rtZw",
+                        "videoId": "wa52F28rtZw",
+                        "number": 2,
+                        "title": "OVER",
+                        "artist": "Little Glee Monster",
+                        "cover": "anime/naruto/clip-wa52F28rtZw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "FBX11V6yObw",
+                        "videoId": "FBX11V6yObw",
+                        "number": 3,
+                        "title": "It's All in the Game",
+                        "artist": "Qyoto",
+                        "cover": "anime/naruto/clip-FBX11V6yObw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "P4Z2EcYGYUI",
+                        "videoId": "P4Z2EcYGYUI",
+                        "number": 4,
+                        "title": "Lonely Go!",
+                        "artist": "Brian the Sun",
+                        "cover": "anime/naruto/clip-P4Z2EcYGYUI.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "zxLtVpAAm4w",
+                        "videoId": "zxLtVpAAm4w",
+                        "number": 5,
+                        "title": "Golden Time",
+                        "artist": "Fujifabric",
+                        "cover": "anime/naruto/clip-zxLtVpAAm4w.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "BoGkY5DeAvU",
+                        "videoId": "BoGkY5DeAvU",
+                        "number": 7,
+                        "title": "Hajimatteiku Takamatteiku",
+                        "artist": "Sambomaster",
+                        "cover": "anime/naruto/clip-BoGkY5DeAvU.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "-ug5SXhaodc",
+                        "videoId": "-ug5SXhaodc",
+                        "number": 8,
+                        "title": "BAKU",
+                        "artist": "Ikimonogakari",
+                        "cover": "anime/naruto/clip--ug5SXhaodc.jpg"
+                    }
+                ],
+                "endings": [
+                    {
+                        "medium": "clip",
+                        "id": "sZVt5kNbFBQ",
+                        "videoId": "sZVt5kNbFBQ",
+                        "number": 1,
+                        "title": "Dreamy Journey",
+                        "artist": "the peggies",
+                        "cover": "anime/naruto/clip-sZVt5kNbFBQ.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "CF2tb58Ucuc",
+                        "videoId": "CF2tb58Ucuc",
+                        "number": 2,
+                        "title": "Sayonara Moon Town",
+                        "artist": "Scenarioart",
+                        "cover": "anime/naruto/clip-CF2tb58Ucuc.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "vah0HHJriPM",
+                        "videoId": "vah0HHJriPM",
+                        "number": 3,
+                        "title": "Boku wa Hashiri Tsuzukeru",
+                        "artist": "Melofloat",
+                        "cover": "anime/naruto/clip-vah0HHJriPM.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "vpG9wKE8dAE",
+                        "videoId": "vpG9wKE8dAE",
+                        "number": 4,
+                        "title": "Denshin Tamashii",
+                        "artist": "Game Jikkyousha Wakuwaku Band",
+                        "cover": "anime/naruto/clip-vpG9wKE8dAE.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "uPEjdVFVXeo",
+                        "videoId": "uPEjdVFVXeo",
+                        "number": 5,
+                        "title": "Kachou Fuugetsu",
+                        "artist": "Coala Mode.",
+                        "cover": "anime/naruto/clip-uPEjdVFVXeo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "eYVcNdZYxCs",
+                        "videoId": "eYVcNdZYxCs",
+                        "number": 6,
+                        "title": "Laika",
+                        "artist": "Bird Bear Hare and Fish",
+                        "cover": "anime/naruto/clip-eYVcNdZYxCs.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "p-CXqMw-MC4",
+                        "videoId": "p-CXqMw-MC4",
+                        "number": 7,
+                        "title": "Polaris",
+                        "artist": "Hitorie",
+                        "cover": "anime/naruto/clip-p-CXqMw-MC4.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "u_wkUHjOGYA",
+                        "videoId": "u_wkUHjOGYA",
+                        "number": 8,
+                        "title": "Tsuyogari LOSER",
+                        "artist": "ЯeaL",
+                        "cover": "anime/naruto/clip-u_wkUHjOGYA.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "yyduI3Z3Nqo",
+                        "videoId": "yyduI3Z3Nqo",
+                        "number": 9,
+                        "title": "Ride or Die",
+                        "artist": "Sky Peace",
+                        "cover": "anime/naruto/clip-yyduI3Z3Nqo.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "avHDSGr7nDQ",
+                        "videoId": "avHDSGr7nDQ",
+                        "number": 10,
+                        "title": "Mikansei na Hikaritachi",
+                        "artist": "Haruka Fukuhara",
+                        "cover": "anime/naruto/clip-avHDSGr7nDQ.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "9FM-JEhSgFw",
+                        "videoId": "9FM-JEhSgFw",
+                        "number": 11,
+                        "title": "Wish on",
+                        "artist": "LONGMAN",
+                        "cover": "anime/naruto/clip-9FM-JEhSgFw.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "PVIvDlkaF2A",
+                        "videoId": "PVIvDlkaF2A",
+                        "number": 12,
+                        "title": "Fireworks",
+                        "artist": "FlowBack",
+                        "cover": "anime/naruto/clip-PVIvDlkaF2A.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "Loh-_TtXkts",
+                        "videoId": "Loh-_TtXkts",
+                        "number": 13,
+                        "title": "Maybe I",
+                        "artist": "Seven Billion Dots",
+                        "cover": "anime/naruto/clip-Loh-_TtXkts.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "GFukF9I9Rqg",
+                        "videoId": "GFukF9I9Rqg",
+                        "number": 14,
+                        "title": "Central",
+                        "artist": "Ami Sakaguchi",
+                        "cover": "anime/naruto/clip-GFukF9I9Rqg.jpg"
+                    },
+                    {
+                        "medium": "clip",
+                        "id": "6UDUUJVZVj0",
+                        "videoId": "6UDUUJVZVj0",
+                        "number": 15,
+                        "title": "Answers",
+                        "artist": "mol-74",
+                        "cover": "anime/naruto/clip-6UDUUJVZVj0.jpg"
+                    }
+                ]
+            }
+        ],
+        "shelves": [
+            {
+                "key": "spinoff-manga",
+                "title": "Spin-off manga",
+                "medium": "manga",
+                "items": [
+                    {
+                        "medium": "manga",
+                        "id": "mal:87866",
+                        "malId": 87866,
+                        "title": "The Seventh Hokage and the Scarlet Spring",
+                        "ratingSource": "MyAnimeList",
+                        "cover": "anime/naruto/manga-87866-01.jpg"
+                    }
+                ]
+            }
+        ],
+        "information": {
+            "quote": "“I’d be honored if, in the future, you occasionally recall that there once was a character named Naruto.”",
+            "signature": "—Masashi Kishimoto, Volume 72, 2015",
+            "emblem": "../assets/universes/marks/naruto.svg"
+        },
+        "filmEras": [
+            {
+                "title": "The Naruto Films",
+                "items": [
+                    {
+                        "title": "Naruto the Movie: Ninja Clash in the Land of Snow",
+                        "id": "tt0476680",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2004",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt0476680",
+                        "cover": "anime/naruto/poster-tt0476680.jpg"
+                    },
+                    {
+                        "title": "Naruto the Movie 2: Legend of the Stone of Gelel",
+                        "id": "tt0791188",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2005",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt0791188",
+                        "cover": "anime/naruto/poster-tt0791188.jpg"
+                    },
+                    {
+                        "title": "Naruto the Movie 3: Guardians of the Crescent Moon Kingdom",
+                        "id": "tt1071815",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2006",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt1071815",
+                        "cover": "anime/naruto/poster-tt1071815.jpg"
+                    }
+                ]
+            },
+            {
+                "title": "The Shippuden Films",
+                "items": [
+                    {
+                        "title": "Naruto Shippûden: The Movie",
+                        "id": "tt0988982",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2007",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt0988982",
+                        "cover": "anime/naruto/poster-tt0988982.jpg"
+                    },
+                    {
+                        "title": "Naruto Shippuden: The Movie - Bonds",
+                        "id": "tt1160524",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2008",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt1160524",
+                        "cover": "anime/naruto/poster-tt1160524.jpg"
+                    },
+                    {
+                        "title": "Naruto Shippûden: The Movie 3: Inheritors of the Will of Fire",
+                        "id": "tt1481363",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2009",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt1481363",
+                        "cover": "anime/naruto/poster-tt1481363.jpg"
+                    },
+                    {
+                        "title": "Naruto Shippûden: The Lost Tower",
+                        "id": "tt1703048",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2010",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt1703048",
+                        "cover": "anime/naruto/poster-tt1703048.jpg"
+                    },
+                    {
+                        "title": "Naruto Shippuden the Movie: Blood Prison",
+                        "id": "tt1999167",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2011",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt1999167",
+                        "cover": "anime/naruto/poster-tt1999167.jpg"
+                    },
+                    {
+                        "title": "Road to Ninja - Naruto the Movie",
+                        "id": "tt2290828",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2012",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt2290828",
+                        "cover": "anime/naruto/poster-tt2290828.jpg"
+                    },
+                    {
+                        "title": "The Last: Naruto the Movie",
+                        "id": "tt3717532",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2014",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt3717532",
+                        "cover": "anime/naruto/poster-tt3717532.jpg"
+                    }
+                ]
+            },
+            {
+                "title": "The Boruto Film",
+                "items": [
+                    {
+                        "title": "Boruto: Naruto the Movie",
+                        "id": "tt4618398",
+                        "type": "movie",
+                        "medium": "screen",
+                        "releaseInfo": "2015",
+                        "ratingSource": "Cinemeta",
+                        "seriesId": "tt4618398",
+                        "cover": "anime/naruto/poster-tt4618398.jpg"
+                    }
+                ]
+            }
+        ],
+        "feature": {
+            "title": "ROAD OF NARUTO",
+            "trailer": "yKELA1qBAKA",
+            "cover": "anime/naruto/featured-official.jpg"
+        }
     }
 };

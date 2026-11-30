@@ -50,6 +50,8 @@ Item {
             spacing: 22 * root.s
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
+                objectName: "universeAuthorPortrait"
+                visible: String(root.portrait).length > 0
                 width: 206 * root.s; height: width
                 color: "#ffffff"; border.color: "#1a1a1a"; border.width: 1.5
                 Image {
@@ -60,6 +62,7 @@ Item {
             }
             Text {
                 objectName: "universeAuthorQuote"
+                visible: root.quote.length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(page.width - 80, 470 * root.s)
                 text: root.quote
@@ -72,6 +75,7 @@ Item {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                visible: root.quote.length > 0 && root.signature.length > 0
                 text: root.signature
                 color: "#141414"
                 font.family: root.textFamily

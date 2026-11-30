@@ -5,6 +5,7 @@ Item {
 
     required property string title
     required property url artwork
+    property string bookAuthor: "J.K. Rowling"
     property string treatment: "flat"
     property color bindingColor: "#252734"
     property real pageDepth: 10
@@ -93,7 +94,8 @@ Item {
                 }
                 Text {
                     width: parent.width
-                    text: "J.K. Rowling"
+                    text: root.bookAuthor
+                    visible: text.length > 0
                     horizontalAlignment: Text.AlignHCenter
                     color: "#292630"
                     font.family: theme.ui

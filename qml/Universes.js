@@ -545,7 +545,7 @@ var universes = [
     //    tt0214341). Fan works (Abridged, Absalon) and the unofficial live-action "The Magic
     //    Begins" excluded — canon only. The SEVEN anime map to the seven Dragon Balls.
     { name: "Naruto", c1: "#2a3212", category: "anime",
-      archived: true,   // benched 2026-07-18 — returns when custom-made
+      standardPage: "animeUniverse",
       // PINNED 2026-10-04 (Arc 58-D, Preflight; every id re-verified live by Agent 0 against
       // Cinemeta and AniList the same day). Whole works only. Traps resolved by id: the manga
       // is AL 30011 (the 1999 serialization, NOT the same-name 1997 one-shot AL 36444); Boruto

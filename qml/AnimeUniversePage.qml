@@ -41,6 +41,8 @@ FocusScope {
 
     readonly property var profile: Anime.profiles[universeName] || null
     onProfileChanged: {
+        mangaSeriesIndex = 0
+        themeIndex = 0
         openShelf = null
         compactIndexOpen = false
         if (page) page.contentY = 0
@@ -54,18 +56,25 @@ FocusScope {
         return (list || []).map(entry => Object.assign({}, entry, { cover: asset(entry.cover) }))
     }
 
-    readonly property var manga: profile?.manga || null
+    readonly property var mangaSeries: profile?.manga?.series || []
+    property int mangaSeriesIndex: 0
+    readonly property var manga: mangaSeries[mangaSeriesIndex] || profile?.manga || null
     readonly property var volumes: (manga?.volumes || []).map(volume => Object.assign({}, volume, { cover: asset(volume.cover) }))
     readonly property var seasons: entries(profile?.seasons)
-    readonly property var editions: manga?.editions || []
+    readonly property var editions: profile?.manga?.editions || []
     // the classic Colosseum carousel for a series without seasons (Hemanth 2026-11-30)
     readonly property var animeSlides: entries(profile?.animeCarousel).map(entry => Object.assign(entry, {
         art: entry.cover, qualifiedArt: true, c1: entry.c1 || "#1b1a20", c2: entry.c2 || "#0d0d10" }))
     readonly property var films: entries(profile?.films)
+    readonly property var filmEras: (profile?.filmEras || []).map(group => ({ title: group.title, items: entries(group.items) }))
     readonly property var liveFilms: entries(profile?.live)
-    readonly property var openings: entries(profile?.openings).map(clip => Object.assign(clip, { thumb: clip.cover }))
-    readonly property var endings: entries(profile?.endings).map(clip => Object.assign(clip, { thumb: clip.cover }))
-    readonly property var bookends: profile?.bookends || ({})
+    readonly property var novels: entries(profile?.novels)
+    readonly property var themeGroups: profile?.themes || []
+    property int themeIndex: 0
+    readonly property var themeGroup: themeGroups[themeIndex] || null
+    readonly property var openings: entries(themeGroup?.openings || profile?.openings).map(clip => Object.assign(clip, { thumb: clip.cover }))
+    readonly property var endings: entries(themeGroup?.endings || profile?.endings).map(clip => Object.assign(clip, { thumb: clip.cover }))
+    readonly property var bookends: themeGroup?.bookends || profile?.bookends || ({})
     readonly property var albums: entries(profile?.albums)
     readonly property var shelves: (profile?.shelves || []).map(group => Object.assign({}, group, { items: entries(group.items) }))
     readonly property var feature: profile?.feature || null
@@ -77,7 +86,7 @@ FocusScope {
         "YouTube Music": "youtubemusic-black.svg", "Apple Books": "apple-books-black.svg"
     })
     readonly property var catalogues: {
-        const works = seasons.concat(animeSlides, films, liveFilms, albums)
+        const works = seasons.concat(animeSlides, films, liveFilms, novels, albums)
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         if (manga) sources.add("MyAnimeList")
@@ -98,10 +107,20 @@ FocusScope {
     }
 
     // Opens the exact volume in Tankoban.
-    function openVolume(number) {
-        if (!manga) return
-        seriesEntryRequested({ provider: "anilist", title: manga.title, malId: manga.malId,
+    function openVolume(number, series) {
+        const work = series || manga
+        if (!work || !(number > 0)) return
+        seriesEntryRequested({ provider: "anilist", title: work.title, malId: work.malId,
                                requestedVolumeNumber: number })
+    }
+
+    function openBookend(which) {
+        const first = which === "start"
+        const work = themeGroup ? mangaSeries.find(series => series.malId === themeGroup.malId) : manga
+        if (!work) return
+        const number = first ? bookends.firstVolume : bookends.lastVolume
+        const volumes = work.volumes || []
+        openVolume(number || (first ? volumes[0]?.number : volumes[volumes.length - 1]?.number), work)
     }
 
     function takeKeyboardFocus() {
@@ -297,6 +316,7 @@ FocusScope {
             { key: "anime", title: qsTr("Anime"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: animeSection },
             { key: "films", title: qsTr("Anime Films"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
             { key: "live", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: liveSection },
+            { key: "novels", title: qsTr("Light Novels"), iconPaths: '<path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4zM20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z"/>', target: novelsSection },
             { key: "themes", title: qsTr("OPs & EDs"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: themesSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: soundtracksSection },
             { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
@@ -371,10 +391,10 @@ FocusScope {
             readonly property real spacing: root.compact ? 48 : 62
             readonly property var targets: ({
                 manga: mangaSection, anime: animeSection, films: filmsSection, live: liveSection,
-                themes: themesSection, soundtracks: soundtracksSection, beyond: beyondSection,
+                novels: novelsSection, themes: themesSection, soundtracks: soundtracksSection, beyond: beyondSection,
                 featured: featuredSection, information: informationSection
             })
-            readonly property var requestedOrder: ["manga", "anime", "films", "live", "themes",
+            readonly property var requestedOrder: ["manga", "anime", "films", "live", "novels", "themes",
                                                    "soundtracks", "beyond", "featured", "information"]
             readonly property var order: requestedOrder.filter(key => targets[key]?.available)
             implicitHeight: offsetFor("") - (order.length ? spacing : 0)
@@ -398,6 +418,30 @@ FocusScope {
                 Accessible.role: Accessible.Heading
             }
 
+            component SeriesPill: KeyboardAction {
+                id: pill
+                required property string label
+                required property bool selected
+                width: Math.min(pillText.implicitWidth + 24, 150)
+                height: 32
+                focusRadius: 16
+                accessibleName: label
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 16
+                    color: pill.selected || pill.interactionActive ? "#24ffffff" : "#0fffffff"
+                    border.color: pill.selected || pill.interactionActive ? theme.gold : "#2effffff"
+                }
+                Text {
+                    id: pillText
+                    anchors.centerIn: parent
+                    text: pill.label
+                    color: pill.selected || pill.interactionActive ? theme.gold : theme.ink
+                    font.family: theme.ui
+                    font.pixelSize: 13
+                }
+            }
+
             Column {
                 id: mangaSection
                 objectName: "animeUniverseMangaSection"
@@ -406,9 +450,32 @@ FocusScope {
                 y: sections.offsetFor("manga")
                 width: parent.width
                 spacing: 16
+                Flow {
+                    visible: root.mangaSeries.length > 0
+                    width: parent.width
+                    spacing: 8
+                    SectionHeading { id: mangaHeading; visible: root.mangaSeries.length > 0; text: qsTr("Manga") }
+                    Repeater {
+                        model: root.mangaSeries
+                        delegate: SeriesPill {
+                            required property var modelData
+                            required property int index
+                            objectName: "animeUniverseMangaTab_" + index
+                            label: modelData.label
+                            selected: root.mangaSeriesIndex === index
+                            onTriggered: {
+                                if (root.mangaSeriesIndex === index) return
+                                root.mangaSeriesIndex = index
+                                mangaFlow.position = 0
+                                mangaFlow.currentIndex = 0
+                            }
+                        }
+                    }
+                }
                 Row {
+                    visible: root.mangaSeries.length === 0 || root.editions.length > 0
                     spacing: 18
-                    SectionHeading { id: mangaHeading; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manga") }
+                    SectionHeading { visible: root.mangaSeries.length === 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manga") }
                     Repeater {
                         model: root.editions
                         delegate: KeyboardAction {
@@ -439,6 +506,7 @@ FocusScope {
                     }
                 }
                 MangaUniverseCoverFlow {
+                    id: mangaFlow
                     objectName: "animeUniverseMangaFlow"
                     width: parent.width
                     height: implicitHeight
@@ -502,7 +570,7 @@ FocusScope {
                     width: parent.width
                     textFamily: root.textFamily
                     films: root.films
-                    filmGroups: [{ title: qsTr("Anime Films"), items: root.films }]
+                    filmGroups: root.filmEras.length ? root.filmEras : [{ title: qsTr("Anime Films"), items: root.films }]
                     wall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png")
                     compactWall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png")
                     viewportHeight: root.height
@@ -543,6 +611,30 @@ FocusScope {
                 }
             }
             Column {
+                id: novelsSection
+                objectName: "animeUniverseNovelsSection"
+                readonly property bool available: root.novels.length > 0
+                visible: available
+                y: sections.offsetFor("novels")
+                width: parent.width
+                spacing: 20
+                SectionHeading { text: qsTr("Light Novels") }
+                Repeater {
+                    model: Math.ceil(root.novels.length / 8)
+                    delegate: WizardingBookcase {
+                        required property int index
+                        width: novelsSection.width
+                        books: root.novels.slice(index * 8, index * 8 + 8)
+                        desktopCase: Qt.resolvedUrl("../assets/universes/wizarding-world/bookcase-desktop.png")
+                        compactCase: Qt.resolvedUrl("../assets/universes/wizarding-world/bookcase-compact.png")
+                        preserveCovers: true
+                        useWorkAuthor: true
+                        reducedMotion: root.reducedMotion
+                        onBookRequested: entry => root.activate(entry)
+                    }
+                }
+            }
+            Column {
                 id: themesSection
                 objectName: "animeUniverseThemesSection"
                 readonly property bool available: root.openings.length > 0 || root.endings.length > 0
@@ -551,8 +643,30 @@ FocusScope {
                 width: parent.width
                 spacing: 16
                 SectionHeading { text: qsTr("Openings & Endings") }
+                Flow {
+                    visible: root.themeGroups.length > 0
+                    width: parent.width
+                    spacing: 8
+                    Repeater {
+                        model: root.themeGroups
+                        delegate: SeriesPill {
+                            required property var modelData
+                            required property int index
+                            objectName: "animeUniverseThemeTab_" + index
+                            label: modelData.label
+                            selected: root.themeIndex === index
+                            onTriggered: {
+                                if (root.themeIndex === index) return
+                                root.themeIndex = index
+                                openingReel.scrollToStart()
+                                endingReel.scrollToStart()
+                            }
+                        }
+                    }
+                }
                 SectionHeading { text: qsTr("Openings"); font.pixelSize: 19 }
                 UniverseThemeReel {
+                    id: openingReel
                     objectName: "animeUniverseOpenings"
                     width: parent.width
                     textFamily: root.textFamily
@@ -562,12 +676,12 @@ FocusScope {
                     endCover: root.asset(root.bookends.lastFront)
                     reducedMotion: root.reducedMotion
                     onClipRequested: clip => root.activate(clip)
-                    onCoverRequested: which => root.openVolume(which === "start" ? root.volumes[0]?.number
-                                                : root.volumes[root.volumes.length - 1]?.number)
+                    onCoverRequested: which => root.openBookend(which)
                 }
                 Item { width: 1; height: 8 }
                 SectionHeading { text: qsTr("Endings"); font.pixelSize: 19 }
                 UniverseThemeReel {
+                    id: endingReel
                     objectName: "animeUniverseEndings"
                     width: parent.width
                     textFamily: root.textFamily
@@ -577,8 +691,7 @@ FocusScope {
                     endCover: root.asset(root.bookends.lastBack)
                     reducedMotion: root.reducedMotion
                     onClipRequested: clip => root.activate(clip)
-                    onCoverRequested: which => root.openVolume(which === "start" ? root.volumes[0]?.number
-                                                : root.volumes[root.volumes.length - 1]?.number)
+                    onCoverRequested: which => root.openBookend(which)
                 }
             }
             Column {
