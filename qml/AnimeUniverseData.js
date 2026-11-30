@@ -2257,7 +2257,8 @@ var profiles = {
         "information": {
             "quote": "“I’d be honored if, in the future, you occasionally recall that there once was a character named Naruto.”",
             "signature": "—Masashi Kishimoto, Volume 72, 2015",
-            "emblem": "../assets/universes/marks/naruto.svg"
+            "emblem": "../assets/universes/marks/naruto.svg",
+            "portrait": "anime/naruto/portrait.jpg"
         },
         "filmEras": [
             {

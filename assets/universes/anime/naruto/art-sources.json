@@ -1390,5 +1390,11 @@
     "width": 640,
     "height": 360,
     "sha256": "66b751dda35220c2f296021e1f64e8368941fb923e2ad3d5293e5982a564a624"
+  },
+  "portrait.jpg": {
+    "source": "Naruto vol. 72 (VIZ Media) author's note drawing, supplied by Hemanth 2026-11-30; framed drawing only, Japanese caption cropped out",
+    "width": 300,
+    "height": 300,
+    "sha256": "150d6818d5bdabbc22fdc803305010397bca3d78037dab2f0e91774365c4e433"
   }
 }

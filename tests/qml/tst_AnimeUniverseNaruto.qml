@@ -75,7 +75,7 @@ Item {
             const back = findChild(world, "animeUniverseEndings")
             compare(String(back.startCover), "")
             verify(!findChild(back, "universeThemeBookend_start").visible)
-            verify(!findChild(world, "universeAuthorPortrait").visible)
+            verify(findChild(world, "universeAuthorPortrait").visible)
             verify(findChild(world, "universeAuthorQuote").visible)  // Kishimoto, vol 72 (Hemanth 2026-11-30)
         }
         function test_localArtAndThemes() {
