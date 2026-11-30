@@ -1,6 +1,8 @@
 // RowIndexSidebar — a compact table of contents for shelf pages.
 // The host supplies page-ordered descriptors: { key, title, target }. Targets are the
 // real row items, so activation can use the page's existing parking/scrolling path.
+// Every row tracks from one reading line a third into the viewport (capped by the
+// tightest row gap), so tall sections and closers light up like any other row.
 // Optional icons: iconText (short label), iconSource (URL), or iconPaths (24x24 SVG markup).
 pragma ComponentBehavior: Bound
 import QtQuick

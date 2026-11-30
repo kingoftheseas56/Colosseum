@@ -628,10 +628,9 @@ var universes = [
                              { short: "Boruto: Two Blue Vortex", book: 2 } ],
                   spans: [ { books: 0, from: 1, to: 2 } ] },
       chips: [ { t: "4 Manga", ic: "manga" }, { t: "3 Anime", ic: "movies" }, { t: "11 Films", ic: "movies" }, { t: "11 Novels", ic: "books" } ] },
-    // ERAS template — THE TIMELINE: the Timmverse in in-universe chronology. Ids pinned
-    // where research flagged impostors (Batman Beyond's 2015 web series; Batwoman ranks 8th).
-    { name: "DC Animated Universe", c1: "#101622", category: "eras",
-      archived: true,   // benched 2026-07-18 — returns when custom-made
+    // Screen-led catalogue; the installed DCAU Tribute remains separate.
+    { name: "DC Animated Universe", standardPage: "wizarding", c1: "#101622", category: "eras",
+      wallpaper: "../assets/extensions/house/dcau.jpg",
       eraKicker: "THE TIMELINE",
       blurb: "The Timmverse — one continuous animated world, from the noir rooftops of Gotham to the neon future of Neo-Gotham.",
       banner: "https://live.metahub.space/background/medium/tt0275137/img",
@@ -754,7 +753,7 @@ var universes = [
     // ERAS template — THE FLEET: the chronology in five formations. Cinemeta traps
     // (researched): TAS needs its own query; films III/V/VI need numbered queries;
     // 'Into Darkness'/'Beyond' carry no colon while the TNG-era films do.
-    { name: "Star Trek", c1: "#10141f", category: "eras",
+    { name: "Star Trek", standardPage: "wizarding", c1: "#10141f", category: "eras",
       archived: true,   // benched 2026-07-18 — returns when custom-made
       eraKicker: "THE FLEET",
       blurb: "The final frontier, charted end to end — every series and film from Kirk's five-year mission to the streaming age.",
@@ -797,8 +796,7 @@ var universes = [
     // stories + the series in live/animated rails. Canon names verified against Cinemeta's
     // own catalog 2026-07-12 (modern shows don't CONTAIN "Star Wars" — Andor, The
     // Mandalorian — which is exactly why the name-relevance generic page starved empty).
-    { name: "Star Wars", c1: "#14181c", category: "galaxy",
-      archived: true,   // benched 2026-07-18 — returns when custom-made
+    { name: "Star Wars", standardPage: "wizarding", c1: "#14181c", category: "galaxy",
       blurb: "A galaxy far, far away — the nine-episode Skywalker Saga, the standalone stories, and the age of The Mandalorian.",
       banner: "https://live.metahub.space/background/medium/tt0080684/img",
       trilogies: [
@@ -887,12 +885,11 @@ var universes = [
       comics: { tag: "the-witcher", tagId: 6975,
                 line: "Geralt in panels — the Dark Horse hunts." },
       chips: [ { t: "9 Novels", ic: "books" }, { t: "2 Shows", ic: "movies" }, { t: "3 Films", ic: "movies" } ] },
-    { name: "Sherlock Holmes", c1: "#1f242c", category: "saga",
+    { name: "Sherlock Holmes", standardPage: "wizarding", c1: "#1f242c", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/sherlock-holmes.jpg",
       sagaBranches: [{ title: "Other interpretations", shows: [1] }],
-      archived: true,   // benched 2026-07-18 — returns when custom-made
       blurb: "The Baker Street canon — Doyle's nine books and the defining screen deductions, in one place.",
-      banner: "https://live.metahub.space/background/medium/tt1475582/img",
+      banner: "../assets/wallpaper/sagas/sherlock-holmes.jpg",
       novels: [ "A Study in Scarlet", "The Sign of the Four", "The Adventures of Sherlock Holmes",
                 "The Memoirs of Sherlock Holmes", "The Hound of the Baskervilles",
                 "The Return of Sherlock Holmes", "The Valley of Fear", "His Last Bow",
@@ -1001,40 +998,13 @@ var universes = [
         {"t": "Earwig and the Witch", "id": "tt12441478"}
       ],
       chips: [ { t: "24 Films", ic: "movies" }, { t: "1984\u20132023", ic: "movies" } ] },
-    // ERAS template — THE CANON: both shows are named "Avatar: The Last Airbender" in
-    // Cinemeta (2005 animated vs 2024 live action) — the id-pins are load-bearing.
-    { name: "Avatar: The Last Airbender", c1: "#16262c", category: "eras",
-      archived: true,   // benched 2026-07-18 — returns when custom-made
-      eraKicker: "THE CANON",
-      blurb: "One boy, four nations, a hundred-year war — the animated canon, Korra's age, and the live-action retelling.",
-      banner: "https://live.metahub.space/background/medium/tt0417299/img",
-      eras: [
-        { era: "The Animated Canon", kind: "series",
-          titles: [ { t: "Avatar: The Last Airbender", id: "tt0417299" },
-                    { t: "The Legend of Korra", id: "tt1695360" } ] },
-        { era: "The Live Action", kind: "series",
-          titles: [ { t: "Avatar: The Last Airbender", id: "tt9018736" } ] }
-      ],
-      rails: [
-        { title: "The Films", kind: "movie",
-          titles: [ { t: "The Last Airbender", id: "tt0938283" },
-                    { t: "The Legend of Aang: The Last Airbender", id: "tt18259538" } ] }
-      ],
-      // the canon continues on the page: the GetComics archive (Dark Horse library) as its
-      // own COMICS column in the era gallery (Hemanth 2026-07-12). tagId pinned like an id-pin.
-      comics: { tag: "avatar-the-last-airbender", tagId: 448,
-                line: "The story continues past the finale — the Dark Horse library." },
-      // CHRONICLES OF THE AVATAR (expansion 2026-07-13): all six released prequel novels,
-      // series order — Awakening of Roku landed Dec 30 2025; book 7 exists but is untitled,
-      // so it does not (metadata-id law: no id/title, no entry).
-      novels: [ "The Rise of Kyoshi", "The Shadow of Kyoshi", "The Dawn of Yangchen",
-                "The Legacy of Yangchen", "The Reckoning of Roku", "The Awakening of Roku" ],
-      novelsTitle: "Chronicles of the Avatar",
+    // Separate Cinemeta identities for the original animation and live-action retellings.
+    { name: "Avatar: The Last Airbender", standardPage: "wizarding", c1: "#16262c", category: "eras",
+      wallpaper: "../assets/universes/literary/avatar-the-last-airbender/wallpaper.jpg",
+      banner: "../assets/universes/literary/avatar-the-last-airbender/wallpaper.jpg",
       firstWatch: "Avatar: The Last Airbender", firstWatchKind: "series",
       firstWatchLabel: "Begin Book One — Water",
-      seriesQueries: [ "avatar the last airbender", "the legend of korra" ],
-      movieQueries: [ "the last airbender" ],
-      chips: [ { t: "3 Shows", ic: "movies" }, { t: "2 Films", ic: "movies" }, { t: "6 Novels", ic: "books" }, { t: "Comics", ic: "comics" } ] },
+      chips: [ { t: "Series & Films", ic: "movies" }, { t: "Books", ic: "books" }, { t: "Comics", ic: "comics" } ] },
     { name: "Attack on Titan", standardPage: "animeUniverse", c1: "#2a2018", category: "anime",
       archived: true,   // benched 2026-07-18 — returns when custom-made
       // PINNED 2026-10-04 (Arc 58-D, Preflight; every id re-verified live by Agent 0 against

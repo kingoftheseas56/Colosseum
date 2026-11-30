@@ -58,7 +58,7 @@ TestCase {
                     Item { id: secondRow; objectName: "fixtureSecondRow"; width: rows.width; height: 260 }
                     Item { id: thirdRow; objectName: "fixtureThirdRow"; width: rows.width; height: 260 }
                     Item { id: hiddenRow; width: rows.width; height: 260; visible: false }
-                    Item { width: rows.width; height: 300 }
+                    Item { width: rows.width; height: 300; objectName: "fixtureTail" }
                 }
             }
 
@@ -179,6 +179,21 @@ TestCase {
         compare(fixture.rail.y, 180)
         fixture.flowHost.y = 260
         compare(fixture.rail.y, 260)
+    }
+
+    function test_next_row_waits_for_the_reading_line_not_the_previous_anchor() {
+        fixture.height = 660
+        fixture.secondRow.height = 140
+        findChild(fixture, "fixtureTail").height = 1000
+        tryCompare(fixture.thirdRow, "y", 480)
+        const betaY = fixture.secondRow.mapToItem(fixture.scroller.contentItem, 0, 0).y
+        const gammaY = fixture.thirdRow.mapToItem(fixture.scroller.contentItem, 0, 0).y
+        fixture.scroller.contentY = betaY - fixture.rail.currentOffset
+        compare(fixture.rail.automationCurrentRow, "Beta")
+        fixture.scroller.contentY = gammaY - fixture.rail._readingInset - 1
+        compare(fixture.rail.automationCurrentRow, "Beta")
+        fixture.scroller.contentY = gammaY - fixture.rail._readingInset + 1
+        compare(fixture.rail.automationCurrentRow, "Gamma")
     }
 
     function test_last_row_is_current_at_the_end_of_the_page() {

@@ -12,6 +12,79 @@ var worlds = {
         ],
         synopsis: "Tonight’s the night."
     },
+    "Star Trek": {
+        creditsOnly: true,
+        creditsPeopleHeading: "Special Thanks",
+        filmPeople: [
+            { role: "Created by", name: "Gene Roddenberry" },
+            { role: "Original series story editor", name: "D. C. Fontana" },
+            { role: "Original series theme", name: "Alexander Courage" },
+            { role: "The Original Series", name: "William Shatner · Leonard Nimoy · Nichelle Nichols" }
+        ],
+        catalogueMarks: {
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
+    "Star Wars": {
+        creditsBackdrop: "literary/star-wars/credits-starfield.svg",
+        creditsPeopleHeading: "Special Thanks",
+        creditsOnly: true,
+        filmPeople: [
+            { name: "George Lucas", thanks: "For a galaxy we wanted to see beyond the edge of the screen." },
+            { name: "Ralph McQuarrie", thanks: "For giving us our first look at that galaxy." },
+            { name: "John Williams", thanks: "For the music that made a desert sunset feel like a promise." },
+            { name: "Ben Burtt", thanks: "For making even the droids sound like someone we knew." }
+        ],
+        catalogueMarks: {
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
+    "DC Animated Universe": {
+        creditsPeopleHeading: "Special Thanks",
+        creditsOnly: true,
+        filmPeople: [
+            { name: "Bruce Timm", thanks: "For a Gotham we could recognize by silhouette alone." },
+            { name: "Paul Dini", thanks: "For making us care what happened to Mr. Freeze." },
+            { name: "Kevin Conroy", thanks: "For letting us hear the man beneath the cowl." },
+            { name: "Mark Hamill", thanks: "For a laugh that could turn the whole room cold." }
+        ],
+        catalogueMarks: {
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
+    "Avatar: The Last Airbender": {
+        creator: "Michael Dante DiMartino and Bryan Konietzko",
+        scenicCredits: {
+            art: "literary/avatar-the-last-airbender/credits-diptych.webp",
+            sourceWidth: 1182,
+            panelHeight: 665
+        },
+        filmPeople: [
+            { role: "Executive Producers", name: "Michael Dante DiMartino\nBryan Konietzko" },
+            { role: "Head Writer", name: "Aaron Ehasz" },
+            { role: "Writers", name: "John O’Bryan · Elizabeth Welch Ehasz · Tim Hedrick" },
+            { role: "Original Score", name: "Jeremy Zuckerman" },
+            { role: "Production", name: "Nickelodeon Animation Studio" }
+        ],
+        synopsis: "After a century frozen in ice, young Avatar Aang journeys with friends to master the four elements and bring balance to a world at war with the Fire Nation.",
+        sourceTitle: "Cinemeta · Avatar: The Last Airbender",
+        catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg",
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
+    "Sherlock Holmes": {
+        sectionTitle: "The Final Deduction",
+        creator: "Arthur Conan Doyle",
+        synopsis: "The complete collection of Sherlock Holmes’s adventures in crime, including all four novels and fifty-six short stories featuring Sir Arthur Conan Doyle’s classic hero.",
+        sourceTitle: "Penguin Random House · The Complete Sherlock Holmes",
+        catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg",
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
     "Jurassic Park": {
         creator: "Michael Crichton",
         filmPeople: [
