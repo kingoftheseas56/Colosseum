@@ -6,7 +6,9 @@ import "AnimeUniverseData.js" as Anime
 // The manga/anime Universe template: the glass-table manga flow, season and film walls, the
 // live-action bill, openings and endings, the record shelves, Beyond the Saga, Featured and the
 // author's-note Information page. A franchise supplies its profile in AnimeUniverseData.js; a
-// section without data does not render.
+// section without data does not render. A series without seasons shows the anime strip instead
+// of the season wall, one live-action series gets a billboard instead of the two-film bill, and
+// a manga may offer further editions beside its Cover Flow.
 FocusScope {
     id: root
     objectName: "animeUniversePage"
@@ -35,6 +37,7 @@ FocusScope {
     signal audioRequested(var item)
     signal trailerRequested(var video)
     signal seriesEntryRequested(var entry)
+    signal onePaceEditRequested(var item)
 
     readonly property var profile: Anime.profiles[universeName] || null
     onProfileChanged: {
@@ -54,6 +57,9 @@ FocusScope {
     readonly property var manga: profile?.manga || null
     readonly property var volumes: (manga?.volumes || []).map(volume => Object.assign({}, volume, { cover: asset(volume.cover) }))
     readonly property var seasons: entries(profile?.seasons)
+    readonly property var editions: manga?.editions || []
+    readonly property var animeStrip: profile?.animeStrip || null
+    readonly property var stripEntries: entries(animeStrip?.entries).map(entry => Object.assign(entry, { art: entry.cover }))
     readonly property var films: entries(profile?.films)
     readonly property var liveFilms: entries(profile?.live)
     readonly property var openings: entries(profile?.openings).map(clip => Object.assign(clip, { thumb: clip.cover }))
@@ -70,7 +76,7 @@ FocusScope {
         "YouTube Music": "youtubemusic-black.svg", "Apple Books": "apple-books-black.svg"
     })
     readonly property var catalogues: {
-        const works = seasons.concat(films, liveFilms, albums)
+        const works = seasons.concat(stripEntries, films, liveFilms, albums)
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         if (manga) sources.add("MyAnimeList")
@@ -86,6 +92,7 @@ FocusScope {
             seriesEntryRequested({ provider: "anilist", title: entry.title, malId: entry.malId })
         else if (entry.medium === "clip")
             trailerRequested({ videoId: entry.videoId, title: entry.title, cover: String(entry.cover || "") })
+        else if (entry.medium === "onePace") onePaceEditRequested(entry)
         else if (musicAvailable) audioRequested(entry)
     }
 
@@ -136,31 +143,35 @@ FocusScope {
     FontLoader { id: cinzel; source: "../assets/fonts/cinzel/Cinzel-Variable.ttf" }
 
     // the franchise backdrop from the reviewed design, held well back behind the shelves
-    Rectangle { anchors.fill: parent; color: "#151418" }
-    Image {
-        objectName: "animeUniverseBackdrop"
+    Item {
+        id: pageBackdrop
         anchors.fill: parent
-        source: root.asset(root.profile?.wallpaper)
-        fillMode: Image.PreserveAspectCrop
-        opacity: 0.40
-        asynchronous: true
-        sourceSize.width: 1400
-    }
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: "#e3131418" }
-            GradientStop { position: 0.45; color: "#b5131418" }
-            GradientStop { position: 1; color: "#69131418" }
+        Rectangle { anchors.fill: parent; color: "#151418" }
+        Image {
+            objectName: "animeUniverseBackdrop"
+            anchors.fill: parent
+            source: root.asset(root.profile?.wallpaper)
+            fillMode: Image.PreserveAspectCrop
+            opacity: 0.40
+            asynchronous: true
+            sourceSize.width: 1400
         }
-    }
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0; color: "#99101418" }
-            GradientStop { position: 0.36; color: "transparent" }
-            GradientStop { position: 1; color: "#e9101013" }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "#e3131418" }
+                GradientStop { position: 0.45; color: "#b5131418" }
+                GradientStop { position: 1; color: "#69131418" }
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#99101418" }
+                GradientStop { position: 0.36; color: "transparent" }
+                GradientStop { position: 1; color: "#e9101013" }
+            }
         }
     }
 
@@ -394,7 +405,38 @@ FocusScope {
                 y: sections.offsetFor("manga")
                 width: parent.width
                 spacing: 16
-                SectionHeading { text: qsTr("Manga") }
+                Row {
+                    spacing: 18
+                    SectionHeading { id: mangaHeading; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manga") }
+                    Repeater {
+                        model: root.editions
+                        delegate: KeyboardAction {
+                            id: edition
+                            required property var modelData
+                            objectName: "animeUniverseEdition_" + modelData.id
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: editionLabel.implicitWidth + 28
+                            height: 32
+                            focusRadius: 16
+                            accessibleName: modelData.title
+                            onTriggered: root.seriesEntryRequested(edition.modelData)
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 16
+                                color: edition.interactionActive ? "#24ffffff" : "#0fffffff"
+                                border.color: edition.interactionActive ? theme.gold : "#2effffff"
+                            }
+                            Text {
+                                id: editionLabel
+                                anchors.centerIn: parent
+                                text: edition.modelData.label + "  \u203a"
+                                color: edition.interactionActive ? theme.gold : theme.ink
+                                font.family: theme.ui
+                                font.pixelSize: 13
+                            }
+                        }
+                    }
+                }
                 MangaUniverseCoverFlow {
                     objectName: "animeUniverseMangaFlow"
                     width: parent.width
@@ -409,25 +451,45 @@ FocusScope {
             Column {
                 id: animeSection
                 objectName: "animeUniverseAnimeSection"
-                readonly property bool available: root.seasons.length > 0
+                readonly property bool available: root.seasons.length > 0 || root.stripEntries.length > 0
                 visible: available
                 y: sections.offsetFor("anime")
                 width: parent.width
                 spacing: 20
-                SectionHeading { text: qsTr("Anime · TV seasons") }
-                WizardingCinema {
-                    objectName: "animeUniverseSeasonWall"
+                SectionHeading { text: root.stripEntries.length > 0 ? qsTr("Anime") : qsTr("Anime \u00b7 TV seasons") }
+                Loader {
                     width: parent.width
-                    textFamily: root.textFamily
-                    films: root.seasons
-                    filmGroups: [{ title: qsTr("TV seasons"), items: root.seasons }]
-                    wall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png")
-                    compactWall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png")
-                    viewportHeight: root.height
-                    expandedWall: !root.compact && indexRail.collapsed
-                    reducedMotion: root.reducedMotion
-                    reelWear: true
-                    onFilmRequested: film => root.activate(film)
+                    active: root.seasons.length > 0
+                    visible: active
+                    sourceComponent: WizardingCinema {
+                        objectName: "animeUniverseSeasonWall"
+                        textFamily: root.textFamily
+                        films: root.seasons
+                        filmGroups: [{ title: qsTr("TV seasons"), items: root.seasons }]
+                        wall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png")
+                        compactWall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png")
+                        viewportHeight: root.height
+                        expandedWall: !root.compact && indexRail.collapsed
+                        reducedMotion: root.reducedMotion
+                        reelWear: true
+                        onFilmRequested: film => root.activate(film)
+                    }
+                }
+                Loader {
+                    width: parent.width
+                    active: root.stripEntries.length > 0
+                    visible: active
+                    sourceComponent: TheatreStrip {
+                        objectName: "animeUniverseStrip"
+                        backdrop: pageBackdrop
+                        heading: root.animeStrip?.heading || ""
+                        cornerLabel: root.animeStrip?.label || ""
+                        selfLoading: false
+                        framesOpen: true
+                        reducedMotion: root.reducedMotion
+                        stills: root.stripEntries
+                        onFrameRequested: entry => root.activate(entry)
+                    }
                 }
             }
             Column {
@@ -462,11 +524,26 @@ FocusScope {
                 width: parent.width
                 spacing: 20
                 SectionHeading { text: qsTr("Live Action") }
-                AnimeDoubleFeature {
+                Loader {
                     width: parent.width
-                    textFamily: root.textFamily
-                    films: root.liveFilms
-                    onFilmRequested: film => root.activate(film)
+                    active: root.liveFilms.length > 1
+                    visible: active
+                    sourceComponent: AnimeDoubleFeature {
+                        textFamily: root.textFamily
+                        films: root.liveFilms
+                        onFilmRequested: film => root.activate(film)
+                    }
+                }
+                Loader {
+                    width: parent.width
+                    active: root.liveFilms.length === 1
+                    visible: active
+                    sourceComponent: AnimeLiveShowcase {
+                        objectName: "animeUniverseLiveShowcase"
+                        textFamily: root.textFamily
+                        series: root.liveFilms[0]
+                        onTriggered: root.activate(root.liveFilms[0])
+                    }
                 }
             }
             Column {

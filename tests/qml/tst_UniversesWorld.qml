@@ -106,7 +106,7 @@ Item {
             // One Piece has a standard page: the roster entry, with its page
             carousel.secondaryClicked(0)
             compare(opened.signalArguments[0][0].name, "One Piece")
-            compare(opened.signalArguments[0][0].page, "shelves")
+            compare(opened.signalArguments[0][0].page, "animeUniverse")
             // Cosmere has none: its slide offers the Tribute alone
             compare(carousel.slides[1].secondaryLabel, "")
             verify(carousel.slides[0].secondaryLabel === undefined)

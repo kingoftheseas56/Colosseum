@@ -84,7 +84,8 @@ TestCase {
         verify(Universes.markFor("Dexter").logo.indexOf("marks/dexter.svg") >= 0)
         verify(Universes.markFor("Slow Horses").logo.indexOf("marks/slow-horses.png") >= 0)
         verify(Universes.filterRoster(roster, "books").some(function(entry) { return entry.name === "Slow Horses" }))
-        compare(roster.find(function(entry) { return entry.name === "One Piece" }).page, "saga")
+        // One Piece moved to the anime template (2026-11-30): an older story-grid package keeps it
+        compare(roster.find(function(entry) { return entry.name === "One Piece" }).page, "animeUniverse")
     }
     function test_changedTemplatesCompile() {
         var files = ["CosmereUniversePage", "DCAUUniversePage", "DCAUWorldPage", "GalaxyUniversePage",

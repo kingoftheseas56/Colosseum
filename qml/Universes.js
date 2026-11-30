@@ -59,7 +59,7 @@ var universes = [
     //    12 theatrical films + 5 "Episode of"/special films (Cinemeta), 8 manga (AniList).
     //    Sagas are the story's spine (arcs of the one anime), not separate ids — each opens
     //    the anime; ranges from the Wikipedia media list.
-    { name: "One Piece", c1: "#0e2a3f", category: "onepiece",
+    { name: "One Piece", standardPage: "animeUniverse", c1: "#0e2a3f", category: "onepiece",
       // Wikipedia lead, fetched 2026-07-18 (verbatim) — sourced copy, never self-written
       blurb: "One Piece is a Japanese manga series written and illustrated by Eiichiro Oda. It follows the adventures of Monkey D. Luffy and his crew, the Straw Hats, as he searches for the legendary treasure known as the \"One Piece\" to become the next King of the Pirates.",
       blurbSource: "Wikipedia — One Piece",

@@ -3261,6 +3261,19 @@ Window {
         else win.openSeries((e && e.title) || e || "", "", null, requested)
     }
     function openOnePaceArc(arc) { win.openExtensionsPage("theatre") }
+    // The anime strip's One Pace frame: the add-on's own series when it is on, else the
+    // Extensions page where it is switched on.
+    function openUniverseOnePace(entry) {
+        for (var i = 0; i < win.installedExtensions.length; i++) {
+            var extension = win.installedExtensions[i]
+            if (extension && extension.id === "com.onepace.fedew" && extension.enabled === true) {
+                win.openTheatreSeries({ id: "pp_onepace", type: "series", title: "One Pace",
+                                        cover: String(entry.cover || ""), art: String(entry.cover || "") })
+                return
+            }
+        }
+        win.openExtensionsPage("theatre")
+    }
 
     // world (optional, R1 2026-08-21): lands the page straight on that world's Sources
     // tab instead of the default "theatre" — the manga picker's empty-state route
@@ -7020,6 +7033,7 @@ Window {
                 // an edition manga (e.g. the One Piece colour edition) arrives as a whole
                 // entry — same router as the arc pages, its provider/seriesId profile intact
                 if (item.seriesEntryRequested) item.seriesEntryRequested.connect(win.routeUniverseSeries)
+                if (item.onePaceEditRequested) item.onePaceEditRequested.connect(win.openUniverseOnePace)
                 if (item.continueResumeRequested) item.continueResumeRequested.connect(win.resumeContinue)
                 if (item.continueDetailRequested) item.continueDetailRequested.connect(win.detailContinue)
                 if (item.universeRequested) item.universeRequested.connect(win.openUniverseByName)

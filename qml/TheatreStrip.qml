@@ -8,6 +8,9 @@
 // portrait, cropped center — acceptable, tagged as the known compromise. Remote + disk-cached via
 // the native launcher, exactly like Bookshelf. Data self-loads (TheatreApi read-only) so the
 // Main.qml wiring stays a three-line hunk.
+// A Universe page reuses it as its "anime strip" for series without seasons (One Piece,
+// 2026-11-30): it feeds its own stills (selfLoading false) and each frame opens its own entry
+// (framesOpen). A short set that fits the band stands still, centred, instead of looping.
 
 import QtQuick
 import "TheatreApi.js" as TheatreApi
@@ -18,8 +21,13 @@ Glass {
     property string heading: "Theatre"
     property var stills: []            // { title, art, lane, c1, c2 } — interleaved M/S/A
     readonly property bool compactLayout: width < 600
+    property bool selfLoading: true     // false: the host supplies `stills`
+    property string cornerLabel: "Trending"
+    property bool framesOpen: false     // true: a still opens itself instead of the whole strip
+    property bool reducedMotion: false
 
     signal clicked()                   // title or a still → open the Theatre world (v1, like Bookshelf)
+    signal frameRequested(var entry)   // framesOpen: that exact still
 
     radius: 18
     height: strip.compactLayout ? 340 : 400
@@ -27,6 +35,7 @@ Glass {
     Theme { id: theme }
     KeyboardAction {
         id: stripKeyboard; anchors.fill: parent; pointerEnabled: false
+        visible: !strip.framesOpen
         accessibleName: "Open Theatre"; focusRadius: strip.radius; onTriggered: strip.clicked()
     }
 
@@ -34,6 +43,7 @@ Glass {
     property var _lanes: ({})
     property int _pending: 3
     Component.onCompleted: {
+        if (!strip.selfLoading) return;
         function part(lane) {
             return function(items) {
                 strip._lanes[lane] = (items || []).slice(0, 3);
@@ -66,6 +76,7 @@ Glass {
         font.family: theme.display; font.pixelSize: strip.compactLayout ? 30 : 33
         MouseArea {
             anchors.fill: parent; anchors.margins: -12
+            enabled: !strip.framesOpen
             cursorShape: Qt.PointingHandCursor; onClicked: strip.clicked()
         }
     }
@@ -81,7 +92,7 @@ Glass {
         anchors.left: parent.left; anchors.leftMargin: 46
         anchors.top: parent.top; anchors.topMargin: 36
         visible: !strip.compactLayout
-        text: "Trending"; color: theme.inkDim
+        text: strip.cornerLabel; color: theme.inkDim
         font.family: theme.display; font.italic: true; font.pixelSize: 22
     }
 
@@ -96,6 +107,22 @@ Glass {
         clip: true
 
         HoverHandler { id: bandHover }
+        readonly property real frameWidth: strip.compactLayout ? 240 : 300
+        readonly property real setWidth: strip.stills.length * (frameWidth + reel.spacing) - reel.spacing
+        // Trending always overflows; only a host's short list can fit
+        readonly property bool loops: !strip.framesOpen || setWidth > width
+        property bool frameFocused: false
+        function slideTo(x) { reel.x = Math.max(Math.min(0, band.width - reel.width), Math.min(0, x)) }
+        WheelHandler {
+            enabled: strip.framesOpen && band.loops
+            orientation: Qt.Horizontal
+            onWheel: event => band.slideTo(reel.x + (event.pixelDelta.x || event.angleDelta.x))
+        }
+        Binding {
+            when: !band.loops
+            target: reel; property: "x"
+            value: (band.width - reel.width) / 2
+        }
 
         // the reel — stills doubled for a seamless wrap; drifts left, holds on hover
         Row {
@@ -105,11 +132,13 @@ Glass {
             // stills instantiate after the drift's running-binding flips — re-capture from/to/duration
             onWidthChanged: if (drift.running) drift.restart()
             Repeater {
-                model: strip.stills.concat(strip.stills)
+                model: band.loops ? strip.stills.concat(strip.stills) : strip.stills
                 delegate: Item {
                     id: frame
                     required property var modelData
-                    width: strip.compactLayout ? 240 : 300
+                    required property int index
+                    readonly property bool lit: fma.containsMouse || (keys.item?.activeFocus ?? false)
+                    width: band.frameWidth
                     height: strip.compactLayout ? 132 : 158
 
                     Rectangle {
@@ -119,9 +148,9 @@ Glass {
                             GradientStop { position: 0; color: frame.modelData.c1 }
                             GradientStop { position: 1; color: frame.modelData.c2 }
                         }
-                        border.width: fma.containsMouse ? 2 : 1
-                        border.color: fma.containsMouse ? theme.gold : Qt.rgba(1, 1, 1, 0.12)
-                        scale: fma.containsMouse ? 1.04 : 1
+                        border.width: frame.lit ? 2 : 1
+                        border.color: frame.lit ? theme.gold : Qt.rgba(1, 1, 1, 0.12)
+                        scale: frame.lit ? 1.04 : 1
                         Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                         Image {
@@ -161,7 +190,24 @@ Glass {
                     MouseArea {
                         id: fma; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: strip.clicked()
+                        onClicked: strip.framesOpen ? strip.frameRequested(frame.modelData) : strip.clicked()
+                    }
+                    Loader {
+                        id: keys
+                        anchors.fill: parent
+                        // the looping copy is scenery: each entry is focusable once
+                        active: strip.framesOpen && frame.index < strip.stills.length
+                        sourceComponent: KeyboardAction {
+                            objectName: "theatreFrame_" + frame.modelData.id
+                            pointerEnabled: false
+                            accessibleName: frame.modelData.title
+                            focusRadius: 6
+                            onTriggered: strip.frameRequested(frame.modelData)
+                            onActiveFocusChanged: {
+                                band.frameFocused = activeFocus
+                                if (activeFocus && band.loops) band.slideTo(12 - frame.x)
+                            }
+                        }
                     }
                 }
             }
@@ -170,8 +216,8 @@ Glass {
             // so the wrap point is (width + spacing) / 2). Speed pinned per-pixel, not per-cycle.
             NumberAnimation on x {
                 id: drift
-                running: strip.stills.length > 0
-                paused: running && bandHover.hovered
+                running: strip.stills.length > 0 && band.loops && !strip.reducedMotion
+                paused: running && (bandHover.hovered || band.frameFocused)
                 from: 0
                 to: -(reel.width + reel.spacing) / 2
                 duration: Math.max(1000, ((reel.width + reel.spacing) / 2) * 22)
