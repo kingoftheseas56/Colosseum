@@ -452,8 +452,8 @@ var profiles = {
             "releaseLabel": "February 2027"
         },
         "information": {
-            "quote": "“When I see that, I never want to let them down.”",
-            "signature": "—Eiichiro Oda, 2001",
+            "quote": "“Whether we wound or are wounded, the blood that flows is red.”",
+            "signature": "—Eiichiro Oda",
             "emblem": "../assets/universes/marks/one-piece.png",
             "portrait": "anime/one-piece/portrait.jpg"
         }
