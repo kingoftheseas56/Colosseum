@@ -3201,10 +3201,31 @@ Window {
         const target = UniverseAudio.vinylItem(item)
         if (target) openUniverseVinyl(target, item.title, keepUniverse)
     }
+    // Universe trailers and OP/ED clips play full screen over the Universe page through Vinyl's
+    // yt-dlp video player, without switching to Vinyl; Back returns to the page (Hemanth 2026-11-30).
     function openUniverseTrailer(video) {
         if (!video || !/^[A-Za-z0-9_-]{11}$/.test(String(video.videoId || ""))) return
-        openUniverseVinyl({ destination: { kind: "video", providerId: video.videoId },
-                            title: video.title, cover: video.cover }, video.title, true)
+        if (!vinylEnabled || !vinylProfileActive || !win.vinylWorld || !win.vinylWorld.canEnterVinyl) return
+        universeTrailer.invoker = win.activeFocusItem
+        universeTrailer.title = String(video.title || "")
+        universeTrailer.active = true
+        win.vinylWorld.trailerSurface = universeTrailer.item.surface
+        win.vinylWorld.session.playArtistVideo({ videoId: video.videoId, title: video.title,
+                                                 cover: video.cover || "" }, "", "")
+        universeTrailer.item.takeKeyboardFocus()
+    }
+    function closeUniverseTrailer() {
+        if (!universeTrailer.active) return
+        universeTrailer.active = false
+        // the clip leaves nothing behind in Vinyl: no now-playing bar, no queue entry
+        if (win.vinylWorld) {
+            win.vinylWorld.trailerSurface = null
+            win.vinylWorld.session.clearQueue()
+        }
+        const invoker = universeTrailer.invoker
+        universeTrailer.invoker = null
+        if (invoker && invoker.forceActiveFocus) invoker.forceActiveFocus(Qt.OtherFocusReason)
+        else if (universeLayer.item && universeLayer.item.takeKeyboardFocus) universeLayer.item.takeKeyboardFocus()
     }
     function openUniverseVinyl(target, title, keepUniverse) {
         if (!vinylEnabled || !vinylProfileActive) return
@@ -6939,6 +6960,23 @@ Window {
     Connections {
         target: contentPreferences
         function onChanged() { TheatreApi.setShowExplicit(contentPreferences.showExplicit) }
+    }
+
+    Loader {
+        id: universeTrailer
+        parent: dockScene
+        objectName: "universeTrailerLoader"
+        anchors.fill: parent
+        // over the taskbar and the Vinyl bar: the trailer owns the screen until Back
+        z: 950
+        active: false
+        property string title: ""
+        property var invoker: null
+        sourceComponent: UniverseTrailerLayer {
+            session: win.vinylWorld ? win.vinylWorld.session : null
+            title: universeTrailer.title
+            onDismissed: win.closeUniverseTrailer()
+        }
     }
 
     // ---- Universes: extension-backed bespoke pages + generic fallback ----

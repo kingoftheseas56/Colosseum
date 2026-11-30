@@ -39,6 +39,18 @@ Item {
             }
         }
 
+        function test_eachShelfIsItsOwnSection() {
+            const rail = findChild(world, "animeUniverseIndexSidebar")
+            verify(rail !== null)
+            tryVerify(() => rail.rows.some(row => row.key === "shelf-guidebooks"))
+            const titles = rail.rows.map(row => row.title)
+            for (const title of ["Spin-offs", "Novels", "Guidebooks"])
+                verify(titles.includes(title), title)
+            verify(!titles.some(title => /beyond/i.test(title)), "no Beyond the Saga")
+            verify(titles.indexOf("Soundtracks") < titles.indexOf("Spin-offs"))
+            verify(titles.indexOf("Guidebooks") < titles.indexOf("Featured"))
+        }
+
         function test_catalogueCoverageAndExactIdentities() {
             compare(world.volumes.length, 34)
             compare(world.manga.malId, 23390)
@@ -51,7 +63,7 @@ Item {
             compare(world.endings.length, 8)
             compare(world.albums.length, 11)
             compare(world.shelves.map(s => s.key),
-                    ["spinoff-manga", "spinoff-screen", "novels", "guidebooks", "songs"])
+                    ["spinoffs", "novels", "guidebooks", "songs"])
             verify(!world.shelves.some(s => /ova|recap|short/i.test(s.key)), "no episode lists")
             compare(world.catalogues.map(c => c.name),
                     ["MyAnimeList", "Cinemeta", "YouTube Music", "Apple Books"])
@@ -81,7 +93,7 @@ Item {
             world.activate(world.shelves.find(s => s.key === "novels").items[0])
             compare(book.signalArguments[0][0].id, "1445076075")
 
-            world.activate(world.shelves.find(s => s.key === "spinoff-manga").items[1])
+            world.activate(world.shelves.find(s => s.key === "spinoffs").items[1])
             compare(series.signalArguments[1][0].malId, 58007)
         }
 

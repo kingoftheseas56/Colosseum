@@ -109,19 +109,12 @@ var profiles = {
         },
         "shelves": [
             {
-                "key": "spinoff-manga",
-                "title": "Spin-off manga",
+                "key": "spinoffs",
+                "title": "Spin-offs",
                 "square": false,
                 "items": [
                     {"id": "mal:57795", "medium": "manga", "title": "Before the Fall", "ratingSource": "MyAnimeList", "malId": 57795, "cover": "anime/attack-on-titan/manga-before-the-fall.jpg"},
-                    {"id": "mal:58007", "medium": "manga", "title": "No Regrets", "ratingSource": "MyAnimeList", "malId": 58007, "cover": "anime/attack-on-titan/manga-no-regrets.jpg"}
-                ]
-            },
-            {
-                "key": "spinoff-screen",
-                "title": "Spin-off anime & drama",
-                "square": false,
-                "items": [
+                    {"id": "mal:58007", "medium": "manga", "title": "No Regrets", "ratingSource": "MyAnimeList", "malId": 58007, "cover": "anime/attack-on-titan/manga-no-regrets.jpg"},
                     {"id": "tt4906830", "medium": "screen", "title": "Attack on Titan: Junior High", "ratingSource": "Cinemeta", "seriesId": "tt4906830", "type": "series", "cover": "anime/attack-on-titan/screen-junior-high.jpg"},
                     {"id": "tt4573582", "medium": "screen", "title": "Counter Rockets", "ratingSource": "Cinemeta", "seriesId": "tt4573582", "type": "series", "cover": "anime/attack-on-titan/screen-counter-rockets.jpg"}
                 ]
@@ -393,8 +386,8 @@ var profiles = {
         },
         "shelves": [
             {
-                "key": "spinoff-manga",
-                "title": "Spin-off manga",
+                "key": "spinoffs",
+                "title": "Spin-offs",
                 "square": false,
                 "items": [
                     {"id": "mal:793", "medium": "manga", "title": "Wanted! Eiichiro Oda before One Piece", "ratingSource": "MyAnimeList", "malId": 793, "cover": "anime/one-piece/manga-793.jpg"},
@@ -2239,8 +2232,8 @@ var profiles = {
         ],
         "shelves": [
             {
-                "key": "spinoff-manga",
-                "title": "Spin-off manga",
+                "key": "spinoffs",
+                "title": "Spin-offs",
                 "medium": "manga",
                 "items": [
                     {
@@ -3622,8 +3615,8 @@ var profiles = {
         ],
         "shelves": [
             {
-                "key": "spinoff-anime",
-                "title": "Spin-off Anime",
+                "key": "spinoffs",
+                "title": "Spin-offs",
                 "items": [
                     {
                         "title": "Dragon Ball Z Kai",
@@ -3642,13 +3635,7 @@ var profiles = {
                         "ratingSource": "Cinemeta",
                         "releaseInfo": "2018",
                         "cover": "anime/dragon-ball/poster-tt8433216.jpg"
-                    }
-                ]
-            },
-            {
-                "key": "spinoff-manga",
-                "title": "Spin-off Manga",
-                "items": [
+                    },
                     {
                         "id": "mal:103047",
                         "title": "That Time I Got Reincarnated as Yamcha!",

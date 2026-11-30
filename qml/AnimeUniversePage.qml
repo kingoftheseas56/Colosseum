@@ -4,7 +4,7 @@ import QtQuick.Controls
 import "AnimeUniverseData.js" as Anime
 
 // The manga/anime Universe template: the glass-table manga flow, season and film walls, the
-// live-action bill, openings and endings, the record shelves, Beyond the Saga, Featured and the
+// live-action bill, openings and endings, the record shelves (each its own section), Featured and the
 // author's-note Information page. A franchise supplies its profile in AnimeUniverseData.js; a
 // section without data does not render. A series without seasons shows the house carousel
 // instead of the season wall, one live-action series gets a billboard instead of the two-film bill, and
@@ -143,6 +143,15 @@ FocusScope {
             return true
         }
         return false
+    }
+
+    function shelfIcon(shelf) {
+        const medium = shelf.items?.[0]?.medium || ""
+        if (medium === "screen")
+            return '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>'
+        if (medium === "music")
+            return '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>'
+        return '<path d="M12 6v15M3 18V4c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z"/>'
     }
 
     function revealSection(target, smooth) {
@@ -322,11 +331,18 @@ FocusScope {
             { key: "themes", title: qsTr("OPs & EDs"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: themesSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: soundtracksSection },
             { key: "specials", title: qsTr("Specials"), iconText: "✦", target: specialsSection },
-            { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "information", title: qsTr("Author's Note"), iconPaths: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>', target: informationSection }
         ]
-        rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
+        // each record shelf (spin-offs, novels, guidebooks...) is a section of its own, named by its
+        // shelf; there is no catch-all "Beyond the Saga" (Hemanth 2026-11-30)
+        readonly property var shelfRows: root.shelves.map((shelf, i) => ({
+            key: "shelf-" + shelf.key, title: shelf.title,
+            iconPaths: root.shelfIcon(shelf),
+            target: shelfRepeater.count > i ? shelfRepeater.itemAt(i) : null
+        }))
+        rows: [].concat(...sections.order.map(key => key === "beyond" ? shelfRows
+                                     : [availableRows.find(row => row.key === key)])).filter(row => row && row.target)
         onRowRequested: target => {
             root.closeOverlay()
             root.revealSection(target, true)
@@ -772,14 +788,9 @@ FocusScope {
                 visible: available
                 y: sections.offsetFor("beyond")
                 width: parent.width
-                spacing: 28
-                Text {
-                    text: qsTr("Beyond the Saga")
-                    color: "#f5ead6"
-                    font.family: root.textFamily
-                    font.pixelSize: 36
-                }
+                spacing: sections.spacing
                 Repeater {
+                    id: shelfRepeater
                     model: root.shelves
                     delegate: UniverseShelf { required property var modelData; shelfModel: modelData }
                 }

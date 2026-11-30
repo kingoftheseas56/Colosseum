@@ -39,6 +39,8 @@ Item {
     property bool videoHudVisible: true
     property var videoReturnFocus: null
     property alias session: session
+    // a Universe trailer borrows the video player: while set, video draws here, not on the Song page
+    property Item trailerSurface: null
     property alias worldData: worldData
     property alias artistData: artistData
     readonly property Flickable worldScroll: browseShell ? browseShell.pageFlickable : null
@@ -1003,7 +1005,7 @@ Item {
     VinylLiveSession {
         id:session
         deferInitialRestore: root.deferInitialRestore
-        videoSurface: song.videoSurface
+        videoSurface: root.trailerSurface || song.videoSurface
         onImportFinished: outcome => root.finishImport(outcome)
         onBrowseErrorChanged: {
             if (root.pendingAlbumRoute && browseError && browseOperation === "album") {

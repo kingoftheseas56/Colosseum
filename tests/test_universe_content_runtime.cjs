@@ -154,7 +154,7 @@ const shell = {
 };
 shell.win = shell;
 vm.createContext(shell);
-for (const name of ['openUniverseAudio', 'openUniverseTrailer', 'openUniverseVinyl', 'hasPendingUniverseVinyl', 'applyUniverseVinyl']) {
+for (const name of ['openUniverseAudio', 'openUniverseTrailer', 'closeUniverseTrailer', 'openUniverseVinyl', 'hasPendingUniverseVinyl', 'applyUniverseVinyl']) {
   const declaration = main.match(new RegExp('^    function ' + name + '\\([^\\n]*\\n[\\s\\S]*?^    }', 'm'));
   assert.ok(declaration, 'missing Main route ' + name);
   vm.runInContext(declaration[0], shell);
@@ -196,10 +196,27 @@ shell.applyUniverseVinyl();
 assert.equal(activated[1].destination.providerId, 'MPREb_x');
 assert.equal(shell.hasPendingUniverseVinyl(), false);
 shell.worldStack.current = 'Universes';
+// a trailer plays full screen over the Universe through Vinyl's video player, never in Vinyl
+const played = [];
+let cleared = 0;
+const surface = { name: 'trailer-surface' };
+shell.vinylEnabled = true;
+shell.vinylProfileActive = true;
+shell.universeLayer = { parkedForVinyl: false, item: null };
+shell.vinylWorld.trailerSurface = null;
+shell.vinylWorld.session = { playArtistVideo: (record, artist, id) => played.push(record), clearQueue: () => cleared++ };
+shell.universeTrailer = { active: false, title: '', invoker: null,
+  get item() { return this.active ? { surface, takeKeyboardFocus() {} } : null } };
+shell.openWorld = medium => assert.fail('a trailer must not open ' + medium);
 shell.openUniverseTrailer({videoId: 'UrJmNU1GeMg', title: 'Percy Jackson trailer', cover: 'featured.jpg'});
-assert.equal(shell.universeLayer.parkedForVinyl, true);
-shell.applyUniverseVinyl();
-assert.equal(activated[2].destination.kind, 'video');
-assert.equal(activated[2].destination.providerId, 'UrJmNU1GeMg');
-assert.equal(activated[2].cover, 'featured.jpg');
+assert.equal(shell.universeTrailer.active, true);
+assert.equal(shell.universeLayer.parkedForVinyl, false, 'the Universe page stays on screen');
+assert.equal(shell.vinylWorld.trailerSurface, surface, 'Vinyl draws the video into the trailer layer');
+assert.equal(JSON.stringify(played), JSON.stringify([{ videoId: 'UrJmNU1GeMg', title: 'Percy Jackson trailer', cover: 'featured.jpg' }]));
+shell.closeUniverseTrailer();
+assert.equal(shell.universeTrailer.active, false);
+assert.equal(shell.vinylWorld.trailerSurface, null);
+assert.equal(cleared, 1, 'the clip leaves nothing queued in Vinyl');
+shell.openUniverseTrailer({videoId: 'bad', title: 'x'});
+assert.equal(shell.universeTrailer.active, false, 'only exact YouTube ids play');
 console.log('PASS: in-process roster/story/art refresh, exact identity, offline retained values and extension cache invalidation');

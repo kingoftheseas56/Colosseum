@@ -50,7 +50,7 @@ Item {
             compare(world.liveFilms.length, 1)
             compare(world.openings.length, 28)
             compare(world.endings.length, 24)
-            compare(world.shelves.map(s => s.key), ["spinoff-manga", "specials", "novels"])
+            compare(world.shelves.map(s => s.key), ["spinoffs", "specials", "novels"])
             compare(world.shelves[1].items.length, 18)
             compare(world.shelves[1].items[0].id, "tt36600601")
             compare(world.catalogues.map(c => c.name), ["MyAnimeList", "Cinemeta", "Apple Books"])

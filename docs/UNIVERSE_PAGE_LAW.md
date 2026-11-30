@@ -50,14 +50,14 @@ Fixed order. A section without data does not render, and the index rail lists on
    - A one-volume work is not a tab; it goes to Spin-off manga.
 2. **Anime.** Seasonal anime (Attack on Titan) gets the textured season wall. Anime without seasonal structure (One Piece, Naruto, Dragon Ball) gets **the classic Colosseum carousel** (`FeaturedCarousel`), one slide per series in franchise order (Hemanth, 2026-11-30).
 3. **Anime Films.** The cinema wall, grouped by era where the franchise has eras.
-4. **Live Action.** Two films get the Double Feature bill; one series gets the billboard. An announced work with no art goes to Beyond the Saga, not here.
+4. **Live Action.** Two films get the Double Feature bill; one series gets the billboard. An announced work with no art goes to Spin-offs, not here.
 5. **Light Novels.** The house bookcase, English only.
 6. **Openings & Endings.**
    - The theme reels: openings, then endings.
    - Front covers of the first and last volume bookend the openings, and back covers bookend the endings.
    - A franchise with several anime gets one tab per anime, each with its own volume bookends.
 7. **Soundtracks.** The record shelves. One Piece, Naruto and Dragon Ball have none.
-8. **Beyond the Saga.** Poster rows with See all: spin-off manga, spin-off anime and stage, specials, novels and guidebooks, comics.
+8. **Extras, each its own section.** Poster rows with See all, each a section of its own in the index, named for what it holds: **Spin-offs** (spin-off manga and anime together), **Novels**, **Guidebooks**, **Specials**, **Comics**. There is no "Beyond the Saga" catch-all (Hemanth 2026-11-30).
 9. **Featured.** One official trailer: the latest relevant one, from an official channel.
 10. **Author's Note** (Hemanth 2026-11-30; film-led Universes call theirs **End Credits**). The author's-note page: emblem, the author's portrait, one quote supplied by Hemanth, and the catalogue marks.
 
@@ -76,14 +76,14 @@ Follows the approved franchise order (§7).
 | Audiobook | AudioSilo work ID and recording ID → Biblio's audiobook bridge. |
 | Music | Official YouTube Music album browse ID or track/video ID → Vinyl. |
 | Manga | MAL ID (`seriesEntryRequested`, provider `anilist`, plus `requestedVolumeNumber` for a volume) → Tankoban. An edition with its own series identity (`mal:13:color`) uses provider `tankoban` and keeps its own progress. |
-| Opening / ending / trailer | YouTube video ID → Vinyl's video player. |
+| Opening / ending / trailer | YouTube video ID → Vinyl's yt-dlp video player, full screen over the Universe page (`UniverseTrailerLayer`). The app never switches to Vinyl; Back or Esc returns to the page, and the clip leaves nothing queued in Vinyl (Hemanth 2026-11-30). |
 | Fan edit via add-on | The add-on's extension ID and meta ID (One Pace: `com.onepace.fedew`, `pp_onepace`). It opens the add-on's series when the add-on is enabled, otherwise Extensions. |
 | Western comic | Exact GCD series or issue identity → the native comic catalogue route. |
 
 **What counts as a work.**
 - Whole works only. Episode-level cataloguing belongs to Tributes.
 - OVAs, recaps, shorts and events are left out (Attack on Titan, 2026-11-30).
-- **Exceptions:** One Piece keeps its TV specials as a Beyond the Saga shelf ("One Piece specials are different"); Dragon Ball keeps its TV specials and OVAs the same way (Hemanth 2026-11-30: "specials are in").
+- **Exceptions:** One Piece keeps its TV specials as a Specials shelf ("One Piece specials are different"); Dragon Ball keeps its TV specials and OVAs the same way (Hemanth 2026-11-30: "specials are in").
 
 **Volume covers.**
 - English volume covers come from the app's own Tankoban catalogue (`tankoban_catalog.db`, BookWalker English art).
@@ -149,7 +149,7 @@ Use these; extend them with opt-in properties; never copy them.
 | [UniverseThemeReel](../qml/UniverseThemeReel.qml) | openings and endings with volume bookends |
 | [WizardingShelves](../qml/WizardingShelves.qml) | soundtracks and record walls |
 | [WizardingNarrator](../qml/WizardingNarrator.qml) | audiobook narrator/edition tile |
-| [PosterRail](../qml/PosterRail.qml) + [TheatreSeeAllPage](../qml/TheatreSeeAllPage.qml) | Beyond the Saga rows and See all |
+| [PosterRail](../qml/PosterRail.qml) + [TheatreSeeAllPage](../qml/TheatreSeeAllPage.qml) | extras rows (Spin-offs, Novels, Guidebooks…) and See all |
 | [WizardingFeatured](../qml/WizardingFeatured.qml) | Featured trailer |
 | [AnimeAuthorNote](../qml/AnimeAuthorNote.qml) | manga/anime Author's Note |
 | [WizardingInformation](../qml/WizardingInformation.qml) | literary Information folio |
