@@ -133,6 +133,25 @@ Item {
             page.contentY = 0
         }
 
+        function test_keyboardScrollsLikeTheMainWorlds() {
+            const page = findChild(world, "animeUniverseScroll")
+            page.contentY = 0
+            world.forceActiveFocus()
+            world.takeKeyboardFocus()
+            keyClick(Qt.Key_PageDown)
+            tryVerify(() => page.contentY > page.height * 0.6, 2000, "PageDown glides most of a screen")
+            // the page is far deeper than the wheel backlog cap; End and Home still arrive
+            keyClick(Qt.Key_End)
+            tryVerify(() => page.contentY >= page.contentHeight - page.height - 2, 3000, "End reaches the bottom")
+            keyClick(Qt.Key_Home)
+            tryVerify(() => page.contentY <= 1, 3000, "Home returns to the top")
+            keyClick(Qt.Key_Down)
+            wait(400)
+            verify(page.contentY > 0 || world.Window.window.activeFocusItem !== findChild(world, "animeUniverseBack"),
+                   "Down from the top moves the page or the focus")
+            page.contentY = 0
+        }
+
         function test_seeAllListsTheWholeRow() {
             const row = findChild(world, "animeUniverseRow_songs")
             verify(row !== null)

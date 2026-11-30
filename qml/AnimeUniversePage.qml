@@ -319,6 +319,17 @@ FocusScope {
     // the main worlds' wheel glide (WorldPage's ScrollGlide): notches pile up and glide out,
     // instead of Qt's raw wheel nudges (Hemanth 2026-11-30: "absolutely tuff to scroll")
     ScrollGlide { id: pageGlide; flick: page }
+    // ...and their keyboard face: Up/Down walk the page's items (or step the page),
+    // PageUp/PageDown/Home/End glide. Keys a focused piece leaves unhandled bubble here;
+    // an open overlay (shelf, gallery, compact index) keeps the page still underneath.
+    KeyboardScrollController { id: pageKeys; flick: page; glide: pageGlide }
+    Keys.onPressed: event => {
+        if (!page.enabled || pageKeys.handle(event)) return
+        // from the header (Back, the index rail) there is no card to walk from: step the page
+        if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
+            event.accepted = pageKeys.scrollBy(event.key === Qt.Key_Down ? pageKeys.lineStep : -pageKeys.lineStep)
+    }
+    Keys.onReleased: event => { if (page.enabled) pageKeys.handleRelease(event) }
 
     Flickable {
         id: page

@@ -386,7 +386,15 @@ Item {
         var target = Math.max(glide._minY(), Math.min(maxY, absoluteY))
         // Absolute commands replace any wheel target already in flight.
         glide.cancelGlide("absolute")
-        glide.smoothScrollBy(target - glide.flick.contentY)
+        var distance = target - glide.flick.contentY
+        if (Math.abs(distance) < 0.5)
+            return
+        // Like glideTo: maxBacklogPx bounds accumulated wheel input, not an absolute
+        // destination. Home/End on a page deeper than the cap must still arrive.
+        glide._smoothY = glide.flick.contentY
+        glide._pendingPx = distance
+        glide._drainFresh = true
+        scrollDrain.running = true
     }
     function pageUp() { if (glide.flick) glide._animateTo(glide.flick.contentY - glide.flick.height * 0.85) }
     function pageDown() { if (glide.flick) glide._animateTo(glide.flick.contentY + glide.flick.height * 0.85) }
