@@ -16,15 +16,19 @@ Item {
     property real coverRadius: Metrics.gallery.posterRadius
     property bool compactLayout: false
     property bool reducedMotion: false
+    // A parent can use the fan as artwork for one group-level action.
+    property bool decorative: false
+    property bool boundSpread: false
+    readonly property bool maskCovers: GraphicsInfo.api !== GraphicsInfo.Software
     readonly property int count: Math.min(5, books.length)
     property int currentIndex: count > 0 ? 0 : -1
     signal activated(int index)
 
     width: 560
     height: f.coverH + (f.compactLayout ? 48 : 72)
-    focusPolicy: count > 0 ? Qt.TabFocus : Qt.NoFocus
+    focusPolicy: !decorative && count > 0 ? Qt.TabFocus : Qt.NoFocus
     onCountChanged: currentIndex = count > 0 ? Math.min(Math.max(0, currentIndex), count - 1) : -1
-    Keys.onPressed: (event) => fanKeys.handle(event)
+    Keys.onPressed: (event) => { if (!f.decorative) fanKeys.handle(event) }
 
     KeyboardCollectionController {
         id: fanKeys; view: f; orientation: "horizontal"; count: f.count
@@ -35,8 +39,15 @@ Item {
     // inside its own viewport instead of retaining the 560 px desktop canvas.
     HoverHandler { id: fh }
     property real spread: {
-        if (!f.compactLayout) return fh.hovered ? 98 : 72
+        if (!f.compactLayout && !f.boundSpread) return fh.hovered ? 98 : 72
         if (f.count <= 1) return 0
+        if (f.boundSpread) {
+            const tilt = (f.count - 1) * 4 * Math.PI / 180
+            const tiltedWidth = f.coverW * Math.cos(tilt) + f.coverH * Math.sin(tilt)
+            const room = Math.max(0, (f.width - tiltedWidth - 8) / (f.count - 1))
+            const desired = f.compactLayout ? (fh.hovered ? 59 : 49) : (fh.hovered ? 98 : 72)
+            return Math.min(desired, room)
+        }
         var room = Math.max(24, (f.width - f.coverW) / (f.count - 1))
         return Math.min(fh.hovered ? 42 : 36, room)
     }
@@ -58,9 +69,10 @@ Item {
             rotation: off * 8
             z: 10 - Math.round(Math.abs(off))      // center cover sits on top
             objectName: f.automationNameFor ? f.automationNameFor(card.index) : "coverFanCard_" + card.index
+            Accessible.ignored: f.decorative
             Accessible.role: Accessible.Button
             Accessible.name: f.books[card.index]?.title || ""
-            Accessible.onPressAction: f.activated(card.index)
+            Accessible.onPressAction: { if (!f.decorative) f.activated(card.index) }
 
             // two cheap offset depth plates behind the cover (flat rounded rects; no blur, no FBO),
             // matching the gallery posters + ContinueTile world variant. Deepen slightly on hover.
@@ -83,7 +95,7 @@ Item {
             Item {
                 id: coverContent
                 anchors.fill: parent
-                layer.enabled: true
+                layer.enabled: f.maskCovers
                 layer.effect: MultiEffect {
                     maskEnabled: true
                     maskSource: coverMask
@@ -113,7 +125,7 @@ Item {
                 id: coverMask
                 anchors.fill: parent
                 visible: false
-                layer.enabled: true
+                layer.enabled: f.maskCovers
                 Rectangle { anchors.fill: parent; radius: f.coverRadius; color: "black" }
             }
             // resting inset edge: 1px white 8%; becomes 2px soft gold on hover (the shared gallery edge).
@@ -135,7 +147,7 @@ Item {
             }
 
             MouseArea {
-                id: cma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                id: cma; anchors.fill: parent; enabled: !f.decorative; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: f.activated(card.index)
             }
         }

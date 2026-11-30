@@ -222,7 +222,6 @@ var profile = {
         }
     ],
     "comics": {
-        "independentSeriesIds": ["gcd:13050", "gcd:19002"],
         "rows": [
             {
                 "title": "Gotham",
@@ -815,7 +814,8 @@ var profile = {
                         "cover": "literary/dcau/comic-1156743.webp"
                     }
                 ],
-                "key": "dcau-comics-gotham"
+                "key": "dcau-comics-gotham",
+                "previewIds": ["gcd:4943", "gcd:5954", "gcd:4374", "gcd:13050", "gcd:19002"]
             },
             {
                 "title": "Metropolis",
@@ -980,7 +980,8 @@ var profile = {
                         "gcdId": 170018
                     }
                 ],
-                "key": "dcau-comics-metropolis"
+                "key": "dcau-comics-metropolis",
+                "previewIds": ["gcd:5764", "gcd:12450", "gcd:85010", "gcd:5725", "gcd:170018"]
             },
             {
                 "title": "Watchtower",
@@ -1218,7 +1219,8 @@ var profile = {
                         "cover": "literary/dcau/comic-173725.webp"
                     }
                 ],
-                "key": "dcau-comics-justice"
+                "key": "dcau-comics-justice",
+                "previewIds": ["gcd:24504", "gcd:11988", "gcd:10924", "gcd:173725", "gcd:165888"]
             },
             {
                 "title": "Future Gotham",
@@ -1339,7 +1341,8 @@ var profile = {
                         "cover": "literary/dcau/comic-92597.webp"
                     }
                 ],
-                "key": "dcau-comics-future"
+                "key": "dcau-comics-future",
+                "previewIds": ["gcd:18999", "gcd:6258", "gcd:6259", "gcd:209590", "gcd:23512"]
             }
         ]
     },

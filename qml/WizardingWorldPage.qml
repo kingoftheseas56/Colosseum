@@ -94,13 +94,9 @@ FocusScope {
         volumes: sagaEntries(profile.comics.volumes || []),
         rows: sagaGroups(profile.comics.rows)
     }) : null
-    // Editorial opt-in: never infer this from issue counts or titles.
-    readonly property var independentComicIds: profile?.comics?.independentSeriesIds || []
-    readonly property var independentComics: (comics?.rows || []).reduce((items, row) => items.concat(row.items), [])
-        .filter(item => independentComicIds.includes(item.id))
-    readonly property var comicPosterRows: (comics?.rows || []).map(row => Object.assign({}, row, {
-        items: row.items.filter(item => !independentComicIds.includes(item.id))
-    })).filter(row => row.items.length > 0)
+    // Only editorially marked, non-chronological groups get a fan.
+    readonly property var comicFanGroups: (comics?.rows || []).filter(row => row.previewIds?.length > 0)
+    readonly property var comicPosterRows: (comics?.rows || []).filter(row => !row.previewIds?.length)
     readonly property var comicWorks: comics
         ? comics.rows.reduce((works, row) => works.concat(row.items),
             (comics.series ? [comics.series] : []).concat(comics.volumes)) : []
@@ -212,6 +208,11 @@ FocusScope {
         overlayInvoker = root.Window.window?.activeFocusItem || null
         picture = index
         galleryViewer.forceActiveFocus(Qt.PopupFocusReason)
+    }
+
+    function showShelf(pin, invoker) {
+        overlayInvoker = invoker || root.Window.window?.activeFocusItem || null
+        openShelf = pin
     }
 
     function closeOverlay() {
@@ -619,21 +620,49 @@ FocusScope {
                         onActivated: index => root.activate(root.comics.volumes[index])
                     }
                 }
-                SectionHeading { visible: root.independentComics.length > 0; text: qsTr("Standalone Series") }
-                Repeater {
-                    model: Math.ceil(root.independentComics.length / 5)
-                    delegate: CoverFan {
-                        id: seriesFan
-                        required property int index
-                        readonly property var entries: root.independentComics.slice(index * 5, index * 5 + 5)
-                        objectName: "wizardingComicSeriesFan_" + index
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(sections.width, 560)
-                        compactLayout: width < 530
-                        reducedMotion: root.reducedMotion
-                        books: entries.map(entry => ({ cover: entry.cover, title: entry.title,
-                            c1: "#532f49", c2: "#1d121b" }))
-                        onActivated: coverIndex => root.activate(seriesFan.entries[coverIndex])
+                Grid {
+                    id: comicFans
+                    width: parent.width
+                    visible: root.comicFanGroups.length > 0
+                    columns: width >= 780 && root.comicFanGroups.length > 1 ? 2 : 1
+                    columnSpacing: 24
+                    rowSpacing: 28
+                    Repeater {
+                        model: root.comicFanGroups
+                        delegate: KeyboardAction {
+                            id: fanAction
+                            required property var modelData
+                            objectName: "wizardingComicGroup_" + modelData.key
+                            width: (comicFans.width - (comicFans.columns - 1) * comicFans.columnSpacing)
+                                   / comicFans.columns
+                            height: fanLabel.height + groupFan.height
+                            accessibleName: qsTr("See all %1 comics").arg(modelData.title)
+                            focusRadius: 12
+                            onTriggered: root.showShelf(modelData, fanAction)
+
+                            SectionHeading {
+                                id: fanLabel
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: fanAction.modelData.title
+                            }
+                            CoverFan {
+                                id: groupFan
+                                objectName: "wizardingComicGroupArt"
+                                y: fanLabel.height
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(parent.width, 560)
+                                compactLayout: width < 460
+                                reducedMotion: root.reducedMotion
+                                decorative: true
+                                boundSpread: true
+                                books: fanAction.modelData.previewIds.map(id =>
+                                    fanAction.modelData.items.find(entry => entry.id === id))
+                                    .filter(entry => !!entry && !!entry.cover)
+                                    .map(entry => ({ cover: entry.cover, title: entry.title,
+                                        c1: "#532f49", c2: "#1d121b" }))
+                            }
+                        }
                     }
                 }
                 Repeater {
@@ -1000,10 +1029,7 @@ FocusScope {
             || (catalogueRow.items.length > 1 && catalogueRow._fullContentWidth > width)
             ? catalogueRow.modelData : null
         onItemRequested: item => root.activate(item)
-        onSeeAllRequested: pin => {
-            root.overlayInvoker = root.Window.window?.activeFocusItem || null
-            root.openShelf = pin
-        }
+        onSeeAllRequested: pin => root.showShelf(pin, null)
     }
 
     component SectionHeading: Text {
