@@ -37,6 +37,8 @@ public:
 #ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
         m_listener.setProxy(QNetworkProxy::NoProxy);
         m_listener.setMaxPendingConnections(8);
+        m_resultTimeout.setSingleShot(true);
+        connect(&m_resultTimeout, &QTimer::timeout, this, [this] { cancel(); });
         connect(&m_listener, &QTcpServer::newConnection, this, [this] {
             while (auto *socket = m_listener.nextPendingConnection())
                 acceptCallback(socket);
@@ -48,6 +50,17 @@ public:
     }
 
     ~GoogleSignIn() override { cancel(); }
+
+    void showDesktopResult(const QString &message) {
+#ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
+        if (m_resultPath.isEmpty())
+            return;
+        m_resultMessage = message;
+        m_resultTimeout.start(60000);
+#else
+        Q_UNUSED(message)
+#endif
+    }
 
     static bool supported() {
 #if defined(COLOSSEUM_GOOGLE_DESKTOP_FLOW) || defined(Q_OS_ANDROID)
@@ -86,6 +99,7 @@ public:
         m_complete = {};
         m_timeout.stop();
 #ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
+        m_resultTimeout.stop();
         m_listener.close();
         const auto sockets = m_listener.findChildren<QTcpSocket *>();
         for (auto *socket : sockets) {
@@ -96,6 +110,8 @@ public:
         m_state.clear();
         m_verifier.clear();
         m_redirect.clear();
+        m_resultPath.clear();
+        m_resultMessage.clear();
 #elif defined(Q_OS_ANDROID)
         m_poll.stop();
         if (!m_nonce.isEmpty()) {
@@ -114,7 +130,19 @@ private:
         if (error.isEmpty())
             proof.insert(QStringLiteral("nonce"), m_nonce);
         auto complete = std::move(m_complete);
-        cancel();
+        m_complete = {};
+#ifdef COLOSSEUM_GOOGLE_DESKTOP_FLOW
+        if (!m_resultPath.isEmpty()) {
+            m_timeout.stop();
+            m_nonce.clear();
+            m_state.clear();
+            m_verifier.clear();
+            m_redirect.clear();
+        } else
+#endif
+        {
+            cancel();
+        }
         complete(std::move(proof), error);
     }
 
@@ -165,8 +193,22 @@ private:
             if (!socket->canReadLine())
                 return;
             const auto request = socket->readLine(8193).trimmed().split(' ');
+            socket->disconnect(this);
             if (request.size() != 3 || request.at(0) != QByteArrayLiteral("GET")) {
-                respond(socket, false);
+                respond(socket, "400 Bad Request", "This sign-in request is invalid or expired.");
+                return;
+            }
+            if (!m_resultPath.isEmpty() && request.at(1) == m_resultPath) {
+                const bool pending = m_resultMessage.isEmpty();
+                QByteArray page = "<!doctype html><meta charset=\"utf-8\"><title>Colosseum</title>";
+                if (pending)
+                    page += "<meta http-equiv=\"refresh\" content=\"1\">";
+                page += "<main><h1>" + (pending ? tr("Finishing Google sign-in…") : m_resultMessage)
+                    .toHtmlEscaped().toUtf8() + "</h1><p>";
+                page += (pending ? tr("Colosseum is checking your sign-in.")
+                                 : tr("You can close this tab and return to Colosseum."))
+                    .toHtmlEscaped().toUtf8() + "</p></main>";
+                respond(socket, "200 OK", page);
                 return;
             }
             const auto uri = QUrl::fromEncoded(request.at(1), QUrl::StrictMode);
@@ -176,14 +218,19 @@ private:
                 !uri.authority().isEmpty() || uri.hasFragment() ||
                 uri.path() != QStringLiteral("/colosseum/google/callback") ||
                 states.size() != 1 || states.first().toLatin1() != m_state) {
-                respond(socket, false);
+                respond(socket, "400 Bad Request", "This sign-in request is invalid or expired.");
                 return;
             }
             const auto codes = query.allQueryItemValues(QStringLiteral("code"), QUrl::FullyDecoded);
             const auto code = codes.size() == 1 ? codes.first() : QString();
-            respond(socket, true);
+            // The browser follows a clean URL, and only this first callback can submit proof.
+            m_resultPath = QByteArrayLiteral("/colosseum/google/result/") + randomProof();
+            m_resultTimeout.start(120000);
+            respond(socket, "303 See Other", {}, "Location: " + m_resultPath + "\r\n");
             if (code.isEmpty() || code.size() > 2048 || query.hasQueryItem(QStringLiteral("error"))) {
-                finish({}, tr("Google sign-in was cancelled or did not complete."));
+                const auto message = tr("Google sign-in was cancelled or did not complete.");
+                showDesktopResult(message);
+                finish({}, message);
                 return;
             }
             finish({
@@ -194,15 +241,14 @@ private:
         });
     }
 
-    static void respond(QTcpSocket *socket, bool valid) {
-        const QByteArray body = valid
-            ? QByteArrayLiteral("Return to Colosseum to finish signing in.")
-            : QByteArrayLiteral("This sign-in request is invalid or expired.");
-        QByteArray response = valid ? QByteArrayLiteral("HTTP/1.1 200 OK\r\n")
-                                    : QByteArrayLiteral("HTTP/1.1 400 Bad Request\r\n");
-        response += "Content-Type: text/plain; charset=utf-8\r\n"
+    static void respond(QTcpSocket *socket, const QByteArray &status, const QByteArray &body,
+                        const QByteArray &additionalHeaders = {}) {
+        QByteArray response = "HTTP/1.1 " + status + "\r\n";
+        response += "Content-Type: text/html; charset=utf-8\r\n"
                     "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
-                    "Connection: close\r\nContent-Length: ";
+                    "Content-Security-Policy: default-src 'none'\r\n"
+                    "X-Content-Type-Options: nosniff\r\nConnection: close\r\n";
+        response += additionalHeaders + "Content-Length: ";
         response += QByteArray::number(body.size()) + "\r\n\r\n" + body;
         socket->write(response);
         socket->disconnectFromHost();
@@ -212,6 +258,9 @@ private:
     QByteArray m_state;
     QByteArray m_verifier;
     QString m_redirect;
+    QByteArray m_resultPath;
+    QString m_resultMessage;
+    QTimer m_resultTimeout;
 #elif defined(Q_OS_ANDROID)
     static constexpr const char *androidBridge() {
         return "org/colosseum/platform/GoogleCredentialBridge";

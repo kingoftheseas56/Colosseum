@@ -443,6 +443,7 @@ private:
     bool m_googleAvailabilityPending = false;
     QString m_googlePurpose;
     QString m_googleNewPassword;
+    quint64 m_googleFinishRequestId = 0;
     bool m_microsoftAvailable = false;
     bool m_microsoftAvailabilityPending = false;
     bool m_microsoftPasswordRequired = false;

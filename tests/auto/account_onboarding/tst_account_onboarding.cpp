@@ -20,6 +20,15 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#ifdef Q_OS_WIN
+#include <QDesktopServices>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QScopeGuard>
+#include <QUrlQuery>
+#endif
+
 #include <memory>
 
 namespace {
@@ -261,6 +270,11 @@ private slots:
     void initTestCase();
 
     void microsoftRequestsUseCanonicalDevicePlatform();
+#ifdef Q_OS_WIN
+    void googleBrowserShowsCompletedAccountResult_data();
+    void googleBrowserShowsCompletedAccountResult();
+    void captureGoogleUrl(const QUrl &url) { m_googleUrl = url; }
+#endif
     void freshInstallSettlesIntoLocalOnly();
     void continueLocalCompletesOnboardingDurably();
     void rememberedLocalOnlyPreparesProfileOwnership();
@@ -281,12 +295,102 @@ private slots:
     void presenterReportsClipboardFailure();
     void presenterClearsOnlyUnchangedClipboard();
     void presenterPreservesNewerClipboardContent();
+
+#ifdef Q_OS_WIN
+private:
+    QUrl m_googleUrl;
+#endif
 };
 
 void tst_account_onboarding::initTestCase() {
     qRegisterMetaType<AccountOperation>();
     qRegisterMetaType<AccountTransportReply>();
 }
+
+#ifdef Q_OS_WIN
+void tst_account_onboarding::googleBrowserShowsCompletedAccountResult_data() {
+    QTest::addColumn<int>("statusCode");
+    QTest::addColumn<QByteArray>("heading");
+    QTest::newRow("existing") << 200 << QByteArray("Signed in to Colosseum.");
+    QTest::newRow("created") << 201 << QByteArray("Colosseum account created.");
+    QTest::newRow("rejected") << 401 << QByteArray("Colosseum sign-in could not be completed.");
+}
+
+void tst_account_onboarding::googleBrowserShowsCompletedAccountResult() {
+    QFETCH(int, statusCode);
+    QFETCH(QByteArray, heading);
+    ScopedEnvironmentVariable restore("COLOSSEUM_APPDATA_TAG");
+    ControllerFixture fixture;
+    DelayedAccountTransport transport;
+    AccountClient client(&transport);
+    AccountController controller(
+        &client, &fixture.credentials, fixture.deviceIdentity.get(),
+        fixture.bootstrap.get(), &fixture.secretSink);
+    controller.setAutomaticPollingEnabled(false);
+    controller.refreshGoogleAvailability();
+    transport.complete(okReply(200, {
+        {QStringLiteral("available"), true},
+        {QStringLiteral("continue_available"), true},
+        {QStringLiteral("supports_unselected_username"), true},
+    }));
+    QTRY_VERIFY(controller.googleContinueAvailable());
+
+    m_googleUrl.clear();
+    QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "captureGoogleUrl");
+    const auto resetUrlHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler(QStringLiteral("https")); });
+    controller.continueWithGoogle();
+    QCOMPARE(transport.request().path, QStringLiteral("/v1/google/start"));
+    transport.complete(okReply(200, {
+        {QStringLiteral("client_id"), QStringLiteral("fixture-client")},
+        {QStringLiteral("nonce"), QString(43, QLatin1Char('n'))},
+    }));
+    QTRY_VERIFY(m_googleUrl.isValid());
+
+    const QUrlQuery authorization(m_googleUrl);
+    QUrl callback(authorization.queryItemValue(QStringLiteral("redirect_uri")));
+    QCOMPARE(callback.host(), QStringLiteral("127.0.0.1"));
+    QUrlQuery proof;
+    proof.addQueryItem(QStringLiteral("state"), authorization.queryItemValue(QStringLiteral("state")));
+    proof.addQueryItem(QStringLiteral("code"), QStringLiteral("fixture-code"));
+    callback.setQuery(proof);
+
+    QNetworkAccessManager browser;
+    browser.setProxy(QNetworkProxy::NoProxy);
+    browser.setRedirectPolicy(QNetworkRequest::ManualRedirectPolicy);
+    auto *redirect = browser.get(QNetworkRequest(callback));
+    QTRY_VERIFY(redirect->isFinished());
+    QCOMPARE(redirect->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 303);
+    const auto resultUrl = callback.resolved(
+        redirect->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl());
+    QVERIFY(!resultUrl.hasQuery());
+    QVERIFY(resultUrl.path().startsWith(QStringLiteral("/colosseum/google/result/")));
+    QCOMPARE(transport.request().path, QStringLiteral("/v1/google/finish"));
+
+    auto *pending = browser.get(QNetworkRequest(resultUrl));
+    QTRY_VERIFY(pending->isFinished());
+    const auto pendingBody = pending->readAll();
+    QVERIFY(pendingBody.contains("checking your sign-in"));
+    QVERIFY(!pendingBody.contains(heading));
+
+    transport.complete(okReply(statusCode, {
+        {QStringLiteral("status"), QStringLiteral("signed_in")},
+        {QStringLiteral("session"), sessionObject(
+             QStringLiteral("reader"), QStringLiteral("fixture-access"), QStringLiteral("fixture-refresh"))},
+    }));
+    auto *result = browser.get(QNetworkRequest(resultUrl));
+    QTRY_VERIFY(result->isFinished());
+    QCOMPARE(result->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 200);
+    const auto page = result->readAll();
+    QVERIFY(page.contains(heading));
+    QVERIFY(!page.contains("fixture-"));
+    QVERIFY(!page.contains("http-equiv=\"refresh\""));
+
+    auto *replay = browser.get(QNetworkRequest(callback));
+    QTRY_VERIFY(replay->isFinished());
+    QCOMPARE(replay->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 400);
+    QCOMPARE(transport.sendCount(), 3);
+}
+#endif
 
 void tst_account_onboarding::microsoftRequestsUseCanonicalDevicePlatform() {
 #if defined(Q_OS_WIN)

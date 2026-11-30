@@ -660,7 +660,7 @@ void AccountController::handleGoogleStart(const AccountTransportReply &reply) {
         proof.insert(QStringLiteral("device_install_id"), deviceInstallId());
         proof.insert(QStringLiteral("device_label"), deviceLabel());
         proof.insert(QStringLiteral("platform"), devicePlatform());
-        track(m_client->finishGoogle(std::move(proof), purpose));
+        m_googleFinishRequestId = track(m_client->finishGoogle(std::move(proof), purpose));
     });
 }
 
@@ -668,6 +668,7 @@ void AccountController::clearGoogleRequest() {
     m_googleSignIn->cancel();
     m_googlePurpose.clear();
     m_googleNewPassword.clear();
+    m_googleFinishRequestId = 0;
 }
 
 void AccountController::setGooglePasswordRequired(bool required) {
@@ -1212,6 +1213,10 @@ void AccountController::handleCompleted(
     if (!takeTrackedRequest(requestId))
         return;
 
+    const bool googleFinish = requestId == m_googleFinishRequestId;
+    if (googleFinish)
+        m_googleFinishRequestId = 0;
+
     if (requestId == m_refreshRequestId)
         m_refreshRequestId = 0;
 
@@ -1223,6 +1228,9 @@ void AccountController::handleCompleted(
         QString revokedDeviceId;
         if (operation == AccountOperation::RevokeDevice)
             revokedDeviceId = m_revokeDeviceRequests.take(requestId);
+
+        if (googleFinish)
+            m_googleSignIn->showDesktopResult(tr("Return to Colosseum to continue."));
 
         if (accessTokenGeneration != 0
             && accessTokenGeneration
@@ -1265,6 +1273,17 @@ void AccountController::handleCompleted(
 
     case AccountOperation::GoogleContinue:
         handleSignInReply(reply, reply.statusCode == 201);
+        if (googleFinish) {
+            if (m_mode == Mode::SignedIn) {
+                m_googleSignIn->showDesktopResult(reply.statusCode == 201
+                    ? tr("Colosseum account created.")
+                    : tr("Signed in to Colosseum."));
+            } else if (m_mode == Mode::AwaitingDeviceApproval) {
+                m_googleSignIn->showDesktopResult(tr("Device approval is required."));
+            } else {
+                m_googleSignIn->showDesktopResult(tr("Colosseum sign-in could not be completed."));
+            }
+        }
         return;
 
     case AccountOperation::MicrosoftAvailability: {
@@ -1464,6 +1483,11 @@ void AccountController::handleCompleted(
         return;
 
     case AccountOperation::ChangePassword:
+        if (googleFinish) {
+            m_googleSignIn->showDesktopResult(isSuccess(reply)
+                ? tr("Colosseum password added.")
+                : tr("Colosseum could not add your password."));
+        }
         if (!isSuccess(reply)) {
             setErrorFromReply(reply);
             return;
