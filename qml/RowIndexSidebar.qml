@@ -1,7 +1,7 @@
 // RowIndexSidebar — a compact table of contents for shelf pages.
 // The host supplies page-ordered descriptors: { key, title, target }. Targets are the
-// A terminal descriptor may opt into trackFromMidpoint for a full-screen closing widget.
 // real row items, so activation can use the page's existing parking/scrolling path.
+// A descriptor may opt into trackFromMidpoint for a full-height section.
 // Optional icons: iconText (short label), iconSource (URL), or iconPaths (24x24 SVG markup).
 pragma ComponentBehavior: Bound
 import QtQuick
@@ -94,28 +94,28 @@ Item {
         if (maxY > 0.5
                 && rail.pageFlick.contentY >= maxY - Math.max(0.5, rail.currentOffset))
             return rail.visibleRows.length - 1
-        // Full-size closing widgets read as the current section once their top
-        // passes mid-screen, not only when it reaches the normal heading inset.
-        var last = rail.visibleRows[rail.visibleRows.length - 1]
-        if (last.trackFromMidpoint) {
-            last.target.y
-            var closingTop = last.target.mapToItem(rail.pageFlick.contentItem, 0, 0).y
-            if (closingTop <= rail.pageFlick.contentY + rail.pageFlick.height / 2)
-                return rail.visibleRows.length - 1
-        }
         var line = rail.pageFlick.contentY + rail.currentOffset + rail.currentEpsilon
+        var previousTop = 0
         var current = 0
         for (var i = 0; i < rail.visibleRows.length; i++) {
-            var target = rail.visibleRows[i].target
+            var descriptor = rail.visibleRows[i]
+            var target = descriptor.target
             if (!target)
                 continue
             target.y
             target.height
             var top = target.mapToItem(rail.pageFlick.contentItem, 0, 0).y
-            if (top <= line)
+            var activationLine = line
+            if (descriptor.trackFromMidpoint && i > 0) {
+                // Pick a tall section earlier, but not at the previous row's own
+                // navigation anchor, even if the viewport shows both headings.
+                const previousAnchor = Math.max(0, previousTop - rail.currentOffset)
+                const lookAhead = Math.min(rail.pageFlick.height / 2, top - previousAnchor - 1)
+                activationLine = Math.max(line, rail.pageFlick.contentY + lookAhead)
+            }
+            if (top <= activationLine)
                 current = i
-            else
-                break
+            previousTop = top
         }
         return current
     }

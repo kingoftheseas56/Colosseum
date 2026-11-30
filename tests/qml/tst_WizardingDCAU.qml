@@ -57,6 +57,19 @@ Item {
             }
             verify(world.episodes.concat(world.films, world.albums, world.recordings).every(c => c.cover))
         }
+        function test_indexFollowsComicsEnteringViewport() {
+            const sidebar = findChild(world, "wizardingIndexSidebar")
+            const scroll = findChild(world, "wizardingScroll")
+            const comics = findChild(world, "wizardingComicsSection")
+            const top = comics.mapToItem(scroll.contentItem, 0, 0).y
+            scroll.contentY = top - scroll.height / 2 - 12
+            compare(sidebar.automationCurrentRow, "Films")
+            scroll.contentY = top - scroll.height / 2 + 12
+            compare(sidebar.automationCurrentRow, "Comics")
+            scroll.contentY = top - scroll.height / 2 - 12
+            compare(sidebar.automationCurrentRow, "Films")
+            scroll.contentY = 0
+        }
         function test_comicGroupFansOpenCompleteCatalogue() {
             const sidebar = findChild(world, "wizardingIndexSidebar")
             findChild(sidebar, "wizardingIndexRow_comicsAction").triggered()
@@ -70,6 +83,7 @@ Item {
             verify(metropolis.x > gotham.x)
             compare(watchtower.y, future.y)
             verify(watchtower.y > gotham.y && future.x > watchtower.x)
+            const position = findChild(world, "wizardingScroll").contentY
             const art = findChild(gotham, "wizardingComicGroupArt")
             compare(art.books.length, 5)
             verify(art.books.every(book => String(book.cover).startsWith("file:")))
@@ -88,6 +102,8 @@ Item {
             comic.clear()
             world.closeOverlay()
             tryCompare(gotham, "activeFocus", true)
+            compare(findChild(world, "wizardingScroll").contentY, position)
+            compare(sidebar.automationCurrentRow, "Comics")
             metropolis.forceActiveFocus()
             keyClick(Qt.Key_Return)
             compare(world.openShelf.key, "dcau-comics-metropolis")
