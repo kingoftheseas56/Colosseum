@@ -273,7 +273,7 @@ var universes = [
     // Every query below was live-verified against Apple Books US on 2026-07-13. The author
     // is carried in the query because Biblio.lookupBook returns the first provider hit; this
     // makes each portal an exact Brandon Sanderson object, never a title-shaped stand-in.
-    { name: "Dragon Ball", c1: "#e8791e", category: "dragonball",
+    { name: "Dragon Ball", standardPage: "animeUniverse", c1: "#e8791e", category: "dragonball",
       // Wikipedia lead, fetched 2026-07-18 (verbatim) — sourced copy, never self-written
       blurb: "Dragon Ball is a Japanese media franchise created by Akira Toriyama. The series follows the adventures of protagonist Son Goku from his childhood through adulthood as he trains in martial arts.",
       blurbSource: "Wikipedia — Dragon Ball",
@@ -295,29 +295,34 @@ var universes = [
             { t: "Sleeping Princess in Devil's Castle", id: "tt0142249", year: "1987" },
             { t: "Mystical Adventure",                  id: "tt0142248", year: "1988" },
             { t: "The Path to Power",                   id: "tt0142250", year: "1996" } ] },
-        { era: "The Z Films & Specials", films: [
+        { era: "The Z Films", films: [
             { t: "Dead Zone",                           id: "tt0142235", year: "1989" },
             { t: "The World's Strongest",               id: "tt0142240", year: "1990" },
             { t: "The Tree of Might",                   id: "tt0142233", year: "1990" },
-            { t: "Bardock — The Father of Goku",        id: "tt0142245", year: "1990" },
             { t: "Lord Slug",                           id: "tt0142244", year: "1991" },
             { t: "Cooler's Revenge",                    id: "tt1125254", year: "1991" },
             { t: "The Return of Cooler",                id: "tt0142237", year: "1992" },
             { t: "Super Android 13!",                   id: "tt0142241", year: "1992" },
             { t: "Broly — The Legendary Super Saiyan",  id: "tt0142242", year: "1993" },
-            { t: "The History of Trunks",               id: "tt0142247", year: "1993" },
             { t: "Bojack Unbound",                      id: "tt0142238", year: "1993" },
-            { t: "Plan to Eradicate the Saiyans",       id: "tt1286785", year: "1993" },
             { t: "Broly — Second Coming",               id: "tt0142239", year: "1994" },
             { t: "Bio-Broly",                           id: "tt0142234", year: "1994" },
             { t: "Fusion Reborn",                       id: "tt0142236", year: "1995" },
-            { t: "Wrath of the Dragon",                 id: "tt0142243", year: "1995" },
-            { t: "GT: A Hero's Legacy",                 id: "tt0142232", year: "1997" } ] },
+            { t: "Wrath of the Dragon",                 id: "tt0142243", year: "1995" } ] },
         { era: "The Modern Films", films: [
             { t: "Battle of Gods",                      id: "tt2263944",  year: "2013" },
             { t: "Resurrection 'F'",                    id: "tt3819668",  year: "2015" },
             { t: "Dragon Ball Super: Broly",            id: "tt7961060",  year: "2018" },
             { t: "Dragon Ball Super: Super Hero",       id: "tt14614892", year: "2022" } ] }
+      ],
+      specials: [
+        { t: "Bardock — The Father of Goku",        id: "tt0142245", year: "1990" },
+        { t: "The History of Trunks",               id: "tt0142247", year: "1993" },
+        { t: "Plan to Eradicate the Saiyans",       id: "tt1286785", year: "1993" },
+        { t: "GT: A Hero's Legacy",                 id: "tt0142232", year: "1997" },
+        { t: "Yo! Son Goku and His Friends Return!!", id: "tt1317478", year: "2008" },
+        { t: "Plan to Eradicate the Super Saiyans",   id: "tt4008518", year: "2010" },
+        { t: "Dragon Ball: Episode of Bardock",       id: "tt2980736", year: "2011" }
       ],
       // THE MANGA — the source + spin-offs (AniList covers; opens the manga reader by title).
       manga: [
