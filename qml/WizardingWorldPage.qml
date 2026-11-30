@@ -43,6 +43,8 @@ FocusScope {
     readonly property bool filmCredits: profile?.informationStyle === "filmCredits"
     readonly property var informationData: root.universeName === "Dexter"
         ? null : Information.worlds[root.universeName] || null
+    readonly property string informationLabel: root.informationData?.sectionTitle
+        || (root.filmCredits ? qsTr("End Credits") : qsTr("Information"))
     readonly property var informationCatalogues: {
         const works = books.concat(films, screens, episodes, liveAction, recordings, albums, music, comicWorks)
         for (const shelf of shelves.concat(bookShelves, behindTheScenesShelves, companionBookGroups,
@@ -401,7 +403,7 @@ FocusScope {
             { key: "behindTheScenes", title: qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
-            { key: "information", title: root.filmCredits ? qsTr("End Credits") : qsTr("Information"), iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
+            { key: "information", title: root.informationLabel, iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
         ]
         rows: sections.order.map(key => availableRows.find(row => row.key === key)).filter(Boolean)
         onRowRequested: target => {
@@ -882,7 +884,11 @@ FocusScope {
                         scenicArtwork: root.sagaAsset(scenic?.art)
                     }
                 }
-                SectionHeading { visible: !root.filmCredits; text: qsTr("Information") }
+                SectionHeading {
+                    objectName: "wizardingInformationHeading"
+                    visible: !root.filmCredits
+                    text: root.informationLabel
+                }
                 WizardingInformation {
                     visible: !root.filmCredits
                     anchors.horizontalCenter: parent.horizontalCenter

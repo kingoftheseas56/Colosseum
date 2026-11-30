@@ -49,7 +49,10 @@ Item {
             })
             compare(labels, ["Books", "Continuations", "Screen Adaptations", "Audiobooks",
                              "Audio Dramas", "Comics", "Soundtracks", "Behind the Scenes",
-                             "Featured", "Information"])
+                             "Featured", "The Final Deduction"])
+            const closing = findChild(world, "wizardingInformationHeading")
+            verify(closing.visible)
+            compare(closing.text, "The Final Deduction")
             const continuations = findChild(world, "wizardingContinuationsSection")
             verify(continuations.visible && continuations.y > findChild(world, "wizardingNovelsSection").y)
             verify(!!findChild(continuations, "wizardingBookcase_0"))

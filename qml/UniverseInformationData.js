@@ -25,6 +25,7 @@ var worlds = {
         }
     },
     "Sherlock Holmes": {
+        sectionTitle: "The Final Deduction",
         creator: "Arthur Conan Doyle",
         synopsis: "The complete collection of Sherlock Holmes’s adventures in crime, including all four novels and fifty-six short stories featuring Sir Arthur Conan Doyle’s classic hero.",
         sourceTitle: "Penguin Random House · The Complete Sherlock Holmes",
