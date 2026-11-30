@@ -13,6 +13,33 @@ var worlds = {
         synopsis: "An astonishing technique for recovering and cloning dinosaur DNA has been discovered. Creatures once extinct now roam Jurassic Park.",
         sourceTitle: "Michael Crichton · Jurassic Park"
     },
+    "James Bond": {
+        creator: "Ian Fleming",
+        filmPeople: [
+            { role: "1962–71, 1983", name: "Sean Connery" },
+            { role: "1969", name: "George Lazenby" },
+            { role: "1973–85", name: "Roger Moore" },
+            { role: "1987–89", name: "Timothy Dalton" },
+            { role: "1995–2002", name: "Pierce Brosnan" },
+            { role: "2006–21", name: "Daniel Craig" }
+        ],
+        synopsis: "Fleming’s first novel, Casino Royale, was published in 1953, a spy thriller which introduced James Bond to the world.",
+        sourceTitle: "Ian Fleming Publications · Ian Fleming"
+    },
+    "Studio Ghibli": {
+        creator: "Hayao Miyazaki, Isao Takahata and Toshio Suzuki",
+        filmPeople: [
+            { role: "11 films", name: "Hayao Miyazaki" },
+            { role: "5 films", name: "Isao Takahata" },
+            { role: "1 film", name: "Tomomi Mochizuki" },
+            { role: "1 film", name: "Yoshifumi Kondō" },
+            { role: "1 film", name: "Hiroyuki Morita" },
+            { role: "3 films", name: "Gorō Miyazaki" },
+            { role: "2 films", name: "Hiromasa Yonebayashi" }
+        ],
+        synopsis: "Studio Ghibli is one of the most acclaimed and influential animation studios in the world.",
+        sourceTitle: "GKIDS · Studio Ghibli Collection"
+    },
     "Harry Potter": { creator: "J. K. Rowling" },
     "Slow Horses": { creator: "Mick Herron" },
     "Percy Jackson": { creator: "Rick Riordan" },

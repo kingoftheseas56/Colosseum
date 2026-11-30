@@ -18,7 +18,8 @@ Rectangle {
         "Cinemeta": qsTr("Film & TV"),
         "Apple Books": qsTr("Books"),
         "AudioSilo": qsTr("Audiobooks"),
-        "YouTube Music": qsTr("Soundtracks")
+        "YouTube Music": qsTr("Soundtracks"),
+        "MyAnimeList (MAL)": qsTr("Manga")
     })
     color: "#000000"
     height: implicitHeight
@@ -86,35 +87,35 @@ Rectangle {
                         mark: modelData.mark || ""
                     }
                 }
+            }
+        }
 
-                Column {
-                    width: parent.width
-                    visible: root.summary.length > 0
-                    topPadding: 14
-                    spacing: 8
-                    Text {
-                        width: parent.width
-                        text: root.summary
-                        textFormat: Text.PlainText
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        font.family: theme.ui
-                        font.pixelSize: Math.max(12, root.creditSize - 3)
-                        lineHeight: 1.28
-                        color: "#dadada"
-                    }
-                    Text {
-                        width: parent.width
-                        visible: root.sourceTitle.length > 0
-                        text: root.sourceTitle
-                        textFormat: Text.PlainText
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        font.family: theme.ui
-                        font.pixelSize: 12
-                        color: "#aaa8a5"
-                    }
-                }
+        Column {
+            width: Math.min(parent.width, 540)
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.summary.length > 0
+            spacing: 8
+            Text {
+                width: parent.width
+                text: root.summary
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                font.family: theme.ui
+                font.pixelSize: Math.max(12, root.creditSize - 3)
+                lineHeight: 1.28
+                color: "#dadada"
+            }
+            Text {
+                width: parent.width
+                visible: root.sourceTitle.length > 0
+                text: root.sourceTitle
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                font.family: theme.ui
+                font.pixelSize: 12
+                color: "#aaa8a5"
             }
         }
     }

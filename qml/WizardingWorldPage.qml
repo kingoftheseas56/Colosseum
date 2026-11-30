@@ -36,6 +36,7 @@ FocusScope {
     signal audioRequested(var item)
     signal trailerRequested(var video)
     signal comicsArchiveRequested(var item)
+    signal seriesEntryRequested(var item)
 
     readonly property var profile: Literary.profiles[universeName] || null
     readonly property bool filmCredits: profile?.informationStyle === "filmCredits"
@@ -72,7 +73,10 @@ FocusScope {
     readonly property var films: profile ? screenGroups.reduce((works, group) => works.concat(group.items), []) : root.withArtwork(Data.films)
     readonly property var screens: profile ? [] : root.withArtwork(Data.screens)
     readonly property var recordings: profile ? sagaEntries(profile.recordings) : root.withArtwork(Data.recordings)
-    readonly property var albums: profile ? sagaEntries(profile.albums) : root.withArtwork(Data.albums)
+    readonly property var albumGroups: profile?.albumGroups ? sagaGroups(profile.albumGroups) : []
+    readonly property var albums: albumGroups.length
+        ? albumGroups.reduce((works, group) => works.concat(group.items), [])
+        : (profile ? sagaEntries(profile.albums) : root.withArtwork(Data.albums))
     readonly property var music: profile ? [] : root.withArtwork(Data.music)
     readonly property var gallery: profile ? sagaEntries(profile.gallery) : root.withArtwork(Data.gallery)
 
@@ -89,7 +93,8 @@ FocusScope {
     function catalogueMark(catalogue) {
         if (filmCredits) {
             const names = { "Apple Books": "apple-books", "AudioSilo": "audiosilo",
-                "YouTube Music": "youtubemusic", "Cinemeta": "cinemeta" }
+                "YouTube Music": "youtubemusic", "Cinemeta": "cinemeta",
+                "MyAnimeList (MAL)": "myanimelist" }
             const mark = names[catalogue.name]
             if (mark) return Qt.resolvedUrl("../assets/universes/information/" + mark + "-film-credit.svg")
         }
@@ -107,7 +112,7 @@ FocusScope {
         { key: "jim-dale", name: "Jim Dale", label: qsTr("2015 edition"), suffix: "jim-dale-2015" },
         { key: "full-cast", name: qsTr("Full Cast"), label: qsTr("2025–26 editions"), suffix: "" }
     ]
-    readonly property var narration: editions[narrator] || editions[0] || ({})
+    readonly property var narration: editions[narrator] || editions[0] || ({ name: "", label: "" })
     readonly property var narrated: profile ? recordings.filter(record => record.editionKeys && record.editionKeys.includes(narration.key))
         : Data.novelWorks.map(workId => recordings.find(record =>
         record.workId === workId && (narration.suffix ? record.recordingId === narration.suffix
@@ -160,6 +165,7 @@ FocusScope {
         if (entry.medium === "book") bookRequested(entry)
         else if (entry.medium === "screen")
             watchRequested(Object.assign({}, entry, { id: entry.seriesId || entry.id, canonicalSourceId: entry.seriesId || entry.id }))
+        else if (entry.medium === "manga") seriesEntryRequested(entry)
         else if (entry.medium === "comic") comicsArchiveRequested(entry)
         else if (entry.medium === "audiobook" || musicAvailable) audioRequested(entry)
     }
@@ -693,10 +699,34 @@ FocusScope {
                         font.pixelSize: 19
                         text: root.profile?.albumHeading || qsTr("Harry Potter")
                     }
+                    Repeater {
+                        model: root.albumGroups
+                        delegate: Column {
+                            id: recordGroup
+                            required property var modelData
+                            width: parent.width
+                            spacing: 10
+                            bottomPadding: 20
+                            SectionHeading {
+                                width: parent.width
+                                text: recordGroup.modelData.title
+                                wrapMode: Text.Wrap
+                            }
+                            WizardingShelves {
+                                width: parent.width
+                                textFamily: root.textFamily
+                                entries: recordGroup.modelData.items
+                                available: root.musicAvailable
+                                reducedMotion: root.reducedMotion
+                                onItemRequested: entry => root.activate(entry)
+                            }
+                        }
+                    }
                     WizardingShelves {
+                        visible: root.albumGroups.length === 0
                         width: parent.width
                         textFamily: root.textFamily
-                        entries: root.albums
+                        entries: root.albumGroups.length ? [] : root.albums
                         dividerTitle: root.profile ? (root.profile.albumDividerTitle || "") : qsTr("Fantastic Beasts")
                         available: root.musicAvailable
                         reducedMotion: root.reducedMotion

@@ -87,6 +87,40 @@ Item {
             }
         }
 
+        function test_sharedFilmCredits_data() {
+            return [
+                { tag: "Bond", title: "James Bond", people: ["Sean Connery", "George Lazenby",
+                    "Roger Moore", "Timothy Dalton", "Pierce Brosnan", "Daniel Craig"],
+                    catalogues: ["Apple Books", "Cinemeta", "YouTube Music"] },
+                { tag: "Ghibli", title: "Studio Ghibli", people: ["Hayao Miyazaki", "Isao Takahata",
+                    "Tomomi Mochizuki", "Yoshifumi Kondō", "Hiroyuki Morita", "Gorō Miyazaki", "Hiromasa Yonebayashi"],
+                    catalogues: ["Apple Books", "Cinemeta", "YouTube Music", "MyAnimeList (MAL)"] }
+            ]
+        }
+
+        function test_sharedFilmCredits(data) {
+            try {
+                world.universeName = data.title
+                compare(world.filmCredits, true)
+                const credits = findChild(world, "universeFilmCredits")
+                verify(!!credits)
+                compare(credits.people.map(person => person.name), data.people)
+                compare(credits.catalogues.map(catalogue => catalogue.name), data.catalogues)
+                for (const catalogue of credits.catalogues) {
+                    const probe = createTemporaryObject(artworkProbe, world, { source: catalogue.mark })
+                    compare(probe.status, Image.Ready, catalogue.name)
+                    probe.destroy()
+                }
+                const people = findChild(credits, "filmCreditPeople")
+                const metadata = findChild(credits, "filmCreditMetadata")
+                verify(!!people && !!metadata)
+                verify(people.x + people.width < metadata.x)
+                compare(people.y, metadata.y)
+            } finally {
+                world.universeName = "Jurassic Park"
+            }
+        }
+
         function test_creditsAreOptInAndUsePageScroll() {
             verify(world.profile !== null)
             const section = findChild(world, "wizardingInformationSection")
