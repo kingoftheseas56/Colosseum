@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "../CatalogueVisualMetrics.js" as CatalogueMetrics
 import "VinylCardPresentation.js" as Presentation
 
 KeyboardAction {
@@ -13,6 +14,9 @@ KeyboardAction {
     property Item backdrop: null
     property bool homePageVisible: false
     property int exposureRevision: 0
+    // Explicit opt-in: Discover/Explore/Library and Spin retain the classic card.
+    property bool bareHomeCard: false
+    readonly property bool homeSquare: bareHomeCard && !wide && !songLine
     property bool compactCaption: false
     property bool showArtistKindLabel: false
     property var portraitCache: null
@@ -66,7 +70,7 @@ KeyboardAction {
     spaceActivates: albumPlayAvailable || artistRadioAvailable
     readonly property string reason: Presentation.reason(item)
     readonly property string presentationKind: Presentation.kind(item)
-    readonly property bool centerArtistCaption: presentationKind === "artists" && !wide && !songLine && !compactCaption
+    readonly property bool centerArtistCaption: presentationKind === "artists" && !wide && !songLine && (homeSquare || !compactCaption)
     readonly property string artistText: Presentation.artist(item)
     readonly property string secondaryText: Presentation.secondary(item, artistText)
     readonly property string albumText: {
@@ -95,7 +99,9 @@ KeyboardAction {
     readonly property var mixArtworkSources: presentationKind === "mixes" && worldData
         ? (item.artworkCovers || []).slice(0, wide ? 3 : 4).map(cover => worldData.artwork(cover)) : []
     implicitWidth: wide ? 270 : 196
-    implicitHeight: songLine ? 56 : wide ? 124 : width + (compactCaption ? 50 : 55)
+    implicitHeight: songLine ? 56 : wide ? 124 : homeSquare
+        ? width + 10 + CatalogueMetrics.gallery.titleMinHeight + 1 + 16
+        : width + (compactCaption ? 50 : 55)
     accessibleName: captionTitle + (captionDetail ? ". " + captionDetail : "")
     accessibleDescription: secondaryText === captionDetail ? "" : secondaryText
     onTriggered: if(primaryAvailable && worldData) worldData.activate(item)
@@ -161,6 +167,13 @@ KeyboardAction {
         objectName: root.objectName + "_tile"
         anchors.fill: parent
         opacity: root.showPressFeedback && root.pressed ? 0.72 : 1
+        transform: Translate {
+            y: root.homeSquare && root.engaged ? -CatalogueMetrics.gallery.hoverLift : 0
+            Behavior on y {
+                enabled: root.homeSquare && !root.reducedMotion
+                NumberAnimation { duration: CatalogueMetrics.gallery.hoverDuration; easing.type: Easing.OutCubic }
+            }
+        }
 
         Loader {
             active: root.songLine && root.engaged
@@ -197,7 +210,7 @@ KeyboardAction {
                             && String(source) === String(artworkSource))
                         root.portraitCache.remember(root.item.id, source, decodeSize);
                 }
-                cornerRadius: root.songLine ? 6 : 10
+                cornerRadius: root.songLine ? 6 : root.homeSquare ? CatalogueMetrics.gallery.posterRadius : 10
                 surfaceColor: root.songLine ? theme.vaultSurfaceHi : circular ? theme.vaultSurface : "transparent"
             }
         }
@@ -226,10 +239,10 @@ KeyboardAction {
         Item {
             id: copy
             objectName: root.objectName + "_caption"
-            x: root.songLine ? art.x + art.width + 12 : root.wide ? art.width + 16 : root.centerArtistCaption ? art.x : 2
-            y: root.songLine ? 9 : root.wide ? 6 : art.height + (root.compactCaption ? 6 : 7) // Crate: room under the tile (Hemanth 2026-11-28)
-            width: root.centerArtistCaption ? art.width : Math.max(0, tile.width - x - (root.songLine ? 10 : root.wide ? 0 : 2))
-            height: root.songLine ? 38 : root.wide ? tile.height - y - 12 : root.compactCaption ? 42 : 48
+            x: root.songLine ? art.x + art.width + 12 : root.wide ? art.width + 16 : root.centerArtistCaption || root.homeSquare ? art.x : 2
+            y: root.songLine ? 9 : root.wide ? 6 : art.height + (root.homeSquare ? 10 : root.compactCaption ? 6 : 7) // Crate: room under the tile (Hemanth 2026-11-28)
+            width: root.centerArtistCaption || root.homeSquare ? art.width : Math.max(0, tile.width - x - (root.songLine ? 10 : root.wide ? 0 : 2))
+            height: root.songLine ? 38 : root.wide ? tile.height - y - 12 : root.homeSquare ? CatalogueMetrics.gallery.titleMinHeight + 1 + 16 : root.compactCaption ? 42 : 48
             readonly property real hintInset: !root.wide && !root.songLine && hint.active ? hint.width + 6 : 0
 
             Loader {
@@ -251,34 +264,35 @@ KeyboardAction {
                 objectName: root.objectName + "_captionTitle"
                 y: root.wide ? 20 : 0
                 width: parent.width
-                height: root.songLine ? 20 : root.compactCaption ? 22 : 22
+                height: root.songLine ? 20 : root.homeSquare ? CatalogueMetrics.gallery.titleMinHeight : 22
                 text: root.captionTitle
                 textFormat: Text.PlainText
                 color: root.playing ? theme.gold : theme.ink
-                font.family: root.songLine || root.compactCaption ? theme.ui : theme.display // Crate matches The Spin
-                font.pixelSize: root.songLine ? 14 : root.compactCaption ? 16 : 17
-                font.weight: root.compactCaption ? Font.Bold : Font.Normal
+                font.family: root.homeSquare || root.songLine || root.compactCaption ? theme.ui : theme.display
+                font.pixelSize: root.songLine ? 14 : root.homeSquare ? CatalogueMetrics.gallery.titlePixels : root.compactCaption ? 16 : 17
+                font.weight: root.homeSquare ? Font.DemiBold : root.compactCaption ? Font.Bold : Font.Normal
                 horizontalAlignment: root.centerArtistCaption ? Text.AlignHCenter : undefined
-                maximumLineCount: 1
+                wrapMode: root.homeSquare ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: root.homeSquare ? CatalogueMetrics.gallery.titleLines : 1
                 elide: Text.ElideRight
-                verticalAlignment: Text.AlignVCenter
+                verticalAlignment: root.homeSquare ? Text.AlignTop : Text.AlignVCenter
             }
             Text {
                 objectName: root.objectName + "_captionDetail"
-                y: root.songLine ? 20 : root.wide ? 46 : root.compactCaption ? 24 : 24
+                y: root.songLine ? 20 : root.wide ? 46 : root.homeSquare ? CatalogueMetrics.gallery.titleMinHeight + 1 : 24
                 // Reserve the hint's space on both sides of a centred caption.
                 x: root.centerArtistCaption ? (copy.width - width) / 2 : 0
                 width: Math.max(0, copy.width - copy.hintInset * (root.centerArtistCaption ? 2 : 1))
                 horizontalAlignment: root.centerArtistCaption ? Text.AlignHCenter : undefined
-                height: root.songLine ? 16 : root.wide ? 14 : root.compactCaption ? 18 : 24
+                height: root.songLine ? 16 : root.wide ? 14 : root.homeSquare ? 16 : root.compactCaption ? 18 : 24
                 text: root.captionDetail
                 visible: text.length > 0
                 textFormat: Text.PlainText
-                color: root.resumeCaption ? theme.gold : theme.ink
-                style: Text.Raised
+                color: root.homeSquare ? theme.inkDim : root.resumeCaption ? theme.gold : theme.ink
+                style: root.homeSquare ? Text.Normal : Text.Raised
                 styleColor: Qt.alpha(theme.vinylBackground, 0.55)
                 font.family: theme.ui
-                font.pixelSize: root.compactCaption ? 13 : 12
+                font.pixelSize: root.homeSquare ? 11 : root.compactCaption ? 13 : 12
                 maximumLineCount: 1
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
@@ -292,7 +306,7 @@ KeyboardAction {
                 width: root.compactCaption ? 20 : 24
                 height: width
                 // The centre play control replaces, rather than supplements, the footer hint.
-                active: root.primaryAvailable && !root.hasPlayControl && root.engaged && !root.playing && !root.hintDismissed
+                active: !root.homeSquare && root.primaryAvailable && !root.hasPlayControl && root.engaged && !root.playing && !root.hintDismissed
                 sourceComponent: Rectangle {
                     radius: width / 2
                     color: "#3b404a"

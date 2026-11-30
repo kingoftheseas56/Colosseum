@@ -10,15 +10,17 @@ Item {
     property Item backdrop: null
     property Flickable pageFlick: null
     property VinylWallpaperFrost frost: null
-    readonly property real tilePadding: 6
+    // Keep frost and tileSizingWidth as compatibility inputs from VinylHouseShell;
+    // only Spin consumes the shared wallpaper frost now.
+    readonly property real tilePadding: 0
     property real tileSizingWidth: width
-    property real tileSize: tileSizingWidth >= 760
-        ? Math.min(120, Math.floor((tileSizingWidth - 7 * tiles.columnSpacing) / 8) - 2 * tilePadding) : 120
+    property real tileSize: width >= 760
+        ? Math.max(0, Math.min(196, Math.floor((width - 5 * tiles.columnSpacing) / 6))) : 120
     readonly property real tileExtent: tileSize + 2 * tilePadding
     property bool compact: false
     property int page: 0
     readonly property int count: items ? items.length : 0
-    readonly property int columns: Math.max(1, Math.min(8, Math.floor((width + tiles.columnSpacing) / (tileExtent + tiles.columnSpacing))))
+    readonly property int columns: Math.max(1, Math.min(6, Math.floor((width + tiles.columnSpacing) / (tileExtent + tiles.columnSpacing))))
     readonly property int pageSize: columns // one row (Hemanth, 2026-11-28)
     readonly property int pageCount: Math.ceil(count / pageSize)
     readonly property var pageItems: items ? items.slice(page * pageSize, (page + 1) * pageSize) : []
@@ -87,8 +89,7 @@ Item {
         id: tiles
         y: header.height+(root.compact ? 8 : 12)
         columns: root.columns
-        // Use the old inter-card space for the new frame without shrinking the art.
-        columnSpacing: 6
+        columnSpacing: 25
         rowSpacing: 12
         Repeater {
             model: Math.max(0,Math.min(root.pageSize,(root.items || []).length-root.page*root.pageSize))
@@ -103,14 +104,6 @@ Item {
                 readonly property bool available: modelData.available!==false && modelData.unavailable!==true
                 objectName: "vinylCrateTile_"+itemIndex
                 width: root.tileExtent; height: card.implicitHeight + 2 * root.tilePadding
-                HoverHandler { id: tileHover }
-                VinylFrostedSurface {
-                    objectName: tile.objectName + "_frost"
-                    anchors.fill: parent
-                    frost: root.frost
-                    radius: 13
-                    hovered: tileHover.hovered
-                }
                 QtObject {
                     id: actions
                     property var session: root.worldData && root.worldData.session ? root.worldData.session : null
@@ -131,6 +124,7 @@ Item {
                     artistRadioAction: function() { root.radioRequested(tile.modelData); }
                     albumPlayAction: function() { root.activateRequested(tile.modelData); }
                     compactCaption: true
+                    bareHomeCard: true
                     backdrop: root.backdrop; pageFlick:root.pageFlick
                     opacity: tile.available ? 1 : 0.38
                 }

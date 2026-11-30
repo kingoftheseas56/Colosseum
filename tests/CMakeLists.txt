@@ -2193,6 +2193,7 @@ set_tests_properties(colosseum.qml.discover_picker colosseum.qml.discover_sideba
 # Fixture-only Vinyl UI regressions share the normal runner with a headless backend.
 foreach(vinyl_unit_suite IN ITEMS
     vinyl_carousel_actions
+    vinyl_home_bare_cards
     vinyl_discover_page
     vinyl_download_feedback
     vinyl_downloads

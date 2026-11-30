@@ -109,35 +109,30 @@ TestCase {
         mouseClick(menu.itemAt(labels.indexOf(action)));
         tryCompare(menu,"opened",false);
     }
-    function test_crateMixedSquareFacesInOneRowOfEight() {
+    function test_crateMixedSquareFacesInOneBareRowOfSix() {
         makeCrate(mixed(16)); compare(crate.objectName,"vinylCrate"); compare(crate.count,16);
-        compare(crate.columns,8); compare(crate.pageSize,8); compare(crate.pageCount,2);
+        compare(crate.columns,6); compare(crate.pageSize,6); compare(crate.pageCount,3);
         var kinds=[];
-        for(var i=0;i<8;++i){
+        for(var i=0;i<6;++i){
             var tile=findChild(crate,"vinylCrateTile_"+i); verify(tile!==null); kinds.push(tile.kind);
             var face=findChild(tile,"vinylCrateTile_"+i+"_card_cover");
             verify(face !== null);
-            compare(face.width,tile.width - 12); compare(face.height,face.width);
-            compare(face.width,120);
-            compare(face.artRadius,tile.kind==="artists" ? 60 : 10);
+            compare(face.width,tile.width); compare(face.height,face.width);
+            compare(face.width,174);
+            compare(face.artRadius,tile.kind==="artists" ? 87 : ["mixes","radio"].includes(tile.kind) ? 10 : 12);
             var card=findChild(tile,"vinylCrateTile_"+i+"_card");
-            compare(findChild(card,card.objectName+"_captionTitle").font.pixelSize,16);
-            compare(findChild(card,card.objectName+"_captionDetail").font.pixelSize,13);
+            compare(findChild(card,card.objectName+"_captionTitle").font.pixelSize,13);
+            compare(findChild(card,card.objectName+"_captionDetail").font.pixelSize,11);
             verify(card.captionDetail.length>0);
-            if(tile.kind==="songs") { compare(card.captionTitle,"Fixture "+i); compare(card.captionDetail,"Fixture artist · from Fixture album"); }
+            verify(findChild(tile,tile.objectName+"_frost")===null,"No per-card frost");
+            compare(card.x,0); compare(card.y,0); compare(tile.height,card.height);
         }
         for(var kind of ["albums","artists","songs","mixes","radio"]) verify(kinds.indexOf(kind)>=0);
-        var first=findChild(crate,"vinylCrateTile_0"), eighth=findChild(crate,"vinylCrateTile_7");
-        compare(first.y,eighth.y);
-        compare(findChild(crate,"vinylCrateTile_8"),null,"The Crate is a single row");
+        var first=findChild(crate,"vinylCrateTile_0"), sixth=findChild(crate,"vinylCrateTile_5");
+        compare(first.y,sixth.y);
+        compare(sixth.x-first.x,5*(first.width+25));
+        compare(findChild(crate,"vinylCrateTile_6"),null,"The Crate is a single row");
         compare(findChild(crate,"vinylCrateCaption"),null,"Hemanth removed the caption");
-        var surface = findChild(first, first.objectName + "_frost");
-        var film = checkFilm(surface, 13);
-        var card = findChild(first, first.objectName + "_card");
-        compare(card.x, 6); compare(card.y, 6); compare(first.height - card.height, 12);
-        compare(surface.wallpaperTexture, null, "No wallpaper uses the fallback");
-        mouseMove(first, 30, 30);
-        tryCompare(film.border, "color", Qt.rgba(1, 1, 1, 0.44));
     }
     function checkFilm(surface, radius) {
         verify(surface && surface.visible);
@@ -149,11 +144,11 @@ TestCase {
         compare(film.border.color, Qt.rgba(1, 1, 1, 0.18));
         return film;
     }
-    function test_crateResumeUsesExactOwnerTrackAndGoldCaption() {
+    function test_crateResumeUsesExactOwnerTrackAndQuietCaption() {
         makeCrate(mixed(16));
         var tile=findChild(crate,"vinylCrateTile_0"); compare(tile.resumeTrack,4);
         var caption=findChild(tile,"vinylCrateTile_0_card_captionDetail");
-        compare(caption.text,"Resume · track 4 of 12"); compare(String(caption.color),"#f0c44a");
+        compare(caption.text,"Resume · track 4 of 12"); compare(String(caption.color),"#c9c8d0");
         var card=findChild(tile,"vinylCrateTile_0_card");
         click(card,20,100); compare(opened.count,1); compare(activated.count,0);
         card.forceActiveFocus(Qt.TabFocusReason);
@@ -202,7 +197,7 @@ TestCase {
     }
     function test_cratePagingAndNoTasteCard() {
         makeCrate(mixed(17)); compare(crate.pageCount,3); click(findChild(crate,"vinylCrateNext"));
-        tryCompare(crate,"page",1); verify(findChild(crate,"vinylCrateTile_8")!==null); compare(findChild(crate,"vinylCrateTile_0"),null);
+        tryCompare(crate,"page",1); verify(findChild(crate,"vinylCrateTile_6")!==null); compare(findChild(crate,"vinylCrateTile_0"),null);
         click(findChild(crate,"vinylCratePrevious")); tryCompare(crate,"page",0);
         crate.items=[]; tryCompare(crate,"count",0);
         compare(findChild(crate,"vinylCrateTasteCard"),null); // the taste card is gone; the gate owns the picker

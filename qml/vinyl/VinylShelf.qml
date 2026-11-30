@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import ".."
+import "../CatalogueVisualMetrics.js" as CatalogueMetrics
 Item {
     id: root
     required property var worldData
@@ -16,7 +17,17 @@ Item {
     readonly property bool wideListeningRow: false
     readonly property bool songLines: home && ["quick-picks", "continue-listening"].includes(row.homeKey || row.key)
     property real squareSpacing: home ? 18 : 24
-    property int previewCount: songLines ? 12 : 8
+    // Callers supply legacy sizes for other tabs and the listening-face row.
+    // Home's square shelves own the new geometry even when callers override cardSize.
+    readonly property bool homeSquareCards: home && !songLines && !wideListeningRow
+        && (row.homeKey || row.key) !== "mixes-radio"
+        && !["mixes", "radio"].includes(row.kind)
+    readonly property bool homeSixAcross: homeSquareCards && width >= 760
+    readonly property real effectiveSquareSpacing: homeSixAcross ? 25 : squareSpacing
+    readonly property real effectiveCardSize: homeSixAcross
+        ? Math.max(0, Math.min(196, Math.floor((width - 2 * cards.x - 5 * effectiveSquareSpacing) / 6)))
+        : cardSize
+    property int previewCount: songLines ? 12 : homeSixAcross ? 6 : 8
     property int currentIndex: 0
     property var openRowHandler: null
     property var retryRowHandler: null
@@ -156,13 +167,13 @@ Item {
         clip: true
         Row {
             x: cards.x; y: cards.y
-            spacing: root.squareSpacing
+            spacing: root.effectiveSquareSpacing
             Repeater {
                 model: placeholder.visible ? Math.min(root.previewCount,
-                    Math.ceil(rail.width / (root.cardSize + root.squareSpacing))) : 0
+                    Math.ceil(rail.width / (root.effectiveCardSize + root.effectiveSquareSpacing))) : 0
                 delegate: CataloguePosterCard {
                     objectName: "vinylShelfSkeleton_" + root.row.key
-                    width: root.cardSize
+                    width: root.effectiveCardSize
                     height: root.reservedCardHeight
                     skeleton: true
                     squareArtwork: true
@@ -190,11 +201,11 @@ Item {
         }
         Grid {
             id: cards
-            x: 3; y: 3
+            x: 3; y: root.homeSquareCards ? CatalogueMetrics.gallery.hoverLift : 3
             flow: root.songLines ? Grid.TopToBottom : Grid.LeftToRight
             rows: root.songLines ? Math.max(1, Math.ceil(cardRepeater.count / 3)) : 1
             columns: root.songLines ? 3 : Math.max(1, cardRepeater.count)
-            columnSpacing: root.songLines ? 22 : root.wideListeningRow ? 4 : root.squareSpacing
+            columnSpacing: root.songLines ? 22 : root.wideListeningRow ? 4 : root.effectiveSquareSpacing
             rowSpacing: 0
             Repeater {
                 id: cardRepeater
@@ -224,15 +235,16 @@ Item {
                     }
                     wide: root.wideListeningRow && (presentationKind === "mixes" || presentationKind === "radio")
                     songLine: root.songLines
+                    bareHomeCard: root.homeSquareCards
                     width: songLine ? Math.max(220, (rail.width - 2 * cards.x - 2 * cards.columnSpacing) / 3)
-                        : wide ? implicitWidth : root.cardSize
+                        : wide ? implicitWidth : root.effectiveCardSize
                     height: implicitHeight
                 }
             }
         }
     }
     Rectangle {
-        visible:root.home && root.hasCards && !root.wideListeningRow && !root.songLines
+        visible:root.home && root.hasCards && !root.wideListeningRow && !root.songLines && !root.homeSixAcross
         x:root.width*0.92; y:rail.y; width:root.width*0.08; height:rail.height
         gradient:Gradient { orientation:Gradient.Horizontal; GradientStop { position:0; color:"transparent" } GradientStop { position:1; color:"#06070b" } }
     }
