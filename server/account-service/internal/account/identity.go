@@ -13,19 +13,24 @@ import (
 )
 
 func (s *Service) CreateAccount(ctx context.Context, input CreateAccountInput) (CreateAccountResult, error) {
-	return s.createAccount(ctx, input, "", false)
+	return s.createAccount(ctx, input, providerIdentity{}, false)
+}
+
+type providerIdentity struct {
+	googleSubject    string
+	microsoftSubject string
 }
 
 // CreateGoogleAccount enrolls a new account using a subject authenticated by
 // the Google OpenID Connect verifier. It never links an existing account.
 func (s *Service) CreateGoogleAccount(ctx context.Context, subject string, input CreateAccountInput) (CreateAccountResult, error) {
-	if !validGoogleSubject(subject) {
+	if !validProviderSubject(subject) {
 		return CreateAccountResult{}, ErrInvalidCredentials
 	}
-	return s.createAccount(ctx, input, subject, false)
+	return s.createAccount(ctx, input, providerIdentity{googleSubject: subject}, false)
 }
 
-func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, googleSubject string, unselectedUsername bool) (CreateAccountResult, error) {
+func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, provider providerIdentity, unselectedUsername bool) (CreateAccountResult, error) {
 	// Rate-limit BEFORE validation so unauthenticated callers cannot probe
 	// usernames (or burn CPU on hashing) without consuming limiter budget —
 	// mirrors SignIn's ordering. TestCreateAttemptRateLimitStopsEleventhAttempt
@@ -44,7 +49,7 @@ func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, g
 	if err != nil {
 		return CreateAccountResult{}, err
 	}
-	// A new Google account has a private canonical reservation and no public handle.
+	// A new provider account has a private canonical reservation and no public handle.
 	if unselectedUsername {
 		displayUsername = ""
 	}
@@ -65,7 +70,7 @@ func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, g
 	}
 
 	passwordHash := ""
-	if googleSubject == "" {
+	if provider.googleSubject == "" && provider.microsoftSubject == "" {
 		password, err := s.passwordPolicy.Validate(input.Password, canonicalUsername)
 		if err != nil {
 			return CreateAccountResult{}, err
@@ -143,9 +148,10 @@ func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, g
             username_changed_at,
             created_at,
             updated_at,
-            google_subject
+            google_subject,
+            microsoft_subject
         )
-        VALUES($1, $2, $3, $4, 1, false, NULL, NULL, NULL, $5, $5, NULLIF($6, ''))
+        VALUES($1, $2, $3, $4, 1, false, NULL, NULL, NULL, $5, $5, NULLIF($6, ''), NULLIF($7, ''))
         RETURNING
             id::text,
             canonical_username,
@@ -165,7 +171,8 @@ func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, g
 		passwordHash,
 		recoveryVerifier,
 		now,
-		googleSubject).Scan(
+		provider.googleSubject,
+		provider.microsoftSubject).Scan(
 		&account.ID,
 		&account.CanonicalUsername,
 		&account.DisplayUsername,
@@ -180,12 +187,18 @@ func (s *Service) createAccount(ctx context.Context, input CreateAccountInput, g
 		&account.UpdatedAt)
 	if err != nil {
 		var databaseError *pgconn.PgError
-		if errors.As(err, &databaseError) && databaseError.ConstraintName == "accounts_google_subject_key" {
-			return CreateAccountResult{}, ErrGoogleAccountExists
+		if errors.As(err, &databaseError) {
+			switch databaseError.ConstraintName {
+			case "accounts_google_subject_key":
+				return CreateAccountResult{}, ErrGoogleAccountExists
+			case "accounts_microsoft_subject_key":
+				return CreateAccountResult{}, ErrMicrosoftAccountExists
+			}
 		}
 		return CreateAccountResult{}, fmt.Errorf("create account: %w", err)
 	}
-	account.GooglePasswordRequired = passwordHash == ""
+	account.GooglePasswordRequired = passwordHash == "" && provider.microsoftSubject == ""
+	account.MicrosoftPasswordRequired = passwordHash == "" && provider.microsoftSubject != ""
 	if usernameChangedAt.Valid {
 		changed := usernameChangedAt.Time.UTC()
 		account.UsernameChangedAt = &changed
@@ -310,7 +323,7 @@ func (s *Service) SignIn(ctx context.Context, input SignInInput) (SignInResult, 
 
 // SignInGoogle signs in only accounts originally enrolled through Google.
 func (s *Service) SignInGoogle(ctx context.Context, subject string, input SignInInput) (SignInResult, error) {
-	if err := s.allowGoogleSignIn(ctx, subject, input); err != nil {
+	if err := s.allowProviderSignIn(ctx, subject, input); err != nil {
 		return SignInResult{}, err
 	}
 	result, found, err := s.findAndSignInGoogle(ctx, subject, input, false)
@@ -320,8 +333,8 @@ func (s *Service) SignInGoogle(ctx context.Context, subject string, input SignIn
 	return result, err
 }
 
-func (s *Service) allowGoogleSignIn(ctx context.Context, subject string, input SignInInput) error {
-	if !validGoogleSubject(subject) ||
+func (s *Service) allowProviderSignIn(ctx context.Context, subject string, input SignInInput) error {
+	if !validProviderSubject(subject) ||
 		ValidateDeviceIdentity(input.DeviceInstallID, input.DeviceLabel, input.Platform) != nil {
 		return ErrInvalidCredentials
 	}
@@ -329,15 +342,19 @@ func (s *Service) allowGoogleSignIn(ctx context.Context, subject string, input S
 }
 
 func (s *Service) findAndSignInGoogle(ctx context.Context, subject string, input SignInInput, supportsUnselectedUsername bool) (SignInResult, bool, error) {
+	return s.findAndSignInProvider(ctx, providerIdentity{googleSubject: subject}, input, supportsUnselectedUsername)
+}
+
+func (s *Service) findAndSignInProvider(ctx context.Context, provider providerIdentity, input SignInInput, supportsUnselectedUsername bool) (SignInResult, bool, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return SignInResult{}, false, fmt.Errorf("begin Google sign in: %w", err)
+		return SignInResult{}, false, fmt.Errorf("begin provider sign in: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	lockedAccount, err := scanAuthAccount(tx.QueryRow(ctx, accountSelect+`
-        WHERE google_subject = $1
+        WHERE google_subject = NULLIF($1, '') OR microsoft_subject = NULLIF($2, '')
         FOR UPDATE
-    `, subject))
+    `, provider.googleSubject, provider.microsoftSubject))
 	if errors.Is(err, ErrInvalidCredentials) {
 		return SignInResult{}, false, nil
 	}

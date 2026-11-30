@@ -56,6 +56,7 @@ const accountSelect = `
         canonical_username,
         display_username,
         password_hash,
+        microsoft_subject IS NOT NULL,
         recovery_key_verifier,
         recovery_key_version,
         protect_new_device_signins,
@@ -70,11 +71,13 @@ const accountSelect = `
 func scanAuthAccount(row pgx.Row) (authAccount, error) {
 	var value authAccount
 	var usernameChanged sql.NullTime
+	var microsoftIdentity bool
 	err := row.Scan(
 		&value.ID,
 		&value.CanonicalUsername,
 		&value.DisplayUsername,
 		&value.PasswordHash,
+		&microsoftIdentity,
 		&value.RecoveryVerifier,
 		&value.RecoveryVersion,
 		&value.ProtectNewDeviceSignins,
@@ -89,7 +92,8 @@ func scanAuthAccount(row pgx.Row) (authAccount, error) {
 	if err != nil {
 		return authAccount{}, fmt.Errorf("load account: %w", err)
 	}
-	value.GooglePasswordRequired = value.PasswordHash == ""
+	value.GooglePasswordRequired = value.PasswordHash == "" && !microsoftIdentity
+	value.MicrosoftPasswordRequired = value.PasswordHash == "" && microsoftIdentity
 	if usernameChanged.Valid {
 		changed := usernameChanged.Time.UTC()
 		value.UsernameChangedAt = &changed

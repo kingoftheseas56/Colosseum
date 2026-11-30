@@ -93,6 +93,26 @@ quint64 AccountClient::finishGoogle(QJsonObject proof, const QString &purpose) {
         proof, setPassword, kServerWakeTimeoutMs);
 }
 
+quint64 AccountClient::microsoftAvailability(const QString &platform) {
+    return send(AccountOperation::MicrosoftAvailability, QByteArrayLiteral("GET"),
+        QStringLiteral("/v1/microsoft/availability?platform=") + platform,
+        {}, false, kServerWakeTimeoutMs);
+}
+
+quint64 AccountClient::startMicrosoft(const QJsonObject &request, bool addingPassword) {
+    return send(addingPassword ? AccountOperation::MicrosoftPasswordStart : AccountOperation::MicrosoftStart,
+        QByteArrayLiteral("POST"), addingPassword ? QStringLiteral("/v1/password/microsoft-start")
+                                                  : QStringLiteral("/v1/microsoft/start"),
+        request, addingPassword, kServerWakeTimeoutMs);
+}
+
+quint64 AccountClient::pollMicrosoft(const QJsonObject &request, bool addingPassword) {
+    return send(addingPassword ? AccountOperation::MicrosoftPasswordPoll : AccountOperation::MicrosoftContinue,
+        QByteArrayLiteral("POST"), addingPassword ? QStringLiteral("/v1/password/microsoft-poll")
+                                                  : QStringLiteral("/v1/microsoft/poll"),
+        request, addingPassword, 15000);
+}
+
 quint64 AccountClient::createAccount(
     const QString &username,
     const QString &password,

@@ -31,12 +31,12 @@ Item {
     readonly property int approvalCount: modelLength(approvalRequests)
     readonly property int newPasswordCount: passwordCodePoints(newPasswordField.text)
     readonly property bool passwordMatches: newPasswordField.text === confirmPasswordField.text
-    readonly property bool addingGooglePassword: controller
-        && controller.googlePasswordRequired === true
-    readonly property bool needsUsername: addingGooglePassword && !controller.username
+    readonly property bool addingAccountPassword: controller
+        && (controller.googlePasswordRequired === true || controller.microsoftPasswordRequired === true)
+    readonly property bool needsUsername: addingAccountPassword && !controller.username
     readonly property bool passwordFormValid: signedIn
         && !needsUsername
-        && (addingGooglePassword || currentPasswordField.text.length > 0)
+        && (addingAccountPassword || currentPasswordField.text.length > 0)
         && newPasswordCount >= 8
         && newPasswordCount <= 128
         && passwordMatches
@@ -155,7 +155,7 @@ Item {
         passwordExpanded = true
         Qt.callLater(function() {
             if (root.active && root.passwordExpanded) {
-                if (root.addingGooglePassword)
+                if (root.addingAccountPassword)
                     newPasswordField.forceInputFocus()
                 else
                     currentPasswordField.forceInputFocus()
@@ -240,7 +240,9 @@ Item {
         }
 
         passwordRequestPending = true
-        if (addingGooglePassword)
+        if (controller.microsoftPasswordRequired === true)
+            controller.addMicrosoftAccountPassword(newPasswordField.text)
+        else if (addingAccountPassword)
             controller.addGoogleAccountPassword(newPasswordField.text)
         else
             controller.changePassword(currentPasswordField.text, newPasswordField.text)
@@ -822,7 +824,7 @@ Item {
                                     width: parent.width
                                     text: root.needsUsername
                                         ? qsTr("Choose a username in Profile before adding a Colosseum password.")
-                                        : root.addingGooglePassword
+                                        : root.addingAccountPassword
                                         ? qsTr("Add a Colosseum password to sign in with your username and generate a recovery key.")
                                         : qsTr("Change the password used to sign in to this Colosseum account.")
                                     color: theme.inkDimmer
@@ -843,10 +845,12 @@ Item {
                             visible: !root.passwordExpanded
                             width: 88
                             height: 34
-                            text: root.addingGooglePassword ? qsTr("Add") : qsTr("Change")
+                            text: root.addingAccountPassword ? qsTr("Add") : qsTr("Change")
                             enabled: root.signedIn && !root.needsUsername && !root.passwordRequestPending
                             onClicked: {
-                                if (root.addingGooglePassword)
+                                if (root.controller.microsoftPasswordRequired === true)
+                                    root.controller.refreshMicrosoftAvailability()
+                                else if (root.addingAccountPassword)
                                     root.controller.refreshGoogleAvailability()
                                 root.openPasswordEditor()
                             }
@@ -873,13 +877,13 @@ Item {
                         id: passwordGrid
                         objectName: "securityPasswordGrid"
                         width: parent.width
-                        columns: root.compactPassword ? 1 : (root.addingGooglePassword ? 2 : 3)
+                        columns: root.compactPassword ? 1 : (root.addingAccountPassword ? 2 : 3)
                         columnSpacing: 14
                         rowSpacing: 14
 
                         AccountField {
                             id: currentPasswordField
-                            visible: !root.addingGooglePassword
+                            visible: !root.addingAccountPassword
                             width: (passwordGrid.width - passwordGrid.columnSpacing * (passwordGrid.columns - 1))
                                 / passwordGrid.columns
                             label: qsTr("Current password")

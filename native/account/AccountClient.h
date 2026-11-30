@@ -46,7 +46,12 @@ enum class AccountOperation {
     AccountDeletionRetry,
     GoogleAvailability,
     GoogleStart,
-    GoogleContinue
+    GoogleContinue,
+    MicrosoftAvailability,
+    MicrosoftStart,
+    MicrosoftContinue,
+    MicrosoftPasswordStart,
+    MicrosoftPasswordPoll
 };
 
 Q_DECLARE_METATYPE(AccountOperation)
@@ -87,6 +92,9 @@ public:
     quint64 googleAvailability(const QString &platform);
     quint64 startGoogle(const QJsonObject &request);
     quint64 finishGoogle(QJsonObject proof, const QString &purpose);
+    quint64 microsoftAvailability(const QString &platform);
+    quint64 startMicrosoft(const QJsonObject &request, bool addingPassword);
+    quint64 pollMicrosoft(const QJsonObject &request, bool addingPassword);
 
     quint64 refreshSession(const QByteArray &refreshToken);
     quint64 revokeRefreshToken(const QByteArray &refreshToken);

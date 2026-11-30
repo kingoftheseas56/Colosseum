@@ -22,8 +22,9 @@ Item {
     property string validationMessage: ""
 
     readonly property bool signedIn: controller && controller.mode === "signedIn"
-    readonly property bool needsGooglePassword: controller && controller.googlePasswordRequired === true
-    readonly property bool needsUsername: needsGooglePassword && !controller.username
+    readonly property bool needsAccountPassword: controller
+        && (controller.googlePasswordRequired === true || controller.microsoftPasswordRequired === true)
+    readonly property bool needsUsername: needsAccountPassword && !controller.username
     readonly property bool compact: scroller.width < 820
 
     Theme { id: theme }
@@ -389,7 +390,7 @@ Item {
                                 width: Math.min(parent.width, 620)
                                 text: root.needsUsername
                                     ? qsTr("Choose a username in Profile, then add a Colosseum password in Security.")
-                                    : root.needsGooglePassword
+                                    : root.needsAccountPassword
                                     ? qsTr("Add a Colosseum password in Security to generate a recovery key.")
                                     : qsTr("Generate a recovery key if you need one or want to replace an older key.")
                                 color: theme.inkDimmer
@@ -411,7 +412,7 @@ Item {
                         y: root.compact ? replaceMain.height + 14 : 2
                         text: qsTr("Replace key")
                         visible: !root.replaceExpanded
-                        enabled: root.signedIn && !root.needsGooglePassword && !root.requestPending
+                        enabled: root.signedIn && !root.needsAccountPassword && !root.requestPending
                         Accessible.name: qsTr("Replace recovery key")
                         onClicked: root.beginReplacement()
                     }

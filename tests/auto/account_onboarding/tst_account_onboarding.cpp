@@ -970,7 +970,8 @@ recoveryKeyNeverAppearsInControllerProperties() {
             QString::fromLatin1(property.name()).toLower();
 
         const bool passwordStatusOnly =
-            propertyName == QLatin1String("googlepasswordrequired")
+            (propertyName == QLatin1String("googlepasswordrequired")
+                || propertyName == QLatin1String("microsoftpasswordrequired"))
                 && property.metaType() == QMetaType::fromType<bool>()
                 && !property.isWritable();
         QVERIFY2(

@@ -103,6 +103,23 @@ enabling the matching production client IDs. The backend stores the stable
 Google subject and a digest of each short-lived challenge. Google ID tokens,
 OAuth codes and Google client secrets must stay out of the database and logs.
 
+## Microsoft sign-in
+
+Register one Web application in Microsoft Entra that supports personal
+Microsoft accounts. Use the HTTPS `/v1/microsoft/callback` URL of the
+account service as the Web redirect URI. Configure all three settings
+together in the account service environment.
+
+- `MICROSOFT_CLIENT_ID` is the Application (client) ID.
+- `MICROSOFT_CLIENT_SECRET` is the client secret Value.
+- `MICROSOFT_REDIRECT_URI` is the exact registered Web redirect URI.
+
+Apply migration `0012_microsoft_identity.sql` before deploying the new service
+image. Windows and Android expose Microsoft in the provider picker after the
+service reports availability. Verify first signup and repeat sign-in with a
+personal Microsoft account in staging. The account service requests `openid`
+and uses the verified subject to look up the Colosseum account.
+
 ## Schema and readiness contract
 
 `/healthz` reports process health and does not query PostgreSQL. `/readyz` uses a

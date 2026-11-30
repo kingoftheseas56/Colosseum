@@ -146,13 +146,16 @@ TestCase {
         property bool onboardingRequired: true
         property bool accountFeaturesAvailable: true
         property bool googleContinueAvailable: true
+        property bool microsoftAvailable: true
         property bool busy: false
         property int googleContinues: 0
+        property int microsoftContinues: 0
         property int continued: 0
         property int prepareCalls: 0
         property string lastErrorMessage: ""
         signal accountCreatedForOnboarding()
         function continueWithGoogle() { googleContinues++ }
+        function continueWithMicrosoft() { microsoftContinues++ }
 
         function prepareTheatreFirstRun() {
             prepareCalls++
@@ -227,6 +230,7 @@ TestCase {
         onboardingController.onboardingRequired = true
         onboardingController.accountFeaturesAvailable = true
         onboardingController.googleContinues = 0
+        onboardingController.microsoftContinues = 0
         providerSpy.clear()
         onboarding.routeName = "signIn"
         stremioActionsFixture.syncCalls = 0
@@ -479,6 +483,10 @@ TestCase {
         verify(signInGoogle.visible)
         signInGoogle.chosen()
         compare(onboardingController.googleContinues, 1)
+        const signInMicrosoft = findChild(onboarding, "accountSignInMicrosoft")
+        verify(signInMicrosoft && signInMicrosoft.visible)
+        signInMicrosoft.chosen()
+        compare(onboardingController.microsoftContinues, 1)
 
         findChild(onboarding, "accountSignInCreate").clicked()
         compare(onboarding.routeName, "create")
@@ -486,6 +494,8 @@ TestCase {
         findChild(onboarding, "accountProviderOptions").clicked()
         findChild(onboarding, "accountCreateGoogle").chosen()
         compare(onboardingController.googleContinues, 2)
+        findChild(onboarding, "accountCreateMicrosoft").chosen()
+        compare(onboardingController.microsoftContinues, 2)
         findChild(onboarding, "accountCreateSignIn").clicked()
         compare(onboarding.routeName, "signIn")
     }

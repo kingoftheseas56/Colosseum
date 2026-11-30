@@ -170,15 +170,23 @@ func run(logger *slog.Logger) error {
 		runMaintenance(rootCtx, logger, maintenance)
 	}()
 
+	microsoft, err := httpserver.NewMicrosoftIdentity(rootCtx,
+		os.Getenv("MICROSOFT_CLIENT_ID"), os.Getenv("MICROSOFT_CLIENT_SECRET"),
+		os.Getenv("MICROSOFT_REDIRECT_URI"))
+	if err != nil {
+		return failService("microsoft_identity", "microsoft_configuration_invalid", err)
+	}
+
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
-		Handler: httpserver.NewWithGoogle(
+		Handler: httpserver.NewWithProviders(
 			pool,
 			accounts,
 			httpserver.NewGoogleIdentity(rootCtx,
 				strings.TrimSpace(os.Getenv("GOOGLE_ANDROID_WEB_CLIENT_ID")),
 				strings.TrimSpace(os.Getenv("GOOGLE_DESKTOP_CLIENT_ID")),
 				strings.TrimSpace(os.Getenv("GOOGLE_DESKTOP_CLIENT_SECRET"))),
+			microsoft,
 			cfg.ReadinessTimeout,
 			logger,
 			// Readiness is probed every few seconds; cache the expensive

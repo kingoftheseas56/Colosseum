@@ -7,7 +7,9 @@
 #include "SyncEngine.h"
 
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QJsonObject>
+#include <QUrl>
 #include <QUuid>
 
 #include <limits>
@@ -86,6 +88,8 @@ AccountController::AccountController(
     m_refreshTimer.setSingleShot(true);
     m_challengeTimer.setSingleShot(true);
     m_approvalTimer.setSingleShot(true);
+    m_microsoftPollTimer.setSingleShot(true);
+    connect(&m_microsoftPollTimer, &QTimer::timeout, this, &AccountController::pollMicrosoft);
 
     connect(
         m_client,
@@ -549,6 +553,7 @@ void AccountController::continueWithoutAccount() {
     setDeviceCount(0);
     setNewDeviceProtectionValue(false);
     setGooglePasswordRequired(false);
+    setMicrosoftPasswordRequired(false);
     setSyncStateValue(SyncState::Inactive);
     setPendingOutboxCountValue(0);
     setRestoreStageValue(RestoreStage::None);
@@ -670,6 +675,155 @@ void AccountController::setGooglePasswordRequired(bool required) {
         return;
     m_googlePasswordRequired = required;
     emit googlePasswordRequiredChanged();
+}
+
+void AccountController::refreshMicrosoftAvailability() {
+    if (!accountFeaturesAvailable() || m_microsoftAvailable || m_microsoftAvailabilityPending)
+        return;
+    const QString platform = devicePlatform();
+    if (platform != QLatin1String("windows") && platform != QLatin1String("android"))
+        return;
+    m_microsoftAvailabilityPending = true;
+    track(m_client->microsoftAvailability(platform));
+}
+
+void AccountController::continueWithMicrosoft() {
+    beginMicrosoft(false, {});
+}
+
+void AccountController::addMicrosoftAccountPassword(const QString &newPassword) {
+    if (usernameUnselected()) {
+        setError(ErrorCategory::Validation, QStringLiteral("username_required"),
+                 tr("Choose a username in Profile before adding a password."));
+        return;
+    }
+    beginMicrosoft(true, newPassword);
+}
+
+void AccountController::beginMicrosoft(bool addingPassword, const QString &newPassword) {
+    if (!m_microsoftAvailable || m_microsoftBrowserPending || m_microsoftAddingPassword ||
+        (addingPassword ? m_mode != Mode::SignedIn || !m_microsoftPasswordRequired
+                        : !m_refreshToken.isEmpty() || busy())) {
+        setError(ErrorCategory::Unavailable, QStringLiteral("microsoft_unavailable"),
+                 tr("Microsoft sign-in is unavailable right now."));
+        return;
+    }
+    if (!addingPassword) {
+        advanceGeneration();
+        m_refreshTimer.stop();
+        setRestoreStageValue(RestoreStage::None);
+        setMode(Mode::Authenticating);
+    }
+    clearError();
+    m_microsoftAddingPassword = addingPassword;
+    m_microsoftNewPassword = newPassword;
+    track(m_client->startMicrosoft({
+        {QStringLiteral("device_install_id"), deviceInstallId()},
+        {QStringLiteral("device_label"), deviceLabel()},
+        {QStringLiteral("platform"), devicePlatform()},
+    }, addingPassword));
+}
+
+void AccountController::handleMicrosoftStart(const AccountTransportReply &reply) {
+    const QUrl authorizationUrl(reply.body.value(QStringLiteral("authorization_url")).toString(), QUrl::StrictMode);
+    const QString pollToken = reply.body.value(QStringLiteral("poll_token")).toString();
+    if (!isSuccess(reply) || pollToken.size() != 43 || !authorizationUrl.isValid() ||
+        authorizationUrl.scheme() != QLatin1String("https") ||
+        authorizationUrl.host() != QLatin1String("login.microsoftonline.com") ||
+        authorizationUrl.port(443) != 443 || !authorizationUrl.userInfo().isEmpty() ||
+        authorizationUrl.path() != QLatin1String("/consumers/oauth2/v2.0/authorize") ||
+        authorizationUrl.hasFragment() || !authorizationUrl.hasQuery() ||
+        !QDesktopServices::openUrl(authorizationUrl)) {
+        const bool addingPassword = m_microsoftAddingPassword;
+        clearMicrosoftRequest();
+        if (!addingPassword)
+            setMode(Mode::SignedOut);
+        if (isSuccess(reply))
+            setError(ErrorCategory::Unavailable, QStringLiteral("microsoft_browser_unavailable"),
+                     tr("Colosseum could not open Microsoft sign-in in your browser."));
+        else
+            setErrorFromReply(reply);
+        return;
+    }
+    m_microsoftPollToken = pollToken;
+    m_microsoftBrowserPending = true;
+    emit microsoftBrowserPendingChanged();
+    m_microsoftPollTimer.start(kChallengePollMs);
+}
+
+void AccountController::pollMicrosoft() {
+    if (!m_microsoftBrowserPending)
+        return;
+    QJsonObject request{
+        {QStringLiteral("poll_token"), m_microsoftPollToken},
+    };
+    if (m_microsoftAddingPassword) {
+        if (m_microsoftPasswordVerified)
+            request.insert(QStringLiteral("new_password"), m_microsoftNewPassword);
+    } else {
+        request.insert(QStringLiteral("device_install_id"), deviceInstallId());
+    }
+    track(m_client->pollMicrosoft(request, m_microsoftAddingPassword));
+}
+
+void AccountController::handleMicrosoftPoll(const AccountTransportReply &reply) {
+    if (!m_microsoftBrowserPending)
+        return;
+    if (isSuccess(reply) && reply.statusCode == 202) {
+        m_microsoftPollTimer.start(kChallengePollMs);
+        return;
+    }
+    const bool addingPassword = m_microsoftAddingPassword;
+    if (addingPassword && !m_microsoftPasswordVerified && isSuccess(reply) &&
+        reply.body.value(QStringLiteral("status")).toString() == QLatin1String("verified")) {
+        m_microsoftPasswordVerified = true;
+        pollMicrosoft();
+        return;
+    }
+    const bool passwordSaved = m_microsoftPasswordVerified && reply.statusCode == 204;
+    clearMicrosoftRequest();
+    if (!addingPassword) {
+        handleSignInReply(reply, reply.statusCode == 201);
+        return;
+    }
+    if (!isSuccess(reply)) {
+        setErrorFromReply(reply);
+        return;
+    }
+    if (!passwordSaved) {
+        setError(ErrorCategory::Protocol, QStringLiteral("microsoft_response_invalid"),
+                 tr("Colosseum received an invalid Microsoft password setup response."));
+        return;
+    }
+    setMicrosoftPasswordRequired(false);
+    emit passwordChangeSucceeded();
+}
+
+void AccountController::cancelMicrosoftSignIn() {
+    if (!m_microsoftBrowserPending || m_microsoftAddingPassword)
+        return;
+    advanceGeneration();
+    clearError();
+    setMode(Mode::SignedOut);
+}
+
+void AccountController::clearMicrosoftRequest() {
+    m_microsoftPollTimer.stop();
+    m_microsoftPollToken.clear();
+    m_microsoftNewPassword.clear();
+    m_microsoftAddingPassword = false;
+    m_microsoftPasswordVerified = false;
+    if (m_microsoftBrowserPending) {
+        m_microsoftBrowserPending = false;
+        emit microsoftBrowserPendingChanged();
+    }
+}
+
+void AccountController::setMicrosoftPasswordRequired(bool required) {
+    if (m_microsoftPasswordRequired != required) {
+        m_microsoftPasswordRequired = required;
+        emit microsoftPasswordRequiredChanged();
+    }
 }
 
 void AccountController::createAccount(
@@ -1018,7 +1172,9 @@ quint64 AccountController::track(quint64 requestId) {
 
 void AccountController::advanceGeneration() {
     clearGoogleRequest();
+    clearMicrosoftRequest();
     m_googleAvailabilityPending = false;
+    m_microsoftAvailabilityPending = false;
     ++m_generation;
     m_requestGenerations.clear();
     m_revokeDeviceRequests.clear();
@@ -1109,6 +1265,26 @@ void AccountController::handleCompleted(
 
     case AccountOperation::GoogleContinue:
         handleSignInReply(reply, reply.statusCode == 201);
+        return;
+
+    case AccountOperation::MicrosoftAvailability: {
+        m_microsoftAvailabilityPending = false;
+        const bool available = isSuccess(reply) && reply.body.value(QStringLiteral("available")).toBool();
+        if (m_microsoftAvailable != available) {
+            m_microsoftAvailable = available;
+            emit microsoftAvailableChanged();
+        }
+        return;
+    }
+
+    case AccountOperation::MicrosoftStart:
+    case AccountOperation::MicrosoftPasswordStart:
+        handleMicrosoftStart(reply);
+        return;
+
+    case AccountOperation::MicrosoftContinue:
+    case AccountOperation::MicrosoftPasswordPoll:
+        handleMicrosoftPoll(reply);
         return;
 
     case AccountOperation::CreateAccount:
@@ -1293,6 +1469,7 @@ void AccountController::handleCompleted(
             return;
         }
         setGooglePasswordRequired(false);
+        setMicrosoftPasswordRequired(false);
         emit passwordChangeSucceeded();
         return;
 
@@ -1328,6 +1505,8 @@ void AccountController::handleCompleted(
             updateAccountIdentity(reply.body);
             setGooglePasswordRequired(reply.body.value(
                 QStringLiteral("google_password_required")).toBool());
+            setMicrosoftPasswordRequired(reply.body.value(
+                QStringLiteral("microsoft_password_required")).toBool());
             if (reply.body.contains(
                     QStringLiteral("protect_new_device_signins"))) {
                 setNewDeviceProtectionValue(
@@ -1545,6 +1724,8 @@ void AccountController::emitStaleGenerationCompletion(
             kStaleCode);
         return;
 
+    case AccountOperation::MicrosoftPasswordStart:
+    case AccountOperation::MicrosoftPasswordPoll:
     case AccountOperation::ChangePassword:
         // ChangePassword has no dedicated failure signal; the security
         // page's passwordRequestPending is cleared by its accountError
@@ -1782,6 +1963,8 @@ bool AccountController::adoptSession(
         accountId, username, accountAvatarId(accountObject));
     setGooglePasswordRequired(accountObject.value(
         QStringLiteral("google_password_required")).toBool());
+    setMicrosoftPasswordRequired(accountObject.value(
+        QStringLiteral("microsoft_password_required")).toBool());
     setNewDeviceProtectionValue(
         accountObject
             .value(
@@ -2331,6 +2514,7 @@ void AccountController::clearVolatileSession() {
     setDeviceCount(0);
     setNewDeviceProtectionValue(false);
     setGooglePasswordRequired(false);
+    setMicrosoftPasswordRequired(false);
     setSyncStateValue(SyncState::Inactive);
     setPendingOutboxCountValue(0);
     setRestoreStageValue(RestoreStage::None);
@@ -2828,6 +3012,8 @@ bool AccountController::operationRequiresActiveSession(
     case AccountOperation::LogoutCurrent:
     case AccountOperation::LogoutEverywhere:
     case AccountOperation::ChangePassword:
+    case AccountOperation::MicrosoftPasswordStart:
+    case AccountOperation::MicrosoftPasswordPoll:
     case AccountOperation::ReplaceRecoveryKey:
     case AccountOperation::GetProfile:
     case AccountOperation::RenameUsername:
@@ -2844,6 +3030,9 @@ bool AccountController::operationRequiresActiveSession(
     case AccountOperation::GoogleAvailability:
     case AccountOperation::GoogleStart:
     case AccountOperation::GoogleContinue:
+    case AccountOperation::MicrosoftAvailability:
+    case AccountOperation::MicrosoftStart:
+    case AccountOperation::MicrosoftContinue:
     case AccountOperation::CreateAccount:
     case AccountOperation::SignIn:
     case AccountOperation::RefreshSession:

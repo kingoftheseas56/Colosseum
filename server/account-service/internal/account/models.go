@@ -3,16 +3,17 @@ package account
 import "time"
 
 type Account struct {
-	GooglePasswordRequired  bool
-	ID                      string
-	CanonicalUsername       string
-	DisplayUsername         string
-	ProtectNewDeviceSignins bool
-	BuiltinAvatarID         string
-	UploadedAvatarObjectKey string
-	UsernameChangedAt       *time.Time
-	CreatedAt               time.Time
-	UpdatedAt               time.Time
+	GooglePasswordRequired    bool
+	MicrosoftPasswordRequired bool
+	ID                        string
+	CanonicalUsername         string
+	DisplayUsername           string
+	ProtectNewDeviceSignins   bool
+	BuiltinAvatarID           string
+	UploadedAvatarObjectKey   string
+	UsernameChangedAt         *time.Time
+	CreatedAt                 time.Time
+	UpdatedAt                 time.Time
 }
 
 type Device struct {

@@ -100,13 +100,14 @@ type sessionResponse struct {
 }
 
 type accountResponse struct {
-	GooglePasswordRequired  bool   `json:"google_password_required,omitempty"`
-	ID                      string `json:"id"`
-	Username                string `json:"username"`
-	UsernameUnselected      bool   `json:"username_unselected,omitempty"`
-	ProtectNewDeviceSignins bool   `json:"protect_new_device_signins"`
-	BuiltinAvatarID         string `json:"builtin_avatar_id,omitempty"`
-	AvatarURL               string `json:"avatar_url,omitempty"`
+	GooglePasswordRequired    bool   `json:"google_password_required,omitempty"`
+	MicrosoftPasswordRequired bool   `json:"microsoft_password_required,omitempty"`
+	ID                        string `json:"id"`
+	Username                  string `json:"username"`
+	UsernameUnselected        bool   `json:"username_unselected,omitempty"`
+	ProtectNewDeviceSignins   bool   `json:"protect_new_device_signins"`
+	BuiltinAvatarID           string `json:"builtin_avatar_id,omitempty"`
+	AvatarURL                 string `json:"avatar_url,omitempty"`
 }
 
 type deviceResponse struct {
@@ -652,12 +653,13 @@ func encodeSession(session account.IssuedSession) sessionResponse {
 
 func encodeAccount(value account.Account) accountResponse {
 	return accountResponse{
-		GooglePasswordRequired:  value.GooglePasswordRequired,
-		ID:                      value.ID,
-		Username:                value.DisplayUsername,
-		UsernameUnselected:      value.DisplayUsername == "",
-		ProtectNewDeviceSignins: value.ProtectNewDeviceSignins,
-		BuiltinAvatarID:         value.BuiltinAvatarID,
+		GooglePasswordRequired:    value.GooglePasswordRequired,
+		MicrosoftPasswordRequired: value.MicrosoftPasswordRequired,
+		ID:                        value.ID,
+		Username:                  value.DisplayUsername,
+		UsernameUnselected:        value.DisplayUsername == "",
+		ProtectNewDeviceSignins:   value.ProtectNewDeviceSignins,
+		BuiltinAvatarID:           value.BuiltinAvatarID,
 	}
 }
 

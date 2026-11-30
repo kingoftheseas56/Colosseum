@@ -28,6 +28,9 @@ class AccountController final : public QObject {
     Q_PROPERTY(QString mode READ mode NOTIFY modeChanged)
     Q_PROPERTY(bool googleContinueAvailable READ googleContinueAvailable NOTIFY googleContinueAvailableChanged)
     Q_PROPERTY(bool googlePasswordRequired READ googlePasswordRequired NOTIFY googlePasswordRequiredChanged)
+    Q_PROPERTY(bool microsoftAvailable READ microsoftAvailable NOTIFY microsoftAvailableChanged)
+    Q_PROPERTY(bool microsoftPasswordRequired READ microsoftPasswordRequired NOTIFY microsoftPasswordRequiredChanged)
+    Q_PROPERTY(bool microsoftBrowserPending READ microsoftBrowserPending NOTIFY microsoftBrowserPendingChanged)
     Q_PROPERTY(QString syncState READ syncState NOTIFY syncStateChanged)
     Q_PROPERTY(QString restoreStage READ restoreStage NOTIFY restoreStageChanged)
     Q_PROPERTY(QString username READ username NOTIFY usernameChanged)
@@ -140,6 +143,9 @@ public:
     bool busy() const;
     bool googleContinueAvailable() const { return m_googleContinueAvailable; }
     bool googlePasswordRequired() const { return m_googlePasswordRequired; }
+    bool microsoftAvailable() const { return m_microsoftAvailable; }
+    bool microsoftPasswordRequired() const { return m_microsoftPasswordRequired; }
+    bool microsoftBrowserPending() const { return m_microsoftBrowserPending; }
     bool usernameUnselected() const { return m_username.isEmpty(); }
 
     // Native-only identity used by later ProfileContext composition.
@@ -176,6 +182,10 @@ public:
     Q_INVOKABLE void refreshGoogleAvailability();
     Q_INVOKABLE void continueWithGoogle();
     Q_INVOKABLE void addGoogleAccountPassword(const QString &newPassword);
+    Q_INVOKABLE void refreshMicrosoftAvailability();
+    Q_INVOKABLE void continueWithMicrosoft();
+    Q_INVOKABLE void addMicrosoftAccountPassword(const QString &newPassword);
+    Q_INVOKABLE void cancelMicrosoftSignIn();
     Q_INVOKABLE void pollPendingChallenge();
     Q_INVOKABLE void cancelPendingAuthentication();
     Q_INVOKABLE void useRecoveryKeyForPendingDevice(
@@ -222,6 +232,9 @@ signals:
     void modeChanged();
     void googleContinueAvailableChanged();
     void googlePasswordRequiredChanged();
+    void microsoftAvailableChanged();
+    void microsoftPasswordRequiredChanged();
+    void microsoftBrowserPendingChanged();
     void syncStateChanged();
     void restoreStageChanged();
     void usernameChanged();
@@ -285,6 +298,12 @@ private:
     void handleGoogleStart(const AccountTransportReply &reply);
     void setGooglePasswordRequired(bool required);
     void clearGoogleRequest();
+    void beginMicrosoft(bool addingPassword, const QString &newPassword);
+    void handleMicrosoftStart(const AccountTransportReply &reply);
+    void handleMicrosoftPoll(const AccountTransportReply &reply);
+    void pollMicrosoft();
+    void clearMicrosoftRequest();
+    void setMicrosoftPasswordRequired(bool required);
 
     quint64 track(quint64 requestId);
     void advanceGeneration();
@@ -413,6 +432,7 @@ private:
     QTimer m_refreshTimer;
     QTimer m_challengeTimer;
     QTimer m_approvalTimer;
+    QTimer m_microsoftPollTimer;
     quint64 m_refreshRequestId = 0;
     bool m_accessTokenRecoveryInFlight = false;
 
@@ -423,6 +443,14 @@ private:
     bool m_googleAvailabilityPending = false;
     QString m_googlePurpose;
     QString m_googleNewPassword;
+    bool m_microsoftAvailable = false;
+    bool m_microsoftAvailabilityPending = false;
+    bool m_microsoftPasswordRequired = false;
+    bool m_microsoftBrowserPending = false;
+    bool m_microsoftAddingPassword = false;
+    bool m_microsoftPasswordVerified = false;
+    QString m_microsoftPollToken;
+    QString m_microsoftNewPassword;
     quint64 m_generation = 1;
     QHash<quint64, quint64> m_requestGenerations;
     QHash<quint64, QByteArray> m_pendingRevocationRequests;

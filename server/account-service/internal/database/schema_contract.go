@@ -54,7 +54,7 @@ type schemaCheckContract struct {
 }
 
 const (
-	checkAccountCredential        = "((password_hash <> ''::text) OR (google_subject IS NOT NULL))"
+	checkAccountCredential        = "((password_hash <> ''::text) OR (google_subject IS NOT NULL) OR (microsoft_subject IS NOT NULL))"
 	checkAvatarChoice             = "((builtin_avatar_id IS NULL) OR (uploaded_avatar_object_key IS NULL))"
 	checkState                    = "(state = ANY (ARRAY['pending'::text, 'approved'::text, 'denied'::text, 'consumed'::text]))"
 	checkRetryMaterial            = "(((recovery_retry_ciphertext IS NULL) AND (recovery_retry_expires_at IS NULL)) OR ((recovery_retry_ciphertext IS NOT NULL) AND (recovery_retry_expires_at IS NOT NULL)))"
@@ -110,6 +110,7 @@ func schemaContract() []schemaTableContract {
 				"display_username", "text", true,
 				"password_hash", "text", true,
 				"google_subject", "text", false,
+				"microsoft_subject", "text", false,
 				"recovery_key_verifier", "bytea", true,
 				"recovery_key_version", "integer", true,
 				"protect_new_device_signins", "boolean", true,
@@ -119,7 +120,7 @@ func schemaContract() []schemaTableContract {
 				"created_at", "timestamp with time zone", true,
 				"updated_at", "timestamp with time zone", true),
 			primaryKey: []string{"id"},
-			uniqueKeys: [][]string{{"canonical_username"}, {"google_subject"}},
+			uniqueKeys: [][]string{{"canonical_username"}, {"google_subject"}, {"microsoft_subject"}},
 			foreignKeys: []schemaForeignKeyContract{{
 				columns:    []string{"canonical_username"},
 				referenced: "username_reservations",
@@ -144,6 +145,29 @@ func schemaContract() []schemaTableContract {
 			indexes:    []string{"google_auth_challenges_expiry_idx"},
 			indexDefinitions: map[string]schemaIndexContract{
 				"google_auth_challenges_expiry_idx": {
+					method: "btree", columns: []string{"expires_at"},
+				},
+			},
+		},
+		{
+			name: "microsoft_auth_attempts",
+			columns: schemaColumns(
+				"state_hash", "bytea", true,
+				"poll_hash", "bytea", true,
+				"device_install_id", "uuid", true,
+				"device_label", "text", true,
+				"platform", "text", true,
+				"session_id", "uuid", false,
+				"nonce", "text", true,
+				"code_verifier", "text", true,
+				"callback_claimed", "boolean", true,
+				"subject", "text", false,
+				"expires_at", "timestamp with time zone", true),
+			primaryKey: []string{"state_hash"},
+			uniqueKeys: [][]string{{"poll_hash"}},
+			indexes:    []string{"microsoft_auth_attempts_expiry_idx"},
+			indexDefinitions: map[string]schemaIndexContract{
+				"microsoft_auth_attempts_expiry_idx": {
 					method: "btree", columns: []string{"expires_at"},
 				},
 			},

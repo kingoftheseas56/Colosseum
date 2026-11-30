@@ -28,6 +28,7 @@ type Handler struct {
 	schemaChecker    SchemaChecker
 	accounts         *account.Service
 	google           *GoogleIdentity
+	microsoft        *MicrosoftIdentity
 	readinessTimeout time.Duration
 	logger           *slog.Logger
 }
@@ -50,6 +51,18 @@ func NewWithGoogle(
 	logger *slog.Logger,
 	schemaCheckers ...SchemaChecker,
 ) http.Handler {
+	return NewWithProviders(pinger, accounts, google, nil, readinessTimeout, logger, schemaCheckers...)
+}
+
+func NewWithProviders(
+	pinger Pinger,
+	accounts *account.Service,
+	google *GoogleIdentity,
+	microsoft *MicrosoftIdentity,
+	readinessTimeout time.Duration,
+	logger *slog.Logger,
+	schemaCheckers ...SchemaChecker,
+) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -57,6 +70,7 @@ func NewWithGoogle(
 		pinger:           pinger,
 		accounts:         accounts,
 		google:           google,
+		microsoft:        microsoft,
 		readinessTimeout: readinessTimeout,
 		logger:           logger,
 	}
@@ -72,6 +86,10 @@ func NewWithGoogle(
 	mux.HandleFunc("GET /v1/google/availability", handler.googleAvailable)
 	mux.HandleFunc("POST /v1/google/start", handler.startGoogle)
 	mux.HandleFunc("POST /v1/google/finish", handler.finishGoogle)
+	mux.HandleFunc("GET /v1/microsoft/availability", handler.microsoftAvailable)
+	mux.HandleFunc("POST /v1/microsoft/start", handler.startMicrosoft)
+	mux.HandleFunc("POST "+microsoftCallbackPath, handler.microsoftCallback)
+	mux.HandleFunc("POST /v1/microsoft/poll", handler.pollMicrosoft)
 	mux.HandleFunc("POST /v1/sessions", handler.signIn)
 	mux.HandleFunc("POST /v1/sessions/refresh", handler.refreshSession)
 	mux.HandleFunc("POST /v1/sessions/revoke-refresh", handler.revokeRefresh)
@@ -87,6 +105,8 @@ func NewWithGoogle(
 	protected.HandleFunc("POST /v1/sessions/logout-all", handler.logoutEverywhere)
 	protected.HandleFunc("POST /v1/password/change", handler.changePassword)
 	protected.HandleFunc("POST /v1/password/google-setup", handler.setGooglePassword)
+	protected.HandleFunc("POST /v1/password/microsoft-start", handler.startMicrosoftPassword)
+	protected.HandleFunc("POST /v1/password/microsoft-poll", handler.pollMicrosoftPassword)
 	protected.HandleFunc("POST /v1/recovery-key/replace", handler.replaceRecoveryKey)
 	protected.HandleFunc("GET /v1/profile", handler.getProfile)
 	protected.HandleFunc("GET /v1/account/export", handler.exportAccount)
@@ -216,6 +236,12 @@ func requestOperation(r *http.Request) string {
 		return "google_auth_finish"
 	case r.Method == http.MethodPost && path == "/v1/password/google-setup":
 		return "google_password_setup"
+	case r.Method == http.MethodPost && (path == "/v1/microsoft/start" || path == "/v1/password/microsoft-start"):
+		return "microsoft_auth_start"
+	case r.Method == http.MethodPost && path == microsoftCallbackPath:
+		return "microsoft_auth_callback"
+	case r.Method == http.MethodPost && (path == "/v1/microsoft/poll" || path == "/v1/password/microsoft-poll"):
+		return "microsoft_auth_poll"
 	case r.Method == http.MethodGet && path == "/healthz":
 		return "health"
 	case r.Method == http.MethodGet && path == "/readyz":

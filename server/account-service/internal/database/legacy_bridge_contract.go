@@ -51,6 +51,7 @@ func legacyBridgeContracts() []schemaTableContract {
 			// The frozen schema contract contains only the shared base fields.
 		case "accounts":
 			delete(item.columns, "google_subject")
+			delete(item.columns, "microsoft_subject")
 			item.uniqueKeys = [][]string{{"canonical_username"}}
 			item.checks = []string{"accounts_avatar_choice_ck"}
 			delete(item.checkExpressions, "accounts_credential_ck")
