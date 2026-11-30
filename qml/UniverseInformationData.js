@@ -2,6 +2,19 @@
 
 // Creator credits remain visible while the world descriptions are in editorial review.
 var worlds = {
+    "DC Animated Universe": {
+        creditsPeopleHeading: "Special Thanks",
+        creditsOnly: true,
+        filmPeople: [
+            { role: "Director", name: "Bruce Timm" },
+            { role: "Writer", name: "Paul Dini" },
+            { role: "Voice of Batman", name: "Kevin Conroy" },
+            { role: "Voice of the Joker", name: "Mark Hamill" }
+        ],
+        catalogueMarks: {
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
     "Avatar: The Last Airbender": {
         creator: "Michael Dante DiMartino and Bryan Konietzko",
         scenicCredits: {

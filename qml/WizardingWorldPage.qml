@@ -877,7 +877,8 @@ FocusScope {
                         peopleNameFamily: fraunces.status === FontLoader.Ready ? fraunces.name : theme.ui
                         title: root.heading
                         people: root.informationData?.filmPeople || []
-                        summary: root.informationSummary
+                        peopleHeading: root.informationData?.creditsPeopleHeading || ""
+                        summary: root.informationData?.creditsOnly ? "" : root.informationSummary
                         sourceTitle: root.informationData?.sourceTitle || ""
                         catalogues: root.informationCatalogues
                         scenic: root.informationData?.scenicCredits || null

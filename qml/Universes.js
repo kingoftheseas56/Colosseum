@@ -628,10 +628,9 @@ var universes = [
                              { short: "Boruto: Two Blue Vortex", book: 2 } ],
                   spans: [ { books: 0, from: 1, to: 2 } ] },
       chips: [ { t: "4 Manga", ic: "manga" }, { t: "3 Anime", ic: "movies" }, { t: "11 Films", ic: "movies" }, { t: "11 Novels", ic: "books" } ] },
-    // ERAS template — THE TIMELINE: the Timmverse in in-universe chronology. Ids pinned
-    // where research flagged impostors (Batman Beyond's 2015 web series; Batwoman ranks 8th).
-    { name: "DC Animated Universe", c1: "#101622", category: "eras",
-      archived: true,   // benched 2026-07-18 — returns when custom-made
+    // Screen-led catalogue; the installed DCAU Tribute remains separate.
+    { name: "DC Animated Universe", standardPage: "wizarding", c1: "#101622", category: "eras",
+      wallpaper: "../assets/extensions/house/dcau.jpg",
       eraKicker: "THE TIMELINE",
       blurb: "The Timmverse — one continuous animated world, from the noir rooftops of Gotham to the neon future of Neo-Gotham.",
       banner: "https://live.metahub.space/background/medium/tt0275137/img",

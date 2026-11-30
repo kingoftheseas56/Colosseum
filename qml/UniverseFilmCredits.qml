@@ -7,6 +7,7 @@ Rectangle {
     objectName: "universeFilmCredits"
     required property string title
     required property var people
+    property string peopleHeading: ""
     required property string summary
     required property string sourceTitle
     required property var catalogues
@@ -69,7 +70,18 @@ Rectangle {
                 objectName: "filmCreditPeople"
                 width: banks.bankWidth
                 spacing: banks.lineSpacing
-                Accessible.name: qsTr("Filmmakers and author")
+                Accessible.name: root.peopleHeading || qsTr("Filmmakers and author")
+                Text {
+                    width: parent.width
+                    visible: root.peopleHeading.length > 0
+                    text: root.peopleHeading
+                    color: "#ffffff"
+                    font.family: root.headingFamily
+                    font.pixelSize: root.creditSize
+                    font.capitalization: Font.AllUppercase
+                    horizontalAlignment: Text.AlignHCenter
+                    Accessible.role: Accessible.Heading
+                }
                 Repeater {
                     model: root.people
                     delegate: CreditPair {
