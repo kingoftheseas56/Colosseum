@@ -36,6 +36,16 @@ Item {
                 ["AudioSilo", "Cinemeta", "Grand Comics Database (GCD)", "YouTube Music"])
             verify(credits.catalogues.every(c => String(c.mark).length > 0))
             compare(credits.summary, "")
+            const left = findChild(credits, "filmCreditPeople")
+            const right = findChild(credits, "filmCreditMetadata")
+            verify(!!left && !!right && left.x < right.x)
+            for (let i = 0; i < credits.people.length; i++) {
+                const pair = findChild(left, "filmCreditThanks_" + i)
+                verify(!!pair)
+                const copy = findChild(pair, "filmCreditThanksCopy")
+                verify(copy.visible && copy.text.startsWith("For "))
+                compare(findChild(right, "filmCreditThanks_" + i), null)
+            }
         }
         function test_sectionOrderAndLocalArt() {
             const sidebar = findChild(world, "wizardingIndexSidebar")

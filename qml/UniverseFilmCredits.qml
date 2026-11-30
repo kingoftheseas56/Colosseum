@@ -86,10 +86,13 @@ Rectangle {
                     model: root.people
                     delegate: CreditPair {
                         required property var modelData
+                        required property int index
                         width: peopleBank.width
-                        label: modelData.role
+                        label: modelData.role || ""
                         name: modelData.name
                         nameFamily: root.peopleNameFamily
+                        thanks: modelData.thanks || ""
+                        objectName: thanks ? "filmCreditThanks_" + index : ""
                     }
                 }
             }
@@ -262,18 +265,21 @@ Rectangle {
         required property string label
         required property string name
         property string nameFamily: theme.ui
+        property string thanks: ""
         property url mark: ""
         property string markerName: ""
         property color labelColor: "#ffffff"
         property color nameColor: "#dedede"
         readonly property real seam: Math.round(width * 0.47)
         readonly property real pairGap: Math.max(10, root.creditSize + 1)
-        height: Math.max(labelText.implicitHeight, nameText.implicitHeight, badge.visible ? badge.height : 0)
+        height: thanks.length > 0 ? note.implicitHeight
+            : Math.max(labelText.implicitHeight, nameText.implicitHeight, badge.visible ? badge.height : 0)
         Accessible.role: Accessible.StaticText
-        Accessible.name: label + ": " + name
+        Accessible.name: thanks.length > 0 ? name + ". " + thanks : label + ": " + name
 
         Text {
             id: labelText
+            visible: pair.thanks.length === 0
             width: Math.max(0, pair.seam)
             text: pair.label
             textFormat: Text.PlainText
@@ -291,7 +297,7 @@ Rectangle {
             x: pair.seam + pair.pairGap
             anchors.verticalCenter: nameText.verticalCenter
             source: pair.mark
-            visible: status === Image.Ready
+            visible: pair.thanks.length === 0 && status === Image.Ready
             width: Math.max(12, root.creditSize - 2)
             height: width
             sourceSize.width: 34
@@ -301,6 +307,7 @@ Rectangle {
 
         Text {
             id: nameText
+            visible: pair.thanks.length === 0
             x: pair.seam + pair.pairGap + (badge.visible ? badge.width + 8 : 0)
             width: Math.max(0, pair.width - x)
             text: pair.name
@@ -309,6 +316,35 @@ Rectangle {
             font.family: pair.nameFamily
             font.pixelSize: root.creditSize
             color: pair.nameColor
+        }
+
+        Column {
+            id: note
+            visible: pair.thanks.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(parent.width, 360)
+            spacing: 3
+            Text {
+                width: parent.width
+                text: pair.name
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                font.family: pair.nameFamily
+                font.pixelSize: root.creditSize
+                color: pair.labelColor
+            }
+            Text {
+                objectName: "filmCreditThanksCopy"
+                width: parent.width
+                text: pair.thanks
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                font.family: theme.ui
+                font.pixelSize: Math.max(12, root.creditSize - 4)
+                color: pair.nameColor
+            }
         }
     }
 }
