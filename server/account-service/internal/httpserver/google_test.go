@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"golang.org/x/oauth2"
 
 	"github.com/kingoftheseas56/Colosseum-Account-Service/internal/account"
 )
@@ -56,18 +58,75 @@ func TestGoogleProofRequiresConfiguredAudienceNonceAndExpiry(t *testing.T) {
 	if err != nil || result != subject {
 		t.Fatalf("verified proof did not return the provider subject: %q, %v", result, err)
 	}
-	for name, value := range map[string]string{
-		"other application": makeProof("another-client", nonce, now.Add(time.Minute)),
-		"other attempt":     makeProof(client, "other-nonce", now.Add(time.Minute)),
-		"expired":           makeProof(client, nonce, now.Add(-time.Second)),
+	for name, failure := range map[string]struct {
+		token string
+		stage string
+	}{
+		"other application": {makeProof("another-client", nonce, now.Add(time.Minute)), "token_validation"},
+		"other attempt":     {makeProof(client, "other-nonce", now.Add(time.Minute)), "nonce_mismatch"},
+		"expired":           {makeProof(client, nonce, now.Add(-time.Second)), "token_validation"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			proof := googleProofRequest{
 				googleChallengeRequest: googleChallengeRequest{Platform: "android"},
-				Nonce:                  nonce, IDToken: value,
+				Nonce:                  nonce, IDToken: failure.token,
 			}
-			if _, err := verifier.verify(context.Background(), proof); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Fatalf("unexpected acceptance of invalid proof: %v", err)
+			_, err := verifier.verify(context.Background(), proof)
+			if !errors.Is(err, account.ErrInvalidCredentials) || err.Error() != failure.stage {
+				t.Fatalf("expected rejected proof with diagnostic %q, got %v", failure.stage, err)
+			}
+		})
+	}
+}
+
+type googleTestTransport func(*http.Request) (*http.Response, error)
+
+func (transport googleTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return transport(request)
+}
+
+func TestGoogleDesktopProofFailuresDoNotRetainProviderDetails(t *testing.T) {
+	google := NewGoogleIdentity(context.Background(), "", "fixture-desktop", "fixture-secret")
+	const redirect = "http://127.0.0.1:32100/colosseum/google/callback"
+	for _, test := range []struct {
+		name   string
+		code   string
+		status int
+		body   string
+		want   string
+	}{
+		{"missing authorization code", "", 0, "", "malformed_proof"},
+		{"invalid client", "fixture-code", http.StatusUnauthorized,
+			`{"error":"invalid_client","error_description":"fixture-secret","error_uri":"https://example.test/fixture-secret"}`,
+			"code_exchange: invalid_client"},
+		{"invalid grant", "fixture-code", http.StatusBadRequest,
+			`{"error":"invalid_grant","error_description":"fixture-code"}`, "code_exchange: invalid_grant"},
+		{"unrecognized provider error", "fixture-code", http.StatusBadRequest,
+			`{"error":"fixture-personal@example.test","error_description":"fixture-secret"}`, "code_exchange"},
+		{"missing ID token", "fixture-code", http.StatusOK,
+			`{"access_token":"fixture-access-token","token_type":"Bearer","expires_in":3600}`, "missing_id_token"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := &http.Client{Transport: googleTestTransport(func(_ *http.Request) (*http.Response, error) {
+				if test.status == 0 {
+					t.Fatal("malformed proof attempted a token exchange")
+				}
+				return &http.Response{
+					StatusCode: test.status,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(test.body)),
+				}, nil
+			})}
+			ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+			_, err := google.verify(ctx, googleProofRequest{
+				googleChallengeRequest: googleChallengeRequest{Platform: "windows"},
+				Code:                   test.code,
+				CodeVerifier:           strings.Repeat("A", 43),
+				RedirectURI:            redirect,
+				Nonce:                  "fixture-nonce",
+			})
+			if !errors.Is(err, account.ErrInvalidCredentials) || err.Error() != test.want {
+				t.Fatalf("expected rejected proof with diagnostic %q, got %v", test.want, err)
 			}
 		})
 	}

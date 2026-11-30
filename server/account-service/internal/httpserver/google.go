@@ -81,6 +81,36 @@ type googleProofRequest struct {
 	SupportsUnselectedUsername bool   `json:"supports_unselected_username"`
 }
 
+type googleProofFailure struct {
+	stage      string
+	oauthError string
+}
+
+func (failure googleProofFailure) Error() string {
+	if failure.oauthError != "" {
+		return failure.stage + ": " + failure.oauthError
+	}
+	return failure.stage
+}
+
+func (googleProofFailure) Unwrap() error {
+	return account.ErrInvalidCredentials
+}
+
+func googleCodeExchangeFailure(err error) googleProofFailure {
+	failure := googleProofFailure{stage: "code_exchange"}
+	var upstream *oauth2.RetrieveError
+	if errors.As(err, &upstream) {
+		// Provider descriptions and response bodies can disclose credentials.
+		switch upstream.ErrorCode {
+		case "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+			"unsupported_grant_type", "invalid_scope":
+			failure.oauthError = upstream.ErrorCode
+		}
+	}
+	return failure
+}
+
 func (g *GoogleIdentity) verify(ctx context.Context, proof googleProofRequest) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -90,13 +120,13 @@ func (g *GoogleIdentity) verify(ctx context.Context, proof googleProofRequest) (
 	switch {
 	case proof.Platform == "android":
 		if proof.Code != "" || proof.CodeVerifier != "" || proof.RedirectURI != "" {
-			return "", account.ErrInvalidCredentials
+			return "", googleProofFailure{stage: "malformed_proof"}
 		}
 		verifier = g.androidVerifier
 	case account.IsGoogleDesktopPlatform(proof.Platform):
 		if rawIDToken != "" || proof.Code == "" || len(proof.Code) > 2048 ||
 			!googlePKCEVerifier.MatchString(proof.CodeVerifier) || !validGoogleLoopbackRedirect(proof.RedirectURI) {
-			return "", account.ErrInvalidCredentials
+			return "", googleProofFailure{stage: "malformed_proof"}
 		}
 		verifier = g.desktopVerifier
 		config := oauth2.Config{
@@ -106,17 +136,22 @@ func (g *GoogleIdentity) verify(ctx context.Context, proof googleProofRequest) (
 		}
 		token, err := config.Exchange(ctx, proof.Code, oauth2.VerifierOption(proof.CodeVerifier))
 		if err != nil {
-			return "", account.ErrInvalidCredentials
+			return "", googleCodeExchangeFailure(err)
 		}
 		rawIDToken, _ = token.Extra("id_token").(string)
 	}
-	if verifier == nil || rawIDToken == "" || len(rawIDToken) > 8192 {
-		return "", account.ErrInvalidCredentials
+	if rawIDToken == "" {
+		return "", googleProofFailure{stage: "missing_id_token"}
+	}
+	if verifier == nil || len(rawIDToken) > 8192 {
+		return "", googleProofFailure{stage: "token_validation"}
 	}
 	token, err := verifier.Verify(ctx, rawIDToken)
-	if err != nil || len(token.Audience) != 1 || token.Nonce == "" ||
-		subtle.ConstantTimeCompare([]byte(token.Nonce), []byte(proof.Nonce)) != 1 {
-		return "", account.ErrInvalidCredentials
+	if err != nil || len(token.Audience) != 1 {
+		return "", googleProofFailure{stage: "token_validation"}
+	}
+	if token.Nonce == "" || subtle.ConstantTimeCompare([]byte(token.Nonce), []byte(proof.Nonce)) != 1 {
+		return "", googleProofFailure{stage: "nonce_mismatch"}
 	}
 	return token.Subject, nil
 }
@@ -178,6 +213,14 @@ func (h *Handler) readGoogleProof(w http.ResponseWriter, r *http.Request, protec
 	}
 	subject, err := h.google.verify(r.Context(), proof)
 	if err != nil {
+		var failure googleProofFailure
+		if errors.As(err, &failure) {
+			h.logger.Warn("Google proof verification failed",
+				"request_id", w.Header().Get("X-Request-ID"),
+				"stage", failure.stage,
+				"oauth_error", failure.oauthError,
+			)
+		}
 		WriteAPIError(w, http.StatusUnauthorized, "google_verification_failed", "Google sign-in could not be verified. Please try again.")
 		return googleProofRequest{}, "", false
 	}
