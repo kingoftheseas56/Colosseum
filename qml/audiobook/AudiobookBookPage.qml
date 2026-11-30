@@ -330,11 +330,15 @@ FocusScope {
             width: Math.max(0, root.width - x - (root.compact ? 24 : root.inset + Math.round(67 * root.desktopScale)))
             spacing: 0
             Text {
+                objectName: "audiobookSeriesLabel"
+                visible: text.length > 0
                 width: parent.width
                 text: root.built.seriesName ? (root.built.seriesNumber
                     ? qsTr("%1 · Book %2").arg(root.built.seriesName).arg(root.built.seriesNumber)
                     : root.built.seriesName).toUpperCase()
-                    : root.localRecordingContext || root.localCopies.length ? qsTr("LOCAL AUDIOBOOK") : qsTr("STANDALONE AUDIOBOOK")
+                    : root.localRecordingContext || root.localCopies.length ? qsTr("LOCAL AUDIOBOOK")
+                    : Array.isArray(root.work.series) && root.work.series.length === 0
+                        ? qsTr("STANDALONE AUDIOBOOK") : ""
                 color: theme.gold
                 font.family: theme.ui; font.pixelSize: theme.fontSize(11)
                 font.weight: Font.DemiBold; font.letterSpacing: 2.75
