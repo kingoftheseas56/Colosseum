@@ -40,9 +40,7 @@ Item {
     function presentation(item) {
         var copy=Object.assign({},item);
         copy.unavailable=item.available===false || item.unavailable===true;
-        if(Presentation.kind(item)==="albums" && Number.isInteger(item.resumeTrack)
-                && Number.isInteger(item.totalTracks) && item.resumeTrack>0 && item.totalTracks>=item.resumeTrack)
-            copy.reason=qsTr("Resume · track %1 of %2").arg(item.resumeTrack).arg(item.totalTracks);
+        if(Presentation.kind(item)==="albums")copy.reason="";
         return copy;
     }
     Theme { id: theme }

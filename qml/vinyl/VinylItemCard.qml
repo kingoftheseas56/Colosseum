@@ -24,12 +24,29 @@ KeyboardAction {
         ? portraitCache.lastGood(item.id) : ""
     property bool wide: false
     property bool songLine: false
+    readonly property bool continueCard: item.kind === "resume"
+    property real progress: {
+        if (!continueCard) return -1;
+        var session = worldData && worldData.session;
+        // Only the active tile observes the clock; Home's row model stays stable.
+        if (item.resumeCurrent && session) {
+            var position = session.position, duration = session.duration;
+            if (typeof position !== "number" || !Number.isFinite(position) || position < 0
+                    || typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) return -1;
+            var fraction = Math.min(1, position / duration);
+            return item.resumeTrack > 0 && item.totalTracks >= item.resumeTrack
+                ? (item.resumeTrack - 1 + fraction) / item.totalTracks : fraction;
+        }
+        return typeof item.progress === "number" && Number.isFinite(item.progress)
+            && item.progress >= 0 ? Math.min(1, item.progress) : -1;
+    }
+    readonly property bool progressVisible: !songLine && !wide && progress >= 0
     property bool showPressFeedback: false
     property var artistRadioAction: null
     property var albumPlayAction: null
     property bool keyboardFocused: activeFocus
     property bool reducedMotion: !!(Window.window && Window.window["reducedMotion"] === true)
-    readonly property bool albumPlayAvailable: presentationKind === "albums" && albumPlayAction !== null
+    readonly property bool albumPlayAvailable: !continueCard && presentationKind === "albums" && albumPlayAction !== null
     readonly property bool artistRadioAvailable: presentationKind === "artists" && artistRadioAction !== null
     readonly property bool pinAvailable: worldData && typeof worldData.pinCrateItem==="function"
         && typeof worldData.isCratePinned==="function" && !!item.id
@@ -69,7 +86,7 @@ KeyboardAction {
     showFocusFrame: false
     spaceActivates: albumPlayAvailable || artistRadioAvailable
     readonly property string reason: Presentation.reason(item)
-    readonly property string presentationKind: Presentation.kind(item)
+    readonly property string presentationKind: continueCard ? (item.resumeKind || "songs") : Presentation.kind(item)
     readonly property bool centerArtistCaption: presentationKind === "artists" && !wide && !songLine && (homeSquare || !compactCaption)
     readonly property string artistText: Presentation.artist(item)
     readonly property string secondaryText: Presentation.secondary(item, artistText)
@@ -81,13 +98,12 @@ KeyboardAction {
     readonly property string songCredit: !albumText ? artistText
         : artistText ? qsTr("%1 · from %2").arg(artistText).arg(albumText)
         : qsTr("From %1").arg(albumText)
-    readonly property bool resumeCaption: compactCaption && item.resumeTrack > 0 && item.totalTracks >= item.resumeTrack
-    readonly property bool opensPage: presentationKind === "albums" || presentationKind === "artists"
+    readonly property bool opensPage: !continueCard && (presentationKind === "albums" || presentationKind === "artists")
     readonly property bool playing: presentationKind === "songs" && worldData
         && Presentation.isCurrentSong(item, worldData.session)
     readonly property string captionTitle: String(item.title || "")
     readonly property string captionDetail: itemUnavailable ? qsTr("Unavailable")
-        : resumeCaption ? reason
+        : continueCard ? artistText
         : presentationKind === "artists" ? (compactCaption && reason ? reason : showArtistKindLabel ? qsTr("Artist") : "")
         : presentationKind === "mixes" ? String(item.subtitle || qsTr("Made for you"))
         : presentationKind === "radio" ? (item.subtitle && item.subtitle !== "Radio" ? String(item.subtitle) : "")
@@ -99,9 +115,9 @@ KeyboardAction {
     readonly property var mixArtworkSources: presentationKind === "mixes" && worldData
         ? (item.artworkCovers || []).slice(0, wide ? 3 : 4).map(cover => worldData.artwork(cover)) : []
     implicitWidth: wide ? 270 : 196
-    implicitHeight: songLine ? 56 : wide ? 124 : homeSquare
+    implicitHeight: songLine ? 56 : wide ? 124 : (homeSquare
         ? width + 10 + CatalogueMetrics.gallery.titleMinHeight + 1 + 16
-        : width + (compactCaption ? 50 : 55)
+        : width + (compactCaption ? 50 : 55)) + (progressVisible ? 5 : 0)
     accessibleName: captionTitle + (captionDetail ? ". " + captionDetail : "")
     accessibleDescription: secondaryText === captionDetail ? "" : secondaryText
     onTriggered: if(primaryAvailable && worldData) worldData.activate(item)
@@ -236,11 +252,24 @@ KeyboardAction {
                 border.color: root.keyboardFocused ? theme.gold : Qt.rgba(1, 1, 1, 0.5)
             }
         }
+        Rectangle {
+            objectName: root.objectName + "_progress"
+            visible: root.progressVisible
+            x: art.x; y: art.y + art.height + 2
+            width: art.width; height: 3
+            radius: 2
+            color: Qt.rgba(1, 1, 1, 0.14)
+            Rectangle {
+                objectName: root.objectName + "_progressFill"
+                width: parent.width * Math.max(0, Math.min(1, root.progress))
+                height: parent.height; radius: 2; color: theme.gold
+            }
+        }
         Item {
             id: copy
             objectName: root.objectName + "_caption"
             x: root.songLine ? art.x + art.width + 12 : root.wide ? art.width + 16 : root.centerArtistCaption || root.homeSquare ? art.x : 2
-            y: root.songLine ? 9 : root.wide ? 6 : art.height + (root.homeSquare ? 10 : root.compactCaption ? 6 : 7) // Crate: room under the tile (Hemanth 2026-11-28)
+            y: root.songLine ? 9 : root.wide ? 6 : art.height + (root.homeSquare ? 10 : root.compactCaption ? 6 : 7) + (root.progressVisible ? 5 : 0) // Crate: room under the tile (Hemanth 2026-11-28)
             width: root.centerArtistCaption || root.homeSquare ? art.width : Math.max(0, tile.width - x - (root.songLine ? 10 : root.wide ? 0 : 2))
             height: root.songLine ? 38 : root.wide ? tile.height - y - 12 : root.homeSquare ? CatalogueMetrics.gallery.titleMinHeight + 1 + 16 : root.compactCaption ? 42 : 48
             readonly property real hintInset: !root.wide && !root.songLine && hint.active ? hint.width + 6 : 0
@@ -288,7 +317,7 @@ KeyboardAction {
                 text: root.captionDetail
                 visible: text.length > 0
                 textFormat: Text.PlainText
-                color: root.homeSquare ? theme.inkDim : root.resumeCaption ? theme.gold : theme.ink
+                color: root.homeSquare ? theme.inkDim : theme.ink
                 style: root.homeSquare ? Text.Normal : Text.Raised
                 styleColor: Qt.alpha(theme.vinylBackground, 0.55)
                 font.family: theme.ui
@@ -339,7 +368,7 @@ KeyboardAction {
             y: root.songLine ? copy.y + copy.height : art.height + 2
             width: copy.width
             height: 2
-            active: root.playing
+            active: root.playing && !root.continueCard
             sourceComponent: Rectangle {
                 radius: 1
                 color: "#52555e"
@@ -363,7 +392,7 @@ KeyboardAction {
                 revealed: root.engaged || hovered || activeFocus
                 symbol: "play"
                 accessibleName: !root.albumPlayAvailable ? qsTr("Artist radio")
-                    : root.item.resumeTrack > 0 ? qsTr("Resume album") : qsTr("Play album")
+                    : qsTr("Play album")
                 spaceActivates: true
                 onTriggered: {
                     if (root.albumPlayAvailable) root.albumPlayAction(root.item);

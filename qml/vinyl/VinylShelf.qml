@@ -15,7 +15,7 @@ Item {
     property real cardSize: 196
     // Square, self-contained cassette/radio widgets like every other card (Hemanth 2026-11-28).
     readonly property bool wideListeningRow: false
-    readonly property bool songLines: home && ["quick-picks", "continue-listening"].includes(row.homeKey || row.key)
+    readonly property bool songLines: home && ["quick-picks"].includes(row.homeKey || row.key)
     property real squareSpacing: home ? 18 : 24
     // Callers supply legacy sizes for other tabs and the listening-face row.
     // Home's square shelves own the new geometry even when callers override cardSize.

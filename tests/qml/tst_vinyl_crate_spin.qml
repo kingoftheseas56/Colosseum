@@ -144,18 +144,21 @@ TestCase {
         compare(film.border.color, Qt.rgba(1, 1, 1, 0.18));
         return film;
     }
-    function test_crateResumeUsesExactOwnerTrackAndQuietCaption() {
-        makeCrate(mixed(16));
+    function test_crateResumeKeepsExactOwnerTrackAndArtistYear() {
+        var rows=mixed(16); rows[0].year=2024;
+        makeCrate(rows);
         var tile=findChild(crate,"vinylCrateTile_0"); compare(tile.resumeTrack,4);
         var caption=findChild(tile,"vinylCrateTile_0_card_captionDetail");
-        compare(caption.text,"Resume · track 4 of 12"); compare(String(caption.color),"#c9c8d0");
+        compare(caption.text,"Fixture artist \u00b7 2024");
+        verify(!crate.presentation(rows[0]).reason.includes("Resume"));
+        verify(!caption.text.includes("Resume")); compare(String(caption.color),"#c9c8d0");
         var card=findChild(tile,"vinylCrateTile_0_card");
         click(card,20,100); compare(opened.count,1); compare(activated.count,0);
         card.forceActiveFocus(Qt.TabFocusReason);
         keyClick(Qt.Key_Return); keyClick(Qt.Key_Space);
         compare(opened.count,3); compare(activated.count,0);
         var badge=findChild(card,"vinylCrateTile_0_card_albumPlay");
-        compare(badge.accessibleName,"Resume album");
+        compare(badge.accessibleName,"Play album");
         tryCompare(badge,"revealed",true); click(badge);
         compare(opened.count,3); compare(activated.count,1);
         compare(activated.signalArguments[0][0].resumeTrack,4);

@@ -110,7 +110,7 @@ WorldPage {
     function updateHomeLayout() {
         if (!trackHomeLayout) return;
         var previous = homeLayout;
-        var sections = [hero, flowBar, crate, spin, homeTitle];
+        var sections = [hero, flowBar, continueShelf, crate, spin, homeTitle];
         for (var i = 0; i < homeShelves.count; ++i)
             sections.push(homeShelves.itemAt(i));
         homeLayout = sections.filter(item => item && item.visible && item.height > 0).map(function(item) {
@@ -250,9 +250,9 @@ WorldPage {
         id: homeIndexHost
         parent: root.pageFlickable.contentItem
         x: 8
-        y: surface.parent.y + surface.y + crate.y
+        y: surface.parent.y + surface.y + (continueShelf.visible ? continueShelf.y : crate.y)
         z: 2
-        height: body.y + body.height - crate.y
+        height: body.y + body.height - (continueShelf.visible ? continueShelf.y : crate.y)
         visible: root.trackHomeLayout && root.worldData.pickerAnswered === true
         RowIndexSidebar {
             id: homeIndex
@@ -266,6 +266,9 @@ WorldPage {
             automationPrefix: "vinylHomeRowIndex"
             rows: {
                 const entries = [];
+                if (continueShelf.visible)
+                    entries.push({key: "continue-listening", title: continueShelf.row.title, target: continueShelf,
+                        iconPaths: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/>'});
                 if (crate.count > 0)
                     entries.push({key: "crate", title: qsTr("The Crate"), target: crate,
                         iconPaths: '<path d="M3 6h18v14H3zM3 10h18m-18 6h18M9 6V4h6v2"/>'});
@@ -310,6 +313,7 @@ WorldPage {
             objectName: "vinylHomeLoading"
             readonly property bool hasContent: (root.worldData.heroSlides || []).length > 0
                 || (root.worldData.crateItems || []).length > 0
+                || ((root.worldData.continueListeningRow || {}).items || []).length > 0
                 || (root.worldData.v1HomeRows || []).some(row=>(row.items || []).length)
             property bool contentShown: false
             // Optional enrichment (charts, identities, discographies) has no native
@@ -392,8 +396,23 @@ WorldPage {
             currentTab: root.currentTab
             onTabRequested: tab => root.setTab(tab)
         }
+        // Continue is a personal shelf, not the legacy Home song-lines layout.
+        Item { id: firstHomeRowGap; width: 1; height: surface.houseSpacing ? root.boardSectionSpacing : surface.compactIntro ? 12 : 30; visible: continueShelf.visible || crate.visible }
+        VinylShelf {
+            id: continueShelf
+            objectName: "vinylHomeRow_continue-listening"
+            x: root.homeLeft
+            width: root.homeWidth; height: implicitHeight
+            row: root.worldData.continueListeningRow || {key:"continue-listening",title:qsTr("Continue listening"),items:[]}
+            visible: root.navigationEnabled && !homeLoading.visible && root.currentTab === "home"
+                && !root.listKey && !root.worldData.tastePickerOpen && hasCards
+            worldData: root.worldData
+            backdrop: root.backdrop; pageFlick: root.pageFlickable
+            home: true
+            openRowHandler: function(row) { root.worldData.openList(row.key, true); }
+        }
         // Short windows: frosted Crate frames add 12 px; VinylCrate/VinylItemCard trim 4+4+4 inside the row.
-        Item { width: 1; height: surface.houseSpacing ? root.boardSectionSpacing : surface.compactIntro ? 12 : 30; visible: crate.visible }
+        Item { id: continueCrateGap; width: 1; height: surface.houseSpacing ? Metrics.gallery.shelfGap : surface.compactIntro ? 12 : 30; visible: continueShelf.visible && crate.visible }
         VinylCrate {
             id: crate
             objectName: "vinylCrate"
@@ -443,7 +462,8 @@ WorldPage {
             Column {
                 id: homeContent
                 objectName: "vinylHome"
-                readonly property string rowKeys: (root.worldData.v1HomeRows || []).map(function(row){return row.homeKey || row.key;}).join(",")
+                readonly property string rowKeys: (continueShelf.hasCards ? [continueShelf.row.key] : [])
+                    .concat((root.worldData.v1HomeRows || []).map(function(row){return row.homeKey || row.key;})).join(",")
                 width: parent.width
                 visible: !root.listKey && root.currentTab === "home"
                 spacing: surface.houseSpacing ? Metrics.gallery.shelfGap : 30

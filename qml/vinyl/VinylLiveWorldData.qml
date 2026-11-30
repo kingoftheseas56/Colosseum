@@ -302,7 +302,7 @@ Item {
     property var catalogueMatches: ({query:"",albums:[],artists:[]})
     property string pendingCatalogueQuery: ""
     property var recentContinue: []
-    property real homeResumePosition: 0
+    property real homeResumePosition: -1
     property real homeNowMs: Date.now()
     property string homeSelectionDay: ""
     Timer {
@@ -328,7 +328,7 @@ Item {
         if(homeSelectionDay && homeSelectionDay!==today && usesRecommendationService
             && typeof recommendationService.refreshHome==="function")recommendationService.refreshHome(false);
         homeSelectionDay=today;
-        homeResumePosition=session.position || 0;
+        homeResumePosition=typeof session.position==="number" && session.position>=0 ? session.position : -1;
         if(!session.profileActive || session.shuttingDown || !session.progressStore
             || typeof session.checkpointSummary!=="function") {recentContinue=[];return;}
         if(typeof session.progressStore.get==="function") {
@@ -343,10 +343,10 @@ Item {
             var key=JSON.stringify([row.albumId,row.editionId,row.trackId]);
             if(seen.has(key))return;
             seen.add(key);
-            result.push({id:"resume:"+row.editionId,kind:"resume",title:row.title,artist:row.artist,subtitle:row.artist,
-                cover:row.cover || "",albumId:row.albumId,editionId:row.editionId,trackId:row.trackId,
-                lastPlaybackAtMs:Number(summary.lastPlaybackAtMs)||0,
-                unavailable:!session.personalRowAvailable(row),resumeEntry:entry});
+            var item=continueItem(row,summary.position,summary.duration);
+            if(!item)return;
+            result.push(Object.assign(item,{lastPlaybackAtMs:Number(summary.lastPlaybackAtMs)||0,
+                unavailable:!session.personalRowAvailable(row),resumeEntry:entry}));
         }
         if(latest && state && state.valid && state.row)append(latest,state);
         for(var i=0;i<values.length && result.length<6;++i) {
@@ -705,23 +705,59 @@ Item {
     function mixesFirst(items) {
         return items.filter(item => item.kind === "mixes").concat(items.filter(item => item.kind !== "mixes"));
     }
+    // Keep the resume action discriminator: VinylRuntime.activateItem restores
+    // the exact checkpoint for kind "resume". resumeKind is presentation only.
+    function continueItem(row, position, duration) {
+        if(!row || row.kind==="artists" || row.kind==="artist")return null;
+        var edition=row.edition || {}, record=edition.sourceAlbum || {};
+        var total=0, index=-1, discs=edition.discs || [];
+        for(var d=0;d<discs.length;++d) {
+            if(d===row.discIndex && Number.isInteger(row.trackIndex)
+                    && row.trackIndex>=0 && row.trackIndex<discs[d].length)
+                index=total+row.trackIndex;
+            total+=discs[d].length;
+        }
+        // An incomplete catalogue/playlist is not a measured album.
+        var album=total>1 && index>=0 && !!edition.name
+            && record.complete!==false && record.type!=="Playlist"
+            && (!(Number(record.totalTracks)>0) || Number(record.totalTracks)===total);
+        var fraction=typeof position==="number" && Number.isFinite(position) && position>=0
+            && typeof duration==="number" && Number.isFinite(duration) && duration>0
+            ? Math.min(1,position/duration) : -1;
+        var artist=album ? edition.artist || row.artist : row.artist;
+        return {id:"resume:"+row.editionId,kind:"resume",
+            resumeKind:album ? "albums" : "songs",title:album ? edition.name : row.title,
+            artist:artist || "",subtitle:artist || "",cover:row.cover || edition.cover || "",
+            albumId:row.albumId,editionId:row.editionId,trackId:row.trackId,
+            resumeTrack:album ? index+1 : 0,totalTracks:album ? total : 0,
+            progress:fraction<0 ? -1 : album ? (index+fraction)/total : fraction};
+    }
+    readonly property var continueListeningRow: {
+        var continuing=[],active=session.activeQueueRow;
+        if(session.profileActive===false || session.shuttingDown || !canEnterVinyl)
+            return {key:"continue-listening",title:qsTr("Continue listening"),kind:"resume",items:[]};
+        if(active && playbackUnfinished) {
+            var item=continueItem(active,homeResumePosition,session.duration);
+            if(item)continuing.push(Object.assign(item,{id:"resume:"+active.queueId,resumeCurrent:true,
+                unavailable:typeof session.personalRowAvailable==="function" && !session.personalRowAvailable(active)}));
+        }
+        continuing=continuing.concat(recentContinue.filter(item=>item.kind==="resume"
+            && (!item.resumeKind || item.resumeKind==="albums" || item.resumeKind==="songs")
+            && (!active || item.editionId!==active.editionId)));
+        return {key:"continue-listening",title:qsTr("Continue listening"),kind:"resume",items:continuing};
+    }
     readonly property var homeRows: {
         if(session.profileActive===false || session.shuttingDown || !canEnterVinyl)return [];
         var nativeSections=recommendationHomeSections;
         var snapshot=recommendationHomeSnapshot;
         var generation=recommendationProfileGeneration();
         var result=[],historyRows=[];
+        if(continueListeningRow.items.length)result.push(continueListeningRow);
         if(homeQuickPicks.length)result.push({key:"quick-picks",title:"Quick picks",kind:"songs",items:homeQuickPicks,
             recommendation:true,sectionId:"quick-picks",profileGeneration:generation,
             exposureSnapshotId:String(snapshot.exposureSnapshotId || "")});
         var listeningItems = mixesFirst(homeListeningCards.filter(item => item.kind === "mixes" || item.kind === "radio"));
         if (listeningItems.length) result.push({key:"mixes-radio",title:qsTr("Mixes & radio"),kind:"mixes-radio",items:listeningItems});
-        var continuing=[],active=session.activeQueueRow;
-        if(active && playbackUnfinished)continuing.push({id:"resume:"+active.queueId,kind:"resume",resumeCurrent:true,
-            editionId:active.editionId,title:active.title,artist:active.artist,subtitle:active.artist,cover:active.cover || "",
-            unavailable:typeof session.personalRowAvailable==="function" && !session.personalRowAvailable(active)});
-        continuing=continuing.concat(recentContinue.filter(item=>!active || item.editionId!==active.editionId));
-        if(continuing.length)result.push({key:"continue-listening",title:"Continue listening",kind:"resume",items:continuing});
         nativeSections.forEach(function(section) {
             var row=personalizedHomeRow(section,snapshot,generation);
             if(!row)return;

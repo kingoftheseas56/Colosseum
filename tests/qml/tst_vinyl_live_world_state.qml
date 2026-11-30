@@ -124,6 +124,68 @@ TestCase {
         verify(viewData.homeRows===before);
         fakeSession.activeQueueRow=null;
     }
+    function test_continueFirstAndAlbumProgressWithoutArtists() {
+        var tracks=Array.from({length:20},(_,i)=>({id:"t"+i,title:"Track "+i}));
+        fakeSession.activeQueueRow={queueId:"q",editionId:"album-edition",albumId:"album",
+            trackId:"t1",title:"Track 1",artist:"Artist",discIndex:0,trackIndex:1,
+            edition:{name:"Album title",artist:"Album artist",discs:[tracks]}};
+        fakeSession.duration=100; fakeSession.position=25;
+        viewData.homeResumePosition=25;
+        viewData.recentContinue=[
+            {kind:"artists",id:"artist",title:"Artist"},
+            {kind:"resume",resumeKind:"artists",id:"bad",title:"Bad"},
+            {kind:"resume",resumeKind:"songs",id:"song",editionId:"single",
+                title:"Single",artist:"Artist",progress:-1,unavailable:true}
+        ];
+        var row=viewData.homeRows[0];
+        compare(row.key,"continue-listening");
+        compare(row.items.length,2);
+        compare(row.items[0].resumeKind,"albums");
+        compare(row.items[0].kind,"resume");
+        verify(row.items[0].resumeCurrent);
+        compare(row.items[0].title,"Album title");
+        compare(row.items[0].artist,"Album artist");
+        compare(row.items[0].resumeTrack,2);
+        compare(row.items[0].totalTracks,20);
+        fuzzyCompare(row.items[0].progress,0.0625,0.0001);
+        compare(row.items[1].resumeKind,"songs");
+        compare(row.items[1].progress,-1);
+        verify(row.items[1].unavailable);
+        var component=Qt.createComponent("../../qml/vinyl/VinylItemCard.qml");
+        compare(component.status,Component.Ready,component.errorString());
+        var card=createTemporaryObject(component,test,{worldData:viewData,item:row.items[0],width:168});
+        verify(card!==null);
+        compare(card.captionDetail,"Album artist");
+        var bar=findChild(card,card.objectName+"_progress");
+        verify(bar!==null); verify(card.progressVisible);
+        compare(bar.height,3);
+        fuzzyCompare(card.progress,0.0625,0.0001);
+        var before=viewData.homeRows;
+        fakeSession.position=75;
+        fuzzyCompare(card.progress,0.0875,0.0001);
+        verify(viewData.homeRows===before,"clock must not rebuild the Home model");
+        var unknown=createTemporaryObject(component,test,{worldData:viewData,item:row.items[1],width:168});
+        verify(unknown!==null);
+        compare(unknown.progress,-1);
+        verify(!unknown.progressVisible);
+        fakeSession.activeQueueRow=null;
+        viewData.recentContinue=[];
+        compare(viewData.homeRows[0].key,"quick-picks");
+    }
+    function test_continueSongFractionAndMissingPosition() {
+        var song={editionId:"song-edition",title:"Song",artist:"Artist",trackId:"track"};
+        var item=viewData.continueItem(song,20,80);
+        compare(item.resumeKind,"songs");
+        fuzzyCompare(item.progress,0.25,0.0001);
+        compare(viewData.continueItem(song,undefined,80).progress,-1);
+        compare(viewData.continueItem(song,null,80).progress,-1);
+        compare(viewData.continueItem(song,0,0).progress,-1);
+        compare(viewData.continueItem(song,0,80).progress,0);
+        var album={editionId:"disc-edition",title:"Track",artist:"Artist",discIndex:1,trackIndex:0,
+            edition:{name:"Multi-disc album",discs:[[{},{}],[{},{}]]}};
+        fuzzyCompare(viewData.continueItem(album,50,100).progress,0.625,0.0001);
+        compare(viewData.continueItem(album,undefined,100).progress,-1);
+    }
     function fixtureArtists() {
         return ["one","two","three","four","five"].map(function(id) {
             return {provider:"local",providerId:id,localId:id,name:"Artist "+id};

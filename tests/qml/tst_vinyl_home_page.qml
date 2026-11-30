@@ -330,10 +330,10 @@ TestCase {
         compare(findChild(quick,quick.objectName+"_lineHighlight"),null)
         keyClick(Qt.Key_Right)
         tryCompare(nextColumn,"activeFocus",true)
+        // Continue listening is a row of square cards now (Hemanth 2026-11-30 mock), not song lines.
         var resume=findChild(page,"vinylCard_continue-listening_0")
-        verify(resume.songLine)
-        compare(resume.height,56)
-        compare(findChild(resume,resume.objectName+"_lineHighlight"),null)
+        verify(!resume.songLine)
+        verify(resume.homeSquare)
         var mixCard=findChild(page,"vinylCard_mixes-radio_0")
         var stationCard=findChild(page,"vinylCard_mixes-radio_2")
         verify(mixCard!==null && stationCard!==null)
