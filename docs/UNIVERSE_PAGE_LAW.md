@@ -59,7 +59,7 @@ Fixed order. A section without data does not render, and the index rail lists on
 7. **Soundtracks.** The record shelves. One Piece, Naruto and Dragon Ball have none.
 8. **Beyond the Saga.** Poster rows with See all: spin-off manga, spin-off anime and stage, specials, novels and guidebooks, comics.
 9. **Featured.** One official trailer: the latest relevant one, from an official channel.
-10. **Information.** The author's-note page: emblem, the author's portrait, one quote supplied by Hemanth, and the catalogue marks.
+10. **Author's Note** (Hemanth 2026-11-30; film-led Universes call theirs **End Credits**). The author's-note page: emblem, the author's portrait, one quote supplied by Hemanth, and the catalogue marks.
 
 ### Literary saga template
 
@@ -151,7 +151,7 @@ Use these; extend them with opt-in properties; never copy them.
 | [WizardingNarrator](../qml/WizardingNarrator.qml) | audiobook narrator/edition tile |
 | [PosterRail](../qml/PosterRail.qml) + [TheatreSeeAllPage](../qml/TheatreSeeAllPage.qml) | Beyond the Saga rows and See all |
 | [WizardingFeatured](../qml/WizardingFeatured.qml) | Featured trailer |
-| [AnimeAuthorNote](../qml/AnimeAuthorNote.qml) | manga/anime Information |
+| [AnimeAuthorNote](../qml/AnimeAuthorNote.qml) | manga/anime Author's Note |
 | [WizardingInformation](../qml/WizardingInformation.qml) | literary Information folio |
 | [RowIndexSidebar](../qml/RowIndexSidebar.qml), [ScrollGlide](../qml/ScrollGlide.qml), [KeyboardScrollController](../qml/KeyboardScrollController.qml), [HouseScrollBar](../qml/HouseScrollBar.qml) | page chrome and scrolling |
 
