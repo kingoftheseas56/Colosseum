@@ -37,9 +37,42 @@ Item {
             compare(book.signalArguments[0][0].id, "395540660")
             compare(world.filmCredits, false)
         }
+        function test_namedSectionsReplaceCatchAll() {
+            const sidebar = findChild(world, "wizardingIndexSidebar")
+            const keys = ["novels", "continuations", "films", "audiobooks", "audioDramas",
+                          "comics", "soundtracks", "behindTheScenes", "featured", "information"]
+            verify(!findChild(sidebar, "wizardingIndexRow_beyondAction"))
+            const labels = keys.map(key => {
+                const action = findChild(sidebar, "wizardingIndexRow_" + key + "Action")
+                verify(!!action, key)
+                return action.accessibleName.replace(/^Row /, "")
+            })
+            compare(labels, ["Books", "Continuations", "Screen Adaptations", "Audiobooks",
+                             "Audio Dramas", "Comics", "Soundtracks", "Behind the Scenes",
+                             "Featured", "Information"])
+            const continuations = findChild(world, "wizardingContinuationsSection")
+            verify(continuations.visible && continuations.y > findChild(world, "wizardingNovelsSection").y)
+            verify(!!findChild(continuations, "wizardingBookcase_0"))
+            findChild(sidebar, "wizardingIndexRow_continuationsAction").triggered()
+            tryVerify(() => Math.abs(continuations.mapToItem(world, 0, 0).y - world.sectionOffset) < 3)
+        }
+        function test_keyedAdaptationTabsRouteToTheatre() {
+            const groups = world.screenGroups.slice(3)
+            compare(groups.map(group => group.items.length), [13, 3, 7, 3])
+            const firstIds = ["tt0031448", "tt7846844", "tt2191671", "tt0088109"]
+            for (let i = 0; i < groups.length; i++) {
+                const button = findChild(world, "wizardingFilmSeries_" + (3 + i))
+                verify(!!button)
+                button.triggered()
+                const stage = findChild(world, "wizardingCinemaStage")
+                stage.triggered()
+                compare(screen.signalArguments[i][0].id, firstIds[i])
+            }
+            findChild(world, "wizardingFilmSeries_0").triggered()
+        }
         function test_screenAndScoreGroups() {
-            compare(world.screenGroups.map(g => g.title), ["Granada", "BBC Sherlock", "Guy Ritchie"])
-            compare(world.albumGroups.map(g => g.title), world.screenGroups.map(g => g.title))
+            compare(world.screenGroups.slice(0, 3).map(g => g.title), ["Granada", "BBC Sherlock", "Guy Ritchie"])
+            compare(world.albumGroups.map(g => g.title), world.screenGroups.slice(0, 3).map(g => g.title))
             compare(world.albumGroups.map(g => g.items.length), [1,5,2])
             for (const [group, id, type] of [[0,"tt0086661","series"],[1,"tt1475582","series"],[2,"tt0988045","movie"]]) {
                 const item = world.screenGroups[group].items[0]
@@ -63,15 +96,15 @@ Item {
             world.activate(world.narrated[0])
             compare(audio.signalArguments[0][0].workId, "a-study-in-scarlet-a-sherlock-holmes-mystery-unabridged")
             compare(audio.signalArguments[0][0].recordingId, "ben-werling-2023")
-            verify(world.shelves.find(s => s.key === "radio-dramas").items.length > 0)
-            const comicShelf = world.shelves.find(s => s.key === "comics")
+            verify(world.audioDramaShelves[0].items.length > 0)
+            const comicShelf = world.comics.rows.find(s => s.key === "comic-series")
             verify(comicShelf.items.length > 0)
             verify(comicShelf.items.every(e => e.nativeCatalogueOnly && e.issueIds.length))
             world.activate(comicShelf.items[0])
             compare(comic.signalArguments[0][0].gcdId, 36141)
         }
         function test_nativeOnlyComicDoesNotOfferBrowserAction() {
-            const work = world.shelves.find(s => s.key === "comics").items[0]
+            const work = world.comics.rows.find(s => s.key === "comic-series").items[0]
             const issue = work.issueIds[0]
             const detail = createTemporaryObject(comicDetail, harness, {
                 width: 1280, height: 720, seriesTitle: work.title, packSeriesId: work.id, gcdId: work.gcdId,
@@ -89,7 +122,8 @@ Item {
         }
         function test_localArtDecodes() {
             const entries = world.books.concat(world.films,world.albums,world.recordings,
-                ...world.shelves.map(s => s.items))
+                ...world.continuationGroups.concat(world.audioDramaShelves, world.audioCompanionShelves,
+                world.scoreShelves, world.behindTheScenesShelves, world.comics.rows).map(s => s.items))
             for (const entry of entries) {
                 verify(!!entry.id, entry.title)
                 if (!entry.cover) continue

@@ -1780,10 +1780,13 @@ var profiles = {
         "screenLabel": "Screen Adaptations",
         "order": [
             "novels",
+            "continuations",
             "films",
-            "soundtracks",
             "audiobooks",
-            "beyond",
+            "audioDramas",
+            "comics",
+            "soundtracks",
+            "behindTheScenes",
             "featured",
             "information"
         ],
@@ -1978,6 +1981,312 @@ var profiles = {
                         "type": "movie",
                         "releaseInfo": "2011",
                         "synopsis": "Detective Sherlock Holmes is on the trail of criminal mastermind Professor Moriarty, who is carrying out a string of random crimes across Europe."
+                    }
+                ]
+            },
+            {
+                "title": "Rathbone & Bruce",
+                "items": [
+                    {
+                        "id": "tt0031448",
+                        "title": "The Hound of the Baskervilles",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0031448.jpg",
+                        "seriesId": "tt0031448",
+                        "type": "movie",
+                        "releaseInfo": "1939",
+                        "synopsis": "Sherlock Holmes and Dr Watson investigate the legend of a supernatural hound, a beast that may be stalking a young heir on the fog-shrouded moorland that makes up his estate."
+                    },
+                    {
+                        "id": "tt0031022",
+                        "title": "The Adventures of Sherlock Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0031022.jpg",
+                        "seriesId": "tt0031022",
+                        "type": "movie",
+                        "releaseInfo": "1939",
+                        "synopsis": "The master sleuth hunts his archenemy, Professor Moriarty, who is planning the crime of the century."
+                    },
+                    {
+                        "id": "tt0035318",
+                        "title": "Sherlock Holmes and the Voice of Terror",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0035318.jpg",
+                        "seriesId": "tt0035318",
+                        "type": "movie",
+                        "releaseInfo": "1942",
+                        "synopsis": "When a German saboteur jeeringly predicts to the nation new depredations, via their radio \"Voice of Terror\", the Intelligence Inner Council summons Sherlock Holmes (Basil Rathbone) to help in the crisis."
+                    },
+                    {
+                        "id": "tt0035317",
+                        "title": "Sherlock Holmes and the Secret Weapon",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0035317.jpg",
+                        "seriesId": "tt0035317",
+                        "type": "movie",
+                        "releaseInfo": "1943",
+                        "synopsis": "Sherlock Holmes and Doctor Watson must protect a Swiss inventor of an advanced bomb sight from falling into German hands."
+                    },
+                    {
+                        "id": "tt0036348",
+                        "title": "Sherlock Holmes Faces Death",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0036348.jpg",
+                        "seriesId": "tt0036348",
+                        "type": "movie",
+                        "releaseInfo": "1943",
+                        "synopsis": "During WWII, several murders occur at a convalescent home where Dr. Watson has volunteered his services. He summons Holmes for help and the master detective proceeds to solve the crime from a long list of suspects including the ow..."
+                    },
+                    {
+                        "id": "tt0037303",
+                        "title": "The Spider Woman",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037303.jpg",
+                        "seriesId": "tt0037303",
+                        "type": "movie",
+                        "releaseInfo": "1944",
+                        "synopsis": "Sherlock Holmes investigates a series of so-called \"pajama suicides\". He knows the female villain behind them is as cunning as Moriarty and as venomous as a spider."
+                    },
+                    {
+                        "id": "tt0037248",
+                        "title": "The Scarlet Claw",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037248.jpg",
+                        "seriesId": "tt0037248",
+                        "type": "movie",
+                        "releaseInfo": "1944",
+                        "synopsis": "After a gentlewoman is found dead with her throat torn out, the villagers blame a supernatural monster. But Sherlock Holmes, who gets drawn into the case from nearby Quebec, suspects a human murderer."
+                    },
+                    {
+                        "id": "tt0037168",
+                        "title": "The Pearl of Death",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037168.jpg",
+                        "seriesId": "tt0037168",
+                        "type": "movie",
+                        "releaseInfo": "1944",
+                        "synopsis": "After a valuable pearl with a sinister reputation is stolen, Sherlock Holmes must investigate its link to a series of brutal murders."
+                    },
+                    {
+                        "id": "tt0037794",
+                        "title": "The House of Fear",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0037794.jpg",
+                        "seriesId": "tt0037794",
+                        "type": "movie",
+                        "releaseInfo": "1945",
+                        "synopsis": "Sherlock Holmes investigates a series of deaths at a castle with each foretold by the delivery of orange pips to the victims."
+                    },
+                    {
+                        "id": "tt0038259",
+                        "title": "The Woman in Green",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0038259.jpg",
+                        "seriesId": "tt0038259",
+                        "type": "movie",
+                        "releaseInfo": "1945",
+                        "synopsis": "Sherlock Holmes investigates when young women around London turn up murdered."
+                    },
+                    {
+                        "id": "tt0038008",
+                        "title": "Pursuit to Algiers",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0038008.jpg",
+                        "seriesId": "tt0038008",
+                        "type": "movie",
+                        "releaseInfo": "1945",
+                        "synopsis": "Holmes is recruited to escort the heir to a European throne safely back to his homeland after his father's assassination."
+                    },
+                    {
+                        "id": "tt0039017",
+                        "title": "Terror by Night",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0039017.jpg",
+                        "seriesId": "tt0039017",
+                        "type": "movie",
+                        "releaseInfo": "1946",
+                        "synopsis": "When the fabled Star of Rhodesia diamond is stolen on a London to Edinburgh train and the son of its owner is murdered, Sherlock Holmes must discover which of his suspicious fellow passengers is responsible."
+                    },
+                    {
+                        "id": "tt0038494",
+                        "title": "Dressed to Kill",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0038494.jpg",
+                        "seriesId": "tt0038494",
+                        "type": "movie",
+                        "releaseInfo": "1946",
+                        "synopsis": "A trio of music boxes contains the hidden secret to riches, and a group of criminals will kill for them. In Vibrant Color."
+                    }
+                ]
+            },
+            {
+                "title": "Enola Holmes",
+                "items": [
+                    {
+                        "id": "tt7846844",
+                        "title": "Enola Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt7846844.jpg",
+                        "seriesId": "tt7846844",
+                        "type": "movie",
+                        "releaseInfo": "2020",
+                        "synopsis": "When Enola Holmes, Sherlock's sister, discovers her mother is missing, she endeavors to find her, becoming a super-sleuth in her own right as she outwits her famous brother and unravels a dangerous conspiracy."
+                    },
+                    {
+                        "id": "tt14641788",
+                        "title": "Enola Holmes 2",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt14641788.jpg",
+                        "seriesId": "tt14641788",
+                        "type": "movie",
+                        "releaseInfo": "2022",
+                        "synopsis": "Now a detective-for-hire, Enola Holmes takes on her first official case to find a missing girl as the sparks of a dangerous conspiracy ignite a mystery that requires the help of friends - and Sherlock himself - to unravel."
+                    },
+                    {
+                        "id": "tt32278481",
+                        "title": "Enola Holmes 3",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt32278481.jpg",
+                        "seriesId": "tt32278481",
+                        "type": "movie",
+                        "releaseInfo": "2026",
+                        "synopsis": "Detective Enola Holmes heads to Malta, where her aspirations merge in her most complex and dangerous case yet."
+                    }
+                ]
+            },
+            {
+                "title": "Other Adaptations",
+                "items": [
+                    {
+                        "id": "tt2191671",
+                        "title": "Elementary",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt2191671.jpg",
+                        "seriesId": "tt2191671",
+                        "type": "series",
+                        "releaseInfo": "2012",
+                        "synopsis": "A crime-solving duo that cracks the NYPD's most impossible cases. Following his fall from grace in London, eccentric Sherlock escapes to New York where his father forces him to live with his worst nightmare--a sober companion, Dr...."
+                    },
+                    {
+                        "id": "tt3168230",
+                        "title": "Mr. Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt3168230.jpg",
+                        "seriesId": "tt3168230",
+                        "type": "movie",
+                        "releaseInfo": "2015",
+                        "synopsis": "An aged, retired Sherlock Holmes deals with dementia, as he tries to remember his final case, and a mysterious woman, whose memory haunts him. He also befriends a fan, the young son of his housekeeper, who wants him to work again."
+                    },
+                    {
+                        "id": "tt7755494",
+                        "title": "Miss Sherlock",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt7755494.jpg",
+                        "seriesId": "tt7755494",
+                        "type": "series",
+                        "releaseInfo": "2018",
+                        "synopsis": "Inspired by Sir Arthur Conan Doyle's classic literary characters, the series follows Dr. Wato-san Tachibana and Sara Shelly \"Sherlock\" Futaba, an eccentric police consultant who uses deduction to solve strange cases in modern-day ..."
+                    },
+                    {
+                        "id": "tt10893694",
+                        "title": "The Irregulars",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt10893694.jpg",
+                        "seriesId": "tt10893694",
+                        "type": "series",
+                        "releaseInfo": "2021",
+                        "synopsis": "Set in Victorian London, the series follows a gang of troubled street teens who are manipulated into solving crimes for the sinister Doctor Watson and his mysterious business partner, the elusive Sherlock Holmes."
+                    },
+                    {
+                        "id": "tt31322085",
+                        "title": "Sherlock & Daughter",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt31322085.jpg",
+                        "seriesId": "tt31322085",
+                        "type": "series",
+                        "releaseInfo": "2025",
+                        "synopsis": "Sherlock Holmes faces a sinister case risking friends' lives. American Amelia joins, seeking her father after her mother's murder. Despite differences, they solve a conspiracy and her mother's case."
+                    },
+                    {
+                        "id": "tt8599532",
+                        "title": "Young Sherlock",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt8599532.jpg",
+                        "seriesId": "tt8599532",
+                        "type": "series",
+                        "releaseInfo": "2026",
+                        "synopsis": "A disgraced, young Sherlock Holmes finds himself wrapped up in a murder case that threatens his liberty. His first ever case unravels a globe-trotting conspiracy, culminating in an explosive showdown that changes his life forever."
+                    },
+                    {
+                        "id": "tt42451288",
+                        "title": "The Death of Sherlock Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt42451288.jpg",
+                        "seriesId": "tt42451288",
+                        "type": "series",
+                        "releaseInfo": "2027",
+                        "synopsis": "A man, rescued half-dead from an icy mountain stream in the Bernese Alps, begins the search for his identity with no memory, and in doing so uncovers a bloody conspiracy."
+                    }
+                ]
+            },
+            {
+                "title": "Animation",
+                "items": [
+                    {
+                        "id": "tt0088109",
+                        "title": "Sherlock Hound",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0088109.jpg",
+                        "seriesId": "tt0088109",
+                        "type": "series",
+                        "releaseInfo": "1984",
+                        "synopsis": "The adventures of the canine detective Sherlock Hound and his loyal companions Dr. Watson, Mrs. Hudson and Inspector Lestrade."
+                    },
+                    {
+                        "id": "tt12831098",
+                        "title": "Moriarty the Patriot",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt12831098.jpg",
+                        "seriesId": "tt12831098",
+                        "type": "series",
+                        "releaseInfo": "2020",
+                        "synopsis": "William James Moriarty lives as a regular noble while also being a consultant for the common folk to solve their problems. However, deep inside him lies a desire to destroy the current structure that dominates British society."
+                    },
+                    {
+                        "id": "tt0091149",
+                        "title": "The Great Mouse Detective",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt0091149.jpg",
+                        "seriesId": "tt0091149",
+                        "type": "movie",
+                        "releaseInfo": "1986",
+                        "synopsis": "Basil, the rodent Sherlock Holmes, investigates the kidnapping of a toy maker and uncovers its link to his archenemy, Professor Ratigan."
                     }
                 ]
             }
@@ -2386,503 +2695,17 @@ var profiles = {
                 "portrait": "literary/sherlock-holmes/audio-the-complete-sherlock-holmes-the-heirloom-collection-simon-vance-2013.jpg"
             }
         ],
-        "shelves": [
-            {
-                "title": "Basil Rathbone & Nigel Bruce",
-                "items": [
-                    {
-                        "id": "tt0031448",
-                        "title": "The Hound of the Baskervilles",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0031448.jpg",
-                        "seriesId": "tt0031448",
-                        "type": "movie",
-                        "releaseInfo": "1939",
-                        "synopsis": "Sherlock Holmes and Dr Watson investigate the legend of a supernatural hound, a beast that may be stalking a young heir on the fog-shrouded moorland that makes up his estate."
-                    },
-                    {
-                        "id": "tt0031022",
-                        "title": "The Adventures of Sherlock Holmes",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0031022.jpg",
-                        "seriesId": "tt0031022",
-                        "type": "movie",
-                        "releaseInfo": "1939",
-                        "synopsis": "The master sleuth hunts his archenemy, Professor Moriarty, who is planning the crime of the century."
-                    },
-                    {
-                        "id": "tt0035318",
-                        "title": "Sherlock Holmes and the Voice of Terror",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0035318.jpg",
-                        "seriesId": "tt0035318",
-                        "type": "movie",
-                        "releaseInfo": "1942",
-                        "synopsis": "When a German saboteur jeeringly predicts to the nation new depredations, via their radio \"Voice of Terror\", the Intelligence Inner Council summons Sherlock Holmes (Basil Rathbone) to help in the crisis."
-                    },
-                    {
-                        "id": "tt0035317",
-                        "title": "Sherlock Holmes and the Secret Weapon",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0035317.jpg",
-                        "seriesId": "tt0035317",
-                        "type": "movie",
-                        "releaseInfo": "1943",
-                        "synopsis": "Sherlock Holmes and Doctor Watson must protect a Swiss inventor of an advanced bomb sight from falling into German hands."
-                    },
-                    {
-                        "id": "tt0036348",
-                        "title": "Sherlock Holmes Faces Death",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0036348.jpg",
-                        "seriesId": "tt0036348",
-                        "type": "movie",
-                        "releaseInfo": "1943",
-                        "synopsis": "During WWII, several murders occur at a convalescent home where Dr. Watson has volunteered his services. He summons Holmes for help and the master detective proceeds to solve the crime from a long list of suspects including the ow..."
-                    },
-                    {
-                        "id": "tt0037303",
-                        "title": "The Spider Woman",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0037303.jpg",
-                        "seriesId": "tt0037303",
-                        "type": "movie",
-                        "releaseInfo": "1944",
-                        "synopsis": "Sherlock Holmes investigates a series of so-called \"pajama suicides\". He knows the female villain behind them is as cunning as Moriarty and as venomous as a spider."
-                    },
-                    {
-                        "id": "tt0037248",
-                        "title": "The Scarlet Claw",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0037248.jpg",
-                        "seriesId": "tt0037248",
-                        "type": "movie",
-                        "releaseInfo": "1944",
-                        "synopsis": "After a gentlewoman is found dead with her throat torn out, the villagers blame a supernatural monster. But Sherlock Holmes, who gets drawn into the case from nearby Quebec, suspects a human murderer."
-                    },
-                    {
-                        "id": "tt0037168",
-                        "title": "The Pearl of Death",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0037168.jpg",
-                        "seriesId": "tt0037168",
-                        "type": "movie",
-                        "releaseInfo": "1944",
-                        "synopsis": "After a valuable pearl with a sinister reputation is stolen, Sherlock Holmes must investigate its link to a series of brutal murders."
-                    },
-                    {
-                        "id": "tt0037794",
-                        "title": "The House of Fear",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0037794.jpg",
-                        "seriesId": "tt0037794",
-                        "type": "movie",
-                        "releaseInfo": "1945",
-                        "synopsis": "Sherlock Holmes investigates a series of deaths at a castle with each foretold by the delivery of orange pips to the victims."
-                    },
-                    {
-                        "id": "tt0038259",
-                        "title": "The Woman in Green",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0038259.jpg",
-                        "seriesId": "tt0038259",
-                        "type": "movie",
-                        "releaseInfo": "1945",
-                        "synopsis": "Sherlock Holmes investigates when young women around London turn up murdered."
-                    },
-                    {
-                        "id": "tt0038008",
-                        "title": "Pursuit to Algiers",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0038008.jpg",
-                        "seriesId": "tt0038008",
-                        "type": "movie",
-                        "releaseInfo": "1945",
-                        "synopsis": "Holmes is recruited to escort the heir to a European throne safely back to his homeland after his father's assassination."
-                    },
-                    {
-                        "id": "tt0039017",
-                        "title": "Terror by Night",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0039017.jpg",
-                        "seriesId": "tt0039017",
-                        "type": "movie",
-                        "releaseInfo": "1946",
-                        "synopsis": "When the fabled Star of Rhodesia diamond is stolen on a London to Edinburgh train and the son of its owner is murdered, Sherlock Holmes must discover which of his suspicious fellow passengers is responsible."
-                    },
-                    {
-                        "id": "tt0038494",
-                        "title": "Dressed to Kill",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0038494.jpg",
-                        "seriesId": "tt0038494",
-                        "type": "movie",
-                        "releaseInfo": "1946",
-                        "synopsis": "A trio of music boxes contains the hidden secret to riches, and a group of criminals will kill for them. In Vibrant Color."
-                    }
-                ],
-                "key": "rathbone",
-                "square": false
-            },
-            {
-                "title": "Enola Holmes",
-                "items": [
-                    {
-                        "id": "tt7846844",
-                        "title": "Enola Holmes",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt7846844.jpg",
-                        "seriesId": "tt7846844",
-                        "type": "movie",
-                        "releaseInfo": "2020",
-                        "synopsis": "When Enola Holmes, Sherlock's sister, discovers her mother is missing, she endeavors to find her, becoming a super-sleuth in her own right as she outwits her famous brother and unravels a dangerous conspiracy."
-                    },
-                    {
-                        "id": "tt14641788",
-                        "title": "Enola Holmes 2",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt14641788.jpg",
-                        "seriesId": "tt14641788",
-                        "type": "movie",
-                        "releaseInfo": "2022",
-                        "synopsis": "Now a detective-for-hire, Enola Holmes takes on her first official case to find a missing girl as the sparks of a dangerous conspiracy ignite a mystery that requires the help of friends - and Sherlock himself - to unravel."
-                    },
-                    {
-                        "id": "tt32278481",
-                        "title": "Enola Holmes 3",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt32278481.jpg",
-                        "seriesId": "tt32278481",
-                        "type": "movie",
-                        "releaseInfo": "2026",
-                        "synopsis": "Detective Enola Holmes heads to Malta, where her aspirations merge in her most complex and dangerous case yet."
-                    }
-                ],
-                "key": "enola",
-                "square": false
-            },
-            {
-                "title": "Other Screen Interpretations",
-                "items": [
-                    {
-                        "id": "tt2191671",
-                        "title": "Elementary",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt2191671.jpg",
-                        "seriesId": "tt2191671",
-                        "type": "series",
-                        "releaseInfo": "2012",
-                        "synopsis": "A crime-solving duo that cracks the NYPD's most impossible cases. Following his fall from grace in London, eccentric Sherlock escapes to New York where his father forces him to live with his worst nightmare--a sober companion, Dr...."
-                    },
-                    {
-                        "id": "tt3168230",
-                        "title": "Mr. Holmes",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt3168230.jpg",
-                        "seriesId": "tt3168230",
-                        "type": "movie",
-                        "releaseInfo": "2015",
-                        "synopsis": "An aged, retired Sherlock Holmes deals with dementia, as he tries to remember his final case, and a mysterious woman, whose memory haunts him. He also befriends a fan, the young son of his housekeeper, who wants him to work again."
-                    },
-                    {
-                        "id": "tt7755494",
-                        "title": "Miss Sherlock",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt7755494.jpg",
-                        "seriesId": "tt7755494",
-                        "type": "series",
-                        "releaseInfo": "2018",
-                        "synopsis": "Inspired by Sir Arthur Conan Doyle's classic literary characters, the series follows Dr. Wato-san Tachibana and Sara Shelly \"Sherlock\" Futaba, an eccentric police consultant who uses deduction to solve strange cases in modern-day ..."
-                    },
-                    {
-                        "id": "tt10893694",
-                        "title": "The Irregulars",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt10893694.jpg",
-                        "seriesId": "tt10893694",
-                        "type": "series",
-                        "releaseInfo": "2021",
-                        "synopsis": "Set in Victorian London, the series follows a gang of troubled street teens who are manipulated into solving crimes for the sinister Doctor Watson and his mysterious business partner, the elusive Sherlock Holmes."
-                    },
-                    {
-                        "id": "tt31322085",
-                        "title": "Sherlock & Daughter",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt31322085.jpg",
-                        "seriesId": "tt31322085",
-                        "type": "series",
-                        "releaseInfo": "2025",
-                        "synopsis": "Sherlock Holmes faces a sinister case risking friends' lives. American Amelia joins, seeking her father after her mother's murder. Despite differences, they solve a conspiracy and her mother's case."
-                    },
-                    {
-                        "id": "tt8599532",
-                        "title": "Young Sherlock",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt8599532.jpg",
-                        "seriesId": "tt8599532",
-                        "type": "series",
-                        "releaseInfo": "2026",
-                        "synopsis": "A disgraced, young Sherlock Holmes finds himself wrapped up in a murder case that threatens his liberty. His first ever case unravels a globe-trotting conspiracy, culminating in an explosive showdown that changes his life forever."
-                    },
-                    {
-                        "id": "tt42451288",
-                        "title": "The Death of Sherlock Holmes",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt42451288.jpg",
-                        "seriesId": "tt42451288",
-                        "type": "series",
-                        "releaseInfo": "2027",
-                        "synopsis": "A man, rescued half-dead from an icy mountain stream in the Bernese Alps, begins the search for his identity with no memory, and in doing so uncovers a bloody conspiracy."
-                    }
-                ],
-                "key": "other-screen",
-                "square": false
-            },
-            {
-                "title": "Animation",
-                "items": [
-                    {
-                        "id": "tt0088109",
-                        "title": "Sherlock Hound",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0088109.jpg",
-                        "seriesId": "tt0088109",
-                        "type": "series",
-                        "releaseInfo": "1984",
-                        "synopsis": "The adventures of the canine detective Sherlock Hound and his loyal companions Dr. Watson, Mrs. Hudson and Inspector Lestrade."
-                    },
-                    {
-                        "id": "tt12831098",
-                        "title": "Moriarty the Patriot",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt12831098.jpg",
-                        "seriesId": "tt12831098",
-                        "type": "series",
-                        "releaseInfo": "2020",
-                        "synopsis": "William James Moriarty lives as a regular noble while also being a consultant for the common folk to solve their problems. However, deep inside him lies a desire to destroy the current structure that dominates British society."
-                    },
-                    {
-                        "id": "tt0091149",
-                        "title": "The Great Mouse Detective",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0091149.jpg",
-                        "seriesId": "tt0091149",
-                        "type": "movie",
-                        "releaseInfo": "1986",
-                        "synopsis": "Basil, the rodent Sherlock Holmes, investigates the kidnapping of a toy maker and uncovers its link to his archenemy, Professor Ratigan."
-                    }
-                ],
-                "key": "animation",
-                "square": false
-            },
-            {
-                "title": "Documentaries",
-                "items": [
-                    {
-                        "id": "tt2632340",
-                        "title": "How Sherlock Changed the World",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt2632340.jpg",
-                        "seriesId": "tt2632340",
-                        "type": "movie",
-                        "releaseInfo": "2013",
-                        "synopsis": "Special reveals for the first time the astonishing impact that Holmes has had on the development of real criminal investigation and forensic techniques."
-                    }
-                ],
-                "key": "documentary",
-                "square": false
-            },
-            {
-                "title": "Young Sherlock Holmes · Andrew Lane",
-                "items": [
-                    {
-                        "id": "426351580",
-                        "title": "Death Cloud",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-426351580.jpg",
-                        "appleId": "426351580",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "426337265",
-                        "title": "Red Leech",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-426337265.jpg",
-                        "appleId": "426337265",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "441675922",
-                        "title": "Black Ice",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-441675922.jpg",
-                        "appleId": "441675922",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "480091600",
-                        "title": "Fire Storm",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-480091600.jpg",
-                        "appleId": "480091600",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "551907715",
-                        "title": "Snake Bite",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-551907715.jpg",
-                        "appleId": "551907715",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "702717552",
-                        "title": "Knife Edge",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-702717552.jpg",
-                        "appleId": "702717552",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "893068391",
-                        "title": "Stone Cold",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-893068391.jpg",
-                        "appleId": "893068391",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "1014320620",
-                        "title": "Night Break",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-1014320620.jpg",
-                        "appleId": "1014320620",
-                        "author": "Andrew Lane",
-                        "year": ""
-                    },
-                    {
-                        "id": "485508411",
-                        "title": "Young Sherlock Holmes: Bedlam: Short Reads",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-485508411.jpg",
-                        "appleId": "485508411",
-                        "author": "Andrew Lane",
-                        "year": "2011"
-                    }
-                ],
-                "key": "young-holmes-books",
-                "square": false
-            },
-            {
-                "title": "Continuation Novels",
-                "items": [
-                    {
-                        "id": "431730541",
-                        "title": "The House of Silk",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-431730541.jpg",
-                        "appleId": "431730541",
-                        "author": "Anthony Horowitz",
-                        "year": "2011"
-                    },
-                    {
-                        "id": "885044841",
-                        "title": "Moriarty",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-885044841.jpg",
-                        "appleId": "885044841",
-                        "author": "Anthony Horowitz",
-                        "year": "2014"
-                    },
-                    {
-                        "id": "1063531765",
-                        "title": "The House at Baker Street",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-1063531765.jpg",
-                        "appleId": "1063531765",
-                        "author": "Michelle Birkby",
-                        "year": "2016"
-                    },
-                    {
-                        "id": "1138295019",
-                        "title": "The Women of Baker Street",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-1138295019.jpg",
-                        "appleId": "1138295019",
-                        "author": "Michelle Birkby",
-                        "year": "2017"
-                    },
-                    {
-                        "id": "1195993655",
-                        "title": "The Perils of Sherlock Holmes",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-1195993655.jpg",
-                        "appleId": "1195993655",
-                        "author": "Loren D. Estleman",
-                        "year": "2012"
-                    },
-                    {
-                        "id": "1196078620",
-                        "title": "Sons of Moriarty and More Stories of Sherlock Holmes",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-1196078620.jpg",
-                        "appleId": "1196078620",
-                        "author": "Loren D. Estleman",
-                        "year": "2013"
-                    }
-                ],
-                "key": "continuations",
-                "square": false
-            },
+        "shelves": [],
+        "gallery": [],
+        "facts": [],
+        "feature": {
+            "title": "Enola Holmes 3",
+            "credit": "Netflix",
+            "trailer": "n_pEJjq-9xQ",
+            "cover": "literary/sherlock-holmes/featured-enola-3.jpg"
+        },
+        "useWorkAuthor": true,
+        "companionBookGroups": [
             {
                 "title": "Doyle & Companion Books",
                 "items": [
@@ -2996,12 +2819,194 @@ var profiles = {
                         "author": "Various authors and artists",
                         "year": "2020"
                     }
-                ],
-                "key": "companion-books",
-                "square": false
+                ]
+            }
+        ],
+        "continuationGroups": [
+            {
+                "title": "Young Sherlock Holmes · Andrew Lane",
+                "items": [
+                    {
+                        "id": "426351580",
+                        "title": "Death Cloud",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-426351580.jpg",
+                        "appleId": "426351580",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "426337265",
+                        "title": "Red Leech",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-426337265.jpg",
+                        "appleId": "426337265",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "441675922",
+                        "title": "Black Ice",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-441675922.jpg",
+                        "appleId": "441675922",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "480091600",
+                        "title": "Fire Storm",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-480091600.jpg",
+                        "appleId": "480091600",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "551907715",
+                        "title": "Snake Bite",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-551907715.jpg",
+                        "appleId": "551907715",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "702717552",
+                        "title": "Knife Edge",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-702717552.jpg",
+                        "appleId": "702717552",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "893068391",
+                        "title": "Stone Cold",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-893068391.jpg",
+                        "appleId": "893068391",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "1014320620",
+                        "title": "Night Break",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1014320620.jpg",
+                        "appleId": "1014320620",
+                        "author": "Andrew Lane",
+                        "year": ""
+                    },
+                    {
+                        "id": "485508411",
+                        "title": "Young Sherlock Holmes: Bedlam: Short Reads",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-485508411.jpg",
+                        "appleId": "485508411",
+                        "author": "Andrew Lane",
+                        "year": "2011"
+                    }
+                ]
             },
             {
-                "title": "Radio Dramas & Full-Cast Adaptations",
+                "title": "Continuation Novels · Anthony Horowitz",
+                "items": [
+                    {
+                        "id": "431730541",
+                        "title": "The House of Silk",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-431730541.jpg",
+                        "appleId": "431730541",
+                        "author": "Anthony Horowitz",
+                        "year": "2011"
+                    },
+                    {
+                        "id": "885044841",
+                        "title": "Moriarty",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-885044841.jpg",
+                        "appleId": "885044841",
+                        "author": "Anthony Horowitz",
+                        "year": "2014"
+                    },
+                    {
+                        "id": "1063531765",
+                        "title": "The House at Baker Street",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1063531765.jpg",
+                        "appleId": "1063531765",
+                        "author": "Michelle Birkby",
+                        "year": "2016"
+                    },
+                    {
+                        "id": "1138295019",
+                        "title": "The Women of Baker Street",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1138295019.jpg",
+                        "appleId": "1138295019",
+                        "author": "Michelle Birkby",
+                        "year": "2017"
+                    },
+                    {
+                        "id": "1195993655",
+                        "title": "The Perils of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1195993655.jpg",
+                        "appleId": "1195993655",
+                        "author": "Loren D. Estleman",
+                        "year": "2012"
+                    },
+                    {
+                        "id": "1196078620",
+                        "title": "Sons of Moriarty and More Stories of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1196078620.jpg",
+                        "appleId": "1196078620",
+                        "author": "Loren D. Estleman",
+                        "year": "2013"
+                    }
+                ]
+            }
+        ],
+        "behindTheScenesShelves": [
+            {
+                "title": "Documentaries",
+                "items": [
+                    {
+                        "id": "tt2632340",
+                        "title": "How Sherlock Changed the World",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt2632340.jpg",
+                        "seriesId": "tt2632340",
+                        "type": "movie",
+                        "releaseInfo": "2013",
+                        "synopsis": "Special reveals for the first time the astonishing impact that Holmes has had on the development of real criminal investigation and forensic techniques."
+                    }
+                ],
+                "key": "documentary",
+                "square": false
+            }
+        ],
+        "audioDramaShelves": [
+            {
+                "title": "Radio & Full-Cast Adaptations",
                 "items": [
                     {
                         "id": "audiosilo:sherlock-holmes-the-complete-bbc-collection:clive-merrison-2023",
@@ -3146,11 +3151,29 @@ var profiles = {
                         "year": "2011",
                         "synopsis": "Big Finish",
                         "editionKeys": []
+                    },
+                    {
+                        "id": "audiosilo:sherlock-holmes-the-speckled-band-dramatized:jane-goddard-2015",
+                        "title": "The Speckled Band",
+                        "medium": "audiobook",
+                        "ratingSource": "AudioSilo",
+                        "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-speckled-band-dramatized-jane-goddard-2015.jpg",
+                        "workId": "sherlock-holmes-the-speckled-band-dramatized",
+                        "recordingId": "jane-goddard-2015",
+                        "author": "Arthur Conan Doyle",
+                        "narrator": "Jane Goddard, Nicholas Briggs, Richard Earl",
+                        "runtime": 60,
+                        "date": "2015-08-24",
+                        "year": "2015",
+                        "synopsis": "Big Finish Productions",
+                        "editionKeys": []
                     }
                 ],
                 "key": "radio-dramas",
                 "square": true
-            },
+            }
+        ],
+        "audioCompanionShelves": [
             {
                 "title": "Companion Audiobooks",
                 "items": [
@@ -3168,22 +3191,6 @@ var profiles = {
                         "date": "2025",
                         "year": "2025",
                         "synopsis": "SoundCraft Audiobooks",
-                        "editionKeys": []
-                    },
-                    {
-                        "id": "audiosilo:sherlock-holmes-the-speckled-band-dramatized:jane-goddard-2015",
-                        "title": "The Speckled Band",
-                        "medium": "audiobook",
-                        "ratingSource": "AudioSilo",
-                        "cover": "literary/sherlock-holmes/audio-sherlock-holmes-the-speckled-band-dramatized-jane-goddard-2015.jpg",
-                        "workId": "sherlock-holmes-the-speckled-band-dramatized",
-                        "recordingId": "jane-goddard-2015",
-                        "author": "Arthur Conan Doyle",
-                        "narrator": "Jane Goddard, Nicholas Briggs, Richard Earl",
-                        "runtime": 60,
-                        "date": "2015-08-24",
-                        "year": "2015",
-                        "synopsis": "Big Finish Productions",
                         "editionKeys": []
                     },
                     {
@@ -3237,305 +3244,311 @@ var profiles = {
                 ],
                 "key": "companion-audio",
                 "square": true
-            },
-            {
-                "title": "Comics",
-                "items": [
-                    {
-                        "id": "gcd:36141",
-                        "gcdId": 36141,
-                        "title": "The Trial of Sherlock Holmes",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/36141/",
-                        "cover": "literary/sherlock-holmes/comic-36141.jpg",
-                        "issueIds": [
-                            {
-                                "id": "643441",
-                                "title": "The Trial of Sherlock Holmes #2"
-                            },
-                            {
-                                "id": "623626",
-                                "title": "The Trial of Sherlock Holmes #1"
-                            },
-                            {
-                                "id": "656033",
-                                "title": "The Trial of Sherlock Holmes #3"
-                            },
-                            {
-                                "id": "673922",
-                                "title": "The Trial of Sherlock Holmes #4"
-                            },
-                            {
-                                "id": "673923",
-                                "title": "The Trial of Sherlock Holmes #5"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2009"
-                    },
-                    {
-                        "id": "gcd:55671",
-                        "gcdId": 55671,
-                        "title": "Sherlock Holmes: Year One",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/55671/",
-                        "cover": "literary/sherlock-holmes/comic-55671.jpg",
-                        "issueIds": [
-                            {
-                                "id": "835007",
-                                "title": "Sherlock Holmes: Year One #4"
-                            },
-                            {
-                                "id": "806493",
-                                "title": "Sherlock Holmes: Year One #1"
-                            },
-                            {
-                                "id": "812236",
-                                "title": "Sherlock Holmes: Year One #2"
-                            },
-                            {
-                                "id": "815764",
-                                "title": "Sherlock Holmes: Year One #3"
-                            },
-                            {
-                                "id": "857297",
-                                "title": "Sherlock Holmes: Year One #5"
-                            },
-                            {
-                                "id": "875793",
-                                "title": "Sherlock Holmes: Year One #6"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2011"
-                    },
-                    {
-                        "id": "gcd:70394",
-                        "gcdId": 70394,
-                        "title": "Sherlock Holmes: The Liverpool Demon",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/70394/",
-                        "cover": "literary/sherlock-holmes/comic-70394.jpg",
-                        "issueIds": [
-                            {
-                                "id": "1079811",
-                                "title": "Sherlock Holmes: The Liverpool Demon #2"
-                            },
-                            {
-                                "id": "1038201",
-                                "title": "Sherlock Holmes: The Liverpool Demon #1"
-                            },
-                            {
-                                "id": "1096782",
-                                "title": "Sherlock Holmes: The Liverpool Demon #3"
-                            },
-                            {
-                                "id": "1108071",
-                                "title": "Sherlock Holmes: The Liverpool Demon #4"
-                            },
-                            {
-                                "id": "1120205",
-                                "title": "Sherlock Holmes: The Liverpool Demon #5"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2012"
-                    },
-                    {
-                        "id": "gcd:123949",
-                        "gcdId": 123949,
-                        "title": "Sherlock Holmes: The Vanishing Man",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/123949/",
-                        "cover": "literary/sherlock-holmes/comic-123949.jpg",
-                        "issueIds": [
-                            {
-                                "id": "1802244",
-                                "title": "Sherlock Holmes: The Vanishing Man #1"
-                            },
-                            {
-                                "id": "1814750",
-                                "title": "Sherlock Holmes: The Vanishing Man #2"
-                            },
-                            {
-                                "id": "1825112",
-                                "title": "Sherlock Holmes: The Vanishing Man #3"
-                            },
-                            {
-                                "id": "1836138",
-                                "title": "Sherlock Holmes: The Vanishing Man #4"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2018"
-                    },
-                    {
-                        "id": "gcd:40871",
-                        "gcdId": 40871,
-                        "title": "Victorian Undead",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/40871/",
-                        "cover": "literary/sherlock-holmes/comic-40871.jpg",
-                        "issueIds": [
-                            {
-                                "id": "691909",
-                                "title": "Victorian Undead #2"
-                            },
-                            {
-                                "id": "691908",
-                                "title": "Victorian Undead #1"
-                            },
-                            {
-                                "id": "705455",
-                                "title": "Victorian Undead #3"
-                            },
-                            {
-                                "id": "728279",
-                                "title": "Victorian Undead #4"
-                            },
-                            {
-                                "id": "739567",
-                                "title": "Victorian Undead #5"
-                            },
-                            {
-                                "id": "750756",
-                                "title": "Victorian Undead #6"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2010"
-                    },
-                    {
-                        "id": "gcd:62410",
-                        "gcdId": 62410,
-                        "title": "Moriarty",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/62410/",
-                        "cover": "literary/sherlock-holmes/comic-62410.jpg",
-                        "issueIds": [
-                            {
-                                "id": "904825",
-                                "title": "Moriarty #8"
-                            },
-                            {
-                                "id": "900484",
-                                "title": "Moriarty #1"
-                            },
-                            {
-                                "id": "900485",
-                                "title": "Moriarty #2"
-                            },
-                            {
-                                "id": "900486",
-                                "title": "Moriarty #3"
-                            },
-                            {
-                                "id": "900487",
-                                "title": "Moriarty #4"
-                            },
-                            {
-                                "id": "900488",
-                                "title": "Moriarty #5"
-                            },
-                            {
-                                "id": "900489",
-                                "title": "Moriarty #6"
-                            },
-                            {
-                                "id": "900497",
-                                "title": "Moriarty #7"
-                            },
-                            {
-                                "id": "920769",
-                                "title": "Moriarty #9"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2011"
-                    },
-                    {
-                        "id": "gcd:98150",
-                        "gcdId": 98150,
-                        "title": "The Baker Street Peculiars",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/98150/",
-                        "cover": "literary/sherlock-holmes/comic-98150.jpg",
-                        "issueIds": [
-                            {
-                                "id": "1542798",
-                                "title": "The Baker Street Peculiars #1"
-                            },
-                            {
-                                "id": "1553570",
-                                "title": "The Baker Street Peculiars #2"
-                            },
-                            {
-                                "id": "1570240",
-                                "title": "The Baker Street Peculiars #3"
-                            },
-                            {
-                                "id": "1579010",
-                                "title": "The Baker Street Peculiars #4"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2016"
-                    }
-                ],
-                "key": "comics",
-                "square": false
-            },
-            {
-                "title": "Collected Comics",
-                "items": [
-                    {
-                        "id": "gcd:92121",
-                        "gcdId": 92121,
-                        "title": "Sherlock Holmes vs. Harry Houdini",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/92121/",
-                        "cover": "literary/sherlock-holmes/comic-92121.jpg",
-                        "issueIds": [],
-                        "nativeCatalogueOnly": true,
-                        "year": "2015"
-                    },
-                    {
-                        "id": "gcd:137881",
-                        "gcdId": 137881,
-                        "title": "Sherlock Holmes: The Vanishing Man",
-                        "ratingSource": "Grand Comics Database",
-                        "medium": "comic",
-                        "catalogueUrl": "https://www.comics.org/series/137881/",
-                        "cover": "literary/sherlock-holmes/comic-137881.jpg",
-                        "issueIds": [
-                            {
-                                "id": "1814750",
-                                "title": "Sherlock Holmes: The Vanishing Man #2"
-                            },
-                            {
-                                "id": "1825112",
-                                "title": "Sherlock Holmes: The Vanishing Man #3"
-                            },
-                            {
-                                "id": "1836138",
-                                "title": "Sherlock Holmes: The Vanishing Man #4"
-                            }
-                        ],
-                        "nativeCatalogueOnly": true,
-                        "year": "2019"
-                    }
-                ],
-                "key": "collected-comics",
-                "square": false
-            },
+            }
+        ],
+        "comics": {
+            "rows": [
+                {
+                    "title": "Comic Series",
+                    "items": [
+                        {
+                            "id": "gcd:36141",
+                            "gcdId": 36141,
+                            "title": "The Trial of Sherlock Holmes",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/36141/",
+                            "cover": "literary/sherlock-holmes/comic-36141.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "643441",
+                                    "title": "The Trial of Sherlock Holmes #2"
+                                },
+                                {
+                                    "id": "623626",
+                                    "title": "The Trial of Sherlock Holmes #1"
+                                },
+                                {
+                                    "id": "656033",
+                                    "title": "The Trial of Sherlock Holmes #3"
+                                },
+                                {
+                                    "id": "673922",
+                                    "title": "The Trial of Sherlock Holmes #4"
+                                },
+                                {
+                                    "id": "673923",
+                                    "title": "The Trial of Sherlock Holmes #5"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2009"
+                        },
+                        {
+                            "id": "gcd:55671",
+                            "gcdId": 55671,
+                            "title": "Sherlock Holmes: Year One",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/55671/",
+                            "cover": "literary/sherlock-holmes/comic-55671.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "835007",
+                                    "title": "Sherlock Holmes: Year One #4"
+                                },
+                                {
+                                    "id": "806493",
+                                    "title": "Sherlock Holmes: Year One #1"
+                                },
+                                {
+                                    "id": "812236",
+                                    "title": "Sherlock Holmes: Year One #2"
+                                },
+                                {
+                                    "id": "815764",
+                                    "title": "Sherlock Holmes: Year One #3"
+                                },
+                                {
+                                    "id": "857297",
+                                    "title": "Sherlock Holmes: Year One #5"
+                                },
+                                {
+                                    "id": "875793",
+                                    "title": "Sherlock Holmes: Year One #6"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2011"
+                        },
+                        {
+                            "id": "gcd:70394",
+                            "gcdId": 70394,
+                            "title": "Sherlock Holmes: The Liverpool Demon",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/70394/",
+                            "cover": "literary/sherlock-holmes/comic-70394.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "1079811",
+                                    "title": "Sherlock Holmes: The Liverpool Demon #2"
+                                },
+                                {
+                                    "id": "1038201",
+                                    "title": "Sherlock Holmes: The Liverpool Demon #1"
+                                },
+                                {
+                                    "id": "1096782",
+                                    "title": "Sherlock Holmes: The Liverpool Demon #3"
+                                },
+                                {
+                                    "id": "1108071",
+                                    "title": "Sherlock Holmes: The Liverpool Demon #4"
+                                },
+                                {
+                                    "id": "1120205",
+                                    "title": "Sherlock Holmes: The Liverpool Demon #5"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2012"
+                        },
+                        {
+                            "id": "gcd:123949",
+                            "gcdId": 123949,
+                            "title": "Sherlock Holmes: The Vanishing Man",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/123949/",
+                            "cover": "literary/sherlock-holmes/comic-123949.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "1802244",
+                                    "title": "Sherlock Holmes: The Vanishing Man #1"
+                                },
+                                {
+                                    "id": "1814750",
+                                    "title": "Sherlock Holmes: The Vanishing Man #2"
+                                },
+                                {
+                                    "id": "1825112",
+                                    "title": "Sherlock Holmes: The Vanishing Man #3"
+                                },
+                                {
+                                    "id": "1836138",
+                                    "title": "Sherlock Holmes: The Vanishing Man #4"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2018"
+                        },
+                        {
+                            "id": "gcd:40871",
+                            "gcdId": 40871,
+                            "title": "Victorian Undead",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/40871/",
+                            "cover": "literary/sherlock-holmes/comic-40871.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "691909",
+                                    "title": "Victorian Undead #2"
+                                },
+                                {
+                                    "id": "691908",
+                                    "title": "Victorian Undead #1"
+                                },
+                                {
+                                    "id": "705455",
+                                    "title": "Victorian Undead #3"
+                                },
+                                {
+                                    "id": "728279",
+                                    "title": "Victorian Undead #4"
+                                },
+                                {
+                                    "id": "739567",
+                                    "title": "Victorian Undead #5"
+                                },
+                                {
+                                    "id": "750756",
+                                    "title": "Victorian Undead #6"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2010"
+                        },
+                        {
+                            "id": "gcd:62410",
+                            "gcdId": 62410,
+                            "title": "Moriarty",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/62410/",
+                            "cover": "literary/sherlock-holmes/comic-62410.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "904825",
+                                    "title": "Moriarty #8"
+                                },
+                                {
+                                    "id": "900484",
+                                    "title": "Moriarty #1"
+                                },
+                                {
+                                    "id": "900485",
+                                    "title": "Moriarty #2"
+                                },
+                                {
+                                    "id": "900486",
+                                    "title": "Moriarty #3"
+                                },
+                                {
+                                    "id": "900487",
+                                    "title": "Moriarty #4"
+                                },
+                                {
+                                    "id": "900488",
+                                    "title": "Moriarty #5"
+                                },
+                                {
+                                    "id": "900489",
+                                    "title": "Moriarty #6"
+                                },
+                                {
+                                    "id": "900497",
+                                    "title": "Moriarty #7"
+                                },
+                                {
+                                    "id": "920769",
+                                    "title": "Moriarty #9"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2011"
+                        },
+                        {
+                            "id": "gcd:98150",
+                            "gcdId": 98150,
+                            "title": "The Baker Street Peculiars",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/98150/",
+                            "cover": "literary/sherlock-holmes/comic-98150.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "1542798",
+                                    "title": "The Baker Street Peculiars #1"
+                                },
+                                {
+                                    "id": "1553570",
+                                    "title": "The Baker Street Peculiars #2"
+                                },
+                                {
+                                    "id": "1570240",
+                                    "title": "The Baker Street Peculiars #3"
+                                },
+                                {
+                                    "id": "1579010",
+                                    "title": "The Baker Street Peculiars #4"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2016"
+                        }
+                    ],
+                    "key": "comic-series",
+                    "square": false
+                },
+                {
+                    "title": "Collected Comics",
+                    "items": [
+                        {
+                            "id": "gcd:92121",
+                            "gcdId": 92121,
+                            "title": "Sherlock Holmes vs. Harry Houdini",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/92121/",
+                            "cover": "literary/sherlock-holmes/comic-92121.jpg",
+                            "issueIds": [],
+                            "nativeCatalogueOnly": true,
+                            "year": "2015"
+                        },
+                        {
+                            "id": "gcd:137881",
+                            "gcdId": 137881,
+                            "title": "Sherlock Holmes: The Vanishing Man",
+                            "ratingSource": "Grand Comics Database",
+                            "medium": "comic",
+                            "catalogueUrl": "https://www.comics.org/series/137881/",
+                            "cover": "literary/sherlock-holmes/comic-137881.jpg",
+                            "issueIds": [
+                                {
+                                    "id": "1814750",
+                                    "title": "Sherlock Holmes: The Vanishing Man #2"
+                                },
+                                {
+                                    "id": "1825112",
+                                    "title": "Sherlock Holmes: The Vanishing Man #3"
+                                },
+                                {
+                                    "id": "1836138",
+                                    "title": "Sherlock Holmes: The Vanishing Man #4"
+                                }
+                            ],
+                            "nativeCatalogueOnly": true,
+                            "year": "2019"
+                        }
+                    ],
+                    "key": "collected-comics",
+                    "square": false
+                }
+            ]
+        },
+        "scoreShelves": [
             {
                 "title": "Additional Scores",
                 "items": [
@@ -3671,14 +3684,6 @@ var profiles = {
                 "key": "anime-themes",
                 "square": true
             }
-        ],
-        "gallery": [],
-        "facts": [],
-        "feature": {
-            "title": "Enola Holmes 3",
-            "credit": "Netflix",
-            "trailer": "n_pEJjq-9xQ",
-            "cover": "literary/sherlock-holmes/featured-enola-3.jpg"
-        }
+        ]
     }
 };
