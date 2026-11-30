@@ -12,9 +12,8 @@ Rectangle {
     required property var catalogues
     required property real viewportHeight
 
-    readonly property bool compact: width < 700
-    readonly property int creditSize: compact ? 15 : 19
-    readonly property real leadIn: Math.round(viewportHeight * (compact ? 0.22 : 0.27))
+    readonly property int creditSize: Math.min(19, Math.max(13, Math.round(width / 42)))
+    readonly property real leadIn: Math.round(viewportHeight * 0.27)
     readonly property var catalogueLabels: ({
         "Cinemeta": qsTr("Film & TV"),
         "Apple Books": qsTr("Books"),
@@ -31,8 +30,8 @@ Rectangle {
         id: reel
         y: root.leadIn
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.max(0, Math.min(root.width - (root.compact ? 24 : 58), 1040))
-        spacing: root.compact ? 42 : Math.min(92, root.viewportHeight * 0.12)
+        width: Math.max(0, Math.min(root.width - Math.min(58, root.width * 0.06), 1040))
+        spacing: Math.min(92, root.viewportHeight * 0.12)
 
         Text {
             width: parent.width
@@ -40,7 +39,7 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             font.family: theme.ui
             font.weight: Font.DemiBold
-            font.pixelSize: root.compact ? 22 : 28
+            font.pixelSize: root.creditSize + 9
             color: "#ffffff"
             Accessible.role: Accessible.Heading
             Accessible.name: qsTr("%1 credits").arg(root.title)
@@ -49,11 +48,10 @@ Rectangle {
         Grid {
             id: banks
             width: reel.width
-            columns: root.compact ? 1 : 2
+            columns: 2
             columnSpacing: Math.min(85, width * 0.08)
-            rowSpacing: 36
-            readonly property real bankWidth: columns === 1 ? width : (width - columnSpacing) / 2
-            readonly property real lineSpacing: root.compact ? 10 : 13
+            readonly property real bankWidth: (width - columnSpacing) / 2
+            readonly property real lineSpacing: Math.max(8, root.creditSize - 6)
 
             Column {
                 id: peopleBank
@@ -101,7 +99,7 @@ Rectangle {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         font.family: theme.ui
-                        font.pixelSize: root.compact ? 14 : 16
+                        font.pixelSize: Math.max(12, root.creditSize - 3)
                         lineHeight: 1.28
                         color: "#dadada"
                     }
@@ -127,7 +125,7 @@ Rectangle {
         required property string name
         property url mark: ""
         readonly property real seam: Math.round(width * 0.47)
-        readonly property real pairGap: root.compact ? 13 : 20
+        readonly property real pairGap: Math.max(10, root.creditSize + 1)
         height: Math.max(labelText.implicitHeight, nameText.implicitHeight, badge.visible ? badge.height : 0)
         Accessible.role: Accessible.StaticText
         Accessible.name: label + ": " + name
@@ -151,7 +149,7 @@ Rectangle {
             anchors.verticalCenter: nameText.verticalCenter
             source: pair.mark
             visible: status === Image.Ready
-            width: root.compact ? 14 : 17
+            width: Math.max(12, root.creditSize - 2)
             height: width
             sourceSize.width: 34
             sourceSize.height: 34

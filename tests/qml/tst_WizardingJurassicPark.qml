@@ -64,7 +64,7 @@ Item {
             compare(featured.signalArguments[0][0].videoId, "smavD1fopZ8")
         }
 
-        function test_creditBanksReadInOrderAndStackOnPhone() {
+        function test_creditBanksStaySideBySideInLandscape() {
             const credits = findChild(world, "universeFilmCredits")
             const people = findChild(credits, "filmCreditPeople")
             const metadata = findChild(credits, "filmCreditMetadata")
@@ -75,12 +75,15 @@ Item {
             verify(people.x < metadata.x)
             compare(people.y, metadata.y)
             try {
-                harness.width = 420
-                tryCompare(people, "x", metadata.x)
-                verify(metadata.y >= people.y + people.height)
+                harness.width = 640
+                harness.height = 360
+                tryVerify(() => metadata.width < 310)
+                verify(people.x + people.width < metadata.x)
+                compare(people.y, metadata.y)
                 verify(metadata.x + metadata.width <= credits.width)
             } finally {
                 harness.width = 1280
+                harness.height = 720
             }
         }
 
@@ -105,8 +108,6 @@ Item {
             tryVerify(() => viewport.contentY > beforeWheel)
             const ground = findChild(world, "universeFilmCreditsGround")
             compare(ground.width, harness.width)
-            harness.width = 420
-            tryVerify(() => credits.width < 420)
             world.universeName = "Dune"
             tryVerify(() => !findChild(world, "universeFilmCredits"))
             world.universeName = "Jurassic Park"
