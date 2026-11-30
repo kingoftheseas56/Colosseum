@@ -115,7 +115,10 @@ Item {
             harness.width = 420
             tryCompare(world, "compact", true)
             const tab = findChild(world, "animeUniverseMangaTab_2")
-            verify(tab.x + tab.width <= section("Manga").width)
+            const manga = section("Manga")
+            // The viewport changes before Flow's next polish, which may wrap the last tab.
+            tryVerify(() => tab.x + tab.width <= manga.width + 0.5,
+                      2500, "the compact manga tabs fit after layout")
         }
     }
 }
