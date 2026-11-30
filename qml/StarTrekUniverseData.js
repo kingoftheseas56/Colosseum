@@ -7,7 +7,6 @@ var profile = {
   "useWorkAuthor": true,
   "informationStyle": "filmCredits",
   "continuousLibrary": true,
-  "numberedScreens": true,
   "screenLabel": "Films",
   "televisionLabel": "Starfleet Series",
   "carouselLabel": "Other Voyages",

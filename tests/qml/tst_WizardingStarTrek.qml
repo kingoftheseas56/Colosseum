@@ -37,7 +37,9 @@ Item {
             const series = findChild(world, "wizardingTelevisionSection")
             const tab = findChild(series, "wizardingFilmSeries_1")
             verify(!!tab)
-            verify(tab.accessibleName.indexOf("Screen 2") === 0)
+            compare(tab.accessibleName, "The Next Generation")
+            const films = findChild(world, "wizardingFilmsSection")
+            compare(findChild(films, "wizardingFilmSeries_0").accessibleName, "The Original Crew")
             tab.triggered()
             const tng = world.episodeGroups[1].items[6]
             world.activate(tng)
