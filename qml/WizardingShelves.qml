@@ -20,7 +20,7 @@ Item {
     readonly property real side: Math.min(12, Math.max(8, width * 0.0093))
     readonly property real rail: Math.min(14, Math.max(9, width * 0.0105))
     readonly property real railGap: rail - Math.min(6, Math.max(4, width * 0.0045))
-    readonly property real tile: (width - 2 * side - (columns - 1) * gap) / columns
+    readonly property real tile: Math.max(0, (width - 2 * side - (columns - 1) * gap) / columns)
     readonly property int slots: entries.length + (firstTile ? 1 : 0)
     // a divider always opens a fresh row, so the second group never shares a row with the first
     readonly property bool divided: dividerTitle.length > 0 && slots > dividerAfter

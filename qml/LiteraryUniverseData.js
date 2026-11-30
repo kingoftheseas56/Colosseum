@@ -1345,5 +1345,432 @@ var profiles = {
             "cover": "https://images.metahub.space/background/medium/tt11198330/img",
             "credit": "HBO"
         }
+    },
+    "Jurassic Park": {
+        "title": "Jurassic Park",
+        "fillShelfWalls": true,
+        "order": ["films", "soundtracks", "television", "novels", "audiobooks", "beyond", "featured", "information"],
+        "informationStyle": "filmCredits",
+        "screenLabel": "Films",
+        "screenGroups": [
+            {
+                "title": "Jurassic Park",
+                "items": [
+                    {"id": "tt0107290", "seriesId": "tt0107290", "type": "movie", "title": "Jurassic Park", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1993", "cover": "literary/jurassic-park/film-tt0107290.jpg"},
+                    {"id": "tt0119567", "seriesId": "tt0119567", "type": "movie", "title": "The Lost World: Jurassic Park", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1997", "cover": "literary/jurassic-park/film-tt0119567.jpg"},
+                    {"id": "tt0163025", "seriesId": "tt0163025", "type": "movie", "title": "Jurassic Park III", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2001", "cover": "literary/jurassic-park/film-tt0163025.jpg"}
+                ]
+            },
+            {
+                "title": "Jurassic World",
+                "items": [
+                    {"id": "tt0369610", "seriesId": "tt0369610", "type": "movie", "title": "Jurassic World", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2015", "cover": "literary/jurassic-park/film-tt0369610.jpg"},
+                    {"id": "tt4881806", "seriesId": "tt4881806", "type": "movie", "title": "Jurassic World: Fallen Kingdom", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2018", "cover": "literary/jurassic-park/film-tt4881806.jpg"},
+                    {"id": "tt8041270", "seriesId": "tt8041270", "type": "movie", "title": "Jurassic World: Dominion", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2022", "cover": "literary/jurassic-park/film-tt8041270.jpg"},
+                    {"id": "tt31036941", "seriesId": "tt31036941", "type": "movie", "title": "Jurassic World: Rebirth", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2025", "cover": "literary/jurassic-park/film-tt31036941.jpg"}
+                ]
+            }
+        ],
+        "episodeGroups": [
+            {
+                "title": "Camp Cretaceous",
+                "items": [
+                    {"id": "tt10436228:1", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 1", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-1.jpg", "requestedSeason": 1},
+                    {"id": "tt10436228:2", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 2", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-2.jpg", "requestedSeason": 2},
+                    {"id": "tt10436228:3", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 3", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-3.jpg", "requestedSeason": 3},
+                    {"id": "tt10436228:4", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 4", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-4.jpg", "requestedSeason": 4},
+                    {"id": "tt10436228:5", "seriesId": "tt10436228", "type": "series", "title": "Jurassic World: Camp Cretaceous · Season 5", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2020–2022", "cover": "literary/jurassic-park/season-tt10436228-5.jpg", "requestedSeason": 5}
+                ]
+            },
+            {
+                "title": "Chaos Theory",
+                "items": [
+                    {"id": "tt29899148:1", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 1", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-1.jpg", "requestedSeason": 1},
+                    {"id": "tt29899148:2", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 2", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-2.jpg", "requestedSeason": 2},
+                    {"id": "tt29899148:3", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 3", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-3.jpg", "requestedSeason": 3},
+                    {"id": "tt29899148:4", "seriesId": "tt29899148", "type": "series", "title": "Jurassic World: Chaos Theory · Season 4", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2024–2025", "cover": "literary/jurassic-park/season-tt29899148-4.jpg", "requestedSeason": 4}
+                ]
+            }
+        ],
+        "bookGroups": [
+            {
+                "title": "Michael Crichton",
+                "items": [
+                    {"id": "522236288", "title": "Jurassic Park", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-522236288.jpg", "author": "Michael Crichton"},
+                    {"id": "419956429", "title": "The Lost World", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-419956429.jpg", "author": "Michael Crichton"}
+                ]
+            }
+        ],
+        "albums": [
+            {"id": "MPREb_TTd1AymO2ca", "browseId": "MPREb_TTd1AymO2ca", "title": "Jurassic Park", "medium": "music", "ratingSource": "YouTube Music", "artists": ["John Williams"], "cover": "literary/jurassic-park/album-MPREb_TTd1AymO2ca.jpg"},
+            {"id": "MPREb_ud5vWwGU9cd", "browseId": "MPREb_ud5vWwGU9cd", "title": "The Lost World: Jurassic Park (Original Motion Picture Score)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["John Williams"], "cover": "literary/jurassic-park/album-MPREb_ud5vWwGU9cd.jpg"},
+            {"id": "MPREb_TqKtkWMGyt4", "browseId": "MPREb_TqKtkWMGyt4", "title": "Jurassic Park III", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Various Artists"], "cover": "literary/jurassic-park/album-MPREb_TqKtkWMGyt4.jpg"},
+            {"id": "MPREb_NmjXQas1f5s", "browseId": "MPREb_NmjXQas1f5s", "title": "Jurassic World (Original Motion Picture Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Michael Giacchino"], "cover": "literary/jurassic-park/album-MPREb_NmjXQas1f5s.jpg"},
+            {"id": "MPREb_MEcOqJZHaVz", "browseId": "MPREb_MEcOqJZHaVz", "title": "Jurassic World: Fallen Kingdom (Original Motion Picture Soundtrack) (Deluxe Edition)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Michael Giacchino"], "cover": "literary/jurassic-park/album-MPREb_MEcOqJZHaVz.jpg"},
+            {"id": "MPREb_rEdeKsprA59", "browseId": "MPREb_rEdeKsprA59", "title": "Jurassic World Dominion (Original Motion Picture Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Michael Giacchino"], "cover": "literary/jurassic-park/album-MPREb_rEdeKsprA59.jpg"},
+            {"id": "MPREb_OujBS09MAIl", "browseId": "MPREb_OujBS09MAIl", "title": "Jurassic World Rebirth (Original Motion Picture Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Alexandre Desplat"], "cover": "literary/jurassic-park/album-MPREb_OujBS09MAIl.jpg"}
+        ],
+        "recordings": [
+            {"id": "audiosilo:jurassic-park:scott-brick-2015", "medium": "audiobook", "workId": "jurassic-park", "recordingId": "scott-brick-2015", "title": "Jurassic Park", "ratingSource": "AudioSilo", "author": "Michael Crichton", "year": "2015", "narrator": "Scott Brick", "editionKeys": ["Scott Brick"], "synopsis": "Brilliance Audio", "runtime": 910, "cover": "literary/jurassic-park/audio-jurassic-park-scott-brick-2015.jpg"},
+            {"id": "audiosilo:the-lost-world-michael-crichton:scott-brick-2007", "medium": "audiobook", "workId": "the-lost-world-michael-crichton", "recordingId": "scott-brick-2007", "title": "The Lost World", "ratingSource": "AudioSilo", "author": "Michael Crichton", "year": "2007", "narrator": "Scott Brick", "editionKeys": ["Scott Brick"], "synopsis": "Random House Audio", "runtime": 918, "cover": "literary/jurassic-park/audio-the-lost-world-michael-crichton-scott-brick-2007.jpg"},
+            {"id": "audiosilo:the-lost-world-michael-crichton:anthony-heald-2001", "medium": "audiobook", "workId": "the-lost-world-michael-crichton", "recordingId": "anthony-heald-2001", "title": "The Lost World", "ratingSource": "AudioSilo", "author": "Michael Crichton", "year": "2001", "narrator": "Anthony Heald", "editionKeys": ["Anthony Heald"], "synopsis": "Random House Audio", "runtime": 231, "cover": "literary/jurassic-park/audio-the-lost-world-michael-crichton-anthony-heald-2001.jpg"}
+        ],
+        "editions": [
+            {
+                "key": "Scott Brick",
+                "name": "Scott Brick",
+                "label": "Unabridged"
+            },
+            {
+                "key": "Anthony Heald",
+                "name": "Anthony Heald",
+                "label": "Abridged"
+            }
+        ],
+        "shelves": [
+            {
+                "key": "jp-0",
+                "title": "LEGO Jurassic World",
+                "items": [
+                    {"id": "tt10872880", "seriesId": "tt10872880", "type": "series", "title": "Lego Jurassic World: Legend of Isla Nublar", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2018–2020", "cover": "literary/jurassic-park/film-tt10872880.jpg"}
+                ]
+            },
+            {
+                "key": "jp-1",
+                "title": "Documentaries",
+                "items": [
+                    {"id": "tt0256908", "seriesId": "tt0256908", "type": "movie", "title": "The Making of 'Jurassic Park'", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1995", "cover": "literary/jurassic-park/film-tt0256908.jpg"},
+                    {"id": "tt0254542", "seriesId": "tt0254542", "type": "movie", "title": "The Making of 'The Lost World'", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "1997", "cover": "literary/jurassic-park/film-tt0254542.jpg"},
+                    {"id": "tt0362841", "seriesId": "tt0362841", "type": "movie", "title": "The Making Of  Jurassic Park III", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2001", "cover": "literary/jurassic-park/film-tt0362841.jpg"},
+                    {"id": "tt20857638", "seriesId": "tt20857638", "type": "movie", "title": "Jurassic Greatest Moments: Jurassic Park to Jurassic World", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2022", "cover": "literary/jurassic-park/film-tt20857638.jpg"},
+                    {"id": "tt37520402", "seriesId": "tt37520402", "type": "movie", "title": "Jurassic World Rebirth: The Making of a New Era", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2025", "cover": "literary/jurassic-park/film-tt37520402.jpg"},
+                    {"id": "tt16368084", "seriesId": "tt16368084", "type": "movie", "title": "The Making of Jurassic World VelociCoaster", "medium": "screen", "ratingSource": "Cinemeta", "releaseInfo": "2021", "cover": "literary/jurassic-park/film-tt16368084.jpg"}
+                ]
+            },
+            {
+                "key": "jp-2",
+                "title": "Film Novelizations",
+                "items": [
+                    {"id": "1294049256", "title": "Jurassic Park: The Deluxe Novelization (Jurassic Park)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1294049256.jpg", "author": ""},
+                    {"id": "965654125", "title": "Jurassic World Special Edition Junior Novelization ", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-965654125.jpg", "author": ""},
+                    {"id": "1323714029", "title": "Jurassic World: Fallen Kingdom: The Junior Novelization (Jurassic World: Fallen  Kingdom)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1323714029.jpg", "author": ""},
+                    {"id": "1591535029", "title": "Jurassic World Dominion: The Junior Novelization  (Jurassic World Dominion)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1591535029.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-3",
+                "title": "Camp Cretaceous Novels",
+                "items": [
+                    {"id": "1499290610", "title": "Camp Cretaceous, Volume One: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1499290610.jpg", "author": ""},
+                    {"id": "1536070020", "title": "Camp Cretaceous, Volume Two: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1536070020.jpg", "author": ""},
+                    {"id": "1536236947", "title": "Camp Cretaceous, Volume Three: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1536236947.jpg", "author": ""},
+                    {"id": "1585275555", "title": "Camp Cretaceous, Volume Four: The Deluxe Junior Novelization (Jurassic World:  Camp Cretaceous)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1585275555.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-4",
+                "title": "Chaos Theory Novels",
+                "items": [
+                    {"id": "6474380980", "title": "Chaos Theory, Volume One: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6474380980.jpg", "author": ""},
+                    {"id": "6621189965", "title": "Chaos Theory, Volume Two: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6621189965.jpg", "author": ""},
+                    {"id": "6740839598", "title": "Chaos Theory, Volume Three: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6740839598.jpg", "author": ""},
+                    {"id": "6749725499", "title": "Chaos Theory, Volume Four: The Junior Novelization (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6749725499.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-5",
+                "title": "Companion Books",
+                "items": [
+                    {"id": "1323714268", "title": "The Evolution of Claire (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1323714268.jpg", "author": ""},
+                    {"id": "1591535408", "title": "Maisie Lockwood Adventures #1: Off the Grid (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1591535408.jpg", "author": ""},
+                    {"id": "1610664048", "title": "Maisie Lockwood Adventures #2: The Yosemite Six (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-1610664048.jpg", "author": ""},
+                    {"id": "6466819592", "title": "Jurassic Park: The Official Script Book", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-6466819592.jpg", "author": ""},
+                    {"id": "965654048", "title": "Jurassic World Dinosaur Field Guide (Jurassic World)", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/jurassic-park/book-965654048.jpg", "author": ""}
+                ]
+            },
+            {
+                "key": "jp-series-scores",
+                "title": "Chaos Theory Scores",
+                "items": [
+                    {"id": "MPREb_sIQVFRqguI4", "browseId": "MPREb_sIQVFRqguI4", "title": "Jurassic World: Chaos Theory (Original Soundtrack)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Leo Birenberg"], "cover": "literary/jurassic-park/album-MPREb_sIQVFRqguI4.jpg"},
+                    {"id": "MPREb_N1JtYgwMbBm", "browseId": "MPREb_N1JtYgwMbBm", "title": "Jurassic World: Chaos Theory (Music from the Original Series)", "medium": "music", "ratingSource": "YouTube Music", "artists": ["Leo Birenberg"], "cover": "literary/jurassic-park/album-MPREb_N1JtYgwMbBm.jpg"}
+                ],
+                "square": true
+            },
+            {
+                "key": "jp-maisie-audio",
+                "title": "Maisie Lockwood Audiobooks",
+                "items": [
+                    {"id": "audiosilo:maisie-lockwood-adventures-1-off-the-grid-jurassic-world:rachel-l-jacobs-2022", "medium": "audiobook", "workId": "maisie-lockwood-adventures-1-off-the-grid-jurassic-world", "recordingId": "rachel-l-jacobs-2022", "title": "Maisie Lockwood Adventures #1: Off the Grid (Jurassic World)", "ratingSource": "AudioSilo", "author": "Tess Sharpe", "year": "2022", "narrator": "Rachel L. Jacobs", "editionKeys": ["Rachel L. Jacobs"], "synopsis": "Listening Library", "runtime": 242, "cover": "literary/jurassic-park/audio-maisie-lockwood-adventures-1-off-the-grid-jurassic-world-rachel-l-jacobs-2022.jpg"},
+                    {"id": "audiosilo:maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world:rachel-l-jacobs-2022", "medium": "audiobook", "workId": "maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world", "recordingId": "rachel-l-jacobs-2022", "title": "Maisie Lockwood Adventures #2: The Yosemite Six (Jurassic World)", "ratingSource": "AudioSilo", "author": "Tess Sharpe", "year": "2022", "narrator": "Rachel L. Jacobs", "editionKeys": ["Rachel L. Jacobs"], "synopsis": "Listening Library", "runtime": 238, "cover": "literary/jurassic-park/audio-maisie-lockwood-adventures-2-the-yosemite-six-jurassic-world-rachel-l-jacobs-2022.jpg"}
+                ],
+                "square": true
+            }
+        ],
+        "gallery": [],
+        "feature": {
+            "title": "Jurassic World Rebirth",
+            "credit": "Universal Pictures",
+            "trailer": "smavD1fopZ8",
+            "cover": "literary/jurassic-park/featured-smavD1fopZ8.jpg"
+        }
+    },
+    "James Bond": {
+        "title": "James Bond",
+        "fillShelfWalls": true,
+        "informationStyle": "filmCredits",
+        "order": ["films", "soundtracks", "novels", "information"],
+        "screenLabel": "Films",
+        "bookGroups": [
+            {
+                "title": "The Fleming originals",
+                "items": [
+                    {"id": "6442942098", "title": "Casino Royale", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6442942098.jpg", "author": "Ian Fleming"},
+                    {"id": "6442942812", "title": "Live and Let Die", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6442942812.jpg", "author": "Ian Fleming"},
+                    {"id": "6442942814", "title": "Moonraker", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6442942814.jpg", "author": "Ian Fleming"},
+                    {"id": "6442942630", "title": "Diamonds Are Forever", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6442942630.jpg", "author": "Ian Fleming"},
+                    {"id": "6443385114", "title": "From Russia with Love", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6443385114.jpg", "author": "Ian Fleming"},
+                    {"id": "6443794349", "title": "Dr. No", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6443794349.jpg", "author": "Ian Fleming"},
+                    {"id": "6445432960", "title": "Goldfinger", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445432960.jpg", "author": "Ian Fleming"},
+                    {"id": "6445634664", "title": "For Your Eyes Only", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445634664.jpg", "author": "Ian Fleming"},
+                    {"id": "6445634519", "title": "Thunderball", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445634519.jpg", "author": "Ian Fleming"},
+                    {"id": "6445634808", "title": "The Spy Who Loved Me", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445634808.jpg", "author": "Ian Fleming"},
+                    {"id": "6445634776", "title": "On Her Majesty's Secret Service", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445634776.jpg", "author": "Ian Fleming"},
+                    {"id": "6445634522", "title": "You Only Live Twice", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445634522.jpg", "author": "Ian Fleming"},
+                    {"id": "6445634642", "title": "The Man with the Golden Gun", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445634642.jpg", "author": "Ian Fleming"},
+                    {"id": "6445634809", "title": "Octopussy and The Living Daylights", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/james-bond/book-6445634809.jpg", "author": "Ian Fleming"}
+                ]
+            }
+        ],
+        "screenGroups": [
+            {
+                "title": "Sean Connery",
+                "items": [
+                    {"id": "tt0055928", "seriesId": "tt0055928", "medium": "screen", "type": "movie", "title": "Dr. No", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0055928.jpg", "releaseInfo": "1962"},
+                    {"id": "tt0057076", "seriesId": "tt0057076", "medium": "screen", "type": "movie", "title": "From Russia with Love", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0057076.jpg", "releaseInfo": "1964"},
+                    {"id": "tt0058150", "seriesId": "tt0058150", "medium": "screen", "type": "movie", "title": "Goldfinger", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0058150.jpg", "releaseInfo": "1965"},
+                    {"id": "tt0059800", "seriesId": "tt0059800", "medium": "screen", "type": "movie", "title": "Thunderball", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0059800.jpg", "releaseInfo": "1965"},
+                    {"id": "tt0062512", "seriesId": "tt0062512", "medium": "screen", "type": "movie", "title": "You Only Live Twice", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0062512.jpg", "releaseInfo": "1967"},
+                    {"id": "tt0066995", "seriesId": "tt0066995", "medium": "screen", "type": "movie", "title": "Diamonds Are Forever", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0066995.jpg", "releaseInfo": "1971"},
+                    {"id": "tt0086006", "seriesId": "tt0086006", "medium": "screen", "type": "movie", "title": "Never Say Never Again", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0086006.jpg", "releaseInfo": "1983", "mark": "Unofficial"}
+                ]
+            },
+            {
+                "title": "George Lazenby",
+                "items": [
+                    {"id": "tt0064757", "seriesId": "tt0064757", "medium": "screen", "type": "movie", "title": "On Her Majesty's Secret Service", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0064757.jpg", "releaseInfo": "1969"}
+                ]
+            },
+            {
+                "title": "Roger Moore",
+                "items": [
+                    {"id": "tt0070328", "seriesId": "tt0070328", "medium": "screen", "type": "movie", "title": "Live and Let Die", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0070328.jpg", "releaseInfo": "1973"},
+                    {"id": "tt0071807", "seriesId": "tt0071807", "medium": "screen", "type": "movie", "title": "The Man with the Golden Gun", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0071807.jpg", "releaseInfo": "1974"},
+                    {"id": "tt0076752", "seriesId": "tt0076752", "medium": "screen", "type": "movie", "title": "The Spy Who Loved Me", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0076752.jpg", "releaseInfo": "1977"},
+                    {"id": "tt0079574", "seriesId": "tt0079574", "medium": "screen", "type": "movie", "title": "Moonraker", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0079574.jpg", "releaseInfo": "1979"},
+                    {"id": "tt0082398", "seriesId": "tt0082398", "medium": "screen", "type": "movie", "title": "For Your Eyes Only", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0082398.jpg", "releaseInfo": "1981"},
+                    {"id": "tt0086034", "seriesId": "tt0086034", "medium": "screen", "type": "movie", "title": "Octopussy", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0086034.jpg", "releaseInfo": "1983"},
+                    {"id": "tt0090264", "seriesId": "tt0090264", "medium": "screen", "type": "movie", "title": "A View to a Kill", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0090264.jpg", "releaseInfo": "1985"}
+                ]
+            },
+            {
+                "title": "Timothy Dalton",
+                "items": [
+                    {"id": "tt0093428", "seriesId": "tt0093428", "medium": "screen", "type": "movie", "title": "The Living Daylights", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0093428.jpg", "releaseInfo": "1987"},
+                    {"id": "tt0097742", "seriesId": "tt0097742", "medium": "screen", "type": "movie", "title": "Licence to Kill", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0097742.jpg", "releaseInfo": "1989"}
+                ]
+            },
+            {
+                "title": "Pierce Brosnan",
+                "items": [
+                    {"id": "tt0113189", "seriesId": "tt0113189", "medium": "screen", "type": "movie", "title": "GoldenEye", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0113189.jpg", "releaseInfo": "1995"},
+                    {"id": "tt0120347", "seriesId": "tt0120347", "medium": "screen", "type": "movie", "title": "Tomorrow Never Dies", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0120347.jpg", "releaseInfo": "1997"},
+                    {"id": "tt0143145", "seriesId": "tt0143145", "medium": "screen", "type": "movie", "title": "The World Is Not Enough", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0143145.jpg", "releaseInfo": "1999"},
+                    {"id": "tt0246460", "seriesId": "tt0246460", "medium": "screen", "type": "movie", "title": "Die Another Day", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0246460.jpg", "releaseInfo": "2002"}
+                ]
+            },
+            {
+                "title": "Daniel Craig",
+                "items": [
+                    {"id": "tt0381061", "seriesId": "tt0381061", "medium": "screen", "type": "movie", "title": "Casino Royale", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0381061.jpg", "releaseInfo": "2006"},
+                    {"id": "tt0830515", "seriesId": "tt0830515", "medium": "screen", "type": "movie", "title": "Quantum of Solace", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt0830515.jpg", "releaseInfo": "2008"},
+                    {"id": "tt1074638", "seriesId": "tt1074638", "medium": "screen", "type": "movie", "title": "Skyfall", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt1074638.jpg", "releaseInfo": "2012"},
+                    {"id": "tt2379713", "seriesId": "tt2379713", "medium": "screen", "type": "movie", "title": "Spectre", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt2379713.jpg", "releaseInfo": "2015"},
+                    {"id": "tt2382320", "seriesId": "tt2382320", "medium": "screen", "type": "movie", "title": "No Time to Die", "ratingSource": "Cinemeta", "cover": "literary/james-bond/film-tt2382320.jpg", "releaseInfo": "2021"}
+                ]
+            }
+        ],
+        "recordings": [],
+        "editions": [],
+        "shelves": [],
+        "gallery": [],
+        "albumGroups": [
+            {
+                "title": "Sean Connery",
+                "items": [
+                    {"id": "MPREb_XU7Uk7lIwKz", "medium": "music", "browseId": "MPREb_XU7Uk7lIwKz", "filmId": "tt0055928", "title": "Dr. No", "ratingSource": "YouTube Music", "artists": ["Monty Norman"], "cover": "literary/james-bond/score-MPREb_XU7Uk7lIwKz.jpg"},
+                    {"id": "MPREb_HtdhgQkpAq5", "medium": "music", "browseId": "MPREb_HtdhgQkpAq5", "filmId": "tt0057076", "title": "From Russia With Love (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_HtdhgQkpAq5.jpg"},
+                    {"id": "MPREb_DPh6lyGvTLw", "medium": "music", "browseId": "MPREb_DPh6lyGvTLw", "filmId": "tt0058150", "title": "Goldfinger (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_DPh6lyGvTLw.jpg"},
+                    {"id": "MPREb_pNVFxkUwetT", "medium": "music", "browseId": "MPREb_pNVFxkUwetT", "filmId": "tt0062512", "title": "You Only Live Twice (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_pNVFxkUwetT.jpg"},
+                    {"id": "MPREb_v3MogXcMRqI", "medium": "music", "browseId": "MPREb_v3MogXcMRqI", "filmId": "tt0066995", "title": "Diamonds Are Forever (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_v3MogXcMRqI.jpg"}
+                ]
+            },
+            {
+                "title": "George Lazenby",
+                "items": [
+                    {"id": "MPREb_WIC1iOBTmen", "medium": "music", "browseId": "MPREb_WIC1iOBTmen", "filmId": "tt0064757", "title": "On Her Majesty's Secret Service (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_WIC1iOBTmen.jpg"}
+                ]
+            },
+            {
+                "title": "Roger Moore",
+                "items": [
+                    {"id": "MPREb_14rs6l20MJc", "medium": "music", "browseId": "MPREb_14rs6l20MJc", "filmId": "tt0070328", "title": "Live And Let Die (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["George Martin"], "cover": "literary/james-bond/score-MPREb_14rs6l20MJc.jpg"},
+                    {"id": "MPREb_VZvWuRXJErQ", "medium": "music", "browseId": "MPREb_VZvWuRXJErQ", "filmId": "tt0076752", "title": "The Spy Who Loved Me (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["Marvin Hamlisch"], "cover": "literary/james-bond/score-MPREb_VZvWuRXJErQ.jpg"},
+                    {"id": "MPREb_r26amdzuwOl", "medium": "music", "browseId": "MPREb_r26amdzuwOl", "filmId": "tt0079574", "title": "Moonraker (Music From The Motion Picture)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_r26amdzuwOl.jpg"},
+                    {"id": "MPREb_xUnHGZotrQd", "medium": "music", "browseId": "MPREb_xUnHGZotrQd", "filmId": "tt0086034", "title": "Octopussy (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_xUnHGZotrQd.jpg"}
+                ]
+            },
+            {
+                "title": "Timothy Dalton",
+                "items": [
+                    {"id": "MPREb_xdWVTVXxt9w", "medium": "music", "browseId": "MPREb_xdWVTVXxt9w", "filmId": "tt0093428", "title": "The Living Daylights (Original Soundtrack)", "ratingSource": "YouTube Music", "artists": ["John Barry"], "cover": "literary/james-bond/score-MPREb_xdWVTVXxt9w.jpg"},
+                    {"id": "MPREb_6YsYTzw9qXL", "medium": "music", "browseId": "MPREb_6YsYTzw9qXL", "filmId": "tt0097742", "title": "Licence To Kill (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["Various Artists"], "cover": "literary/james-bond/score-MPREb_6YsYTzw9qXL.jpg"}
+                ]
+            },
+            {
+                "title": "Pierce Brosnan",
+                "items": [
+                    {"id": "MPREb_Lz6S3UM5lEk", "medium": "music", "browseId": "MPREb_Lz6S3UM5lEk", "filmId": "tt0113189", "title": "Goldeneye", "ratingSource": "YouTube Music", "artists": ["Eric Serra"], "cover": "literary/james-bond/score-MPREb_Lz6S3UM5lEk.jpg"},
+                    {"id": "MPREb_VSNOAYdMHcA", "medium": "music", "browseId": "MPREb_VSNOAYdMHcA", "filmId": "tt0120347", "title": "Tomorrow Never Dies", "ratingSource": "YouTube Music", "artists": ["Various Artists"], "cover": "literary/james-bond/score-MPREb_VSNOAYdMHcA.jpg"},
+                    {"id": "MPREb_w5ec7ejZvaI", "medium": "music", "browseId": "MPREb_w5ec7ejZvaI", "filmId": "tt0143145", "title": "The World Is Not Enough (Original Soundtrack)", "ratingSource": "YouTube Music", "artists": ["David Arnold"], "cover": "literary/james-bond/score-MPREb_w5ec7ejZvaI.jpg"},
+                    {"id": "MPREb_sYZEsrwkZfI", "medium": "music", "browseId": "MPREb_sYZEsrwkZfI", "filmId": "tt0246460", "title": "Music From The MGM Motion Picture Die Another Day", "ratingSource": "YouTube Music", "artists": ["Various Artists"], "cover": "literary/james-bond/score-MPREb_sYZEsrwkZfI.jpg"}
+                ]
+            },
+            {
+                "title": "Daniel Craig",
+                "items": [
+                    {"id": "MPREb_zcY34in5N8F", "medium": "music", "browseId": "MPREb_zcY34in5N8F", "filmId": "tt0381061", "title": "Casino Royale", "ratingSource": "YouTube Music", "artists": ["Original Motion Picture Soundtrack"], "cover": "literary/james-bond/score-MPREb_zcY34in5N8F.jpg"},
+                    {"id": "MPREb_cyQST9kNGSk", "medium": "music", "browseId": "MPREb_cyQST9kNGSk", "filmId": "tt0830515", "title": "Quantum of Solace: Original Motion Picture Soundtrack", "ratingSource": "YouTube Music", "artists": ["Original Soundtrack"], "cover": "literary/james-bond/score-MPREb_cyQST9kNGSk.jpg"},
+                    {"id": "MPREb_Md08cG2BLD5", "medium": "music", "browseId": "MPREb_Md08cG2BLD5", "filmId": "tt1074638", "title": "Skyfall", "ratingSource": "YouTube Music", "artists": ["Thomas Newman"], "cover": "literary/james-bond/score-MPREb_Md08cG2BLD5.jpg"},
+                    {"id": "MPREb_f36aVLCPp9y", "medium": "music", "browseId": "MPREb_f36aVLCPp9y", "filmId": "tt2379713", "title": "Spectre (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["Thomas Newman"], "cover": "literary/james-bond/score-MPREb_f36aVLCPp9y.jpg"},
+                    {"id": "MPREb_Z6LSVRltyKE", "medium": "music", "browseId": "MPREb_Z6LSVRltyKE", "filmId": "tt2382320", "title": "No Time To Die (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "artists": ["Hans Zimmer"], "cover": "literary/james-bond/score-MPREb_Z6LSVRltyKE.jpg"}
+                ]
+            }
+        ]
+    },
+    "Studio Ghibli": {
+        "title": "Studio Ghibli",
+        "fillShelfWalls": true,
+        "informationStyle": "filmCredits",
+        "order": ["films", "soundtracks", "beyond", "featured", "information"],
+        "screenLabel": "Films",
+        "bookGroups": [],
+        "screenGroups": [
+            {
+                "title": "Hayao Miyazaki",
+                "items": [
+                    {"id": "tt0087544", "seriesId": "tt0087544", "medium": "screen", "type": "movie", "title": "Nausicaä of the Valley of the Wind", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0087544.jpg", "releaseInfo": "1987"},
+                    {"id": "tt0092067", "seriesId": "tt0092067", "medium": "screen", "type": "movie", "title": "Castle in the Sky", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0092067.jpg", "releaseInfo": "1991"},
+                    {"id": "tt0096283", "seriesId": "tt0096283", "medium": "screen", "type": "movie", "title": "My Neighbor Totoro", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0096283.jpg", "releaseInfo": "1990"},
+                    {"id": "tt0097814", "seriesId": "tt0097814", "medium": "screen", "type": "movie", "title": "Kiki's Delivery Service", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0097814.jpg", "releaseInfo": "1990"},
+                    {"id": "tt0104652", "seriesId": "tt0104652", "medium": "screen", "type": "movie", "title": "Porco Rosso", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0104652.jpg", "releaseInfo": "1994"},
+                    {"id": "tt0119698", "seriesId": "tt0119698", "medium": "screen", "type": "movie", "title": "Princess Mononoke", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0119698.jpg", "releaseInfo": "1997"},
+                    {"id": "tt0245429", "seriesId": "tt0245429", "medium": "screen", "type": "movie", "title": "Spirited Away", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0245429.jpg", "releaseInfo": "2003"},
+                    {"id": "tt0347149", "seriesId": "tt0347149", "medium": "screen", "type": "movie", "title": "Howl's Moving Castle", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0347149.jpg", "releaseInfo": "2005"},
+                    {"id": "tt0876563", "seriesId": "tt0876563", "medium": "screen", "type": "movie", "title": "Ponyo", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0876563.jpg", "releaseInfo": "2009"},
+                    {"id": "tt2013293", "seriesId": "tt2013293", "medium": "screen", "type": "movie", "title": "The Wind Rises", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt2013293.jpg", "releaseInfo": "2014"},
+                    {"id": "tt6587046", "seriesId": "tt6587046", "medium": "screen", "type": "movie", "title": "The Boy and the Heron", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt6587046.jpg", "releaseInfo": "2023"}
+                ]
+            },
+            {
+                "title": "Isao Takahata",
+                "items": [
+                    {"id": "tt0095327", "seriesId": "tt0095327", "medium": "screen", "type": "movie", "title": "Grave of the Fireflies", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0095327.jpg", "releaseInfo": "1989"},
+                    {"id": "tt0102587", "seriesId": "tt0102587", "medium": "screen", "type": "movie", "title": "Only Yesterday", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0102587.jpg", "releaseInfo": "2016"},
+                    {"id": "tt0110008", "seriesId": "tt0110008", "medium": "screen", "type": "movie", "title": "Pom Poko", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0110008.jpg", "releaseInfo": "1995"},
+                    {"id": "tt0206013", "seriesId": "tt0206013", "medium": "screen", "type": "movie", "title": "My Neighbors the Yamadas", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0206013.jpg", "releaseInfo": "2000"},
+                    {"id": "tt2576852", "seriesId": "tt2576852", "medium": "screen", "type": "movie", "title": "The Tale of the Princess Kaguya", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt2576852.jpg", "releaseInfo": "2013"}
+                ]
+            },
+            {
+                "title": "The Studio's other directors",
+                "items": [
+                    {"id": "tt0108432", "seriesId": "tt0108432", "medium": "screen", "type": "movie", "title": "Ocean Waves", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0108432.jpg", "releaseInfo": "1994"},
+                    {"id": "tt0113824", "seriesId": "tt0113824", "medium": "screen", "type": "movie", "title": "Whisper of the Heart", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0113824.jpg", "releaseInfo": "1996"},
+                    {"id": "tt0347618", "seriesId": "tt0347618", "medium": "screen", "type": "movie", "title": "The Cat Returns", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0347618.jpg", "releaseInfo": "2005"},
+                    {"id": "tt0495596", "seriesId": "tt0495596", "medium": "screen", "type": "movie", "title": "Tales from Earthsea", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt0495596.jpg", "releaseInfo": "2006"},
+                    {"id": "tt1568921", "seriesId": "tt1568921", "medium": "screen", "type": "movie", "title": "The Secret World of Arrietty", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt1568921.jpg", "releaseInfo": "2012"},
+                    {"id": "tt1798188", "seriesId": "tt1798188", "medium": "screen", "type": "movie", "title": "From Up on Poppy Hill", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt1798188.jpg", "releaseInfo": "2011"},
+                    {"id": "tt3398268", "seriesId": "tt3398268", "medium": "screen", "type": "movie", "title": "When Marnie Was There", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt3398268.jpg", "releaseInfo": "2015"},
+                    {"id": "tt12441478", "seriesId": "tt12441478", "medium": "screen", "type": "movie", "title": "Earwig and the Witch", "ratingSource": "Cinemeta", "cover": "literary/studio-ghibli/film-tt12441478.jpg", "releaseInfo": "2020"}
+                ]
+            }
+        ],
+        "recordings": [],
+        "editions": [],
+        "shelves": [
+            {
+                "key": "studio-manga",
+                "title": "Manga",
+                "items": [
+                    {"id": "mal:651", "seriesId": "651", "malId": "651", "provider": "anilist", "medium": "manga", "title": "Nausicaä of the Valley of the Wind", "ratingSource": "MyAnimeList", "cover": "literary/studio-ghibli/manga-651.jpg"}
+                ]
+            },
+            {
+                "key": "studio-books",
+                "title": "Books",
+                "items": [
+                    {"id": "6759577533", "title": "The Studio Ghibli Chronicles", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/studio-ghibli/book-6759577533.jpg", "author": ""},
+                    {"id": "1556295962", "title": "Starting Point: 1979-1996", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/studio-ghibli/book-1556295962.jpg", "author": ""},
+                    {"id": "1556301378", "title": "Turning Point: 1997-2008", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/studio-ghibli/book-1556301378.jpg", "author": ""},
+                    {"id": "6757773255", "title": "Zen and Ghibli", "medium": "book", "ratingSource": "Apple Books", "cover": "literary/studio-ghibli/book-6757773255.jpg", "author": ""}
+                ]
+            }
+        ],
+        "gallery": [],
+        "albumGroups": [
+            {
+                "title": "Hayao Miyazaki",
+                "items": [
+                    {"id": "MPREb_gpZJaaFFzL4", "medium": "music", "browseId": "MPREb_gpZJaaFFzL4", "filmId": "tt0087544", "title": "Nausicaä of the Valley of the Wind Soundtrack: Towards the Faraway Land", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_gpZJaaFFzL4.jpg"},
+                    {"id": "MPREb_8SLBRyVAkkr", "medium": "music", "browseId": "MPREb_8SLBRyVAkkr", "filmId": "tt0092067", "title": "Laputa: Castle in the Sky Soundtrack -The Mystery of the Levitation Stone-", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_8SLBRyVAkkr.jpg"},
+                    {"id": "MPREb_4mtq5C03jAB", "medium": "music", "browseId": "MPREb_4mtq5C03jAB", "filmId": "tt0096283", "title": "My Neighbor Totoro Soundtrack Collection", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_4mtq5C03jAB.jpg"},
+                    {"id": "MPREb_XK1vJQGWMc9", "medium": "music", "browseId": "MPREb_XK1vJQGWMc9", "filmId": "tt0097814", "title": "Kiki's Delivery Service Soundtrack Music Collection", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_XK1vJQGWMc9.jpg"},
+                    {"id": "MPREb_8cnCifFDeJV", "medium": "music", "browseId": "MPREb_8cnCifFDeJV", "partLabel": "Porco Rosso", "filmId": "tt0104652", "title": "Porco Rosso", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_8cnCifFDeJV.jpg"},
+                    {"id": "MPREb_na5qtbN80uQ", "medium": "music", "browseId": "MPREb_na5qtbN80uQ", "filmId": "tt0119698", "title": "Princess Mononoke Soundtrack", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_na5qtbN80uQ.jpg"},
+                    {"id": "MPREb_X80BdVgk6eN", "medium": "music", "browseId": "MPREb_X80BdVgk6eN", "filmId": "tt0245429", "title": "Spirited Away Soundtrack", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_X80BdVgk6eN.jpg"},
+                    {"id": "MPREb_7cBPNZrOwEN", "medium": "music", "browseId": "MPREb_7cBPNZrOwEN", "filmId": "tt0347149", "title": "Howl's Moving Castle Soundtrack", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_7cBPNZrOwEN.jpg"},
+                    {"id": "MPREb_xBXzcrFWbpS", "medium": "music", "browseId": "MPREb_xBXzcrFWbpS", "filmId": "tt0876563", "title": "Ponyo on the Cliff by the Sea Soundtrack", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_xBXzcrFWbpS.jpg"},
+                    {"id": "MPREb_8w6768D59yo", "medium": "music", "browseId": "MPREb_8w6768D59yo", "filmId": "tt2013293", "title": "The Wind Rises Soundtrack", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_8w6768D59yo.jpg"},
+                    {"id": "MPREb_G0QelqdzRKG", "medium": "music", "browseId": "MPREb_G0QelqdzRKG", "filmId": "tt6587046", "title": "君たちはどう生きるか オリジナルサウンドトラック", "ratingSource": "YouTube Music", "artists": ["久石 譲"], "cover": "literary/studio-ghibli/score-MPREb_G0QelqdzRKG.jpg"}
+                ]
+            },
+            {
+                "title": "Isao Takahata",
+                "items": [
+                    {"id": "MPREb_hs1NdQstPzZ", "medium": "music", "browseId": "MPREb_hs1NdQstPzZ", "filmId": "tt0102587", "title": "Only Yesterday Original Soundtrack", "ratingSource": "YouTube Music", "artists": ["Katsu Hoshi"], "cover": "literary/studio-ghibli/score-MPREb_hs1NdQstPzZ.jpg"},
+                    {"id": "MPREb_AXRxVTcFLY0", "medium": "music", "browseId": "MPREb_AXRxVTcFLY0", "partLabel": "Pom Poko", "filmId": "tt0110008", "title": "Pom Poko", "ratingSource": "YouTube Music", "artists": ["Hasso Gakudan"], "cover": "literary/studio-ghibli/score-MPREb_AXRxVTcFLY0.jpg"},
+                    {"id": "MPREb_28RCZRLn8rW", "medium": "music", "browseId": "MPREb_28RCZRLn8rW", "filmId": "tt2576852", "title": "The Tale of The Princess Kaguya Soundtrack", "ratingSource": "YouTube Music", "artists": ["Joe Hisaishi"], "cover": "literary/studio-ghibli/score-MPREb_28RCZRLn8rW.jpg"}
+                ]
+            },
+            {
+                "title": "The Studio's other directors",
+                "items": [
+                    {"id": "MPREb_nEZCf9AEk6O", "medium": "music", "browseId": "MPREb_nEZCf9AEk6O", "filmId": "tt0108432", "title": "The Ocean Waves (Original Soundtrack)", "ratingSource": "YouTube Music", "artists": ["Shigeru Nagata"], "cover": "literary/studio-ghibli/score-MPREb_nEZCf9AEk6O.jpg"},
+                    {"id": "MPREb_GKknaDRE9uY", "medium": "music", "browseId": "MPREb_GKknaDRE9uY", "filmId": "tt0113824", "title": "Whisper of the Heart Soundtrack", "ratingSource": "YouTube Music", "artists": ["Yuji Nomi"], "cover": "literary/studio-ghibli/score-MPREb_GKknaDRE9uY.jpg"},
+                    {"id": "MPREb_pXuqqb9vDZc", "medium": "music", "browseId": "MPREb_pXuqqb9vDZc", "filmId": "tt0347618", "title": "The Cat Returns (Original Soundtrack)", "ratingSource": "YouTube Music", "artists": ["Yuji Nomi"], "cover": "literary/studio-ghibli/score-MPREb_pXuqqb9vDZc.jpg"},
+                    {"id": "MPREb_hkWsubFDITZ", "medium": "music", "browseId": "MPREb_hkWsubFDITZ", "filmId": "tt0495596", "title": "Tales from Earthsea Soundtrack", "ratingSource": "YouTube Music", "artists": ["Tamiya Terashima"], "cover": "literary/studio-ghibli/score-MPREb_hkWsubFDITZ.jpg"},
+                    {"id": "MPREb_iLzGuXDMytc", "medium": "music", "browseId": "MPREb_iLzGuXDMytc", "filmId": "tt1568921", "title": "Arrietty Soundtrack", "ratingSource": "YouTube Music", "artists": ["Cécile Corbel"], "cover": "literary/studio-ghibli/score-MPREb_iLzGuXDMytc.jpg"},
+                    {"id": "MPREb_Na6qkRJC0WI", "medium": "music", "browseId": "MPREb_Na6qkRJC0WI", "filmId": "tt1798188", "title": "From Up On Poppy Hill Soundtrack", "ratingSource": "YouTube Music", "artists": ["Satoshi Takebe"], "cover": "literary/studio-ghibli/score-MPREb_Na6qkRJC0WI.jpg"},
+                    {"id": "MPREb_MFA7nOtLSBE", "medium": "music", "browseId": "MPREb_MFA7nOtLSBE", "filmId": "tt3398268", "title": "When Marnie Was There Soundtrack Music Collection", "ratingSource": "YouTube Music", "artists": ["Takatsugu Muramatsu"], "cover": "literary/studio-ghibli/score-MPREb_MFA7nOtLSBE.jpg"}
+                ]
+            }
+        ],
+        "feature": {
+            "title": "The Boy and the Heron",
+            "credit": "GKIDS Films",
+            "trailer": "t5khm-VjEu4",
+            "cover": "literary/studio-ghibli/featured-t5khm-VjEu4.jpg"
+        }
     }
 };
