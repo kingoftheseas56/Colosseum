@@ -467,18 +467,14 @@ Item {
             compare(audio.signalArguments[0][0].workId, "harry-potter-and-the-philosophers-stone")
             compare(audio.signalArguments[0][0].recordingId, "stephen-fry-2015")
 
-            const vault = findChild(world, "wizardingRow_filmVault")
-            world.revealSection(vault)
-            const scroll = findChild(world, "wizardingScroll")
-            const before = scroll.contentY
-            verify(vault.seeAllPin !== null)
-            vault.seeAllRequested(vault.seeAllPin)
-            const seeAll = findChild(world, "wizardingSeeAll")
-            compare(seeAll.items.length, 12)
-            seeAll.itemRequested(seeAll.items[0])
+            // The desktop library displays Film Vault books directly, not behind See all.
+            const vaultBook = findChild(world, "wizardingWork_1596867447")
+            verify(vaultBook !== null)
+            findChild(world, "universeLibrary").focusBook(vaultBook.index)
+            tryCompare(findChild(vaultBook, "wizardingWork_1596867447_art"), "status", Image.Ready)
+            mouseClick(vaultBook, vaultBook.width / 2, vaultBook.height / 2)
             compare(books.signalArguments[1][0].id, "1596867447")
-            verify(world.requestEscape())
-            compare(scroll.contentY, before)
+            compare(findChild(world, "wizardingRow_filmVault"), null)
 
             const extras = findChild(world, "wizardingRow_screens")
             extras.currentIndex = extras.items.findIndex(item => item.id === "tt1781796")

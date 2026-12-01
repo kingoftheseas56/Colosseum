@@ -41,7 +41,7 @@ FocusScope {
     readonly property url woodNorm: Qt.resolvedUrl("../assets/universes/library/walnut_nor_gl.jpg")
     readonly property string mat: Qt.resolvedUrl("dexter/materials/").toString()
 
-    readonly property real thumbnailScale: 125 / (23 * 0.675)
+    readonly property real thumbnailScale: 133 / (23 * 0.675)
     readonly property real requestedInnerWidth: innerWidthOverride > 0 ? innerWidthOverride
         : Math.max(28, width / thumbnailScale - 2 * cheek - 15)
     readonly property var plan: Layout.layout(categories, requestedInnerWidth)
@@ -126,14 +126,20 @@ FocusScope {
     onPlanChanged: {
         hoveredBookIndex = -1
         focusedBookIndex = Math.max(0, Math.min(bookCount - 1, focusedBookIndex))
-        readiness = ({})
     }
-    function setCoverStatus(index, source, ready) {
-        const book = plan.flatBooks[index]
-        if (!book || !source || String(Qt.resolvedUrl(book.src)) !== String(source)) return
+    function setCoverStatus(source, ready) {
+        const key = String(source || "")
+        if (!key || readiness[key] === ready) return
         const snapshot = Object.assign({}, readiness)
-        snapshot[index] = { ready }
+        snapshot[key] = ready
         readiness = snapshot
+    }
+
+    function smallCapsHtml(label, smallSize) {
+        const escape = value => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        return String(label).split(/([a-z]+)/g).map((run, i) => i % 2
+            ? "<span style=\"font-size:" + smallSize + "px\">" + escape(run.toUpperCase()) + "</span>"
+            : escape(run)).join("")
     }
     function activate(index) {
         const book = plan.flatBooks[index]
@@ -235,6 +241,7 @@ FocusScope {
         property real w: 15
         property url src
         property bool coverReady: false
+        property bool opening: false
         eulerRotation.x: -library.lean
         Texture { id: coverTexture; source: bk.coverReady ? bk.src : ""; generateMipmaps: true; mipFilter: Texture.Linear }
         PrincipledMaterial { id: coverMat; baseColor: bk.coverReady ? "white" : "#231c18"
@@ -243,7 +250,22 @@ FocusScope {
         Model { source: "#Cube"; position: Qt.vector3d(0.12, library.bookH / 2, library.bookT / 2); scale: Qt.vector3d((bk.w - 0.4) / 100, (library.bookH - 0.5) / 100, (library.bookT - 0.42) / 100)
             materials: PrincipledMaterial { baseColor: "#e6dbc4"; baseColorMap: Texture { source: library.mat + "lining-ivory.jpg" }
             roughness: 0.9 } }
-        Model { source: "#Cube"; position: Qt.vector3d(0, library.bookH / 2, library.bookT - 0.11); scale: Qt.vector3d(bk.w / 100, library.bookH / 100, 0.0022); materials: coverMat }
+        // As in WizardingArtwork, open the front cover around the spine.
+        Node {
+            position: Qt.vector3d(-bk.w / 2 + 0.16, 0, library.bookT - 0.11)
+            property real coverAngle: bk.opening ? -53 : 0
+            eulerRotation.y: coverAngle
+            Behavior on coverAngle {
+                enabled: !library.reducedMotion
+                NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+            }
+            Model {
+                source: "#Cube"
+                position: Qt.vector3d(bk.w / 2 - 0.16, library.bookH / 2, 0)
+                scale: Qt.vector3d(bk.w / 100, library.bookH / 100, 0.0022)
+                materials: coverMat
+            }
+        }
         Model { source: "#Cube"; position: Qt.vector3d(0, library.bookH / 2, 0.11); scale: Qt.vector3d(bk.w / 100, library.bookH / 100, 0.0022); materials: PrincipledMaterial { baseColor: "#231c18"; roughness: 0.6 } }
         Model { source: "#Cube"; position: Qt.vector3d(-bk.w / 2 + 0.16, library.bookH / 2, library.bookT / 2); scale: Qt.vector3d(0.0032, library.bookH / 100, library.bookT / 100); materials: coverMat }
     }
@@ -377,9 +399,8 @@ FocusScope {
                                             materials: PrincipledMaterial { lighting: PrincipledMaterial.NoLighting; baseColor: "black"; baseColorMap: Texture { source: library.mat + "shadow.png" }
                                                 opacity: 0.65; alphaMode: PrincipledMaterial.Blend; depthDrawMode: Material.NeverDepthDraw }
                                         }
-                                        Book { w: slot.modelData.w; src: slot.modelData.src;
-                                            coverReady: library.readiness[slot.modelData.index]?.ready === true; position: Qt.vector3d(slot.modelData.x, shelfRow.floorY, slot.pivotZ + (slot.modelData.index === library.activeBookIndex ? 2.0 : 0))
-                                            Behavior on position { enabled: !library.reducedMotion; Vector3dAnimation { duration: 135; easing.type: Easing.OutCubic } }
+                                        Book { w: slot.modelData.w; src: slot.modelData.src; opening: slot.modelData.index === library.activeBookIndex;
+                                            coverReady: library.readiness[String(Qt.resolvedUrl(slot.modelData.src))] === true; position: Qt.vector3d(slot.modelData.x, shelfRow.floorY, slot.pivotZ)
                                         }
                                     }
                                 }
@@ -414,7 +435,15 @@ FocusScope {
             x: tl.x; y: tl.y + scene.y
             width: Math.max(0, br.x - tl.x); height: Math.max(0, br.y - tl.y)
             visible: library.visibleBands.indexOf(modelData.band) >= 0 && width > 0 && height > 0
-            TextMetrics { id: textMetrics; text: plate.labelText; font: ink.font }
+            readonly property real fullSize: Math.max(1, height * 0.58)
+            TextMetrics {
+                id: textMetrics
+                text: plate.labelText.toUpperCase()
+                font.family: letters.name
+                font.bold: true
+                font.pixelSize: Math.max(1, plate.fullSize * 0.88)
+                font.letterSpacing: plate.height * .05
+            }
             Item {
                 id: paper
                 anchors.centerIn: parent
@@ -432,16 +461,16 @@ FocusScope {
                     anchors.fill: parent
                     anchors.leftMargin: paper.height * 0.29
                     anchors.rightMargin: paper.height * 0.29
-                    text: plate.labelText
+                    readonly property real typeScale: Math.min(1, Math.max(.2,
+                        (paper.width - paper.height * .58) / Math.max(1, textMetrics.advanceWidth)))
+                    textFormat: Text.RichText
+                    text: library.smallCapsHtml(plate.labelText, Math.max(1, Math.round(font.pixelSize * .80)))
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     font.family: letters.name
                     font.bold: true
-                    font.capitalization: Font.SmallCaps
-                    font.pixelSize: Math.max(1, plate.height * 0.58)
+                    font.pixelSize: Math.max(1, plate.fullSize * typeScale)
                     font.letterSpacing: plate.height * 0.05
-                    fontSizeMode: Text.HorizontalFit
-                    minimumPixelSize: 1
                     color: "#2a1709"
                 }
             }
@@ -475,7 +504,14 @@ FocusScope {
                 source: library.visibleBands.indexOf(target.book.band) >= 0 ? target.book.src : ""
                 sourceSize.width: 2
                 asynchronous: true
-                onStatusChanged: library.setCoverStatus(target.index, source, status === Image.Ready)
+                onStatusChanged: {
+                    if (status === Image.Ready || status === Image.Error)
+                        library.setCoverStatus(source, status === Image.Ready)
+                }
+                Component.onCompleted: {
+                    if (status === Image.Ready)
+                        library.setCoverStatus(source, true)
+                }
             }
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor
