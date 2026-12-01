@@ -4,6 +4,7 @@ import QtQuick.Controls
 import "WizardingWorldData.js" as Data
 import "LiteraryUniverseData.js" as Literary
 import "UniverseInformationData.js" as Information
+import "UniverseLibraryCoverAspects.js" as LibraryCovers
 
 FocusScope {
     id: root
@@ -162,6 +163,40 @@ FocusScope {
           items: recordings.filter(record => !Data.novelWorks.includes(record.workId)), square: true },
         { key: "scores", title: qsTr("Additional Scores"), items: music.filter(record => record.browseId), square: true }
     ]
+
+    readonly property bool desktopLibrary: Qt.platform.os !== "android"
+    readonly property var beyondRows: desktopLibrary ? rowsWithoutBooks(shelves) : shelves
+    readonly property var behindRows: desktopLibrary ? rowsWithoutBooks(behindTheScenesShelves) : behindTheScenesShelves
+    readonly property var continuationRows: desktopLibrary ? rowsWithoutBooks(continuationGroups) : continuationGroups
+    readonly property var libraryCategories: desktopLibrary ? collectLibraryCategories() : []
+    readonly property int libraryBookCount: libraryCategories.reduce((n, group) => n + group.books.length, 0)
+
+    function rowsWithoutBooks(groups) {
+        return groups.map(group => Object.assign({}, group, {
+            items: group.items.filter(entry => entry.medium !== "book")
+        })).filter(group => group.items.length > 0)
+    }
+
+    function collectLibraryCategories() {
+        const core = profile ? bookGroups : [{ title: qsTr("The novels"), items: novels }]
+        const groups = core.concat(companionBookGroups, bookShelves, shelves,
+                                   behindTheScenesShelves, continuationGroups)
+        const seen = new Set()
+        const categories = []
+        for (const group of groups) {
+            const entries = []
+            for (const entry of group.items) {
+                if (entry.medium !== "book" || !entry.id || seen.has(entry.id)) continue
+                seen.add(entry.id)
+                const url = String(entry.shelfCover || entry.cover || "")
+                const key = url.match(/\/assets\/universes\/(.*)$/)
+                const aspect = key ? LibraryCovers.aspects[key[1]] : 0
+                entries.push({ id: entry.id, cover: url, aspect: aspect || 0.67, entry })
+            }
+            if (entries.length) categories.push({ title: group.title || qsTr("Books"), books: entries })
+        }
+        return categories
+    }
 
     function sagaAsset(path) {
         const source = String(path || "")
@@ -511,7 +546,14 @@ FocusScope {
             })
             readonly property var requestedOrder: root.profile?.order
                 || ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"]
-            readonly property var order: requestedOrder.filter(key => targets[key]?.available)
+            readonly property var order: {
+                const keys = requestedOrder.slice()
+                if (root.desktopLibrary && novelsSection.available && keys.indexOf("novels") < 0) {
+                    const i = keys.findIndex(key => ["beyond", "behindTheScenes", "continuations", "information"].indexOf(key) >= 0)
+                    keys.splice(i < 0 ? keys.length : i, 0, "novels")
+                }
+                return keys.filter(key => targets[key]?.available)
+            }
             implicitHeight: offsetFor("") - (order.length ? spacing : 0)
             function offsetFor(key) {
                 let offset = root.profile ? franchiseHeading.height + 30 : 0
@@ -536,7 +578,8 @@ FocusScope {
 
             Column {
                 id: novelsSection
-                readonly property bool available: root.novels.length > 0 || root.bookShelves.length > 0
+                readonly property bool available: root.desktopLibrary ? root.libraryBookCount > 0
+                    : root.novels.length > 0 || root.bookShelves.length > 0
                 visible: available
                 y: sections.offsetFor("novels")
                 objectName: "wizardingNovelsSection"
@@ -562,7 +605,22 @@ FocusScope {
                 SectionHeading { text: root.profile ? qsTr("Books") : qsTr("The novels") }
                 Item { width: 1; height: 20 }
                 Loader {
-                    active: root.profile?.continuousLibrary === true
+                    id: libraryLoader
+                    active: root.desktopLibrary && novelsSection.available
+                    visible: active
+                    width: novelsSection.width
+                    // Resolve dynamically so Android never loads the desktop 3D shelf.
+                    source: active ? Qt.resolvedUrl("UniverseLibrary.qml") : ""
+                    Binding { target: libraryLoader.item; property: "categories"; value: root.libraryCategories; when: !!libraryLoader.item }
+                    Binding { target: libraryLoader.item; property: "viewport"; value: page; when: !!libraryLoader.item }
+                    Binding { target: libraryLoader.item; property: "reducedMotion"; value: root.reducedMotion; when: !!libraryLoader.item }
+                    Connections {
+                        target: libraryLoader.item
+                        function onBookRequested(entry) { root.activate(entry) }
+                    }
+                }
+                Loader {
+                    active: !root.desktopLibrary && root.profile?.androidContinuousLibrary === true
                     visible: active
                     width: novelsSection.width
                     sourceComponent: WizardingBookcase {
@@ -581,24 +639,24 @@ FocusScope {
                     }
                 }
                 Repeater {
-                    model: root.profile?.continuousLibrary ? []
+                    model: root.desktopLibrary || root.profile?.androidContinuousLibrary ? []
                         : root.profile ? root.bookGroups.concat(root.companionBookGroups)
                                        : [{ title: "", items: root.novels }]
                     delegate: BookcaseGroup {}
                 }
                 Column {
-                    visible: root.bookShelves.length > 0
+                    visible: !root.desktopLibrary && root.bookShelves.length > 0
                     width: parent.width
                     spacing: 28
                     Repeater {
-                        model: root.bookShelves
+                        model: root.desktopLibrary ? [] : root.bookShelves
                         delegate: CatalogueRow {}
                     }
                 }
             }
             Column {
                 id: continuationsSection
-                readonly property bool available: root.continuationGroups.length > 0
+                readonly property bool available: root.continuationRows.length > 0
                 visible: available
                 y: available ? sections.offsetFor("continuations") : 0
                 objectName: "wizardingContinuationsSection"
@@ -606,7 +664,7 @@ FocusScope {
                 spacing: 20
                 SectionHeading { text: qsTr("Continuations") }
                 Repeater {
-                    model: root.continuationGroups
+                    model: root.continuationRows
                     delegate: BookcaseGroup {}
                 }
             }
@@ -1028,7 +1086,7 @@ FocusScope {
             }
             Column {
                 id: beyondSection
-                readonly property bool available: root.shelves.length > 0
+                readonly property bool available: root.beyondRows.length > 0
                 visible: available
                 y: sections.offsetFor("beyond")
                 objectName: "wizardingBeyondSection"
@@ -1041,20 +1099,20 @@ FocusScope {
                     font.pixelSize: 36
                 }
                 Repeater {
-                    model: root.shelves
+                    model: root.beyondRows
                     delegate: CatalogueRow {}
                 }
             }
             Column {
                 id: behindTheScenesSection
-                readonly property bool available: root.behindTheScenesShelves.length > 0
+                readonly property bool available: root.behindRows.length > 0
                 visible: available
                 y: available ? sections.offsetFor("behindTheScenes") : 0
                 objectName: "wizardingBehindTheScenesSection"
                 width: parent.width
                 spacing: 28
                 Repeater {
-                    model: root.behindTheScenesShelves
+                    model: root.behindRows
                     delegate: CatalogueRow {}
                 }
             }

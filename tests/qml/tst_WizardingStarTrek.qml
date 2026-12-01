@@ -55,14 +55,16 @@ Item {
             compare(screen.signalArguments[2][0].id, reelWidget.stills[0].id)
         }
         function test_oneLibraryAndExactAppleBooks() {
-            const library = findChild(world, "wizardingContinuousLibrary")
+            const library = findChild(world, "universeLibrary")
             verify(!!library)
-            compare(library.groups.length, world.bookGroups.length)
+            compare(library.compartmentCount, world.bookGroups.length)
             compare(world.books.length, 89)
-            compare(library.groupedRows.reduce((n, row) => n + row.items.length, 0), 89)
+            compare(library.bookCount, 89)
             const book = world.books.find(item => item.id === "1168652167")
             verify(!!book)
-            library.bookRequested(book)
+            const hit = findChild(library, "wizardingWork_" + book.id)
+            verify(!!hit)
+            library.activate(hit.index)
             compare(books.signalArguments[0][0].id, "1168652167")
         }
         function test_groupFanOpensSeeAllThenExactGcd() {

@@ -10,6 +10,17 @@
 > wins — fix this file in the same commit. Maintained by whoever changes a test, a runner,
 > or a registration.
 
+## Universe library wall (2026-12-01)
+
+The Qt Quick suites `tst_UniverseLibraryAssets.qml`, `tst_UniverseLibraryLayout.qml`,
+`tst_UniverseLibrary.qml` and `tst_UniverseLibraryIntegration.qml` cover bundled
+font and material resolution, exact cover geometry, ordered compartment packing,
+named book targets, preserved entry IDs, label separation, focus and lamp budget.
+Genuine wide jackets retain their measured aspect ratio; a restored Apple banner
+is a negative control. The page inventory test compares the rendered library
+with the distinct catalogue book IDs, including book-only portions of mixed shelves.
+A software/offscreen pass is property and input proof, not a 3D visual result.
+
 ## Home servers (2026-11-13)
 
 `tests/home_servers` registers nine native QtTest executables with the
