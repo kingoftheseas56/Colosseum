@@ -49,7 +49,7 @@ Layout options shown to Hemanth:
 - One library per Universe; the shelving divides the categories ("the rows itself has to do that").
 - Layout C, compartments, empty spots accepted.
 - Real 3D realism, not HTML.
-- Category text **is** used: "yes, we still use text to describe a category". Not cards: "just text, but with an exotic font". The font is **Cinzel**, and the gold must be "bold and visible against a brown background".
+- Category text **is** used: "yes, we still use text to describe a category". Not cards: "just text, but with an exotic font", on textured paper "wherever the font is" (the World Map parchment). Cinzel was tried and rejected ("cinzel ain't right"). He picked the Palatino small-caps look from a lineup ("G"), which ships as Domitian.
 - Books at thumbnail size with the wall growing tall, from his choice of "a zoom or auto-adjust to thumbnail size".
 - The wood's colour is the colour of his reference photo, a polished rosewood door: "the color I hoped the bookshelf would have". It must not be darkened by dimming the light. He accepted the matched result as "good enough".
 
@@ -95,7 +95,10 @@ In tests, the rules give Middle-earth (32 books) 4 shelves at a wide wall, and P
 
 ## Category lettering
 
-- The category title as it is in the catalogue, in Cinzel Black, set on **a small aged-paper label**. Hemanth asked for textured paper "wherever the font is", using the same parchment as the dock's Colosseum World Map slide and the One Piece tribute.
+- The category title as it is in the catalogue, in **Domitian Bold set in small capitals**, on **a small aged-paper label**.
+  - Palatino itself is a Windows font Colosseum can't ship. Domitian is a free Palatino-based family under the SIL Open Font License, from CTAN (`fonts/domitian/opentype`).
+  - Ship `Domitian-Bold.otf` and its OFL text under `assets/fonts/domitian/`.
+  - Domitian's true small capitals exist only in Roman, so the bold uses Qt's synthesized small capitals. That matches the approved look. Hemanth asked for textured paper "wherever the font is", using the same parchment as the dock's Colosseum World Map slide and the One Piece tribute.
   - The label is just wider than its name and about three-quarters of the rail's height, with a soft drop shadow so it sits proud of the wood.
   - The paper is painted with the World Map's recipe (`DockWorldMapMaterial.qml`, `foil` and `veins`): the warm parchment gradient (`#f4dfae` to `#d8b276`), mottling, fine fibre veins, and aged, darker edges like the East Blue atlas.
   - The builder should share that recipe rather than copy it.
@@ -133,7 +136,7 @@ The scene redraws only while the camera or a hovered book moves; at rest it cost
 - Resizing the window re-packs the wall without changing book size.
 - Clicking or pressing Enter on any book opens the same Biblio entry as today.
 - The "Books" index row scrolls to the library.
-- Hemanth looks at it in the app and it matches the approved render `renders/07` (wood and paper labels) and the layout of `renders/02`.
+- Hemanth looks at it in the app and it matches the approved render `renders/08` (wood, paper labels, Domitian) and the layout of `renders/02`.
 - Packing has deterministic tests, ported from `pack.py`: same input, same bands.
 
 ## Left to the builder
