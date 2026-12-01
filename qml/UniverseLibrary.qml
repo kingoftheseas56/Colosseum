@@ -312,7 +312,7 @@ FocusScope {
             aoStrength: 100
             aoDistance: 10
             aoSoftness: 50
-            aoSampleRate: 4
+            aoSampleRate: 2
             lightProbe: Texture { source: library.mat + "studio.png" }
             probeExposure: 0.45
             colorAdjustmentsEnabled: true
