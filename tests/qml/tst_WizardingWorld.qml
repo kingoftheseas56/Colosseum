@@ -93,6 +93,29 @@ Item {
             verify(world.informationCatalogues.every(catalogue => String(catalogue.mark).endsWith("-black.svg")))
         }
 
+        function test_narratorPickerAdaptsWithoutResettingEdition() {
+            const oldWidth = harness.width
+            const oldWorld = world.universeName
+            try {
+                world.universeName = "Harry Potter"
+                harness.width = 1450
+                const picker = findChild(world, "wizardingAudioPicker")
+                verify(picker && !picker.visible)
+                findChild(world, "wizardingAudioTab_2").triggered()
+                harness.width = 420
+                tryCompare(picker, "visible", true)
+                compare(picker.current.text, "Jim Dale (2015 edition)")
+                compare(picker.options[picker.options.length - 1].text, "Companion")
+                harness.width = 1450
+                tryCompare(picker, "visible", false)
+                compare(world.narration.name, "Jim Dale")
+            } finally {
+                harness.width = oldWidth
+                world.universeName = oldWorld
+                const first = findChild(world, "wizardingAudioTab_0")
+                if (first) first.triggered()
+            }
+        }
         function test_middleEarthEditorialLayout() {
             const previousWorld = world.universeName
             try {
@@ -102,12 +125,29 @@ Item {
                 compare(index.rows.find(row => row.key === "doubleBill").title, "Two Roads")
                 const rack = findChild(world, "wizardingAudiobookRack")
                 compare(rack.firstTile, null)
-                compare(findChild(world, "wizardingAudioTab_0").accessibleName, "Andy Serkis")
+                const picker = findChild(world, "wizardingAudioPicker")
+                verify(picker && picker.visible)
+                compare(picker.current.text, "Andy Serkis")
+                compare(picker.options.length, world.editions.length)
+                verify(picker.options.some(option => option.text.includes("Bernard Cribbins") && option.text.includes("Maurice Denham")))
+                world.revealSection(findChild(world, "wizardingAudiobooksSection"))
+                const trigger = findChild(picker, "wizardingAudioPickerAction")
+                wait(100)
+                trigger.forceActiveFocus()
+                tryCompare(trigger, "activeFocus", true)
+                keyClick(Qt.Key_Return)
+                tryCompare(picker, "open", true)
                 const inglis = world.editions.findIndex(edition => edition.name === "Rob Inglis")
-                findChild(world, "wizardingAudioTab_" + inglis).triggered()
+                const list = findChild(picker, "wizardingAudioPickerList")
+                verify(list !== null)
+                tryCompare(list, "activeFocus", true)
+                compare(list.currentIndex, 0)
+                for (let i = 0; i < inglis; ++i) keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Return)
+                tryCompare(picker, "open", false)
+                compare(picker.current.text, "Rob Inglis")
                 verify(rack.entries.length > 0)
                 verify(rack.entries.every(item => item.editionKeys.includes("Rob Inglis")))
-                compare(findChild(world, "wizardingAudioTab_" + world.editions.length), null)
                 const soundtrack = findChild(world, "wizardingSoundtrackRack")
                 findChild(world, "wizardingAlbumSeries_1").triggered()
                 compare(soundtrack.entries.map(item => item.id), world.shelves.find(shelf => shelf.key === "score-releases").items.map(item => item.id))
@@ -550,7 +590,11 @@ Item {
             world.revealSection(shelf)
             const editionTab = findChild(shelf, "wizardingAudioTab_1")
             verify(editionTab !== null)
-            mouseClick(editionTab, editionTab.width / 2, editionTab.height / 2)
+            const picker = findChild(shelf, "wizardingAudioPicker")
+            if (picker.visible)
+                picker.choose(1)
+            else
+                editionTab.triggered()
             compare(world.narration.suffix, "stephen-fry-2015")
             compare(world.narrated.length, 7)
             const recording = findChild(shelf, "wizardingWork_audiosilo:harry-potter-and-the-philosophers-stone:stephen-fry-2015")

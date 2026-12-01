@@ -7,9 +7,20 @@ Flow {
     required property string textFamily
     required property int currentIndex
     required property string automationPrefix
+    property bool singleRow: false
+    readonly property real fullRowWidth: titles.reduce((sum, title) => sum + Math.ceil(tabMetrics.advanceWidth(title)) + 32,
+        Math.max(0, titles.length - 1) * spacing)
+    readonly property bool needsPicker: singleRow && titles.length > 1 && fullRowWidth > width
     signal groupRequested(int index)
 
-    visible: titles.length > 1
+    FontMetrics {
+        id: tabMetrics
+        font.family: root.textFamily
+        font.weight: Font.DemiBold
+        font.pixelSize: 14
+    }
+
+    visible: titles.length > 1 && !needsPicker
     Theme { id: theme }
     spacing: 4
     Repeater {

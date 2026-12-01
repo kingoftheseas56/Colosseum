@@ -270,6 +270,14 @@ FocusScope {
         else if (entry.medium === "audiobook" || musicAvailable) audioRequested(entry)
     }
 
+    function pickAudioGroup(index) {
+        if (index < 0 || index > editions.length) return
+        audioGroupIndex = index
+        selectedRecording = ""
+        if (index < editions.length)
+            narrator = index
+    }
+
     function stepNarrator(direction) {
         if (editions.length < 2) return
         const work = narrated.find(entry => entry.id === selectedRecording)?.workId
@@ -1031,8 +1039,10 @@ FocusScope {
                 spacing: 20
                 SectionHeading { text: qsTr("Audiobooks") }
                 WizardingGroupTabs {
+                    id: audioTabs
                     width: parent.width
                     height: visible ? implicitHeight : 0
+                    singleRow: true
                     titles: root.audioEditionTabs
                         ? root.editions.map(edition => edition.label ? qsTr("%1 (%2)").arg(edition.name).arg(edition.label) : edition.name)
                             .concat(root.companionRecordings.length ? [qsTr("Companion")] : [])
@@ -1040,12 +1050,23 @@ FocusScope {
                     textFamily: root.textFamily
                     currentIndex: root.audioGroupIndex
                     automationPrefix: "wizardingAudioTab_"
-                    onGroupRequested: index => {
-                        root.audioGroupIndex = index
-                        root.selectedRecording = ""
-                        if (index < root.editions.length)
-                            root.narrator = index
-                    }
+                    onGroupRequested: index => root.pickAudioGroup(index)
+                }
+                DiscoverPicker {
+                    objectName: "wizardingAudioPicker"
+                    automationName: "wizardingAudioPicker"
+                    visible: audioTabs.needsPicker
+                    width: Math.min(parent.width, 520)
+                    height: visible ? implicitHeight : 0
+                    options: visible ? audioTabs.titles.map((title, index) => ({ key: String(index), text: title })) : []
+                    currentKey: String(root.audioGroupIndex)
+                    label: qsTr("Narrator")
+                    actionAccessibleName: current ? qsTr("Narrator: %1").arg(current.text) : label
+                    actionAccessibleDescription: qsTr("Choose an audiobook narrator or edition")
+                    clearable: false
+                    openOnDown: true
+                    wrapLongLabels: true
+                    onPicked: key => root.pickAudioGroup(Number(key))
                 }
                 WizardingShelves {
                     objectName: "wizardingAudiobookRack"
