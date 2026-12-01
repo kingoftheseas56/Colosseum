@@ -48,6 +48,8 @@ Item {
             compare(world.animeSlides.map(s => s.id), ["tt0409591", "tt0988824", "tt6342474"])
             compare(world.filmEras.map(s => s.items.length), [3, 7, 1])
             compare(world.novels.length, 11)
+            compare(world.catalogues.map(c => c.name), ["MyAnimeList", "Cinemeta", "YouTube Music", "Apple Books"])
+            verify(world.catalogues.find(c => c.name === "YouTube Music").mark.endsWith("youtubemusic-black.svg"))
             verify(world.novels.every(novel => /^\d+$/.test(novel.id) && !novel.editions))
             compare(world.shelves[0].items[0].malId, 87866)
         }
