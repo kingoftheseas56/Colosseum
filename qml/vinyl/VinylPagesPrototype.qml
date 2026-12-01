@@ -12,9 +12,8 @@ Window {
     height: 720
     visible: true
     property string page: "album"
-    property bool videoFullscreen: false
+    readonly property bool videoViewActive: page === "song" && pageData.videoShown
     readonly property real playerBottomMargin: 18
-    onPageChanged: if (page !== "song") videoFullscreen = false
     property bool ready: false
     property var contentStore: typeof Content !== "undefined" ? Content : null
     readonly property string fallbackSource: {
@@ -132,7 +131,6 @@ Window {
     }
     VinylPageData {
         id: pageData
-        onVideoShownChanged: if (!videoShown) root.videoFullscreen = false
         artworkRoot: Qt.resolvedUrl("../../tests/fixtures/vinyl-pages")
         onArtistRequested: name => root.openArtist(name)
     }
@@ -163,6 +161,7 @@ Window {
     }
     Item {
         id: header
+        visible: !root.videoViewActive
         x: theme.margin
         y: 30
         width: root.width - theme.margin * 2
@@ -323,21 +322,20 @@ Window {
         y: root.height - root.playerBottomMargin - bar.songHeight
     }
     VinylSongPage {
-        videoFullscreen: root.videoFullscreen
-        onVideoFullscreenRequested: root.videoFullscreen = !root.videoFullscreen
         anchors {
             left: parent.left
             right: parent.right
             top: parent.top
-            topMargin: root.videoFullscreen ? 0 : 108
-            bottom: root.videoFullscreen ? parent.bottom : songBarTop.top
-            bottomMargin: root.videoFullscreen ? 0 : 42
+            topMargin: root.videoViewActive ? 0 : 108
+            bottom: root.videoViewActive ? parent.bottom : songBarTop.top
+            bottomMargin: root.videoViewActive ? 0 : 42
         }
         visible: root.page === "song"
         pageData: pageData
         artistNavigationEnabled: true
         onArtistRequested: name => root.openArtist(name)
         onBackRequested: {
+            if (root.videoViewActive) { pageData.toggleVideo(); return; }
             root.page = root.songReturnPage;
             if(root.page==="album") album.forceActiveFocus();
         }
@@ -392,8 +390,6 @@ Window {
     }
     VinylPlayerBar {
         id: bar
-        videoFullscreen: root.videoFullscreen
-        onVideoFullscreenRequested: root.videoFullscreen = !root.videoFullscreen
         visible: root.page !== "artist"
         x: theme.margin
         y: root.height - height - root.playerBottomMargin
@@ -406,7 +402,7 @@ Window {
     }
     Flow {
         id: dev
-        visible: root.developerStrip
+        visible: root.developerStrip && !root.videoViewActive
         x: 8
         y: 2
         width: root.width - 16

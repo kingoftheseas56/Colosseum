@@ -29,7 +29,7 @@ Item {
     property bool androidHost: true
     readonly property bool desktopPresentation: policy.desktopPresentation
     property bool immersiveSurfaceOpen: false
-    property bool vinylVideoFullscreen: false
+    property bool vinylVideoViewActive: false
     property bool vinylEnabled: false
     property bool feriaComingSoon: true
     property var vinylWorld: null

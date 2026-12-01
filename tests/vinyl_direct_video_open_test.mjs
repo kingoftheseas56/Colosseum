@@ -8,13 +8,13 @@ const rootSignals=source.match(/    Connections \{\n        target: root\n([\s\S
 const sessionSignals=source.match(/    Connections \{\n        target: session\n([\s\S]*?)\n    \}/)[1];
 function fixture(page='album',browsingSong=false) {
     const c={page,browsingSong,pendingVideoOpen:null,visible:true,lifecycleActive:true,canEnterVinyl:true,
-        videoFullscreen:false,searchOpen:false,artistSearchOpen:false,routeStack:[],namedCollectionReturn:null,
+        videoViewActive:false,searchOpen:false,artistSearchOpen:false,routeStack:[],namedCollectionReturn:null,
         worldVisible:false,pendingAlbumRoute:null,pendingDiscoverItem:null,Qt:{callLater(){}},pages:[],
         browseSong:{isCurrent:false,album:{},editionId:'',trackIndex:0},
         world:{rememberCurrentTab(){},restoreRouteState(){}},worldData:{},artistData:{open(){}},artist:{},
         worldScroll:{},album:{},searchSnapshot:null,searchOriginCatalogue:null,
         captureRoute:()=>{c.capturedPending=c.pendingVideoOpen;return {page:c.page,browsingSong:c.browsingSong,edition:{},disc:0}},parkFocus(){},
-        enforceTasteGate(){},openArtistOnboarding(){},exitVideoFullscreen(){},revealVideoHud(){},
+        enforceTasteGate(){},openArtistOnboarding(){},revealVideoHud(){},
         videoHudTimer:{stop(){}},videoDisplayed:false,videoHudVisible:true,
         session:{playingIndex:0,activeQueueRow:{queueId:'occurrence-1'},profileScope:'profile-a',profileGeneration:3,
             videoShown:false,videoBusy:false,videoSwitchCancellable:false,hasVideo:true,loaded:true,

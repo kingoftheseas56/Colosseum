@@ -57,14 +57,12 @@ TestCase {
         mouseClick(item(name));
     }
     function verifyVideoEdgeAlignment(page) {
-        var back=item("vinylSongBack"),fullscreen=item("vinylBarFullscreen");
-        var fullscreenAt=fullscreen.mapToItem(page,0,0);
-        verify(Math.abs(back.mapToItem(page,0,0).x-12)<0.5,
-            "Back uses the 12px outer page inset");
-        verify(Math.abs(page.width-fullscreenAt.x-fullscreen.width-12)<0.5,
-            "Fullscreen uses the matching 12px outer page inset");
-        verify(Math.abs(back.mapToItem(page,0,0).y-fullscreenAt.y)<0.5,
-            "Back and fullscreen stay aligned at the top");
+        var back=item("vinylSongBack"),title=item("vinylVideoHudTitle");
+        tryVerify(()=>back && title && back.visible && title.visible && item("vinylVideoTopHud").opacity>0.99,2000);
+        compare(back.mapToItem(page,0,0),Qt.point(page.width < 680 ? 16 : 28,page.width < 680 ? 12 : 18));
+        verify(title.x >= back.x+back.width);
+        compare(title.text,page.songTitle);
+        compare(item("vinylBarFullscreen"),null);
     }
     function init() {
         var c = Qt.createComponent('../../qml/vinyl/VinylPagesPrototype.qml');
@@ -294,21 +292,10 @@ TestCase {
             host.pageData.videoShown = true;
             tryVerify(function() { return !lyrics.visible && !notes.visible; });
             verify(frame.visible, "Video frame must remain visible at " + size.width + "px");
-            verify(frame.width <= page.width + 0.5,
-                   "Video frame must fit within the bounded width at " + size.width + "px");
-            verify(Math.abs(frame.width / frame.height - 16 / 9) < 0.001,
-                   "Video frame must keep its aspect ratio at " + size.width + "px");
-            var frameBounds = frame.mapToItem(page, 0, 0);
-            verify(frameBounds.y >= 0,
-                   "Video frame must stay inside the stage at " + size.width + "px");
-            verify(frameBounds.y + frame.height <= page.height + 0.5,
-                   "Video frame must stay inside the page at " + size.width + "px");
+            compare(frame.width,host.width,"Video surface spans the window at " + size.width + "px");
+            compare(frame.height,host.height);
+            compare(frame.mapToItem(host.contentItem,0,0),Qt.point(0,0));
             verify(!metadata.visible, "Duplicate video metadata must be hidden");
-            var expectedHeight = Math.min(page.height, page.width * 9 / 16);
-            verify(Math.abs(frame.height - expectedHeight) < 0.5,
-                   "Video must use the available Song body at " + size.width + "px");
-            verify(frame.height > page.centerWidth,
-                   "Video must exceed the artwork size cap at " + size.width + "px");
             verify(!containsText(page, "Video artwork"),
                    "The placeholder label must not appear at " + size.width + "px");
             host.pageData.videoShown = false;
@@ -474,43 +461,32 @@ TestCase {
         verify(lyrics.mapToItem(page,0,lyrics.height).y<=page.height);
         verify(poster.width<=page.width && poster.height>0);
     }
-    function test_regularVideoStaysAboveHudAndOverlayBack_data() {
+    function test_videoFillsWindowWithOverlayBack_data() {
         return [{tag:"desktop",width:1280,height:720},{tag:"narrow",width:800,height:720}];
     }
-    function test_regularVideoStaysAboveHudAndOverlayBack(data) {
+    function test_videoFillsWindowWithOverlayBack(data) {
         host.width=data.width;host.height=data.height;
         host.pageData.videoShown=true;
         var page=item("vinylSongPage"),bar=item("vinylPlayerBar");
-        page.anchors.topMargin=124;
-        page.anchors.bottomMargin=14;
         waitForRendering(host.contentItem);
         var frame=page.videoSurface,back=item("vinylSongBack"),stage=item("vinylSongVideoStage");
         compare(stage.width,page.width);compare(stage.height,page.height);
-        verify(page.mapToItem(host.contentItem,0,page.height).y<=bar.y-14);
-        verify(frame.mapToItem(host.contentItem,0,frame.height).y<=bar.y-14);
+        compare(frame.width,host.width);compare(frame.height,host.height);
+        compare(frame.mapToItem(host.contentItem,0,0),Qt.point(0,0));
         verify(stage.visible);compare(stage.color,Qt.rgba(0,0,0,1));
-        compare(frame.height,Math.min(page.height,page.width*9/16));
-        verify(Math.abs(frame.width/frame.height-16/9)<0.001);
-        var origin=frame.mapToItem(page,0,0);
-        verify(Math.abs(origin.x-(page.width-frame.width)/2)<0.5);
-        verify(Math.abs(origin.y-(page.height-frame.height)/2)<0.5);
         verify(!item("vinylSongMetadata").visible);
-        verify(back.visible && back.width>=44 && back.height>=44);
+        verify(!item("vinylWorldPillsBar").visible);
+        tryVerify(()=>back.visible && back.width>=44 && back.height>=44,2000);
         verifyVideoEdgeAlignment(page);
-        verify(back.y>=origin.y && back.y+back.height<=origin.y+frame.height);
-        verify(back.z>frame.parent.z,"Back must stack over the video and its pointer layer");
-        verify(item("vinylSongBackScrim").visible);
-        var requests=0,fullscreenRequests=0,position=host.pageData.position,paused=host.pageData.paused;
-        page.backRequested.connect(function(){requests++;});
-        page.videoFullscreenRequested.connect(function(){fullscreenRequests++;});
+        var position=host.pageData.position,paused=host.pageData.paused;
         mouseClick(back,back.width/2,back.height/2);
-        compare(requests,1);compare(fullscreenRequests,0);
+        compare(host.pageData.videoShown,false);
+        compare(host.page,"song");
         compare(host.pageData.position,position);compare(host.pageData.paused,paused);
     }
 
-    function test_normalVideoIgnoresIdleHiddenFlagAndRestoresCoverAndReaders() {
+    function test_videoHudHidesAndRestoresCoverAndReaders() {
         var page=item("vinylSongPage"),bar=item("vinylPlayerBar"),poster=item("vinylSongPoster");
-        page.anchors.topMargin=124;page.anchors.bottomMargin=14;
         host.pageData.toggleLyrics();host.pageData.toggleNotes();host.pageData.showNotes(1);
         host.pageData.pauseLyrics(123);
         waitForRendering(host.contentItem);
@@ -518,12 +494,13 @@ TestCase {
         var barAt=bar.y,barHeight=bar.height,position=host.pageData.position;
         mouseClick(item("vinylBarVideo"));
         compare(host.pageData.videoShown, true, "One HUD click enters video");
-        compare(host.videoFullscreen, false, "The HUD video toggle does not enter fullscreen");
-        page.videoControlsVisible=false;wait(180);
-        verify(item("vinylSongBack").visible,"Normal video keeps Back available despite stale idle state");
-        verify(item("vinylBarFullscreen").visible,"Normal video keeps the explicit fullscreen control available");
+        page.videoControlsVisible=false;
+        tryVerify(()=>!item("vinylVideoTopHud").visible);
+        page.videoControlsVisible=true;
+        tryVerify(()=>item("vinylVideoTopHud").visible);
+        compare(item("vinylBarFullscreen"),null);
         compare(bar.y,barAt);compare(bar.height,barHeight);
-        verify(page.videoSurface.mapToItem(host.contentItem,0,page.videoSurface.height).y<=bar.y-14);
+        compare(page.videoSurface.mapToItem(host.contentItem,0,0),Qt.point(0,0));
         mouseClick(item("vinylBarVideo"));
         compare(host.pageData.videoShown, false, "One HUD click returns to audio");
         compare(host.page, "song");
@@ -554,7 +531,7 @@ TestCase {
         compare(frame.objectName, "vinylSongVideoFrame");
         verify(frame.visible);
         verify(!containsText(page, "Video artwork"));
-        verify(Math.abs(frame.width / frame.height - 16 / 9) < 0.001);
+        compare(frame.width,host.width);compare(frame.height,host.height);
         verify(!lyrics.visible);
         verify(!notes.visible);
         mouseClick(frame, frame.width / 2, frame.height / 2);
@@ -566,65 +543,55 @@ TestCase {
         compare(notes.visible, previousNotesVisible);
     }
 
-    function test_fullscreenReusesSurfaceAndRestoresGeometry_data() {
+    function test_videoReusesSurfaceAndRestoresSong_data() {
         return [{tag:"desktop",width:1280,height:720},{tag:"narrow",width:800,height:720}];
     }
-    function test_fullscreenReusesSurfaceAndRestoresGeometry(data) {
+    function test_videoReusesSurfaceAndRestoresSong(data) {
         host.width=data.width;host.height=data.height;
-        host.pageData.videoShown=true;
         host.pageData.position=83;
-        var page=item("vinylSongPage"),frame=page.videoSurface,bar=item("vinylPlayerBar");
-        waitForRendering(host.contentItem);
-        var ordinaryParent=frame.parent, ordinaryWidth=frame.width, ordinaryHeight=frame.height;
+        var page=item("vinylSongPage"),frame=page.videoSurface;
+        var ordinaryParent=frame.parent;
         var position=host.pageData.position, paused=host.pageData.paused;
         var edition=host.pageData.playingEditionId, track=host.pageData.playingIndex;
         var attached=Qt.createQmlObject('import QtQuick; Item { property string identity: "existing-player-surface" }',frame);
-        mouseClick(item("vinylBarFullscreen"));
-        tryCompare(host,"videoFullscreen",true);
+        waitForRendering(host.contentItem);
+        var camera=item("vinylBarVideo");
+        tryVerify(()=>camera && camera.visible && camera.enabled,2000);
+        mouseClick(camera);
+        tryCompare(host.pageData,"videoShown",true);
         waitForRendering(host.contentItem);
         verify(page.videoSurface===frame);
-        compare(frame.parent,page);
+        compare(frame.parent,ordinaryParent);
         compare(attached.parent,frame);
         compare(attached.identity,"existing-player-surface");
         compare(frame.width,data.width);compare(frame.height,data.height);
         compare(frame.mapToItem(host.contentItem,0,0),Qt.point(0,0));
-        verify(item("vinylSongBack").visible);
         verifyVideoEdgeAlignment(page);
         verify(!item("vinylSongMetadata").visible);
-        verify(frame.visible);
         compare(host.pageData.position,position);compare(host.pageData.paused,paused);
         compare(host.pageData.playingEditionId,edition);compare(host.pageData.playingIndex,track);
-        mouseClick(item("vinylBarFullscreen"));
-        tryCompare(host,"videoFullscreen",false);
-        waitForRendering(host.contentItem);
+        mouseClick(item("vinylSongBack"));
+        tryCompare(host.pageData,"videoShown",false);
+        compare(host.page,"song");
         verify(page.videoSurface===frame);
-        compare(frame.parent,ordinaryParent);
-        compare(frame.width,ordinaryWidth);compare(frame.height,ordinaryHeight);
-        compare(attached.parent,frame);
+        compare(frame.parent,ordinaryParent);compare(attached.parent,frame);
         compare(host.pageData.position,position);compare(host.pageData.paused,paused);
-        verify(item("vinylSongBack").visible);
-        mouseClick(item("vinylBarFullscreen"));
-        verify(host.videoFullscreen);
-        mouseClick(item("vinylBarVideo"));
-        compare(host.pageData.videoShown, false, "Turning off video returns to audio");
-        compare(host.videoFullscreen, false, "Turning off video also exits fullscreen");
-        compare(frame.parent,ordinaryParent);
+        verify(item("vinylSongMetadata").visible);
         attached.destroy();
     }
-    function test_videoPointerOnlyWakesControlsAndDoubleClickRequestsFullscreen() {
+    function test_videoPointerWakesControlsWithoutChangingMode() {
         var page=item("vinylSongPage");
         host.pageData.videoShown=true;
         waitForRendering(host.contentItem);
         var pointer=item("vinylSongVideoPointer");
-        var interactions=0, requests=0;
+        var interactions=0;
         page.videoInteraction.connect(function(){interactions++;});
-        page.videoFullscreenRequested.connect(function(){requests++;});
         var paused=host.pageData.paused,position=host.pageData.position;
         mouseClick(pointer,pointer.width/2,pointer.height/2);
-        verify(interactions>0);compare(requests,0);verify(!host.videoFullscreen);
-        compare(host.pageData.paused,paused);compare(host.pageData.position,position);
+        verify(interactions>0);var before=interactions;
         mouseDoubleClickSequence(pointer,pointer.width/2,pointer.height/2);
-        compare(requests,1);verify(host.videoFullscreen);
+        verify(interactions>before);
+        verify(host.pageData.videoShown);compare(page.videoSurface.width,host.width);
         compare(host.pageData.paused,paused);compare(host.pageData.position,position);
     }
 

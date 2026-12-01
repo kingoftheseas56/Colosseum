@@ -9,7 +9,6 @@ Item {
     required property Item backdrop
     property var songPageData: null
     readonly property var songData: songPageData || pageData
-    property bool videoFullscreen: false
     property bool showSongPlay: false
     readonly property int playingTrackIndex: pageData.playingIndex === undefined ? -1 : pageData.playingIndex
     property var pendingSong: null
@@ -82,7 +81,6 @@ Item {
     signal minimiseRequested(bool viaPointer)
     signal songRequested
     signal videoRequested()
-    signal videoFullscreenRequested()
     signal selectedSongPlayRequested()
     Theme {
         id: theme

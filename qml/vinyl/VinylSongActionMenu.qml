@@ -27,14 +27,12 @@ Item {
     readonly property real lyricsWidth: lyricsActions.width
     readonly property real notesWidth: notesActions.width
     required property var songData
-    property bool videoFullscreen: false
     property bool showPlay: false
     property bool showReaderTools: false
     property bool showLyricsTools: false
     property string contextKey: ""
 
     signal playRequested()
-    signal videoFullscreenRequested()
     signal videoRequested()
 
     readonly property var playingTrack: {
@@ -297,15 +295,6 @@ Item {
                     ToolTip.delay: 500
                     onTriggered: root.invokeCurrentSong("toggleNotes")
                 }
-            }
-            Action {
-                objectName: "vinylBarFullscreen"
-                visible: root.showReaderTools && root.videoShown
-                selected: root.videoFullscreen
-                iconSource: root.videoFullscreen ? "../../assets/icons/fullscreen-exit.svg"
-                : "../../assets/icons/fullscreen.svg"
-                accessibleName: root.videoFullscreen ? qsTr("Exit fullscreen") : qsTr("Enter fullscreen")
-                onTriggered: root.videoFullscreenRequested()
             }
         }
     }

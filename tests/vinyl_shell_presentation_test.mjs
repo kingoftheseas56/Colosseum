@@ -6,6 +6,11 @@ const main = new TextDecoder('utf-8', {fatal: true}).decode(fs.readFileSync(new 
 const predicate = main.match(/    readonly property bool vinylSongPageOpen: ([^\r\n]*(?:\r?\n {8}&&[^\r\n]*)*)/);
 assert.ok(predicate, 'extract the production foreground-song binding');
 const songBinding = new vm.Script('Boolean(' + predicate[1] + ')');
+const front = main.match(/    readonly property bool vinylWorldFront: ([^\r\n]*(?:\r?\n {8}&&[^\r\n]*)*)/);
+const video = main.match(/    readonly property bool vinylVideoViewActive: ([^\r\n]*(?:\r?\n {8}&&[^\r\n]*)*)/);
+assert.ok(front && video, 'extract the real foreground and video predicates');
+const frontBinding = new vm.Script('Boolean(' + front[1] + ')');
+const videoBinding = new vm.Script('Boolean(' + video[1] + ')');
 const taskbarMatch = main.match(/    Taskbar \{\r?\n        id: taskbar[\s\S]*/);
 assert.ok(taskbarMatch, 'find the production shell taskbar');
 const taskbar = taskbarMatch[0];
@@ -16,11 +21,13 @@ const taskbarBinding = new vm.Script('Boolean(' + visibility[1] + ')');
 function fixture() {
     const win = {
         vinylWorld: {page: 'song', visible: true, canEnterVinyl: true, searchOpen: false, artistSearchOpen: false},
-        fullWindowPageOpen: false, immersiveSurfaceOpen: false, vinylVideoFullscreen: false, androidHost: false
+        fullWindowPageOpen: false, immersiveSurfaceOpen: false, androidHost: false, desktopPresentation: false
     };
-    const context = {win, worldStack: {current: 'Vinyl'}, feriaLayer: {open: false, item: null}};
+    const context = {win, worldStack: {current: 'Vinyl'}, feriaLayer: {open: false, item: null}, universeLayer: {active: false}};
     for (const name of ['downloadsLayer', 'extensionsLayer', 'updateLayer', 'historyStatsLayer', 'syncCenterLayer', 'yourFeriaLayer'])
         context[name] = {active: false};
+    Object.defineProperty(win, 'vinylWorldFront', {get: () => frontBinding.runInNewContext(context)});
+    Object.defineProperty(win, 'vinylVideoViewActive', {get: () => videoBinding.runInNewContext(context)});
     Object.defineProperty(win, 'vinylSongPageOpen', {get: () => songBinding.runInNewContext(context)});
     return {context, win, songOpen: () => win.vinylSongPageOpen, dockVisible: () => taskbarBinding.runInNewContext(context)};
 }
@@ -73,7 +80,7 @@ for (const [name, owner, field] of fullPages) {
     assert.equal(f.songOpen(), true, 'closing ' + name + ' returns to foreground song');
     assert.equal(f.dockVisible(), false);
 }
-for (const flag of ['immersiveSurfaceOpen', 'vinylVideoFullscreen', 'androidHost']) {
+for (const flag of ['immersiveSurfaceOpen', 'androidHost']) {
     const f = fixture(); f.win.vinylWorld.page = 'album'; f.win[flag] = true;
     assert.equal(f.songOpen(), false);
     assert.equal(f.dockVisible(), false, flag + ' retains its pre-existing policy');
@@ -86,8 +93,21 @@ for (const flag of ['immersiveSurfaceOpen', 'vinylVideoFullscreen', 'androidHost
     f.context.feriaLayer.item.hostFullScreenActive = false;
     assert.equal(f.dockVisible(), true);
 }
+{
+    const f = fixture();
+    f.win.vinylWorld.videoViewActive = true;
+    assert.equal(f.win.vinylVideoViewActive, true);
+    assert.equal(f.dockVisible(), false);
+    f.context.worldStack.current = 'Theatre';
+    assert.equal(f.win.vinylVideoViewActive, false, 'background Vinyl video cannot suppress shell navigation');
+    assert.equal(f.dockVisible(), true);
+    f.context.worldStack.current = 'Vinyl';
+    f.win.vinylWorld.videoViewActive = false;
+    assert.equal(f.win.vinylVideoViewActive, false);
+}
+assert.match(visibility[1], /!win\.vinylVideoViewActive/);
 assert.match(visibility[1], /!win\.vinylSongPageOpen/);
-assert.match(taskbar, /onVisibleChanged: if \(!visible\) open = false/);
+assert.match(fs.readFileSync(new URL('../qml/Taskbar.qml', import.meta.url), 'utf8'), /onVisibleChanged:\s*\{\s*if \(!visible\) open = false/);
 const immersive = main.match(/readonly property bool immersiveSurfaceOpen:([\s\S]*?)\r?\n\r?\n/);
 assert.ok(immersive);
 assert.doesNotMatch(immersive[1], /vinylSongPageOpen/, 'song presentation must not suppress the Vinyl root');

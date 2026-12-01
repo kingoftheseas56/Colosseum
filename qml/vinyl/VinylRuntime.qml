@@ -27,14 +27,36 @@ Item {
     property Item blackBrowseBackdrop
     readonly property Item browseBackdrop: blackBrowseBackdrop || backdrop
     property string page: "library"
-    property bool videoFullscreen: false
     property var pendingVideoOpen: null
     readonly property string videoOpenContextKey: JSON.stringify([session.profileScope,session.profileGeneration,session.activeQueueRow ? session.activeQueueRow.queueId : ""])
     onVideoOpenContextKeyChanged: root.cancelPendingVideoOpen(false)
-    readonly property bool videoDisplayed: page==="song" && !!song.pageData && song.pageData.videoShown===true
-    onVideoDisplayedChanged: {
-        if(!videoDisplayed){exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
-        else Qt.callLater(root.revealVideoHud);
+    // Video is one immersive presentation of the current song, never a second window mode.
+    readonly property bool videoDisplayed: page==="song" && !!song.pageData
+        && song.pageData.videoShown===true && !session.ephemeralTrailer && !trailerSurface
+    readonly property bool videoViewActive: videoDisplayed && visible && lifecycleActive
+        && canEnterVinyl && !searchOpen && !artistSearchOpen
+    onVideoViewActiveChanged: {
+        if (videoViewActive) {
+            videoReturnFocus = Window.window ? Window.window.activeFocusItem : null;
+            revealVideoHud();
+            Qt.callLater(function() {
+                if (root && root.videoViewActive) song.forceActiveFocus(Qt.ShortcutFocusReason);
+            });
+        } else {
+            videoHudVisible = true;
+            videoHudTimer.stop();
+            var previous = videoReturnFocus;
+            videoReturnFocus = null;
+            Qt.callLater(function() {
+                if (!root || root.videoViewActive || !root.visible || !root.lifecycleActive
+                        || root.page !== "song" || root.searchOpen || root.artistSearchOpen) return;
+                if (previous && previous.visible && previous.enabled)
+                    previous.forceActiveFocus(Qt.BacktabFocusReason);
+                else if (root.fullWindowDetail && songTitle.visible)
+                    songTitle.backItem.focusControl(Qt.BacktabFocusReason);
+                else song.focusBackControl();
+            });
+        }
     }
     property bool videoHudVisible: true
     property var videoReturnFocus: null
@@ -317,7 +339,7 @@ Item {
             hudOpen = false;
             revealVideoHud();
         }
-        else {root.cancelPendingVideoOpen(true);exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
+        else {root.cancelPendingVideoOpen(true);videoHudVisible=true;videoHudTimer.stop();}
     }
     function cancelPendingVideoOpen(cancelLookup) {
         const pending=pendingVideoOpen;
@@ -359,66 +381,43 @@ Item {
         while(focused){if(focused===item)return true;focused=focused.parent;}
         return false;
     }
-    function videoShortcutAllowed() {
-        var focused=Window.window ? Window.window.activeFocusItem : null;
-        return (!focused || typeof focused.cursorPosition!=="number") && (!focused || focusInside(root));
-    }
+    // Match Theatre's 1.8s playing / 4.5s paused or buffering idle policy.
+    readonly property bool videoHudHeld: session.paused || !session.loaded || session.videoBusy
+        || bar.scrubbing || videoHudHover.hovered || focusInside(bar)
+        || queuePanel.opened || playlistPicker.opened
     function revealVideoHud() {
-        videoHudVisible=true;
-        if(videoFullscreen && videoDisplayed && visible && lifecycleActive && !searchOpen
-                && !session.paused && !videoHudHover.hovered && !focusInside(bar))videoHudTimer.restart();
+        videoHudVisible = true;
+        if (videoViewActive) videoHudTimer.restart();
         else videoHudTimer.stop();
-    }
-    function toggleVideoFullscreen() {
-        if(videoFullscreen){exitVideoFullscreen();return;}
-        if(!videoDisplayed)return;
-        videoReturnFocus=Window.window ? Window.window.activeFocusItem : null;
-        videoFullscreen=true;revealVideoHud();
-        Qt.callLater(function(){if(root.videoFullscreen)song.forceActiveFocus(Qt.ShortcutFocusReason);});
-    }
-    function exitVideoFullscreen() {
-        if(!videoFullscreen)return;
-        videoFullscreen=false;revealVideoHud();
-        var previous=videoReturnFocus;videoReturnFocus=null;
-        Qt.callLater(function(){
-            if(!root.visible || !root.lifecycleActive || root.page!=="song")return;
-            try{if(previous && previous.visible && previous.enabled){previous.forceActiveFocus(Qt.BacktabFocusReason);return;}}catch(error){}
-            if (root.fullWindowDetail && songTitle.visible) songTitle.backItem.focusControl(Qt.BacktabFocusReason);
-            else song.focusBackControl();
-        });
     }
     Timer {
         id: videoHudTimer
-        interval: 2500
-        running: root.videoFullscreen && root.videoDisplayed && root.visible && root.lifecycleActive && !root.searchOpen
-            && root.videoHudVisible && !session.paused
-            && !videoHudHover.hovered && !root.focusInside(bar)
-        onTriggered: if(root.videoFullscreen)root.videoHudVisible=false
-    }
-    Shortcut {
-        sequence: "F"
-        enabled: root.visible && root.lifecycleActive && root.videoDisplayed
-            && !root.searchOpen && root.videoShortcutAllowed()
-        onActivated: root.toggleVideoFullscreen()
+        interval: session.paused || !session.loaded || session.videoBusy ? 4500 : 1800
+        onTriggered: {
+            if (!root.videoViewActive) return;
+            if (root.videoHudHeld) restart();
+            else root.videoHudVisible = false;
+        }
     }
     Connections {
         target: root
-        function onPageChanged(){root.pendingMixPlay=null;root.cancelPendingVideoOpen(true);if(root.page!=="song")root.exitVideoFullscreen();}
-        function onSearchOpenChanged(){if(root.searchOpen){root.cancelPendingVideoOpen(true);root.exitVideoFullscreen();}else if(root.videoDisplayed)root.revealVideoHud();}
+        function onPageChanged(){root.pendingMixPlay=null;root.cancelPendingVideoOpen(true);}
+        function onSearchOpenChanged(){if(root.searchOpen)root.cancelPendingVideoOpen(true);}
         function onArtistSearchOpenChanged(){if(root.artistSearchOpen)root.cancelPendingVideoOpen(true);}
         function onVisibleChanged(){if(!root.visible)root.cancelPendingVideoOpen(true);}
         function onCanEnterVinylChanged(){if(!root.canEnterVinyl)root.cancelPendingVideoOpen(true);}
     }
     Connections {
         target: session
-        function onVideoShownChanged(){root.finishPendingVideoOpen();if(!session.videoShown)root.exitVideoFullscreen();}
-        function onVideoBusyChanged(){root.finishPendingVideoOpen();}
+        function onVideoShownChanged(){root.finishPendingVideoOpen();}
+        function onVideoBusyChanged(){root.finishPendingVideoOpen();if(root.videoViewActive)root.revealVideoHud();}
         function onErrorChanged(){
             if(session.error && root.pendingVideoOpen && root.pendingVideoOpen.startsPlayback)
                 root.cancelPendingVideoOpen(false);
         }
-        function onPausedChanged(){if(root.videoDisplayed)root.revealVideoHud();}
-        function onProfileGenerationChanged(){root.cancelPendingVideoOpen(false);root.exitVideoFullscreen();}
+        function onPausedChanged(){if(root.videoViewActive)root.revealVideoHud();}
+        function onLoadedChanged(){if(root.videoViewActive)root.revealVideoHud();}
+        function onProfileGenerationChanged(){root.cancelPendingVideoOpen(false);}
     }
     function enterDiscoverSearch(online,modeToggle) {
         if(searchOpen) return;
@@ -886,10 +885,11 @@ Item {
             recommendations.refillHomeRadio(root.queuedAudioIds());
     }
     function goBack() {
+        // Back and Escape use precisely the same audio handoff as the camera button.
+        if (videoViewActive) { requestHudVideo(); return true; }
         if (albumSourcesOpen) return albumSources.item.requestEscape();
         if(pendingDiscoverItem) {root.cancelDiscoverItem();return true;}
         root.cancelPendingVideoOpen(true);
-        if(videoFullscreen){exitVideoFullscreen();return true;}
         if (openingAlbum) {
             const origin = pendingAlbumRoute;
             pendingAlbumRoute = null;
@@ -997,7 +997,7 @@ Item {
         if (event.accepted) root.detailTitleBar.backItem.focusControl(Qt.TabFocusReason);
     }
     Keys.onPressed: event => {
-        if(root.videoDisplayed)root.revealVideoHud();
+        if(root.videoViewActive)root.revealVideoHud();
         if (!world || !(root.activeFocus || world.activeFocus || (root.fullWindowDetail && root.detailView.activeFocus))
                 || [Qt.Key_Up,Qt.Key_Down,Qt.Key_Left,Qt.Key_Right].indexOf(event.key)<0) return;
         if (root.openingAlbum) return;
@@ -1163,10 +1163,10 @@ Item {
         onAccepted: root.importLocalFiles([String(selectedFolder)])
         onRejected: root.parkFocus()
     }
-    VinylBackdrop {id:vinylBackdrop;anchors.fill:parent;visible:root.detailBackdrop || !root.browseBackdrop;source:root.openingAlbum ? "" : root.page==="song" ? song.pageData.playingEdition.cover : root.page==="album" ? session.shownEdition.cover : ""}
+    VinylBackdrop {id:vinylBackdrop;anchors.fill:parent;visible:!root.videoViewActive && (root.detailBackdrop || !root.browseBackdrop);source:root.openingAlbum ? "" : root.page==="song" ? song.pageData.playingEdition.cover : root.page==="album" ? session.shownEdition.cover : ""}
     TopBar {
         id:top;objectName:root.browsingShell ? "" : "vinylTopBar"
-        visible: !root.browsingShell && !root.fullWindowDetail && !root.videoFullscreen
+        visible: !root.browsingShell && !root.fullWindowDetail && !root.videoViewActive
         anchors {left:parent.left;right:parent.right;top:parent.top;margins:theme.margin}
         backdrop:root.chromeBackdrop;activeMedium:"Vinyl";lifecycleActive:root.lifecycleActive
         onAccountClicked:(anchorRight,anchorBottom)=>root.accountClicked(anchorRight,anchorBottom)
@@ -1249,7 +1249,7 @@ Item {
         width: root.width
         z: 40
         inlineWindowControls: true
-        visible: root.fullWindowDetail && !root.videoFullscreen && (!root.searchOpen || root.openingAlbum)
+        visible: root.fullWindowDetail && !root.videoViewActive && (!root.searchOpen || root.openingAlbum)
         backLabel: root.detailBackLabel
         world: "Vinyl"
         onBackRequested: {
@@ -1309,18 +1309,16 @@ Item {
         }
     }
     VinylSongPage {
-        id:song;x:0;y:root.fullWindowDetails || root.videoFullscreen ? 0 : top.y+top.height+24;width:parent.width
+        id:song;x:0;y:root.fullWindowDetails || root.videoViewActive ? 0 : top.y+top.height+24;width:parent.width
         // Keep the reader above the tall song HUD even while another route compacts it.
-        readonly property real playerInset: root.videoFullscreen ? 0 : root.playerBottomMargin + bar.songHeight + root.playerContentGap
+        readonly property real playerInset: root.videoViewActive ? 0 : root.playerBottomMargin + bar.songHeight + root.playerContentGap
         height: root.fullWindowDetails ? root.height : Math.max(0, root.height - playerInset - y)
         contentBottomInset: root.fullWindowDetails ? playerInset : 0
-        titleBarHeight: root.fullWindowDetails && !root.videoFullscreen ? songTitle.height : 0
+        titleBarHeight: root.fullWindowDetails && !root.videoViewActive ? songTitle.height : 0
         titleActionsHost: titleBarHeight > 0 ? songTitle.pageActionsHost : null
         visible:root.canEnterVinyl && root.detailView===song;pageData:root.browsingSong && !browseSong.isCurrent ? browseSong : session;browseMode:root.browsingSong && !browseSong.isCurrent;artistNavigationEnabled:true
-        videoFullscreen: root.videoFullscreen
-        videoControlsVisible: !root.videoFullscreen || root.videoHudVisible
-        onVideoFullscreenRequested: root.toggleVideoFullscreen()
-        onVideoInteraction: if(root.videoDisplayed)root.revealVideoHud()
+        videoControlsVisible: !root.videoViewActive || root.videoHudVisible
+        onVideoInteraction: if(root.videoViewActive)root.revealVideoHud()
         backLabel:"Back";onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
         onPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
         onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(song.albumRef.external){if(song.albumRef.browseId.length)root.openAlbum(song.albumRef.browseId);return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
@@ -1353,11 +1351,12 @@ Item {
         y: root.contentBottom - height
         width: 24; height: 24
         running: visible
-        visible: (!!root.pendingDiscoverItem && !root.hudPendingSong) || (!!root.pendingAlbumRoute && !!root.pendingAlbumRoute.homeAction
-            && session.browsing && session.browseOperation === "album")
+        visible: !root.videoViewActive && ((!!root.pendingDiscoverItem && !root.hudPendingSong) || (!!root.pendingAlbumRoute && !!root.pendingAlbumRoute.homeAction
+            && session.browsing && session.browseOperation === "album"))
     }
     Row {
         z: root.searchOpen && session.browseError ? searchLayer.z + 1 : 0
+        visible: !root.videoViewActive
         objectName:"vinylStatusRow";x:root.footerLeft;y:root.contentBottom+8;width:parent.width-x-theme.margin;spacing:12
         ProgressBar {
             id: importProgress
@@ -1457,7 +1456,7 @@ Item {
         }
         visible: root.canEnterVinyl && !session.ephemeralTrailer && (!slim || (root.hudAtShell ? root.hudHasLoadedMedia : root.hudHasMedia))
             && opacity > 0.01
-        opacity: slim ? 1 - dockProgress : root.videoFullscreen && root.videoDisplayed && !root.videoHudVisible ? 0 : 1
+        opacity: slim ? 1 - dockProgress : root.videoViewActive && !root.videoHudVisible ? 0 : 1
         enabled: visible && (!slim || root.hudOpen)
         Behavior on opacity {
             enabled: !bar.slim
@@ -1468,13 +1467,11 @@ Item {
         page: !root.hudAtShell && root.page === "song" ? "song" : "album"
         shellControls: root.hudAtShell
         pendingSong: root.hudAtShell ? null : root.hudPendingSong
-        videoFullscreen: !root.hudAtShell && root.videoFullscreen
         onMinimiseRequested: viaPointer => root.minimiseHud(viaPointer)
         onVideoRequested: {root.requestHudVideo();}
-        onVideoFullscreenRequested: root.toggleVideoFullscreen()
         HoverHandler {
             id: videoHudHover
-            onHoveredChanged: if(hovered && root.videoDisplayed)root.revealVideoHud()
+            onHoveredChanged: if(root.videoViewActive)root.revealVideoHud()
         }
         songPageData:root.page==="song" ? song.pageData : session
         showSongPlay:root.page==="song" && root.browsingSong && !browseSong.isCurrent

@@ -9,9 +9,7 @@ Item {
     property bool artistNavigationEnabled: false
     property string backLabel: "Back"
     property bool browseMode: false
-    property bool videoFullscreen: false
     property bool videoControlsVisible: true
-    signal videoFullscreenRequested()
     signal videoInteraction()
     signal playRequested()
     signal artistRequested(string name)
@@ -48,7 +46,6 @@ Item {
     readonly property real metadataGap: 10
     readonly property real coverTop: stackedReaders ? artworkTop
         : headerBottom + Math.max(0, (stageBottom - headerBottom - cardHeight - metadataGap - songMetadata.implicitHeight) / 2)
-    readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - titleBarHeight, width * 9 / 16))
     readonly property real readingTop: stackedReaders
         ? room.y + room.height + 46
         : artworkTop + readerToolsTop + 42
@@ -79,49 +76,90 @@ Item {
     Theme {
         id: theme
     }
+    // The native renderer keeps one stable, full-window surface. Its own aspect
+    // policy fits the picture; only the video, never application chrome, letterboxes.
     Rectangle {
         objectName: "vinylSongVideoStage"
-        width: parent.width
-        height: root.viewportHeight
+        anchors.fill: parent
         visible: root.videoShown
         color: "#000000"
+        z: 9
+    }
+    Item {
+        id: videoFrame
+        objectName: "vinylSongVideoFrame"
+        anchors.fill: parent
+        visible: root.videoShown
+        z: 10
+        MouseArea {
+            objectName: "vinylSongVideoPointer"
+            anchors.fill: parent
+            z: 1000
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton
+            cursorShape: root.videoControlsVisible ? Qt.ArrowCursor : Qt.BlankCursor
+            onEntered: root.videoInteraction()
+            onPositionChanged: root.videoInteraction()
+            onClicked: root.videoInteraction()
+            onDoubleClicked: root.videoInteraction()
+        }
+    }
+    // Theatre's top placement and fading scrim, with only Vinyl's Back and title.
+    Item {
+        id: videoHud
+        objectName: "vinylVideoTopHud"
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: 112
+        z: 20
+        opacity: root.videoShown && root.videoControlsVisible ? 1 : 0
+        visible: root.videoShown && opacity > 0.01
+        enabled: root.videoControlsVisible
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.60) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
+        Text {
+            objectName: "vinylVideoHudTitle"
+            x: backAction.x + backAction.width + 14
+            y: backAction.y + (backAction.height - height) / 2
+            width: Math.max(0, parent.width - x - (root.width < 680 ? 16 : 28))
+            text: root.songTitle
+            elide: Text.ElideRight
+            color: "#ffffff"
+            font.family: theme.ui
+            font.pixelSize: root.width < 680 ? 16 : 19
+            font.weight: Font.DemiBold
+        }
     }
     BackAction {
         focusOnPointer: false
-        visible: root.titleBarHeight === 0 && opacity > 0.01
-        enabled: visible
-        opacity: root.videoFullscreen && root.videoShown && !root.videoControlsVisible ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: 140 } }
         id: backAction
-        objectName: root.titleBarHeight === 0 ? "vinylSongBack" : ""
-        x: root.videoShown ? 12 : theme.margin
-        y: root.videoShown ? root.titleBarHeight + (root.viewportHeight - root.titleBarHeight - root.videoFrameHeight) / 2 + 12 : 4
-        z: root.videoShown ? 20 : 0
+        parent: root.videoShown ? videoHud : root
+        visible: root.videoShown || root.titleBarHeight === 0
+        enabled: visible && (!root.videoShown || root.videoControlsVisible)
+        objectName: root.videoShown || root.titleBarHeight === 0 ? "vinylSongBack" : ""
+        x: root.videoShown ? (root.width < 680 ? 16 : 28) : theme.margin
+        y: root.videoShown ? (root.width < 680 ? 12 : 18) : 4
+        z: root.videoShown ? 1 : 0
         label: root.backLabel
         width: Math.max(92, implicitWidth)
         height: 44
         Keys.onReturnPressed: root.backRequested()
         Keys.onEnterPressed: root.backRequested()
         onTriggered: root.backRequested()
-        Rectangle {
-            objectName: "vinylSongBackScrim"
-            anchors.fill: parent
-            visible: root.videoShown
-            z: -1
-            radius: 10
-            color: "#b3000000"
-        }
     }
     VinylSongActionMenu {
         id: songActions
         objectName: "vinylSongPageActions"
-        x: root.width - width - (root.videoShown ? 12 : theme.margin)
-        y: root.videoShown ? backAction.y : root.titleBarHeight + (root.width < 560 ? 56 : 9)
+        x: root.width - width - theme.margin
+        y: root.titleBarHeight + (root.width < 560 ? 56 : 9)
         z: 20
-        opacity: root.videoFullscreen && root.videoShown && !root.videoControlsVisible ? 0 : 1
-        visible: opacity > 0.01
+        visible: !root.videoShown
         enabled: visible
-        Behavior on opacity { NumberAnimation { duration: 140 } }
         playHost: browsePlayHost
         playlistHost: songPlaylistHost
         // Download and Like live on the full player bar; credits are not shown here.
@@ -134,9 +172,7 @@ Item {
         showPlay: root.browseMode
         showReaderTools: true
         showLyricsTools: !root.videoShown
-        videoFullscreen: root.videoFullscreen
         onPlayRequested: root.playRequested()
-        onVideoFullscreenRequested: { root.videoInteraction(); root.videoFullscreenRequested(); }
         onVideoRequested: { root.videoInteraction(); root.pageData.toggleVideo(); }
     }
     Row {
@@ -164,20 +200,17 @@ Item {
     Item {
         id: room
         width: parent.width
-        visible: !(root.videoFullscreen && root.videoShown)
-        height: root.videoShown ? root.videoFrameHeight
-            : root.stackedReaders ? poster.y + poster.height + root.metadataGap + songMetadata.height + 8
+        visible: !root.videoShown
+        height: root.stackedReaders ? poster.y + poster.height + root.metadataGap + songMetadata.height + 8
             : root.viewportHeight
-        y: root.videoShown ? root.titleBarHeight + (root.viewportHeight - root.titleBarHeight - height) / 2
-            : 0
+        y: 0
         Item {
             id: poster
             objectName: "vinylSongPoster"
             x: (root.width - width) / 2
-            y: root.videoShown ? 0 : root.coverTop
-            width: root.videoShown ? root.videoFrameHeight * 16 / 9
-                : root.cardHeight * (root.pageData.playingEdition.id === "mounamela" ? 0.667 : 1)
-            height: root.videoShown ? root.videoFrameHeight : root.cardHeight
+            y: root.coverTop
+            width: root.cardHeight * (root.pageData.playingEdition.id === "mounamela" ? 0.667 : 1)
+            height: root.cardHeight
             Rectangle {
                 anchors.fill: parent
                 radius: 18
@@ -220,30 +253,6 @@ Item {
                     width: 32; height: 32
                     running: parent.visible
                     palette.dark: "#ffffff"
-                }
-            }
-            Item {
-                id: videoFrame
-                objectName: "vinylSongVideoFrame"
-                anchors.fill: parent
-                visible: root.videoShown
-                Rectangle {
-                    anchors.fill: parent
-                    color: "#000000"
-                }
-                MouseArea {
-                    objectName: "vinylSongVideoPointer"
-                    anchors.fill: parent
-                    z: 1000
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton
-                    onEntered: root.videoInteraction()
-                    onPositionChanged: root.videoInteraction()
-                    onClicked: root.videoInteraction()
-                    onDoubleClicked: {
-                        root.videoInteraction()
-                        root.videoFullscreenRequested()
-                    }
                 }
             }
             Column {
@@ -367,17 +376,6 @@ Item {
             inlineAttribution: false
             visible: root.lyricsShown && !root.videoShown
                 && (pageData.activeNoteLine >= 0 || notesColumn.hasAutomaticNote) && width > 0
-        }
-    }
-    states: State {
-        name: "videoFullscreen"
-        when: root.videoFullscreen && root.videoShown
-        ParentChange {
-            target: videoFrame
-            parent: root
-        }
-        PropertyChanges {
-            videoFrame.z: 10
         }
     }
 

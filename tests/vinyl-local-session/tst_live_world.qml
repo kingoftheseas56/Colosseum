@@ -716,7 +716,8 @@ TestCase {
             "Item { id: win; anchors.fill: parent",
             "property var vinylWorld: null; property bool vinylEnabled: true; property bool vinylProfileActive: true",
             "property int vinylShellGeneration: 1; property var pendingUniverseVinyl: null; property var pendingVinylResume: null",
-            "property bool immersiveSurfaceOpen: false; property bool vinylVideoFullscreen: false",
+            "property bool immersiveSurfaceOpen: false",
+            prop(main.includes("readonly property bool vinylVideoViewActive:") ? "vinylVideoViewActive" : "vinylVideoFullscreen"),
             "property bool androidHost: false; property bool desktopPresentation: true",
             "property alias currentWorld: worldStack.current; property alias parkedLayer: universeLayer",
             "property alias trailer: universeTrailer; property alias dock: taskbar; property alias hudHost: shellVinylHud",
@@ -821,11 +822,21 @@ TestCase {
         verify(!world.session.paused,"Back leaves music playing");
     }
 
-    function test_universeClipVideoUsesExactSong() {
+    function test_universeClipVideoUsesExactSong_data() { return [{tag:"back",escape:false},{tag:"escape",escape:true}]; }
+    function test_universeClipVideoUsesExactSong(data) {
         seed(3);verify(world.worldData.canEnterVinyl);
+        var shell=universeShellFixture("AnimeUniversePage.qml");
+        verify(shell !== null);
+        shell.vinylWorld=world;world.parent=shell;
+        world.shellHudHost=shell.hudHost;
+        world.shellHudOutsideWorld=Qt.binding(()=>shell.outsideVinyl);
+        world.lifecycleActive=Qt.binding(()=>shell.currentWorld==="Vinyl");
+        world.visible=Qt.binding(()=>shell.currentWorld==="Vinyl");
+        world.shellHudButton=shell.dock.vinylHudButton;
+        world.shellDockRight=Qt.binding(()=>shell.dock.visible ? shell.dock.leftEdge+shell.dock.closedWidth : 0);
+        world.shellDockBottomExtent=Qt.binding(()=>shell.dock.visible ? shell.dock.bottomGap+shell.dock.closedSize : 0);
+        world.externalDetailBackRequested.connect(()=>shell.restoreUniverseFromVinyl());
         var entry=Anime.profiles["Attack on Titan"].openings[0];
-        var target=UniverseAudio.vinylItem(Object.assign({},entry,
-            {cover:String(Qt.resolvedUrl("../../assets/universes/"+entry.cover))}));
         var transport=createTemporaryObject(videoSourceFactory,test);
         verify(transport!==null);
         var audioPath=BridgeFixtures.createIdentityAudio();
@@ -837,15 +848,24 @@ TestCase {
                 transport.reply(lane,id,{trackId:value,url:audioUrl,headers:{},provider:"local"},"");
             });
             // Deliberately provide no catalogue video match. Curated footage is exact.
-            if(lane==="video-stream")video={id:id,operation:operation,trackId:value,videoId:options.videoId};
+            if(lane==="video-stream" && operation==="resolveFallback")Qt.callLater(function(){
+                transport.reply(lane,id,{trackId:value,url:audioUrl,headers:{},provider:"local"},"");
+            });
+            else if(lane==="video-stream")video={id:id,operation:operation,trackId:value,videoId:options.videoId};
         });
         world.session.source=transport;
-        world.activateItem(target);
+        shell.page.activate(Object.assign({},entry,{cover:String(Qt.resolvedUrl("../../assets/universes/"+entry.cover))}));
+        tryCompare(world,"page","song");
         tryCompare(world.session,"loaded",true,10000);
         compare(world.session.playingTrack.id,"ytm:song:"+entry.videoId);
         compare(video,null,"Audio opens before any video choice");
         var camera=item("vinylBarVideo");
         verify(camera && camera.visible);
+        // Retain handles to the actual visible song chrome, including window verbs.
+        var titleChrome=findChild(world,"titlePageBar");
+        verify(titleChrome && titleChrome.visible);
+        var chrome=["titleBarSearch","titleBarWindowMinimize","titleBarWindowFullscreen","titleBarWindowQuit"].map(n=>findChild(titleChrome,n));
+        for (var control of chrome) verify(control && control.visible,"Audio page owns visible application chrome");
         tryCompare(camera,"enabled",true);
         world.session.videoSurface=null; // synthetic renderer completion, never fetch a remote video
         mouseClick(camera);
@@ -868,6 +888,18 @@ TestCase {
         var frame=item("vinylSongVideoFrame");
         var bar=item("vinylPlayerBar");
         tryVerify(()=>frame && frame.visible && bar && bar.visible && bar.opacity>0.01);
+        // Exact user complaint: no second mode, full canvas, no application chrome.
+        compare(frame.mapToItem(shell,0,0),Qt.point(0,0));
+        compare(frame.width,shell.width);
+        compare(frame.height,shell.height,"Video renderer must cover the entire window, including the audio HUD's former inset");
+        for (var control of chrome) verify(!control.visible,"Application window verbs and Search must disappear");
+        verify(!shell.dock.visible && !shell.parkedLayer.visible && !shell.trailer.visible);
+        var expand=findChild(world,"vinylBarFullscreen");
+        verify(!expand || !expand.visible,"No separate expand/collapse button");
+        var topHud=findChild(world,"vinylVideoTopHud");
+        tryVerify(()=>topHud && topHud.visible && topHud.opacity>0.99,2000,"Top HUD appears on video entry");
+        var title=findChild(world,"vinylVideoHudTitle");
+        compare(title.text,world.session.playingTrack.title);
         function onScreen(control) {
             verify(control && control.visible && control.opacity>0.01);
             var p=control.mapToItem(world,0,0);
@@ -881,6 +913,28 @@ TestCase {
         tryCompare(world.session,"paused",!wasPaused);
         mouseClick(item("vinylBarPlay"));
         tryCompare(world.session,"paused",wasPaused);
+        verify(!wasPaused);
+        var pointer=findChild(world,"vinylSongVideoPointer");
+        mouseMove(pointer,frame.width/2,frame.height/2);
+        tryVerify(()=>!topHud.visible && !bar.visible,5000,"Playing video auto-hides BOTH HUDs on idle");
+        mouseMove(pointer,frame.width/2+32,frame.height/2);
+        tryVerify(()=>topHud.visible && topHud.opacity>0.99 && bar.visible && bar.opacity>0.99,2000,"Mouse movement wakes both HUDs");
+        // A keyboard event must also reveal the HUDs.
+        tryVerify(()=>!topHud.visible && !bar.visible,5000);
+        keyClick(Qt.Key_Up);
+        tryVerify(()=>topHud.visible && bar.visible,2000);
+        var songId=world.session.playingTrack.id,occurrence=world.session.activeQueueRow.queueId;
+        var back=findChild(topHud,"vinylSongBack");
+        verify(back && back.visible);
+        if(data.escape) keyClick(Qt.Key_Escape); else mouseClick(back);
+        tryCompare(world.session,"videoShown",false,5000);
+        tryCompare(world,"page","song");
+        tryCompare(world.session,"loaded",true,10000);
+        compare(world.session.playingTrack.id,songId);
+        compare(world.session.activeQueueRow.queueId,occurrence);
+        verify(!world.session.paused);
+        for (var control of chrome) verify(control.visible,"Audio page restores its chrome");
+        verify(!topHud.visible && !frame.visible);
     }
     function test_browsedAlbumBackRestoresOriginal(){
         seed(3);world.session.shownEdition=world.session.normalize(record(0));world.page="album";

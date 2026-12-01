@@ -113,24 +113,8 @@ Window {
         && !yourFeriaLayer.active && !feriaLayer.open
     readonly property bool vinylSongPageOpen: win.vinylWorldFront
         && win.vinylWorld.page === "song" && win.vinylWorld.canEnterVinyl
-    readonly property bool vinylVideoFullscreen: !!win.vinylWorld && worldStack.current === "Vinyl"
-        && win.vinylWorld.videoFullscreen === true
-    property var vinylVideoReturnWindowed: null
-    onVinylVideoFullscreenChanged: {
-        if (vinylVideoFullscreen && vinylVideoReturnWindowed === null && typeof WindowMode !== "undefined")
-            vinylVideoReturnWindowed = WindowMode.shellWindowed
-        win.syncVinylVideoWindowMode()
-    }
-    function syncVinylVideoWindowMode() {
-        if (typeof WindowMode === "undefined" || fullscreenTransition.transitioning) return
-        var wanted = vinylVideoFullscreen ? false : vinylVideoReturnWindowed
-        if (wanted === null) return
-        if (WindowMode.shellWindowed !== wanted) {
-            win.toggleFullscreenShell()
-            return
-        }
-        if (!vinylVideoFullscreen) vinylVideoReturnWindowed = null
-    }
+    readonly property bool vinylVideoViewActive: win.vinylWorldFront
+        && win.vinylWorld.videoViewActive === true
     property var pendingVinylResume: null
     property var pendingUniverseVinyl: null
     property int vinylResumeSerial: 0
@@ -463,8 +447,7 @@ Window {
         sequences: ["F11"]
         icon: "fullscreen.svg"
         onTriggered: {
-            if (win.vinylVideoFullscreen) win.vinylWorld.exitVideoFullscreen()
-            else win.toggleFullscreenShell()
+            if (!win.vinylVideoViewActive) win.toggleFullscreenShell()
         }
     }
     KeyboardCommand {
@@ -1528,7 +1511,7 @@ Window {
     }
     Shortcut {
         sequences: escapeCommand.sequences
-        enabled: !win.vinylVideoFullscreen
+        enabled: !win.vinylVideoViewActive
             && !(feriaLayer.open && feriaLayer.item && feriaLayer.item.hostFullScreenActive)
         onActivated: escapeCommand.invoke("shortcut")
     }
@@ -4963,7 +4946,7 @@ Window {
         // nothing visually; the object and its caches stay alive, so returning from the player
         // re-shows instantly with no re-fetch. (2026-07-29 render-load diet.)
         visible: !win.immersiveSurfaceOpen
-            && !win.vinylVideoFullscreen
+            && !win.vinylVideoViewActive
         // Glass composites over the default or chosen wallpaper in `wall`.
         Image {
             anchors.fill: parent
@@ -5993,7 +5976,7 @@ Window {
         accountFlyout: accountFlyout
         wall: wall
         escapeCommand: escapeCommand
-        fullWindowPageOpen: win.fullWindowPageOpen
+        fullWindowPageOpen: win.fullWindowPageOpen || win.vinylVideoViewActive
     }
 
     Loader {
@@ -7647,7 +7630,7 @@ Window {
         onFeedbackClicked: win.openFeedback()
         visible: !win.immersiveSurfaceOpen
             && !win.vinylSongPageOpen
-            && !win.vinylVideoFullscreen
+            && !win.vinylVideoViewActive
             && (!win.androidHost || win.desktopPresentation)
             && !(feriaLayer.open && feriaLayer.item && feriaLayer.item.hostFullScreenActive)
             && !(universeLayer.active
@@ -8176,7 +8159,6 @@ Window {
         // shield animates and holds a 250ms settle timer, so a get-state fired straight
         // after F11 reads the OLD window state and reports a phantom failure.
         objectName: "fullscreenTransition"
-        onTransitioningChanged: if (!transitioning) win.syncVinylVideoWindowMode()
         anchors.fill: parent
         onApplyRequested: WindowMode.toggleShellMode(win)
     }

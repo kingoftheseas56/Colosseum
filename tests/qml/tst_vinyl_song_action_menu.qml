@@ -146,19 +146,18 @@ Item {
     }
 
     SignalSpy { id: playSpy; target: control; signalName: "playRequested" }
-    SignalSpy { id: fullscreenSpy; target: control; signalName: "videoFullscreenRequested" }
     TestCase {
         name: "VinylSongActionMenu"
         when: windowShown
         function action(name) { return findChild(control,name) }
         function init() {
             control.songData=viewedSong;control.showPlay=true;control.showLyricsTools=true;control.showReaderTools=true;
-            control.collectionHost=null;control.personalHost=null;control.playlistHost=null;control.videoFullscreen=false;
+            control.collectionHost=null;control.personalHost=null;control.playlistHost=null;
             viewedTrack.available=true;viewedSong.saved=false;viewedSong.toggles=0;viewedSong.playlists=0;
             viewedSong.canDownloadPlayingSong=false;viewedSong.downloadedPlayingSong=false;viewedSong.downloadCalls=0;
             viewedSong.personalEnabled=true;viewedSong.lyricsShown=false;viewedSong.autoNotes=false;viewedSong.manualNoteLine=-1;
             viewedSong.videoShown=false;otherSong.toggles=0;otherSong.playlists=0;
-            playSpy.clear();fullscreenSpy.clear();
+            playSpy.clear();
         }
         function test_viewedPersonalActionsRemainSeparateFromPlayback() {
             action("vinylSongSave").activate();compare(viewedSong.toggles,1);compare(playingSong.toggles,0);
@@ -210,11 +209,11 @@ Item {
             compare(action("vinylSongNext"),null);compare(action("vinylSongQueue"),null);
             compare(action("vinylSongTorrent"),null);compare(action("vinylBarVideo"),null);
         }
-        function test_noCreditsAndFullscreenSignals() {
+        function test_noCreditsOrFullscreenAction() {
             compare(action("vinylBarCredits"),null);
-            verify(!action("vinylBarFullscreen").visible);viewedSong.videoShown=true;verify(action("vinylBarFullscreen").visible);
-            action("vinylBarFullscreen").activate();compare(fullscreenSpy.count,1);
-            control.videoFullscreen=true;compare(action("vinylBarFullscreen").accessibleName,"Exit fullscreen");
+            compare(action("vinylBarFullscreen"),null);
+            viewedSong.videoShown=true;
+            compare(action("vinylBarFullscreen"),null);
         }
         function test_hostsSeparateSingleActionInstances() {
             const collection=Qt.createQmlObject('import QtQuick; Item { x:20; y:20 }',scene);

@@ -20,7 +20,6 @@ TestCase {
             width: 1280; height: 720; visible: true
             property alias pageData: playback
             property string page: "song"
-            property bool videoFullscreen: false
             property bool ready: true
             property bool browsingSong: true
             property int videoRoutes: 0
@@ -38,12 +37,10 @@ TestCase {
             Vinyl.VinylSongPage {
                 id: songPage
                 anchors.fill: parent
-                anchors.bottomMargin: hud.height + 12
+                anchors.bottomMargin: songPage.videoShown ? 0 : hud.height + 12
                 pageData: hudWindow.browsingSong ? hud.songData : playback
                 browseMode: hudWindow.browsingSong && hud.showSongPlay
                 visible: hudWindow.page === "song"
-                videoFullscreen: hudWindow.videoFullscreen
-                onVideoFullscreenRequested: hudWindow.videoFullscreen = !hudWindow.videoFullscreen
                 onPlayRequested: hud.selectedSongPlayRequested()
             }
             Vinyl.VinylPlayerBar {
@@ -53,7 +50,6 @@ TestCase {
                 pageData: playback
                 page: hudWindow.page
                 backdrop: backdrop
-                videoFullscreen: hudWindow.videoFullscreen
                 onVideoRequested: {
                     hudWindow.browsingSong=false;
                     hudWindow.page="song";
@@ -61,7 +57,6 @@ TestCase {
                     hudWindow.videoTargetTitle=playback.playingTrack.title;
                     playback.toggleVideo();
                 }
-                onVideoFullscreenRequested: hudWindow.videoFullscreen = !hudWindow.videoFullscreen
             }
         }
     }
@@ -150,23 +145,14 @@ TestCase {
         compare(playSpy.count,1);verify(empty.paused);
         verify(!item("vinylBarSeek").enabled);
     }
-    function test_fullscreenControlSignalsWithoutChangingPlayback() {
+    function test_videoHasNoSecondModeControl() {
         viewed.videoShown=true;
         var owner=bar.pageData, position=owner.position, paused=owner.paused;
-        verify(item("vinylBarFullscreen").visible);
-        compare(item("vinylBarFullscreen").accessibleName,"Enter fullscreen");
-        waitForRendering(host.contentItem);
-        mouseClick(item("vinylBarFullscreen"));
-        compare(host.videoFullscreen,true);
-        compare(bar.videoFullscreen,true);
-        compare(item("vinylBarFullscreen").accessibleName,"Exit fullscreen");
-        mouseClick(item("vinylBarFullscreen"));
-        compare(host.videoFullscreen,false);
-        compare(owner.position,position);
-        compare(owner.paused,paused);
-        compare(bar.songData,viewed);
-        compare(bar.pageData,owner);
+        compare(item("vinylBarFullscreen"),null);
+        compare(owner.position,position);compare(owner.paused,paused);
+        compare(bar.songData,viewed);compare(bar.pageData,owner);
     }
+
     function test_collectionActionsUseViewedSongAndQueueUsesPlayback() {
         var owner=bar.pageData, key=bar.currentSeekTrackKey;
         waitForRendering(host.contentItem);
@@ -493,19 +479,17 @@ TestCase {
         verify(!item("vinylBarQueue").visible);
         verify(!item("vinylBarVideo").visible);
     }
-    function test_pageVideoToolsFollowAutoHideIncludingFullscreen() {
+    function test_videoHudFollowsAutoHideWithoutSongActions() {
         var page=item("vinylSongPage");
-        viewed.videoShown=true;host.videoFullscreen=true;
+        viewed.videoShown=true;
         page.videoControlsVisible=false;
         tryCompare(item("vinylSongPageActions"),"visible",false);
-        tryCompare(item("vinylSongBack"),"visible",false);
+        tryCompare(item("vinylVideoTopHud"),"visible",false);
         page.videoControlsVisible=true;
-        tryCompare(item("vinylSongPageActions"),"visible",true);
-        tryCompare(item("vinylSongBack"),"visible",true);
-        verify(item("vinylBarFullscreen").visible);
-        item("vinylBarFullscreen").forceActiveFocus();
-        keyClick(Qt.Key_Return);
-        compare(host.videoFullscreen,false);
+        tryCompare(item("vinylVideoTopHud"),"visible",true);
+        verify(!item("vinylSongPageActions").visible);
+        verify(item("vinylSongBack").visible);
+        compare(item("vinylBarFullscreen"),null);
     }
     function test_noSourceSwitchAnywhereOnTheBar() {
         for (const name of ["vinylBarSources","vinylBarYouTube","vinylBarTankorent","vinylBarSourceCapsule","vinylBarSourceError"])

@@ -83,7 +83,7 @@ Item {
                 "Item { id: win",
                 "    property bool immersiveSurfaceOpen: false",
                 "    property bool vinylSongPageOpen: false",
-                "    property bool vinylVideoFullscreen: false",
+                "    property bool vinylVideoViewActive: false",
                 "    property bool androidHost: false",
                 "    property bool desktopPresentation: true",
                 "    property alias routeLayer: universeLayer",
