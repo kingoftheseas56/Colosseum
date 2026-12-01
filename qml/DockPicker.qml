@@ -34,7 +34,7 @@ FocusScope {
     readonly property real inset: Math.min(24, height * .045)
     readonly property real railWidth: Math.min(208, width * .23)
     readonly property var deckPageNames: [
-        qsTr("Movies, TV and Anime"), qsTr("Manga, Comics and Manhwa"),
+        qsTr("Movies, TV and Anime"), qsTr("Manga, Comics and Songs"),
         qsTr("Books, Franchises and Tributes")
     ]
     readonly property var genres: [
@@ -43,7 +43,7 @@ FocusScope {
         { key: "anime", name: qsTr("Anime") },
         { key: "manga", name: qsTr("Manga") },
         { key: "comics", name: qsTr("Comics") },
-        { key: "manhwa", name: qsTr("Manhwa") },
+        { key: "songs", name: qsTr("Top 5 Songs") },
         { key: "books", name: qsTr("Books") },
         { key: "universes", name: qsTr("Franchises") },
         { key: "tributes", name: qsTr("Tributes") }

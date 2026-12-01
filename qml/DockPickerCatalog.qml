@@ -25,6 +25,12 @@ Item {
     readonly property var manga: typeof MalCatalog !== "undefined" ? MalCatalog : null
     readonly property var comics: typeof ComicsCatalog !== "undefined" ? ComicsCatalog : null
     readonly property var biblio: typeof BiblioCatalog !== "undefined" ? BiblioCatalog : null
+    // This week's song chart from Vinyl (the Discover "This week" list), top five.
+    readonly property var vinylSource: typeof VinylProvider !== "undefined"
+        && typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled ? VinylProvider : null
+    property var songRequest: null
+    property var songItems: []
+    property double songsRefreshedAt: 0
 
     function publish(key, rows, convert) {
         const seen = new Set()
@@ -63,6 +69,49 @@ Item {
                 catalog.publish(key, page.items, item => item)
             }
         })
+    }
+    function songEntry(item, cover) {
+        return { id: item.id, title: item.title, cover: cover || item.cover || "",
+                 subtitle: item.artist || item.subtitle || "", raw: item }
+    }
+    function updateSongs() {
+        if (!active || !vinylSource || songRequest || Date.now() - songsRefreshedAt < 300000) return
+        const id = vinylSource.request("dock-songs", "browseCatalogue", "songs",
+            { catalogueSource: "vinyl", list: "chartWeek", genre: "all", cursor: {}, pageSize: 5 })
+        if (id >= 0) songRequest = { id: id, stage: "list" }
+    }
+    function acceptSongs(id, data, error) {
+        const request = songRequest
+        if (!request || request.id !== id) return
+        songRequest = null
+        try { data = JSON.parse(JSON.stringify(data)) } catch (conversionError) { data = null }
+        if (request.stage === "list") {
+            if (error || !data || !Array.isArray(data.items)) return
+            const items = data.items.filter(item => item && item.id && item.catalogueCard === true
+                                            && item.kind === "songs").slice(0, 5)
+            if (!items.length) return
+            songsRefreshedAt = Date.now()
+            songItems = items
+            publish("songs", items, item => songEntry(item))
+            const missing = items.filter(item => !item.cover)
+            if (missing.length) {
+                const artId = vinylSource.request("dock-songs", "resolveCatalogueArt", "kworb", { items: missing })
+                if (artId >= 0) songRequest = { id: artId, stage: "art" }
+            }
+        } else if (!error && data && data.covers) {
+            // Covers only fill in blank artwork, so the cards stay where they are.
+            const entries = songItems.map(item => songEntry(item, typeof data.covers[item.id] === "string"
+                                                                  ? data.covers[item.id] : ""))
+            picks = Object.assign({}, picks, { songs: entries })
+            delete pendingPicks.songs
+        }
+    }
+    Connections {
+        target: catalog.vinylSource
+        ignoreUnknownSignals: true
+        function onCompleted(lane, id, data, error) {
+            if (lane === "dock-songs") catalog.acceptSongs(id, data, error)
+        }
     }
     function updateBooks() {
         if (!active || !biblio || !biblio.ready) return
@@ -154,7 +203,7 @@ Item {
             case 1: catalog.updateUniverses(); break
             case 2: catalog.updateTributes(); break
             case 3: catalog.updateReading("manga", "trending"); break
-            case 4: catalog.updateReading("manhwa", "trending"); break
+            case 4: catalog.updateSongs(); break
             case 5: catalog.updateReading("comics", "new-releases"); break
             case 6: catalog.updateBooks(); stop(); break
             }
@@ -188,11 +237,7 @@ Item {
         target: catalog.manga
         function onRevisionChanged() {
             delete catalog.readingRefreshedAt.manga
-            delete catalog.readingRefreshedAt.manhwa
-            if (catalog.refreshStep) {
-                catalog.updateReading("manga", "trending")
-                catalog.updateReading("manhwa", "trending")
-            }
+            if (catalog.refreshStep) catalog.updateReading("manga", "trending")
         }
     }
     Connections {

@@ -18,7 +18,8 @@ Item {
         { key: "universes", name: qsTr("Universes"), tagline: qsTr("The Land of Franchises"), inscription: "宇宙", icon: "universes-atom.svg", labelWidth: 175, nameSize: 26 },
         { key: "vault", name: qsTr("Vault"), tagline: qsTr("The Land of Your\nCollection"), inscription: "宝庫", icon: "vault-door.svg", labelWidth: 150, nameSize: 28 },
         { key: "feria", name: qsTr("Feria"), tagline: qsTr("The Land of the Internet"), inscription: "電脳", labelWidth: 174, nameSize: 22, locked: true },
-        { key: "vinyl", name: qsTr("Vinyl"), tagline: qsTr("The Land of Music"), inscription: "音楽", labelWidth: 150, nameSize: 25, locked: true }
+        { key: "vinyl", name: qsTr("Vinyl"), tagline: qsTr("The Land of Music"), inscription: "音楽", icon: "music.svg", labelWidth: 150, nameSize: 25,
+          locked: typeof VinylLiveEnabled === "undefined" || !VinylLiveEnabled }
     ]
     readonly property var lands: worlds.map(world => ({
         path: Geometry.lands[world.key].path,

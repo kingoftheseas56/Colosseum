@@ -3247,6 +3247,31 @@ Window {
         if (invoker && invoker.forceActiveFocus) invoker.forceActiveFocus(Qt.OtherFocusReason)
         else if (universeLayer.item && universeLayer.item.takeKeyboardFocus) universeLayer.item.takeKeyboardFocus()
     }
+    // Dock picker "Top 5 Songs": resolve the chart card to a playable song, then open
+    // Vinyl playing it through the same hand-off as Universe songs.
+    property var pendingDockSong: null
+    function playDockSong(item) {
+        if (!item || !item.id || !vinylEnabled || !vinylProfileActive || typeof VinylProvider === "undefined") return
+        const id = VinylProvider.request("dock-song", "resolveCatalogueItem", item.id, { item: item })
+        win.pendingDockSong = id >= 0 ? { id: id, item: item } : null
+    }
+    Connections {
+        target: typeof VinylProvider !== "undefined" ? VinylProvider : null
+        ignoreUnknownSignals: true
+        function onCompleted(lane, id, data, error) {
+            const pending = win.pendingDockSong
+            if (lane !== "dock-song" || !pending || pending.id !== id) return
+            win.pendingDockSong = null
+            try { data = JSON.parse(JSON.stringify(data)) } catch (conversionError) { data = null }
+            const tracks = !error && data && data.matched === true && data.record && Array.isArray(data.record.tracks)
+                ? data.record.tracks : []
+            if (!tracks.length) return
+            win.openUniverseVinyl({
+                destination: { kind: "song", provider: "youtube-music", providerId: String(tracks[0].videoId || "") },
+                trackIndex: 0, playOnOpen: true, record: data.record
+            }, pending.item.title, false)
+        }
+    }
     function openUniverseVinyl(target, title, keepUniverse) {
         if (!vinylEnabled || !vinylProfileActive) return
         if (guardNamedCollectionsNavigation(function() { win.openUniverseVinyl(target, title, keepUniverse) })) return
@@ -4489,6 +4514,7 @@ Window {
         case "anime":
         case "tv":
         case "movies": win.openTheatreSeries(raw, intent); break
+        case "songs": win.playDockSong(raw); break
         case "universes": win.openRosterUniverse(raw, intent); break
         case "tributes": win.openTribute(raw, intent); break
         }

@@ -170,7 +170,7 @@ function dockRouteFixture() {
 
 for (const [medium, rootClose] of [
     ['anime', 'closeTheatreSeries'], ['tv', 'closeTheatreSeries'], ['movies', 'closeTheatreSeries'],
-    ['manga', 'closeSeries'], ['comics', 'closeComicSeries'], ['manhwa', 'closeSeries'],
+    ['manga', 'closeSeries'], ['comics', 'closeComicSeries'],
     ['books', 'closeBook'], ['audiobooks', 'closeBookReaderSession'], ['universes', 'closeUniverse'], ['tributes', 'closeUniverse'],
 ]) {
     const signal = rootClose === 'closeBookReaderSession' ? 'closed' : 'backRequested';

@@ -454,21 +454,27 @@ Item {
             const destinations = createTemporaryObject(worldSpy, map, { target: map })
             verify(destinations.valid)
 
+            // Vinyl is open on the map wherever the app has Vinyl; Feria stays locked.
+            const vinylOpen = typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled === true
             const keys = ["tankoban", "theatre", "biblio", "universes", "vault", "feria", "vinyl"]
+            const open = ["tankoban", "theatre", "biblio", "universes", "vault"].concat(vinylOpen ? ["vinyl"] : [])
+            let expected = 0
             for (let i = 0; i < keys.length; ++i) {
                 const key = keys[i]
                 const label = findChild(map, "dockWorldLabel_" + key)
                 const point = label.mapToItem(map, label.width / 2, label.height / 2)
                 mouseClick(map, point.x, point.y)
-                compare(destinations.count, Math.min(i + 1, 5), key)
-                if (i < 5)
-                    compare(destinations.signalArguments[i][0], key)
+                if (open.indexOf(key) >= 0) {
+                    compare(destinations.signalArguments[expected][0], key)
+                    ++expected
+                }
+                compare(destinations.count, expected, key)
             }
             mouseClick(map, 10, 10)
-            compare(destinations.count, 5)
+            compare(destinations.count, open.length)
             map.focusFirstWorld()
             keyClick(Qt.Key_Return)
-            compare(destinations.signalArguments[5][0], "tankoban")
+            compare(destinations.signalArguments[open.length][0], "tankoban")
             mouseWheel(map, map.width / 2, 12, 0, 120)
             compare(picker.showingMap, true)
             compare(picker.deckPage, 0)
@@ -683,19 +689,20 @@ Item {
             compare(ring.visible, false, "Mouse close should also clear prior keyboard focus")
         }
 
-        function test_manhwaAndUniverseLogoDecks() {
+        function test_songsAndUniverseLogoDecks() {
             catalogue.updateUniverses()
             const entries = catalogue.picks.universes
             verify(entries.length > 1)
             verify(entries.every(entry => entry.raw.page && entry.raw.logo))
-            bar.pickerPicks = { universes: entries, manhwa: [{ id: "123", title: "Manhwa pick" }] }
+            bar.pickerPicks = { universes: entries, songs: [{ id: "123", title: "Song pick" }] }
             bar.pickerReducedMotion = true
             bar.open = true
             const picker = findChild(bar, "dockPicker")
             verify(waitForRendering(picker))
-            const manhwa = findChild(picker, "dockPickCard_manhwa")
+            const songs = findChild(picker, "dockPickCard_songs")
+            verify(findChild(picker, "dockPickCard_manhwa") === null, "Manhwa is replaced by Top 5 Songs")
             const universes = findChild(picker, "dockPickCard_universes")
-            compare(universes.width, manhwa.width)
+            compare(universes.width, songs.width)
             verify(findChild(picker, "dockDeck_music") === null)
             verify(findChild(picker, "dockDeck_audiobooks") === null)
             mouseClick(findChild(picker, "dockDeckDot_2"))
@@ -710,8 +717,8 @@ Item {
             compare(picks.signalArguments[0][1].raw.page, entries[0].raw.page)
             bar.open = true
             mouseClick(findChild(picker, "dockDeckDot_1"))
-            mouseClick(manhwa)
-            compare(picks.signalArguments[1][0], "manhwa")
+            mouseClick(songs)
+            compare(picks.signalArguments[1][0], "songs")
         }
 
         function faceBounds(face, deck) {
@@ -756,6 +763,7 @@ Item {
                     verify(deck.visible && deck.coverHeight > 0 && label.visible && title.visible)
                     verify(!label.truncated && !title.truncated)
                     compare(label.text, key === "tv" ? "TV"
+                                                    : key === "songs" ? "Top 5 Songs"
                                                     : key === "universes" ? "Franchises"
                                                                          : key[0].toUpperCase() + key.slice(1))
                     const image = findChild(deck, "dockPosterArt_img")
@@ -791,7 +799,7 @@ Item {
             compare(heading.font.weight, Font.DemiBold)
             mouseMove(heading)
 
-            const rows = [["movies", "tv", "anime"], ["manga", "comics", "manhwa"], ["books", "universes", "tributes"]]
+            const rows = [["movies", "tv", "anime"], ["manga", "comics", "songs"], ["books", "universes", "tributes"]]
             const entries = bar.pickerPicks.tv
             const allPicks = {}
             for (const row of rows)
@@ -878,7 +886,7 @@ Item {
                 anime: [{ title: "Anime pick", releaseInfo: "2024", genres: ["Drama"], blurb: "The crew follows a signal from a lost city." }],
                 manga: [{ title: "Manga pick", year: 1997, raw: { authors: [{ name: "An author" }] } }],
                 comics: [{ title: "Comic pick", publisher: "A publisher", year: 2016 }],
-                manhwa: [{ title: "Manhwa pick", raw: { synopsis: "A short source synopsis." } }],
+                songs: [{ title: "Song pick", subtitle: "An artist" }],
                 books: [{ title: "Book pick", author: "A novelist", year: 1988 }],
                 tributes: [{ title: "A Tribute" }],
                 universes: [franchise]
@@ -890,7 +898,7 @@ Item {
             picker.selectDeckPage(1)
             compareCaption(picker, "manga", "Manga", "Manga pick")
             compareCaption(picker, "comics", "Comics", "Comic pick")
-            compareCaption(picker, "manhwa", "Manhwa", "Manhwa pick")
+            compareCaption(picker, "songs", "Top 5 Songs", "Song pick")
             picker.selectDeckPage(2)
             compareCaption(picker, "books", "Books", "Book pick")
             compareCaption(picker, "tributes", "Tributes", "A Tribute")
