@@ -125,6 +125,7 @@ var worlds = {
     },
     "Harry Potter": {
         sectionTitle: "Platform 9¾",
+        centeredQuote: true,
         creator: "J. K. Rowling",
         synopsis: "You\u2019re a wizard, Harry",
         catalogueMarks: {
@@ -135,7 +136,17 @@ var worlds = {
     "Slow Horses": { creator: "Mick Herron" },
     "Percy Jackson": { creator: "Rick Riordan" },
     "Dune": { creator: "Frank Herbert" },
-    "Lord of the Rings": { creator: "J. R. R. Tolkien" },
+    "Lord of the Rings": {
+        sectionTitle: "The Red Book",
+        centeredQuote: true,
+        creator: "J. R. R. Tolkien",
+        synopsis: "One Ring to rule them all",
+        catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg",
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
     "A Song of Ice and Fire": { creator: "George R. R. Martin" }
 };
 

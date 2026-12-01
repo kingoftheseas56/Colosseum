@@ -815,6 +815,16 @@ var profiles = {
     },
     "Lord of the Rings": {
         "title": "Middle-earth",
+        "audioEditionTabs": true,
+        "additionalScoresShelf": "score-releases",
+        "doubleBill": {
+            "title": "Two Roads Through Middle-earth",
+            "indexTitle": "Two Roads",
+            "panels": [
+                { "shelf": "graphics", "sign": "Graphic Novel" },
+                { "shelf": "upcoming-film", "sign": "Upcoming Film" }
+            ]
+        },
         "summary": "From the Shire to Mordor, explore Tolkien’s books and the later histories of Middle-earth. The Theatre wall keeps Peter Jackson’s trilogies, The Rings of Power, and animated adaptations in separate groups.",
         "order": ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"],
         "screenLabel": "Films & TV",

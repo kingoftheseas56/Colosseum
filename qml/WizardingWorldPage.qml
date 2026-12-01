@@ -17,6 +17,7 @@ FocusScope {
     property int narrator: 0
     property int audioGroupIndex: 0
     readonly property bool wizardingEditorial: universeName === "Harry Potter"
+    readonly property bool audioEditionTabs: wizardingEditorial || profile?.audioEditionTabs === true
     property int albumGroupIndex: 0
     property int screenGroupIndex: 0
     property int seriesReelIndex: 0
@@ -68,7 +69,7 @@ FocusScope {
     readonly property string carouselLabel: profile?.carouselLabel || qsTr("Series")
     readonly property string seriesReelLabel: wizardingEditorial ? qsTr("Specials & Documentaries")
         : (profile?.seriesReelLabel || qsTr("Series Reels"))
-    readonly property string beyondLabel: wizardingEditorial ? qsTr("More Books") : qsTr("Beyond the Saga")
+    readonly property string beyondLabel: wizardingEditorial || profile?.doubleBill ? qsTr("More Books") : qsTr("Beyond the Saga")
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
     readonly property var feature: profile ? profile.feature : Data.feature
     onUniverseNameChanged: audioGroupIndex = 0
@@ -108,7 +109,8 @@ FocusScope {
     readonly property bool companionAudioActive: companionRecordings.length > 0 && audioGroupIndex === editions.length
     readonly property var displayedRecordings: companionAudioActive ? companionRecordings : narrated
     readonly property var albumGroups: profile?.albumGroups ? sagaGroups(profile.albumGroups) : []
-    readonly property var additionalScores: wizardingEditorial ? music.filter(record => record.browseId) : []
+    readonly property var additionalScores: wizardingEditorial ? music.filter(record => record.browseId)
+        : profile?.additionalScoresShelf ? (shelves.find(shelf => shelf.key === profile.additionalScoresShelf)?.items || []) : []
     readonly property var soundtrackGroups: additionalScores.length ? [
         { title: qsTr("Film Scores"), items: albums },
         { title: qsTr("Additional Scores"), items: additionalScores }
@@ -182,7 +184,14 @@ FocusScope {
     ].filter(row => !wizardingEditorial || !["screens", "recordings", "scores"].includes(row.key))
 
     readonly property bool desktopLibrary: Qt.platform.os !== "android"
-    readonly property var beyondRows: desktopLibrary ? rowsWithoutBooks(shelves) : shelves
+    readonly property var doubleBillPanels: (profile?.doubleBill?.panels || []).map(panel => {
+        const entry = shelves.find(shelf => shelf.key === panel.shelf)?.items[0]
+        return entry ? Object.assign({}, entry, { sign: panel.sign }) : null
+    }).filter(Boolean)
+    readonly property var residualShelves: shelves.filter(shelf =>
+        shelf.key !== profile?.additionalScoresShelf
+        && !(doubleBillPanels.length === 2 && profile.doubleBill.panels.some(panel => panel.shelf === shelf.key)))
+    readonly property var beyondRows: desktopLibrary ? rowsWithoutBooks(residualShelves) : residualShelves
     readonly property var behindRows: desktopLibrary ? rowsWithoutBooks(behindTheScenesShelves) : behindTheScenesShelves
     readonly property var continuationRows: desktopLibrary ? rowsWithoutBooks(continuationGroups) : continuationGroups
     readonly property var libraryCategories: desktopLibrary ? collectLibraryCategories() : []
@@ -482,6 +491,7 @@ FocusScope {
             { key: "liveAction", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="4" width="18" height="15" rx="2"/><path d="m10 8 5 3-5 3z"/>', target: liveActionSection },
             { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
+            { key: "doubleBill", title: root.profile?.doubleBill?.indexTitle || "", iconPaths: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>', target: doubleBillSection },
             { key: "beyond", title: root.beyondLabel, iconText: "✦", target: beyondSection },
             { key: "behindTheScenes", title: qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
@@ -556,7 +566,7 @@ FocusScope {
             readonly property real spacing: root.compact ? 48 : 62
             readonly property var targets: ({
                 novels: novelsSection, continuations: continuationsSection, audioDramas: audioDramasSection, comics: comicsSection, films: filmsSection, audiobooks: audioSection,
-                soundtracks: albumsSection, beyond: beyondSection, behindTheScenes: behindTheScenesSection,
+                soundtracks: albumsSection, doubleBill: doubleBillSection, beyond: beyondSection, behindTheScenes: behindTheScenesSection,
                 featured: featuredSection,
                 gallery: gallerySection, television: televisionSection, seriesCarousel: seriesCarouselSection,
                 seriesReels: seriesReelsSection, manga: mangaSection, liveAction: liveActionSection, information: infoSection
@@ -565,6 +575,10 @@ FocusScope {
                 || ["novels", "films", "audiobooks", "soundtracks", "seriesReels", "beyond", "featured", "gallery", "information"]
             readonly property var order: {
                 const keys = requestedOrder.slice()
+                if (doubleBillSection.available && !keys.includes("doubleBill")) {
+                    const extras = keys.indexOf("beyond")
+                    keys.splice(extras < 0 ? keys.length : extras, 0, "doubleBill")
+                }
                 if (root.desktopLibrary && novelsSection.available && keys.indexOf("novels") < 0) {
                     const i = keys.findIndex(key => ["beyond", "behindTheScenes", "continuations", "information"].indexOf(key) >= 0)
                     keys.splice(i < 0 ? keys.length : i, 0, "novels")
@@ -1019,7 +1033,7 @@ FocusScope {
                 WizardingGroupTabs {
                     width: parent.width
                     height: visible ? implicitHeight : 0
-                    titles: root.wizardingEditorial
+                    titles: root.audioEditionTabs
                         ? root.editions.map(edition => edition.label ? qsTr("%1 (%2)").arg(edition.name).arg(edition.label) : edition.name)
                             .concat(root.companionRecordings.length ? [qsTr("Companion")] : [])
                         : []
@@ -1040,7 +1054,7 @@ FocusScope {
                     entries: root.displayedRecordings
                     selectedId: root.selectedRecording || root.displayedRecordings[0]?.id || ""
                     reducedMotion: root.reducedMotion
-                    firstTile: root.wizardingEditorial ? null : narratorTile
+                    firstTile: root.audioEditionTabs ? null : narratorTile
                     recordingStyle: true
                     Component {
                         id: narratorTile
@@ -1121,6 +1135,29 @@ FocusScope {
                 Repeater {
                     model: root.scoreShelves
                     delegate: CatalogueRow {}
+                }
+            }
+            Loader {
+                id: doubleBillSection
+                objectName: "wizardingTwoTitleSection"
+                readonly property bool available: root.doubleBillPanels.length === 2
+                active: available
+                visible: available
+                y: available ? sections.offsetFor("doubleBill") : 0
+                width: parent.width
+                sourceComponent: AnimeDoubleFeature {
+                    objectName: "wizardingTwoTitleBill"
+                    textFamily: root.textFamily
+                    films: root.doubleBillPanels
+                    billTitle: root.profile?.doubleBill?.title || ""
+                    banner: root.heading.toUpperCase()
+                    footerText: ""
+                    tag: ""
+                    tomato: "#64392f"
+                    turquoise: "#30463a"
+                    mustard: "#e7bf76"
+                    wall: root.asset("cinema-wall.png")
+                    onFilmRequested: entry => root.activate(entry)
                 }
             }
             Column {
@@ -1238,7 +1275,7 @@ FocusScope {
                     compact: root.width <= 620
                     viewportWidth: root.width
                     folioMode: !!root.informationData
-                    centeredQuote: root.wizardingEditorial
+                    centeredQuote: root.informationData?.centeredQuote === true
                     creator: root.informationData?.creator || ""
                     sourceTitle: root.informationData?.sourceTitle || ""
                     sourceUrl: root.informationData?.sourceUrl || ""

@@ -93,6 +93,47 @@ Item {
             verify(world.informationCatalogues.every(catalogue => String(catalogue.mark).endsWith("-black.svg")))
         }
 
+        function test_middleEarthEditorialLayout() {
+            const previousWorld = world.universeName
+            try {
+                world.universeName = "Lord of the Rings"
+                const index = findChild(world, "wizardingIndexSidebar")
+                verify(!index.rows.some(row => row.title === "Beyond the Saga"))
+                compare(index.rows.find(row => row.key === "doubleBill").title, "Two Roads")
+                const rack = findChild(world, "wizardingAudiobookRack")
+                compare(rack.firstTile, null)
+                compare(findChild(world, "wizardingAudioTab_0").accessibleName, "Andy Serkis")
+                const inglis = world.editions.findIndex(edition => edition.name === "Rob Inglis")
+                findChild(world, "wizardingAudioTab_" + inglis).triggered()
+                verify(rack.entries.length > 0)
+                verify(rack.entries.every(item => item.editionKeys.includes("Rob Inglis")))
+                compare(findChild(world, "wizardingAudioTab_" + world.editions.length), null)
+                const soundtrack = findChild(world, "wizardingSoundtrackRack")
+                findChild(world, "wizardingAlbumSeries_1").triggered()
+                compare(soundtrack.entries.map(item => item.id), world.shelves.find(shelf => shelf.key === "score-releases").items.map(item => item.id))
+                const bill = findChild(world, "wizardingTwoTitleBill")
+                compare(bill.billTitle, "Two Roads Through Middle-earth")
+                compare(bill.films.map(item => item.sign), ["Graphic Novel", "Upcoming Film"])
+                verify(bill.films.every(item => String(item.cover).startsWith("file:")))
+                comic.clear()
+                films.clear()
+                findChild(bill, "universeLiveFilm_gcd:28897").triggered()
+                findChild(bill, "universeLiveFilm_tt32328070").triggered()
+                compare(comic.signalArguments[0][0].gcdId, 28897)
+                compare(films.signalArguments[0][0].canonicalSourceId, "tt32328070")
+                const folio = findChild(world, "wizardingInformationFolio")
+                const quote = findChild(folio, "wizardingFolioQuote")
+                verify(quote.visible)
+                compare(quote.text, "One Ring to rule them all")
+                compare(quote.font.pixelSize, 35)
+                compare(world.informationTitle, "The Red Book")
+                compare(world.informationCatalogues.length, 5)
+                verify(world.informationCatalogues.every(source => String(source.mark).length > 0))
+            } finally {
+                world.universeName = previousWorld
+            }
+        }
+
         function test_percyFeaturedRoutesExactTrailer() {
             const previousWorld = world.universeName
             try {
@@ -183,7 +224,11 @@ Item {
                     world.universeName = entry.name
                     compare(world.informationData.creator, entry.creator)
                     compare(folio.folioMode, true)
-                    compare(folio.summary, entry.name === "Harry Potter" ? "You\u2019re a wizard, Harry" : "Synopsis pending editorial review.")
+                    const expectedCopy = {
+                        "Harry Potter": "You\u2019re a wizard, Harry",
+                        "Lord of the Rings": "One Ring to rule them all"
+                    }
+                    compare(folio.summary, expectedCopy[entry.name] || "Synopsis pending editorial review.")
                     compare(folio.summaryFormat, Text.PlainText)
                     compare(folio.facts.length, 0)
                     compare(folio.attributionText, "")
