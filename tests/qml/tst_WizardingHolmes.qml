@@ -37,27 +37,28 @@ Item {
             compare(book.signalArguments[0][0].id, "395540660")
             compare(world.filmCredits, false)
         }
+        // Hemanth 2026-12-01: one library holds the continuations; radio dramas live in the
+        // audiobook rack; documentaries ride the reels; only BBC Sherlock gets the cinema wall.
         function test_namedSectionsReplaceCatchAll() {
             const sidebar = findChild(world, "wizardingIndexSidebar")
-            const keys = ["novels", "continuations", "films", "audiobooks", "audioDramas",
-                          "comics", "soundtracks", "behindTheScenes", "featured", "information"]
+            const keys = ["novels", "films", "seriesCarousel", "seriesReels", "audiobooks",
+                          "comics", "soundtracks", "featured", "information"]
             verify(!findChild(sidebar, "wizardingIndexRow_beyondAction"))
             const labels = keys.map(key => {
                 const action = findChild(sidebar, "wizardingIndexRow_" + key + "Action")
                 verify(!!action, key)
                 return action.accessibleName.replace(/^Row /, "")
             })
-            compare(labels, ["Books", "Continuations", "Screen Adaptations", "Audiobooks",
-                             "Audio Dramas", "Comics", "Soundtracks", "Behind the Scenes",
-                             "Featured", "The Final Deduction"])
+            compare(labels, ["Books", "Screen Adaptations", "Television Series",
+                             "Films, Television & Documentaries", "Audiobooks", "Comics",
+                             "Soundtracks", "Featured", "The Final Deduction"])
             const closing = findChild(world, "wizardingInformationHeading")
             verify(closing.visible)
             compare(closing.text, "The Final Deduction")
-            const continuations = findChild(world, "wizardingContinuationsSection")
-            verify(continuations.visible && continuations.y > findChild(world, "wizardingNovelsSection").y)
-            verify(!!findChild(continuations, "wizardingBookcase_0"))
-            findChild(sidebar, "wizardingIndexRow_continuationsAction").triggered()
-            tryVerify(() => Math.abs(continuations.mapToItem(world, 0, 0).y - world.sectionOffset) < 3)
+            const library = findChild(world, "universeLibrary")
+            const titles = library.categories.map(c => c.title)
+            verify(titles.some(t => t.indexOf("Andrew Lane") >= 0), "continuations sit in the one library")
+            verify(titles.some(t => t.indexOf("Anthony Horowitz") >= 0), "continuations sit in the one library")
         }
         function test_closingSectionClaimsIndexWhenInView() {
             const sidebar = findChild(world, "wizardingIndexSidebar")
@@ -78,29 +79,26 @@ Item {
             scroll.contentY = 0
         }
         function test_keyedAdaptationTabsRouteToTheatre() {
-            const groups = world.screenGroups.slice(3)
-            compare(groups.map(group => group.items.length), [13, 3, 7, 3])
-            const firstIds = ["tt0031448", "tt7846844", "tt2191671", "tt0088109"]
-            for (let i = 0; i < groups.length; i++) {
-                const button = findChild(world, "wizardingFilmSeries_" + (3 + i))
-                verify(!!button)
-                button.triggered()
-                const stage = findChild(world, "wizardingCinemaStage")
-                stage.triggered()
+            compare(world.seriesReels.map(r => r.title), ["Guy Ritchie films", "Rathbone & Bruce films",
+                "Enola Holmes films", "Television series & documentaries", "Animation & standalone films"])
+            compare(world.seriesReels.map(r => r.items.length), [2, 13, 3, 6, 4])
+            verify(world.seriesReels.every(r => r.items.length > 1), "no one-title reel")
+            const firstIds = ["tt0988045", "tt0031448", "tt7846844", "tt7755494", "tt0088109"]
+            for (let i = 0; i < firstIds.length; i++) {
+                world.activate(world.seriesReels[i].items[0])
                 compare(screen.signalArguments[i][0].id, firstIds[i])
             }
-            findChild(world, "wizardingFilmSeries_0").triggered()
         }
         function test_screenAndScoreGroups() {
-            compare(world.screenGroups.slice(0, 3).map(g => g.title), ["Granada", "BBC Sherlock", "Guy Ritchie"])
-            compare(world.albumGroups.map(g => g.title), world.screenGroups.slice(0, 3).map(g => g.title))
+            // Only the Cumberbatch Sherlock earns the cinema wall (Hemanth 2026-12-01).
+            compare(world.screenGroups.map(g => g.title), ["Sherlock"])
+            compare(world.screenGroups[0].items.length, 4)
+            compare(world.seriesSlides.map(s => s.id || s.seriesId), ["tt0086661", "tt2191671"])
+            compare(world.albumGroups.map(g => g.title), ["Granada", "BBC Sherlock", "Guy Ritchie"])
             compare(world.albumGroups.map(g => g.items.length), [1,5,2])
-            for (const [group, id, type] of [[0,"tt0086661","series"],[1,"tt1475582","series"],[2,"tt0988045","movie"]]) {
-                const item = world.screenGroups[group].items[0]
-                world.activate(item)
-                compare(screen.signalArguments[group][0].id, id)
-                compare(screen.signalArguments[group][0].type, type)
-            }
+            world.activate(world.screenGroups[0].items[0])
+            compare(screen.signalArguments[0][0].type, "series")
+            verify(String(screen.signalArguments[0][0].id).indexOf("tt1475582") === 0)
             const rack = findChild(world,"wizardingSoundtrackRack")
             const switcher = findChild(world,"wizardingAlbumSeries_2")
             verify(!!rack && !!switcher)
