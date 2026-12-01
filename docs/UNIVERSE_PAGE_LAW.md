@@ -170,6 +170,21 @@ Until they arrive, the page renders without them: no quote line, no portrait fra
 
 The section index ([RowIndexSidebar](../qml/RowIndexSidebar.qml), with [ScrollGlide](../qml/ScrollGlide.qml), [KeyboardScrollController](../qml/KeyboardScrollController.qml) and [HouseScrollBar](../qml/HouseScrollBar.qml)) is shared navigation, not a content widget.
 
+### Rules from Hemanth's own messages (also law)
+The source is [universe-widget-manifesto-verbatim.md](universe-widget-manifesto-verbatim.md), Hemanth's messages quoted word for word. Where a line below and that file disagree, the file wins.
+- **Screen tiers:** the most important shows and films go on the cinema wall, important shows in the Carousel, and everything lesser in a Theatre Reel (Star Wars: Andor, The Mandalorian and The Clone Wars on the wall; the other Disney+ shows plus Rebels in the Carousel, led by Rebels through Ahsoka; everything else in reels). A TV show that deserves it gets the hallway too, with posters per season.
+- **Tab names:** real part names. Never "Screen", "Screen 1" or similar ("remove 'screen'").
+- **Anime:** seasonal anime gets cinema posters per season; long-running anime without seasons and multi-anime franchises use the Carousel; live action gets the Double Feature. Manga volumes use the Tankoban Flow: volumes visible, no rotating carousel, sideways drag with no scroll, no bottom bar, and a visible glass table under the volumes.
+- **Comics:** the Home Fan is only for comic series that are not a chronology. Fans can sit side by side and stack into more rows (four groups: two fans per row, two rows). A fan doesn't send each comic to its own page; a click opens See All.
+- **Library:** the books must be recognisable by their covers alone, because they carry no titles. Books are bigger in every Universe. Keep the book-opening animation.
+- **Audiobooks:** narrators sit above the rack as tabs, never as a cover in the collection. The narrator with the most recordings comes first. Use a dropdown when the tabs are too long. Companion audiobooks go in the audiobook rack under their own tab.
+- **Soundtracks:** use tabs. Additional scores (e.g. a game soundtrack) go in the soundtrack wall, never a separate row.
+- **Specials and documentaries:** a Theatre Reel.
+- **What belongs:** a work belongs if it is part of the franchise and has a verified ID in the right Colosseum catalogue (Apple Books, AudioSilo work/recording IDs, Cinemeta, YouTube Music, MAL or GCD). The ID decides inclusion; the editorial hierarchy decides placement. Core works lead, and alternate editions sit with their work. A shared author is not enough (Slow Horses excludes Zoë Boehm). No games.
+- **Headings:** no "Beyond the Saga", ever. Add headers where appropriate, saying what the section holds ("Just specials").
+- **Section index:** it must never fall behind the page.
+- **Closing page:** made for each world. Book-led Universes get the open-book folio ("the book style metadata is reserved for book based universes"); screen-led ones get End Credits (a black credit scroll, two columns: significant people on the left, our catalogues on the right; Star Wars gets the galaxy crawl); manga gets Author's Notes. The description is about the Universe, taken from Wikipedia or an official blurb, never AI-written. Every catalogue appears as a black-and-white icon. "Created by" goes on the left page. The name is creative, never "Information". Quotes are centred.
+
 **Preview-only parts never ship:** `UniverseTheatreStrip`, `UniverseBookcase`, `CachedArt.js`, private icon sets, toasts.
 
 ## 7. Literary saga displays
