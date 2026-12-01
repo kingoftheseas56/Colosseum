@@ -57,8 +57,8 @@ Fixed order. A section without data does not render, and the index rail lists on
    - Front covers of the first and last volume bookend the openings, and back covers bookend the endings.
    - A franchise with several anime gets one tab per anime, each with its own volume bookends.
 7. **Soundtracks.** The record shelves. One Piece, Naruto and Dragon Ball have none. Music on a Universe page means soundtrack albums only: no rows of single songs, themes or performances (Hemanth 2026-11-30, "songs go"). An anime page's OPs & EDs are the one song section.
-8. **Extras, each its own section.** Poster rows with See all, each a section of its own in the index, named for what it holds: **Spin-offs** (spin-off manga and anime together), **Novels**, **Guidebooks**, **Specials**, **Comics**. There is no "Beyond the Saga" catch-all (Hemanth 2026-11-30).
-9. **Featured.** One official trailer: the latest relevant one, from an official channel.
+8. **Extras, each its own section, in its medium's widget (section 6).** Specials and lesser screen works go in a Theatre Reel; novels go on a shelf; comics use a Flow or Home Fan. A Poster Rail with See all is only for a named collection that no specific widget fits (e.g. **Guidebooks**). Each section is named for what it holds. There is no "Beyond the Saga" catch-all (Hemanth 2026-11-30).
+9. **Featured.** Official trailers from official channels. **There may be more than one** (Hemanth 2026-12-01). Announced, unreleased works (e.g. Avatar's Seven Havens and Kuruk) appear here as trailers, never on a cinema wall or in the Carousel. An announced work with no official trailer yet does not appear.
 10. **Author's Note** (Hemanth 2026-11-30; film-led Universes call theirs **End Credits**). The author's-note page: emblem, the author's portrait, one quote supplied by Hemanth, and the catalogue marks.
 
 ### Literary saga template
@@ -149,7 +149,7 @@ Until they arrive, the page renders without them: no quote line, no portrait fra
 - **Theatre Reel** ([TheatreStrip](../qml/TheatreStrip.qml)): groups of lower-priority shows, specials or documentaries. Never a one-title reel.
 - **Double Feature** ([AnimeDoubleFeature](../qml/AnimeDoubleFeature.qml)): a straight-on Grindhouse-style bill for two deliberately paired titles. Each half opens its own entry (examples: Attack on Titan's live action, Dexter's two comics).
 - **Single Live-Action Showcase** ([AnimeLiveShowcase](../qml/AnimeLiveShowcase.qml)): one adaptation that warrants its own billboard.
-- **Featured trailer** ([WizardingFeatured](../qml/WizardingFeatured.qml) + [UniverseTrailerLayer](../qml/UniverseTrailerLayer.qml)): one official trailer that plays over the page.
+- **Featured trailer** ([WizardingFeatured](../qml/WizardingFeatured.qml) + [UniverseTrailerLayer](../qml/UniverseTrailerLayer.qml)): official trailers (one or more) that play over the page. Unreleased works live here only.
 
 ### Books, manga and comics
 - **Library wall** ([UniverseLibrary](../qml/UniverseLibrary.qml); [WizardingBookcase](../qml/WizardingBookcase.qml) for the compact shelf treatment): one physical bookcase. Its shelves and compartments divide eras or series, and books open on hover.
@@ -172,13 +172,15 @@ The section index ([RowIndexSidebar](../qml/RowIndexSidebar.qml), with [ScrollGl
 
 ### Rules from Hemanth's own messages (also law)
 The source is [universe-widget-manifesto-verbatim.md](universe-widget-manifesto-verbatim.md), Hemanth's messages quoted word for word. Where a line below and that file disagree, the file wins.
+- **Dexter and Slow Horses order:** TV first, books second (Hemanth 2026-11-29, reaffirmed 2026-12-01).
+- **Sherlock Holmes:** only the Cumberbatch *Sherlock* gets the cinema wall (Hemanth 2026-12-01); other adaptations follow the Carousel/Reel tiers.
 - **Screen tiers:** the most important shows and films go on the cinema wall, important shows in the Carousel, and everything lesser in a Theatre Reel (Star Wars: Andor, The Mandalorian and The Clone Wars on the wall; the other Disney+ shows plus Rebels in the Carousel, led by Rebels through Ahsoka; everything else in reels). A TV show that deserves it gets the hallway too, with posters per season.
 - **Tab names:** real part names. Never "Screen", "Screen 1" or similar ("remove 'screen'").
 - **Anime:** seasonal anime gets cinema posters per season; long-running anime without seasons and multi-anime franchises use the Carousel; live action gets the Double Feature. Manga volumes use the Tankoban Flow: volumes visible, no rotating carousel, sideways drag with no scroll, no bottom bar, and a visible glass table under the volumes.
 - **Comics:** the Home Fan is only for comic series that are not a chronology. Fans can sit side by side and stack into more rows (four groups: two fans per row, two rows). A fan doesn't send each comic to its own page; a click opens See All.
 - **Library:** the books must be recognisable by their covers alone, because they carry no titles. Books are bigger in every Universe. Keep the book-opening animation.
 - **Audiobooks:** narrators sit above the rack as tabs, never as a cover in the collection. The narrator with the most recordings comes first. Use a dropdown when the tabs are too long. Companion audiobooks go in the audiobook rack under their own tab.
-- **Soundtracks:** use tabs. Additional scores (e.g. a game soundtrack) go in the soundtrack wall, never a separate row.
+- **Soundtracks:** use tabs. Additional scores (e.g. a game soundtrack) go in the soundtrack wall, never a separate row. **Albums only** (Hemanth 2026-12-01): there is no widget for a single song, so a theme song appears only as part of its soundtrack album. Find the album's ID; if no album holds it, leave it out. This applies to Moriarty the Patriot too.
 - **Specials and documentaries:** a Theatre Reel.
 - **What belongs:** a work belongs if it is part of the franchise and has a verified ID in the right Colosseum catalogue (Apple Books, AudioSilo work/recording IDs, Cinemeta, YouTube Music, MAL or GCD). The ID decides inclusion; the editorial hierarchy decides placement. Core works lead, and alternate editions sit with their work. A shared author is not enough (Slow Horses excludes Zoë Boehm). No games.
 - **Headings:** no "Beyond the Saga", ever. Add headers where appropriate, saying what the section holds ("Just specials").
@@ -194,7 +196,7 @@ The source is [universe-widget-manifesto-verbatim.md](universe-widget-manifesto-
 | Books and light novels | Desktop literary Universes use one face-out [library wall](plans/2026-12-01-universe-library-shelf-design.md). Compartments keep catalogue order; a long category keeps its rows together. The Android and anime-bookcase treatments remain unchanged. In all cases, activation opens the exact Biblio entry. |
 | Films and seasons | A textured cinema wall of framed, perspective-mounted posters. Meaningful series, continuities or eras get separate showcases, and season cards use season art. Activation opens the exact title or season. Outer scrolling stays usable over the wall. |
 | Music | A straight, face-on record wall of square covers, grouped by franchise branch where relevant. |
-| Audiobooks | The same wall. Tile one holds the narrator portrait (or verified edition art) and alone carries previous/next for narrator or edition. The other tiles show the exact recordings. |
+| Audiobooks | The same wall. Narrator or edition tabs sit above the covers (a dropdown when they don't fit), the narrator with the most recordings first; every tile is an exact recording. |
 
 **Approved orders:**
 - The Wizarding World: the seven novels, the film showcases (Harry Potter and Fantastic Beasts separately), audiobooks, soundtracks.
@@ -218,7 +220,7 @@ Each franchise with decided structure has a spec in [docs/universes/](universes/
 - **Studio Ghibli** (2026-11-30): literary template; [spec](universes/STUDIO_GHIBLI.md).
   - Film showcases **by director**: Miyazaki, Takahata, then the studio's others.
   - A **music showcase**: one score per film, mirroring the walls.
-  - Beyond the Saga holds Nausicaä's manga and English studio books.
+  - Nausicaä's manga keeps its own named section; English studio books sit in the library.
 - **One Piece** (2026-11-30): anime template.
   - Classic carousel of One Piece, One Pace and the Fish-Man Island special edition.
   - Specials kept.
