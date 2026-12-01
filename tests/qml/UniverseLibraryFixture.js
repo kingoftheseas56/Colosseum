@@ -1,0 +1,8 @@
+.pragma library
+// Cover aspect fixtures extracted from the approved reference bands. No machine-local artwork paths.
+var percy = [{"title":"Percy Jackson and the Olympians","aspects":[0.679,0.681,0.678,0.681,0.683]},{"title":"Senior Year","aspects":[0.662,0.662]},{"title":"The Heroes of Olympus","aspects":[0.681,0.681,0.657,0.681,0.679]},{"title":"The Kane Chronicles","aspects":[0.662,0.667,0.664]},{"title":"Magnus Chase and the Gods of Asgard","aspects":[0.659,0.66,0.66]},{"title":"The Trials of Apollo","aspects":[0.662,0.657,0.667,0.662,0.667]},{"title":"A Nico di Angelo Adventure","aspects":[0.667,0.667]},{"title":"Camp Half-Blood: From the World of Percy Jackson","aspects":[0.686,0.662]},{"title":"Percy Jackson / Kane Chronicles crossover stories","aspects":[0.662,0.662,0.662,0.65]},{"title":"Companions and short fiction","aspects":[0.693,0.759,0.75,0.747,0.64,0.629,0.681,0.681,0.79,0.752,0.62,0.637,0.662,0.665]},{"title":"Collected and sampler editions","aspects":[0.668,0.653,0.667,0.653,0.653,0.681,0.667]},{"title":"Other editions","aspects":[0.812,0.682,0.655,0.662,0.662]}]
+var middleEarth = [{"title":"Hobbit and Lord of the Rings","aspects":[0.667,0.667,0.667,0.667,0.667]},{"title":"Silmarillion and Great Tales","aspects":[0.667,0.667,0.665,0.665]},{"title":"Histories","aspects":[0.667,0.645,0.651,0.643]},{"title":"Tom Bombadil","aspects":[0.619]},{"title":"Atlas","aspects":[0.717]},{"title":"History of Middle-earth","aspects":[0.656,0.656,0.656,0.656,0.656,0.656,0.656,0.656,0.656,0.656,0.656,0.656]},{"title":"Illustrated Editions","aspects":[0.765,0.647,0.801,0.662,0.655]}]
+function categories(rows) {
+    let count = 0
+    return rows.map(g => ({ title: g.title, books: g.aspects.map(aspect => ({ id: "book" + (++count), aspect })) }))
+}

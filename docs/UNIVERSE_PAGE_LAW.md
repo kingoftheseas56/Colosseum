@@ -146,7 +146,7 @@ Use these; extend them with opt-in properties; never copy them.
 | [FeaturedCarousel](../qml/FeaturedCarousel.qml) / [CarouselSlide](../qml/CarouselSlide.qml) | the classic Colosseum carousel (anime without seasons). Locally verified art sets `qualifiedArt: true`. |
 | [WizardingCinema](../qml/WizardingCinema.qml) | season walls and film walls |
 | [AnimeDoubleFeature](../qml/AnimeDoubleFeature.qml) / [AnimeLiveShowcase](../qml/AnimeLiveShowcase.qml) | live action: two films / one series |
-| [WizardingBookcase](../qml/WizardingBookcase.qml) | books and light novels, eight per case |
+| [UniverseLibrary](../qml/UniverseLibrary.qml) / [WizardingBookcase](../qml/WizardingBookcase.qml) | one compartment wall for desktop literary Universes; existing bookcase on Android and the anime Light Novels lane |
 | [UniverseThemeReel](../qml/UniverseThemeReel.qml) | openings and endings with volume bookends |
 | [WizardingShelves](../qml/WizardingShelves.qml) | soundtracks and record walls |
 | [WizardingNarrator](../qml/WizardingNarrator.qml) | audiobook narrator/edition tile |
@@ -164,7 +164,7 @@ Use these; extend them with opt-in properties; never copy them.
 
 | Medium | Display and interaction |
 | --- | --- |
-| Books and light novels | A face-out physical bookcase in reading order. On hover or focus a cover can open slightly. Activation opens the exact Biblio entry. |
+| Books and light novels | Desktop literary Universes use one face-out [library wall](plans/2026-12-01-universe-library-shelf-design.md). Compartments keep catalogue order; a long category keeps its rows together. The Android and anime-bookcase treatments remain unchanged. In all cases, activation opens the exact Biblio entry. |
 | Films and seasons | A textured cinema wall of framed, perspective-mounted posters. Meaningful series, continuities or eras get separate showcases, and season cards use season art. Activation opens the exact title or season. Outer scrolling stays usable over the wall. |
 | Music | A straight, face-on record wall of square covers, grouped by franchise branch where relevant. |
 | Audiobooks | The same wall. Tile one holds the narrator portrait (or verified edition art) and alone carries previous/next for narrator or edition. The other tiles show the exact recordings. |

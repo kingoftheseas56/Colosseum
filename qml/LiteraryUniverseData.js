@@ -12,6 +12,8 @@ var profiles = {
     "Star Trek": StarTrek.profile,
     "Dexter": {
         "title": "Dexter",
+        "wordmark": "../assets/universes/marks/dexter.svg",
+        "comicDoubleFeature": true,
         "summary": "The television series and its branches sit beside Jeff Lindsay’s original eight novels. The TV and book stories are separate continuities.",
         "order": ["films", "soundtracks", "novels", "audiobooks", "beyond", "featured", "gallery", "information"],
         "screenLabel": "TV Shows",
@@ -223,49 +225,6 @@ var profiles = {
                 "square": false
             },
             {
-                "key": "oxford-books",
-                "title": "Oxford novels & collections",
-                "items": [
-                    {"id": "486493512", "medium": "book", "title": "Down Cemetery Road", "ratingSource": "Apple Books", "author": "Mick Herron", "year": "2009", "cover": "saga/e0210192b3b287a70c5d.jpg", "synopsis": "From the New York Times bestselling author of Slow Horses and now an Original Series from Apple TV starring Emma Thompson and Ruth Wilson.Diamond Dagger winner Mick Herron's debut novel introduces Sarah Tucker, whose search for a missing child unravels a murderous conspiracy.This deluxe edition of a modern classic includes a foreword by Emma Thompson and discussion questions for book clubs.It’s an evening like any other when an explosion rips through the leafy Oxford suburb Sarah Tucker calls home. In the aftermath, a house now stands devastated, with two adults dead and a young girl missing.Frustrated by the police, who seem more interested in keeping the neighbors from rubbernecking than in searching for the missing child, Sarah becomes obsessed with finding her, and enlists the help of Oxford private investigator Zoë Boehm. But their search reveals more secrets than answers. As Zoë and Sarah draw closer to the truth, they are caught in a web of conspiracy and come up against government forces, cold-blooded mercenaries and vengeful loners.Down Cemetery Road, the first book in the Zoë Boehm series, is CWA Diamond Dagger winner Mick Herron’s debut novel."},
-                    {"id": "486490338", "medium": "book", "title": "The Last Voice You Hear", "ratingSource": "Apple Books", "author": "Mick Herron", "year": "2009", "cover": "saga/d50ecc58fbdb3997457b.jpg", "synopsis": "By the New York Times bestselling author of Slow HorsesThe hunter becomes the hunted in the thrilling follow-up to Down Cemetery Road, now an Apple Original series. After narrowly escaping an attempt on her life, Oxford private investigator Zoë Boehm is determined to keep a low profile. So when Caroline Daniels takes a fatal fall in front of a train and her boyfriend fails to turn up at the funeral, Zoë turns down the case—despite the insistence of Caroline’s boss, who is convinced it was foul play. Then, a local teen boy plunges from the top of a London tower block and dies in disturbingly similar circumstances, and Zoë has no option but to follow the evidence.With the help of her close friend Sarah Tucker, Zoë attempts to track down Caroline’s boyfriend, who seems to have vanished without a trace. As her search uncovers dangerous threads, including police corruption and a potential serial killer at work, she begins to suspect she’s being watched. Has the killer found her first—and if he has, will that make her the next victim?"},
-                    {"id": "486486676", "medium": "book", "title": "Why We Die", "ratingSource": "Apple Books", "author": "Mick Herron", "year": "2009", "cover": "saga/0211e72d2d10b9807bdc.jpg", "synopsis": "By the New York Times bestselling author of Slow HorsesA straightforward jewelry store robbery turns out to be anything but in the third installment in the Zoë Boehm thrillers—from the author of Down Cemetery Road, now an Apple Original series.Oxford Private Investigator Zoë Boehm has creditors on her tail and debts to pay—which is why she agrees to solve a simple local robbery in exchange for a big reward. As she tracks down the thieves on behalf of the shop’s owner, her investigation leads her to a strange cast of characters—including a suicidal widower, a disgraced cop, and an abused wife—and she begins to suspect that the case goes much deeper than the jewelry shop’s proprietor led her to believe. As the case turns lethal, and Zoë faces a web of dangerous criminals and deadlier secrets, she will learn firsthand that some debts can only be paid in blood."},
-                    {"id": "486493479", "medium": "book", "title": "Smoke and Whispers", "ratingSource": "Apple Books", "author": "Mick Herron", "year": "2009", "cover": "saga/6530a8f152c9a0a41ce7.jpg", "synopsis": "By the New York Times bestselling author of Slow HorsesOxford private detective Zoë Boehm turns up dead in Newcastle, launching her friend Sarah Tucker into an investigation with several leads but no one she can trust. The thrilling fourth installment in the series that begins with Down Cemetery Road, now an Apple Original series.When a body is hauled from the River Tyne, Sarah Tucker heads to Newcastle for a closer look. She identifies the dead woman as private detective Zoë Boehm, but putting a name to the corpse only raises further questions. Did Zoë kill herself, or did one of her old cases come back to haunt her? Why was she wearing the jacket a murderer had stolen years before? And what’s brought Sarah’s former sparring partner Gerard Inchon to the same broken-down hotel where she’s staying? Coincidence is an excuse that soon appears pretty unconvincing. Sarah can’t leave until she’s found the answers to her questions, however dangerous they might turn out to be."},
-                    {"id": "6736519953", "medium": "book", "title": "Zoë Boehm Thrillers Books 1–4", "ratingSource": "Apple Books", "author": "Mick Herron", "year": "2025", "cover": "saga/dbc3517128b55b9b0361.jpg"}
-                ],
-                "square": false
-            },
-            {
-                "key": "oxford-audio",
-                "title": "Oxford audiobooks",
-                "items": [
-                    {"id": "audiosilo:down-cemetery-road:anna-bentinck-2011", "medium": "audiobook", "title": "Down Cemetery Road", "ratingSource": "AudioSilo", "workId": "down-cemetery-road", "recordingId": "anna-bentinck-2011", "author": "Mick Herron", "date": "2011-03-29", "publisher": "Isis Publishing Ltd", "narrator": "Anna Bentinck", "runtime": 808, "cover": "https://m.media-amazon.com/images/I/81CupGPAy-L.jpg"},
-                    {"id": "audiosilo:down-cemetery-road:julia-franklin-2020", "medium": "audiobook", "title": "Down Cemetery Road", "ratingSource": "AudioSilo", "workId": "down-cemetery-road", "recordingId": "julia-franklin-2020", "author": "Mick Herron", "date": "2020-08-01", "publisher": "Isis Publishing Ltd", "narrator": "Julia Franklin", "runtime": 826, "cover": "https://m.media-amazon.com/images/I/815Waw62H5L.jpg"},
-                    {"id": "audiosilo:smoke-and-whispers:anna-bentinck-2009", "medium": "audiobook", "title": "Smoke and Whispers", "ratingSource": "AudioSilo", "workId": "smoke-and-whispers", "recordingId": "anna-bentinck-2009", "author": "Mick Herron", "date": "2009-08-19", "publisher": "ISIS Audio Books", "narrator": "Anna Bentinck", "runtime": 606, "cover": "https://m.media-amazon.com/images/I/81rFYgExsXL.jpg"},
-                    {"id": "audiosilo:smoke-and-whispers:julia-franklin-2020", "medium": "audiobook", "title": "Smoke and Whispers", "ratingSource": "AudioSilo", "workId": "smoke-and-whispers", "recordingId": "julia-franklin-2020", "author": "Mick Herron", "date": "2020-08-01", "publisher": "Isis Publishing Ltd", "narrator": "Julia Franklin", "runtime": 547, "cover": "https://m.media-amazon.com/images/I/81Q+7YY8xnL.jpg"},
-                    {"id": "audiosilo:the-last-voice-you-hear:anna-bentinck-2016", "medium": "audiobook", "title": "The Last Voice You Hear", "ratingSource": "AudioSilo", "workId": "the-last-voice-you-hear", "recordingId": "anna-bentinck-2016", "author": "Mick Herron", "date": "2016-07-27", "publisher": "Isis Publishing Ltd", "narrator": "Anna Bentinck", "runtime": 658, "cover": "https://m.media-amazon.com/images/I/71OqIjJh2kL.jpg"},
-                    {"id": "audiosilo:why-we-die-mick-herron:alix-dunmore-2025", "medium": "audiobook", "title": "Why We Die", "ratingSource": "AudioSilo", "workId": "why-we-die-mick-herron", "recordingId": "alix-dunmore-2025", "author": "Mick Herron", "date": "2025-09-16", "publisher": "Recorded Books", "narrator": "Alix Dunmore", "runtime": 602, "cover": "https://m.media-amazon.com/images/I/91sa+skSUtL.jpg"},
-                    {"id": "audiosilo:why-we-die-mick-herron:anna-bentinck-2011", "medium": "audiobook", "title": "Why We Die", "ratingSource": "AudioSilo", "workId": "why-we-die-mick-herron", "recordingId": "anna-bentinck-2011", "author": "Mick Herron", "date": "2011-01-24", "publisher": "Isis Publishing Ltd", "narrator": "Anna Bentinck", "runtime": 715, "cover": "https://m.media-amazon.com/images/I/91UdoPd7cUL.jpg"},
-                    {"id": "audiosilo:why-we-die-mick-herron:julia-franklin-2020", "medium": "audiobook", "title": "Why We Die", "ratingSource": "AudioSilo", "workId": "why-we-die-mick-herron", "recordingId": "julia-franklin-2020", "author": "Mick Herron", "date": "2020-08-01", "publisher": "Isis Publishing Ltd", "narrator": "Julia Franklin", "runtime": 682, "cover": "https://m.media-amazon.com/images/I/91uLn1n2PiL.jpg"}
-                ],
-                "square": true
-            },
-            {
-                "key": "oxford-tv",
-                "title": "Oxford on screen",
-                "items": [
-                    {"id": "tt32132630:1", "medium": "screen", "title": "Down Cemetery Road", "ratingSource": "Cinemeta", "seriesId": "tt32132630", "type": "series", "requestedSeason": 1, "cover": "https://images.metahub.space/poster/medium/tt32132630/img"}
-                ],
-                "square": false
-            },
-            {
-                "key": "oxford-scores",
-                "title": "Oxford soundtrack",
-                "items": [
-                    {"id": "MPREb_cfCCbsWl0A6", "medium": "music", "title": "Down Cemetery Road: Season 1 (Apple Original Series Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_cfCCbsWl0A6", "artists": [], "year": "2025", "cover": "saga/31e20c6b2109e122e27f.jpg"}
-                ],
-                "square": true
-            },
-            {
                 "key": "other-editions",
                 "title": "Other editions",
                 "items": [
@@ -297,6 +256,12 @@ var profiles = {
         }
     },
     "Percy Jackson": {
+        "seriesReelLabel": "Behind the Scenes",
+        "comicFlowGroups": [
+            {"title":"Percy Jackson and the Olympians","ids":["gcd:1253869","gcd:1253870","gcd:1253871","gcd:1856742","gcd:2010872"]},
+            {"title":"The Heroes of Olympus","ids":["gcd:1559054","gcd:1813960","gcd:2570744","gcd:2660434"]},
+            {"title":"The Kane Chronicles","ids":["gcd:1449139","gcd:1449140","gcd:1745899"]}
+        ],
         "title": "Percy Jackson",
         "summary": "The Greek gods never left. Percy Jackson finds their world hiding in ours, from Camp Half-Blood to Olympus. The shelves follow Riordan’s series; the films and television adaptations have a cinema wall of their own.",
         "order": ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"],
@@ -496,7 +461,7 @@ var profiles = {
                 "title": "Behind the scenes",
                 "items": [
                     {"id": "tt31037863", "medium": "screen", "title": "A Hero's Journey: The Making of Percy Jackson and the Olympians", "ratingSource": "Cinemeta", "seriesId": "tt31037863", "type": "movie", "cover": "saga/6bfe30c8d6e651f54b90.jpg", "releaseInfo": "2024", "synopsis": "Alongside a passionate cast and crew, follow Walker Scobell, Leah Sava Jeffries and Aryan Simhadri as they step into worlds fit for gods, battle unforgettable creatures, and perform legendary stunts."},
-                    {"id": "tt39172675", "medium": "screen", "title": "Percy Jackson and the Olympians Season 2: A Special Look", "ratingSource": "Cinemeta", "seriesId": "tt39172675", "type": "movie", "cover": "https://images.metahub.space/poster/medium/tt39172675/img", "releaseInfo": "2025", "synopsis": "Sail into the Sea of Monsters in this special look at 'Percy Jackson and the Olympians Season 2.'"},
+                    {"id": "tt39172675", "medium": "screen", "title": "Percy Jackson and the Olympians Season 2: A Special Look", "ratingSource": "Cinemeta", "seriesId": "tt39172675", "type": "movie", "cover": "", "releaseInfo": "2025", "synopsis": "Sail into the Sea of Monsters in this special look at 'Percy Jackson and the Olympians Season 2.'"},
                     {"id": "tt39387287", "medium": "screen", "title": "Percy Jackson and the Olympians Official Podcast", "ratingSource": "Cinemeta", "seriesId": "tt39387287", "type": "series", "cover": "saga/7c1746acf44e3af14467.jpg", "releaseInfo": "2025", "synopsis": "Hosted by Aryan Simhadri, it features behind-the-scenes stories, cast and crew interviews (including Rick Riordan), and fun insights that celebrate the world and fandom of Percy Jackson."}
                 ],
                 "square": false
@@ -573,6 +538,15 @@ var profiles = {
         }
     },
     "Dune": {
+        "comicFlowGroups": [
+            {"title":"Dune: The Graphic Novel · Deluxe","ids":["gcd:2426404","gcd:2724451","gcd:2793866"]},
+            {"title":"House Atreides","ids":["gcd:2232970","gcd:2270147","gcd:2390936"]},
+            {"title":"House Atreides · Paperback","ids":["gcd:2654291","gcd:2688345","gcd:2722975"]},
+            {"title":"House Harkonnen","ids":["gcd:2572955","gcd:2612145","gcd:2637518"]},
+            {"title":"House Harkonnen · Paperback","ids":["gcd:2774324","gcd:2808206","gcd:2835405"]},
+            {"title":"House Corrino","ids":["gcd:2683435","gcd:2734687","gcd:2785392"]}
+        ],
+        "comicFanShelfKeys": ["comics"],
         "title": "Dune",
         "summary": "Start with Frank Herbert’s six novels, or explore the expanded saga by series. The films and television adaptations have their own poster wall.",
         "order": ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"],
@@ -815,6 +789,16 @@ var profiles = {
     },
     "Lord of the Rings": {
         "title": "Middle-earth",
+        "audioEditionTabs": true,
+        "additionalScoresShelf": "score-releases",
+        "doubleBill": {
+            "title": "Two Roads Through Middle-earth",
+            "indexTitle": "Two Roads",
+            "panels": [
+                { "shelf": "graphics", "sign": "Graphic Novel" },
+                { "shelf": "upcoming-film", "sign": "Upcoming Film" }
+            ]
+        },
         "summary": "From the Shire to Mordor, explore Tolkien’s books and the later histories of Middle-earth. The Theatre wall keeps Peter Jackson’s trilogies, The Rings of Power, and animated adaptations in separate groups.",
         "order": ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"],
         "screenLabel": "Films & TV",
@@ -1047,7 +1031,12 @@ var profiles = {
     },
     "A Song of Ice and Fire": {
         "title": "A Song of Ice and Fire",
-        "order": ["novels", "comics", "films", "soundtracks", "audiobooks", "beyond", "featured", "gallery", "information"],
+        "order": ["films", "novels", "comics", "soundtracks", "audiobooks", "seriesReels", "beyond", "featured", "gallery", "information"],
+        "screenTabs": true,
+        "seriesReelLabel": "Specials & Documentaries",
+        "hideUpcomingFilmShelf": true,
+        "seriesReelIndexLabel": "Specials",
+        "chronologicalComics": true,
         "screenLabel": "TV Shows",
         "bookGroups": [
             {
@@ -1096,22 +1085,26 @@ var profiles = {
             {"id": "audiosilo:a-feast-for-crows:roy-dotrice-2011", "medium": "audiobook", "title": "A Feast for Crows", "ratingSource": "AudioSilo", "workId": "a-feast-for-crows", "recordingId": "roy-dotrice-2011", "author": "George R. R. Martin", "year": "2011", "narrator": "Roy Dotrice", "cover": "saga/6817769f544e6628b8d7.jpg", "editionKeys": ["Roy Dotrice"]},
             {"id": "audiosilo:a-dance-with-dragons:roy-dotrice-2011-2", "medium": "audiobook", "title": "A Dance with Dragons: After the Feast", "ratingSource": "AudioSilo", "workId": "a-dance-with-dragons", "recordingId": "roy-dotrice-2011-2", "author": "George R. R. Martin", "year": "2011", "narrator": "Roy Dotrice", "partLabel": "Part 2 only", "cover": "saga/be465308e8d618b90b64.jpg", "editionKeys": ["Roy Dotrice"]}
         ],
-        "albums": [
-            {"id": "MPREb_jkTXrWk8BSr", "medium": "music", "title": "Game Of Thrones (Music From The HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_jkTXrWk8BSr", "artists": ["Ramin Djawadi"], "year": "2011", "cover": "saga/264785e666e0966da385.jpg"},
-            {"id": "MPREb_HRZhqQ1GZXQ", "medium": "music", "title": "Game Of Thrones: Season 2 (Music From The HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_HRZhqQ1GZXQ", "artists": ["Ramin Djawadi"], "year": "2012", "cover": "saga/eee9689b778515c13655.jpg"},
-            {"id": "MPREb_o6Q9t62lT7M", "medium": "music", "title": "Game Of Thrones: Season 3 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_o6Q9t62lT7M", "artists": ["Ramin Djawadi"], "year": "2013", "cover": "saga/e7d33d374a9480acc158.jpg"},
-            {"id": "MPREb_7pBBJ1jd1R3", "medium": "music", "title": "Game Of Thrones: Season 4 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_7pBBJ1jd1R3", "artists": ["Ramin Djawadi"], "year": "2014", "cover": "saga/418069fbb0b46d17d97f.jpg"},
-            {"id": "MPREb_y2Qm8VuuD7C", "medium": "music", "title": "Game Of Thrones: Season 5 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_y2Qm8VuuD7C", "artists": ["Ramin Djawadi"], "year": "2015", "cover": "saga/5b14bbeb8cdb23315ac0.jpg"},
-            {"id": "MPREb_H8YUMmjha6U", "medium": "music", "title": "Game of Thrones (Music from the HBO® Series - Season 6)", "ratingSource": "YouTube Music", "browseId": "MPREb_H8YUMmjha6U", "artists": ["Ramin Djawadi"], "year": "2016", "cover": "saga/2f8676ca07d287a5a2d7.jpg"},
-            {"id": "MPREb_mzc9NUfBwmF", "medium": "music", "title": "Game Of Thrones: Season 7 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_mzc9NUfBwmF", "artists": ["Ramin Djawadi"], "year": "2017", "cover": "saga/d74a5a4ae55b318e4ca5.jpg"},
-            {"id": "MPREb_yPFiB37kgFP", "medium": "music", "title": "Game Of Thrones: Season 8 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_yPFiB37kgFP", "artists": ["Ramin Djawadi"], "year": "2019", "cover": "saga/d5a5dd9bc3374fdb5339.jpg"},
-            {"id": "MPREb_YaxOpq4EJCP", "medium": "music", "title": "House of the Dragon: Season 1 (Soundtrack from the HBO® Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_YaxOpq4EJCP", "artists": ["Ramin Djawadi"], "year": "2022", "cover": "saga/ca5739044c25bc12aec8.jpg"},
-            {"id": "MPREb_IKbzD6mLk4x", "medium": "music", "title": "House of the Dragon: Season 2 (Soundtrack from the HBO® Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_IKbzD6mLk4x", "artists": ["Ramin Djawadi"], "year": "2024", "cover": "saga/b887cd5c56f043dd2ce0.jpg"},
-            {"id": "MPREb_o7Bm3Zh7a3I", "medium": "music", "title": "House of the Dragon: Season 3 (Soundtrack from the HBO® Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_o7Bm3Zh7a3I", "artists": ["Ramin Djawadi"], "year": "2026", "cover": "saga/a22478c35f7e5a343c93.jpg"},
-            {"id": "MPREb_1RuNYwHNwD4", "medium": "music", "title": "A Knight of the Seven Kingdoms: Season 1 (Soundtrack from the HBO® Original Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_1RuNYwHNwD4", "artists": ["Dan Romer"], "year": "2026", "cover": "saga/0e7fe26f1c6a703c7865.jpg"}
+        "albumGroups": [
+            { "title": "Game of Thrones", "items": [
+                {"id": "MPREb_jkTXrWk8BSr", "medium": "music", "title": "Game Of Thrones (Music From The HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_jkTXrWk8BSr", "artists": ["Ramin Djawadi"], "year": "2011", "cover": "saga/264785e666e0966da385.jpg"},
+                {"id": "MPREb_HRZhqQ1GZXQ", "medium": "music", "title": "Game Of Thrones: Season 2 (Music From The HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_HRZhqQ1GZXQ", "artists": ["Ramin Djawadi"], "year": "2012", "cover": "saga/eee9689b778515c13655.jpg"},
+                {"id": "MPREb_o6Q9t62lT7M", "medium": "music", "title": "Game Of Thrones: Season 3 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_o6Q9t62lT7M", "artists": ["Ramin Djawadi"], "year": "2013", "cover": "saga/e7d33d374a9480acc158.jpg"},
+                {"id": "MPREb_7pBBJ1jd1R3", "medium": "music", "title": "Game Of Thrones: Season 4 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_7pBBJ1jd1R3", "artists": ["Ramin Djawadi"], "year": "2014", "cover": "saga/418069fbb0b46d17d97f.jpg"},
+                {"id": "MPREb_y2Qm8VuuD7C", "medium": "music", "title": "Game Of Thrones: Season 5 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_y2Qm8VuuD7C", "artists": ["Ramin Djawadi"], "year": "2015", "cover": "saga/5b14bbeb8cdb23315ac0.jpg"},
+                {"id": "MPREb_H8YUMmjha6U", "medium": "music", "title": "Game of Thrones (Music from the HBO® Series - Season 6)", "ratingSource": "YouTube Music", "browseId": "MPREb_H8YUMmjha6U", "artists": ["Ramin Djawadi"], "year": "2016", "cover": "saga/2f8676ca07d287a5a2d7.jpg"},
+                {"id": "MPREb_mzc9NUfBwmF", "medium": "music", "title": "Game Of Thrones: Season 7 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_mzc9NUfBwmF", "artists": ["Ramin Djawadi"], "year": "2017", "cover": "saga/d74a5a4ae55b318e4ca5.jpg"},
+                {"id": "MPREb_yPFiB37kgFP", "medium": "music", "title": "Game Of Thrones: Season 8 (Music from the HBO Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_yPFiB37kgFP", "artists": ["Ramin Djawadi"], "year": "2019", "cover": "saga/d5a5dd9bc3374fdb5339.jpg"}
+            ] },
+            { "title": "House of the Dragon", "items": [
+                {"id": "MPREb_YaxOpq4EJCP", "medium": "music", "title": "House of the Dragon: Season 1 (Soundtrack from the HBO® Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_YaxOpq4EJCP", "artists": ["Ramin Djawadi"], "year": "2022", "cover": "saga/ca5739044c25bc12aec8.jpg"},
+                {"id": "MPREb_IKbzD6mLk4x", "medium": "music", "title": "House of the Dragon: Season 2 (Soundtrack from the HBO® Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_IKbzD6mLk4x", "artists": ["Ramin Djawadi"], "year": "2024", "cover": "saga/b887cd5c56f043dd2ce0.jpg"},
+                {"id": "MPREb_o7Bm3Zh7a3I", "medium": "music", "title": "House of the Dragon: Season 3 (Soundtrack from the HBO® Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_o7Bm3Zh7a3I", "artists": ["Ramin Djawadi"], "year": "2026", "cover": "saga/a22478c35f7e5a343c93.jpg"}
+            ] },
+            { "title": "A Knight of the Seven Kingdoms", "items": [
+                {"id": "MPREb_1RuNYwHNwD4", "medium": "music", "title": "A Knight of the Seven Kingdoms: Season 1 (Soundtrack from the HBO® Original Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_1RuNYwHNwD4", "artists": ["Dan Romer"], "year": "2026", "cover": "saga/0e7fe26f1c6a703c7865.jpg"}
+            ] }
         ],
-        "albumHeading": "Game of Thrones",
-        "albumDividerTitle": "House of the Dragon · A Knight of the Seven Kingdoms",
         "comics": {
             "title": "A Game of Thrones: The Graphic Novel",
             "series": {
@@ -1689,6 +1682,7 @@ var profiles = {
         }
     },
     "Sherlock Holmes": {
+        "comicFanShelfKeys": ["comic-series", "collected-comics"],
         "title": "Sherlock Holmes",
         "screenLabel": "Screen Adaptations",
         "order": [

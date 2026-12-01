@@ -2,12 +2,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 // A two-film "double feature" bill in a display case, for a franchise's live-action pair
-// (from the reviewed Attack on Titan pass). One activation opens the exact film.
+// (from the reviewed Attack on Titan pass). Opt-in labels also allow a mixed-media bill.
 Column {
     id: root
 
     required property string textFamily
     required property var films            // two entries: { title, sign, cover, ... }
+    property string billTitle: qsTr("DOUBLE FEATURE!")
+    property string footerText: qsTr("TWO FILMS.  BACK TO BACK.")
     property string banner: qsTr("THE 2015 JAPANESE LIVE-ACTION FILMS")
     property string tag: qsTr("JAPANESE LIVE ACTION  /  2015")
     property url wall: "../assets/universes/wizarding-world/cinema-wall.png"
@@ -16,9 +18,9 @@ Column {
     spacing: 13
     readonly property color paper: "#fff0ce"
     readonly property color ink: "#191613"
-    readonly property color tomato: "#e9412d"
-    readonly property color turquoise: "#5bbbc0"
-    readonly property color mustard: "#ffd438"
+    property color tomato: "#e9412d"
+    property color turquoise: "#5bbbc0"
+    property color mustard: "#ffd438"
 
     component BillLoud: Text {
         color: "#191613"
@@ -84,7 +86,7 @@ Column {
                     }
                     BillLoud {
                         anchors.fill: parent; anchors.topMargin: 24; anchors.bottomMargin: 5; anchors.leftMargin: 8; anchors.rightMargin: 8
-                        text: qsTr("DOUBLE FEATURE!"); color: root.tomato
+                        text: root.billTitle; color: root.tomato
                         font.pixelSize: Math.min(82, width * .088); fontSizeMode: Text.Fit; minimumPixelSize: 20
                         font.italic: true; style: Text.Outline; styleColor: root.ink
                     }
@@ -119,6 +121,7 @@ Column {
                                 text: panel.modelData.sign || ""
                                 color: root.paper; style: Text.Outline; styleColor: root.ink
                                 font.pixelSize: bill.compact ? 17 : 31; font.italic: true; font.letterSpacing: 1
+                                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 11
                             }
                             Rectangle {
                                 id: frame
@@ -171,11 +174,12 @@ Column {
                 }
                 Rectangle {
                     id: foot
-                    width: parent.width; height: bill.compact ? 54 : 58
+                    visible: root.footerText.length > 0
+                    width: parent.width; height: visible ? (bill.compact ? 54 : 58) : 0
                     color: root.ink
                     BillLoud {
                         anchors.fill: parent; anchors.margins: 8
-                        text: qsTr("TWO FILMS.  BACK TO BACK.")
+                        text: root.footerText
                         color: root.paper; font.italic: true; font.pixelSize: bill.compact ? 15 : 23; font.letterSpacing: bill.compact ? 1.4 : 2.6
                     }
                 }
@@ -184,7 +188,8 @@ Column {
     }
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(268, parent.width); height: 25
+        visible: root.tag.length > 0
+        width: Math.min(268, parent.width); height: visible ? 25 : 0
         radius: 3; color: "#cc211b17"; border.color: "#8c725a"
         BillLoud { anchors.fill: parent; text: root.tag; color: "#dac6aa"; font.pixelSize: 10; font.letterSpacing: 1.4 }
     }

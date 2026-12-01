@@ -247,6 +247,8 @@ FocusScope {
                                                     : [1,.83,.70,.58,.49,.43,.38,.33,.28], d)
                 readonly property real dark: flow.sample([0,.10,.24,.54,.72,.82,.91,.97], d)
                 readonly property real screenX: flow.bookX(d)
+                // PathView may copy modelData; identity-based token callbacks need the source row.
+                readonly property string token: flow.tokenFor(flow.volumes[index] || modelData)
                 width: 0
                 height: 0
                 z: 40 - depth
@@ -255,7 +257,7 @@ FocusScope {
 
                 MangaGlassTableBook {
                     id: book
-                    objectName: "tankobanVolumeCard_" + flow.tokenFor(cell.modelData)
+                    objectName: "tankobanVolumeCard_" + cell.token
                     x: cell.screenX - width / 2 - cell.x
                     y: flow.tableY - flow.centerHeight * flow.sample([0,.068,.108,.15,.18,.205,.22,.23], cell.d)
                        - height - cell.y - (hovered && cell.index === flow.currentIndex && cell.depth < .05 ? 4 : 0)
@@ -275,7 +277,7 @@ FocusScope {
 
                     rightBound: cell.modelData.binding === "right"
                                 || (flow.allowCoverEdgeSpine && cell.modelData.binding !== "left")
-                    label: flow.tokenFor(cell.modelData)
+                    label: cell.token
                     accessibleLabel: "Volume " + label + (flow.seriesTitle ? ", " + flow.seriesTitle : "")
                     turn: cell.turn
                     darkness: Math.max(0, cell.dark - (hovered ? .13 : 0))

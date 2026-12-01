@@ -166,10 +166,10 @@ Item {
             compare(rail.automationCurrentRow, "Second")
             fixture.ancestor.y = 500
             compare(rail.automationCurrentRow, "First")
-            // Simulate an async row becoming available and reducing the safe reading inset.
+            // Simulate an async row becoming available and leaving the fixed reading inset unchanged.
             fixture.lateRow.height = 100
             compare(rail.visibleRows.length, 4)
-            compare(rail._readingInset, 150)
+            compare(rail._readingInset, 300)
             page.contentY = 0
             const action = findChild(rail, "rowIndexRow_secondAction")
             verify(action !== null)

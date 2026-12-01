@@ -19,6 +19,8 @@ Item {
     property bool wrapNavigation: false        // opt-in cyclic option navigation
     property bool openOnDown: false            // opt-in combobox-style trigger
     property bool clearable: true             // an active filter shows an ✕ that resets it
+    property bool wrapLongLabels: false
+    property string actionAccessibleDescription: qsTr("Open filter options")
     property string actionAccessibleName: "" // optional stable name for embedded keyboard action
     property Item focusReturn: null
     property Item mouseFocusTarget: picker // neutral focus on pointer dismissal; Discover uses its wall
@@ -158,6 +160,8 @@ Item {
             Text {
                 visible: picker.hasValue
                 text: picker.hasValue ? picker.current.text : ""
+                width: picker.wrapLongLabels ? Math.min(implicitWidth, Math.max(0, picker.width - 45)) : implicitWidth
+                elide: picker.wrapLongLabels ? Text.ElideRight : Text.ElideNone
                 color: theme.gold; font.family: theme.ui
                 font.pixelSize: 14; font.weight: Font.DemiBold
                 anchors.verticalCenter: parent.verticalCenter
@@ -192,7 +196,7 @@ Item {
             pointerEnabled: false
             accessibleName: picker.actionAccessibleName.length ? picker.actionAccessibleName
                 : (picker.hasValue ? picker.current.text : picker.label)
-            accessibleDescription: "Open filter options"
+            accessibleDescription: picker.actionAccessibleDescription
             focusRadius: pill.radius
             onTriggered: picker.togglePopup(pillAction)
             Keys.onDownPressed: event => {
@@ -233,13 +237,14 @@ Item {
         dim: false
         margins: 8
         width: Math.min(Math.max(picker.width, 280), windowOverlay ? windowOverlay.width - 16 : 280)
+        readonly property int optionRowHeight: picker.wrapLongLabels ? 60 : 38
         // Delegate heights are fixed. ListView.contentHeight is estimated while
         // delegates are being created, which can move a bottom-anchored popup
         // across its trigger after opening or refreshing the options.
         readonly property real desiredHeight: {
             var total = 12
             for (var i = 0; i < picker.options.length; ++i)
-                total += picker.options[i].header !== undefined ? 27 : 38
+                total += picker.options[i].header !== undefined ? 27 : optionRowHeight
             return Math.min(380, total)
         }
         property real anchorRoomHeight: 380
@@ -307,7 +312,7 @@ Item {
                 required property int index
                 readonly property bool isHeader: modelData.header !== undefined
                 width: list.width
-                height: isHeader ? 27 : 38
+                height: isHeader ? 27 : pop.optionRowHeight
 
                 // section header (.msec) — small uppercase, dim
                 Text {
@@ -332,6 +337,10 @@ Item {
                     border.color: theme.gold
                     Text {
                         id: catText
+                        width: picker.wrapLongLabels ? Math.max(0, parent.width - 24) : implicitWidth
+                        wrapMode: picker.wrapLongLabels ? Text.Wrap : Text.NoWrap
+                        maximumLineCount: picker.wrapLongLabels ? 3 : 1
+                        elide: picker.wrapLongLabels ? Text.ElideRight : Text.ElideNone
                         text: opt.isHeader ? "" : opt.modelData.text
                         color: opt.modelData.key === picker.currentKey ? theme.gold : theme.ink
                         font.family: theme.ui; font.pixelSize: 13

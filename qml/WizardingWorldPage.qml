@@ -4,6 +4,7 @@ import QtQuick.Controls
 import "WizardingWorldData.js" as Data
 import "LiteraryUniverseData.js" as Literary
 import "UniverseInformationData.js" as Information
+import "UniverseLibraryCoverAspects.js" as LibraryCovers
 
 FocusScope {
     id: root
@@ -14,9 +15,13 @@ FocusScope {
     property bool musicAvailable: true
     property bool reducedMotion: false
     property int narrator: 0
+    property int audioGroupIndex: 0
+    readonly property bool wizardingEditorial: universeName === "Harry Potter"
+    readonly property bool audioEditionTabs: wizardingEditorial || !!profile
     property int albumGroupIndex: 0
     property int screenGroupIndex: 0
     property int seriesReelIndex: 0
+    property int comicGroupIndex: 0
     property int picture: -1
     property string selectedRecording: ""
     property bool compactIndexOpen: false
@@ -61,16 +66,22 @@ FocusScope {
     }
     readonly property string informationSummary: root.synopsisFor(root.informationData)
     readonly property string heading: profile?.title || qsTr("The Wizarding World")
+    readonly property url franchiseMark: profile?.wordmark ? Qt.resolvedUrl(profile.wordmark) : ""
     readonly property string televisionLabel: profile?.televisionLabel || qsTr("Animated Series")
     readonly property string carouselLabel: profile?.carouselLabel || qsTr("Series")
-    readonly property string seriesReelLabel: profile?.seriesReelLabel || qsTr("Series Reels")
+    readonly property string seriesReelLabel: wizardingEditorial ? qsTr("Specials & Documentaries")
+        : (profile?.seriesReelLabel || qsTr("Series Reels"))
+    readonly property string beyondLabel: profile?.remainingShelfLabel || qsTr("More Books")
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
     readonly property var feature: profile ? profile.feature : Data.feature
+    onUniverseNameChanged: audioGroupIndex = 0
     onProfileChanged: {
         albumGroupIndex = 0
         screenGroupIndex = 0
-        seriesReelIndex = 0
         narrator = 0
+        audioGroupIndex = 0
+        seriesReelIndex = 0
+        comicGroupIndex = 0
         picture = -1
         selectedRecording = ""
         openShelf = null
@@ -82,8 +93,10 @@ FocusScope {
     readonly property var bookGroups: profile ? sagaGroups(profile.bookGroups) : []
     readonly property var episodeGroups: profile?.episodeGroups ? sagaGroups(profile.episodeGroups) : []
     readonly property var seriesSlides: sagaEntries(profile?.seriesCarousel || []).map(reelEntry)
-    readonly property var seriesReels: sagaGroups(profile?.seriesReels || [])
-    readonly property var mangaShelves: sagaGroups(profile?.mangaShelves || [])
+    readonly property var seriesReels: wizardingEditorial ? [
+        { key: "specials", title: "", items: screens.filter(entry => entry.id !== feature.seriesId) }
+    ] : sagaGroups(profile?.seriesReels || []).concat(companionScreenReels)
+    readonly property var mangaShelves: sagaGroups(profile?.mangaShelves || []).concat(shelfRowsForMedium("manga"))
     readonly property var episodes: episodeGroups.reduce((works, group) => works.concat(group.items), [])
     readonly property var screenGroups: profile ? sagaGroups(profile.screenGroups) : []
     readonly property bool screenTabsEnabled: profile?.screenTabs === true && screenGroups.length > 1
@@ -94,7 +107,19 @@ FocusScope {
     readonly property var films: profile ? screenGroups.reduce((works, group) => works.concat(group.items), []) : root.withArtwork(Data.films)
     readonly property var screens: profile ? [] : root.withArtwork(Data.screens)
     readonly property var recordings: profile ? sagaEntries(profile.recordings) : root.withArtwork(Data.recordings)
+    readonly property var companionRecordings: wizardingEditorial
+        ? recordings.filter(record => !Data.novelWorks.includes(record.workId))
+        : audioCompanionShelves.reduce((works, group) => works.concat(group.items), [])
+    readonly property bool companionAudioActive: companionRecordings.length > 0 && audioGroupIndex === editions.length
+    readonly property var displayedRecordings: companionAudioActive ? companionRecordings : narrated
     readonly property var albumGroups: profile?.albumGroups ? sagaGroups(profile.albumGroups) : []
+    readonly property var additionalScores: wizardingEditorial ? music.filter(record => record.browseId)
+        : profile ? additionalAlbumEntries() : []
+    readonly property var soundtrackGroups: additionalScores.length
+        ? (albumGroups.length ? albumGroups : albums.length
+            ? [{ title: wizardingEditorial ? qsTr("Film Scores") : qsTr("Main Scores"), items: albums }] : [])
+            .concat([{ title: qsTr("Additional Scores"), items: additionalScores }])
+        : albumGroups
     readonly property var albums: albumGroups.length
         ? albumGroups.reduce((works, group) => works.concat(group.items), [])
         : (profile ? sagaEntries(profile.albums) : root.withArtwork(Data.albums))
@@ -102,15 +127,38 @@ FocusScope {
     readonly property var gallery: profile ? sagaEntries(profile.gallery) : root.withArtwork(Data.gallery)
 
     // A main comics section: a fanned hand of one adaptation's volumes, then companion rows.
-    readonly property var comics: profile?.comics ? ({
-        title: profile.comics.title,
-        series: profile.comics.series ? sagaEntries([profile.comics.series])[0] : null,
-        volumes: sagaEntries(profile.comics.volumes || []),
-        rows: sagaGroups(profile.comics.rows)
+    readonly property var comics: profile ? ({
+        title: profile.comics?.title || "",
+        series: profile.comics?.series ? sagaEntries([profile.comics.series])[0] : null,
+        volumes: sagaEntries(profile.comics?.volumes || []),
+        rows: sagaGroups(profile.comics?.rows || []).concat(shelfRowsForMedium("comic"))
     }) : null
     // Only editorially marked, non-chronological groups get a fan.
-    readonly property var comicFanGroups: (comics?.rows || []).filter(row => row.previewIds?.length > 0)
-    readonly property var comicPosterRows: (comics?.rows || []).filter(row => !row.previewIds?.length)
+    readonly property var comicChronologyGroups: profile?.chronologicalComics
+        ? [{ title: qsTr("Graphic novel adaptations"), items: comics.rows.reduce((works, row) =>
+            works.concat(row.items), comics.volumes) }]
+        : (profile?.comicFlowGroups || []).map(group => ({
+            title: group.title,
+            items: group.ids.map(id => comicWorks.find(entry => entry.id === id)).filter(Boolean)
+        })).filter(group => group.items.length > 0)
+    readonly property var comicChronology: comicChronologyGroups[comicGroupIndex]?.items || []
+    readonly property var comicBill: profile?.comicDoubleFeature && comics?.rows?.length === 1
+        && comics.rows[0].items.length === 2 ? comics.rows[0].items : []
+    readonly property var separateComicRows: {
+        if (comicBill.length) return []
+        const ordered = new Set()
+        for (const group of comicChronologyGroups)
+            for (const work of group.items) ordered.add(work.id)
+        return nonEmptyRows((comics?.rows || []).map(row => {
+            const items = row.items.filter(item => !ordered.has(item.id))
+            const previewIds = row.previewIds?.length ? row.previewIds
+                : profile?.comicFanShelfKeys?.includes(row.key)
+                    ? items.filter(item => !!item.cover).slice(0, 5).map(item => item.id) : []
+            return Object.assign({}, row, { items, previewIds })
+        }))
+    }
+    readonly property var comicFanGroups: separateComicRows.filter(row => row.previewIds?.length > 0)
+    readonly property var comicPosterRows: separateComicRows.filter(row => !row.previewIds?.length)
     readonly property var comicWorks: comics
         ? comics.rows.reduce((works, row) => works.concat(row.items),
             (comics.series ? [comics.series] : []).concat(comics.volumes)) : []
@@ -129,7 +177,7 @@ FocusScope {
 
     function synopsisFor(information) {
         const synopsis = String(information?.synopsis || "").trim()
-        return synopsis || qsTr("Synopsis pending editorial review.")
+        return synopsis
     }
     readonly property var novels: profile ? books : books.filter(book => book.group === "novels")
     readonly property var editions: profile ? profile.editions : [
@@ -148,7 +196,17 @@ FocusScope {
     readonly property var continuationGroups: sagaGroups(profile?.continuationGroups || [])
     readonly property var audioDramaShelves: sagaGroups(profile?.audioDramaShelves || [])
     readonly property var audioCompanionShelves: sagaGroups(profile?.audioCompanionShelves || [])
-    readonly property var scoreShelves: sagaGroups(profile?.scoreShelves || [])
+        .concat(shelfRowsForMedium("audiobook"))
+    readonly property var scoreShelves: nonEmptyRows(sagaGroups(profile?.scoreShelves || [])
+        .concat(shelfRowsForMedium("music"))
+        .map(group => Object.assign({}, group, { items: group.items.filter(item => !isScoreAlbum(item)) })))
+    readonly property var companionScreenReels: nonEmptyRows(shelfRowsForMedium("screen")
+        .filter(group => group.key !== "upcoming-film")
+        .map(group => Object.assign({}, group, { title: "" }))).reduce((reels, group) => {
+            if (!reels.length) reels.push({ key: "companions", title: "", items: [] })
+            reels[0].items = reels[0].items.concat(group.items)
+            return reels
+        }, [])
     readonly property var bookShelves: sagaGroups(profile?.bookShelves || [])
     readonly property var behindTheScenesShelves: sagaGroups(profile?.behindTheScenesShelves || [])
     readonly property var shelves: profile ? sagaGroups(profile.shelves) : [
@@ -161,7 +219,85 @@ FocusScope {
         { key: "recordings", title: qsTr("Companion Audiobooks & Documentaries"),
           items: recordings.filter(record => !Data.novelWorks.includes(record.workId)), square: true },
         { key: "scores", title: qsTr("Additional Scores"), items: music.filter(record => record.browseId), square: true }
-    ]
+    ].filter(row => !wizardingEditorial || !["screens", "recordings", "scores"].includes(row.key))
+
+    readonly property bool desktopLibrary: Qt.platform.os !== "android"
+    readonly property var doubleBillPanels: (profile?.doubleBill?.panels || []).map(panel => {
+        const entry = shelves.find(shelf => shelf.key === panel.shelf)?.items[0]
+        return entry ? Object.assign({}, entry, { sign: panel.sign }) : null
+    }).filter(Boolean)
+    readonly property var residualShelves: profile ? nonEmptyRows(shelves.map(shelf =>
+        Object.assign({}, shelf, { items: shelf.items.filter(item => item.medium === "book"
+            || (item.medium === "screen" && shelf.key === "upcoming-film" && !profile.hideUpcomingFilmShelf && !isDoubleBillShelf(shelf))) }))) : shelves
+
+    function isDoubleBillShelf(shelf) {
+        return doubleBillPanels.length === 2 && profile.doubleBill.panels.some(panel => panel.shelf === shelf.key)
+    }
+
+    function nonEmptyRows(groups) {
+        return groups.filter(group => group.items.length > 0)
+    }
+
+    function shelfRowsForMedium(medium) {
+        if (!profile) return []
+        return nonEmptyRows(shelves.filter(group => !isDoubleBillShelf(group)).map(group =>
+            Object.assign({}, group, { items: group.items.filter(item => item.medium === medium) })))
+    }
+
+    function isScoreAlbum(item) {
+        return !!item.browseId && !item.videoId
+    }
+
+    function additionalAlbumEntries() {
+        const seen = new Set(albums.map(album => album.id))
+        const extra = sagaGroups(profile.scoreShelves || []).concat(shelfRowsForMedium("music"))
+        return extra.reduce((items, row) => items.concat(row.items.filter(item => {
+            if (!isScoreAlbum(item) || seen.has(item.id)) return false
+            seen.add(item.id)
+            return true
+        })), [])
+    }
+
+    function orderedProfileSections() {
+        const base = profile.order
+        // Rehome legacy shelves where the old group used to appear, unless the
+        // franchise already has that medium explicitly placed in its index.
+        const additions = ["comics", "manga", "seriesReels"].filter(key => !base.includes(key))
+        return base.reduce((result, key) => key === "beyond"
+            ? result.concat(additions, key) : result.concat(key), [])
+    }
+    readonly property var beyondRows: desktopLibrary ? rowsWithoutBooks(residualShelves) : residualShelves
+    readonly property var behindRows: desktopLibrary ? rowsWithoutBooks(behindTheScenesShelves) : behindTheScenesShelves
+    readonly property var continuationRows: desktopLibrary ? rowsWithoutBooks(continuationGroups) : continuationGroups
+    readonly property var libraryCategories: desktopLibrary ? collectLibraryCategories() : []
+    readonly property int libraryBookCount: libraryCategories.reduce((n, group) => n + group.books.length, 0)
+
+    function rowsWithoutBooks(groups) {
+        return groups.map(group => Object.assign({}, group, {
+            items: group.items.filter(entry => entry.medium !== "book")
+        })).filter(group => group.items.length > 0)
+    }
+
+    function collectLibraryCategories() {
+        const core = profile ? bookGroups : [{ title: qsTr("The novels"), items: novels }]
+        const groups = core.concat(companionBookGroups, bookShelves, shelves,
+                                   behindTheScenesShelves, continuationGroups)
+        const seen = new Set()
+        const categories = []
+        for (const group of groups) {
+            const entries = []
+            for (const entry of group.items) {
+                if (entry.medium !== "book" || !entry.id || seen.has(entry.id)) continue
+                seen.add(entry.id)
+                const url = String(entry.shelfCover || entry.cover || "")
+                const key = url.match(/\/assets\/universes\/(.*)$/)
+                const aspect = key ? LibraryCovers.aspects[key[1]] : 0
+                entries.push({ id: entry.id, cover: url, aspect: aspect || 0.67, entry })
+            }
+            if (entries.length) categories.push({ title: group.title || qsTr("Books"), books: entries })
+        }
+        return categories
+    }
 
     function sagaAsset(path) {
         const source = String(path || "")
@@ -207,6 +343,14 @@ FocusScope {
         else if (entry.medium === "manga") seriesEntryRequested(entry)
         else if (entry.medium === "comic") comicsArchiveRequested(entry)
         else if (entry.medium === "audiobook" || musicAvailable) audioRequested(entry)
+    }
+
+    function pickAudioGroup(index) {
+        if (index < 0 || index > editions.length) return
+        audioGroupIndex = index
+        selectedRecording = ""
+        if (index < editions.length)
+            narrator = index
     }
 
     function stepNarrator(direction) {
@@ -411,6 +555,7 @@ FocusScope {
             value: false
         }
         worldName: root.universeName
+        worldWordmark: root.franchiseMark
         textFamily: root.textFamily
         contextLabel: ""
         titleTopInset: root.compact ? 20 : 3
@@ -425,12 +570,13 @@ FocusScope {
             { key: "films", title: root.screenLabel, iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
             { key: "television", title: root.televisionLabel, iconPaths: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m7 2 5 5 5-5"/>', target: televisionSection },
             { key: "seriesCarousel", title: root.carouselLabel, iconPaths: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m7 2 5 5 5-5"/>', target: seriesCarouselSection },
-            { key: "seriesReels", title: root.seriesReelLabel, iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: seriesReelsSection },
+            { key: "seriesReels", title: root.wizardingEditorial ? qsTr("Specials") : (root.profile?.seriesReelIndexLabel || root.seriesReelLabel), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: seriesReelsSection },
             { key: "manga", title: qsTr("Manga"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 11h18M10 3v8m4 0v10"/>', target: mangaSection },
             { key: "liveAction", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="4" width="18" height="15" rx="2"/><path d="m10 8 5 3-5 3z"/>', target: liveActionSection },
             { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
-            { key: "beyond", title: qsTr("Beyond the Saga"), iconText: "✦", target: beyondSection },
+            { key: "doubleBill", title: root.profile?.doubleBill?.indexTitle || "", iconPaths: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>', target: doubleBillSection },
+            { key: "beyond", title: root.beyondLabel, iconText: "✦", target: beyondSection },
             { key: "behindTheScenes", title: qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
@@ -504,14 +650,24 @@ FocusScope {
             readonly property real spacing: root.compact ? 48 : 62
             readonly property var targets: ({
                 novels: novelsSection, continuations: continuationsSection, audioDramas: audioDramasSection, comics: comicsSection, films: filmsSection, audiobooks: audioSection,
-                soundtracks: albumsSection, beyond: beyondSection, behindTheScenes: behindTheScenesSection,
+                soundtracks: albumsSection, doubleBill: doubleBillSection, beyond: beyondSection, behindTheScenes: behindTheScenesSection,
                 featured: featuredSection,
                 gallery: gallerySection, television: televisionSection, seriesCarousel: seriesCarouselSection,
                 seriesReels: seriesReelsSection, manga: mangaSection, liveAction: liveActionSection, information: infoSection
             })
-            readonly property var requestedOrder: root.profile?.order
-                || ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"]
-            readonly property var order: requestedOrder.filter(key => targets[key]?.available)
+            readonly property var requestedOrder: (root.profile ? root.orderedProfileSections() : null) || ["novels", "films", "audiobooks", "soundtracks", "seriesReels", "beyond", "featured", "gallery", "information"]
+            readonly property var order: {
+                const keys = requestedOrder.slice()
+                if (doubleBillSection.available && !keys.includes("doubleBill")) {
+                    const extras = keys.indexOf("beyond")
+                    keys.splice(extras < 0 ? keys.length : extras, 0, "doubleBill")
+                }
+                if (root.desktopLibrary && novelsSection.available && keys.indexOf("novels") < 0) {
+                    const i = keys.findIndex(key => ["beyond", "behindTheScenes", "continuations", "information"].indexOf(key) >= 0)
+                    keys.splice(i < 0 ? keys.length : i, 0, "novels")
+                }
+                return keys.filter(key => targets[key]?.available)
+            }
             implicitHeight: offsetFor("") - (order.length ? spacing : 0)
             function offsetFor(key) {
                 let offset = root.profile ? franchiseHeading.height + 30 : 0
@@ -522,21 +678,40 @@ FocusScope {
                 return offset
             }
 
-            Text {
+            Item {
                 id: franchiseHeading
                 visible: !!root.profile
                 width: parent.width
-                text: root.heading
-                color: theme.ink
-                font.family: root.textFamily
-                font.pixelSize: root.titleSize
-                wrapMode: Text.Wrap
-                Accessible.role: Accessible.Heading
+                height: franchiseImage.visible ? franchiseImage.height : headingText.implicitHeight
+                Image {
+                    id: franchiseImage
+                    objectName: "wizardingFranchiseWordmark"
+                    visible: status === Image.Ready
+                    width: Math.min(parent.width, root.titleSize * 4.6)
+                    height: root.titleSize * 1.16
+                    fillMode: Image.PreserveAspectFit
+                    horizontalAlignment: Image.AlignLeft
+                    source: root.franchiseMark
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: root.heading
+                }
+                Text {
+                    id: headingText
+                    visible: !franchiseImage.visible
+                    width: parent.width
+                    text: root.heading
+                    color: theme.ink
+                    font.family: root.textFamily
+                    font.pixelSize: root.titleSize
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.Heading
+                }
             }
 
             Column {
                 id: novelsSection
-                readonly property bool available: root.novels.length > 0 || root.bookShelves.length > 0
+                readonly property bool available: root.desktopLibrary ? root.libraryBookCount > 0
+                    : root.novels.length > 0 || root.bookShelves.length > 0
                 visible: available
                 y: sections.offsetFor("novels")
                 objectName: "wizardingNovelsSection"
@@ -562,7 +737,22 @@ FocusScope {
                 SectionHeading { text: root.profile ? qsTr("Books") : qsTr("The novels") }
                 Item { width: 1; height: 20 }
                 Loader {
-                    active: root.profile?.continuousLibrary === true
+                    id: libraryLoader
+                    active: root.desktopLibrary && novelsSection.available
+                    visible: active
+                    width: novelsSection.width
+                    // Resolve dynamically so Android never loads the desktop 3D shelf.
+                    source: active ? Qt.resolvedUrl("UniverseLibrary.qml") : ""
+                    Binding { target: libraryLoader.item; property: "categories"; value: root.libraryCategories; when: !!libraryLoader.item }
+                    Binding { target: libraryLoader.item; property: "viewport"; value: page; when: !!libraryLoader.item }
+                    Binding { target: libraryLoader.item; property: "reducedMotion"; value: root.reducedMotion; when: !!libraryLoader.item }
+                    Connections {
+                        target: libraryLoader.item
+                        function onBookRequested(entry) { root.activate(entry) }
+                    }
+                }
+                Loader {
+                    active: !root.desktopLibrary && root.profile?.androidContinuousLibrary === true
                     visible: active
                     width: novelsSection.width
                     sourceComponent: WizardingBookcase {
@@ -581,24 +771,24 @@ FocusScope {
                     }
                 }
                 Repeater {
-                    model: root.profile?.continuousLibrary ? []
+                    model: root.desktopLibrary || root.profile?.androidContinuousLibrary ? []
                         : root.profile ? root.bookGroups.concat(root.companionBookGroups)
                                        : [{ title: "", items: root.novels }]
                     delegate: BookcaseGroup {}
                 }
                 Column {
-                    visible: root.bookShelves.length > 0
+                    visible: !root.desktopLibrary && root.bookShelves.length > 0
                     width: parent.width
                     spacing: 28
                     Repeater {
-                        model: root.bookShelves
+                        model: root.desktopLibrary ? [] : root.bookShelves
                         delegate: CatalogueRow {}
                     }
                 }
             }
             Column {
                 id: continuationsSection
-                readonly property bool available: root.continuationGroups.length > 0
+                readonly property bool available: root.continuationRows.length > 0
                 visible: available
                 y: available ? sections.offsetFor("continuations") : 0
                 objectName: "wizardingContinuationsSection"
@@ -606,7 +796,7 @@ FocusScope {
                 spacing: 20
                 SectionHeading { text: qsTr("Continuations") }
                 Repeater {
-                    model: root.continuationGroups
+                    model: root.continuationRows
                     delegate: BookcaseGroup {}
                 }
             }
@@ -618,10 +808,52 @@ FocusScope {
                 objectName: "wizardingComicsSection"
                 width: parent.width
                 spacing: 20
-                SectionHeading { text: qsTr("Comics") }
+                SectionHeading { text: qsTr("Comics"); visible: !root.comicBill.length }
+                WizardingGroupTabs {
+                    width: parent.width
+                    titles: root.comicChronologyGroups.map(group => group.title)
+                    textFamily: root.textFamily
+                    currentIndex: root.comicGroupIndex
+                    automationPrefix: "wizardingComicSeriesTab_"
+                    onGroupRequested: index => root.comicGroupIndex = index
+                }
+                Loader {
+                    width: parent.width
+                    active: root.comicChronology.length > 0
+                    visible: active
+                    sourceComponent: MangaUniverseCoverFlow {
+                        objectName: "wizardingChronologicalComics"
+                        width: comicsSection.width
+                        height: Math.min(implicitHeight, 480)
+                        volumes: root.comicChronology
+                        seriesTitle: root.comicChronologyGroups[root.comicGroupIndex]?.title || ""
+                        tokenFor: entry => String(root.comicChronology.indexOf(entry) + 1)
+                        reducedMotion: root.reducedMotion
+                        onVolumeRequested: entry => root.activate(entry)
+                    }
+                }
+                Loader {
+                    width: parent.width
+                    active: root.comicBill.length === 2
+                    visible: active
+                    sourceComponent: AnimeDoubleFeature {
+                        objectName: "wizardingComicDoubleFeature"
+                        width: comicsSection.width
+                        textFamily: root.textFamily
+                        films: root.comicBill
+                        billTitle: qsTr("COMICS DOUBLE FEATURE")
+                        banner: ""
+                        footerText: ""
+                        tag: ""
+                        tomato: "#9e252c"
+                        turquoise: "#557570"
+                        mustard: "#efbd74"
+                        onFilmRequested: entry => root.activate(entry)
+                    }
+                }
                 Rectangle {
                     id: comicsPanel
-                    visible: !!root.comics?.series
+                    visible: !!root.comics?.series && !root.profile?.chronologicalComics
                     readonly property bool compactLayout: width < 600
                     width: parent.width
                     height: compactLayout ? 384 : 400
@@ -941,13 +1173,47 @@ FocusScope {
                 width: parent.width
                 spacing: 20
                 SectionHeading { text: qsTr("Audiobooks") }
+                WizardingGroupTabs {
+                    id: audioTabs
+                    width: parent.width
+                    height: visible ? implicitHeight : 0
+                    singleRow: true
+                    titles: root.audioEditionTabs
+                        ? root.editions.map(edition => edition.label ? qsTr("%1 (%2)").arg(edition.name).arg(edition.label) : edition.name)
+                            .concat(root.companionRecordings.length ? [qsTr("Companion")] : [])
+                        : []
+                    textFamily: root.textFamily
+                    currentIndex: root.audioGroupIndex
+                    automationPrefix: "wizardingAudioTab_"
+                    onGroupRequested: index => root.pickAudioGroup(index)
+                }
+                DiscoverPicker {
+                    objectName: "wizardingAudioPicker"
+                    automationName: "wizardingAudioPicker"
+                    visible: audioTabs.needsPicker
+                    width: Math.min(parent.width, 520)
+                    height: visible ? implicitHeight : 0
+                    options: visible ? audioTabs.titles.map((title, index) => ({ key: String(index), text: title })) : []
+                    currentKey: String(root.audioGroupIndex)
+                    label: qsTr("Narrator")
+                    actionAccessibleName: current ? qsTr("Narrator: %1").arg(current.text) : label
+                    actionAccessibleDescription: qsTr("Choose an audiobook narrator or edition")
+                    clearable: false
+                    openOnDown: true
+                    wrapLongLabels: true
+                    onPicked: key => root.pickAudioGroup(Number(key))
+                }
                 WizardingShelves {
+                    objectName: "wizardingAudiobookRack"
                     width: parent.width
                     textFamily: root.textFamily
-                    entries: root.narrated
-                    selectedId: root.selectedRecording || root.narrated[0]?.id || ""
+                    entries: root.displayedRecordings
+                    selectedId: root.selectedRecording || root.displayedRecordings[0]?.id || ""
                     reducedMotion: root.reducedMotion
-                    firstTile: Component {
+                    firstTile: root.audioEditionTabs ? null : narratorTile
+                    recordingStyle: true
+                    Component {
+                        id: narratorTile
                         WizardingNarrator {
                             textFamily: root.textFamily
                             edition: root.narration
@@ -963,7 +1229,7 @@ FocusScope {
                     }
                 }
                 Repeater {
-                    model: root.audioCompanionShelves
+                    model: root.audioEditionTabs ? [] : root.audioCompanionShelves
                     delegate: CatalogueRow {}
                 }
             }
@@ -983,7 +1249,7 @@ FocusScope {
             }
             Column {
                 id: albumsSection
-                readonly property bool available: root.albums.length > 0
+                readonly property bool available: root.albums.length > 0 || root.additionalScores.length > 0 || root.scoreShelves.length > 0
                 visible: available
                 y: sections.offsetFor("soundtracks")
                 objectName: "wizardingSoundtracksSection"
@@ -993,8 +1259,8 @@ FocusScope {
                 Column {
                     width: parent.width
                     Text {
-                        visible: !root.profile || !!root.profile.albumHeading
-                        height: 32
+                        visible: !root.wizardingEditorial && (!root.profile || (!!root.profile.albumHeading && !root.soundtrackGroups.length))
+                        height: visible ? 32 : 0
                         color: theme.ink
                         font.family: root.textFamily
                         font.pixelSize: 19
@@ -1002,7 +1268,7 @@ FocusScope {
                     }
                     WizardingGroupTabs {
                         width: parent.width
-                        titles: root.albumGroups.map(group => group.title)
+                        titles: root.soundtrackGroups.map(group => group.title)
                         textFamily: root.textFamily
                         currentIndex: root.albumGroupIndex
                         automationPrefix: "wizardingAlbumSeries_"
@@ -1012,10 +1278,11 @@ FocusScope {
                         objectName: "wizardingSoundtrackRack"
                         width: parent.width
                             textFamily: root.textFamily
-                        entries: root.albumGroups.length
-                            ? root.albumGroups[root.albumGroupIndex]?.items || []
+                        entries: root.soundtrackGroups.length
+                            ? root.soundtrackGroups[root.albumGroupIndex]?.items || []
                             : root.albums
-                        dividerTitle: root.profile ? (root.profile.albumDividerTitle || "") : qsTr("Fantastic Beasts")
+                        dividerTitle: root.profile ? (root.soundtrackGroups.length ? "" : (root.profile.albumDividerTitle || ""))
+                            : (root.albumGroupIndex === 0 ? qsTr("Fantastic Beasts") : "")
                         available: root.musicAvailable
                         reducedMotion: root.reducedMotion
                         onItemRequested: entry => root.activate(entry)
@@ -1026,35 +1293,58 @@ FocusScope {
                     delegate: CatalogueRow {}
                 }
             }
+            Loader {
+                id: doubleBillSection
+                objectName: "wizardingTwoTitleSection"
+                readonly property bool available: root.doubleBillPanels.length === 2
+                active: available
+                visible: available
+                y: available ? sections.offsetFor("doubleBill") : 0
+                width: parent.width
+                sourceComponent: AnimeDoubleFeature {
+                    objectName: "wizardingTwoTitleBill"
+                    textFamily: root.textFamily
+                    films: root.doubleBillPanels
+                    billTitle: root.profile?.doubleBill?.title || ""
+                    banner: root.heading.toUpperCase()
+                    footerText: ""
+                    tag: ""
+                    tomato: "#64392f"
+                    turquoise: "#30463a"
+                    mustard: "#e7bf76"
+                    wall: root.asset("cinema-wall.png")
+                    onFilmRequested: entry => root.activate(entry)
+                }
+            }
             Column {
                 id: beyondSection
-                readonly property bool available: root.shelves.length > 0
+                readonly property bool available: root.beyondRows.length > 0
                 visible: available
                 y: sections.offsetFor("beyond")
                 objectName: "wizardingBeyondSection"
                 width: parent.width
                 spacing: 28
                 Text {
-                    text: qsTr("Beyond the Saga")
+                    text: root.beyondLabel
                     color: "#f5ead6"
                     font.family: root.textFamily
                     font.pixelSize: 36
                 }
                 Repeater {
-                    model: root.shelves
+                    model: root.beyondRows
                     delegate: CatalogueRow {}
                 }
             }
             Column {
                 id: behindTheScenesSection
-                readonly property bool available: root.behindTheScenesShelves.length > 0
+                readonly property bool available: root.behindRows.length > 0
                 visible: available
                 y: available ? sections.offsetFor("behindTheScenes") : 0
                 objectName: "wizardingBehindTheScenesSection"
                 width: parent.width
                 spacing: 28
                 Repeater {
-                    model: root.behindTheScenesShelves
+                    model: root.behindRows
                     delegate: CatalogueRow {}
                 }
             }
@@ -1141,6 +1431,7 @@ FocusScope {
                     compact: root.width <= 620
                     viewportWidth: root.width
                     folioMode: !!root.informationData
+                    centeredQuote: root.informationData?.centeredQuote === true
                     creator: root.informationData?.creator || ""
                     sourceTitle: root.informationData?.sourceTitle || ""
                     sourceUrl: root.informationData?.sourceUrl || ""

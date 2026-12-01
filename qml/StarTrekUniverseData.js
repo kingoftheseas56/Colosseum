@@ -6,7 +6,7 @@ var profile = {
   "title": "Star Trek",
   "useWorkAuthor": true,
   "informationStyle": "filmCredits",
-  "continuousLibrary": true,
+  "androidContinuousLibrary": true,
   "screenLabel": "Films",
   "televisionLabel": "Starfleet Series",
   "carouselLabel": "Other Voyages",

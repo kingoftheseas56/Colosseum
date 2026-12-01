@@ -123,12 +123,41 @@ var worlds = {
         synopsis: "Studio Ghibli is one of the most acclaimed and influential animation studios in the world.",
         sourceTitle: "GKIDS · Studio Ghibli Collection"
     },
-    "Harry Potter": { creator: "J. K. Rowling" },
-    "Slow Horses": { creator: "Mick Herron" },
-    "Percy Jackson": { creator: "Rick Riordan" },
-    "Dune": { creator: "Frank Herbert" },
-    "Lord of the Rings": { creator: "J. R. R. Tolkien" },
-    "A Song of Ice and Fire": { creator: "George R. R. Martin" }
+    "Harry Potter": {
+        sectionTitle: "Platform 9¾",
+        centeredQuote: true,
+        creator: "J. K. Rowling",
+        synopsis: "You\u2019re a wizard, Harry",
+        catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg"
+        }
+    },
+    "Slow Horses": {
+        sectionTitle: "Slough House",
+        centeredQuote: true,
+        synopsis: "If Moscow rules meant watch your back, London rules meant cover your arse.",
+        creator: "Mick Herron"
+    },
+    "Percy Jackson": { sectionTitle: "Camp Half-Blood", creator: "Rick Riordan" },
+    "Dune": { sectionTitle: "Arrakis", creator: "Frank Herbert" },
+    "Lord of the Rings": {
+        sectionTitle: "The Red Book",
+        centeredQuote: true,
+        creator: "J. R. R. Tolkien",
+        synopsis: "One Ring to rule them all",
+        catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg",
+            "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"
+        }
+    },
+    "A Song of Ice and Fire": {
+        sectionTitle: "The Shadow Lands",
+        creator: "George R. R. Martin",
+        centeredQuote: true,
+        synopsis: "The night is dark and full of terrors."
+    }
 };
 
 var catalogues = [
@@ -136,9 +165,9 @@ var catalogues = [
     { name: "Apple Books", mark: "../assets/universes/information/apple-books-black.svg" },
     // The catalogue’s own monochrome mask icon, https://meta.audiosilo.app/safari-pinned-tab.svg.
     { name: "AudioSilo", mark: "../assets/universes/information/audiosilo-black.svg" },
-    { name: "Cinemeta", mark: "" },
-    { name: "YouTube Music", mark: "" },
+    { name: "Cinemeta", mark: "../assets/universes/information/stremio-black.svg" },
+    { name: "YouTube Music", mark: "../assets/universes/information/youtubemusic-black.svg" },
     // The existing assets/icons/trackers/myanimelist.svg paths in black ink.
     { name: "MyAnimeList (MAL)", source: "MyAnimeList", mark: "../assets/universes/information/myanimelist-black.svg" },
-    { name: "Grand Comics Database (GCD)", source: "Grand Comics Database", mark: "" }
+    { name: "Grand Comics Database (GCD)", source: "Grand Comics Database", mark: "../assets/universes/literary/sherlock-holmes/gcd-mark.png" }
 ];

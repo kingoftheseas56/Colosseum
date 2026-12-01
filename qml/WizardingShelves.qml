@@ -9,6 +9,7 @@ Item {
     property bool available: true
     property bool reducedMotion: false
     property Component firstTile: null
+    property bool recordingStyle: firstTile !== null
     property string dividerTitle: ""
     property int dividerAfter: 8
     property string selectedId: ""
@@ -24,7 +25,7 @@ Item {
     readonly property int slots: entries.length + (firstTile ? 1 : 0)
     // a divider always opens a fresh row, so the second group never shares a row with the first
     readonly property bool divided: dividerTitle.length > 0 && slots > dividerAfter
-    readonly property int dividerRow: divided ? Math.ceil(dividerAfter / columns) : rows + 1
+    readonly property int dividerRow: divided ? Math.ceil(dividerAfter / columns) : Math.ceil(slots / columns) + 1
     readonly property int rows: divided ? dividerRow + Math.ceil((slots - dividerAfter) / columns)
                                         : Math.ceil(slots / columns)
     readonly property int dividerHeight: divided ? 30 : 0
@@ -83,7 +84,7 @@ Item {
                 objectName: slot.entry ? "wizardingWork_" + slot.entry.id : ""
                 title: slot.entry?.title || ""
                 artwork: slot.entry ? (slot.entry.shelfCover || slot.entry.cover) : ""
-                treatment: root.firstTile ? "recording" : "album"
+                treatment: root.recordingStyle ? "recording" : "album"
                 available: root.available
                 selected: root.selectedId.length > 0 && slot.entry?.id === root.selectedId
                 reducedMotion: root.reducedMotion

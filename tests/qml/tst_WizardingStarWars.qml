@@ -34,9 +34,11 @@ Item {
             compare(all.length, 29)
             compare(new Set(all.map(s => s.id)).size, all.length)
             verify(world.seriesReels.some(g => g.items.some(s => s.id === "tt0361243")))
+            verify(world.seriesReels.every(group => group.items.length > 1))
+            verify(world.seriesReels[0].items.some(show => show.id === "tt8336340"))
         }
         function test_theReelKeepsExactIdentityWhenChangingGroups() {
-            const tab = findChild(world, "wizardingReelTab_3")
+            const tab = findChild(world, "wizardingReelTab_2")
             verify(!!tab)
             tab.triggered()
             const reel = findChild(world, "wizardingSeriesReel_vintage-legends")
