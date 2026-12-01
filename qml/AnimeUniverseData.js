@@ -302,68 +302,81 @@ var profiles = {
         "live": [
             {"id": "tt11737520", "medium": "screen", "title": "One Piece", "ratingSource": "Cinemeta", "seriesId": "tt11737520", "type": "series", "cover": "anime/one-piece/live-tt11737520.jpg", "releaseInfo": "2023", "sign": "NETFLIX  /  LIVE ACTION"}
         ],
-        "openings": [
-            {"id": "biBcYqW1jJE", "medium": "clip", "videoId": "biBcYqW1jJE", "title": "We Are!", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op01.jpg"},
-            {"id": "54dp8ucsGG8", "medium": "clip", "videoId": "54dp8ucsGG8", "title": "Believe", "artist": "Folder5", "cover": "anime/one-piece/op02.jpg"},
-            {"id": "AwnT23djebo", "medium": "clip", "videoId": "AwnT23djebo", "title": "Hikari e", "artist": "The Babystars", "cover": "anime/one-piece/op03.jpg"},
-            {"id": "0vZh__YgEhs", "medium": "clip", "videoId": "0vZh__YgEhs", "title": "BON VOYAGE!", "artist": "Bon-Bon Blanco", "cover": "anime/one-piece/op04.jpg"},
-            {"id": "RO_VGv4GT9k", "medium": "clip", "videoId": "RO_VGv4GT9k", "title": "Kokoro no Chizu", "artist": "BOYSTYLE", "cover": "anime/one-piece/op05.jpg"},
-            {"id": "Tyr7Ymbtl2Y", "medium": "clip", "videoId": "Tyr7Ymbtl2Y", "title": "BRAND NEW WORLD", "artist": "D-51", "cover": "anime/one-piece/op06.jpg"},
-            {"id": "ITng--rGaUk", "medium": "clip", "videoId": "ITng--rGaUk", "title": "Crazy Rainbow", "artist": "Tackey & Tsubasa", "cover": "anime/one-piece/op07.jpg"},
-            {"id": "o7sZWSVH37g", "medium": "clip", "videoId": "o7sZWSVH37g", "title": "Jungle P", "artist": "5050", "cover": "anime/one-piece/op08.jpg"},
-            {"id": "CFM_zypYFHM", "medium": "clip", "videoId": "CFM_zypYFHM", "title": "We Are! (10th Anniversary Version)", "artist": "TVXQ", "cover": "anime/one-piece/op09.jpg"},
-            {"id": "0OYSBO727FI", "medium": "clip", "videoId": "0OYSBO727FI", "title": "Share the World", "artist": "TVXQ", "cover": "anime/one-piece/op10.jpg"},
-            {"id": "eS0hCgXMnT4", "medium": "clip", "videoId": "eS0hCgXMnT4", "title": "Kaze wo Sagashite", "artist": "Mari Yaguchi with the Straw Hats", "cover": "anime/one-piece/op11.jpg"},
-            {"id": "-heWF6Nln7c", "medium": "clip", "videoId": "-heWF6Nln7c", "title": "One Day", "artist": "The ROOTLESS", "cover": "anime/one-piece/op12.jpg"},
-            {"id": "sFdo43GfAgA", "medium": "clip", "videoId": "sFdo43GfAgA", "title": "Fight Together", "artist": "Namie Amuro", "cover": "anime/one-piece/op13.jpg"},
-            {"id": "fCQufN8Wsgc", "medium": "clip", "videoId": "fCQufN8Wsgc", "title": "We Go!", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op14.jpg"},
-            {"id": "cZsj0dTTmy8", "medium": "clip", "videoId": "cZsj0dTTmy8", "title": "HANDS UP!", "artist": "Kota Shinzato", "cover": "anime/one-piece/op15.jpg"},
-            {"id": "mtn8Hc7pD6I", "medium": "clip", "videoId": "mtn8Hc7pD6I", "title": "Wake up!", "artist": "AAA", "cover": "anime/one-piece/op16.jpg"},
-            {"id": "hlTQap0RCe4", "medium": "clip", "videoId": "hlTQap0RCe4", "title": "Hard Knock Days", "artist": "GENERATIONS", "cover": "anime/one-piece/op17.jpg"},
-            {"id": "fVBPA5qkHuc", "medium": "clip", "videoId": "fVBPA5qkHuc", "title": "We Can!", "artist": "Kishidan & Hiroshi Kitadani", "cover": "anime/one-piece/op18.jpg"},
-            {"id": "Oo52vQyAR6w", "medium": "clip", "videoId": "Oo52vQyAR6w", "title": "Hope", "artist": "Namie Amuro", "cover": "anime/one-piece/op19.jpg"},
-            {"id": "t7xHamn5inQ", "medium": "clip", "videoId": "t7xHamn5inQ", "title": "Super Powers", "artist": "V6", "cover": "anime/one-piece/op20.jpg"},
-            {"id": "PwVT67T5Xt4", "medium": "clip", "videoId": "PwVT67T5Xt4", "title": "OVER THE TOP", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op21.jpg"},
-            {"id": "hBi9wavp2w4", "medium": "clip", "videoId": "hBi9wavp2w4", "title": "DREAMIN' ON", "artist": "Da-iCE", "cover": "anime/one-piece/op22.jpg"},
-            {"id": "Iy2F972Io9c", "medium": "clip", "videoId": "Iy2F972Io9c", "title": "PAINT", "artist": "I Don't Like Mondays.", "cover": "anime/one-piece/op23.jpg"},
-            {"id": "yu-0eh9jdZg", "medium": "clip", "videoId": "yu-0eh9jdZg", "title": "The Peak", "artist": "SEKAI NO OWARI", "cover": "anime/one-piece/op24.jpg"},
-            {"id": "YFbno_aPm0w", "medium": "clip", "videoId": "YFbno_aPm0w", "title": "UUUUUS!", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op25.jpg"},
-            {"id": "VHxeuLf_eRs", "medium": "clip", "videoId": "VHxeuLf_eRs", "title": "ANGEL & DEVIL", "artist": "GRe4N BOYZ", "cover": "anime/one-piece/op26.jpg"},
-            {"id": "JqUWua4MrIM", "medium": "clip", "videoId": "JqUWua4MrIM", "title": "CARMINE", "artist": "ELLEGARDEN", "cover": "anime/one-piece/op27.jpg"},
-            {"id": "X48ZNGHBa8A", "medium": "clip", "videoId": "X48ZNGHBa8A", "title": "Luminous", "artist": "AiNA THE END", "cover": "anime/one-piece/op28.jpg"}
+        "themes": [
+            {
+                "label": "One Piece",
+                "malId": 13,
+                "openings": [
+                    {"id": "biBcYqW1jJE", "medium": "clip", "videoId": "biBcYqW1jJE", "title": "We Are!", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op01.jpg"},
+                    {"id": "54dp8ucsGG8", "medium": "clip", "videoId": "54dp8ucsGG8", "title": "Believe", "artist": "Folder5", "cover": "anime/one-piece/op02.jpg"},
+                    {"id": "AwnT23djebo", "medium": "clip", "videoId": "AwnT23djebo", "title": "Hikari e", "artist": "The Babystars", "cover": "anime/one-piece/op03.jpg"},
+                    {"id": "0vZh__YgEhs", "medium": "clip", "videoId": "0vZh__YgEhs", "title": "BON VOYAGE!", "artist": "Bon-Bon Blanco", "cover": "anime/one-piece/op04.jpg"},
+                    {"id": "RO_VGv4GT9k", "medium": "clip", "videoId": "RO_VGv4GT9k", "title": "Kokoro no Chizu", "artist": "BOYSTYLE", "cover": "anime/one-piece/op05.jpg"},
+                    {"id": "Tyr7Ymbtl2Y", "medium": "clip", "videoId": "Tyr7Ymbtl2Y", "title": "BRAND NEW WORLD", "artist": "D-51", "cover": "anime/one-piece/op06.jpg"},
+                    {"id": "ITng--rGaUk", "medium": "clip", "videoId": "ITng--rGaUk", "title": "Crazy Rainbow", "artist": "Tackey & Tsubasa", "cover": "anime/one-piece/op07.jpg"},
+                    {"id": "o7sZWSVH37g", "medium": "clip", "videoId": "o7sZWSVH37g", "title": "Jungle P", "artist": "5050", "cover": "anime/one-piece/op08.jpg"},
+                    {"id": "CFM_zypYFHM", "medium": "clip", "videoId": "CFM_zypYFHM", "title": "We Are! (10th Anniversary Version)", "artist": "TVXQ", "cover": "anime/one-piece/op09.jpg"},
+                    {"id": "0OYSBO727FI", "medium": "clip", "videoId": "0OYSBO727FI", "title": "Share the World", "artist": "TVXQ", "cover": "anime/one-piece/op10.jpg"},
+                    {"id": "eS0hCgXMnT4", "medium": "clip", "videoId": "eS0hCgXMnT4", "title": "Kaze wo Sagashite", "artist": "Mari Yaguchi with the Straw Hats", "cover": "anime/one-piece/op11.jpg"},
+                    {"id": "-heWF6Nln7c", "medium": "clip", "videoId": "-heWF6Nln7c", "title": "One Day", "artist": "The ROOTLESS", "cover": "anime/one-piece/op12.jpg"},
+                    {"id": "sFdo43GfAgA", "medium": "clip", "videoId": "sFdo43GfAgA", "title": "Fight Together", "artist": "Namie Amuro", "cover": "anime/one-piece/op13.jpg"},
+                    {"id": "fCQufN8Wsgc", "medium": "clip", "videoId": "fCQufN8Wsgc", "title": "We Go!", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op14.jpg"},
+                    {"id": "cZsj0dTTmy8", "medium": "clip", "videoId": "cZsj0dTTmy8", "title": "HANDS UP!", "artist": "Kota Shinzato", "cover": "anime/one-piece/op15.jpg"},
+                    {"id": "mtn8Hc7pD6I", "medium": "clip", "videoId": "mtn8Hc7pD6I", "title": "Wake up!", "artist": "AAA", "cover": "anime/one-piece/op16.jpg"},
+                    {"id": "hlTQap0RCe4", "medium": "clip", "videoId": "hlTQap0RCe4", "title": "Hard Knock Days", "artist": "GENERATIONS", "cover": "anime/one-piece/op17.jpg"},
+                    {"id": "fVBPA5qkHuc", "medium": "clip", "videoId": "fVBPA5qkHuc", "title": "We Can!", "artist": "Kishidan & Hiroshi Kitadani", "cover": "anime/one-piece/op18.jpg"},
+                    {"id": "Oo52vQyAR6w", "medium": "clip", "videoId": "Oo52vQyAR6w", "title": "Hope", "artist": "Namie Amuro", "cover": "anime/one-piece/op19.jpg"},
+                    {"id": "t7xHamn5inQ", "medium": "clip", "videoId": "t7xHamn5inQ", "title": "Super Powers", "artist": "V6", "cover": "anime/one-piece/op20.jpg"},
+                    {"id": "PwVT67T5Xt4", "medium": "clip", "videoId": "PwVT67T5Xt4", "title": "OVER THE TOP", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op21.jpg"},
+                    {"id": "hBi9wavp2w4", "medium": "clip", "videoId": "hBi9wavp2w4", "title": "DREAMIN' ON", "artist": "Da-iCE", "cover": "anime/one-piece/op22.jpg"},
+                    {"id": "Iy2F972Io9c", "medium": "clip", "videoId": "Iy2F972Io9c", "title": "PAINT", "artist": "I Don't Like Mondays.", "cover": "anime/one-piece/op23.jpg"},
+                    {"id": "yu-0eh9jdZg", "medium": "clip", "videoId": "yu-0eh9jdZg", "title": "The Peak", "artist": "SEKAI NO OWARI", "cover": "anime/one-piece/op24.jpg"},
+                    {"id": "YFbno_aPm0w", "medium": "clip", "videoId": "YFbno_aPm0w", "title": "UUUUUS!", "artist": "Hiroshi Kitadani", "cover": "anime/one-piece/op25.jpg"},
+                    {"id": "VHxeuLf_eRs", "medium": "clip", "videoId": "VHxeuLf_eRs", "title": "ANGEL & DEVIL", "artist": "GRe4N BOYZ", "cover": "anime/one-piece/op26.jpg"},
+                    {"id": "JqUWua4MrIM", "medium": "clip", "videoId": "JqUWua4MrIM", "title": "CARMINE", "artist": "ELLEGARDEN", "cover": "anime/one-piece/op27.jpg"},
+                    {"id": "X48ZNGHBa8A", "medium": "clip", "videoId": "X48ZNGHBa8A", "title": "Luminous", "artist": "AiNA THE END", "cover": "anime/one-piece/op28.jpg"}
+                ],
+                "endings": [
+                    {"id": "dVySC2UOEgY", "medium": "clip", "videoId": "dVySC2UOEgY", "title": "Memories", "artist": "Maki Otsuki", "cover": "anime/one-piece/ed01.jpg"},
+                    {"id": "sux6-td5Pdo", "medium": "clip", "videoId": "sux6-td5Pdo", "title": "RUN! RUN! RUN!", "artist": "Maki Otsuki", "cover": "anime/one-piece/ed02.jpg"},
+                    {"id": "aectW46-Ph0", "medium": "clip", "videoId": "aectW46-Ph0", "title": "Watashi ga Iru Yo", "artist": "Tomato Cube", "cover": "anime/one-piece/ed03.jpg"},
+                    {"id": "mo-lm46PRsU", "medium": "clip", "videoId": "mo-lm46PRsU", "title": "Shouchi no Suke", "artist": "Suitei Shoujo", "cover": "anime/one-piece/ed04.jpg"},
+                    {"id": "vcwFlUP9JI8", "medium": "clip", "videoId": "vcwFlUP9JI8", "title": "BEFORE DAWN", "artist": "AI-SACHI", "cover": "anime/one-piece/ed05.jpg"},
+                    {"id": "vRFJNVi_Lpc", "medium": "clip", "videoId": "vRFJNVi_Lpc", "title": "fish", "artist": "The Kaleidoscope", "cover": "anime/one-piece/ed06.jpg"},
+                    {"id": "vqKwelXnjuU", "medium": "clip", "videoId": "vqKwelXnjuU", "title": "GLORY - Kimi ga Iru Kara", "artist": "Takako Uehara", "cover": "anime/one-piece/ed07.jpg"},
+                    {"id": "Kjlx-fcOoNU", "medium": "clip", "videoId": "Kjlx-fcOoNU", "title": "Shining ray", "artist": "Janne Da Arc", "cover": "anime/one-piece/ed08.jpg"},
+                    {"id": "dkMSqw-h7_Q", "medium": "clip", "videoId": "dkMSqw-h7_Q", "title": "Free Will", "artist": "Ruppina", "cover": "anime/one-piece/ed09.jpg"},
+                    {"id": "phPdJyLnXuc", "medium": "clip", "videoId": "phPdJyLnXuc", "title": "FAITH", "artist": "Ruppina", "cover": "anime/one-piece/ed10.jpg"},
+                    {"id": "E4pufnY1ur0", "medium": "clip", "videoId": "E4pufnY1ur0", "title": "A to Z", "artist": "ZZ", "cover": "anime/one-piece/ed11.jpg"},
+                    {"id": "WpHnnTUriPY", "medium": "clip", "videoId": "WpHnnTUriPY", "title": "Tsuki to Taiyou", "artist": "shela", "cover": "anime/one-piece/ed12.jpg"},
+                    {"id": "YfAh7jsix-E", "medium": "clip", "videoId": "YfAh7jsix-E", "title": "DREAMSHIP", "artist": "Aiko Ikuta", "cover": "anime/one-piece/ed13.jpg"},
+                    {"id": "2m5b8GMw9nw", "medium": "clip", "videoId": "2m5b8GMw9nw", "title": "Mirai Koukai", "artist": "Tackey & Tsubasa", "cover": "anime/one-piece/ed14.jpg"},
+                    {"id": "eEYNs2_0HSA", "medium": "clip", "videoId": "eEYNs2_0HSA", "title": "Eternal Pose", "artist": "Asia Engineer", "cover": "anime/one-piece/ed15.jpg"},
+                    {"id": "pRMGgtFZXw8", "medium": "clip", "videoId": "pRMGgtFZXw8", "title": "Dear Friends", "artist": "TRIPLANE", "cover": "anime/one-piece/ed16.jpg"},
+                    {"id": "0A35FqYuen4", "medium": "clip", "videoId": "0A35FqYuen4", "title": "Asu wa Kuru Kara", "artist": "Tohoshinki", "cover": "anime/one-piece/ed17.jpg"},
+                    {"id": "Zpc9hSmlJbw", "medium": "clip", "videoId": "Zpc9hSmlJbw", "title": "Adventure World", "artist": "Delicatessen", "cover": "anime/one-piece/ed18.jpg"},
+                    {"id": "stXbvYGvrxA", "medium": "clip", "videoId": "stXbvYGvrxA", "title": "Raise", "artist": "Chilli Beans.", "cover": "anime/one-piece/ed19.jpg"},
+                    {"id": "1yRn2N9BwRY", "medium": "clip", "videoId": "1yRn2N9BwRY", "title": "Dear sunrise", "artist": "Maki Otsuki", "cover": "anime/one-piece/ed20.jpg"},
+                    {"id": "DhUWbErUqlg", "medium": "clip", "videoId": "DhUWbErUqlg", "title": "The 1", "artist": "muque", "cover": "anime/one-piece/ed22.jpg"},
+                    {"id": "MHL-JzbTkrY", "medium": "clip", "videoId": "MHL-JzbTkrY", "title": "PUNKS", "artist": "Chameleon Lime Whoopiepie", "cover": "anime/one-piece/ed23.jpg"},
+                    {"id": "Qx-XXzEUm-8", "medium": "clip", "videoId": "Qx-XXzEUm-8", "title": "Sono Mirai", "artist": "Jisoku 36km", "cover": "anime/one-piece/ed24.jpg"}
+                ],
+                "bookends": {
+                    "firstFront": "anime/one-piece/first-front.jpg",
+                    "firstBack": "anime/one-piece/first-back.jpg",
+                    "lastFront": "anime/one-piece/last-front.jpg",
+                    "lastBack": "anime/one-piece/last-back.jpg"
+                }
+            },
+            {
+                "label": "Fish-Man Island",
+                "openings": [],
+                "endings": [
+                    {"id": "pzsv9JpbpH8", "medium": "clip", "videoId": "pzsv9JpbpH8", "title": "Sailing (Fish-Man Island recut)", "artist": "BE:FIRST", "cover": "anime/one-piece/ed21.jpg"}
+                ],
+                "bookends": {}
+            }
         ],
-        "endings": [
-            {"id": "dVySC2UOEgY", "medium": "clip", "videoId": "dVySC2UOEgY", "title": "Memories", "artist": "Maki Otsuki", "cover": "anime/one-piece/ed01.jpg"},
-            {"id": "sux6-td5Pdo", "medium": "clip", "videoId": "sux6-td5Pdo", "title": "RUN! RUN! RUN!", "artist": "Maki Otsuki", "cover": "anime/one-piece/ed02.jpg"},
-            {"id": "aectW46-Ph0", "medium": "clip", "videoId": "aectW46-Ph0", "title": "Watashi ga Iru Yo", "artist": "Tomato Cube", "cover": "anime/one-piece/ed03.jpg"},
-            {"id": "mo-lm46PRsU", "medium": "clip", "videoId": "mo-lm46PRsU", "title": "Shouchi no Suke", "artist": "Suitei Shoujo", "cover": "anime/one-piece/ed04.jpg"},
-            {"id": "vcwFlUP9JI8", "medium": "clip", "videoId": "vcwFlUP9JI8", "title": "BEFORE DAWN", "artist": "AI-SACHI", "cover": "anime/one-piece/ed05.jpg"},
-            {"id": "vRFJNVi_Lpc", "medium": "clip", "videoId": "vRFJNVi_Lpc", "title": "fish", "artist": "The Kaleidoscope", "cover": "anime/one-piece/ed06.jpg"},
-            {"id": "vqKwelXnjuU", "medium": "clip", "videoId": "vqKwelXnjuU", "title": "GLORY - Kimi ga Iru Kara", "artist": "Takako Uehara", "cover": "anime/one-piece/ed07.jpg"},
-            {"id": "Kjlx-fcOoNU", "medium": "clip", "videoId": "Kjlx-fcOoNU", "title": "Shining ray", "artist": "Janne Da Arc", "cover": "anime/one-piece/ed08.jpg"},
-            {"id": "dkMSqw-h7_Q", "medium": "clip", "videoId": "dkMSqw-h7_Q", "title": "Free Will", "artist": "Ruppina", "cover": "anime/one-piece/ed09.jpg"},
-            {"id": "phPdJyLnXuc", "medium": "clip", "videoId": "phPdJyLnXuc", "title": "FAITH", "artist": "Ruppina", "cover": "anime/one-piece/ed10.jpg"},
-            {"id": "E4pufnY1ur0", "medium": "clip", "videoId": "E4pufnY1ur0", "title": "A to Z", "artist": "ZZ", "cover": "anime/one-piece/ed11.jpg"},
-            {"id": "WpHnnTUriPY", "medium": "clip", "videoId": "WpHnnTUriPY", "title": "Tsuki to Taiyou", "artist": "shela", "cover": "anime/one-piece/ed12.jpg"},
-            {"id": "YfAh7jsix-E", "medium": "clip", "videoId": "YfAh7jsix-E", "title": "DREAMSHIP", "artist": "Aiko Ikuta", "cover": "anime/one-piece/ed13.jpg"},
-            {"id": "2m5b8GMw9nw", "medium": "clip", "videoId": "2m5b8GMw9nw", "title": "Mirai Koukai", "artist": "Tackey & Tsubasa", "cover": "anime/one-piece/ed14.jpg"},
-            {"id": "eEYNs2_0HSA", "medium": "clip", "videoId": "eEYNs2_0HSA", "title": "Eternal Pose", "artist": "Asia Engineer", "cover": "anime/one-piece/ed15.jpg"},
-            {"id": "pRMGgtFZXw8", "medium": "clip", "videoId": "pRMGgtFZXw8", "title": "Dear Friends", "artist": "TRIPLANE", "cover": "anime/one-piece/ed16.jpg"},
-            {"id": "0A35FqYuen4", "medium": "clip", "videoId": "0A35FqYuen4", "title": "Asu wa Kuru Kara", "artist": "Tohoshinki", "cover": "anime/one-piece/ed17.jpg"},
-            {"id": "Zpc9hSmlJbw", "medium": "clip", "videoId": "Zpc9hSmlJbw", "title": "Adventure World", "artist": "Delicatessen", "cover": "anime/one-piece/ed18.jpg"},
-            {"id": "stXbvYGvrxA", "medium": "clip", "videoId": "stXbvYGvrxA", "title": "Raise", "artist": "Chilli Beans.", "cover": "anime/one-piece/ed19.jpg"},
-            {"id": "1yRn2N9BwRY", "medium": "clip", "videoId": "1yRn2N9BwRY", "title": "Dear sunrise", "artist": "Maki Otsuki", "cover": "anime/one-piece/ed20.jpg"},
-            {"id": "pzsv9JpbpH8", "medium": "clip", "videoId": "pzsv9JpbpH8", "title": "Sailing (Fish-Man Island recut)", "artist": "BE:FIRST", "cover": "anime/one-piece/ed21.jpg"},
-            {"id": "DhUWbErUqlg", "medium": "clip", "videoId": "DhUWbErUqlg", "title": "The 1", "artist": "muque", "cover": "anime/one-piece/ed22.jpg"},
-            {"id": "MHL-JzbTkrY", "medium": "clip", "videoId": "MHL-JzbTkrY", "title": "PUNKS", "artist": "Chameleon Lime Whoopiepie", "cover": "anime/one-piece/ed23.jpg"},
-            {"id": "Qx-XXzEUm-8", "medium": "clip", "videoId": "Qx-XXzEUm-8", "title": "Sono Mirai", "artist": "Jisoku 36km", "cover": "anime/one-piece/ed24.jpg"}
-        ],
-        "bookends": {
-            "firstFront": "anime/one-piece/first-front.jpg",
-            "firstBack": "anime/one-piece/first-back.jpg",
-            "lastFront": "anime/one-piece/last-front.jpg",
-            "lastBack": "anime/one-piece/last-back.jpg"
-        },
         "shelves": [
             {
                 "key": "spinoffs",
@@ -378,6 +391,7 @@ var profiles = {
             {
                 "key": "specials",
                 "title": "Specials",
+                "widget": "reel",
                 "square": false,
                 "items": [
                     {"id": "tt36600601", "medium": "screen", "title": "One Piece in Love", "ratingSource": "Cinemeta", "seriesId": "tt36600601", "type": "series", "cover": "anime/one-piece/screen-tt36600601.jpg", "releaseInfo": "2025"},
@@ -399,18 +413,14 @@ var profiles = {
                     {"id": "tt11744496", "medium": "screen", "title": "Episode of Skypiea", "ratingSource": "Cinemeta", "seriesId": "tt11744496", "type": "movie", "cover": "anime/one-piece/film-tt11744496.jpg", "releaseInfo": "2018"},
                     {"id": "tt33998607", "medium": "screen", "title": "One Piece Fan Letter", "ratingSource": "Cinemeta", "seriesId": "tt33998607", "type": "movie", "cover": "anime/one-piece/film-tt33998607.jpg", "releaseInfo": "2024"}
                 ]
-            },
-            {
-                "key": "novels",
-                "title": "Novels",
-                "square": false,
-                "items": [
-                    {"id": "1509329459", "medium": "book", "title": "One Piece: Ace's Story, Vol. 1", "ratingSource": "Apple Books", "author": "Sho Hinata", "cover": "anime/one-piece/book-1509329459.jpg"},
-                    {"id": "1528233153", "medium": "book", "title": "One Piece: Ace's Story, Vol. 2", "ratingSource": "Apple Books", "author": "Sho Hinata", "cover": "anime/one-piece/book-1528233153.jpg"},
-                    {"id": "6741084754", "medium": "book", "title": "One Piece: Law's Story", "ratingSource": "Apple Books", "author": "Eiichiro Oda", "cover": "anime/one-piece/book-6741084754.jpg"},
-                    {"id": "6736634886", "medium": "book", "title": "One Piece: Heroines, Vol. 2", "ratingSource": "Apple Books", "author": "Eiichiro Oda", "cover": "anime/one-piece/book-6736634886.jpg"}
-                ]
             }
+        ],
+        "novelHeading": "Novels",
+        "novels": [
+            {"id": "1509329459", "medium": "book", "title": "One Piece: Ace's Story, Vol. 1", "ratingSource": "Apple Books", "author": "Sho Hinata", "cover": "anime/one-piece/book-1509329459.jpg"},
+            {"id": "1528233153", "medium": "book", "title": "One Piece: Ace's Story, Vol. 2", "ratingSource": "Apple Books", "author": "Sho Hinata", "cover": "anime/one-piece/book-1528233153.jpg"},
+            {"id": "6741084754", "medium": "book", "title": "One Piece: Law's Story", "ratingSource": "Apple Books", "author": "Eiichiro Oda", "cover": "anime/one-piece/book-6741084754.jpg"},
+            {"id": "6736634886", "medium": "book", "title": "One Piece: Heroines, Vol. 2", "ratingSource": "Apple Books", "author": "Eiichiro Oda", "cover": "anime/one-piece/book-6736634886.jpg"}
         ],
         "feature": {
             "title": "THE ONE PIECE",

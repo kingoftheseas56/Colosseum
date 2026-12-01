@@ -70,6 +70,7 @@ FocusScope {
     readonly property var filmEras: (profile?.filmEras || []).map(group => ({ title: group.title, items: entries(group.items) }))
     readonly property var liveFilms: entries(profile?.live)
     readonly property var novels: entries(profile?.novels)
+    readonly property string novelHeading: profile?.novelHeading || qsTr("Light Novels")
     readonly property var themeGroups: profile?.themes || []
     property int themeIndex: 0
     readonly property var themeGroup: themeGroups[themeIndex] || null
@@ -97,8 +98,9 @@ FocusScope {
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         if (manga) sources.add("MyAnimeList")
-        if (profile?.themeCatalogueMark && (themeGroups.some(group => group.openings?.length || group.endings?.length)
-                || profile?.openings?.length || profile?.endings?.length))
+        // OP/ED videos route into Vinyl, regardless of the currently selected anime tab.
+        const hasThemeClips = group => (group?.openings || []).concat(group?.endings || []).some(clip => clip.videoId)
+        if (themeGroups.length ? themeGroups.some(hasThemeClips) : hasThemeClips(profile))
             sources.add("YouTube Music")
         return Object.keys(catalogueMarks).filter(name => sources.has(name))
             .map(name => ({ name: name, mark: String(Qt.resolvedUrl("../assets/universes/information/" + catalogueMarks[name])) }))
@@ -125,8 +127,10 @@ FocusScope {
 
     function openBookend(which) {
         const first = which === "start"
-        const work = themeGroup ? mangaSeries.find(series => themeGroup.mangaKey
-                    ? series.key === themeGroup.mangaKey : series.malId === themeGroup.malId) : manga
+        const work = themeGroup ? (mangaSeries.length
+                    ? mangaSeries.find(series => themeGroup.mangaKey
+                        ? series.key === themeGroup.mangaKey : series.malId === themeGroup.malId)
+                    : (manga?.malId === themeGroup.malId ? manga : null)) : manga
         if (!work) return
         const number = first ? bookends.firstVolume : bookends.lastVolume
         const volumes = work.volumes || []
@@ -335,7 +339,7 @@ FocusScope {
             { key: "anime", title: qsTr("Anime"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: animeSection },
             { key: "films", title: qsTr("Anime Films"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: filmsSection },
             { key: "live", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18m10-18v18M3 8h4m-4 8h4m10-8h4m-4 8h4"/>', target: liveSection },
-            { key: "novels", title: qsTr("Light Novels"), iconPaths: '<path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4zM20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z"/>', target: novelsSection },
+            { key: "novels", title: root.novelHeading, iconPaths: '<path d="M4 4h6a2 2 0 0 1 2 2v15a3 3 0 0 0-3-3H4zM20 4h-6a2 2 0 0 0-2 2v15a3 3 0 0 1 3-3h5z"/>', target: novelsSection },
             { key: "themes", title: qsTr("OPs & EDs"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: themesSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: soundtracksSection },
             { key: "specials", title: qsTr("Specials"), iconText: "✦", target: specialsSection },
@@ -645,7 +649,7 @@ FocusScope {
                 y: sections.offsetFor("novels")
                 width: parent.width
                 spacing: 20
-                SectionHeading { text: qsTr("Light Novels") }
+                SectionHeading { text: root.novelHeading }
                 Repeater {
                     model: Math.ceil(root.novels.length / 8)
                     delegate: WizardingBookcase {
@@ -805,7 +809,7 @@ FocusScope {
                 id: extra
                 required property var shelfModel
                 width: sections.width
-                sourceComponent: shelfModel.reel === true && shelfModel.items.length > 1
+                sourceComponent: (shelfModel.reel === true || shelfModel.widget === "reel") && shelfModel.items.length > 1
                     ? reelComponent : posterComponent
                 Component {
                     id: reelComponent
