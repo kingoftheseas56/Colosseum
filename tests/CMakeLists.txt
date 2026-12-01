@@ -5903,7 +5903,7 @@ set_tests_properties(colosseum.qml.vinyl_personal_library_native PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 set_tests_properties(colosseum.qml.vinyl_live_world_native PROPERTIES
     LABELS "unit;qml;vinyl;local;native-adapter" TIMEOUT 295
-    ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
+    ENVIRONMENT "QML_XHR_ALLOW_FILE_READ=1;QT_FORCE_STDERR_LOGGING=1;QT_QUICK_CONTROLS_STYLE=Basic")
 
 add_test(NAME colosseum.qml.vinyl_helper_warmup_native
     COMMAND vinyl_native_session_bridge

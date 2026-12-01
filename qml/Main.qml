@@ -2705,7 +2705,8 @@ Window {
         || theatreGenreIndexLayer.active
         || searchLayer.active
         || worldSearchLayer.active
-        || universeLayer.active
+        // A parked Universe stays loaded for Back but no longer owns the foreground.
+        || (universeLayer.active && !universeLayer.parkedForVinyl)
         || onePieceArcLayer.active
         || vaultLayer.open
         || continueSeeAllLayer.active
