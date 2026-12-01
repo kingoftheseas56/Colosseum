@@ -486,6 +486,7 @@ Window {
                     font.family: letterFont.name
                     font.weight: __LETTERWEIGHT__
                     font.pixelSize: plate.height * __INKSIZE__
+                    font.capitalization: __LETTERCAPS__
                     font.letterSpacing: plate.height * 0.05
                     color: "__INK__"
                 }
