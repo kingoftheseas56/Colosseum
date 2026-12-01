@@ -49,6 +49,9 @@ Item {
     property var audioRecordings: []
     property string audioRecordingKey: ""
     property string readAlongJumpOffer: ""
+    property string manualSyncPointLabel: ""
+    property bool canSaveManualSyncPoint: false
+    property bool canJumpToManualSyncPoint: false
     signal audiobookRequested()
     signal findAudiobookRequested()
     signal openAudiobookPlayerRequested()
@@ -56,6 +59,8 @@ Item {
     signal audioRecordingPicked(string key)
     signal readAlongJumpAccepted()
     signal readAlongJumpDismissed()
+    signal saveManualSyncPointRequested()
+    signal jumpToManualSyncPointRequested()
     property string audioTitle: ""
     property url audioCover: ""
     property string audioMetaLine: ""
@@ -579,6 +584,9 @@ Item {
         audioDetached: chrome.audioDetached
         audioRecordings: chrome.audioRecordings
         audioRecordingKey: chrome.audioRecordingKey
+        manualSyncPointLabel: chrome.manualSyncPointLabel
+        canSaveManualSyncPoint: chrome.canSaveManualSyncPoint
+        canJumpToManualSyncPoint: chrome.canJumpToManualSyncPoint
         onFindAudiobookRequested: chrome.findAudiobookRequested()
         onOpenAudiobookPlayerRequested: chrome.openAudiobookPlayerRequested()
         onDetachAudioRecordingRequested: chrome.detachAudioRecordingRequested()
@@ -620,6 +628,8 @@ Item {
         onBookmarkDeleted: (id) => chrome.bookmarkDeleted(id)
         onHighlightActivated: (cfi) => { chrome.highlightActivated(cfi); chrome.leaveSheetOnPick() }
         onFollowToggled: (on) => chrome.followToggled(on)
+        onSaveManualSyncPointRequested: chrome.saveManualSyncPointRequested()
+        onJumpToManualSyncPointRequested: chrome.jumpToManualSyncPointRequested()
         onAudioPlayToggled: chrome.audioPlayToggled()
         onAudioSpeedCycled: chrome.audioSpeedCycled()
         onAudioSeekRequested: (f) => chrome.audioSeekRequested(f)

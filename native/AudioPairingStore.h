@@ -81,6 +81,13 @@ public:
         if (bookId.isEmpty())
             return;
         QVariantMap rec = pairing;
+        // Attachment changes may replace the pairing, but each sync point belongs to its own recording.
+        const auto syncPointsKey = QStringLiteral("manualSyncPoints");
+        if (!rec.contains(syncPointsKey)) {
+            const auto syncPoints = getPairing(bookId).value(syncPointsKey).toMap();
+            if (!syncPoints.isEmpty())
+                rec.insert(syncPointsKey, syncPoints);
+        }
         rec.insert(QStringLiteral("bookId"), bookId);
         rec.insert(QStringLiteral("updatedAt"), QDateTime::currentMSecsSinceEpoch());
         m_map.insert(bookId, rec);

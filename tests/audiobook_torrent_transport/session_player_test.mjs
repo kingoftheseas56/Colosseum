@@ -32,7 +32,7 @@ function harness() {
         loadSource(file) { loads.push(file); this.position = 0; this.duration = 0; }
     };
     const session = {
-        ready: true, completed: false, activePairKey: "recording-a", book: {},
+        ready: true, fileReady: true, completed: false, activePairKey: "recording-a", book: {},
         files: ["a.mp3", "b.mp3", "c.mp3"], currentIndex: 0, chapterModel: [],
         pendingResumeSec: -1, pendingResumeFromEndSec: -1, jumpHistory: [],
         sleepMinutes: 30, sleepEndsAtMs: 0, sleepNowMs: 0,
@@ -49,7 +49,7 @@ function harness() {
     const evaluate = code => vm.runInNewContext(code, context);
     for (const name of ["chapterIndex", "chapterStart", "chapterEnd", "chapterPosition", "chapterDuration", "bookFraction", "canGoBack", "sleepMinutesLeft", "speedLadder"])
         Object.defineProperty(session, name, { get: () => evaluate(qmlProperty(name)) });
-    for (const name of ["seekInChapter", "skipBook", "markJumpOrigin", "backToPrevious", "openFor", "cycleSpeed", "seekTo", "playIndexKeepState", "playIndex", "overallProgress", "requestAudioPlayback", "stop"])
+    for (const name of ["seekInChapter", "skipBook", "markJumpOrigin", "backToPrevious", "openFor", "cycleSpeed", "seekTo", "seekToFilePosition", "playIndexKeepState", "playIndex", "overallProgress", "requestAudioPlayback", "stop"])
         session[name] = (...args) => evaluate(qmlFunction(name))(...args);
     return {
         session, mpv, seeks, loads, records, evaluate,
@@ -67,6 +67,31 @@ test("skipBook crosses into next file", () => {
     h.loaded();
     assert.deepEqual(h.seeks, [40]);
     assert.equal(h.session.pendingResumeSec, -1);
+});
+
+test("a manual sync jump waits for the target file and preserves pause", () => {
+    const h = harness();
+    h.mpv.pause = true;
+    assert.equal(h.session.seekToFilePosition(1, 83.5), true);
+    assert.deepEqual(h.loads, ["b.mp3"]);
+    assert.deepEqual(h.seeks, []);
+    assert.equal(h.mpv.pause, true);
+    h.loaded();
+    assert.deepEqual(h.seeks, [83.5]);
+    assert.equal(h.session.seekToFilePosition(1, 0), true);
+    assert.deepEqual(h.seeks, [83.5, 0]);
+    assert.equal(h.session.seekToFilePosition(99, 1), false);
+    assert.deepEqual(h.loads, ["b.mp3"]);
+});
+
+test("a manual sync jump queues a zero timestamp while the selected file loads", () => {
+    const h = harness();
+    h.session.fileReady = false;
+    h.mpv.duration = 0;
+    assert.equal(h.session.seekToFilePosition(0, 0), true);
+    assert.deepEqual(h.seeks, []);
+    h.loaded();
+    assert.deepEqual(h.seeks, [0]);
 });
 
 test("chapter bounds from m4b chapters", () => {

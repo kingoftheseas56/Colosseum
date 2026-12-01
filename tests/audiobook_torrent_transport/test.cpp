@@ -636,6 +636,28 @@ private slots:
   QCOMPARE(books.resolveRecordingKey("old|writer"),modern);
   QCOMPARE(books.localFiles(modern).size(),2);
  }
+ void manualSyncPointsSurviveRecordingChangesAndStoreReload() {
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QString path = root.filePath("pairs.ini");
+  const QString bookId = "ebook";
+  const QString firstRecording = "work#src:first";
+  const QString secondRecording = "work#src:second";
+  const QVariantMap point{{"cfi", "epubcfi(/6/4!/4/2:8)"}, {"fileIndex", 1}, {"position", 71.25}};
+  const QVariantMap points{{firstRecording, point}};
+  {
+   AudioPairingStore store(path);
+   store.savePairing(bookId, {{"recordingKey", firstRecording}, {"manualSyncPoints", points}});
+   store.savePairing(bookId, {{"detached", true}});
+   store.savePairing(bookId, {{"recordingKey", secondRecording}});
+  }
+  AudioPairingStore reopened(path);
+  const auto recording = reopened.getPairing(bookId);
+  QCOMPARE(recording.value("recordingKey").toString(), secondRecording);
+  QCOMPARE(recording.value("manualSyncPoints").toMap(), points);
+  QVERIFY(reopened.getPairing("another-ebook").isEmpty());
+ }
+
  void bundleNeverAttachesToWork() {
   FakeEngine engine;engine.manifests[C]=FakeEngine::mixed();engine.autoComplete=true;
   QTemporaryDir root(evidence+"/bundle-XXXXXX");QVERIFY(root.isValid());

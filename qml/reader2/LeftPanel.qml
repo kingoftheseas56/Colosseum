@@ -53,6 +53,11 @@ ReaderOverlay {
     property bool audioDetached: false
     property var audioRecordings: []
     property string audioRecordingKey: ""
+    property string manualSyncPointLabel: ""
+    property bool canSaveManualSyncPoint: false
+    property bool canJumpToManualSyncPoint: false
+    signal saveManualSyncPointRequested()
+    signal jumpToManualSyncPointRequested()
     property bool pickingAudioRecording: false
     property string audioTitle: ""               // the audiobook's title
     property url audioCover: ""                   // cover art if any (else a placeholder glyph)
@@ -951,6 +956,22 @@ ReaderOverlay {
                                 Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * (panel.audioMuted ? 0 : panel.audioVolume); height: 3; radius: 1.5; color: Theme.gold }
                             }
                         }
+                    }
+
+                    AudioAction {
+                        objectName: "readerSaveManualSyncPoint"
+                        width: parent.width
+                        label: panel.manualSyncPointLabel ? qsTr("Update sync point") : qsTr("Save sync point")
+                        enabled: panel.canSaveManualSyncPoint
+                        onPicked: panel.saveManualSyncPointRequested()
+                    }
+                    AudioAction {
+                        objectName: "readerJumpToManualSyncPoint"
+                        width: parent.width
+                        visible: panel.manualSyncPointLabel !== ""
+                        label: panel.manualSyncPointLabel
+                        enabled: panel.canJumpToManualSyncPoint
+                        onPicked: panel.jumpToManualSyncPointRequested()
                     }
 
                     // --- SYNC STATUS (Task 7 — honest read-along alignment progress) ---

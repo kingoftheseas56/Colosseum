@@ -29,6 +29,7 @@ Item {
     property bool audioHandoffPaused: false
     signal playbackRequested()
     property bool ready: false
+    property bool fileReady: false
     // ready keeps the selected book available to reader controls; completed means
     // its final file has unloaded and Play must explicitly load a fresh session.
     property bool completed: false
@@ -66,6 +67,8 @@ Item {
     // (PlayerPage's pendingSeekSec lesson) — park it here, apply in onFileLoaded.
     property real pendingResumeSec: -1
     property real pendingResumeFromEndSec: -1
+    readonly property bool syncPositionReady: session.ready && session.fileReady
+        && !session.completed && session.duration > 0
 
     // ── the engine (audio only; the mpv surface is never shown — cover art is the remotes' job) ──
     PlayerItem { id: mpv; objectName: "vinylHandoffAudiobookPlayer"; width: 1; height: 1; visible: false }
@@ -199,6 +202,7 @@ Item {
         if (!nextFiles || nextFiles.length === 0) return false
         if (session.ready) session.recordProgress()
         if (session.activePairKey !== key) session.jumpHistory = []
+        session.fileReady = false
         session.pendingResumeFromEndSec = -1
         session.completed = false
         session.activePairKey = key
@@ -230,6 +234,7 @@ Item {
     function playIndex(i, automatic) {
         if (i < 0 || i >= session.files.length) return
         if (automatic === true && session.audioHandoffPaused) return
+        session.fileReady = false
         session.completed = false
         if (automatic !== true) session.requestAudioPlayback()
         session.activityBeginIfNeeded()
@@ -295,13 +300,21 @@ Item {
         var history = session.jumpHistory.slice()
         var entry = history.pop()
         session.jumpHistory = history
-        if (entry.fileIndex !== session.currentIndex) {
-            session.playIndexKeepState(entry.fileIndex)
-            session.pendingResumeSec = entry.position
+        session.seekToFilePosition(entry.fileIndex, entry.position)
+    }
+    function seekToFilePosition(fileIndex, seconds) {
+        if (!session.ready || !Number.isInteger(fileIndex) || fileIndex < 0
+                || fileIndex >= session.files.length || !Number.isFinite(seconds) || seconds < 0)
+            return false
+        if (fileIndex !== session.currentIndex)
+            session.playIndexKeepState(fileIndex)
+        if (!session.fileReady && !session.completed) {
+            session.pendingResumeFromEndSec = -1
+            session.pendingResumeSec = seconds
         } else {
-            // seekTo owns terminal reloads and replacement of an in-flight resume.
-            session.seekTo(entry.position)
+            session.seekTo(seconds)
         }
+        return true
     }
     function seekTo(t) {
         var target = Math.max(0, t)
@@ -339,6 +352,7 @@ Item {
     function playIndexKeepState(i) {
         if (i < 0 || i >= session.files.length) return
         var wasPaused = mpv.pause
+        session.fileReady = false
         session.completed = false
         session.activityBeginIfNeeded()
         session.pendingResumeSec = -1
@@ -380,6 +394,7 @@ Item {
         session.pendingResumeSec = -1
         session.pendingResumeFromEndSec = -1
         session.jumpHistory = []
+        session.fileReady = false
         session.ready = false
         session.completed = false
         session.activePairKey = ""
@@ -393,6 +408,7 @@ Item {
     Connections {
         target: mpv
         function onEndFile(reason) {
+            session.fileReady = false
             if (!session.ready || session.audioHandoffPaused || session.completed) return
             if (reason === "eof" && session.multiFile && session.currentIndex + 1 < session.files.length)
                 session.playIndex(session.currentIndex + 1, true)   // intermediate EOF: discontinuity, same session
@@ -408,6 +424,7 @@ Item {
         }
         function onFileLoaded() {
             if (!session.ready) return
+            session.fileReady = true
             if (session.audioHandoffPaused) mpv.pause = true
             if (session.pendingResumeFromEndSec >= 0) {
                 session.pendingResumeSec = Math.max(0, mpv.duration - session.pendingResumeFromEndSec)

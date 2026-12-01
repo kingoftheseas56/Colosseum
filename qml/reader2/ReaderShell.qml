@@ -328,6 +328,17 @@ FocusScope {
     property var readAlongJump: null
     readonly property string readAlongJumpOffer: readAlongJump
         ? qsTr("Jump to %1, where you're listening?").arg(readAlongJump.label) : ""
+    readonly property var manualSyncPoint: {
+        const points = audioPairing.manualSyncPoints || {}
+        const point = points[audioRecordingKey]
+        return point && typeof point.cfi === "string" && point.cfi.length > 0
+            && Number.isInteger(point.fileIndex) && point.fileIndex >= 0
+            && Number.isFinite(point.position) && point.position >= 0 ? point : null
+    }
+    readonly property bool canSaveManualSyncPoint: !personalStateSealed && bookReady && lastCfi !== ""
+        && !!audioPairingStore && audioSessionLive && !!audioSession.syncPositionReady
+    readonly property bool canJumpToManualSyncPoint: !personalStateSealed && bookReady && audioSessionLive
+        && !!manualSyncPoint && manualSyncPoint.fileIndex < audioSession.files.length
     onChapterAlignmentChanged: applyReadAlongArrival()
     onCurrentTocIndexChanged: applyReadAlongArrival()
     onAudioFollowAllowedChanged: if (!audioFollowAllowed && followOn) setFollow(false)
@@ -362,6 +373,28 @@ FocusScope {
             lastSyncedAudioChapter = jump.audioIndex
             paper.goTo(jump.href)
         }
+    }
+
+    function saveManualSyncPoint() {
+        if (!canSaveManualSyncPoint) return
+        const state = audioSession.captureState()
+        if (!Number.isInteger(state.fileIndex) || state.fileIndex < 0 || state.fileIndex >= audioSession.files.length
+                || !Number.isFinite(state.position) || state.position < 0) return
+        const points = Object.assign({}, audioPairing.manualSyncPoints)
+        points[audioRecordingKey] = { cfi: lastCfi, fileIndex: state.fileIndex, position: state.position }
+        audioPairingStore.savePairing(bookId, Object.assign({}, audioPairing, { manualSyncPoints: points }))
+    }
+
+    function jumpToManualSyncPoint() {
+        if (!canJumpToManualSyncPoint) return
+        const point = manualSyncPoint
+        // A chapter-follow seek would replace the manual timestamp after the page jump.
+        followSyncTimer.stop()
+        readAlongArrivalKey = ""
+        setFollow(false)
+        audioSession.markJumpOrigin()
+        if (audioSession.seekToFilePosition(point.fileIndex, point.position))
+            paper.goTo(point.cfi)
     }
 
     function primaryAudiobookAction() {
@@ -1373,6 +1406,10 @@ FocusScope {
         audioRecordings: shell.audioBridge.recordings
         audioRecordingKey: shell.audioRecordingKey
         readAlongJumpOffer: shell.readAlongJumpOffer
+        manualSyncPointLabel: shell.manualSyncPoint
+            ? qsTr("Jump to sync point (%1)").arg(L.fmtClock_(shell.manualSyncPoint.position)) : ""
+        canSaveManualSyncPoint: shell.canSaveManualSyncPoint
+        canJumpToManualSyncPoint: shell.canJumpToManualSyncPoint
         audioTitle: shell.audioTitle
         audioCover: shell.audioCover
         audioMetaLine: shell.audioMetaLine
@@ -1450,6 +1487,8 @@ FocusScope {
         onAudioRecordingPicked: (key) => shell.selectAudioRecording(key)
         onReadAlongJumpAccepted: shell.acceptReadAlongJump()
         onReadAlongJumpDismissed: shell.readAlongJump = null
+        onSaveManualSyncPointRequested: shell.saveManualSyncPoint()
+        onJumpToManualSyncPointRequested: shell.jumpToManualSyncPoint()
         onAudioPlayToggled: shell.audioPlayToggle()
         onAudioSpeedCycled: shell.audioCycleSpeed()
         onAudioSeekRequested: (f) => shell.audioSeekFraction(f)
@@ -1686,6 +1725,7 @@ FocusScope {
         }
         shell.visible = true
         shell.bookReady = false            // the new book hasn't reached 'ready' yet (Part B3 gate)
+        shell.lastCfi = ""
         shell.currentTocIndex = -1
         shell.followOn = false
         shell.readAlongJump = null

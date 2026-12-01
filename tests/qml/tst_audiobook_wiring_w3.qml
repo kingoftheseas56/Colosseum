@@ -80,7 +80,9 @@ TestCase {
             property var chapterModel: tc.chapters
             property int chapterIndex: 1
             property int currentIndex: 0
+            property var files: ["01.mp3", "02.mp3"]
             property real position: 71
+            property bool syncPositionReady: true
             property real duration: 123
             property real chapterPosition: 40
             property real chapterDuration: 52
@@ -97,6 +99,11 @@ TestCase {
             function openFor(key, metadata) { calls = calls.concat(["open:" + key]); book = metadata; activePairKey = key }
             function markJumpOrigin() { calls = calls.concat(["mark"]) }
             function goToChapterKeepState(index) { calls = calls.concat(["jump:" + index]); chapterIndex = index }
+            function captureState() { return { fileIndex: currentIndex, position: position } }
+            function seekToFilePosition(index, seconds) {
+                calls = calls.concat(["seek:" + index + ":" + seconds])
+                return true
+            }
         }
     }
     Component { id: flowComponent; App.AudiobookFlow { width: 1280; height: 720 } }
@@ -171,6 +178,49 @@ TestCase {
         compare(shell.readAlongJumpOffer, "")
         compare(findChild(shell, "paperFixture").destinations, [])
         compare(shell.audioSession.calls, [])
+    }
+
+    function test_manual_sync_point_works_with_unmatched_chapters() {
+        const shell = loadShell([row(first), row(second)])
+        const originalCfi = "epubcfi(/6/4!/4/2:8)"
+        shell.audioSession.chapterModel = [{ label: "Track 1", kind: "file" }]
+        shell.openBook(ebook.path, first)
+        shell.bookReady = true
+        shell.lastCfi = originalCfi
+        shell.audioSession.currentIndex = 1
+        shell.audioSession.position = 71.25
+        verify(!shell.audioFollowAllowed)
+        shell.openAudioPanel()
+
+        const save = findChild(shell, "readerSaveManualSyncPoint")
+        verify(save !== null)
+        shell.audioSession.syncPositionReady = false
+        verify(!save.enabled)
+        shell.audioSession.syncPositionReady = true
+        verify(save.enabled)
+        save.picked()
+        compare(shell.audioPairingStore.saved.manualSyncPoints[first].cfi, originalCfi)
+        compare(shell.audioPairingStore.saved.manualSyncPoints[first].fileIndex, 1)
+        compare(shell.audioPairingStore.saved.manualSyncPoints[first].position, 71.25)
+
+        shell.openBook(ebook.path)
+        shell.bookReady = true
+        verify(!save.enabled)
+        shell.lastCfi = "epubcfi(/6/6!/4/2:4)"
+        shell.audioSession.currentIndex = 0
+        shell.audioSession.position = 19
+        const jump = findChild(shell, "readerJumpToManualSyncPoint")
+        verify(jump.enabled)
+        jump.picked()
+        compare(findChild(shell, "paperFixture").destinations, [originalCfi])
+        compare(shell.audioSession.calls, ["mark", "seek:1:71.25"])
+
+        shell.audioPairingStore.savePairing("ebook-path-key",
+            Object.assign({}, shell.audioPairingStore.saved, { recordingKey: second }))
+        tryCompare(shell.audioSession, "activePairKey", second)
+        verify(!jump.visible)
+        shell.jumpToManualSyncPoint()
+        compare(findChild(shell, "paperFixture").destinations, [originalCfi])
     }
 
     function test_audio_button_and_find_state() {
