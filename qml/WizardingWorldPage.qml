@@ -111,7 +111,12 @@ FocusScope {
         ? recordings.filter(record => !Data.novelWorks.includes(record.workId))
         : audioCompanionShelves.reduce((works, group) => works.concat(group.items), [])
     readonly property bool companionAudioActive: companionRecordings.length > 0 && audioGroupIndex === editions.length
-    readonly property var displayedRecordings: companionAudioActive ? companionRecordings : narrated
+    readonly property var rackDramaRecordings: profile?.audioDramasInRack
+        ? audioDramaShelves.reduce((works, group) => works.concat(group.items), []) : []
+    readonly property int dramaAudioIndex: editions.length + (companionRecordings.length ? 1 : 0)
+    readonly property bool dramaAudioActive: rackDramaRecordings.length > 0 && audioGroupIndex === dramaAudioIndex
+    readonly property var displayedRecordings: dramaAudioActive ? rackDramaRecordings
+        : companionAudioActive ? companionRecordings : narrated
     readonly property var albumGroups: profile?.albumGroups ? sagaGroups(profile.albumGroups) : []
     readonly property var additionalScores: wizardingEditorial ? music.filter(record => record.browseId)
         : profile ? additionalAlbumEntries() : []
@@ -197,7 +202,7 @@ FocusScope {
     readonly property var audioDramaShelves: sagaGroups(profile?.audioDramaShelves || [])
     readonly property var audioCompanionShelves: sagaGroups(profile?.audioCompanionShelves || [])
         .concat(shelfRowsForMedium("audiobook"))
-    readonly property var scoreShelves: nonEmptyRows(sagaGroups(profile?.scoreShelves || [])
+    readonly property var scoreShelves: profile?.albumsOnly ? [] : nonEmptyRows(sagaGroups(profile?.scoreShelves || [])
         .concat(shelfRowsForMedium("music"))
         .map(group => Object.assign({}, group, { items: group.items.filter(item => !isScoreAlbum(item)) })))
     readonly property var companionScreenReels: nonEmptyRows(shelfRowsForMedium("screen")
@@ -346,7 +351,7 @@ FocusScope {
     }
 
     function pickAudioGroup(index) {
-        if (index < 0 || index > editions.length) return
+        if (index < 0 || index >= editions.length + (companionRecordings.length ? 1 : 0) + (rackDramaRecordings.length ? 1 : 0)) return
         audioGroupIndex = index
         selectedRecording = ""
         if (index < editions.length)
@@ -841,7 +846,7 @@ FocusScope {
                         width: comicsSection.width
                         textFamily: root.textFamily
                         films: root.comicBill
-                        billTitle: qsTr("COMICS DOUBLE FEATURE")
+                        billTitle: root.universeName === "Dexter" ? qsTr("Comics") : qsTr("COMICS DOUBLE FEATURE")
                         banner: ""
                         footerText: ""
                         tag: ""
@@ -934,8 +939,8 @@ FocusScope {
                                 boundSpread: true
                                 books: fanAction.modelData.previewIds.map(id =>
                                     fanAction.modelData.items.find(entry => entry.id === id))
-                                    .filter(entry => !!entry && !!entry.cover)
-                                    .map(entry => ({ cover: entry.cover, title: entry.title,
+                                    .filter(entry => !!entry && (!!entry.cover || !!fanAction.modelData.previewCovers?.[entry.id]))
+                                    .map(entry => ({ cover: entry.cover || root.sagaAsset(fanAction.modelData.previewCovers?.[entry.id]), title: entry.title,
                                         c1: "#532f49", c2: "#1d121b" }))
                             }
                         }
@@ -1181,6 +1186,7 @@ FocusScope {
                     titles: root.audioEditionTabs
                         ? root.editions.map(edition => edition.label ? qsTr("%1 (%2)").arg(edition.name).arg(edition.label) : edition.name)
                             .concat(root.companionRecordings.length ? [qsTr("Companion")] : [])
+                            .concat(root.rackDramaRecordings.length ? [qsTr("Radio & Full-Cast Adaptations")] : [])
                         : []
                     textFamily: root.textFamily
                     currentIndex: root.audioGroupIndex
@@ -1235,7 +1241,7 @@ FocusScope {
             }
             Column {
                 id: audioDramasSection
-                readonly property bool available: root.audioDramaShelves.length > 0
+                readonly property bool available: root.audioDramaShelves.length > 0 && !root.profile?.audioDramasInRack
                 visible: available
                 y: available ? sections.offsetFor("audioDramas") : 0
                 objectName: "wizardingAudioDramasSection"
@@ -1243,7 +1249,7 @@ FocusScope {
                 spacing: 20
                 SectionHeading { text: qsTr("Audio Dramas") }
                 Repeater {
-                    model: root.audioDramaShelves
+                    model: root.profile?.audioDramasInRack ? [] : root.audioDramaShelves
                     delegate: CatalogueRow {}
                 }
             }

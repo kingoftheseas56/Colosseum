@@ -11,11 +11,24 @@ var profiles = {
     "Star Wars": StarWars.profile,
     "Star Trek": StarTrek.profile,
     "Dexter": {
+        "seriesReelLabel": "Web Series & Aftershows",
+        "seriesReels": [
+            {
+                "title": "",
+                "items": [
+                    {"id": "tt1595870", "medium": "screen", "title": "Dexter: Early Cuts", "ratingSource": "Cinemeta", "seriesId": "tt1595870", "type": "series", "cover": "saga/477b470973db77280d80.jpg", "releaseInfo": "2009", "synopsis": "Animated web series providing background and depth to Dexter's character and relationships."},
+                    {"id": "tt2820528", "medium": "screen", "title": "Dexter: The Dark Defender", "ratingSource": "Cinemeta", "seriesId": "tt2820528", "type": "series", "cover": "saga/8eba6ca52522de2d7a98.jpg", "releaseInfo": "2007", "synopsis": "A highly stylized web-series dedicated to the victims of the popular TV Series main hero Dexter Morgan, a serial killer of serial killers. Done in the style similar to comic books."},
+                    {"id": "tt35429558", "medium": "screen", "title": "Dexter: Final Cut", "ratingSource": "Cinemeta", "seriesId": "tt35429558", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35429558/img", "releaseInfo": "2024", "synopsis": "The official after show for Dexter: Original Sin."},
+                    {"id": "tt35513085", "medium": "screen", "title": "Dexter's Kill Room", "ratingSource": "Cinemeta", "seriesId": "tt35513085", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35513085/img", "releaseInfo": "2024", "synopsis": "Welcome to Dexter's Kill Room, where the knives are sharp, and the commentary's even sharper. Get ready for shocking twists, hilarious reactions, and behind-the-scenes secrets you won't want to miss."}
+                ],
+                "key": "web-companions"
+            }
+        ],
         "title": "Dexter",
         "wordmark": "../assets/universes/marks/dexter.svg",
         "comicDoubleFeature": true,
         "summary": "The television series and its branches sit beside Jeff Lindsay’s original eight novels. The TV and book stories are separate continuities.",
-        "order": ["films", "soundtracks", "novels", "audiobooks", "beyond", "featured", "gallery", "information"],
+        "order": ["films", "novels", "soundtracks", "audiobooks", "seriesReels", "beyond", "featured", "gallery", "information"],
         "screenLabel": "TV Shows",
         "informationStyle": "filmCredits",
         "informationTitle": "Written in Blood",
@@ -37,7 +50,7 @@ var profiles = {
         ],
         "screenGroups": [
             {
-                "title": "The Original Series",
+                "title": "Dexter",
                 "items": [
                     {"id": "tt0773262:1", "medium": "screen", "title": "Dexter · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt0773262", "type": "series", "requestedSeason": 1, "cover": "saga/74cce0fd4059bed24a10.jpg", "releaseInfo": "2006", "synopsis": "He's smart. He's lovable. He's Dexter Morgan, America's favorite serial killer, who spends his days solving crimes and his nights committing them."},
                     {"id": "tt0773262:2", "medium": "screen", "title": "Dexter · Season 2", "ratingSource": "Cinemeta", "seriesId": "tt0773262", "type": "series", "requestedSeason": 2, "cover": "saga/48a60c9b0d98d2ecfc21.jpg", "releaseInfo": "2007", "synopsis": "He's smart. He's lovable. He's Dexter Morgan, America's favorite serial killer, who spends his days solving crimes and his nights committing them."},
@@ -50,26 +63,22 @@ var profiles = {
                 ]
             },
             {
-                "title": "The Continuation",
+                "title": "Dexter: New Blood",
                 "items": [
-                    {"id": "tt14164730:1", "medium": "screen", "title": "Dexter: New Blood · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt14164730", "type": "series", "requestedSeason": 1, "cover": "saga/fe63581a7964a3f55987.jpg", "releaseInfo": "2021", "synopsis": "Ten years after faking his death in Miami and moving to Upstate New York under an assumed name, Dexter gets an unexpected visit from the son he abandoned."},
+                    {"id": "tt14164730:1", "medium": "screen", "title": "Dexter: New Blood · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt14164730", "type": "series", "requestedSeason": 1, "cover": "saga/fe63581a7964a3f55987.jpg", "releaseInfo": "2021", "synopsis": "Ten years after faking his death in Miami and moving to Upstate New York under an assumed name, Dexter gets an unexpected visit from the son he abandoned."}
+                ]
+            },
+            {
+                "title": "Dexter: Resurrection",
+                "items": [
                     {"id": "tt33043892:1", "medium": "screen", "title": "Dexter: Resurrection · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt33043892", "type": "series", "requestedSeason": 1, "cover": "saga/b6acdbb4db0ca1451965.jpg", "releaseInfo": "2025", "synopsis": "Dexter Morgan awakens from a coma and sets out for New York City, determined to find Harrison and make things right. But when Miami Metro's Angel Batista arrives with questions, Dexter realizes his past is catching up to him fast."},
                     {"id": "tt33043892:2", "medium": "screen", "title": "Dexter: Resurrection · Season 2", "ratingSource": "Cinemeta", "seriesId": "tt33043892", "type": "series", "requestedSeason": 2, "cover": "saga/bc12096f612a11b0f696.jpg", "releaseInfo": "2026", "synopsis": "Dexter Morgan awakens from a coma and sets out for New York City, determined to find Harrison and make things right. But when Miami Metro's Angel Batista arrives with questions, Dexter realizes his past is catching up to him fast."}
                 ]
             },
             {
-                "title": "The Prequel",
+                "title": "Dexter: Original Sin",
                 "items": [
                     {"id": "tt32252772:1", "medium": "screen", "title": "Dexter: Original Sin · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt32252772", "type": "series", "requestedSeason": 1, "cover": "saga/610f7fad1c6ff156232d.jpg", "releaseInfo": "2024", "synopsis": "A young Dexter Morgan transitions into an avenging serial killer."}
-                ]
-            },
-            {
-                "title": "Early Cuts & Companions",
-                "items": [
-                    {"id": "tt1595870", "medium": "screen", "title": "Dexter: Early Cuts", "ratingSource": "Cinemeta", "seriesId": "tt1595870", "type": "series", "cover": "saga/477b470973db77280d80.jpg", "releaseInfo": "2009", "synopsis": "Animated web series providing background and depth to Dexter's character and relationships."},
-                    {"id": "tt2820528", "medium": "screen", "title": "Dexter: The Dark Defender", "ratingSource": "Cinemeta", "seriesId": "tt2820528", "type": "series", "cover": "saga/8eba6ca52522de2d7a98.jpg", "releaseInfo": "2007", "synopsis": "A highly stylized web-series dedicated to the victims of the popular TV Series main hero Dexter Morgan, a serial killer of serial killers. Done in the style similar to comic books."},
-                    {"id": "tt35429558", "medium": "screen", "title": "Dexter: Final Cut", "ratingSource": "Cinemeta", "seriesId": "tt35429558", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35429558/img", "releaseInfo": "2024", "synopsis": "The official after show for Dexter: Original Sin."},
-                    {"id": "tt35513085", "medium": "screen", "title": "Dexter's Kill Room", "ratingSource": "Cinemeta", "seriesId": "tt35513085", "type": "series", "cover": "https://images.metahub.space/poster/medium/tt35513085/img", "releaseInfo": "2024", "synopsis": "Welcome to Dexter's Kill Room, where the knives are sharp, and the commentary's even sharper. Get ready for shocking twists, hilarious reactions, and behind-the-scenes secrets you won't want to miss."}
                 ]
             }
         ],
@@ -86,11 +95,26 @@ var profiles = {
             {"id": "audiosilo:dearly-devoted-dexter:nick-landrum-2008", "medium": "audiobook", "title": "Dearly Devoted Dexter", "ratingSource": "AudioSilo", "workId": "dearly-devoted-dexter", "recordingId": "nick-landrum-2008", "author": "Jeff Lindsay", "year": "2008", "date": "2008-01-31", "narrator": "Nick Landrum", "runtime": 564, "synopsis": "Recorded Books", "cover": "saga/f81ea3651eadde2432a7.jpg", "editionKeys": ["Nick Landrum"]},
             {"id": "audiosilo:dexter-by-design:nick-landrum-2009", "medium": "audiobook", "title": "Dexter by Design", "ratingSource": "AudioSilo", "workId": "dexter-by-design", "recordingId": "nick-landrum-2009", "author": "Jeff Lindsay", "year": "2009", "date": "2009-09-08", "narrator": "Nick Landrum", "runtime": 634, "synopsis": "Recorded Books", "cover": "saga/5c3f84e4813d1decbd92.jpg", "editionKeys": ["Nick Landrum"]}
         ],
-        "albums": [
-            {"id": "MPREb_8QE5P1x2cav", "medium": "music", "title": "Dexter: Season 1", "ratingSource": "YouTube Music", "browseId": "MPREb_8QE5P1x2cav", "artists": ["Various Artists"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
-            {"id": "MPREb_gxETb363h67", "medium": "music", "title": "Dexter Season 6", "ratingSource": "YouTube Music", "browseId": "MPREb_gxETb363h67", "artists": ["Various Artists"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"},
-            {"id": "MPREb_xYJF38JJs56", "medium": "music", "title": "Dexter: New Blood (Original Series Score)", "ratingSource": "YouTube Music", "browseId": "MPREb_xYJF38JJs56", "artists": ["Pat Irwin"], "year": "2022", "cover": "saga/61fe5623e9cc65a6fb79.jpg"},
-            {"id": "MPREb_KAEnb7dRu4O", "medium": "music", "title": "Dexter: Resurrection, Vol. 1 (Original Series Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_KAEnb7dRu4O", "artists": ["Pat Irwin"], "year": "2026", "cover": "saga/72a775d87e6d80fff421.jpg"}
+        "albumGroups": [
+            {
+                "title": "Dexter",
+                "items": [
+                    {"id": "MPREb_8QE5P1x2cav", "medium": "music", "title": "Dexter: Season 1", "ratingSource": "YouTube Music", "browseId": "MPREb_8QE5P1x2cav", "artists": ["Various Artists"], "year": "2007", "cover": "saga/083351f0ea821cba0c1d.jpg"},
+                    {"id": "MPREb_gxETb363h67", "medium": "music", "title": "Dexter Season 6", "ratingSource": "YouTube Music", "browseId": "MPREb_gxETb363h67", "artists": ["Various Artists"], "year": "2012", "cover": "saga/d1c9129a316a341a9c07.jpg"}
+                ]
+            },
+            {
+                "title": "Dexter: New Blood",
+                "items": [
+                    {"id": "MPREb_xYJF38JJs56", "medium": "music", "title": "Dexter: New Blood (Original Series Score)", "ratingSource": "YouTube Music", "browseId": "MPREb_xYJF38JJs56", "artists": ["Pat Irwin"], "year": "2022", "cover": "saga/61fe5623e9cc65a6fb79.jpg"}
+                ]
+            },
+            {
+                "title": "Dexter: Resurrection",
+                "items": [
+                    {"id": "MPREb_KAEnb7dRu4O", "medium": "music", "title": "Dexter: Resurrection, Vol. 1 (Original Series Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_KAEnb7dRu4O", "artists": ["Pat Irwin"], "year": "2026", "cover": "saga/72a775d87e6d80fff421.jpg"}
+                ]
+            }
         ],
         "shelves": [
             {
@@ -271,6 +295,8 @@ var profiles = {
                 "title": "Percy Jackson and the Olympians",
                 "items": [
                     {"id": "365824737", "medium": "book", "title": "The Lightning Thief", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2009", "synopsis": "Apple Books ebook edition · 2009-05-02.", "cover": "saga/bd881f0120d6186e29ba.jpg"},
+                    {"id": "1291416802", "medium": "book", "title": "The Lightning Thief", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2018", "cover": "saga/30c848ea42f708c5dd18.jpg", "synopsis": "Percy Jackson is about to be kicked out of boarding school . . . again. And that's the least of his troubles. Lately, mythological monsters and the gods of Mount Olympus seem to be walking straight out of the pages of Percy's Greek mythology textbook and into his life. And worse, he's angered a few of them. Zeus's master lightning bolt has been stolen, and Percy is the prime suspect. Now Percy and his friends have just ten days to find and return Zeus's stolen property and bring peace to a warring Mount Olympus. But to succeed on his quest, Percy will have to do more than catch the true thief: he must come to terms with the father who abandoned him; solve the riddle of the Oracle, which warns him of betrayal by a friend; and unravel a treachery more powerful than the gods themselves. This deluxe edition of the internationally best-selling first book in the Percy Jackson and the Olympians series, lavishly illustrated by series artist John Rocco, is a must-have for Riordan fans."},
+                    {"id": "6471891156", "medium": "book", "title": "The Lightning Thief", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2023", "cover": "saga/e9069a650a2e23d309a5.jpg", "synopsis": "The first book in the New York Times best-selling saga with a cover image and an 8-page photo insert from the Disney+ series! Read the book that launched Percy Jackson into the stratosphere before the Disney+ series comes out! \n   Lately, mythological monsters and the Olympian gods seem to be walking straight out of the pages of Percy Jackson's Greek mythology textbook and into his life. Zeus's master lightning bolt has been stolen, and Percy is the prime suspect. Percy and his friends have just ten days to find and return Zeus's stolen property and bring peace to a warring Mount Olympus. Whether you are new to Percy or a longtime fan, this tie-in eBook edition with full-color photos from the Disney+ series is a must-have for your library. "},
                     {"id": "365824750", "medium": "book", "title": "The Sea of Monsters", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2009", "synopsis": "Apple Books ebook edition · 2009-05-02.", "cover": "saga/65a3e71e3ea9d0f979f1.jpg"},
                     {"id": "365824741", "medium": "book", "title": "The Titan's Curse", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2009", "synopsis": "Apple Books ebook edition · 2009-05-02.", "cover": "saga/fc78506ec947ab421dc9.jpg"},
                     {"id": "365824753", "medium": "book", "title": "The Battle of the Labyrinth", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2009", "synopsis": "Apple Books ebook edition · 2009-05-02.", "cover": "saga/05aaad1544f28af3c6d0.jpg"},
@@ -337,14 +363,14 @@ var profiles = {
         ],
         "screenGroups": [
             {
-                "title": "Films",
+                "title": "Percy Jackson films",
                 "items": [
                     {"id": "tt0814255", "medium": "screen", "title": "Percy Jackson & the Olympians: The Lightning Thief", "ratingSource": "Cinemeta", "seriesId": "tt0814255", "type": "movie", "cover": "saga/5ddcd6427cc13bcce86c.jpg", "releaseInfo": "2010", "synopsis": "A troubled teen discovers he is the son of Poseidon and sets out with friends to recover Zeus's stolen lightning bolt before a war among the gods erupts."},
                     {"id": "tt1854564", "medium": "screen", "title": "Percy Jackson: Sea of Monsters", "ratingSource": "Cinemeta", "seriesId": "tt1854564", "type": "movie", "cover": "saga/ef94d9a60168ee47d54f.jpg", "releaseInfo": "2013", "synopsis": "In order to restore their dying safe haven, the son of Poseidon and his friends embark on a quest to the Sea of Monsters, to find the mythical Golden Fleece, all the while trying to stop an ancient evil from rising."}
                 ]
             },
             {
-                "title": "Disney+ series",
+                "title": "Percy Jackson and the Olympians",
                 "items": [
                     {"id": "tt12324366:1", "medium": "screen", "title": "Percy Jackson and the Olympians · Season 1", "ratingSource": "Cinemeta", "seriesId": "tt12324366", "type": "series", "cover": "saga/4185d9adc0c23833e08c.jpg", "releaseInfo": "2023", "synopsis": "Demigod Percy Jackson leads a quest across America to prevent a war among the Olympian gods.", "requestedSeason": 1},
                     {"id": "tt12324366:2", "medium": "screen", "title": "Percy Jackson and the Olympians · Season 2", "ratingSource": "Cinemeta", "seriesId": "tt12324366", "type": "series", "cover": "saga/cceaf01ae2a4e192b771.jpg", "releaseInfo": "2023", "synopsis": "Demigod Percy Jackson leads a quest across America to prevent a war among the Olympian gods.", "requestedSeason": 2},
@@ -417,6 +443,7 @@ var profiles = {
                     {"id": "624286658", "medium": "book", "title": "The Son of Sobek", "ratingSource": "Apple Books", "author": "Rick Riordan", "synopsis": "Apple Books ebook edition.", "cover": "saga/4fbc5ae335e12f33e140.jpg"},
                     {"id": "1003979086", "medium": "book", "title": "The Staff of Serapis", "ratingSource": "Apple Books", "author": "Rick Riordan", "synopsis": "Apple Books ebook edition.", "cover": "saga/60c0e49695e1d697fc62.jpg"},
                     {"id": "930952815", "medium": "book", "title": "The Crown of Ptolemy", "ratingSource": "Apple Books", "author": "Rick Riordan", "synopsis": "Apple Books ebook edition.", "cover": "saga/35964f0217a67cd8c2ab.jpg"},
+                    {"id": "6747759037", "medium": "book", "title": "The Crown of Ptolemy", "ratingSource": "Apple Books", "author": "Rick Riordan", "cover": "saga/4e31adb377ac3bf36b17.jpg", "synopsis": "In their first encounter, demigod Percy Jackson and magician Carter Kane had to battle a giant crocodile on Long Island. A month later, Annabeth Chase ran into Carter's sister, Sadie, on the A train to Rockaway, where the pair fought a god named Serapis. Now trouble is brewing again, this time on Governor's Island. An ancient Egyptian magician named Setne has come back from the dead and is experimenting with Egyptian and Greek magic, trying to become a god himself. He's so powerful and tricky that all four—Percy, Annabeth, Carter, and Sadie—have to team up against him. But their usual weapons and spells aren't going to cut it this time. Will the heroes be taken down by a wannabe god who looks like Elvis, or will they rise to the challenge? Told from Percy's point of view, this third demigod-magician crossover story has all of the spunk and action that Rick Riordan fans crave."},
                     {"id": "1046720392", "medium": "book", "title": "Demigods and Magicians", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2016", "synopsis": "Apple Books ebook edition · 2016-04-05.", "cover": "saga/bed7c798e26d3af6efea.jpg"}
                 ],
                 "square": false
@@ -431,6 +458,7 @@ var profiles = {
                     {"id": "928527764", "medium": "book", "title": "Percy Jackson's Greek Heroes", "ratingSource": "Apple Books", "author": "Rick Riordan, John Rocco (illustrator)", "synopsis": "Apple Books ebook edition.", "cover": "saga/ed4caa625f573ee6c433.jpg"},
                     {"id": "1185021217", "medium": "book", "title": "Camp Half-Blood Confidential", "ratingSource": "Apple Books", "author": "Rick Riordan", "synopsis": "Apple Books ebook edition.", "cover": "saga/55315ff4395ef01e37ec.jpg"},
                     {"id": "1501451144", "medium": "book", "title": "Camp Jupiter Classified", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2020", "synopsis": "Apple Books ebook edition · 2020-05-05.", "cover": "saga/7287f5812f5f97f4a62a.jpg"},
+                    {"id": "1478978155", "medium": "book", "title": "Camp Jupiter Classified", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2020", "cover": "saga/ed344b22bf9c7569de63.jpg"},
                     {"id": "1271412135", "medium": "book", "title": "Percy Jackson and the Singer of Apollo", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2017", "synopsis": "Apple Books ebook edition · 2017-11-14.", "cover": "saga/9bfe3e49ec9e473e58f9.jpg"},
                     {"id": "6444627792", "medium": "book", "title": "The Sword of Hades", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2023", "synopsis": "Apple Books ebook edition · 2023-01-10.", "cover": "saga/ec8b2c31a05140d0bc80.jpg"},
                     {"id": "6736534619", "medium": "book", "title": "Percy Jackson and the Olympians: A Guide to Gods & Monsters", "ratingSource": "Apple Books", "author": "Stephanie True Peters", "year": "2025", "synopsis": "Apple Books ebook edition · 2025-06-03.", "cover": "saga/a02edaf548651bcdfba8.jpg"},
@@ -448,6 +476,7 @@ var profiles = {
                 "items": [
                     {"id": "915611714", "medium": "book", "title": "Percy Jackson and the Olympians: Books I–III", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2014", "synopsis": "Apple Books ebook edition · 2014-09-16.", "cover": "saga/a8125610c83178491a81.jpg"},
                     {"id": "692992934", "medium": "book", "title": "Percy Jackson: The Complete Series (Books 1–5)", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2013", "synopsis": "Apple Books ebook edition · 2013-07-04.", "cover": "saga/ac8ddd91d6593d8415da.jpg"},
+                    {"id": "6828185529", "medium": "book", "title": "Percy Jackson and the Olympians: The Complete Series", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2026", "cover": "saga/4f782750a24912c420bd.jpg", "synopsis": "The complete New York Times best-selling series, Percy Jackson &amp; the Olympians—now in ebook!\n   This digital edition of the complete Percy Jackson &amp; the Olympians series is a perfect gift for Percy fans, as well as readers just discovering this epic blockbuster adventure.\n   Including:\n   The Lightning Thief, Book One\n   The Sea of Monsters, Book Two\n   The Titan's Curse, Book Three\n   The Battle of the Labyrinth, Book Four\n   The Last Olympian, Book FiveThe Percy Jackson Live Action Series is now on Disney+."},
                     {"id": "646931461", "medium": "book", "title": "The Complete Kane Chronicles", "ratingSource": "Apple Books", "author": "Rick Riordan", "synopsis": "Apple Books ebook edition.", "cover": "saga/dcadaa6c022d760b2326.jpg"},
                     {"id": "1444493227", "medium": "book", "title": "Heroes of Olympus: The Complete Series (Books 1–5)", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2018", "synopsis": "Apple Books ebook edition · 2018-12-13.", "cover": "saga/a6c6623e2dc6a70b9959.jpg"},
                     {"id": "1444380237", "medium": "book", "title": "Magnus Chase: The Complete Series (Books 1–3)", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2018", "synopsis": "Apple Books ebook edition · 2018-12-13.", "cover": "saga/79ac243a01af4887f499.jpg"},
@@ -482,18 +511,6 @@ var profiles = {
                     {"id": "gcd:1449139", "medium": "comic", "title": "The Red Pyramid (The Graphic Novel)", "ratingSource": "Grand Comics Database", "gcdId": 91716, "issueIds": [{"id": "1449139", "title": "The Red Pyramid (The Graphic Novel)"}, {"id": "1448226", "title": "The Red Pyramid (The Graphic Novel)"}], "catalogueUrl": "https://www.comics.org/issue/1449139/", "cover": ""},
                     {"id": "gcd:1449140", "medium": "comic", "title": "The Throne of Fire (The Graphic Novel)", "ratingSource": "Grand Comics Database", "gcdId": 91716, "issueIds": [{"id": "1449140", "title": "The Throne of Fire (The Graphic Novel)"}, {"id": "1448227", "title": "The Throne of Fire (The Graphic Novel)"}], "catalogueUrl": "https://www.comics.org/issue/1449140/", "cover": "saga/2dfbe65fc08c6c042a34.jpg"},
                     {"id": "gcd:1745899", "medium": "comic", "title": "The Serpent's Shadow (The Graphic Novel)", "ratingSource": "Grand Comics Database", "gcdId": 91716, "issueIds": [{"id": "1745899", "title": "The Serpent's Shadow (The Graphic Novel)"}, {"id": "1745898", "title": "The Serpent's Shadow (The Graphic Novel)"}], "catalogueUrl": "https://www.comics.org/issue/1745899/", "cover": "saga/7b1ad2b5a682a6dfda68.jpg"}
-                ],
-                "square": false
-            },
-            {
-                "key": "alternate-books",
-                "title": "Other editions",
-                "items": [
-                    {"id": "1291416802", "medium": "book", "title": "The Lightning Thief", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2018", "cover": "saga/30c848ea42f708c5dd18.jpg", "synopsis": "Percy Jackson is about to be kicked out of boarding school . . . again. And that's the least of his troubles. Lately, mythological monsters and the gods of Mount Olympus seem to be walking straight out of the pages of Percy's Greek mythology textbook and into his life. And worse, he's angered a few of them. Zeus's master lightning bolt has been stolen, and Percy is the prime suspect. Now Percy and his friends have just ten days to find and return Zeus's stolen property and bring peace to a warring Mount Olympus. But to succeed on his quest, Percy will have to do more than catch the true thief: he must come to terms with the father who abandoned him; solve the riddle of the Oracle, which warns him of betrayal by a friend; and unravel a treachery more powerful than the gods themselves. This deluxe edition of the internationally best-selling first book in the Percy Jackson and the Olympians series, lavishly illustrated by series artist John Rocco, is a must-have for Riordan fans."},
-                    {"id": "6471891156", "medium": "book", "title": "The Lightning Thief", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2023", "cover": "saga/e9069a650a2e23d309a5.jpg", "synopsis": "The first book in the New York Times best-selling saga with a cover image and an 8-page photo insert from the Disney+ series! Read the book that launched Percy Jackson into the stratosphere before the Disney+ series comes out! \n   Lately, mythological monsters and the Olympian gods seem to be walking straight out of the pages of Percy Jackson's Greek mythology textbook and into his life. Zeus's master lightning bolt has been stolen, and Percy is the prime suspect. Percy and his friends have just ten days to find and return Zeus's stolen property and bring peace to a warring Mount Olympus. Whether you are new to Percy or a longtime fan, this tie-in eBook edition with full-color photos from the Disney+ series is a must-have for your library. "},
-                    {"id": "1478978155", "medium": "book", "title": "Camp Jupiter Classified", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2020", "cover": "saga/ed344b22bf9c7569de63.jpg"},
-                    {"id": "6747759037", "medium": "book", "title": "The Crown of Ptolemy", "ratingSource": "Apple Books", "author": "Rick Riordan", "cover": "saga/4e31adb377ac3bf36b17.jpg", "synopsis": "In their first encounter, demigod Percy Jackson and magician Carter Kane had to battle a giant crocodile on Long Island. A month later, Annabeth Chase ran into Carter's sister, Sadie, on the A train to Rockaway, where the pair fought a god named Serapis. Now trouble is brewing again, this time on Governor's Island. An ancient Egyptian magician named Setne has come back from the dead and is experimenting with Egyptian and Greek magic, trying to become a god himself. He's so powerful and tricky that all four—Percy, Annabeth, Carter, and Sadie—have to team up against him. But their usual weapons and spells aren't going to cut it this time. Will the heroes be taken down by a wannabe god who looks like Elvis, or will they rise to the challenge? Told from Percy's point of view, this third demigod-magician crossover story has all of the spunk and action that Rick Riordan fans crave."},
-                    {"id": "6828185529", "medium": "book", "title": "Percy Jackson and the Olympians: The Complete Series", "ratingSource": "Apple Books", "author": "Rick Riordan", "year": "2026", "cover": "saga/4f782750a24912c420bd.jpg", "synopsis": "The complete New York Times best-selling series, Percy Jackson &amp; the Olympians—now in ebook!\n   This digital edition of the complete Percy Jackson &amp; the Olympians series is a perfect gift for Percy fans, as well as readers just discovering this epic blockbuster adventure.\n   Including:\n   The Lightning Thief, Book One\n   The Sea of Monsters, Book Two\n   The Titan's Curse, Book Three\n   The Battle of the Labyrinth, Book Four\n   The Last Olympian, Book FiveThe Percy Jackson Live Action Series is now on Disney+."}
                 ],
                 "square": false
             }
@@ -632,7 +649,7 @@ var profiles = {
                 ]
             },
             {
-                "title": "Television miniseries",
+                "title": "Frank Herbert's Dune & Children of Dune",
                 "items": [
                     {"id": "tt0142032", "medium": "screen", "title": "Frank Herbert's Dune (2000)", "ratingSource": "Cinemeta", "seriesId": "tt0142032", "type": "series", "cover": "saga/0d648e275553560a3bf6.jpg", "releaseInfo": "2000"},
                     {"id": "tt0287839", "medium": "screen", "title": "Frank Herbert's Children of Dune (2003)", "ratingSource": "Cinemeta", "seriesId": "tt0287839", "type": "series", "cover": "saga/9c2bef8e6d6835f015ec.jpg", "releaseInfo": "2003"}
@@ -670,14 +687,39 @@ var profiles = {
             {"id": "audiosilo:chapterhouse-dune:euan-morton-2009", "medium": "audiobook", "title": "Chapterhouse: Dune", "ratingSource": "AudioSilo", "workId": "chapterhouse-dune", "recordingId": "euan-morton-2009", "author": "Frank Herbert", "year": "2009", "narrator": "Ensemble recordings", "synopsis": "Euan Morton, Katherine Kellgren, Scott Brick, Simon Vance", "cover": "saga/9144fe9f0f701517be79.jpg", "editionKeys": ["Ensemble recordings"]},
             {"id": "audiosilo:the-dune-audio-collection:frank-herbert-2007", "medium": "audiobook", "title": "The Dune Audio Collection", "ratingSource": "AudioSilo", "workId": "the-dune-audio-collection", "recordingId": "frank-herbert-2007", "author": "Frank Herbert", "year": "2007", "narrator": "Frank Herbert", "synopsis": "Frank Herbert", "cover": "saga/eef346af599b5beb9033.jpg", "editionKeys": ["Frank Herbert"]}
         ],
-        "albums": [
-            {"id": "MPREb_kpQzTGLELYP", "medium": "music", "title": "Dune (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_kpQzTGLELYP", "artists": ["Hans Zimmer"], "year": "2021", "cover": "saga/5fe71b5577d67bfd59ef.jpg"},
-            {"id": "MPREb_3Yu1D2in5OR", "medium": "music", "title": "The Dune Sketchbook (Music from the Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_3Yu1D2in5OR", "artists": ["Hans Zimmer"], "year": "2021", "cover": "saga/38fc55d81321c1582b08.jpg"},
-            {"id": "MPREb_6fxt2Q52AhX", "medium": "music", "title": "Dune: Part Two (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_6fxt2Q52AhX", "artists": ["Hans Zimmer"], "year": "2024", "cover": "saga/88f831e5c1c8ceba9e03.jpg"},
-            {"id": "MPREb_88YX9xY1JKT", "medium": "music", "title": "Dune (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_88YX9xY1JKT", "artists": ["Toto"], "year": "1984", "cover": "saga/848e107586c765710a38.jpg"},
-            {"id": "MPREb_YgcAePbOBdg", "medium": "music", "title": "Frank Herbert's DUNE - Original Soundtrack from the Sci-Fi Channel MiniSeries", "ratingSource": "YouTube Music", "browseId": "MPREb_YgcAePbOBdg", "artists": ["Graeme Revell"], "year": "2001", "cover": "saga/44a5356aaaae8c58c67b.jpg"},
-            {"id": "MPREb_08nXD2vJOgF", "medium": "music", "title": "Children Of Dune (Original Television Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_08nXD2vJOgF", "artists": ["Brian Tyler"], "year": "2002", "cover": "saga/1eb37aabf8ec159adc5d.jpg"},
-            {"id": "MPREb_pk1ORYakw7f", "medium": "music", "title": "Dune: Prophecy (Soundtrack from the HBO® Original Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_pk1ORYakw7f", "artists": ["Volker Bertelmann"], "year": "2024", "cover": "saga/2b1d749e7a3614438abd.jpg"}
+        "albumGroups": [
+            {
+                "title": "Dune (Villeneuve)",
+                "items": [
+                    {"id": "MPREb_kpQzTGLELYP", "medium": "music", "title": "Dune (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_kpQzTGLELYP", "artists": ["Hans Zimmer"], "year": "2021", "cover": "saga/5fe71b5577d67bfd59ef.jpg"},
+                    {"id": "MPREb_3Yu1D2in5OR", "medium": "music", "title": "The Dune Sketchbook (Music from the Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_3Yu1D2in5OR", "artists": ["Hans Zimmer"], "year": "2021", "cover": "saga/38fc55d81321c1582b08.jpg"},
+                    {"id": "MPREb_6fxt2Q52AhX", "medium": "music", "title": "Dune: Part Two (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_6fxt2Q52AhX", "artists": ["Hans Zimmer"], "year": "2024", "cover": "saga/88f831e5c1c8ceba9e03.jpg"}
+                ]
+            },
+            {
+                "title": "Dune (1984)",
+                "items": [
+                    {"id": "MPREb_88YX9xY1JKT", "medium": "music", "title": "Dune (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_88YX9xY1JKT", "artists": ["Toto"], "year": "1984", "cover": "saga/848e107586c765710a38.jpg"}
+                ]
+            },
+            {
+                "title": "Frank Herbert's Dune",
+                "items": [
+                    {"id": "MPREb_YgcAePbOBdg", "medium": "music", "title": "Frank Herbert's DUNE - Original Soundtrack from the Sci-Fi Channel MiniSeries", "ratingSource": "YouTube Music", "browseId": "MPREb_YgcAePbOBdg", "artists": ["Graeme Revell"], "year": "2001", "cover": "saga/44a5356aaaae8c58c67b.jpg"}
+                ]
+            },
+            {
+                "title": "Children of Dune",
+                "items": [
+                    {"id": "MPREb_08nXD2vJOgF", "medium": "music", "title": "Children Of Dune (Original Television Soundtrack)", "ratingSource": "YouTube Music", "browseId": "MPREb_08nXD2vJOgF", "artists": ["Brian Tyler"], "year": "2002", "cover": "saga/1eb37aabf8ec159adc5d.jpg"}
+                ]
+            },
+            {
+                "title": "Dune: Prophecy",
+                "items": [
+                    {"id": "MPREb_pk1ORYakw7f", "medium": "music", "title": "Dune: Prophecy (Soundtrack from the HBO® Original Series)", "ratingSource": "YouTube Music", "browseId": "MPREb_pk1ORYakw7f", "artists": ["Volker Bertelmann"], "year": "2024", "cover": "saga/2b1d749e7a3614438abd.jpg"}
+                ]
+            }
         ],
         "shelves": [
             {
@@ -713,14 +755,26 @@ var profiles = {
             },
             {
                 "key": "comics",
-                "title": "Graphic novels & comics",
+                "title": "Comic series",
                 "items": [
                     {"id": "gcd:3014", "medium": "comic", "title": "Dune", "ratingSource": "Grand Comics Database", "gcdId": 3014, "issueIds": [{"id": "210540", "title": "Dune (Marvel 1985) #1"}, {"id": "210541", "title": "Dune (Marvel 1985) #2"}, {"id": "210542", "title": "Dune (Marvel 1985) #3"}], "catalogueUrl": "https://www.comics.org/series/3014/", "cover": ""},
                     {"id": "gcd:166968", "medium": "comic", "title": "Dune: The Graphic Novel", "ratingSource": "Grand Comics Database", "gcdId": 166968, "issueIds": [{"id": "2171609", "title": "Dune: The Graphic Novel, Book 1: Dune"}, {"id": "2425936", "title": "Dune: The Graphic Novel, Book 2: Muad'Dib"}, {"id": "2647769", "title": "Dune: The Graphic Novel, Book 3: The Prophet"}], "catalogueUrl": "https://www.comics.org/series/166968/", "cover": "saga/10000fb2185ebb9a8e84.jpg"},
                     {"id": "gcd:165324", "medium": "comic", "title": "Dune: House Atreides", "ratingSource": "Grand Comics Database", "gcdId": 165324, "issueIds": [{"id": "2157845", "title": "Dune: House Atreides #1"}, {"id": "2169202", "title": "Dune: House Atreides #2"}, {"id": "2180034", "title": "Dune: House Atreides #3"}, {"id": "2188882", "title": "Dune: House Atreides #4"}, {"id": "2212159", "title": "Dune: House Atreides #5"}, {"id": "2219545", "title": "Dune: House Atreides #6"}, {"id": "2225865", "title": "Dune: House Atreides #7"}, {"id": "2235890", "title": "Dune: House Atreides #8"}, {"id": "2257327", "title": "Dune: House Atreides #9"}, {"id": "2264586", "title": "Dune: House Atreides #10"}, {"id": "2270222", "title": "Dune: House Atreides #11"}, {"id": "2282397", "title": "Dune: House Atreides #12"}], "catalogueUrl": "https://www.comics.org/series/165324/", "cover": ""},
                     {"id": "gcd:195266", "medium": "comic", "title": "Dune: House Harkonnen", "ratingSource": "Grand Comics Database", "gcdId": 195266, "issueIds": [{"id": "2481404", "title": "Dune: House Harkonnen #1"}, {"id": "2496149", "title": "Dune: House Harkonnen #2"}, {"id": "2509870", "title": "Dune: House Harkonnen #3"}, {"id": "2524327", "title": "Dune: House Harkonnen #4"}, {"id": "2533100", "title": "Dune: House Harkonnen #5"}, {"id": "2548978", "title": "Dune: House Harkonnen #6"}, {"id": "2557271", "title": "Dune: House Harkonnen #7"}, {"id": "2563534", "title": "Dune: House Harkonnen #8"}, {"id": "2569148", "title": "Dune: House Harkonnen #9"}, {"id": "2572954", "title": "Dune: House Harkonnen #10"}, {"id": "2580019", "title": "Dune: House Harkonnen #11"}, {"id": "2603100", "title": "Dune: House Harkonnen #12"}], "catalogueUrl": "https://www.comics.org/series/195266/", "cover": ""},
                     {"id": "gcd:210098", "medium": "comic", "title": "Dune: House Corrino", "ratingSource": "Grand Comics Database", "gcdId": 210098, "issueIds": [{"id": "2617357", "title": "Dune: House Corrino #1"}, {"id": "2625962", "title": "Dune: House Corrino #2"}, {"id": "2633524", "title": "Dune: House Corrino #3"}, {"id": "2640701", "title": "Dune: House Corrino #4"}, {"id": "2654279", "title": "Dune: House Corrino #5"}, {"id": "2659945", "title": "Dune: House Corrino #6"}, {"id": "2672412", "title": "Dune: House Corrino #7"}, {"id": "2684544", "title": "Dune: House Corrino #8"}], "catalogueUrl": "https://www.comics.org/series/210098/", "cover": ""},
-                    {"id": "gcd:184744", "medium": "comic", "title": "Dune: Waters of Kanly", "ratingSource": "Grand Comics Database", "gcdId": 184744, "issueIds": [{"id": "2398690", "title": "Dune: Waters of Kanly #1"}, {"id": "2409941", "title": "Dune: Waters of Kanly #2"}, {"id": "2418054", "title": "Dune: Waters of Kanly #3"}, {"id": "2425932", "title": "Dune: Waters of Kanly #4"}], "catalogueUrl": "https://www.comics.org/series/184744/", "cover": ""},
+                    {"id": "gcd:184744", "medium": "comic", "title": "Dune: Waters of Kanly", "ratingSource": "Grand Comics Database", "gcdId": 184744, "issueIds": [{"id": "2398690", "title": "Dune: Waters of Kanly #1"}, {"id": "2409941", "title": "Dune: Waters of Kanly #2"}, {"id": "2418054", "title": "Dune: Waters of Kanly #3"}, {"id": "2425932", "title": "Dune: Waters of Kanly #4"}], "catalogueUrl": "https://www.comics.org/series/184744/", "cover": ""}
+                ],
+                "square": false,
+                "previewIds": ["gcd:165324", "gcd:166968", "gcd:195266"],
+                "previewCovers": {
+                    "gcd:165324": "saga/1cb4d6e33cdb1393f178.jpg",
+                    "gcd:195266": "saga/fa9de4e9f53e4952a90e.jpg"
+                }
+            },
+            {
+                "key": "comic-standalones",
+                "title": "Standalone comics & one-shots",
+                "items": [
                     {"id": "gcd:39463", "medium": "comic", "title": "Dune (Marvel Super Special #36)", "ratingSource": "Grand Comics Database", "gcdId": 2401, "issueIds": [{"id": "39463", "title": "Dune (Marvel Super Special #36)"}], "catalogueUrl": "https://www.comics.org/issue/39463/", "cover": ""},
                     {"id": "gcd:306629", "medium": "comic", "title": "The Marvel Comics Illustrated Version of Dune", "ratingSource": "Grand Comics Database", "gcdId": 19473, "issueIds": [{"id": "306629", "title": "The Marvel Comics Illustrated Version of Dune"}], "catalogueUrl": "https://www.comics.org/issue/306629/", "cover": ""},
                     {"id": "gcd:1450337", "medium": "comic", "title": "Dune", "ratingSource": "Grand Comics Database", "gcdId": 91962, "issueIds": [{"id": "1450337", "title": "Dune"}], "catalogueUrl": "https://www.comics.org/issue/1450337/", "cover": ""},
@@ -1255,6 +1309,7 @@ var profiles = {
         }
     },
     "Jurassic Park": {
+        "seriesReelLabel": "LEGO Series & Documentaries",
         "title": "Jurassic Park",
         "fillShelfWalls": true,
         "order": ["films", "soundtracks", "television", "novels", "audiobooks", "beyond", "featured", "information"],
@@ -1682,190 +1737,12 @@ var profiles = {
         }
     },
     "Sherlock Holmes": {
-        "comicFanShelfKeys": ["comic-series", "collected-comics"],
-        "title": "Sherlock Holmes",
-        "screenLabel": "Screen Adaptations",
-        "order": [
-            "novels",
-            "continuations",
-            "films",
-            "audiobooks",
-            "audioDramas",
-            "comics",
-            "soundtracks",
-            "behindTheScenes",
-            "featured",
-            "information"
-        ],
-        "bookGroups": [
+        "albumsOnly": true,
+        "audioDramasInRack": true,
+        "seriesReelLabel": "Films, Television & Documentaries",
+        "seriesReels": [
             {
-                "title": "The Doyle Canon",
-                "items": [
-                    {
-                        "id": "395540660",
-                        "title": "A Study in Scarlet",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-395540660.jpg",
-                        "appleId": "395540660",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1887"
-                    },
-                    {
-                        "id": "395537209",
-                        "title": "The Sign of the Four",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-395537209.jpg",
-                        "appleId": "395537209",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1890"
-                    },
-                    {
-                        "id": "1070877076",
-                        "title": "The Adventures of Sherlock Holmes",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-1070877076.jpg",
-                        "appleId": "1070877076",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1892"
-                    },
-                    {
-                        "id": "492292162",
-                        "title": "The Memoirs of Sherlock Holmes",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-492292162.jpg",
-                        "appleId": "492292162",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1894"
-                    },
-                    {
-                        "id": "496782692",
-                        "title": "The Hound of the Baskervilles",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-496782692.jpg",
-                        "appleId": "496782692",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1902"
-                    },
-                    {
-                        "id": "395539542",
-                        "title": "The Return of Sherlock Holmes",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-395539542.jpg",
-                        "appleId": "395539542",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1905"
-                    },
-                    {
-                        "id": "501906639",
-                        "title": "The Valley of Fear",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-501906639.jpg",
-                        "appleId": "501906639",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1915"
-                    },
-                    {
-                        "id": "498694520",
-                        "title": "His Last Bow",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-498694520.jpg",
-                        "appleId": "498694520",
-                        "author": "Arthur Conan Doyle",
-                        "year": "1917"
-                    },
-                    {
-                        "id": "807489521",
-                        "title": "The Case-Book of Sherlock Holmes",
-                        "medium": "book",
-                        "ratingSource": "Apple Books",
-                        "cover": "literary/sherlock-holmes/book-807489521.jpg",
-                        "appleId": "807489521",
-                        "author": "Arthur Conan Doyle & W.W. Robson",
-                        "year": "1927"
-                    }
-                ]
-            }
-        ],
-        "screenGroups": [
-            {
-                "title": "Granada",
-                "items": [
-                    {
-                        "id": "tt0086661",
-                        "title": "The Adventures of Sherlock Holmes",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt0086661.jpg",
-                        "seriesId": "tt0086661",
-                        "type": "series",
-                        "releaseInfo": "1984",
-                        "synopsis": "Sherlock Holmes and Dr Watson solve the mysteries of copper beeches, a Greek interpreter, the Norwood builder, a resident patient, the red-headed league, and one final problem."
-                    }
-                ]
-            },
-            {
-                "title": "BBC Sherlock",
-                "items": [
-                    {
-                        "id": "tt1475582:1",
-                        "title": "Sherlock · Season 1",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-1.jpg",
-                        "seriesId": "tt1475582",
-                        "type": "series",
-                        "releaseInfo": "2010",
-                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
-                        "requestedSeason": 1
-                    },
-                    {
-                        "id": "tt1475582:2",
-                        "title": "Sherlock · Season 2",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-2.jpg",
-                        "seriesId": "tt1475582",
-                        "type": "series",
-                        "releaseInfo": "2012",
-                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
-                        "requestedSeason": 2
-                    },
-                    {
-                        "id": "tt1475582:3",
-                        "title": "Sherlock · Season 3",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-3.jpg",
-                        "seriesId": "tt1475582",
-                        "type": "series",
-                        "releaseInfo": "2014",
-                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
-                        "requestedSeason": 3
-                    },
-                    {
-                        "id": "tt1475582:4",
-                        "title": "Sherlock · Season 4",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-4.jpg",
-                        "seriesId": "tt1475582",
-                        "type": "series",
-                        "releaseInfo": "2017",
-                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
-                        "requestedSeason": 4
-                    }
-                ]
-            },
-            {
-                "title": "Guy Ritchie",
+                "title": "Guy Ritchie films",
                 "items": [
                     {
                         "id": "tt0988045",
@@ -1889,10 +1766,11 @@ var profiles = {
                         "releaseInfo": "2011",
                         "synopsis": "Detective Sherlock Holmes is on the trail of criminal mastermind Professor Moriarty, who is carrying out a string of random crimes across Europe."
                     }
-                ]
+                ],
+                "key": "ritchie"
             },
             {
-                "title": "Rathbone & Bruce",
+                "title": "Rathbone & Bruce films",
                 "items": [
                     {
                         "id": "tt0031448",
@@ -2037,10 +1915,11 @@ var profiles = {
                         "releaseInfo": "1946",
                         "synopsis": "A trio of music boxes contains the hidden secret to riches, and a group of criminals will kill for them. In Vibrant Color."
                     }
-                ]
+                ],
+                "key": "rathbone"
             },
             {
-                "title": "Enola Holmes",
+                "title": "Enola Holmes films",
                 "items": [
                     {
                         "id": "tt7846844",
@@ -2075,33 +1954,12 @@ var profiles = {
                         "releaseInfo": "2026",
                         "synopsis": "Detective Enola Holmes heads to Malta, where her aspirations merge in her most complex and dangerous case yet."
                     }
-                ]
+                ],
+                "key": "enola"
             },
             {
-                "title": "Other Adaptations",
+                "title": "Television series & documentaries",
                 "items": [
-                    {
-                        "id": "tt2191671",
-                        "title": "Elementary",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt2191671.jpg",
-                        "seriesId": "tt2191671",
-                        "type": "series",
-                        "releaseInfo": "2012",
-                        "synopsis": "A crime-solving duo that cracks the NYPD's most impossible cases. Following his fall from grace in London, eccentric Sherlock escapes to New York where his father forces him to live with his worst nightmare--a sober companion, Dr...."
-                    },
-                    {
-                        "id": "tt3168230",
-                        "title": "Mr. Holmes",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt3168230.jpg",
-                        "seriesId": "tt3168230",
-                        "type": "movie",
-                        "releaseInfo": "2015",
-                        "synopsis": "An aged, retired Sherlock Holmes deals with dementia, as he tries to remember his final case, and a mysterious woman, whose memory haunts him. He also befriends a fan, the young son of his housekeeper, who wants him to work again."
-                    },
                     {
                         "id": "tt7755494",
                         "title": "Miss Sherlock",
@@ -2156,11 +2014,23 @@ var profiles = {
                         "type": "series",
                         "releaseInfo": "2027",
                         "synopsis": "A man, rescued half-dead from an icy mountain stream in the Bernese Alps, begins the search for his identity with no memory, and in doing so uncovers a bloody conspiracy."
+                    },
+                    {
+                        "id": "tt2632340",
+                        "title": "How Sherlock Changed the World",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt2632340.jpg",
+                        "seriesId": "tt2632340",
+                        "type": "movie",
+                        "releaseInfo": "2013",
+                        "synopsis": "Special reveals for the first time the astonishing impact that Holmes has had on the development of real criminal investigation and forensic techniques."
                     }
-                ]
+                ],
+                "key": "television"
             },
             {
-                "title": "Animation",
+                "title": "Animation & standalone films",
                 "items": [
                     {
                         "id": "tt0088109",
@@ -2194,6 +2064,214 @@ var profiles = {
                         "type": "movie",
                         "releaseInfo": "1986",
                         "synopsis": "Basil, the rodent Sherlock Holmes, investigates the kidnapping of a toy maker and uncovers its link to his archenemy, Professor Ratigan."
+                    },
+                    {
+                        "id": "tt3168230",
+                        "title": "Mr. Holmes",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/screen-tt3168230.jpg",
+                        "seriesId": "tt3168230",
+                        "type": "movie",
+                        "releaseInfo": "2015",
+                        "synopsis": "An aged, retired Sherlock Holmes deals with dementia, as he tries to remember his final case, and a mysterious woman, whose memory haunts him. He also befriends a fan, the young son of his housekeeper, who wants him to work again."
+                    }
+                ],
+                "key": "animation"
+            }
+        ],
+        "carouselLabel": "Television Series",
+        "seriesCarousel": [
+            {
+                "id": "tt0086661",
+                "title": "The Adventures of Sherlock Holmes",
+                "medium": "screen",
+                "ratingSource": "Cinemeta",
+                "cover": "literary/sherlock-holmes/screen-tt0086661.jpg",
+                "seriesId": "tt0086661",
+                "type": "series",
+                "releaseInfo": "1984",
+                "synopsis": "Sherlock Holmes and Dr Watson solve the mysteries of copper beeches, a Greek interpreter, the Norwood builder, a resident patient, the red-headed league, and one final problem.",
+                "art": "literary/sherlock-holmes/screen-tt0086661.jpg",
+                "artKind": "poster"
+            },
+            {
+                "id": "tt2191671",
+                "title": "Elementary",
+                "medium": "screen",
+                "ratingSource": "Cinemeta",
+                "cover": "literary/sherlock-holmes/screen-tt2191671.jpg",
+                "seriesId": "tt2191671",
+                "type": "series",
+                "releaseInfo": "2012",
+                "synopsis": "A crime-solving duo that cracks the NYPD's most impossible cases. Following his fall from grace in London, eccentric Sherlock escapes to New York where his father forces him to live with his worst nightmare--a sober companion, Dr....",
+                "art": "literary/sherlock-holmes/screen-tt2191671.jpg",
+                "artKind": "poster"
+            }
+        ],
+        "comicFanShelfKeys": ["comic-series", "collected-comics"],
+        "title": "Sherlock Holmes",
+        "screenLabel": "Screen Adaptations",
+        "order": [
+            "novels",
+            "continuations",
+            "films",
+            "seriesCarousel",
+            "seriesReels",
+            "audiobooks",
+            "comics",
+            "soundtracks",
+            "featured",
+            "information"
+        ],
+        "bookGroups": [
+            {
+                "title": "The Doyle Canon",
+                "items": [
+                    {
+                        "id": "395540660",
+                        "title": "A Study in Scarlet",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-395540660.jpg",
+                        "appleId": "395540660",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1887"
+                    },
+                    {
+                        "id": "395537209",
+                        "title": "The Sign of the Four",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-395537209.jpg",
+                        "appleId": "395537209",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1890"
+                    },
+                    {
+                        "id": "1070877076",
+                        "title": "The Adventures of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-1070877076.jpg",
+                        "appleId": "1070877076",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1892"
+                    },
+                    {
+                        "id": "492292162",
+                        "title": "The Memoirs of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-492292162.jpg",
+                        "appleId": "492292162",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1894"
+                    },
+                    {
+                        "id": "496782692",
+                        "title": "The Hound of the Baskervilles",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-496782692.jpg",
+                        "appleId": "496782692",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1902"
+                    },
+                    {
+                        "id": "395539542",
+                        "title": "The Return of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-395539542.jpg",
+                        "appleId": "395539542",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1905"
+                    },
+                    {
+                        "id": "501906639",
+                        "title": "The Valley of Fear",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-501906639.jpg",
+                        "appleId": "501906639",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1915"
+                    },
+                    {
+                        "id": "498694520",
+                        "title": "His Last Bow",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-498694520.jpg",
+                        "appleId": "498694520",
+                        "author": "Arthur Conan Doyle",
+                        "year": "1917"
+                    },
+                    {
+                        "id": "807489521",
+                        "title": "The Case-Book of Sherlock Holmes",
+                        "medium": "book",
+                        "ratingSource": "Apple Books",
+                        "cover": "literary/sherlock-holmes/book-807489521.jpg",
+                        "appleId": "807489521",
+                        "author": "Arthur Conan Doyle & W.W. Robson",
+                        "year": "1927"
+                    }
+                ]
+            }
+        ],
+        "screenGroups": [
+            {
+                "title": "Sherlock",
+                "items": [
+                    {
+                        "id": "tt1475582:1",
+                        "title": "Sherlock · Season 1",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-1.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2010",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 1
+                    },
+                    {
+                        "id": "tt1475582:2",
+                        "title": "Sherlock · Season 2",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-2.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2012",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 2
+                    },
+                    {
+                        "id": "tt1475582:3",
+                        "title": "Sherlock · Season 3",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-3.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2014",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 3
+                    },
+                    {
+                        "id": "tt1475582:4",
+                        "title": "Sherlock · Season 4",
+                        "medium": "screen",
+                        "ratingSource": "Cinemeta",
+                        "cover": "literary/sherlock-holmes/bbc-sherlock-season-4.jpg",
+                        "seriesId": "tt1475582",
+                        "type": "series",
+                        "releaseInfo": "2017",
+                        "synopsis": "In modern-day London, brilliant but eccentric detective Sherlock Holmes teams with war veteran Dr. John Watson to crack baffling crimes, outwit formidable foes, and aid Scotland Yard with razor-sharp deduction.",
+                        "requestedSeason": 4
                     }
                 ]
             }
@@ -2891,26 +2969,7 @@ var profiles = {
                 ]
             }
         ],
-        "behindTheScenesShelves": [
-            {
-                "title": "Documentaries",
-                "items": [
-                    {
-                        "id": "tt2632340",
-                        "title": "How Sherlock Changed the World",
-                        "medium": "screen",
-                        "ratingSource": "Cinemeta",
-                        "cover": "literary/sherlock-holmes/screen-tt2632340.jpg",
-                        "seriesId": "tt2632340",
-                        "type": "movie",
-                        "releaseInfo": "2013",
-                        "synopsis": "Special reveals for the first time the astonishing impact that Holmes has had on the development of real criminal investigation and forensic techniques."
-                    }
-                ],
-                "key": "documentary",
-                "square": false
-            }
-        ],
+        "behindTheScenesShelves": [],
         "audioDramaShelves": [
             {
                 "title": "Radio & Full-Cast Adaptations",

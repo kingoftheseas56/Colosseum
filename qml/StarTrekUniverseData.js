@@ -9,7 +9,8 @@ var profile = {
   "androidContinuousLibrary": true,
   "screenLabel": "Films",
   "televisionLabel": "Starfleet Series",
-  "carouselLabel": "Other Voyages",
+  "carouselLabel": "Television Series",
+  "albumsOnly": true,
   "seriesReelLabel": "Shorts, Specials & Documentaries",
   "order": [
     "television",
