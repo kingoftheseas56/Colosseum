@@ -26,12 +26,24 @@ Item {
             const installed = [{ name: "Star Wars", extensionId: "com.colosseum.universe.starwars" }]
             compare(Roster.worldRoster(installed).find(w => w.name === "Star Wars").page, "wizarding")
             compare(Roster.tributes(installed)[0].extensionId, installed[0].extensionId)
-            compare(world.films.length, 20)
+            compare(world.films.length, 13)
+            compare(world.screenGroups.map(group => group.title),
+                ["Prequel Trilogy", "Original Trilogy", "Sequel Trilogy",
+                 "A Star Wars Story", "Clone Wars & Mandalorian Films"])
+            compare(world.profile.announcedFilms.map(film => film.id), ["tt28069611"])
+            verify(!world.films.some(film => film.id === "tt28069611"))
+            compare(world.televisionLabel, "TV Shows")
+            compare(world.episodeGroups.map(group => group.title), ["TV Shows"])
+            compare(world.episodeGroups[0].items.map(show => show.title),
+                ["Andor", "The Mandalorian", "Star Wars: The Clone Wars"])
+            compare(world.seriesReelLabel, "Animated Series & Specials")
             compare(world.episodes.map(s => s.id), ["tt9253284", "tt8111088", "tt0458290"])
             compare(world.seriesSlides.slice(0, 2).map(s => s.id), ["tt2930604", "tt13622776"])
             const all = world.episodes.concat(world.seriesSlides,
                 world.seriesReels.reduce((a, g) => a.concat(g.items), []))
-            compare(all.length, 29)
+            compare(all.length, 35)
+            compare(new Set(world.films.concat(all).map(s => s.id)).size, 48)
+            compare(world.seriesReels.map(group => group.items.length), [4, 2, 3, 9, 3])
             compare(new Set(all.map(s => s.id)).size, all.length)
             verify(world.seriesReels.some(g => g.items.some(s => s.id === "tt0361243")))
             verify(world.seriesReels.every(group => group.items.length > 1))
@@ -47,6 +59,55 @@ Item {
             screen.clear()
             reel.frameRequested(reel.stills[0])
             compare(screen.signalArguments[0][0].id, "tt0361243")
+            world.seriesReelIndex = 0
+            screen.clear()
+        }
+        function test_sharedTelevisionCinemaWallKeepsExactSeriesRoutes() {
+            const section = findChild(world, "wizardingTelevisionSection")
+            verify(!!section)
+            const stage = findChild(section, "wizardingCinemaStage")
+            verify(!!stage)
+            const cinema = stage.parent
+            const expected = ["tt9253284", "tt8111088", "tt0458290"]
+            compare(cinema.filmGroups.length, 1)
+            compare(cinema.posters.map(show => show.id), expected)
+            verify(!findChild(section, "wizardingFilmSeries_1"))
+            for (let i = 0; i < expected.length; ++i) {
+                if (i > 0) cinema.turn(1)
+                screen.clear()
+                stage.triggered()
+                compare(screen.count, 1)
+                compare(screen.signalArguments[0][0].id, expected[i])
+                compare(screen.signalArguments[0][0].type, "series")
+                compare(screen.signalArguments[0][0].requestedSeason, undefined)
+            }
+            cinema.turn(-1)
+            cinema.turn(-1)
+            screen.clear()
+        }
+        function test_movedSpecialsUseTheatreReelsAndExactRoutes() {
+            const groups = [
+                { key: "lego-star-wars", index: 3,
+                  ids: ["tt12885438", "tt15164924", "tt20784210"] },
+                { key: "vintage-films-specials", index: 4,
+                  ids: ["tt0087225", "tt0089110", "tt0193524"] }
+            ]
+            for (const group of groups) {
+                findChild(world, "wizardingReelTab_" + group.index).triggered()
+                const reel = findChild(world, "wizardingSeriesReel_" + group.key)
+                verify(!!reel)
+                verify(reel.stills.length > 1)
+                for (const id of group.ids) {
+                    verify(!world.films.some(film => film.id === id))
+                    const work = reel.stills.find(item => item.id === id)
+                    verify(!!work)
+                    screen.clear()
+                    reel.frameRequested(work)
+                    compare(screen.count, 1)
+                    compare(screen.signalArguments[0][0].id, id)
+                    compare(screen.signalArguments[0][0].type, "movie")
+                }
+            }
             world.seriesReelIndex = 0
             screen.clear()
         }
@@ -77,23 +138,42 @@ Item {
                 tryCompare(fan, "activeFocus", true)
             }
         }
-        function test_anthologyUsesMangaWidgetAndExactSeriesRoute() {
-            const flow = findChild(world, "wizardingMangaFlow_visions-manga")
-            verify(!!flow)
-            compare(flow.count, 1)
-            compare(flow.volumeWheel, false)
-            verify(String(flow.volumes[0].cover).endsWith("manga-visions-en.webp"))
-            const cover = findChild(flow, "tankobanVolumeCard_1")
-            verify(!!cover)
-            findChild(findChild(world, "wizardingIndexSidebar"), "wizardingIndexRow_mangaAction").triggered()
+        function test_anthologyUsesNamedPosterRailAndExactSeriesRoute() {
+            verify(!findChild(world, "wizardingMangaFlow_visions-manga"))
+            const row = findChild(world, "wizardingRow_visions-manga")
+            verify(!!row)
+            compare(row.title, "Manga Anthology")
+            compare(row.items.length, 1)
+            verify(String(row.items[0].cover).endsWith("manga-visions-en.webp"))
+            verify(!!row.seeAllPin)
             manga.clear()
-            flow.forceActiveFocus()
-            keyClick(Qt.Key_Return)
+            row.itemRequested(row.items[0])
             compare(manga.count, 1)
             compare(manga.signalArguments[0][0].seriesId, "148967")
             compare(manga.signalArguments[0][0].malId, "154395")
             compare(manga.signalArguments[0][0].requestedVolumeNumber, undefined)
             manga.clear()
+            row.seeAllRequested(row.seeAllPin)
+            compare(world.openShelf.key, "visions-manga")
+            const seeAll = findChild(world, "wizardingSeeAll")
+            verify(!!seeAll)
+            seeAll.itemRequested(world.openShelf.items[0])
+            compare(manga.count, 1)
+            compare(manga.signalArguments[0][0].seriesId, "148967")
+            compare(manga.signalArguments[0][0].requestedVolumeNumber, undefined)
+            world.closeOverlay()
+            manga.clear()
+        }
+        function test_soundtracksContainAlbumsOnly() {
+            compare(world.albums.length, 27)
+            verify(!world.soundtrackGroups.some(group => group.key === "official_themes_performances"))
+            const excluded = ["MPREb_cjP5Yey66Ps", "MPREb_dZCBycm4aCS",
+                "MPREb_9rOKGyuvgNt", "MPREb_2RRUIkChBeo", "MPREb_NFYnkDh9JMt"]
+            for (const id of excluded)
+                verify(!world.albums.some(album => album.id === id))
+            const group = world.soundtrackGroups.find(group => group.key === "animated_series")
+            verify(group.items.some(album => album.browseId === "MPREb_Zu4W7EPlLV7"))
+            compare(world.albums.filter(album => album.browseId === "MPREb_Zu4W7EPlLV7").length, 1)
         }
         function test_starfieldPreservesBothCreditBanks() {
             const credits = findChild(world, "universeFilmCredits")
@@ -113,7 +193,7 @@ Item {
             compare(world.books.length, 72)
             compare(world.comicWorks.length, 53)
             compare(world.recordings.length, 115)
-            compare(world.albums.length, 32)
+            compare(world.albums.length, 27)
             compare(world.mangaShelves[0].items.length, 1)
             world.activate(world.episodes[0])
             compare(screen.signalArguments[0][0].id, "tt9253284")
