@@ -52,7 +52,8 @@ Item {
             world.universeName = "Harry Potter"
             const index = findChild(world, "wizardingIndexSidebar")
             verify(!index.rows.some(row => row.title === "Beyond the Saga"))
-            compare(index.rows.find(row => row.key === "seriesReels").title, "Specials & Documentaries")
+            compare(index.rows.find(row => row.key === "seriesReels").title, "Specials")
+            compare(world.seriesReelLabel, "Specials & Documentaries")
             const reel = findChild(world, "wizardingSeriesReel_specials")
             compare(reel.stills.map(entry => entry.id), world.screens
                 .filter(entry => entry.id !== world.feature.seriesId).map(entry => entry.id))
