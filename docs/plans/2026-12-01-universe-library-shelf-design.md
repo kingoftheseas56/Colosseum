@@ -51,7 +51,7 @@ Layout options shown to Hemanth:
 - Real 3D realism, not HTML.
 - Category text **is** used: "yes, we still use text to describe a category". Not cards: "just text, but with an exotic font". The font is **Cinzel**, and the gold must be "bold and visible against a brown background".
 - Books at thumbnail size with the wall growing tall, from his choice of "a zoom or auto-adjust to thumbnail size".
-- Darker wood. He delegated the exact shade ("your pick, I like the shading").
+- The wood's colour is the colour of his reference photo, a polished rosewood door: "the color I hoped the bookshelf would have". It must not be darkened by dimming the light. He accepted the matched result as "good enough".
 
 ## The layout (packing rules)
 
@@ -77,7 +77,7 @@ In tests, the rules give Middle-earth (32 books) 4 shelves at a wide wall, and P
   - Inside a tall compartment, the shelves are thinner (1.8 cm), set back, and have no lip, so the rows read as one set.
 - **Back wall:** vertical boards with hairline gaps over a near-black backing.
 - **Uprights:** full band height, with raised faces.
-- **Wood:** the Poly Haven `european_walnut_veneer_05` 2K scan (CC0), tinted to a dark finished walnut. The exact values are in the spike README.
+- **Wood:** the Poly Haven `black_walnut_veneer_02` 2K scan (CC0) with a clear-coat polish, finished to the colour of Hemanth's reference photo: a polished rosewood door, glare-free around RGB (60–95, 45–69, 34–51). The brightness comes from the wood's own colour, not from extra light, so the covers keep their true colours. Exact values are in the spike README.
 
 ## Light
 
@@ -95,8 +95,8 @@ In tests, the rules give Middle-earth (32 books) 4 shelves at a wide wall, and P
 
 ## Category lettering
 
-- The category title as it is in the catalogue, in Cinzel Black.
-- Bright gilt with a slight glow of its own (gold reads dark in shade otherwise) and a dark engraved shadow under each letter.
+- The category title as it is in the catalogue, in Cinzel Black, in gold `#f0c35a`, with a dark engraved copy just below and to the right of each letter.
+- **Drawn as 2D text over the 3D view, not inside it.** Each label is positioned by projecting its rail's corners with `View3D.mapFrom3DScene`. Inside the 3D scene, the tone curve turned the gold olive and barely brighter than the wood; Hemanth judged that version "really bad". As 2D text it is exactly the gold specified, crisp at any size, and "bold and visible against a brown background", as he asked.
 - Centred on the rail front above the category's first row; scaled down to fit long names.
 - No lettering on a tall compartment's later rows.
 
@@ -129,7 +129,7 @@ The scene redraws only while the camera or a hovered book moves; at rest it cost
 - Resizing the window re-packs the wall without changing book size.
 - Clicking or pressing Enter on any book opens the same Biblio entry as today.
 - The "Books" index row scrolls to the library.
-- Hemanth looks at it in the app and it matches the approved renders (`renders/01`, `02`).
+- Hemanth looks at it in the app and it matches the approved render `renders/06` (wood and lettering) and the layout of `renders/02`.
 - Packing has deterministic tests, ported from `pack.py`: same input, same bands.
 
 ## Left to the builder
@@ -141,7 +141,8 @@ The scene redraws only while the camera or a hovered book moves; at rest it cost
 
 ## Calls I made (Hemanth can veto any)
 
-- Darker-still walnut; ACES; no glow; lamps every ~60 cm.
+- The black-walnut scan finished to the photo's measured colour, with clear-coat polish; ACES; no glow; lamps every ~60 cm in a slightly less orange warm white (`#ffdcb8`).
+- Lettering drawn in 2D over the scene.
 - Signs as lettering on the rail above the category rather than below it.
 - Continuation rows unlettered.
 - Lone small categories centred on their shelf.

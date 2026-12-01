@@ -115,8 +115,8 @@ Window {
             roughness: wb.rough
             metalness: 0
             specularAmount: 0.6
-            clearcoatAmount: 0.2
-            clearcoatRoughnessAmount: 0.32
+            clearcoatAmount: __CLEAR__
+            clearcoatRoughnessAmount: __CLEARROUGH__
         }
     }
     component Upright: WoodBox {
@@ -241,8 +241,8 @@ Window {
                 : Qt.vector3d(view.closeComp.x0 + view.closeComp.w / 2, view.closeBand.floorY + view.closeBand.bandH / 2 + 4, (view.closeBand.bandH + 14) / (2 * Math.tan(10 * Math.PI / 180)) + 15)
             eulerRotation.x: __TRUESCALE__ ? 0 : -1.5; clipNear: 5; clipFar: 4000 }
 
-        DirectionalLight { eulerRotation: Qt.vector3d(-24, -18, 0); brightness: win.fillBrightness; color: "#ffdcb8"; ambientColor: "#0a0705" }
-        PointLight { position: Qt.vector3d(-230, win.topY + 140, 260); color: "#ffd2a0"; brightness: __KEYB__; constantFade: 1; linearFade: 0; quadraticFade: 0.09; castsShadow: true; shadowMapQuality: Light.ShadowMapQualityHigh; softShadowQuality: Light.PCF16; shadowFactor: 40 }
+        DirectionalLight { eulerRotation: Qt.vector3d(-24, -18, 0); brightness: win.fillBrightness; color: "__FILLCOLOR__"; ambientColor: "#0a0705" }
+        PointLight { position: Qt.vector3d(-230, win.topY + 140, 260); color: "__KEYCOLOR__"; brightness: __KEYB__; constantFade: 1; linearFade: 0; quadraticFade: 0.09; castsShadow: true; shadowMapQuality: Light.ShadowMapQualityHigh; softShadowQuality: Light.PCF16; shadowFactor: 40 }
 
         // carcass: stepped plinth, four-part cornice, cheeks with proud pilaster faces
         WoodBox { size: Qt.vector3d(win.innerW + 2 * win.cheek + 4, win.plinth - 2, win.depth + 4); position: Qt.vector3d(0, (win.plinth - 2) / 2, 2) }
@@ -309,10 +309,10 @@ Window {
                                         height: Math.round(2048 * (win.board + 0.2) / Math.max(10, comp.modelData.w - 6))
                                         Text {
                                             anchors.fill: parent
-                                            anchors.leftMargin: parent.height * 0.03
-                                            anchors.rightMargin: -parent.height * 0.03
-                                            anchors.topMargin: parent.height * 0.13
-                                            anchors.bottomMargin: parent.height * 0.03
+                                            anchors.leftMargin: parent.height * __SHX__
+                                            anchors.rightMargin: -parent.height * __SHX__
+                                            anchors.topMargin: parent.height * (0.08 + __SHY__)
+                                            anchors.bottomMargin: parent.height * (0.08 - __SHY__)
                                             text: comp.modelData.title
                                             horizontalAlignment: Text.AlignHCenter
                                             verticalAlignment: Text.AlignVCenter
@@ -324,6 +324,8 @@ Window {
                                             font.capitalization: __LETTERCAPS__
                                             font.letterSpacing: parent.height * 0.06
                                             color: "__LETTERSHADOW__"
+                                            style: Text.Outline
+                                            styleColor: "__LETTERSHADOW__"
                                         }
                                         Text {
                                             anchors.fill: parent
@@ -405,6 +407,55 @@ Window {
         }
     }
 
+    property var letterItems: []
+    function computeLetters() {
+        if (!__OVERLAY__) return
+        var items = []
+        for (var bi = 0; bi < win.layout.length; bi++) {
+            var b = win.layout[bi]
+            for (var ci = 0; ci < b.comps.length; ci++) {
+                var c = b.comps[ci]
+                if (!c.title) continue
+                var yC = b.floorY + b.bandH + (bi === 0 ? win.board / 2 : win.board / 2 + 0.25)
+                var zC = bi === 0 ? win.depth / 2 + 0.03 : win.depth / 2 + 1.33
+                var pw = c.w - 6, ph = win.board + 0.2
+                var p1 = view.mapFrom3DScene(Qt.vector3d(c.x0 + c.w / 2 - pw / 2, yC + ph / 2, zC))
+                var p2 = view.mapFrom3DScene(Qt.vector3d(c.x0 + c.w / 2 + pw / 2, yC - ph / 2, zC))
+                items.push({ x: p1.x, y: p1.y, w: p2.x - p1.x, h: p2.y - p1.y, title: c.title })
+            }
+        }
+        win.letterItems = items
+    }
+    Repeater {
+        model: win.letterItems
+        delegate: Item {
+            id: plate
+            required property var modelData
+            x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
+            // engraved edge: a dark copy just below and right of the gilt face
+            Text {
+                anchors.fill: parent
+                anchors.leftMargin: plate.height * __SHX__
+                anchors.rightMargin: -plate.height * __SHX__
+                anchors.topMargin: plate.height * __SHY__
+                anchors.bottomMargin: -plate.height * __SHY__
+                text: plate.modelData.title
+                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                fontSizeMode: Text.Fit; minimumPixelSize: 8; font.pixelSize: plate.height * __LETTERSIZE__
+                font.family: letterFont.name; font.weight: __LETTERWEIGHT__; font.letterSpacing: plate.height * 0.06
+                color: "__LETTERSHADOW__"
+            }
+            Text {
+                anchors.fill: parent
+                text: plate.modelData.title
+                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                fontSizeMode: Text.Fit; minimumPixelSize: 8; font.pixelSize: plate.height * __LETTERSIZE__
+                font.family: letterFont.name; font.weight: __LETTERWEIGHT__; font.letterSpacing: plate.height * 0.06
+                color: "__GILT__"
+            }
+        }
+    }
+
     property int step: 0
     Timer {
         id: shoot
@@ -415,6 +466,8 @@ Window {
                 win.contentItem.grabToImage(function (r) {
                     r.saveToFile(win.outDir + "/wide.png")
                     view.camera = close
+                    win.letterItems = []
+                    Qt.callLater(win.computeLetters)
                     win.step = 1
                     shoot.interval = 2500
                     shoot.start()
@@ -426,6 +479,7 @@ Window {
     }
     Component.onCompleted: console.log("innerW", innerW.toFixed(1), "topY", topY.toFixed(1))
     Timer { interval: 1500; running: true; onTriggered: {
+        win.computeLetters()
         var s = __SPLIT__
         if (s > 0 && s < win.layout.length) {
             var p = view.mapFrom3DScene(Qt.vector3d(0, win.layout[s - 1].floorY - win.board / 2, win.depth / 2))

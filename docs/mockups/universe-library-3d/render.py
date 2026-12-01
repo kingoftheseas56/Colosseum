@@ -7,7 +7,7 @@ tun = {
     "LAMPB": "6.5", "LAMPFADE": "0.6", "FILLB": "0.06", "EXPOSURE": "0.9", "PROBE": "0.3",
     "LAMPTILT": "58", "CONE": "95", "INNER": "25", "TONEMAP": "TonemapModeAces", "SPACING": "32", "KEYB": "2.2", "SAT": "1.12", "CONTRAST": "1.06", "AO": "100", "COVERROUGH": "0.62", "COVERSPEC": "0.22", "BLOOM": "0.03", "STRIP": "1.5, 0.78, 0.26", "GLOW": "false", "CONTACT": "0.6", "GLOWMIN": "1.8", "WINW": "1280", "WINH": "720", "LIGHTLO": "0", "LIGHTHI": "99", "SPLIT": "0", "GAP": "4.5", "PAD": "5.5", "BOARD": "3", "TRUESCALE": "false", "LETTERING": "false",
     "LETTERFONT": "file:///D:/Colosseum-Universes-Master/assets/fonts/cinzel/Cinzel-Variable.ttf", "LETTERSIZE": "0.8", "LETTERCAPS": "Font.MixedCase",
-    "GILT": "#d9b468", "GILTMETAL": "0.25", "GILTGLOW": "0.55, 0.47, 0.32", "LETTERWEIGHT": "Font.Normal", "LETTERSHADOW": "#00000000", "TILE": "48", "ROUGH": "0.72",
+    "GILT": "#d9b468", "GILTMETAL": "0.25", "GILTGLOW": "0.55, 0.47, 0.32", "LETTERWEIGHT": "Font.Normal", "FILLCOLOR": "#ffdcb8", "CLEAR": "0.2", "SHX": "0.03", "SHY": "0.05", "OVERLAY": "false", "CLEARROUGH": "0.32", "KEYCOLOR": "#ffd2a0", "LETTERSHADOW": "#00000000", "TILE": "48", "ROUGH": "0.72",
     "WOODDIFF": "file:///D:/Colosseum-Universes-Master/qml/dexter/materials/wood-mahogany.jpg",
     "WOODROUGH": "file:///D:/Colosseum-Universes-Master/qml/dexter/materials/wood-roughness.jpg",
     "WOODNORM": "file:///D:/Colosseum-Universes-Master/qml/dexter/materials/wood-normal.png",
