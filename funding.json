@@ -51,8 +51,8 @@
         "guid": "colosseum-os-12-months",
         "status": "active",
         "name": "Colosseum OS: 12-month development grant",
-        "description": "12 months. Budget (INR): maintainer to be decided; AI development tools 245,000; OS qualification hardware 40,000; security review of updates and rollback 75,000; paid testers across Linux distros, GPUs and TVs 72,000; hosting and OS image distribution 30,000; contributor bounties 40,000; community outreach 15,000; contingency 25,000. Subtotal excluding maintainer: 542,000. Quarterly public reports and budget reconciliation.",
-        "amount": 542000,
+        "description": "12 months. Budget (INR): maintainer stipend 120,000; AI development tools 245,000; OS qualification hardware 40,000; security review of updates and rollback 75,000; paid testers across Linux distros, GPUs and TVs 72,000; hosting and OS image distribution 30,000; contributor bounties 40,000; community outreach 15,000; contingency 25,000. Total: 662,000. Quarterly public reports and budget reconciliation.",
+        "amount": 662000,
         "currency": "INR",
         "frequency": "one-time",
         "channels": [
