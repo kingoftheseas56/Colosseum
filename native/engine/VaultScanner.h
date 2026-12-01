@@ -40,6 +40,8 @@ public:
     bool isScanning() const { return m_scanning; }
     void setDeferComicArchives(bool defer) { m_deferComicArchives = defer; }
     bool defersComicArchives() const { return m_deferComicArchives; }
+    static bool excludedMediaPath(const QString& path, const QString& indexedKind = {});
+    static bool isCompressedFile(const QString& path);
     static bool comicArchive(const QString& path, const QString& indexedKind = {});
 
     // Android "All files access" switched off: every user root reads as unreadable, so a

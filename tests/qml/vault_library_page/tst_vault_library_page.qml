@@ -26,24 +26,15 @@ TestCase {
             property var folderSelection: ({})
             property var candidate: [{subtreePath:"/fixture/new",groupTitle:"New books",kind:"book",count:2}]
             property string candidateRoot: "/fixture/new"
-            property var identityCeremonies: []
             property int offered: 0
             property int degraded: 0
             property int confirmed: 0
             property int dismissed: 0
-            property var attached: []
-            property var supplementalByShow: null
             function offerUnconfirmedRoots() { offered++ }
             function rescanDegradedRoots() { degraded++ }
             function confirmRoot(path, overrides) { confirmed++; cardVisible=false }
             function dismissCard() { dismissed++; cardVisible=false }
             function cancelFolderSelection() { folderSelection = ({}) }
-            function attachExtrasToShow(from, to) { attached = [from, to]; return true }
-            function extrasForShow(key) {
-                return supplementalByShow
-                    ? (supplementalByShow[key] || [])
-                    : [{id:"supplement",title:"Featurette",path:"/fixture/extra.mkv",supplemental:true,away:false}]
-            }
         }
     }
     Component {
@@ -116,9 +107,7 @@ TestCase {
             property bool scanning: false
             property string scanPhase: "processing"
             property bool cardVisible: false
-            property var identityCeremonies: []
             property var reads: ({})
-            property var extrasReads: ({count:0})
             property var counts: [0,1,2]
             property string firstCover: suite.shelfCover
             function count(name) { reads[name]=(reads[name] || 0)+1 }
@@ -127,28 +116,19 @@ TestCase {
                 count("series")
                 return kind === "video" ? counts.map(function(n,i) {
                     return {key:"show-"+i,kind:"video",identityId:"imdb:tt"+(1000+i),identityTitle:"Show "+i,
-                        identityType:"series",supplementalCount:n,coverUrl:i === 0 ? firstCover : suite.shelfCover}
+                        identityType:"series",catalogueAdmitted:true,coverUrl:i === 0 ? firstCover : suite.shelfCover}
                 }) : []
             }
-            function items(kind,key) { count("items"); return [{id:key+"-file",kind:kind,path:"/fixture/"+key}] }
+            function items(kind,key) {
+                count("items")
+                const index = Number(key.split("-").pop())
+                return [{id:key+"-file",kind:kind,path:"/fixture/"+key,catalogueAdmitted:true,
+                    identityId:"imdb:tt"+(1000+index),identityTitle:"Show "+index}]
+            }
             function hiddenSeries() { count("hidden"); return [] }
             function admissionById() { count("admission"); return {} }
             function seasonFactsForShow(key) { count("seasons"); return {} }
             function presentationDetail(key) { count("presentation"); return {} }
-            function extrasForShow(key) {
-                extrasReads.count++
-                const n=counts[Number(key.split("-").pop())]
-                return Array.from({length:n},function(_,i) { return {id:key+"-extra-"+i,title:"Featurette "+i,path:"/fixture/extra-"+i+".mkv",supplemental:true} })
-            }
-        }
-    }
-    Component {
-        id: progressComponent
-        QtObject {
-            signal changed()
-            function get(kind,id) { return null }
-            function recent(kind,limit) { return [] }
-            function watchedMark(id) { return 0 }
         }
     }
     SignalSpy { id: playback; signalName:"openMediaRequested" }
@@ -186,7 +166,6 @@ TestCase {
         model.roots = [{name:"Stories",path:"/fixture/media",subtitle:"4 titles · 12 files",state:"Watching",available:true}]
         model.servers = [{id:"offline",name:"Family Jellyfin",provider:"jellyfin",count:1,offline:true}]
         model.serverRows = {offline:[{id:"remote",title:"Arrival",kind:"movie",serverId:"offline",copies:[],items:[],offline:true}]}
-        model.unmatchedItems = [{key:"unmatched",seriesKey:"unmatched",path:"/fixture/unknown-video.mkv",title:"Unidentified video",kind:"movie",nativeKind:"video",subtitle:"1 video"}]
         model.hiddenItems = [{key:"hidden",items:[],copies:[],title:"Hidden story",kind:"book",path:"/fixture/hidden.epub"}]
         page = createTemporaryObject(pageComponent, suite, {adapter:model})
         verify(page !== null)
@@ -279,7 +258,7 @@ TestCase {
         tryVerify(() => hero.row.id === "book" && !!findChild(hero, "featuredPrimaryAction_0"))
         wait(100)
         mouseClick(findChild(hero, "featuredPrimaryAction_0"))
-        verify(!findChild(page, "vaultExtrasDialog").opened)
+        verify(!findChild(page, "vaultExtrasDialog"))
         compare(playback.count, 0)
         compare(world.count, 1)
         const destination = world.signalArguments[0][0]
@@ -288,49 +267,33 @@ TestCase {
         compare(destination.fileIds, ["epub", "mobi", "pdf"])
         mouseClick(findChild(hero, "featuredSecondaryAction_0"))
         compare(world.count, 2)
-        verify(!findChild(page, "vaultExtrasDialog").opened)
+        verify(!findChild(page, "vaultExtrasDialog"))
     }
-    function test_unmatchedVideoWithMultipleFilesOpensMatchingView() {
-        const row = Object.assign({}, model.unmatchedItems[0], {
-            items: [{path: "/fixture/one.mkv"}, {path: "/fixture/two.mkv"}]
-        })
-        page.openRow(row)
-        verify(!findChild(page, "vaultExtrasDialog").opened)
+    function test_legacyUnknownFilesCannotOpenOrReachMatchingView() {
+        const tutorial = {seriesKey:"old-tutorial",kind:"show",nativeKind:"video",identified:false,
+            items:[{path:"/fixture/Adobe Tutorial.mp4"}]}
+        const track = {seriesKey:"gladiator-audio",kind:"audio",nativeKind:"audio",identified:false,
+            items:[{path:"/fixture/Gladiator audio.m4a"}]}
+        for (const row of [tutorial, track]) {
+            page.openRow(row)
+            page.playRow(row)
+            page.resumeRow(row)
+            page.openDetailSheet({key:row.seriesKey})
+        }
+        page.showView("match", "")
+        page.showView("unmatched", "")
+        page.showView("audio", "")
+        compare(page.currentView, "home")
         compare(playback.count, 0)
         compare(world.count, 0)
-        compare(page.currentView, "match")
-    }
-    function countMatchButtons(item) {
-        if (item.objectName === "vaultMatchTitle") return 1
-        return (item.children || []).reduce((count, child) => count + countMatchButtons(child), 0)
-    }
-    function test_largeUnmatchedListKeepsOnlyNearbyRows() {
-        model.unmatchedItems = Array.from({length: 158}, (_, index) => ({
-            seriesKey: "fixture-" + index, path: "/fixture/title-" + index + ".mkv",
-            nativeKind: "video"
-        }))
-        page.showView("match", "")
-        tryVerify(() => !!findChild(content(), "vaultMatchTitle"))
-        tryVerify(() => countMatchButtons(content()) < 30)
-
-        const firstButton = findChild(content(), "vaultMatchTitle")
-        const rows = model.unmatchedItems.slice()
-        rows[100] = Object.assign({}, rows[100], {cover: "file:///fixture/new-cover.jpg"})
-        model.unmatchedItems = rows
-        wait(0)
-        compare(findChild(content(), "vaultMatchTitle"), firstButton)
-
-        content().positionViewAtEnd()
-        tryVerify(() => content().itemAtIndex(157) !== null)
-        const lastButton = findChild(content().itemAtIndex(157), "vaultMatchTitle")
-        verify(lastButton.visible)
-        mouseClick(lastButton)
-        tryCompare(findChild(page, "vaultIdentifyDialog"), "groupKey", "fixture-157")
+        verify(!findChild(page, "vaultNav_match"))
+        verify(!findChild(page, "vaultNav_audio"))
+        verify(!findChild(page, "vaultIdentifyDialog"))
     }
     function test_navigationAllViewsAndEscape() {
         compare(page.currentView,"home")
         compare(content().heroRows[0].title,"Dunkirk")
-        const views = ["home","movies","shows","books","match"]
+        const views = ["home","movies","shows","books","audiobooks"]
         for (let i = 0; i < views.length; ++i) {
             const destination=findChild(page,"vaultNav_"+views[i])
             verify(destination.visible)
@@ -373,7 +336,7 @@ TestCase {
     }
     function clearLibrary() {
         model.movies=[]; model.shows=[]; model.books=[]; model.allItems=[]
-        model.roots=[]; model.servers=[]; model.unmatchedItems=[]; model.heroItems=[]; model.continueItems=[]; model.hiddenItems=[]
+        model.roots=[]; model.servers=[]; model.heroItems=[]; model.continueItems=[]; model.hiddenItems=[]
     }
     function test_emptyAndSourceBounds() {
         clearLibrary()
@@ -698,7 +661,7 @@ TestCase {
         keyClick(Qt.Key_Return)
         compare(world.count, 1)
         compare(world.signalArguments[0][0].identityId, "imdb:tt0062622")
-        verify(!findChild(page, "vaultExtrasDialog").visible)
+        verify(!findChild(page, "vaultExtrasDialog"))
 
         page.showView("shows", "")
         const grid = findChild(content(), "vaultKindGrid")
@@ -707,7 +670,7 @@ TestCase {
         keyClick(Qt.Key_Return)
         compare(world.count, 2)
         compare(world.signalArguments[1][0].identityId, "imdb:tt0141842")
-        verify(!findChild(page, "vaultExtrasDialog").visible)
+        verify(!findChild(page, "vaultExtrasDialog"))
         compare(playback.count, 0)
     }
     function test_populatedRescanKeepsControlsWithShelvesWhenReopened() {
@@ -784,14 +747,6 @@ TestCase {
         compare(model.busy, true)
         verify(!reopenedProgress.visible)
     }
-    function findButton(item, text) {
-        if (item.text === text && typeof item.clicked === "function") return item
-        for (let i=0; i<item.children.length; ++i) {
-            let hit=findButton(item.children[i],text)
-            if (hit) return hit
-        }
-        return null
-    }
     function test_sourceAddConnectAndIgnoreCancel() {
         mouseClick(findChild(page,"vaultsourcesTile")); wait(260)
         const sheet=findChild(page,"vaultStorageSheet")
@@ -842,32 +797,6 @@ TestCase {
         library.cardVisible=true
         page.handleBack(); compare(library.dismissed,1); compare(page.cardVisible,false)
     }
-    function test_matchSearchPrefersFilenameStem() {
-        const dialog = findChild(page, "vaultIdentifyDialog")
-        verify(dialog !== null)
-        var queries = []
-        dialog.searchProvider = { search: function(query, kind, callback) {
-            queries.push(query)
-            return []
-        } }
-        page.matchRow({seriesKey:"/fixture/vault",nativeKind:"video",kind:"movie",
-            path:"/fixture/vault/qualification-unmatched-xyz-4827.mp4",payload:{title:"vault"}})
-        tryCompare(dialog, "opened", true)
-        compare(dialog.titleText, "qualification-unmatched-xyz-4827")
-        compare(dialog.query, "qualification-unmatched-xyz-4827")
-        verify(queries.length > 0)
-        compare(queries[queries.length - 1], "qualification-unmatched-xyz-4827")
-        dialog.close(); tryCompare(dialog, "opened", false)
-        page.matchRow({seriesKey:"group",nativeKind:"video",kind:"movie",payload:{title:"vault"},
-            items:[{path:"C:\\Media\\Film.Name.2024.mkv"}]})
-        tryCompare(dialog, "opened", true)
-        compare(dialog.query, "Film.Name.2024")
-        dialog.close(); tryCompare(dialog, "opened", false)
-        page.matchRow({seriesKey:"group",nativeKind:"video",kind:"movie",payload:{title:"Known group"}})
-        tryCompare(dialog, "opened", true)
-        compare(dialog.query, "Known group")
-        dialog.close()
-    }
     function test_canonicalServerResumeContext() {
         model.homeServers=createTemporaryObject(serverComponent,suite)
         page.resumeRow({serverId:"server",profileGeneration:4,kind:"show",title:"Show",identity:{world:"Theatre",identityId:"tmdb:tv:123"},
@@ -878,86 +807,6 @@ TestCase {
         verify(context.imdbId === undefined); compare(context.resumePosition,45)
         page.resumeRow({serverId:"server",profileGeneration:3,kind:"show",identity:{identityId:"tt1"},progressRecord:{id:"tt1:1:1"}})
         compare(world.count,1)
-    }
-    function test_extrasExplicitTargetAndSupplementalOpen() {
-        const library=createTemporaryObject(admissionLibraryComponent,suite,{cardVisible:false})
-        model.library=library
-        model.allItems=[{seriesKey:"show-group",kind:"show",title:"The Wire",items:[]}]
-        page.fileExtras({seriesKey:"extra-group",nativeKind:"video"})
-        const dialog=findChild(page,"vaultExtrasDialog")
-        tryCompare(dialog,"opened",true)
-        mouseClick(findButton(dialog.contentItem,"The Wire"))
-        compare(library.attached.length,2); compare(library.attached[0],"extra-group"); compare(library.attached[1],"show-group")
-        compare(dialog.listRows.length,1); verify(dialog.listRows[0].supplemental)
-        mouseClick(findButton(dialog.contentItem,"Featurette"))
-        compare(playback.count,1); compare(playback.signalArguments[0][0],"/fixture/extra.mkv")
-        page.handleBack(); tryCompare(dialog,"opened",false)
-    }
-    function test_onlyShowsWithAttachedExtrasHaveAnExtrasEntry() {
-        const library=createTemporaryObject(admissionLibraryComponent,suite,{cardVisible:false})
-        library.supplementalByShow={
-            "show-empty":[],
-            "show-attached":[{id:"supplement",title:"Featurette",path:"/fixture/extra.mkv",supplemental:true,away:false}]
-        }
-        model.library=library
-        model.allItems=[
-            {id:"empty",seriesKey:"show-empty",title:"Empty Show",kind:"show",supplementalCount:0,items:[]},
-            {id:"attached",seriesKey:"show-attached",title:"The Wire",kind:"show",supplementalCount:1,items:[]}
-        ]
-        page.showView("match","")
-        verify(findChild(page,"vaultShowExtras_empty") === null,"Empty shows have no supplemental-files entry")
-        const entry=findChild(page,"vaultShowExtras_attached")
-        verify(!!entry,"The show with attached extras remains reachable")
-        compare(entry.accessibleName,"1 supplemental file for The Wire")
-        mouseClick(entry)
-        const dialog=findChild(page,"vaultExtrasDialog")
-        tryCompare(dialog,"opened",true)
-        compare(dialog.listRows.length,1)
-        mouseClick(findButton(dialog.contentItem,"Featurette"))
-        compare(playback.count,1)
-        compare(playback.signalArguments[0][0],"/fixture/extra.mkv")
-    }
-    function test_matchViewNarrowUpdatesUseProjectedExtrasCounts() {
-        const library=createTemporaryObject(projectionLibraryComponent,suite)
-        const progress=createTemporaryObject(progressComponent,suite)
-        model=createTemporaryObject(adapterComponent,suite,{library:library,progressStore:progress})
-        page.adapter=model
-        page.showView("match","")
-        tryVerify(function() { return !!findChild(page,"vaultShowExtras_imdb:tt1001") })
-        verify(findChild(page,"vaultShowExtras_imdb:tt1000") === null)
-        compare(findChild(page,"vaultShowExtras_imdb:tt1002").accessibleName,"2 supplemental files for Show 2")
-        library.reads=({});library.extrasReads.count=0
-        for(let i=0;i<20;++i) {
-            library.browseArtworkReady("show-1", i < 19 ? suite.shelfCover : suite.secondShelfCover)
-            progress.changed()
-        }
-        tryVerify(function() {
-            return model.shows.some(row => row.seriesKey === "show-1" && row.cover === suite.secondShelfCover)
-        })
-        compare(Object.keys(library.reads).length,0)
-        compare(library.extrasReads.count,0)
-        verify(!!findChild(page,"vaultShowExtras_imdb:tt1001"))
-        verify(findChild(page,"vaultShowExtras_imdb:tt1000") === null)
-
-        library.counts=[0,0,1];library.revision++;library.changed()
-        tryVerify(function() { return findChild(page,"vaultShowExtras_imdb:tt1001") === null })
-        compare(findChild(page,"vaultShowExtras_imdb:tt1002").accessibleName,"1 supplemental file for Show 2")
-        compare(library.extrasReads.count,0)
-        library.reads=({})
-        progress.changed();library.browseArtworkReady("show-2",suite.secondShelfCover)
-        tryVerify(function() {
-            return model.shows.some(row => row.seriesKey === "show-2" && row.cover === suite.secondShelfCover)
-        })
-        compare(Object.keys(library.reads).length,0)
-        compare(library.extrasReads.count,0)
-        mouseClick(findChild(page,"vaultShowExtras_imdb:tt1002"))
-        const dialog=findChild(page,"vaultExtrasDialog")
-        tryCompare(dialog,"opened",true)
-        compare(library.extrasReads.count,1)
-        compare(dialog.listRows.length,1)
-        mouseClick(findButton(dialog.contentItem,"Featurette 0"))
-        compare(playback.count,1)
-        compare(playback.signalArguments[0][0],"/fixture/extra-0.mkv")
     }
     function test_comicSeriesHasNoVaultEntryPoint() {
         const row = { id: "comic-series", nativeKind: "comic", kind: "comic", title: "Night Signal",
@@ -973,11 +822,10 @@ TestCase {
         compare(page.currentView, "home")
         page.openRow(row)
         page.resumeRow(row)
-        page.matchRow(row)
         compare(playback.count, 0)
         compare(world.count, 0)
-        verify(!findChild(page, "vaultExtrasDialog").opened)
-        verify(!findChild(page, "vaultIdentifyDialog").opened)
+        verify(!findChild(page, "vaultExtrasDialog"))
+        verify(!findChild(page, "vaultIdentifyDialog"))
     }
     function test_hoverFocusAndPress() {
         const nav=findChild(page,"vaultNav_books")

@@ -50,6 +50,8 @@ Item {
         || root._artworkTimedOut
     readonly property bool _showImage: _src !== "" && logo.status === Image.Ready
         && !(root.waitForArtworkResolution && root._artworkTimedOut)
+    readonly property bool _lightPlate: _showImage && _src === _bundled
+        && root.addonId === "colosseum.catalogue.audiosilo"
 
     function waitForArtwork(source) {
         root._resolvedArtworkSource = ""
@@ -86,13 +88,15 @@ Item {
     //      gradient + letter when we have no logo ----
     Rectangle {
         anchors.fill: parent
-        visible: root.showPlate || !root._showImage
+        visible: root.showPlate || root._lightPlate || !root._showImage
         radius: root.radius
         border.width: 1
         border.color: root._showImage ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.14)
         gradient: Gradient {
-            GradientStop { position: 0.0; color: root._showImage ? Qt.rgba(1, 1, 1, 0.06) : root.tone1 }
-            GradientStop { position: 1.0; color: root._showImage ? Qt.rgba(1, 1, 1, 0.02) : root.tone2 }
+            GradientStop { position: 0.0; color: root._lightPlate ? "#f4f1e8"
+                : root._showImage ? Qt.rgba(1, 1, 1, 0.06) : root.tone1 }
+            GradientStop { position: 1.0; color: root._lightPlate ? "#dcd8cf"
+                : root._showImage ? Qt.rgba(1, 1, 1, 0.02) : root.tone2 }
         }
         Text {
             anchors.centerIn: parent
@@ -108,7 +112,7 @@ Item {
     Image {
         id: logo
         anchors.fill: parent
-        anchors.margins: root.showPlate ? Math.max(1, Math.round(root.size * 0.06)) : 0
+        anchors.margins: root.showPlate || root._lightPlate ? Math.max(1, Math.round(root.size * 0.06)) : 0
         source: root._src
         visible: root._showImage
         fillMode: Image.PreserveAspectFit

@@ -18,6 +18,7 @@ This file guides contributors and coding agents working in Colosseum. The instru
 - Core local use must not depend on third-party accounts or services. External providers, trackers, and accounts are optional enhancements.
 - Colosseum owns canonical state for identity, library, history, progress, and preferences; external services may enrich or synchronize it but do not silently become authority.
 - Prefer local-first behavior and graceful cached/offline operation where practical.
+- Vault publishes a local title only after it has a verified ID in its matching Colosseum catalogue and a display-ready thumbnail. Apply both checks to saved and newly scanned entries, including search, counts, Continue and the carousel. Skip unidentified files silently. Streaming Catalogs, loose audio, standalone compressed archives and folders of pictures do not qualify. EPUB ebooks remain eligible for a Biblio match.
 - Keep providers replaceable and medium-aware rather than allowing one provider to define the product architecture.
 - Deploy only actual configurable, independently updatable addon systems, such as Tankoyomi and Tankorent, through Workers. A source enable/disable toggle alone does not make a built-in integration a deployable addon.
 - Keep individual built-in sources native, including Nyaa, AudioBookBay, LibGen and GetComics. Downloads, libtorrent, hash verification, file indexing and canonical local state remain native even when an addon runs through Workers.

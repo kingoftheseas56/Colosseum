@@ -38,7 +38,6 @@ TestCase {
         model.books=[{id:"book",title:"A book",kind:"book",copies:[],items:[],path:"/fixture/book.epub"}]
         model.allItems=model.books
         model.roots=[{path:"/fixture",name:"Stories",available:true}]
-        model.unmatchedItems=[{key:"unknown",title:"Unknown",kind:"movie",copies:[],items:[]}]
         page=createTemporaryObject(pageComponent,suite,{width:1280,height:720,adapter:model,sidebarSettings:preferences})
         verify(page !== null)
         addFolder.target=page
@@ -160,7 +159,7 @@ TestCase {
             verify(!!navItems, "Navigation items exist")
             compare(navigation.interactive, navigation.contentHeight > navigation.height)
             if (data.height >= 672) verify(!navigation.interactive, "Normal and short windows need no scrolling")
-            for(const key of ["home","movies","shows","books","audiobooks","match"]) {
+            for(const key of ["home","movies","shows","books","audiobooks"]) {
                 const item=findChild(page,"vaultNav_"+key)
                 verify(!!item, "Missing navigation row: "+key)
                 verify(item.visible, "Navigation row is visible: "+key)
@@ -205,8 +204,6 @@ TestCase {
             lastKind.forceActiveFocus(Qt.TabFocusReason)
             wait(30)
             verify(lastKind.activeFocus)
-            keyClick(Qt.Key_Down)
-            verify(findChild(page,"vaultNav_match").activeFocus)
             keyClick(Qt.Key_Down)
             verify(findChild(page,"vaultNav_provider_jellyfin").activeFocus)
             keyClick(Qt.Key_Down)
@@ -271,7 +268,7 @@ TestCase {
                 const top=action.mapToItem(page,0,0).y
                 verify(top+action.height <= dock.y,"Action stays above dock")
             }
-            const keys=["home","movies","shows","books","audiobooks","match","provider_jellyfin","provider_emby","provider_plex"]
+            const keys=["home","movies","shows","books","audiobooks","provider_jellyfin","provider_emby","provider_plex"]
             // Focus every row via the real arrow chain.
             findChild(page,"vaultSidebarToggle").forceActiveFocus(Qt.TabFocusReason)
             for(const key of keys) {
@@ -341,8 +338,8 @@ TestCase {
             compare(pane().height,originalContentHeight)
         }
     }
-    function test_emptyOfflineAndUnmatchedKeepUtilities() {
-        model.books=[]; model.allItems=[]; model.roots=[]; model.unmatchedItems=[]
+    function test_emptyOfflineAndHiddenKeepUtilities() {
+        model.books=[]; model.allItems=[]; model.roots=[]
         const emptyStatus=findChild(page,"vaultLibrarySourcesStatus")
         const emptyStatusLabel=findChild(page,"vaultLibraryStatus")
         verify(!!emptyStatus, "Object exists")
@@ -351,7 +348,7 @@ TestCase {
         compare(emptyStatusLabel.visible,false)
         emptyStatus.forceActiveFocus(Qt.TabFocusReason)
         compare(emptyStatus.ToolTip.visible,false)
-        for(const view of ["home","match","hidden"]) {
+        for(const view of ["home","hidden"]) {
             page.showView(view,"")
             for(const expanded of [true,false]) {
                 preferences.railExpanded=expanded

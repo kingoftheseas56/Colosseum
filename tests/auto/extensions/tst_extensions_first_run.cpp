@@ -240,7 +240,7 @@ private slots:
         QVERIFY(QDir().mkpath(dir));
         QFile file(dir + "/installed.json");
         QVERIFY(file.open(QIODevice::WriteOnly));
-        QVERIFY(file.write(QJsonDocument(QJsonObject{{"defaultsVersion", 21},
+        QVERIFY(file.write(QJsonDocument(QJsonObject{{"defaultsVersion", 22},
             {"extensions", QJsonArray{abb, retired, tankorent}}}).toJson()) > 0);
         file.close();
 
@@ -256,12 +256,74 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const auto saved = QJsonDocument::fromJson(file.readAll()).object();
         QCOMPARE(saved.value("extensions").toArray(), QJsonArray({abb, tankorent}));
-        QCOMPARE(saved.value("defaultsVersion").toInt(), 21);
+        QCOMPARE(saved.value("defaultsVersion").toInt(), 22);
         file.close();
         ExtensionsStore restarted(nullptr);
         QCOMPARE(restarted.installed(), expected);
     }
     void cleanup() { wipeIndex(); }
+
+    void audiosilo_is_seeded_and_added_to_existing_catalogues_once()
+    {
+        const QString id = QStringLiteral("colosseum.catalogue.audiosilo");
+        const QString url = QStringLiteral("colosseum://catalogue/audiosilo");
+        const auto verifyCatalogue = [&](const ExtensionsStore &store) {
+            QVERIFY(store.isInstalled(id));
+            QVERIFY(store.isInstalled(url));
+            const auto addon = findById(store.installed(), id);
+            QVERIFY(addon.value("core").toBool());
+            QVERIFY(addon.value("enabled").toBool());
+            const auto manifest = addon.value("manifest").toMap();
+            QCOMPARE(manifest.value("name").toString(), QStringLiteral("AudioSilo"));
+            QCOMPARE(manifest.value("types").toStringList(), QStringList{"audiobook"});
+            QCOMPARE(manifest.value("resources").toStringList(), (QStringList{"catalog", "meta"}));
+        };
+        {
+            const ExtensionsStore fresh(nullptr);
+            verifyCatalogue(fresh);
+            QVERIFY(!fresh.isInstalled(QStringLiteral("pw.ers.netflix-catalog")));
+        }
+
+        QFile index(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                    + QStringLiteral("/extensions/installed.json"));
+        QVERIFY(index.open(QIODevice::ReadOnly));
+        auto profile = QJsonDocument::fromJson(index.readAll()).object();
+        index.close();
+        const QString removedTribute = QStringLiteral("com.colosseum.universe.marvel");
+        const QString disabledTribute = QStringLiteral("com.colosseum.universe.dexter");
+        QVariantList existingRows;
+        for (const QJsonValue &value : profile.value("extensions").toArray()) {
+            auto entry = value.toObject().toVariantMap();
+            const QString rowId = entry.value("id").toString();
+            if (rowId == id || rowId == removedTribute)
+                continue;
+            if (rowId == disabledTribute)
+                entry.insert("enabled", false);
+            existingRows.append(entry);
+        }
+        auto streaming = theatreFixture(QStringLiteral("https://example.test/streaming/manifest.json"),
+                                        QStringLiteral("pw.ers.netflix-catalog"));
+        streaming.insert("enabled", false);
+        existingRows.append(streaming);
+        profile.insert("extensions", QJsonArray::fromVariantList(existingRows));
+        profile.insert("defaultsVersion", 21);
+        QVERIFY(index.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(index.write(QJsonDocument(profile).toJson()) > 0);
+        index.close();
+
+        const ExtensionsStore migrated(nullptr);
+        verifyCatalogue(migrated);
+        QVERIFY(!migrated.isInstalled(removedTribute));
+        QVERIFY(!findById(migrated.installed(), disabledTribute).value("enabled").toBool());
+        QCOMPARE(migrated.installed().size(), existingRows.size() + 1);
+        // Compare persisted JSON rather than the QVariant types reconstructed on load.
+        QCOMPARE(QJsonArray::fromVariantList(migrated.installed().mid(0, existingRows.size())),
+                 QJsonArray::fromVariantList(existingRows));
+        const ExtensionsStore restarted(nullptr);
+        verifyCatalogue(restarted);
+        QCOMPARE(QJsonArray::fromVariantList(restarted.installed()),
+                 QJsonArray::fromVariantList(migrated.installed()));
+    }
 
     void tankorent_requires_explicit_installation()
     {
@@ -533,7 +595,7 @@ private slots:
         QFile index(path);
         QVERIFY(index.open(QIODevice::WriteOnly | QIODevice::Truncate));
         const QJsonObject oldIndex{
-            {QStringLiteral("defaultsVersion"), 21},
+            {QStringLiteral("defaultsVersion"), 22},
             {QStringLiteral("extensions"), rows},
             {QStringLiteral("theatreDefaults"), rows}};
         QVERIFY(index.write(QJsonDocument(oldIndex).toJson()) > 0);
@@ -633,7 +695,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 21);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 22);
     }
 
     void generation_14_worker_migration_preserves_tankoyomi_user_state()
@@ -693,7 +755,7 @@ private slots:
         QFile verify(path);
         QVERIFY(verify.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(verify.readAll()).object()
-                     .value(QStringLiteral("defaultsVersion")).toInt(), 21);
+                     .value(QStringLiteral("defaultsVersion")).toInt(), 22);
     }
 
     void generation_14_custom_tankoyomi_url_is_not_overwritten()
@@ -862,7 +924,7 @@ private slots:
         QFile migratedIndex(path);
         QVERIFY(migratedIndex.open(QIODevice::ReadOnly));
         const QJsonObject migratedRoot = QJsonDocument::fromJson(migratedIndex.readAll()).object();
-        QCOMPARE(migratedRoot.value(QStringLiteral("defaultsVersion")).toInt(), 21);
+        QCOMPARE(migratedRoot.value(QStringLiteral("defaultsVersion")).toInt(), 22);
     }
 
     void configured_manifest_urls_keep_query_before_manifest_suffix()

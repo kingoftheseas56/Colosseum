@@ -444,7 +444,7 @@ void VaultLibrary::runAutoIdentifySlice()
         return;
     }
     if (!m_autoIdentifyKeysReady) {
-        QStringList kinds = {QStringLiteral("video"), QStringLiteral("book")};
+        QStringList kinds = {QStringLiteral("video"), QStringLiteral("book"), QStringLiteral("audio")};
         if (!m_scanner || !m_scanner->defersComicArchives())
             kinds.append(QStringLiteral("comic"));
         for (const QString& kind : kinds) {
@@ -492,7 +492,9 @@ void VaultLibrary::tryAutoIdentifyGroup(const QString& groupKey, bool standalone
     if (!m_identifier->shouldAutoIdentify(rows))
         return;
     const auto match = m_identifier->matchGroup(groupKey);
-    if (match.adopted && !(match.source == QLatin1String("EPUB") && rows.first().identityId == match.sourceId))
+    if (match.adopted && std::any_of(rows.cbegin(), rows.cend(), [&match](const auto& row) {
+            return row.identityId != match.sourceId;
+        }))
         m_identifier->applyGroup(groupKey, match);
     else if (match.candidateCount > 1)
         m_identifier->recordAmbiguous(groupKey, match.candidateCount);
@@ -525,7 +527,13 @@ void VaultLibrary::fileFolderExtras()
 
 int VaultLibrary::itemCount() const
 {
-    return m_index ? m_index->itemCount() : 0;
+    if (!m_index || !m_identifier) return 0;
+    QSet<QString> matched;
+    for (const auto& kind : {QStringLiteral("video"), QStringLiteral("book"), QStringLiteral("audio")})
+        for (const auto& row : m_index->rowsForKind(kind))
+            if ((!m_config || !m_config->isHidden(row.id)) && m_identifier->hasCatalogueIdentity(row))
+                matched.insert(row.identityId);
+    return matched.size();
 }
 
 int VaultLibrary::rootCount() const
@@ -582,7 +590,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
     if (countSupplemental) m_supplementalCounts.clear();
     QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
     for (const auto& row : kindRows) {
-        if (deferComicArchives && VaultScanner::comicArchive(row.path, row.kind))
+        if (deferComicArchives && VaultScanner::excludedMediaPath(row.path, row.kind))
             continue;
         rowsByGroup[row.groupKey].append(row);
         if (countSupplemental && m_config && !m_config->isHidden(row.id)) {
@@ -599,8 +607,11 @@ QVariantList VaultLibrary::series(const QString& kind) const
     for (const QVariant& g : groups) {
         const QVariantMap m = g.toMap();
         const QString groupKey = m.value(QStringLiteral("groupKey")).toString();
-        const QList<VaultIndex::FileRow> groupRows = rowsByGroup.value(groupKey);
-        if (deferComicArchives && groupRows.isEmpty()) continue;
+        auto groupRows = rowsByGroup.value(groupKey);
+        groupRows.removeIf([this](const auto& row) {
+            return !m_identifier || !m_identifier->hasCatalogueIdentity(row);
+        });
+        if (groupRows.isEmpty()) continue;
         bool allHidden = !groupRows.isEmpty();
         if (m_config) {
             for (const VaultIndex::FileRow& row : groupRows) {
@@ -623,9 +634,11 @@ QVariantList VaultLibrary::series(const QString& kind) const
             }))
             continue;
         QVariantMap s;
+        const auto& work = groupRows.constFirst();
+        s.insert(QStringLiteral("catalogueAdmitted"), true);
         s.insert(QStringLiteral("key"), groupKey);
         s.insert(QStringLiteral("localTitle"), m.value(QStringLiteral("groupTitle")));
-        const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
+        const QString identityTitle = work.identityTitle;
         s.insert(QStringLiteral("title"), identityTitle.isEmpty()
                  ? m.value(QStringLiteral("groupTitle")) : identityTitle);
         s.insert(QStringLiteral("kind"), m.value(QStringLiteral("kind")));
@@ -702,18 +715,18 @@ QVariantList VaultLibrary::series(const QString& kind) const
             coverUrl = m_artworkResolver->resolve(facts);
         }
         s.insert(QStringLiteral("coverUrl"), coverUrl);
-        s.insert(QStringLiteral("identityId"), m.value(QStringLiteral("identityId")));
-        s.insert(QStringLiteral("identSource"), m.value(QStringLiteral("identitySource")));
-        const QString identitySynopsis = m.value(QStringLiteral("identitySynopsis")).toString();
-        const QString identitySource = m.value(QStringLiteral("identitySource")).toString();
+        s.insert(QStringLiteral("identityId"), work.identityId);
+        s.insert(QStringLiteral("identSource"), work.identitySource);
+        const QString identitySynopsis = work.identitySynopsis;
+        const QString identitySource = work.identitySource;
         s.insert(QStringLiteral("synopsis"), identitySynopsis);
         s.insert(QStringLiteral("synopsisSource"),
                  identitySource == QLatin1String("IMDB") && !identitySynopsis.isEmpty()
                      ? QStringLiteral("Cinemeta") : identitySource);
-        s.insert(QStringLiteral("identityWorld"), m.value(QStringLiteral("identityWorld")));
-        s.insert(QStringLiteral("identityYear"), m.value(QStringLiteral("identityYear")));
+        s.insert(QStringLiteral("identityWorld"), work.identityWorld);
+        s.insert(QStringLiteral("identityYear"), work.identityYear);
         s.insert(QStringLiteral("identityTitle"), identityTitle);
-        const QString identityId = m.value(QStringLiteral("identityId")).toString();
+        const QString identityId = work.identityId;
         QString identityType;
         for (const auto& row : groupRows) {
             if (row.identitySuppressed || row.identityId != identityId || row.identityTitle.isEmpty()) continue;
@@ -816,10 +829,11 @@ QVariantList VaultLibrary::shelfItems(const QString& kind, const QString& series
 
 bool VaultLibrary::hasLocalMovie(const QString& identityId) const
 {
-    if (!m_index || identityId.isEmpty() || m_index->isPreparingPersonalPaths()) return false;
+    if (!m_index || !m_identifier || identityId.isEmpty() || m_index->isPreparingPersonalPaths()) return false;
     const auto id = identityId.startsWith("tt") ? "imdb:" + identityId : identityId;
     const auto rows = m_index->rowsForIdentity(id);
     return std::any_of(rows.cbegin(), rows.cend(), [this](const auto& row) {
+        if (!m_identifier->hasCatalogueIdentity(row) || row.identityType != QLatin1String("movie")) return false;
         return row.kind == "video" && !row.away && row.admissionVerdict == "Admitted"
             && (!m_config || !m_config->isHidden(row.id))
             && !VaultKit::isExtrasDirName(row.subfolder.section('/', 0, 0));
@@ -836,7 +850,8 @@ static bool biblioFileAvailable(const VaultIndex::FileRow& row)
 
 QVariantList VaultLibrary::ebookCopies(const QString& identityId, const QString& selectedFileId) const
 {
-    if (!m_index || m_index->isPreparingPersonalPaths() || (identityId.isEmpty() && selectedFileId.isEmpty()))
+    if (!m_index || !m_identifier || m_index->isPreparingPersonalPaths()
+        || (identityId.isEmpty() && selectedFileId.isEmpty()))
         return {};
     QString canonical = identityId;
     if (!canonical.isEmpty() && !canonical.startsWith(QLatin1String("biblio:"))
@@ -846,6 +861,7 @@ QVariantList VaultLibrary::ebookCopies(const QString& identityId, const QString&
     if (!selectedFileId.isEmpty()) {
         const auto selected = m_index->rowForId(selectedFileId);
         if (selected.id.isEmpty() || selected.kind != QLatin1String("book")
+            || !m_identifier->hasCatalogueIdentity(selected)
             || (!canonical.isEmpty() && (selected.identitySuppressed || selected.identityId != canonical)))
             return {};
         if (canonical.isEmpty())
@@ -856,7 +872,8 @@ QVariantList VaultLibrary::ebookCopies(const QString& identityId, const QString&
 
     QVariantList copies;
     for (const auto& row : rows) {
-        if (row.kind != QLatin1String("book") || (m_config && m_config->isHidden(row.id)))
+        if (row.kind != QLatin1String("book") || !m_identifier->hasCatalogueIdentity(row)
+            || (m_config && m_config->isHidden(row.id)))
             continue;
         const QFileInfo file(row.path);
         const auto format = file.suffix().toLower();
@@ -881,10 +898,11 @@ QVariantList VaultLibrary::ebookCopies(const QString& identityId, const QString&
 
 QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
 {
-    if (fileId.isEmpty() || !m_index || m_index->isPreparingPersonalPaths())
+    if (fileId.isEmpty() || !m_index || !m_identifier || m_index->isPreparingPersonalPaths())
         return {};
     const auto selected = m_index->rowForId(fileId);
-    if (!VaultInterpretation::isAudiobook(selected) || (m_config && m_config->isHidden(fileId)))
+    if (!VaultInterpretation::isAudiobook(selected) || !m_identifier->hasCatalogueIdentity(selected)
+        || (m_config && m_config->isHidden(fileId)))
         return {};
 
     const QFileInfo file(selected.path);
@@ -895,20 +913,26 @@ QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
     QStringList files;
     bool available = true;
     for (const auto& track : tracks) {
-        if (track.kind != QLatin1String("audio") || (m_config && m_config->isHidden(track.id))
-            || !biblioFileAvailable(track))
+        if (track.kind != QLatin1String("audio") || track.identityId != selected.identityId
+            || !m_identifier->hasCatalogueIdentity(track) || (m_config && m_config->isHidden(track.id))) {
+            available = false;
+            continue;
+        }
+        if (!biblioFileAvailable(track))
             available = false;
         files.append(track.path);
     }
+    if (files.isEmpty()) return {};
     return {
         {QStringLiteral("fileId"), selected.id},
+        {QStringLiteral("workId"), selected.identityId.mid(10)},
         {QStringLiteral("recordingKey"), QStringLiteral("vault-audiobook:") + tracks.first().id},
         {QStringLiteral("title"), !selected.identitySuppressed && !selected.identityTitle.isEmpty()
              ? selected.identityTitle : selected.groupTitle},
         {QStringLiteral("author"), selected.author},
         {QStringLiteral("folder"), selected.subtreePath == selected.path ? file.absolutePath() : selected.subtreePath},
         {QStringLiteral("name"), tracks.size() == 1 ? file.fileName() : QString()},
-        {QStringLiteral("fileCount"), tracks.size()}, {QStringLiteral("files"), files},
+        {QStringLiteral("fileCount"), files.size()}, {QStringLiteral("files"), files},
         {QStringLiteral("workEvidence"), VaultInterpretation::audiobookWorkEvidence(tracks.first())},
         {QStringLiteral("available"), available}
     };
@@ -917,20 +941,20 @@ QVariantMap VaultLibrary::audiobookCopy(const QString& fileId) const
 QVariantList VaultLibrary::audiobookCopiesForTitle(const QString& title) const
 {
     QVariantList copies;
-    if (!m_index || m_index->isPreparingPersonalPaths() || title.trimmed().isEmpty()) return copies;
+    if (!m_index || !m_identifier || m_index->isPreparingPersonalPaths() || title.trimmed().isEmpty()) return copies;
     const QString titleKey = VaultKit::normalizedTitle(title);
     if (titleKey.isEmpty()) return copies;
     QSet<QString> seen;
     const auto rows = m_index->rowsForKind(QStringLiteral("audio"));
     for (const auto& row : rows) {
         if (seen.contains(row.groupKey) || !VaultInterpretation::isAudiobook(row)
+            || !m_identifier->hasCatalogueIdentity(row)
             || (m_config && m_config->isHidden(row.id)))
             continue;
         seen.insert(row.groupKey);
         const auto evidence = VaultInterpretation::audiobookWorkEvidence(row);
         if (evidence.value(QStringLiteral("suppressed")).toBool()) continue;
-        const auto localTitle = evidence.value(QStringLiteral("title")).toString();
-        if (VaultKit::normalizedTitle(localTitle) != titleKey) continue;
+        if (VaultKit::normalizedTitle(row.identityTitle) != titleKey) continue;
         const auto copy = audiobookCopy(row.id);
         if (!copy.isEmpty()) copies.append(copy);
     }
@@ -939,7 +963,7 @@ QVariantList VaultLibrary::audiobookCopiesForTitle(const QString& title) const
 
 QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seriesKey, bool shelf) const
 {
-    if (!m_index)
+    if (!m_index || !m_identifier)
         return {};
     // Decorate each row with a ready-to-bind per-file cover URL, now through the SAME resolver
     // ladder browseAt()/series() use (browse-artwork execution plan, Slice 3 part 2): the row's
@@ -955,15 +979,22 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
             if (value.toMap().value(QStringLiteral("kind")).toString() == kind)
                 rows.append(value);
     }
-    if (m_scanner && m_scanner->defersComicArchives()) {
-        rows.removeIf([](const QVariant& value) {
-            const auto file = value.toMap();
-            return VaultScanner::comicArchive(file.value(QStringLiteral("path")).toString(),
-                                              file.value(QStringLiteral("kind")).toString());
-        });
+    QSet<QString> catalogueFiles;
+    auto physicalRows = m_index->rowsForGroup(seriesKey);
+    if (physicalRows.isEmpty()) {
+        // Each fallback file is under the requested physical subtree; do not
+        // reuse a representative identity for the other files in that folder.
+        for (const auto& value : std::as_const(rows))
+            physicalRows.append(m_index->rowForId(value.toMap().value(QStringLiteral("id")).toString()));
     }
+    for (const auto& row : physicalRows)
+        if (m_identifier->hasCatalogueIdentity(row)) catalogueFiles.insert(row.id);
+    rows.removeIf([&catalogueFiles](const QVariant& value) {
+        return !catalogueFiles.contains(value.toMap().value(QStringLiteral("id")).toString());
+    });
     for (QVariant& v : rows) {
         QVariantMap m = v.toMap();
+        m.insert(QStringLiteral("catalogueAdmitted"), true);
         const QString coverRef = m.value(QStringLiteral("coverRef")).toString();
         const QString path = m.value(QStringLiteral("path")).toString();
         const QString rowKind = m.value(QStringLiteral("kind")).toString();
@@ -1032,7 +1063,7 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
 QVariantList VaultLibrary::hiddenSeries() const
 {
     QVariantList out;
-    if (!m_index || !m_config)
+    if (!m_index || !m_config || !m_identifier)
         return out;
     const bool deferComicArchives = m_scanner && m_scanner->defersComicArchives();
     for (const QString& kind : {QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("video"), QStringLiteral("audio")}) {
@@ -1040,7 +1071,7 @@ QVariantList VaultLibrary::hiddenSeries() const
         const QVariantList groups = m_index->groupsForKind(kind);
         QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
         for (const auto& row : m_index->rowsForKind(kind)) {
-            if (deferComicArchives && VaultScanner::comicArchive(row.path, row.kind))
+            if (!m_identifier->hasCatalogueIdentity(row))
                 continue;
             rowsByGroup[row.groupKey].append(row);
         }
@@ -1060,24 +1091,28 @@ QVariantList VaultLibrary::hiddenSeries() const
             if (!allHidden)
                 continue;
             QVariantMap s;
+            const auto& work = rows.constFirst();
+            s.insert(QStringLiteral("catalogueAdmitted"), true);
             s.insert(QStringLiteral("key"), key);
-            const QString identityTitle = group.value(QStringLiteral("identityTitle")).toString();
+            const QString identityTitle = work.identityTitle;
             s.insert(QStringLiteral("title"), identityTitle.isEmpty()
                      ? group.value(QStringLiteral("groupTitle")) : identityTitle);
             s.insert(QStringLiteral("kind"), kind);
+            s.insert(QStringLiteral("audiobook"), kind == QLatin1String("audio"));
             s.insert(QStringLiteral("count"), rows.size());
             s.insert(QStringLiteral("awayCount"), group.value(QStringLiteral("awayCount")));
             s.insert(QStringLiteral("errorCount"), group.value(QStringLiteral("errorCount")));
             s.insert(QStringLiteral("subtreePath"), group.value(QStringLiteral("subtreePath")));
-            s.insert(QStringLiteral("identityId"), group.value(QStringLiteral("identityId")));
-            s.insert(QStringLiteral("identSource"), group.value(QStringLiteral("identitySource")));
-            const QString identitySynopsis = group.value(QStringLiteral("identitySynopsis")).toString();
-            const QString identitySource = group.value(QStringLiteral("identitySource")).toString();
+            s.insert(QStringLiteral("identityId"), work.identityId);
+            s.insert(QStringLiteral("identSource"), work.identitySource);
+            s.insert(QStringLiteral("identityType"), work.identityType);
+            const QString identitySynopsis = work.identitySynopsis;
+            const QString identitySource = work.identitySource;
             s.insert(QStringLiteral("synopsis"), identitySynopsis);
             s.insert(QStringLiteral("synopsisSource"),
                      identitySource == QLatin1String("IMDB") && !identitySynopsis.isEmpty()
                          ? QStringLiteral("Cinemeta") : identitySource);
-            s.insert(QStringLiteral("identityWorld"), group.value(QStringLiteral("identityWorld")));
+            s.insert(QStringLiteral("identityWorld"), work.identityWorld);
             const QString coverPath = group.value(QStringLiteral("coverPath")).toString();
             const QString coverEntry = group.value(QStringLiteral("coverEntry")).toString();
             const QString provider = kind == QLatin1String("book")
@@ -1086,7 +1121,7 @@ QVariantList VaultLibrary::hiddenSeries() const
                      (!coverPath.isEmpty() && !coverEntry.isEmpty())
                          ? QStringLiteral("image://") + provider + QLatin1Char('/')
                                + Colosseum::buildComicCoverId(coverPath, coverEntry)
-                         : group.value(QStringLiteral("identityCoverUrl")));
+                         : work.identityCoverUrl);
             s.insert(QStringLiteral("hidden"), true);
             out.append(s);
         }
@@ -1498,11 +1533,6 @@ QVariantList VaultLibrary::rootsDetail() const
         row.insert(QStringLiteral("name"), name.isEmpty() ? path : name);
         auto rootRows
             = m_index ? m_index->rowsForRoot(path) : QList<VaultIndex::FileRow>();
-        if (m_scanner && m_scanner->defersComicArchives()) {
-            rootRows.removeIf([](const VaultIndex::FileRow& file) {
-                return VaultScanner::comicArchive(file.path, file.kind);
-            });
-        }
         const bool accessOff = VaultScanner::storageAccessDenied()
             && !m.value(QStringLiteral("synthetic")).toBool() && !VaultLocation::isContentUri(path);
         const bool available = m.value(QStringLiteral("synthetic")).toBool() || (VaultLocation::isContentUri(path)
@@ -1510,6 +1540,9 @@ QVariantList VaultLibrary::rootsDetail() const
             : (QDir(path).exists() && !accessOff));
         row.insert(QStringLiteral("available"), available);
         row.insert(QStringLiteral("accessOff"), accessOff);
+        rootRows.removeIf([this](const auto& file) {
+            return !m_identifier || !m_identifier->hasCatalogueIdentity(file);
+        });
         row.insert(QStringLiteral("fileCount"), rootRows.size());
         QSet<QString> groupKeys;
         for (const auto& file : rootRows)
@@ -1555,7 +1588,7 @@ QVariantList VaultLibrary::rootsDetail() const
 QVariantList VaultLibrary::recentArrivals(int limit) const
 {
     QVariantList out;
-    if (!m_index || limit <= 0)
+    if (!m_index || !m_identifier || limit <= 0)
         return out;
     const QVariantList groups = m_index->recentGroups(limit * 2); // headroom for all-hidden skips
     for (const QVariant& gv : groups) {
@@ -1563,7 +1596,10 @@ QVariantList VaultLibrary::recentArrivals(int limit) const
             break;
         const QVariantMap g = gv.toMap();
         const QString groupKey = g.value(QStringLiteral("groupKey")).toString();
-        const QList<VaultIndex::FileRow> rows = m_index->rowsForGroup(groupKey);
+        auto rows = m_index->rowsForGroup(groupKey);
+        rows.removeIf([this](const auto& row) {
+            return !m_identifier->hasCatalogueIdentity(row) || (m_config && m_config->isHidden(row.id));
+        });
         if (rows.isEmpty())
             continue;
         bool allHidden = true;
@@ -1584,6 +1620,7 @@ QVariantList VaultLibrary::recentArrivals(int limit) const
             continue;
 
         QVariantMap m;
+        m.insert(QStringLiteral("catalogueAdmitted"), true);
         m.insert(QStringLiteral("key"), groupKey);
         m.insert(QStringLiteral("nodeType"),
                  rows.size() == 1 ? QStringLiteral("film") : QStringLiteral("show"));
@@ -1614,7 +1651,7 @@ QVariantList VaultLibrary::recentArrivals(int limit) const
 QVariantList VaultLibrary::searchLibrary(const QString& query, int limit) const
 {
     QVariantList out;
-    if (!m_index)
+    if (!m_index || !m_identifier)
         return out;
     const int groupCap = limit > 0 ? limit : 60;
     // Headroom: many matching FILES can share one group (a season of episodes); the fold
@@ -1634,7 +1671,7 @@ QVariantList VaultLibrary::searchLibrary(const QString& query, int limit) const
     };
     QMap<QString, GroupFold> groups; // first-seen order = mtime-desc (rowsMatching's ORDER BY)
     for (const VaultIndex::FileRow& row : rows) {
-        if (m_config && m_config->isHidden(row.id))
+        if (!m_identifier->hasCatalogueIdentity(row) || (m_config && m_config->isHidden(row.id)))
             continue; // the Hidden shelf's own population — search never resurrects it
         GroupFold& g = groups[row.groupKey];
         if (++g.rowCount == 1) {
@@ -1666,6 +1703,7 @@ QVariantList VaultLibrary::searchLibrary(const QString& query, int limit) const
         if (g.rowCount == 0)
             continue; // a fully-hidden group never entered the fold; belt and braces
         QVariantMap m;
+        m.insert(QStringLiteral("catalogueAdmitted"), true);
         m.insert(QStringLiteral("key"), it.key());
         m.insert(QStringLiteral("nodeType"),
                  g.rowCount == 1 ? QStringLiteral("film") : QStringLiteral("show"));
@@ -1713,9 +1751,12 @@ QVariantList VaultLibrary::searchLibrary(const QString& query, int limit) const
 QVariantMap VaultLibrary::seasonFactsForShow(const QString& showFolderPath) const
 {
     QVariantMap out;
-    if (!m_index || showFolderPath.isEmpty())
+    if (!m_index || !m_identifier || showFolderPath.isEmpty())
         return out;
-    const QList<VaultIndex::FileRow> rows = m_index->rowsForGroup(showFolderPath);
+    auto rows = m_index->rowsForGroup(showFolderPath);
+    rows.removeIf([this](const auto& row) {
+        return !m_identifier->hasCatalogueIdentity(row) || (m_config && m_config->isHidden(row.id));
+    });
     if (rows.isEmpty())
         return out;
     struct SeasonEntry {

@@ -440,8 +440,6 @@ bool isAudiobook(const VaultIndex::FileRow& row)
 {
     if (row.kind != QLatin1String("audio")) return false;
     if (row.groupKey.startsWith(audiobookPrefix)) return true;
-    if (!row.identitySuppressed && row.identityWorld == QLatin1String("Biblio") && !row.identityId.isEmpty())
-        return true;
     // Legacy tag groups predate the recording prefix. Keep established copies
     // browseable when the path or container independently identifies the medium.
     const QFileInfo file(row.path);

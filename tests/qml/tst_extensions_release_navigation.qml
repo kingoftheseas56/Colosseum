@@ -13,6 +13,7 @@ TestCase {
     Component { id: pageComponent; Colosseum.ExtensionsStorePage {} }
     Component { id: houseComponent; Colosseum.ExtensionsHousePage {} }
     Component { id: genreComponent; Colosseum.GenrePage {} }
+    Component { id: addonLogoComponent; Colosseum.AddonLogo {} }
     property var page: null
     property var originalFetch: null
     QtObject {
@@ -54,7 +55,7 @@ TestCase {
         compare(page.essentials.length, 8)
         compare(page.moreSources.length, 5)
         compare(page.enrichment.length, 4)
-        compare(page.catalogues.length, 7)
+        compare(page.catalogues.length, 6)
         const railWidth = index.width
         index.collapsed = false
         tryCompare(index, "width", index.openWidth)
@@ -206,20 +207,48 @@ TestCase {
                                         types: ["book"]}), "Audiobook sources")
     }
 
-    function test_tributes_catalogue_uses_the_installed_roster() {
-        const tributes = [{extensionId: "test-tribute", name: "Test Tribute"}]
-        page = pageComponent.createObject(host.contentItem, {
-            width: host.width, height: host.height, tributes: tributes
-        })
+    function test_single_universes_catalogue_opens_universes_world() {
+        page = pageComponent.createObject(host.contentItem, {width: host.width, height: host.height})
         verify(page !== null)
-        const entry = page.catalogues.find(addon => addon.slug === "tributes")
-        page.browseCatalogue(entry)
-        compare(page.seeAllRow.items.length, 1)
-        compare(page.seeAllRow.items[0].title, tributes[0].name)
-        let opened = ""
-        page.tributeRequested.connect(tribute => { opened = tribute.extensionId })
-        page.browseCatalogue(page.seeAllRow.items[0])
-        compare(opened, tributes[0].extensionId)
+        const entries = page.catalogues.filter(addon => addon.slug === "tributes" || addon.slug === "universes")
+        compare(entries.length, 1)
+        compare(entries[0].title, "Universes")
+        let world = ""
+        page.catalogueWorldRequested.connect(requested => { world = requested })
+        const action = findChild(page, "essentialsAction_universes")
+        verify(action && action.visible && action.enabled)
+        action.clicked()
+        compare(world, "Universes")
+        compare(page.seeAllRow, null)
+    }
+
+    function test_audiosilo_opens_audiobooks_and_uses_the_bundled_logo() {
+        page = pageComponent.createObject(host.contentItem, {width: host.width, height: host.height})
+        verify(page !== null)
+        const addon = page.catalogues.find(entry => entry.slug === "audiosilo")
+        verify(addon && addon.builtIn)
+        compare(addon.title, "AudioSilo")
+
+        let route = []
+        page.catalogueWorldRequested.connect((world, tab) => { route = [world, tab] })
+        const action = findChild(page, "essentialsAction_audiosilo")
+        verify(action && action.visible && action.enabled)
+        action.clicked()
+        compare(route, ["Biblio", "audiobooks"])
+
+        const logo = createTemporaryObject(addonLogoComponent, host.contentItem, {addonId: addon.id})
+        verify(logo)
+        verify(logo._src.endsWith("/audiosilo-black.svg"))
+        tryCompare(logo, "_showImage", true)
+    }
+
+    function test_streaming_catalogs_stays_available_in_enrichment() {
+        page = pageComponent.createObject(host.contentItem, {width: host.width, height: host.height})
+        verify(page !== null)
+        const id = "pw.ers.netflix-catalog"
+        verify(!page.catalogues.some(addon => addon.id === id))
+        verify(page.enrichment.some(addon => addon.id === id))
+        verify(page.searchPool.some(addon => addon.id === id))
     }
 
     function test_nuvio_drawer_preserves_link_and_respects_dock_clearance() {

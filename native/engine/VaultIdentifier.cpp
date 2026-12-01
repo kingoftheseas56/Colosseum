@@ -7,6 +7,7 @@
 #include "VaultIndex.h"
 #include "VaultKit.h"
 #include "VaultLocation.h"
+#include "VaultInterpretation.h"
 #include "MediaTitleNormalization.h"
 
 #include <QVariantList>
@@ -39,6 +40,79 @@ QString adoptedType(const QString& type)
     const auto normalized = type.trimmed().toLower();
     return normalized == QLatin1String("movie") || normalized == QLatin1String("series")
         || normalized == QLatin1String("mini") ? normalized : QString();
+}
+
+bool validImdbId(const QString& id)
+{
+    static const QRegularExpression pattern(QStringLiteral("^tt[0-9]+$"));
+    return pattern.match(id).hasMatch();
+}
+
+bool hasAppleBookEvidence(const BiblioIdentityCandidate& work)
+{
+    static const QRegularExpression pattern(QStringLiteral("^apple:[1-9][0-9]*$"));
+    return std::any_of(work.sources.cbegin(), work.sources.cend(), [](const auto& source) {
+        return source.field != QLatin1String("rawTitle") && source.source == QLatin1String("apple")
+            && pattern.match(source.sourceId).hasMatch();
+    });
+}
+
+QString audiobookSeriesKey(QString value)
+{
+    value = VaultKit::normalizedTitle(value);
+    if (value.startsWith(QLatin1String("the "))) value.remove(0, 4);
+    return value;
+}
+
+QString audiobookPersonKey(const QString& name)
+{
+    return MediaTitleNormalization::bookAuthorIdentityKey(name);
+}
+
+bool hasAudiobookEvidence(const QVariantMap& evidence, const QVariantMap& work)
+{
+    const auto author = audiobookPersonKey(evidence.value(QStringLiteral("author")).toString());
+    const auto authors = work.value(QStringLiteral("authors")).toList();
+    const bool authorMatches = !author.isEmpty() && std::any_of(authors.cbegin(), authors.cend(),
+        [&author](const QVariant& item) {
+            return audiobookPersonKey(item.toMap().value(QStringLiteral("name")).toString()) == author;
+        });
+    if (!author.isEmpty() && !authors.isEmpty() && !authorMatches) return false;
+    const auto series = audiobookSeriesKey(evidence.value(QStringLiteral("series")).toString());
+    const int number = evidence.value(QStringLiteral("number")).toInt();
+    const auto memberships = work.value(QStringLiteral("series")).toList();
+    const bool seriesMatches = !series.isEmpty() && number > 0
+        && std::any_of(memberships.cbegin(), memberships.cend(), [&series, number](const QVariant& item) {
+            const auto entry = item.toMap();
+            return audiobookSeriesKey(entry.value(QStringLiteral("name")).toString()) == series
+                && entry.value(QStringLiteral("numberText")).toDouble() == number;
+        });
+    return authorMatches || seriesMatches;
+}
+
+QString audiobookCover(const QVariantMap& work, const QVariantMap& evidence)
+{
+    const auto narrator = audiobookPersonKey(evidence.value(QStringLiteral("narrator")).toString());
+    const bool graphicAudio = evidence.value(QStringLiteral("edition")).toString() == QLatin1String("GraphicAudio");
+    static const QRegularExpression graphicPublisher(QStringLiteral("graphic[\\s_-]*audio"),
+                                                      QRegularExpression::CaseInsensitiveOption);
+    const auto recordings = work.value(QStringLiteral("recordings")).toList();
+    for (const auto& value : recordings) {
+        const auto recording = value.toMap();
+        const auto cover = recording.value(QStringLiteral("coverUrl")).toString();
+        if (cover.isEmpty()) continue;
+        const bool dramatized = recording.value(QStringLiteral("dramatized")).toBool();
+        if (graphicAudio) {
+            if (dramatized && graphicPublisher.match(recording.value(QStringLiteral("publisher")).toString()).hasMatch())
+                return cover;
+            continue;
+        }
+        const auto narrators = recording.value(QStringLiteral("narrators")).toList();
+        if (!narrator.isEmpty() && !dramatized && narrators.size() == 1
+            && audiobookPersonKey(narrators.first().toMap().value(QStringLiteral("name")).toString()) == narrator)
+            return cover;
+    }
+    return {};
 }
 
 void clearIdentity(VaultIndex::FileRow& row)
@@ -75,7 +149,7 @@ QByteArray matchFingerprint(const QList<VaultIndex::FileRow>& rows)
         stream << row.id << row.rootPath << row.groupKey << row.groupTitle << row.kind
                << row.path << row.realName << row.size << row.mtimeMs << row.parsedYear
                << row.identityId << (row.identityState == QLatin1String("manual"))
-               << row.identitySuppressed << row.away << row.errorState;
+               << row.identitySuppressed << row.away << row.errorState << row.author << row.subtreePath;
     }
     return QCryptographicHash::hash(facts, QCryptographicHash::Sha256);
 }
@@ -515,6 +589,7 @@ void VaultIdentifier::setBookCatalogLookup(QObject* owner,
     std::function<bool(const BiblioIdentityCandidate&)> retain)
 {
     ++m_bookLookupGeneration;
+    m_verifiedBookIdentities.clear();
     m_pendingBookGroups.clear();
     m_bookRetryKeys.clear();
     m_bookRetryScheduled = false;
@@ -527,12 +602,67 @@ void VaultIdentifier::setBookCatalogLookup(QObject* owner,
 void VaultIdentifier::retryBookCatalog()
 {
     ++m_bookCatalogRevision;
+    m_verifiedBookIdentities.clear();
     if (m_bookRetryScheduled || m_pendingBookGroups.isEmpty()) return;
     if (!m_bookLookupOwner || !m_bookLookup) { m_pendingBookGroups.clear(); return; }
     m_bookRetryScheduled = true;
     m_bookRetryKeys = m_pendingBookGroups.keys();
     const quint64 generation = m_bookLookupGeneration;
     QTimer::singleShot(0, this, [this, generation] { retryNextBookCatalog(generation); });
+}
+
+void VaultIdentifier::setAudiobookCatalogLookup(AudiobookSearch search, AudiobookWork work, AudiobookQueryState state)
+{
+    m_audiobookSearch = std::move(search);
+    m_audiobookWork = std::move(work);
+    m_audiobookQueryState = std::move(state);
+    catalogueSourceChanged();
+}
+
+void VaultIdentifier::audiobookQueryChanged(const QString& key)
+{
+    catalogueQueryChanged(QStringLiteral("audiosilo:"), key);
+}
+
+void VaultIdentifier::audiobookCatalogueChanged()
+{
+    catalogueSourceChanged();
+}
+
+bool VaultIdentifier::hasCatalogueIdentity(const VaultIndex::FileRow& row) const
+{
+    if (row.identitySuppressed || row.identityTitle.trimmed().isEmpty()
+        || (row.identityState != QLatin1String("manual") && row.identityState != QLatin1String("adopted")))
+        return false;
+    const auto kind = VaultKit::kindForFile(row.path);
+    if (row.kind == QLatin1String("video") && kind == VaultKit::MediaKind::Video) {
+        if (row.identitySource != QLatin1String("IMDB") || row.identityWorld != QLatin1String("Theatre")
+            || !row.identityId.startsWith(QLatin1String("imdb:")) || !validImdbId(row.identityId.mid(5))
+            || adoptedType(row.identityType).isEmpty()) return false;
+        // Historical manual selections could fall back to a streaming provider.
+        if (row.identityState != QLatin1String("manual")) return true;
+        const auto entry = m_imdb ? m_imdb->titlePresentation(row.identityId.mid(5)) : QVariantMap{};
+        const auto type = adoptedType(entry.value(QStringLiteral("type")).toString());
+        return !entry.value(QStringLiteral("title")).toString().isEmpty()
+            && (type == row.identityType || (type == QLatin1String("mini") && row.identityType == QLatin1String("series")));
+    }
+    if (row.kind == QLatin1String("audio") && kind == VaultKit::MediaKind::Audio)
+        return row.identitySource == QLatin1String("AUDIOSILO") && row.identityWorld == QLatin1String("Biblio")
+            && row.identityState == QLatin1String("adopted") && row.identityId.startsWith(QLatin1String("audiosilo:"))
+            && row.identityId.size() > 10 && VaultInterpretation::isAudiobook(row);
+    if (row.kind != QLatin1String("book") || kind != VaultKit::MediaKind::Book
+        || row.identitySource != QLatin1String("BIBLIO") || row.identityWorld != QLatin1String("Biblio")
+        || !row.identityId.startsWith(QLatin1String("biblio:")) || !m_bookLookupOwner || !m_bookLookup)
+        return false;
+    const auto cached = m_verifiedBookIdentities.constFind(row.identityId);
+    if (cached != m_verifiedBookIdentities.cend()) return cached.value();
+    const auto work = m_bookLookup(bookWorkTitle(row.identityTitle), {});
+    if (work.status != BiblioIdentityLookup::Status::Available) return false;
+    const bool verified = std::any_of(work.candidates.cbegin(), work.candidates.cend(), [&row](const auto& candidate) {
+        return row.identityId == QStringLiteral("biblio:") + candidate.canonicalId && hasAppleBookEvidence(candidate);
+    });
+    m_verifiedBookIdentities.insert(row.identityId, verified);
+    return verified;
 }
 
 void VaultIdentifier::retryNextBookCatalog(quint64 generation)
@@ -548,7 +678,8 @@ void VaultIdentifier::retryNextBookCatalog(quint64 generation)
     const auto rows = m_index->rowsForGroup(group);
     bool eligible = !expected.isEmpty() && !rows.isEmpty() && bookFingerprint(rows) == expected;
     for (const auto& row : rows)
-        if ((!row.identityId.isEmpty() && !automaticPrivateEpub(row)) || row.identitySuppressed || row.away || !row.errorState.isEmpty())
+        if ((hasCatalogueIdentity(row) && !automaticOnlineBook(row))
+            || row.identitySuppressed || row.away || !row.errorState.isEmpty())
             eligible = false;
     if (eligible) {
         const auto match = matchGroup(group);
@@ -596,6 +727,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
     if (rows.isEmpty())
         return finish("group-no-longer-indexed");
     const VaultIndex::FileRow& row = rows.constFirst();
+    if (VaultKit::kindForFile(row.path) == VaultKit::MediaKind::Comic)
+        return finish("excluded-archive");
     if (tracing) {
         context = {{"kind", row.kind}, {"rootPath", row.rootPath}, {"fileId", row.id},
                    {"path", row.path}, {"groupTitle", row.groupTitle}, {"rows", rows.size()},
@@ -609,7 +742,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         // Coherence is a group-level contract. A real series keeps one shared
         // group title while its files may carry different display titles.
         if (candidate.groupKey != groupKey || candidate.kind != row.kind
-            || candidate.groupTitle.trimmed() != groupTitle || !eligibleLocation(candidate))
+            || candidate.groupTitle.trimmed() != groupTitle || !eligibleLocation(candidate)
+            || VaultKit::kindForFile(candidate.path) != VaultKit::kindFromName(candidate.kind))
             return finish("incoherent-or-ineligible-group");
         if (candidate.kind == QLatin1String("video")
             && !VaultKit::videoEpisodeContext(candidate.path, siblingPaths).number.matched) {
@@ -638,9 +772,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         // EPUB or proven online identities may converge, never a user's choice.
         for (const auto& member : rows)
             if (member.identityState == QLatin1String("manual")
-                || (!member.identityId.isEmpty() && !automaticPrivateEpub(member) && !automaticOnlineBook(member)))
+                || (hasCatalogueIdentity(member) && !automaticOnlineBook(member)))
                 return finish("protected-book-identity");
-        const bool epub = row.metadataSource == QLatin1String("EPUB");
         auto sharedLookup = [&]() -> Match {
             if (rows.size() != 1) return match;
             const QString format = QFileInfo(row.realName).suffix().toLower();
@@ -697,15 +830,14 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             // Library truth precedes every snapshot/cache/network lookup. A
             // physical sibling can carry full author evidence in its filename
             // even when its index author column has not been enriched.
-            const bool converging = automaticOnlineBook(row);
+            const bool converging = hasCatalogueIdentity(row) && automaticOnlineBook(row);
             QHash<QString, VaultIndex::FileRow> existing;
             QHash<QString, int> identityCounts;
             QSet<QString> protectedTargets;
             const auto bookRows = bookRowsAtRevision();
             for (const auto& sibling : bookRows) {
                 if (sibling.id == row.id || sibling.away || !sibling.errorState.isEmpty()
-                    || sibling.identitySuppressed || sibling.identityState == QLatin1String("ambiguous")
-                    || !sibling.identityId.startsWith(QLatin1String("biblio:"))) continue;
+                    || !hasCatalogueIdentity(sibling)) continue;
                 const auto siblingFacts = bookFilenameFacts(sibling.realName);
                 const QString author = sibling.author.trimmed().isEmpty() ? siblingFacts.author : sibling.author;
                 const bool authorFits = facts.abbreviatedAuthor ? bookAbbreviatedSurnameMatches(facts.author, author)
@@ -777,7 +909,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
                     return match;
                 }
                 for (const auto& candidate : found.candidates)
-                    if (!candidate.canonicalId.isEmpty() && !candidate.title.isEmpty()
+                    if (hasAppleBookEvidence(candidate) && !candidate.canonicalId.isEmpty() && !candidate.title.isEmpty()
                         && !candidate.author.isEmpty())
                         works.insert(candidate.canonicalId, candidate);
             }
@@ -791,7 +923,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
                         continue; // schedule every alternative before yielding
                     }
                     for (const auto &candidate : found.candidates)
-                        works.insert(candidate.canonicalId, candidate);
+                        if (!candidate.canonicalId.isEmpty() && !candidate.title.isEmpty() && !candidate.author.isEmpty())
+                            works.insert(candidate.canonicalId, candidate);
                 }
                 if (unavailable) {
                     match.bookLookupStatus = BiblioIdentityLookup::Status::Unavailable;
@@ -810,6 +943,10 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
                 return match;
             }
             const auto candidate = works.cbegin().value();
+            if (!hasAppleBookEvidence(candidate)) {
+                match.bookLookupReason = QStringLiteral("no-eligible-book-provider");
+                return match;
+            }
             match.adopted = true;
             match.candidateCount = 1;
             match.source = QStringLiteral("BIBLIO");
@@ -826,23 +963,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             return match;
         };
         match = sharedLookup();
-        if (match.adopted || automaticOnlineBook(row) || !epub || match.bookLookupReason == QLatin1String("conflicting-file-facts")
-            || match.candidateCount > 1) return finish();
-        // No shared work yet: preserve the embedded title and private physical identity.
-        if (embeddedTitle.isEmpty()) return finish("no-embedded-title");
-        for (const auto& candidate : rows) {
-            if (candidate.metadataSource != QLatin1String("EPUB") || candidate.away
-                || !candidate.errorState.isEmpty()
-                || candidate.embeddedTitle.simplified().compare(embeddedTitle.simplified(), Qt::CaseInsensitive) != 0)
-                return finish("inconsistent-embedded-title");
-        }
-        match.adopted = true;
-        match.source = QStringLiteral("EPUB");
-        match.sourceId = QStringLiteral("epub:") + row.id;
-        match.title = embeddedTitle;
-        match.synopsis = row.synopsis;
-        match.world = QStringLiteral("Biblio");
-        return finish("embedded-epub-identity");
+        return finish();
     }
 
     const QString title = row.groupTitle.trimmed();
@@ -914,6 +1035,65 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         match.queryOutcome = count ? QueryOutcome::Candidates : QueryOutcome::Empty;
         m_settledGroups.insert(groupKey, match.evidenceFingerprint);
     };
+
+    if (row.kind == QLatin1String("audio")) {
+        if (!m_audiobookSearch || !m_audiobookWork || !m_audiobookQueryState)
+            return finish("catalogue-unavailable");
+        if (!std::all_of(rows.cbegin(), rows.cend(), VaultInterpretation::isAudiobook))
+            return finish("unsupported-audio-group");
+        auto evidence = VaultInterpretation::audiobookWorkEvidence(row);
+        for (const auto& member : rows) {
+            const auto facts = VaultInterpretation::audiobookWorkEvidence(member);
+            const auto author = facts.value(QStringLiteral("author")).toString();
+            if (author.isEmpty()) continue;
+            const auto prior = evidence.value(QStringLiteral("author")).toString();
+            if (!prior.isEmpty() && audiobookPersonKey(prior) != audiobookPersonKey(author))
+                return finish("conflicting-audiobook-authors");
+            evidence.insert(QStringLiteral("author"), author);
+        }
+        const auto query = evidence.value(QStringLiteral("title")).toString().trimmed();
+        const auto titleKey = VaultKit::normalizedTitle(query);
+        if (titleKey.isEmpty() || (evidence.value(QStringLiteral("author")).toString().isEmpty()
+            && (evidence.value(QStringLiteral("series")).toString().isEmpty()
+                || evidence.value(QStringLiteral("number")).toInt() <= 0)))
+            return finish("insufficient-audiobook-evidence");
+        constexpr int limit = 24;
+        const QString provider = QStringLiteral("audiosilo:");
+        const auto hits = m_audiobookSearch(query, limit);
+        progress.observe(provider, m_audiobookQueryState(QStringLiteral("search"), {query, limit}));
+        if (awaitQueries()) return finish("catalogue-unsettled");
+        if (hits.size() >= limit) return finish("bounded-audiobook-results");
+        QSet<QString> seen;
+        QVariantMap selected;
+        for (const auto& candidate : hits) {
+            const auto hit = candidate.toMap();
+            const auto id = hit.value(QStringLiteral("id")).toString();
+            if (id.isEmpty() || id != id.trimmed() || seen.contains(id)
+                || VaultKit::normalizedTitle(hit.value(QStringLiteral("title")).toString()) != titleKey)
+                continue;
+            seen.insert(id);
+            const auto work = m_audiobookWork(id);
+            progress.observe(provider, m_audiobookQueryState(QStringLiteral("work"), {id}));
+            if (work.value(QStringLiteral("id")).toString() != id
+                || VaultKit::normalizedTitle(work.value(QStringLiteral("title")).toString()) != titleKey
+                || work.value(QStringLiteral("recordings")).toList().isEmpty() || !hasAudiobookEvidence(evidence, work))
+                continue;
+            selected = work;
+            match.candidateIds.append(provider + id);
+        }
+        if (awaitQueries()) return finish("catalogue-unsettled");
+        settled(match.candidateIds.size());
+        if (match.candidateCount != 1)
+            return finish(match.candidateCount ? "multiple-exact-candidates" : "no-candidate");
+        match.adopted = true;
+        match.source = QStringLiteral("AUDIOSILO");
+        match.sourceId = match.candidateIds.first();
+        match.title = selected.value(QStringLiteral("title")).toString();
+        match.coverUrl = audiobookCover(selected, evidence);
+        match.world = QStringLiteral("Biblio");
+        match.year = selected.value(QStringLiteral("firstYear")).toInt();
+        return finish("exact-audiobook-work");
+    }
 
     if (row.kind == QLatin1String("comic")) {
         if (!m_comics && !m_mal) return finish("catalogue-unavailable");
@@ -1011,7 +1191,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         QVariantList hits;
         for (const auto& value : m_imdb->matchByTitle(normalizedTitle, lookup.year, &queryStates)) {
             const auto type = adoptedType(value.toMap().value(QStringLiteral("type")).toString());
-            if (!type.isEmpty() && (!episodesOnly || type != QLatin1String("movie")))
+            if (validImdbId(value.toMap().value(QStringLiteral("tt")).toString())
+                && !type.isEmpty() && (!episodesOnly || type != QLatin1String("movie")))
                 hits.append(value);
         }
         if (awaitVideoQueries()) return finish("catalogue-unsettled");
@@ -1044,7 +1225,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
                 if (d.hasMatch())
                     for (const auto& value : m_imdb->matchByTitle(d.captured(1), lookup.year, &queryStates)) {
                         const auto type = value.toMap().value(QStringLiteral("type")).toString();
-                        if (type == QLatin1String("series") || type == QLatin1String("mini")) retry.append(value);
+                        if (validImdbId(value.toMap().value(QStringLiteral("tt")).toString())
+                            && (type == QLatin1String("series") || type == QLatin1String("mini"))) retry.append(value);
                     }
             } else if (!anyEpisode) {
                 retry = folderTitleHits(rows, row, &queryStates);
@@ -1063,7 +1245,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             return finish(hits.isEmpty() ? "no-candidate" : "multiple-exact-candidates");
         const QVariantMap hit = hits.constFirst().toMap();
         const QString tt = hit.value(QStringLiteral("tt")).toString();
-        if (tt.isEmpty())
+        if (!validImdbId(tt))
             return finish("missing-imdb-id");
         match.adopted = true;
         match.source = QStringLiteral("IMDB");
@@ -1145,14 +1327,23 @@ bool VaultIdentifier::shouldAutoIdentify(const QList<VaultIndex::FileRow>& rows)
 {
     if (rows.isEmpty()) return false;
     bool migration = false;
+    bool unresolved = false;
     for (const auto& row : rows) {
         if (row.identityState == QLatin1String("manual") || row.identitySuppressed || !eligibleLocation(row)) return false;
+        if (row.kind == QLatin1String("audio") && !VaultInterpretation::isAudiobook(row)) return false;
+        const auto physicalKind = VaultKit::kindForFile(row.path);
+        if (physicalKind == VaultKit::MediaKind::Comic || physicalKind == VaultKit::MediaKind::Unknown
+            || physicalKind != VaultKit::kindFromName(row.kind)) return false;
+        unresolved = unresolved || row.identityId.isEmpty();
         if (!row.identityId.isEmpty()) {
-            if (!automaticPrivateEpub(row) && !automaticOnlineBook(row)) return false;
-            migration = true;
+            if (row.kind == QLatin1String("book")) {
+                if (hasCatalogueIdentity(row) && !automaticOnlineBook(row)) return false;
+                migration = true;
+            } else if (!hasCatalogueIdentity(row)) return false;
         }
     }
     if (!migration) {
+        if (!unresolved) return false;
         const auto& row = rows.first();
         if (row.kind == QLatin1String("book")) return true;
         const auto fingerprint = matchFingerprint(rows);
@@ -1178,7 +1369,7 @@ int VaultIdentifier::autoIdentifyExisting()
 
     int adopted = 0;
     const QStringList kinds = {QStringLiteral("comic"), QStringLiteral("book"),
-                               QStringLiteral("video")};
+                               QStringLiteral("video"), QStringLiteral("audio")};
     for (const QString& kind : kinds) {
         const QVariantList groups = m_index->groupsForKind(kind);
         for (const QVariant& value : groups) {
@@ -1193,7 +1384,9 @@ int VaultIdentifier::autoIdentifyExisting()
                 continue;
 
             const Match match = matchGroup(groupKey);
-            if (match.adopted && rows.first().identityId != match.sourceId
+            if (match.adopted && std::any_of(rows.cbegin(), rows.cend(), [&match](const auto& row) {
+                    return row.identityId != match.sourceId;
+                })
                 && applyGroup(groupKey, match))
                 ++adopted;
             else if (match.candidateCount > 1)
@@ -1217,11 +1410,47 @@ bool VaultIdentifier::applyGroup(const QString& groupKey, const Match& match)
             && (match.catalogueGeneration != m_catalogueGeneration
                 || match.correctionRevision != m_correctionRevisions.value(groupKey)
                 || match.evidenceFingerprint != matchFingerprint(rows))) return false;
-        for (const auto& row : std::as_const(rows))
+        for (const auto& row : std::as_const(rows)) {
             if (row.identityState == QLatin1String("manual")
                 || (row.identitySuppressed && !match.explicitRetry)) return false;
+            if (row.kind != QLatin1String("book") && hasCatalogueIdentity(row)
+                && row.identityId != match.sourceId) return false;
+        }
     }
     const QString& kind = rows.constFirst().kind;
+    const auto fileKind = VaultKit::kindFromName(kind);
+    if (fileKind == VaultKit::MediaKind::Unknown || std::any_of(rows.cbegin(), rows.cend(), [fileKind](const auto& row) {
+        return VaultKit::kindForFile(row.path) != fileKind;
+    })) return false;
+    if (match.source != QLatin1String("IMDB") && match.source != QLatin1String("BIBLIO")
+        && match.source != QLatin1String("AUDIOSILO")) return false;
+    if (match.source == QLatin1String("AUDIOSILO")
+        && (kind != QLatin1String("audio") || match.manualChoice || match.evidenceFingerprint.isEmpty()
+            || match.world != QLatin1String("Biblio")
+            || !match.sourceId.startsWith(QLatin1String("audiosilo:")) || match.sourceId.size() <= 10))
+        return false;
+    if (match.source == QLatin1String("IMDB")
+        && (!match.sourceId.startsWith(QLatin1String("imdb:")) || !validImdbId(match.sourceId.mid(5))
+            || adoptedType(match.type).isEmpty() || match.world != QLatin1String("Theatre"))) return false;
+    if (match.manualChoice && match.source == QLatin1String("IMDB")) {
+        auto candidate = rows.constFirst();
+        candidate.identityState = QStringLiteral("manual");
+        candidate.identityId = match.sourceId;
+        candidate.identityType = adoptedType(match.type);
+        candidate.identitySource = match.source;
+        candidate.identityWorld = match.world;
+        candidate.identityTitle = match.title;
+        candidate.identitySuppressed = false;
+        if (!hasCatalogueIdentity(candidate)) return false;
+        if (candidate.identityType == QLatin1String("movie")
+            && std::any_of(rows.cbegin(), rows.cend(), [](const auto& row) {
+                return VaultKit::isEpisodeVideo(row.realName);
+            })) return false;
+    }
+    if (match.source == QLatin1String("BIBLIO") && !match.bookLibraryMatch
+        && (match.bookWork.canonicalId.isEmpty() || !hasAppleBookEvidence(match.bookWork)
+            || match.sourceId != QStringLiteral("biblio:") + match.bookWork.canonicalId
+            || match.world != QLatin1String("Biblio"))) return false;
     if ((match.source == QLatin1String("MAL") || match.source == QLatin1String("COMICS"))
         && kind != QLatin1String("comic")) return false;
     if (match.source == QLatin1String("IMDB") && kind != QLatin1String("video")) return false;
@@ -1267,8 +1496,8 @@ bool VaultIdentifier::applyGroup(const QString& groupKey, const Match& match)
              {"kind", kind}, {"rows", rows.size()}, {"saved", saved}, {"manual", match.manualChoice}});
     if (!saved) m_settledGroups.remove(groupKey);
     if (saved && match.manualChoice) recordCorrection(groupKey);
-    if (saved && match.source == QLatin1String("EPUB") && m_pendingBookGroups.contains(groupKey))
-        m_pendingBookGroups.insert(groupKey, bookFingerprint(rows));
+    if (saved && match.source == QLatin1String("BIBLIO"))
+        m_verifiedBookIdentities.insert(match.sourceId, true);
     return saved;
 }
 
@@ -1357,7 +1586,8 @@ QVariantList VaultIdentifier::folderTitleHits(const QList<VaultIndex::FileRow>& 
     }
     QVariantList matches;
     for (const auto& value : m_imdb->matchByTitle(folder.normalized, folderYear, queryStates))
-        if (!adoptedType(value.toMap().value(QStringLiteral("type")).toString()).isEmpty())
+        if (validImdbId(value.toMap().value(QStringLiteral("tt")).toString())
+            && !adoptedType(value.toMap().value(QStringLiteral("type")).toString()).isEmpty())
             matches.append(value);
     return matches;
 }

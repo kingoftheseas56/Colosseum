@@ -111,7 +111,8 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                 children.append(path);
             const auto kind = entry.isFile() ? VaultKit::kindForFile(path) : VaultKit::MediaKind::Unknown;
             const bool recognized = kind != VaultKit::MediaKind::Unknown
-                && (!deferComicArchives || kind != VaultKit::MediaKind::Comic);
+                && (!deferComicArchives || (kind != VaultKit::MediaKind::Comic
+                    && !VaultScanner::isCompressedFile(path)));
             if (recognized) {
                 // Prefer a standalone title with a release year in a mixed, loose folder.
                 if (seekMovie && kind == VaultKit::MediaKind::Video && !VaultKit::isSampleVideo(path)
@@ -202,6 +203,33 @@ bool VaultScanner::storageAccessDenied() { return g_storageAccessDenied.load(); 
 bool VaultScanner::comicArchive(const QString& path, const QString& indexedKind)
 {
     return indexedKind == QLatin1String("comic") || VaultKit::kindForFile(path) == VaultKit::MediaKind::Comic;
+}
+
+bool VaultScanner::excludedMediaPath(const QString& path, const QString& indexedKind)
+{
+    // The library accepts supported media files only. This also catches old
+    // rows whose downloaded or manually overridden kind disagrees with the path.
+    const auto actual = VaultKit::kindForFile(path);
+    return indexedKind == QLatin1String("comic") || actual == VaultKit::MediaKind::Comic
+        || actual == VaultKit::MediaKind::Unknown;
+}
+
+bool VaultScanner::isCompressedFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const auto header = file.read(512);
+    const bool zip = header.startsWith("PK\x03\x04") || header.startsWith("PK\x05\x06")
+        || header.startsWith("PK\x07\x08");
+    // A conforming EPUB's first ZIP member is the stored mimetype entry.
+    if (zip && QFileInfo(path).suffix().compare(QLatin1String("epub"), Qt::CaseInsensitive) == 0)
+        return header.mid(30, 28) != QByteArrayLiteral("mimetypeapplication/epub+zip");
+    return zip || header.startsWith("Rar!\x1A\x07")
+        || header.startsWith(QByteArray::fromHex("377abcaf271c"))
+        || header.startsWith("\x1f\x8b") || header.startsWith("BZh")
+        || header.startsWith(QByteArray::fromHex("fd377a585a00"))
+        || header.startsWith(QByteArray::fromHex("28b52ffd"))
+        || header.startsWith("MSCF") || header.mid(257, 5) == QByteArrayLiteral("ustar");
 }
 
 QString VaultScanner::volumeIdentity(const QString& path)
@@ -427,6 +455,10 @@ VaultScanner::RawResult VaultScanner::buildScan(
                 groups[key].append(files);
                 return true;
              }, onEntry, deferComicArchives, generation);
+    }
+    if (deferComicArchives && VaultLocation::isContentUri(root)) {
+        for (auto& files : groups)
+            files.removeIf([](const QString& file) { return VaultScanner::isCompressedFile(file); });
     }
     if (onWork) onWork(true, 0);
     return buildRows(std::move(r), std::move(groups), c,
@@ -1111,7 +1143,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 if (!volume.isEmpty()) {
                     for (const auto& old : previous) {
                         if (old.rootPath == root && !scopePolicy.excludes(old.path)
-                            && (!deferComicArchives || !comicArchive(old.path, old.kind))
+                            && (!deferComicArchives || !excludedMediaPath(old.path, old.kind))
                             && !VaultKit::pathHitsNeedle(old.path, needles))
                             possibleMoves[signature(old.size, old.mtimeMs)].append(old);
                     }
@@ -1130,7 +1162,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     classified.rows.removeIf([&](const VaultIndex::FileRow& row) {
                         const QString filePath = VaultLocation::normalize(row.path);
                         if (syntheticPaths.contains(filePath)) return true;
-                        if (deferComicArchives && comicArchive(row.path, row.kind)) return true;
+                        if (deferComicArchives && excludedMediaPath(row.path, row.kind)) return true;
                         if (priorPaths.contains(filePath)) return false;
                         const auto possible = possibleMoves.constFind(signature(row.size, row.mtimeMs));
                         if (possible == possibleMoves.cend()) return false;
@@ -1183,10 +1215,11 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 for (const auto& old : previous) {
                     if (syntheticPaths.contains(VaultLocation::normalize(old.path))
                         || VaultKit::ownerRootForPath(confirmedRoots, old.path) != root) continue;
-                    if (scopePolicy.excludes(old.path) || VaultKit::pathHitsNeedle(old.path, needles)) {
+                    if (scopePolicy.excludes(old.path) || VaultKit::pathHitsNeedle(old.path, needles)
+                        || (deferComicArchives && (excludedMediaPath(old.path, old.kind)
+                            || (!seen.contains(VaultLocation::normalize(old.path)) && isCompressedFile(old.path))))) {
                         excluded.append(old);
-                    } else if ((!deferComicArchives || !comicArchive(old.path, old.kind))
-                               && !seen.contains(VaultLocation::normalize(old.path))
+                    } else if (!seen.contains(VaultLocation::normalize(old.path))
                                && confirmedAbsent(old.path)) {
                         missing.append(old);
                     }
@@ -1231,7 +1264,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 QList<VaultIndex::FileRow> synthetic;
                 for (const auto& row : extraRows)
                     if (!personal.excludesPhysical(row.path)
-                        && (!deferComicArchives || !comicArchive(row.path, row.kind))) synthetic.append(row);
+                        && (!deferComicArchives || (!excludedMediaPath(row.path, row.kind)
+                            && !isCompressedFile(row.path)))) synthetic.append(row);
                 activity->discovered += synthetic.size();
                 activity->processing = true;
                 if (!commit(synthetic)) return outcome;

@@ -32,6 +32,8 @@ TestCase {
             property string movieCover: suite.cover
             property bool movieAway: false
             property bool audiobookEnabled: false
+            property bool movieMatched: true
+            property bool persistedLooseFiles: false
             property bool traceEnabled: false
             property var traceEvents: []
             function traceEvent(name, fields) { traceEvents.push({ name: name, fields: fields }) }
@@ -44,26 +46,34 @@ TestCase {
                     count("requestedComic")
                     return [{key:"comic",kind:"comic",title:"An indexed comic"}]
                 }
-                return kind === "video" ? [{key:"film",kind:"video",identityId:"imdb:tt1234",identSource:"IMDB",identityTitle:movieTitle,identityType:"movie",identityYear:2020,coverUrl:movieCover,synopsis:"Synopsis"}]
-                    : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:suite.cover}]
+                return kind === "video" ? [{key:"film",kind:"video",identityId:"imdb:tt1234",catalogueAdmitted:movieMatched,identSource:"IMDB",
+                            identityTitle:movieTitle,identityType:"movie",identityYear:2020,coverUrl:movieCover,synopsis:"Synopsis"}]
+                        .concat(persistedLooseFiles ? [{key:"tutorial",kind:"video",title:"Adobe Tutorial",localVideoSeries:true,coverUrl:suite.cover}] : [])
+                    : kind === "book" ? [{key:"book",kind:"book",identityId:"biblio:1",catalogueAdmitted:true,identityTitle:"A book",coverUrl:suite.cover}]
                     : kind === "audio" && audiobookEnabled
-                        ? [{key:"vault-audio",kind:"audio",audiobook:true,title:"A story"}] : []
+                        ? [{key:"vault-audio",kind:"audio",audiobook:true,identityId:"audiosilo:story",identityTitle:"A story",catalogueAdmitted:true}]
+                        : kind === "audio" && persistedLooseFiles
+                            ? [{key:"gladiator-audio",kind:"audio",title:"Gladiator audio track",coverUrl:suite.cover}] : []
             }
             function shelfItems(kind,key) {
                 count("shelfItems")
                 var rows = [{id:key+"-file",kind:kind,path:"/fixture/"+key,size:10,mtimeMs:1000,durationSec:600,
-                             identityRating:8.2,identityGenres:"Drama",identityId:key==="film"?"imdb:tt1234":"book:1",
+                             catalogueAdmitted:key === "film" ? movieMatched : true,
+                             identityRating:8.2,identityGenres:"Drama",identityId:key==="film"?"imdb:tt1234":"biblio:1",
                              identityTitle:key==="film"?movieTitle:"A book"}]
                 if (key === "film") {
                     rows[0].away = movieAway
                     rows.push({id:"extra-file",kind:kind,path:"/fixture/Extra",extra:true,away:movieAway})
+                    if (persistedLooseFiles) rows.push({id:"old-tutorial-in-film",kind:kind,path:"/fixture/Adobe Tutorial.mp4",
+                        catalogueAdmitted:false,identityId:"imdb:tt1234"})
                 }
-                if (key === "vault-audio") return [{id:"local-audio",kind:"audio",path:"/fixture/story.mp3"}]
+                if (key === "vault-audio") return [{id:"local-audio",kind:"audio",path:"/fixture/story.mp3",
+                    identityId:"audiosilo:story",identityTitle:"A story",catalogueAdmitted:true}]
                 return rows
             }
             function audiobookCopy(fileId) {
                 count("audiobookCopy")
-                return fileId === "local-audio" ? { workEvidence: {
+                return fileId === "local-audio" ? { workId: "story", workEvidence: {
                     title:"A story", series:"Stories", number:4, narrator:"A Reader"
                 } } : {}
             }
@@ -72,7 +82,8 @@ TestCase {
             function presentationDetail(key) { count("presentation"); return {runtimeText:"10m",ratingText:"IMDb 8.2",genresLine:"Drama",copies:[{path:"/fixture/film"}]} }
             function hiddenSeries() {
                 count("hidden")
-                return [{key:"hidden-comic",kind:"comic",title:"A hidden comic"}]
+                return [{key:"hidden-comic",kind:"comic",title:"A hidden comic",catalogueAdmitted:true}]
+                    .concat(persistedLooseFiles ? [{key:"hidden-tutorial",kind:"video",title:"Hidden Adobe Tutorial",coverUrl:suite.cover}] : [])
             }
             function admissionById() { count("admission"); return {"film-file":"Admitted"} }
         }
@@ -81,14 +92,12 @@ TestCase {
         id: audiobookCatalogComponent
         QtObject {
             signal revisionChanged()
-            property bool titleCached: false
             property bool workCached: false
             property int searches: 0
-            function search(title, limit) {
-                ++searches
-                return titleCached && title === "A story" ? [{id:"story",title:title}] : []
-            }
+            property int workRequests: 0
+            function search(title, limit) { ++searches; return [] }
             function work(id) {
+                ++workRequests
                 return workCached && id === "story" ? {
                     id:id, title:"A story", series:[{id:"stories",name:"Stories",numberText:"4"}],
                     recordings:[
@@ -141,9 +150,7 @@ TestCase {
         compare(adapter.audiobooks.length, 0)
         compare(library.reads.audiobookCopy, 1)
         const film = adapter.movies[0]
-        catalog.titleCached = true
-        catalog.revisionChanged()
-        tryVerify(() => catalog.searches >= 2)
+        tryCompare(catalog, "workRequests", 1)
         compare(adapter.audiobooks.length, 0)
         catalog.workCached = true
         catalog.revisionChanged()
@@ -153,11 +160,12 @@ TestCase {
         compare(adapter.audiobooks[0].identity.coverUrl, adapter.audiobooks[0].cover)
         verify(adapter.movies[0] === film)
         compare(library.reads.audiobookCopy, 1)
-        const searches = catalog.searches
+        const workRequests = catalog.workRequests
         library.changed()
         tryVerify(() => !adapter.busy)
         compare(library.reads.audiobookCopy, 1)
-        compare(catalog.searches, searches)
+        compare(catalog.workRequests, workRequests)
+        compare(catalog.searches, 0)
         const reopened = createTemporaryObject(adapterComponent, suite,
             {library:library,audiobookCatalog:catalog,progressStore:progress,homeServers:service})
         tryVerify(() => reopened.audiobooks.length === 1)
@@ -169,7 +177,38 @@ TestCase {
         compare(library.reads.requestedComic, undefined)
         compare(adapter.search("comic", "all", "").length, 0)
         compare(adapter.hiddenItems.length, 0)
-        compare(adapter.unmatchedItems.length, 0)
+        compare(adapter.rowsForKind("unmatched").length, 0)
+    }
+    function test_legacyUnknownRowsCannotPublishWithArtworkOrProgress() {
+        library.persistedLooseFiles = true
+        progress.records = {"tutorial-file": {id:"tutorial-file",progress:0.4}, "old-tutorial-in-film": {id:"old-tutorial-in-film",progress:0.6}}
+        library.changed()
+        tryVerify(() => !adapter.busy && adapter.movies[0].items.length === 1)
+        compare(adapter.allItems.length, 2)
+        compare(adapter.readyShelfTitleCount, 2)
+        compare(adapter.shows.length, 0)
+        compare(adapter.search("adobe", "all", "").length, 0)
+        compare(adapter.search("gladiator", "all", "").length, 0)
+        compare(adapter.rowsForKind("audio").length, 0)
+        compare(adapter.rowsForKind("unmatched").length, 0)
+        compare(adapter.hiddenItems.length, 0)
+        compare(adapter.continueItems.length, 0)
+        compare(adapter.heroItems.map(row => row.seriesKey), ["film", "book"])
+
+        const reopened = createTemporaryObject(adapterComponent, suite,
+            {library:library,progressStore:progress,homeServers:service})
+        tryVerify(() => !reopened.busy && reopened.readyShelfTitleCount === 2)
+        compare(reopened.search("adobe", "all", "").length, 0)
+    }
+    function test_revokedIdentityRemovesPreviouslyReadyTitleDuringScan() {
+        library.scanning = true
+        library.movieMatched = false
+        library.changed()
+        tryVerify(() => adapter.counts.movies === 0)
+        library.browseArtworkReady("film", suite.alternateCover)
+        compare(adapter.search("film", "all", "").length, 0)
+        verify(!adapter.heroItems.some(row => row.seriesKey === "film"))
+        library.scanning = false
     }
     function test_indexingUsesNativeStateWithoutReprojectingShelves() {
         service.busy = true
@@ -207,7 +246,6 @@ TestCase {
     }
     function test_artworkBurstPatchesOnlyFinalCover() {
         const books = adapter.books
-        const unmatched = adapter.unmatchedItems
         const hidden = adapter.hiddenItems
         for (let i=0;i<20;++i) {
             library.browseArtResolved("film")
@@ -220,10 +258,9 @@ TestCase {
         compare(adapter.movies[0].genres,"Drama")
         compare(adapter.movies[0].identity.coverUrl,suite.alternateCover)
         verify(adapter.books === books)
-        verify(adapter.unmatchedItems === unmatched)
         verify(adapter.hiddenItems === hidden)
     }
-    function test_invalidCoverAndDelayedArtworkLeaveIndexedRowsAccessible() {
+    function test_invalidCoverAndDelayedArtworkDoNotPublishTitlesPrematurely() {
         library.personalPathsChanged()
         library.movieCover = suite.invalidCover
         library.changed()
@@ -231,9 +268,8 @@ TestCase {
         compare(adapter.movies.length, 0)
         compare(adapter.counts.movies, 0)
         compare(adapter.readyShelfTitleCount, 1)
-        const row = adapter.search("film", "all", "")[0]
-        compare(row.seriesKey, "film")
-        compare(row.items[0].path, "/fixture/film")
+        compare(adapter.search("film", "all", "").length, 0)
+        verify(!adapter.heroItems.some(row => row.seriesKey === "film"))
 
         // A backend notification can carry a source before the image decoder accepts it.
         library.browseArtworkReady("film", suite.alternateCover)
@@ -241,6 +277,7 @@ TestCase {
         compare(adapter.movies.length, 0)
         verify(adapter.shelfArtworkChecking)
         tryVerify(() => adapter.counts.movies === 1)
+        compare(adapter.search("film", "all", "")[0].seriesKey, "film")
         compare(adapter.movies[0].cover, suite.alternateCover)
         compare(adapter.rowsForKind("movie"), adapter.movies)
         compare(adapter.readyShelfTitleCount, 2)

@@ -239,14 +239,15 @@ function catalogues() {
             "colosseum-grand-database.png", "", "Manga and comics"), { world: "Tankoban", builtIn: true }),
         Object.assign(bundled("colosseum.catalogue.applebooks", "apple-books", "Apple Books",
             "applebooks.ico", "", "Books and authors"), { world: "Biblio", builtIn: true }),
+        Object.assign(bundled("colosseum.catalogue.audiosilo", "audiosilo", "AudioSilo",
+            "", "colosseum://catalogue/audiosilo", qsTr("Audiobooks and recordings")),
+            { world: "Biblio", biblioTab: "audiobooks", builtIn: true }),
         Object.assign(bundled("com.linvo.cinemeta", "cinemeta", "Cinemeta", "",
             "", "Movies and shows"), { world: "Theatre", builtIn: true }),
         Object.assign(bundled("colosseum.catalogue.anilist", "anilist", "AniList", "anilist.png",
             "", "Manga and series"), { world: "Tankoban", builtIn: true }),
-        { slug: "tributes", title: "Tributes", description: "Franchise tributes",
-          logo: "../assets/icons/universes-atom.svg", world: "Tributes" },
-        { slug: "universes", title: "Universes", description: "Franchise catalogues",
-          logo: "../assets/icons/universes-atom.svg", world: "Universes" }
+        { slug: "universes", title: "Universes", description: qsTr("Franchise catalogues and Tributes"),
+          logo: "../assets/icons/universes-atom.svg", world: "Universes", builtIn: true }
     ]
 }
 

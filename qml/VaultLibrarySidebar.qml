@@ -10,7 +10,6 @@ FocusScope {
     property var servers: []
     property string currentView: "home"
     property string currentServer: ""
-    property int unmatchedCount: 0
     property string status: ""
     property bool busy: false
     property bool showingScanProgress: false
@@ -32,8 +31,7 @@ FocusScope {
     function focusNav(index) {
         if (index < 0) toggle.forceActiveFocus(Qt.TabFocusReason)
         else if (index < kinds.count) kinds.itemAt(index).forceActiveFocus(Qt.TabFocusReason)
-        else if (index === kinds.count) matchLink.forceActiveFocus(Qt.TabFocusReason)
-        else if (index < kinds.count + 1 + serverItems.count) serverItems.itemAt(index - kinds.count - 1).forceActiveFocus(Qt.TabFocusReason)
+        else if (index < kinds.count + serverItems.count) serverItems.itemAt(index - kinds.count).forceActiveFocus(Qt.TabFocusReason)
         else addFolder.forceActiveFocus(Qt.TabFocusReason)
     }
     function revealNavItem(item) {
@@ -106,9 +104,8 @@ FocusScope {
                     { key: "movies", title: qsTr("Movies"), icon: "movies" },
                     { key: "shows", title: qsTr("Shows"), icon: "feria-tv" },
                     { key: "books", title: qsTr("Books"), icon: "books" },
-                    { key: "audiobooks", title: qsTr("Audiobooks"), icon: "books" },
-                    { key: "audio", title: qsTr("Audio"), icon: "music" }
-                ].filter(row => row.key !== "audio" || root.counts.audio > 0 || root.currentView === "audio")
+                    { key: "audiobooks", title: qsTr("Audiobooks"), icon: "books" }
+                ]
                 delegate: VaultLibraryNavItem {
                     required property var modelData
                     required property int index
@@ -125,17 +122,6 @@ FocusScope {
                 }
             }
             Rectangle { width: parent.width - 8; x: 4; height: 1; color: theme.edge }
-            VaultLibraryNavItem {
-                id: matchLink
-                objectName: "vaultNav_match"; width: nav.width; height: root.navRowHeight
-                text: qsTr("Unmatched"); iconPath: "../assets/icons/lucide/circle-alert.svg"
-                collapsed: !root.expanded
-                active: root.currentView === "match"; badge: root.unmatchedCount
-                onActiveFocusChanged: if (activeFocus) root.revealNavItem(this)
-                onClicked: root.selected("match", "")
-                Keys.onDownPressed: root.focusNav(kinds.count + 1)
-                Keys.onUpPressed: root.focusNav(kinds.count - 1)
-            }
             Column {
                 id: providerGroup
                 objectName: "vaultSidebarProviderGroup"
@@ -187,8 +173,8 @@ FocusScope {
                         detail: String(providerRow.count || 0)
                         onActiveFocusChanged: if (activeFocus) root.revealNavItem(this)
                         onClicked: root.selected("server", modelData)
-                        Keys.onDownPressed: root.focusNav(kinds.count + index + 2)
-                        Keys.onUpPressed: root.focusNav(kinds.count + index)
+                        Keys.onDownPressed: root.focusNav(kinds.count + index + 1)
+                        Keys.onUpPressed: root.focusNav(kinds.count + index - 1)
                     }
                 }
             }
@@ -208,7 +194,7 @@ FocusScope {
             text: qsTr("Add folder"); iconPath: "../assets/icons/vault-folder.svg"; addIcon: true
             collapsed: !root.expanded
             onClicked: root.addFolderRequested()
-            Keys.onUpPressed: root.focusNav(kinds.count + serverItems.count)
+            Keys.onUpPressed: root.focusNav(kinds.count + serverItems.count - 1)
             Keys.onDownPressed: utilityItems.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
         }
         Rectangle { width: parent.width; height: 1; color: theme.edge }

@@ -19,7 +19,7 @@ Item {
     signal fullscreenRequested()
     signal closeRequested()
     signal searchClicked()
-    signal catalogueWorldRequested(string world)
+    signal catalogueWorldRequested(string world, string biblioTab)
 
     property var nuvioRepositoryStore: typeof NuvioRepos !== "undefined" ? NuvioRepos : null
     property real bottomInset: 24
@@ -78,9 +78,7 @@ Item {
     }
     readonly property var categories: StoreApi.supportedCategories(directoryEntries)
     readonly property var selectedCategory: root.categories.find(category => category.name === root.categoryName) || null
-    readonly property var catalogues: StoreApi.catalogues().concat(root.turntableCard ? [root.turntableCard] : [], enrichment.filter(function(a) {
-        return a.title === "Streaming Catalogs"
-    }))
+    readonly property var catalogues: StoreApi.catalogues().concat(root.turntableCard ? [root.turntableCard] : [])
     readonly property var rows: StoreApi.rows(root.catalogue, root.showExplicit)
     readonly property var setup: setupLoader.item
 
@@ -300,16 +298,7 @@ Item {
         }
     }
     function browseCatalogue(addon) {
-        if (addon.world === "Tributes") {
-            root.seeAllRow = { title: qsTr("Tributes"), items: root.tributes.map(function(tribute) {
-                return { slug: tribute.extensionId, title: tribute.name, logo: tribute.logo,
-                         description: "", world: "Tribute", tribute: tribute }
-            }) }
-        } else if (addon.world === "Tribute") {
-            root.tributeRequested(addon.tribute)
-        } else {
-            root.catalogueWorldRequested(addon.world)
-        }
+        root.catalogueWorldRequested(addon.world, addon.biblioTab || "")
     }
     function openSuggestedStreamSource() {
         // The empty Sources sheet should reach the actual first-run action even

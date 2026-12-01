@@ -79,6 +79,14 @@ public:
         std::function<BiblioIdentityLookup(const QString&, const QString&, const QString&)> online = {},
         std::function<bool(const BiblioIdentityCandidate&)> retain = {});
     void retryBookCatalog();
+    // Reuse Biblio's AudioSilo catalogue and its query cache.
+    using AudiobookSearch = std::function<QVariantList(const QString&, int)>;
+    using AudiobookWork = std::function<QVariantMap(const QString&)>;
+    using AudiobookQueryState = std::function<QVariantMap(const QString&, const QVariantList&)>;
+    void setAudiobookCatalogLookup(AudiobookSearch search, AudiobookWork work, AudiobookQueryState state);
+    void audiobookQueryChanged(const QString& key);
+    void audiobookCatalogueChanged();
+    bool hasCatalogueIdentity(const VaultIndex::FileRow& row) const;
 
     Match matchGroup(const QString& groupKey, bool explicitRetry = false) const;
     // Apply the same certainty gate to every existing group. The caller owns scheduling;
@@ -138,6 +146,10 @@ private:
     std::function<BiblioIdentityLookup(const QString&, const QString&)> m_bookLookup;
     std::function<BiblioIdentityLookup(const QString&, const QString&, const QString&)> m_bookOnlineLookup;
     std::function<bool(const BiblioIdentityCandidate&)> m_bookRetain;
+    AudiobookSearch m_audiobookSearch;
+    AudiobookWork m_audiobookWork;
+    AudiobookQueryState m_audiobookQueryState;
+    mutable QHash<QString, bool> m_verifiedBookIdentities;
     quint64 m_bookLookupGeneration = 0;
     quint64 m_bookCatalogRevision = 0;
     struct PendingGroup {

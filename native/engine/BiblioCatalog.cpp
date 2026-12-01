@@ -408,10 +408,7 @@ void BiblioCatalog::finishVaultLookup(const QString &key, const QList<BiblioSour
         if (!libraryIds.contains(r.sourceId)) { libraryIds.insert(r.sourceId); library.append(r); }
     }
     QList<BiblioSourceRecord> chosen;
-    if (apple.size() == 1) chosen = library.size() == 1
-        && MediaTitleNormalization::bookAuthorIdentityKey(library.first().author)
-            == MediaTitleNormalization::bookAuthorIdentityKey(apple.first().author) ? library : apple;
-    else if (apple.size() > 1) chosen = apple;
+    if (!apple.isEmpty()) chosen = apple;
     else if (libraryAvailable) chosen = library;
     if (apple.size() == 1) for (const auto &r : library)
         if (MediaTitleNormalization::bookAuthorIdentityKey(r.author)

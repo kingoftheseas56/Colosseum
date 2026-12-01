@@ -97,6 +97,8 @@ var TABLE = [
 // Return the bundled logo asset path for an add-on, or "" if we ship none.
 function logoFor(id, name) {
     var i = (id || "").toLowerCase();
+    if (i === "colosseum.catalogue.audiosilo")
+        return "../assets/universes/information/audiosilo-black.svg";
     var nm = name || "";
     for (var k = 0; k < TABLE.length; k++) {
         try { if (TABLE[k].m(i, nm)) return DIR + TABLE[k].file; }

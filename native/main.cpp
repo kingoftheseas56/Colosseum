@@ -1081,6 +1081,12 @@ int main(int argc, char *argv[]) {
     localLaunch->setIdentity(vaultIdentity);
     auto *vaultScanner = new VaultScanner(vaultIndex, vaultIdentity, &backendServices);
     vaultScanner->setDeferComicArchives(true); // Vault 1.6 scopes its library to Theatre and Biblio.
+    auto excludedVaultLocations = vaultIndex->scanLocations();
+    excludedVaultLocations.removeIf([](const auto& row) {
+        return !VaultScanner::excludedMediaPath(row.path, row.kind);
+    });
+    if (!vaultIndex->updateScanLocations(excludedVaultLocations, true))
+        qWarning() << "Vault could not remove previously indexed archives or unsupported files";
     // Slice 15: VaultLibrary OWNS the VaultWatcher (per-root QFileSystemWatcher + debounce);
     // it needs the identity to build arrival rows identical to the census's.
     // Browse-artwork execution plan, Slice 3 part 2: `vaultDir` is reused as-is — the SAME
@@ -1590,6 +1596,18 @@ int main(int argc, char *argv[]) {
 
     auto *vaultIdentifier = new VaultIdentifier(vaultIndex, comicsCatalog, malCatalog,
                                                  imdbCatalog, &backendServices);
+    vaultIdentifier->setAudiobookCatalogLookup(
+        [audiobookCatalog](const QString& title, int limit) { return audiobookCatalog->search(title, limit); },
+        [audiobookCatalog](const QString& id) { return audiobookCatalog->work(id); },
+        [audiobookCatalog](const QString& method, const QVariantList& args) {
+            return audiobookCatalog->remoteQueryState(method, args);
+        });
+    QObject::connect(audiobookCatalog, &AudiobookCatalog::remoteQueryChanged,
+                     vaultIdentifier, &VaultIdentifier::audiobookQueryChanged);
+    QObject::connect(audiobookCatalog, &AudiobookCatalog::readyChanged,
+                     vaultIdentifier, &VaultIdentifier::audiobookCatalogueChanged);
+    QObject::connect(audiobookCatalog, &AudiobookCatalog::readyChanged,
+                     vaultLibrary, &VaultLibrary::refreshBookCatalog);
     vaultLibrary->setIdentifier(vaultIdentifier);
 
     // CatalogVaultClient (Slice 1) only manages the names that did NOT resolve via a

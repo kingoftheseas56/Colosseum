@@ -585,12 +585,15 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
     QHash<QString, VaultIndex::ScanLocation> previousPaths;
     QSet<QString> legacyIds;
     QSet<QString> currentIds;
+    QList<VaultIndex::ScanLocation> excluded;
     for (const auto& location : m_index->scanLocations()) {
         if (normPath(location.rootPath) != normalizedRoot) continue;
+        if (m_deferComicArchives && VaultScanner::excludedMediaPath(location.path, location.kind)) {
+            excluded.append(location);
+            continue;
+        }
         previousPaths.insert(normPath(location.path), location);
         if (!location.unverifiedAddition) legacyIds.insert(location.id);
-        if (m_deferComicArchives && VaultScanner::comicArchive(location.path, location.kind))
-            currentIds.insert(location.id);
     }
     const bool anchor = std::any_of(rows.cbegin(), rows.cend(), [&](const auto& row) {
         const auto old = previousPaths.constFind(normPath(row.path));
@@ -632,9 +635,6 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
     for (VaultIndex::FileRow row : rows) {
         if (normPath(VaultKit::ownerRootForPath(userRoots, row.path)) != normalizedRoot) continue;
         const auto previousPath = previousPaths.constFind(normPath(row.path));
-        if (m_deferComicArchives && previousPath != previousPaths.cend()
-            && VaultScanner::comicArchive(previousPath->path, previousPath->kind))
-            continue;
         if (!trusted && previousPath != previousPaths.cend() && !previousPath->unverifiedAddition)
             continue;
         row.id = m_identity->idForFile(row.path, row.size, row.mtimeMs);
@@ -665,8 +665,10 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
     }
 
     int removed = 0;
-    const bool saved = trusted ? m_index->reconcileRoot(root, currentIds, toUpsert, &removed, true)
-                               : m_index->commitScanRows(toUpsert, replaced, root);
+    replaced.append(excluded);
+    const bool saved = (trusted ? m_index->reconcileRoot(root, currentIds, toUpsert, &removed, true)
+                                : m_index->commitScanRows(toUpsert, replaced, root))
+        && (!trusted || m_index->updateScanLocations(excluded, true));
     if (!saved)
         return landing; // atomic failure: previous root truth remains intact
     landing.landedCount = toUpsert.size();

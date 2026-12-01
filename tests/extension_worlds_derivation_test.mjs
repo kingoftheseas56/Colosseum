@@ -38,6 +38,7 @@ const roster = [
   E('colosseum.catalogue.vault',       true,  CAT, ['manga', 'comic']),
   E('colosseum.catalogue.anilist',     true,  CAT, ['manga']),
   E('colosseum.catalogue.applebooks',  true,  CAT, ['book']),
+  E('colosseum.catalogue.audiosilo',   true,  CAT, ['audiobook']),
   E('colosseum.well.nyaa',             false, STR, ['manga']),
   E('colosseum.well.tankoyomi',false, STR, ['manga']),
   E('colosseum.well.getcomics.issues', false, STR, ['comic']),
@@ -56,7 +57,7 @@ const wells = l => l.filter(mod.isWell);
 
 console.log('acceptance 1 — per-world catalogue/well counts');
 eq([cats(inW('tankoban')).length, wells(inW('tankoban')).length], [2, 4], 'Tankoban [catalogues, wells]');
-eq([cats(inW('biblio')).length,   wells(inW('biblio')).length],   [1, 3], 'Biblio [catalogues, wells]');
+eq([cats(inW('biblio')).length,   wells(inW('biblio')).length],   [2, 3], 'Biblio [catalogues, wells]');
 eq(cats(inW('theatre')).length, 1, 'Theatre catalogues (Cinemeta only)');
 
 console.log('NoTorrent: a direct-HTTP stream extension is a Theatre well, not a catalogue');

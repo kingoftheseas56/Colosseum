@@ -1800,20 +1800,14 @@ Window {
                 fileId: String(identity.fileId || ""), audiobook: !!identity.audiobook,
                 listen: !!identity.listen, available: !!copy.available,
                 destination: identity.listen && !copy.available ? "unavailable"
-                    : copy.recordingKey ? "biblio_audiobook"
-                    : identity.offline || identity.audiobook ? "unavailable" : "local_media"
+                    : copy.recordingKey ? "biblio_audiobook" : "unavailable"
             })
             if (identity.listen && !copy.available) {
                 localLaunchToast.flash(qsTr("This audiobook is unavailable. Reconnect its drive and try again."), false)
                 return
             }
             if (!copy.recordingKey) {
-                if (identity.offline)
-                    localLaunchToast.flash(qsTr("Reconnect the drive to open this audio file."), false)
-                else if (identity.audiobook)
-                    localLaunchToast.flash(qsTr("This audiobook is no longer available in Vault."), false)
-                else
-                    win.openLocalMedia([identity.path])
+                localLaunchToast.flash(qsTr("This audiobook is no longer available in Vault."), false)
                 return
             }
             win.parkVaultFor("audiobook")
@@ -7322,9 +7316,9 @@ Window {
                 win.openTribute(tribute)
                 universeLayer.returnToExtensions = true
             })
-            item.catalogueWorldRequested.connect(function(world) {
+            item.catalogueWorldRequested.connect(function(world, biblioTab) {
                 win.closeExtensionsPage()
-                win.openWorld(world)
+                win.openWorld(world, biblioTab)
             })
             // Same global preference Discover/genres/search read — a live binding so
             // the registry follows the shell visibility policy.

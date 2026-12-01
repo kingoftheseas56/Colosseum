@@ -33,8 +33,10 @@ function vaultPersonKey(name) {
 }
 
 function findVaultWork(catalogue, copy) {
+    if (!catalogue || !copy) return {};
+    if (copy.workId) return catalogue.work(copy.workId) || {};
     var evidence = copy && copy.workEvidence;
-    if (!catalogue || !evidence || evidence.suppressed || !evidence.title
+    if (!evidence || evidence.suppressed || !evidence.title
             || !evidence.author && !(evidence.series && evidence.number)) return {};
     var titleKey = Biblio.pairKey(evidence.title, "");
     if (titleKey === "|") return {};

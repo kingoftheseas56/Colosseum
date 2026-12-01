@@ -1386,6 +1386,8 @@ add_executable(tst_vault_identifier
     auto/vault/tst_vault_identifier.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIdentifier.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIdentifier.h"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultInterpretation.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultIndex.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultKit.cpp"

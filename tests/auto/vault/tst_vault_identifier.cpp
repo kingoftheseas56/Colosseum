@@ -267,6 +267,8 @@ private slots:
     void conflictingBookTitlesOrUnprovenGroupMembersRefuseAutoMatch();
     void manualPdfMatchSurvivesAutoPassAndExplicitSuppressionSemantics();
     void manualFlatShowTypePersistsWithoutCatalogueAndRejectsUnknownType();
+    void audioSiloRequiresCorroboratedWorkAndSettledCandidates();
+    void unsupportedAndUnverifiedIdentitiesStayIneligible();
 
 private:
     QTemporaryDir m_dir;
@@ -948,6 +950,90 @@ void VaultIdentifierTest::corruptComicDoesNotVetoReadableSibling()
         QCOMPARE(row.identityId, QStringLiteral("mal:1"));
         QCOMPARE(row.errorState, row.id == broken.id ? broken.errorState : readable.errorState);
     }
+}
+
+void VaultIdentifierTest::audioSiloRequiresCorroboratedWorkAndSettledCandidates()
+{
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
+    auto track = fixtureRow(QStringLiteral("vault:track-one"), QStringLiteral("The Hobbit"));
+    track.path = track.subtreePath + QStringLiteral("/01.mp3");
+    track.realName = QStringLiteral("01.mp3");
+    track.kind = QStringLiteral("audio");
+    track.groupKey = QStringLiteral("audiobook::fixture");
+    track.author = QStringLiteral("J. R. R. Tolkien");
+    QVERIFY(index.upsert(track));
+
+    bool contenderPending = true;
+    identifier.setAudiobookCatalogLookup([](const QString&, int) {
+        return QVariantList{
+            QVariantMap{{"id", "the-hobbit"}, {"title", "The Hobbit"}},
+            QVariantMap{{"id", "another-hobbit"}, {"title", "The Hobbit"}}
+        };
+    }, [&contenderPending](const QString& id) {
+        if (id == QLatin1String("another-hobbit") && contenderPending) return QVariantMap{};
+        const auto author = id == QLatin1String("the-hobbit") ? "J. R. R. Tolkien" : "Other Author";
+        return QVariantMap{{"id", id}, {"title", "The Hobbit"},
+            {"authors", QVariantList{QVariantMap{{"name", author}}}},
+            {"recordings", QVariantList{QVariantMap{{"id", "recording"}}}}};
+    }, [&contenderPending](const QString& method, const QVariantList& args) {
+        return contenderPending && method == QLatin1String("work") && args.first().toString() == QLatin1String("another-hobbit")
+            ? QVariantMap{{"status", "pending"}, {"key", "other-work"}} : QVariantMap{};
+    });
+
+    QCOMPARE(identifier.matchGroup(track.groupKey).queryOutcome, VaultIdentifier::QueryOutcome::Pending);
+    QVERIFY(!identifier.hasCatalogueIdentity(index.rowForId(track.id)));
+    contenderPending = false;
+    identifier.audiobookQueryChanged(QStringLiteral("other-work"));
+    QTRY_VERIFY(identifier.hasCatalogueIdentity(index.rowForId(track.id)));
+    QCOMPARE(index.rowForId(track.id).identityId, QStringLiteral("audiosilo:the-hobbit"));
+
+    auto second = track;
+    second.id = QStringLiteral("vault:track-two");
+    second.realName = QStringLiteral("02.mp3");
+    second.path = second.subtreePath + QLatin1Char('/') + second.realName;
+    QVERIFY(index.upsert(second));
+    QCOMPARE(identifier.autoIdentifyExisting(), 1);
+    QCOMPARE(index.rowForId(second.id).identityId, QStringLiteral("audiosilo:the-hobbit"));
+}
+
+void VaultIdentifierTest::unsupportedAndUnverifiedIdentitiesStayIneligible()
+{
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
+    auto archive = fixtureRow(QStringLiteral("vault:archive"), QStringLiteral("The Hobbit"));
+    QVERIFY(index.upsert(archive));
+    QVERIFY(!identifier.shouldAutoIdentify({archive}));
+    QVERIFY(!identifier.matchGroup(archive.groupKey, true).adopted);
+    auto ebook = archive;
+    ebook.id = QStringLiteral("vault:ebook");
+    ebook.path = QStringLiteral("D:/vault/The Hobbit.epub");
+    ebook.groupKey = ebook.path;
+    ebook.realName = QStringLiteral("The Hobbit.epub");
+    ebook.kind = QStringLiteral("book");
+    ebook.metadataSource = QStringLiteral("EPUB");
+    ebook.embeddedTitle = QStringLiteral("The Hobbit");
+    ebook.identityTitle = ebook.embeddedTitle;
+    ebook.identitySource = QStringLiteral("EPUB");
+    ebook.identityWorld = QStringLiteral("Biblio");
+    ebook.identityId = QStringLiteral("epub:vault:ebook");
+    ebook.identityState = QStringLiteral("adopted");
+    QVERIFY(index.upsert(ebook));
+    QVERIFY(!identifier.matchGroup(ebook.groupKey).adopted);
+    QVERIFY(!identifier.hasCatalogueIdentity(ebook));
+
+    auto loose = ebook;
+    loose.id = QStringLiteral("vault:loose");
+    loose.path = QStringLiteral("D:/vault/Gladiator.m4a");
+    loose.groupKey = loose.path;
+    loose.realName = QStringLiteral("Gladiator.m4a");
+    loose.kind = QStringLiteral("audio");
+    loose.identityId.clear();
+    QVERIFY(index.upsert(loose));
+    QVERIFY(!identifier.shouldAutoIdentify({loose}));
+    QVERIFY(!identifier.hasCatalogueIdentity(loose));
 }
 
 QTEST_MAIN(VaultIdentifierTest)

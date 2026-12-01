@@ -111,7 +111,8 @@ QString transportIdentity(const QString &transportUrl)
 //    removed from the app, so the row is pulled from every installed profile.
 // Bump this whenever a house row is added, retired, OR its manifest copy changes —
 // the migration re-runs once and now refreshes existing rows as well as adding new ones.
-constexpr int kHouseDefaultsVersion = 21;
+constexpr int kPreviousHouseDefaultsVersion = 21;
+constexpr int kHouseDefaultsVersion = 22;
 }
 
 ExtensionsStore::ExtensionsStore(QNetworkAccessManager* nam, QObject* parent)
@@ -663,6 +664,15 @@ bool ExtensionsStore::appendHouseDefaults(bool onlyMissing)
         touched = true;
     };
 
+    add("colosseum.catalogue.audiosilo", "colosseum://catalogue/audiosilo", true,
+        manifest("colosseum.catalogue.audiosilo", "AudioSilo", "",
+                 { QStringLiteral("catalog"), QStringLiteral("meta") },
+                 { QStringLiteral("audiobook") }, {}, false));
+    // Generation 22 adds AudioSilo alone. Previously removed franchise and
+    // Theatre add-ons must stay removed when an up-to-date profile upgrades.
+    if (onlyMissing && m_defaultsVersion >= kPreviousHouseDefaultsVersion)
+        return touched;
+
     // ---- Theatre (defaults generation 1) -----------------------------------
     add("com.linvo.cinemeta", "https://v3-cinemeta.strem.io/manifest.json", true,
         manifest("com.linvo.cinemeta", "Cinemeta",
@@ -849,6 +859,18 @@ static const char* const kRetiredIds[] = {
 // well stays removed across restarts.
 void ExtensionsStore::migrateDefaults()
 {
+    bool changed = m_defaultsVersion < kPreviousHouseDefaultsVersion && migrateLegacyDefaults();
+    if (appendHouseDefaults(/*onlyMissing=*/true))
+        changed = true;
+
+    m_defaultsVersion = kHouseDefaultsVersion;
+    saveIndex();
+    if (changed)
+        bump();
+}
+
+bool ExtensionsStore::migrateLegacyDefaults()
+{
     // Count is NOT a change signal: generation 3 retired two rows and added two, netting
     // zero, and a manifest refresh changes no count at all. Track the edit explicitly or
     // the UI never refreshes.
@@ -903,13 +925,7 @@ void ExtensionsStore::migrateDefaults()
         }
     }
 
-    if (appendHouseDefaults(/*onlyMissing=*/true))
-        changed = true;
-
-    m_defaultsVersion = kHouseDefaultsVersion;
-    saveIndex();
-    if (changed)
-        bump();
+    return changed;
 }
 
 // ---------------------------------------------------------------------- reads

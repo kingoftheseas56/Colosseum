@@ -9,7 +9,6 @@ Flickable {
     property var continueRows: []
     property var kindRows: ({})
     property bool scanActive: false
-    property Component footer: null
     signal activated(var row)
     signal playRequested(var row)
     signal resumeRequested(var row)
@@ -24,7 +23,7 @@ Flickable {
     readonly property var shelfKinds: [
         {kind: "movie", title: qsTr("Movies")}, {kind: "show", title: qsTr("Shows")},
         {kind: "book", title: qsTr("Books")},
-        {kind: "audiobooks", title: qsTr("Audiobooks")}, {kind: "audio", title: qsTr("Audio")}
+        {kind: "audiobooks", title: qsTr("Audiobooks")}
     ]
     property var mountedKinds: ({})
     property var pendingHeroNavigation: null
@@ -157,6 +156,5 @@ Flickable {
                 onMoveDown: { let n = index + 1; while (n < shelves.count && !shelves.itemAt(n).visible) ++n; home.focusShelf(n) }
             }
         }
-        Loader { width: parent.width; sourceComponent: home.footer }
     }
 }
