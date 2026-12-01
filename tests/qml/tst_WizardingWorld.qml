@@ -173,6 +173,7 @@ Item {
                 compare(index.rows.filter(row => row.key === "comics").length, 1)
                 const bill = findChild(world, "wizardingComicDoubleFeature")
                 verify(bill !== null)
+                compare(bill.billTitle, "Comics")
                 compare(bill.films.map(item => item.id), ["gcd:75235", "gcd:79114"])
                 comic.clear()
                 bill.filmRequested(bill.films[1])
@@ -550,7 +551,7 @@ Item {
 
         function test_literaryProfiles_data() {
             return [
-                { tag: "Dexter", universe: "Dexter", wallSize: 16, order: "films" },
+                { tag: "Dexter", universe: "Dexter", wallSize: 12, order: "films" },
                 { tag: "Slow Horses", universe: "Slow Horses", wallSize: 6, order: "films" },
                 { tag: "Percy Jackson", universe: "Percy Jackson", wallSize: 5, order: "novels" },
                 { tag: "Dune", universe: "Dune", wallSize: 7, order: "novels" },
@@ -584,12 +585,25 @@ Item {
             verify(String(audio.signalArguments[0][0].cover).startsWith("file:"))
 
             if (data.universe === "Dexter") {
-                // every show lives in the TV Shows wall, in four tabs (Hemanth 2026-11-30)
+                // Latest manifesto: real shows on the wall; web companions in a reel.
+                compare(world.profile.order.slice(0, 2), ["films", "novels"])
                 const original = world.profile.screenGroups[0].items
                 compare(original.length, 8)
                 compare(new Set(original.map(entry => entry.cover)).size, 8)
-                compare(world.profile.screenGroups[1].items[2].requestedSeason, 2)
-                compare(world.profile.screenGroups[3].items[0].seriesId, "tt1595870")
+                compare(world.screenGroups.map(group => group.title),
+                    ["Dexter", "Dexter: New Blood", "Dexter: Resurrection", "Dexter: Original Sin"])
+                compare(world.profile.screenGroups[2].items[1].requestedSeason, 2)
+                compare(world.seriesReels.length, 1)
+                compare(world.seriesReels[0].items.map(item => item.id),
+                    ["tt1595870", "tt2820528", "tt35429558", "tt35513085"])
+                const webReel = findChild(world, "wizardingSeriesReel_web-companions")
+                verify(!!webReel)
+                films.clear()
+                webReel.frameRequested(webReel.stills[0])
+                compare(films.signalArguments[0][0].id, "tt1595870")
+                compare(world.soundtrackGroups.map(group => group.title),
+                    ["Dexter", "Dexter: New Blood", "Dexter: Resurrection"])
+                compare(world.soundtrackGroups.map(group => group.items.length), [2, 1, 1])
                 const artwork = findChild(world, "wizardingFilm_tt0773262:1_art")
                 verify(artwork !== null)
                 tryCompare(artwork, "status", Image.Ready)
@@ -623,6 +637,85 @@ Item {
                 compare(later.recordingId, "gerard-doyle-2026")
                 verify(world.narrated.length > 1)
             }
+        }
+
+        function test_manifestoLane5PercyAndDune() {
+            const previous = world.universeName
+            try {
+                world.universeName = "Percy Jackson"
+                compare(world.screenGroups.map(g => g.title),
+                    ["Percy Jackson films", "Percy Jackson and the Olympians"])
+                compare(world.libraryBookCount, 57)
+                verify(!world.libraryCategories.some(g => g.title === "Other editions"))
+                const adjacent = [["365824737","1291416802"], ["365824737","6471891156"],
+                    ["1501451144","1478978155"], ["930952815","6747759037"], ["692992934","6828185529"]]
+                for (const pair of adjacent) {
+                    const group = world.libraryCategories.find(g => g.books.some(b => b.id === pair[0]))
+                    verify(!!group)
+                    const ids = group.books.map(b => b.id)
+                    verify(ids.indexOf(pair[1]) > ids.indexOf(pair[0]))
+                    verify(ids.indexOf(pair[1]) - ids.indexOf(pair[0]) <= 2)
+                }
+                compare(world.soundtrackGroups.length, 0) // No catalogue album entries yet.
+                world.universeName = "Dune"
+                compare(world.screenGroups[2].title, "Frank Herbert's Dune & Children of Dune")
+                compare(world.soundtrackGroups.map(g => g.title),
+                    ["Dune (Villeneuve)", "Dune (1984)", "Frank Herbert's Dune", "Children of Dune", "Dune: Prophecy", "Additional Scores"])
+                compare(world.soundtrackGroups.map(g => g.items.length), [3, 1, 1, 1, 1, 1])
+                compare(world.comicWorks.length, 36)
+                compare(world.comicChronologyGroups.reduce((n,g) => n + g.items.length, 0), 18)
+                compare(world.comicFanGroups.length, 1)
+                compare(world.comicFanGroups[0].items.length, 6)
+                verify(world.comicFanGroups[0].items.every(x => x.issueIds.length > 1))
+                const rail = world.comicPosterRows.find(g => g.key === "comic-standalones")
+                verify(!!rail)
+                compare(rail.items.length, 12)
+                verify(rail.items.every(x => x.issueIds.length === 1))
+                const fan = findChild(world,"wizardingComicGroup_comics")
+                verify(!!fan)
+                compare(findChild(fan,"wizardingComicGroupArt").count, 3)
+                fan.triggered()
+                compare(world.openShelf.items.length, 6)
+                world.closeOverlay()
+            } finally { world.universeName = previous }
+        }
+        function test_manifestoLane5SherlockAndJurassicPark() {
+            const previous = world.universeName
+            try {
+                world.universeName = "Sherlock Holmes"
+                compare(world.screenGroups.length, 1)
+                compare(world.films.map(x => x.requestedSeason), [1,2,3,4])
+                const carousel = findChild(world, "wizardingSeriesCarousel")
+                verify(!!carousel)
+                compare(world.seriesSlides.map(x => x.id), ["tt0086661", "tt2191671"])
+                films.clear()
+                carousel.primaryClicked(0)
+                compare(films.signalArguments[0][0].id, "tt0086661")
+                verify(world.seriesReels.every(g => g.items.length >= 2))
+                const reel = findChild(world,"wizardingSeriesReel_ritchie")
+                verify(!!reel)
+                reel.frameRequested(reel.stills[0])
+                compare(films.signalArguments[1][0].id, "tt0988045")
+                const screenIds = world.films.concat(world.seriesSlides,
+                    world.seriesReels.reduce((all,g) => all.concat(g.items), [])).map(x => x.id)
+                compare(new Set(screenIds).size, 34)
+                compare(world.rackDramaRecordings.length, 10)
+                world.pickAudioGroup(world.dramaAudioIndex)
+                const rack = findChild(world, "wizardingAudiobookRack")
+                compare(rack.entries.length, 10)
+                audio.clear()
+                rack.itemRequested(rack.entries[0])
+                compare(audio.signalArguments[0][0].recordingId, rack.entries[0].recordingId)
+                verify(!findChild(world,"wizardingAudioDramasSection").available)
+                compare(world.scoreShelves.length, 0)
+                verify(world.soundtrackGroups.some(g => g.items.some(x => x.id === "MPREb_yufGDZV4N5O")))
+                world.universeName = "Jurassic Park"
+                compare(world.seriesReelLabel, "LEGO Series & Documentaries")
+                compare(world.seriesReels.length, 1)
+                compare(world.seriesReels[0].items.length, 7)
+                const index = findChild(world,"wizardingIndexSidebar")
+                compare(index.rows.find(row => row.key === "seriesReels").title, world.seriesReelLabel)
+            } finally { world.universeName = previous }
         }
 
         function test_iceAndFireSectionsComicsAndRoutes() {
