@@ -1001,8 +1001,49 @@ Item {
         event.accepted = root.fullWindowDetail && root.detailView.activeFocus && root.detailTitleBar.visible;
         if (event.accepted) root.detailTitleBar.backItem.focusControl(Qt.TabFocusReason);
     }
+    // Player keys (Hemanth 2026-12-02), matched to Theatre's player where Vinyl's pages
+    // allow it. Anywhere in Vinyl: Space play/pause, M mute, Shift+Left/Right seek 10 s,
+    // Ctrl+Left/Right previous/next song, Ctrl+Up/Down volume, and the media keys. In the
+    // full-window video, plain Left/Right seek and Up/Down change volume, exactly like
+    // Theatre (on the pages, plain arrows keep moving between cards). Focused buttons and
+    // text fields keep their own keys: this only sees what they leave unhandled.
+    function handlePlayerKey(event) {
+        if(!visible || !lifecycleActive || searchOpen || artistSearchOpen || !videoShortcutAllowed()
+                || session.playingIndex<0) return false;
+        var mods=event.modifiers & (Qt.ControlModifier|Qt.ShiftModifier|Qt.AltModifier|Qt.MetaModifier);
+        var plain=mods===0, ctrl=mods===Qt.ControlModifier, shift=mods===Qt.ShiftModifier;
+        var video=videoFullscreen && videoDisplayed;
+        switch(event.key) {
+        case Qt.Key_MediaTogglePlayPause: case Qt.Key_MediaPlay: case Qt.Key_MediaPause:
+            session.togglePause(); return true;
+        case Qt.Key_Space:
+            if(!plain) return false;
+            session.togglePause(); return true;
+        case Qt.Key_MediaNext: session.next(1); return true;
+        case Qt.Key_MediaPrevious: session.next(-1); return true;
+        case Qt.Key_M:
+            if(!plain) return false;
+            session.mute=!session.mute; return true;
+        case Qt.Key_Left: case Qt.Key_Right:
+            var direction=event.key===Qt.Key_Right ? 1 : -1;
+            if(ctrl) {session.next(direction); return true;}
+            if(shift || (plain && video)) {
+                var target=Number(session.position)+10*direction;
+                if(Number(session.duration)>0) target=Math.min(target,Number(session.duration)-1);
+                session.seek(Math.max(0,target)); return true;
+            }
+            return false;
+        case Qt.Key_Up: case Qt.Key_Down:
+            if(!(ctrl || (plain && video))) return false;
+            session.mute=false;
+            session.volume=Math.max(0,Math.min(100,Number(session.volume)+(event.key===Qt.Key_Up ? 5 : -5)));
+            return true;
+        }
+        return false;
+    }
     Keys.onPressed: event => {
         if(root.videoDisplayed)root.revealVideoHud();
+        if(root.handlePlayerKey(event)) {event.accepted=true;return;}
         if (!world || !(root.activeFocus || world.activeFocus || (root.fullWindowDetail && root.detailView.activeFocus))
                 || [Qt.Key_Up,Qt.Key_Down,Qt.Key_Left,Qt.Key_Right].indexOf(event.key)<0) return;
         if (root.openingAlbum) return;

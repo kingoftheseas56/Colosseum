@@ -889,6 +889,37 @@ TestCase {
         world.showBrowseSong(record(2),0);compare(item("vinylSongPage").songTitle,"Song 2");compare(world.session.playingTrack.title,"Song 0");
         world.showSong();compare(item("vinylSongPage").songTitle,"Song 0");world.goBack();compare(item("vinylSongPage").songTitle,"Song 2");
     }
+    function test_playerKeyboardKeys(){
+        var album=record(0);
+        album.tracks=[0,1,2].map(function(i){return Object.assign({},record(0).tracks[0],{id:"track-k"+i,title:"Key "+i,seconds:200});});
+        seed(1);world.session.playAlbum(album,0);tryCompare(world.session,"playingIndex",0);
+        host.requestActivate();tryCompare(host,"active",true);
+        world.forceActiveFocus();tryCompare(world,"activeFocus",true);
+        // No media is loaded here, so a resumed fixture re-pauses itself: count the toggles.
+        var pauseChanges=Qt.createQmlObject('import QtTest; SignalSpy { signalName: "pausedChanged" }',world);
+        pauseChanges.target=world.session;
+        wait(500);// let the unloaded fixture settle its own pause state first
+        var settled=pauseChanges.count;
+        keyClick(Qt.Key_Space);tryVerify(function(){return pauseChanges.count>settled;},1000,"Space toggles play/pause");
+        var afterFirst=pauseChanges.count;
+        keyClick(Qt.Key_Space);tryVerify(function(){return pauseChanges.count>afterFirst;},1000,"Space toggles back");
+        pauseChanges.destroy();
+        keyClick(Qt.Key_Right,Qt.ControlModifier);tryCompare(world.session,"playingIndex",1,1000,"Ctrl+Right plays the next song");
+        keyClick(Qt.Key_Left,Qt.ControlModifier);tryCompare(world.session,"playingIndex",0,1000,"Ctrl+Left plays the previous song");
+        var mute=world.session.mute;
+        keyClick(Qt.Key_M);compare(world.session.mute,!mute,"M toggles mute");
+        keyClick(Qt.Key_M);compare(world.session.mute,mute);
+        world.session.volume=50;
+        keyClick(Qt.Key_Up,Qt.ControlModifier);compare(Number(world.session.volume),55,"Ctrl+Up raises volume");
+        keyClick(Qt.Key_Down,Qt.ControlModifier);compare(Number(world.session.volume),50,"Ctrl+Down lowers volume");
+        keyClick(Qt.Key_Up);compare(Number(world.session.volume),50,"Plain arrows stay page navigation outside the video");
+        var typing=Qt.createQmlObject('import QtQuick; TextInput { width: 100; height: 20 }',world);
+        var typed=Qt.createQmlObject('import QtTest; SignalSpy { signalName: "pausedChanged" }',world);
+        typed.target=world.session;typing.forceActiveFocus();
+        keyClick(Qt.Key_Space);wait(50);compare(typed.count,0,"Typing a space never toggles playback");
+        compare(typing.text," ");typed.destroy();
+        typing.destroy();
+    }
     function test_cardKeyboardAndResize(){
         seed(40);world.worldView.setTab("library");world.worldData.openList("library",false);wait(0);
         world.worldScroll.contentY=world.worldView.contentTop;wait(0);
