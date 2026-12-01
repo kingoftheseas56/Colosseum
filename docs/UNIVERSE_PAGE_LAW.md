@@ -138,27 +138,39 @@ Until they arrive, the page renders without them: no quote line, no portrait fra
 
 ## 6. Widgets
 
-Use these; extend them with opt-in properties; never copy them.
+**The widget manifesto is Hemanth's, ratified 2026-12-01, and it is law.** Each widget says what the content *is*. Use the widget whose job matches the content. Extend a widget with opt-in properties; never copy it or fork it per franchise.
 
-| Widget | Used for |
-| --- | --- |
-| [MangaUniverseCoverFlow](../qml/MangaUniverseCoverFlow.qml) / [MangaCoverFlow](../qml/MangaCoverFlow.qml) | the glass-table manga Cover Flow |
-| [FeaturedCarousel](../qml/FeaturedCarousel.qml) / [CarouselSlide](../qml/CarouselSlide.qml) | the classic Colosseum carousel (anime without seasons). Locally verified art sets `qualifiedArt: true`. |
-| [WizardingCinema](../qml/WizardingCinema.qml) | season walls and film walls |
-| [AnimeDoubleFeature](../qml/AnimeDoubleFeature.qml) / [AnimeLiveShowcase](../qml/AnimeLiveShowcase.qml) | live action: two films / one series |
-| [UniverseLibrary](../qml/UniverseLibrary.qml) / [WizardingBookcase](../qml/WizardingBookcase.qml) | one compartment wall for desktop literary Universes; existing bookcase on Android and the anime Light Novels lane |
-| [UniverseThemeReel](../qml/UniverseThemeReel.qml) | openings and endings with volume bookends |
-| [WizardingShelves](../qml/WizardingShelves.qml) | soundtracks and record walls |
-| [WizardingNarrator](../qml/WizardingNarrator.qml) | audiobook narrator/edition tile |
-| [PosterRail](../qml/PosterRail.qml) + [TheatreSeeAllPage](../qml/TheatreSeeAllPage.qml) | extras rows (Spin-offs, Novels, Guidebooks…) and See all |
-| [WizardingFeatured](../qml/WizardingFeatured.qml) | Featured trailer |
-| [AnimeAuthorNote](../qml/AnimeAuthorNote.qml) | manga/anime Author's Note |
-| [WizardingInformation](../qml/WizardingInformation.qml) | literary Information folio |
-| [RowIndexSidebar](../qml/RowIndexSidebar.qml), [ScrollGlide](../qml/ScrollGlide.qml), [KeyboardScrollController](../qml/KeyboardScrollController.qml), [HouseScrollBar](../qml/HouseScrollBar.qml) | page chrome and scrolling |
+### Getting in
+- **Hall of Worlds**: the directory of Universes and Tributes. Hovering a row expands it to show one tagline, never a synopsis. (Deferred until every Universe page is done.)
 
-**Not for Universe pages:**
-- [TheatreStrip](../qml/TheatreStrip.qml) is Theatre home's widget.
-- Preview-only parts never ship: `UniverseTheatreStrip`, `UniverseBookcase`, `CachedArt.js`, private icon sets, toasts.
+### Screen
+- **Theatre Showcase / Hallway** ([WizardingCinema](../qml/WizardingCinema.qml)): top-tier films or TV seasons on the cinema wall. Tabs switch between real trilogies, eras or shows, using their real names, never "Screen 1".
+- **Carousel** ([FeaturedCarousel](../qml/FeaturedCarousel.qml) / [CarouselSlide](../qml/CarouselSlide.qml)): important series that don't need a whole cinema wall, one slide per series. Locally verified art sets `qualifiedArt: true`.
+- **Theatre Reel** ([TheatreStrip](../qml/TheatreStrip.qml)): groups of lower-priority shows, specials or documentaries. Never a one-title reel.
+- **Double Feature** ([AnimeDoubleFeature](../qml/AnimeDoubleFeature.qml)): a straight-on Grindhouse-style bill for two deliberately paired titles. Each half opens its own entry (examples: Attack on Titan's live action, Dexter's two comics).
+- **Single Live-Action Showcase** ([AnimeLiveShowcase](../qml/AnimeLiveShowcase.qml)): one adaptation that warrants its own billboard.
+- **Featured trailer** ([WizardingFeatured](../qml/WizardingFeatured.qml) + [UniverseTrailerLayer](../qml/UniverseTrailerLayer.qml)): one official trailer that plays over the page.
+
+### Books, manga and comics
+- **Library wall** ([UniverseLibrary](../qml/UniverseLibrary.qml); [WizardingBookcase](../qml/WizardingBookcase.qml) for the compact shelf treatment): one physical bookcase. Its shelves and compartments divide eras or series, and books open on hover.
+- **Tankoban Flow** ([MangaUniverseCoverFlow](../qml/MangaUniverseCoverFlow.qml) / [MangaCoverFlow](../qml/MangaCoverFlow.qml)): individual volumes or parts in reading order, each clickable. Separate sequences can get tabs.
+- **Tankoban Home Fan** ([CoverFan](../qml/CoverFan.qml)): one stack stands for a group of comic series (for example, Gotham). Clicking the stack opens the group's See All, not an individual cover.
+- **Poster Rail + See All** ([PosterRail](../qml/PosterRail.qml) + [TheatreSeeAllPage](../qml/TheatreSeeAllPage.qml)): a named collection when no more specific widget fits. Not the default for sequential comics.
+
+### Audio and extras
+- **Audiobook rack** ([WizardingShelves](../qml/WizardingShelves.qml), [WizardingNarrator](../qml/WizardingNarrator.qml)): narrator or edition tabs above the covers, or a dropdown when they won't fit. Companion is a tab only if there are companion recordings.
+- **Soundtrack wall** ([WizardingShelves](../qml/WizardingShelves.qml)): album covers, grouped with tabs where useful. Extra albums go here, not in a separate poster row.
+- **Openings & Endings** ([UniverseThemeReel](../qml/UniverseThemeReel.qml)): video-thumbnail reels with manga-cover bookends.
+- **Gallery** ([WizardingGallery](../qml/WizardingGallery.qml)): stills and artwork.
+
+### Closing page
+- **Open-book folio** ([WizardingInformation](../qml/WizardingInformation.qml)): a franchise-specific name, the approved quote and the creator on the left page; monochrome catalogue marks on the right.
+- **Author's Note** ([AnimeAuthorNote](../qml/AnimeAuthorNote.qml)): manga's closing page, with the author, quote, emblem and catalogue marks.
+- **End Credits** ([UniverseFilmCredits](../qml/UniverseFilmCredits.qml)): the screen-led closer, with credits and catalogue marks, styled for the world.
+
+The section index ([RowIndexSidebar](../qml/RowIndexSidebar.qml), with [ScrollGlide](../qml/ScrollGlide.qml), [KeyboardScrollController](../qml/KeyboardScrollController.qml) and [HouseScrollBar](../qml/HouseScrollBar.qml)) is shared navigation, not a content widget.
+
+**Preview-only parts never ship:** `UniverseTheatreStrip`, `UniverseBookcase`, `CachedArt.js`, private icon sets, toasts.
 
 ## 7. Literary saga displays
 
