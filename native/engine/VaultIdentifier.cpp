@@ -631,24 +631,28 @@ void VaultIdentifier::audiobookCatalogueChanged()
 
 bool VaultIdentifier::hasCatalogueIdentity(const VaultIndex::FileRow& row) const
 {
-    if (row.identitySuppressed || row.identityTitle.trimmed().isEmpty()
-        || (row.identityState != QLatin1String("manual") && row.identityState != QLatin1String("adopted")))
-        return false;
+    if (row.identitySuppressed || row.identityTitle.trimmed().isEmpty()) return false;
+    const bool adopted = row.identityState == QLatin1String("adopted");
+    const bool manual = row.identityState == QLatin1String("manual");
+    if (!adopted && !manual && !row.identityState.isEmpty()) return false;
     const auto kind = VaultKit::kindForFile(row.path);
     if (row.kind == QLatin1String("video") && kind == VaultKit::MediaKind::Video) {
         if (row.identitySource != QLatin1String("IMDB") || row.identityWorld != QLatin1String("Theatre")
-            || !row.identityId.startsWith(QLatin1String("imdb:")) || !validImdbId(row.identityId.mid(5))
-            || adoptedType(row.identityType).isEmpty()) return false;
-        // Historical manual selections could fall back to a streaming provider.
-        if (row.identityState != QLatin1String("manual")) return true;
+            || !row.identityId.startsWith(QLatin1String("imdb:")) || !validImdbId(row.identityId.mid(5)))
+            return false;
+        const auto storedType = adoptedType(row.identityType);
+        if (adopted && !storedType.isEmpty()) return true;
+        // Old manual selections and old schemas have no trustworthy type and
+        // source together. Verify them against the actual IMDb catalogue.
         const auto entry = m_imdb ? m_imdb->titlePresentation(row.identityId.mid(5)) : QVariantMap{};
         const auto type = adoptedType(entry.value(QStringLiteral("type")).toString());
-        return !entry.value(QStringLiteral("title")).toString().isEmpty()
-            && (type == row.identityType || (type == QLatin1String("mini") && row.identityType == QLatin1String("series")));
+        return !type.isEmpty() && !entry.value(QStringLiteral("title")).toString().isEmpty()
+            && (row.identityType.isEmpty() || type == storedType
+                || (type == QLatin1String("mini") && storedType == QLatin1String("series")));
     }
     if (row.kind == QLatin1String("audio") && kind == VaultKit::MediaKind::Audio)
         return row.identitySource == QLatin1String("AUDIOSILO") && row.identityWorld == QLatin1String("Biblio")
-            && row.identityState == QLatin1String("adopted") && row.identityId.startsWith(QLatin1String("audiosilo:"))
+            && adopted && row.identityId.startsWith(QLatin1String("audiosilo:"))
             && row.identityId.size() > 10 && VaultInterpretation::isAudiobook(row);
     if (row.kind != QLatin1String("book") || kind != VaultKit::MediaKind::Book
         || row.identitySource != QLatin1String("BIBLIO") || row.identityWorld != QLatin1String("Biblio")

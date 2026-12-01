@@ -832,8 +832,12 @@ bool VaultLibrary::hasLocalMovie(const QString& identityId) const
     if (!m_index || !m_identifier || identityId.isEmpty() || m_index->isPreparingPersonalPaths()) return false;
     const auto id = identityId.startsWith("tt") ? "imdb:" + identityId : identityId;
     const auto rows = m_index->rowsForIdentity(id);
-    return std::any_of(rows.cbegin(), rows.cend(), [this](const auto& row) {
-        if (!m_identifier->hasCatalogueIdentity(row) || row.identityType != QLatin1String("movie")) return false;
+    return std::any_of(rows.cbegin(), rows.cend(), [this, &id](const auto& row) {
+        if (!m_identifier->hasCatalogueIdentity(row)) return false;
+        const auto type = row.identityType.isEmpty() && m_imdbCatalog
+            ? m_imdbCatalog->titlePresentation(id.mid(5)).value(QStringLiteral("type")).toString()
+            : row.identityType;
+        if (type != QLatin1String("movie")) return false;
         return row.kind == "video" && !row.away && row.admissionVerdict == "Admitted"
             && (!m_config || !m_config->isHidden(row.id))
             && !VaultKit::isExtrasDirName(row.subfolder.section('/', 0, 0));

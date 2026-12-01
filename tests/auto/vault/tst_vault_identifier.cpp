@@ -124,7 +124,7 @@ bool buildMalFixture(const QString& path, bool ambiguous)
     return ok;
 }
 
-VaultIndex::FileRow fixtureRow(const QString& id, const QString& title)
+VaultIndex::FileRow fixtureRow(const QString& id, const QString& title, const QString& format = QStringLiteral("cbz"))
 {
     VaultIndex::FileRow row;
     row.id = id;
@@ -132,10 +132,10 @@ VaultIndex::FileRow fixtureRow(const QString& id, const QString& title)
     row.subtreePath = QStringLiteral("D:/vault/") + title;
     row.groupKey = row.subtreePath;
     row.groupTitle = title;
-    row.kind = QStringLiteral("comic");
-    row.path = row.subtreePath + QStringLiteral("/Vol 1.cbz");
-    row.displayTitle = QStringLiteral("Vol 1");
-    row.realName = QStringLiteral("Vol 1.cbz");
+    row.displayTitle = format == QLatin1String("cbz") ? QStringLiteral("Vol 1") : title;
+    row.realName = row.displayTitle + QLatin1Char('.') + format;
+    row.path = row.subtreePath + QLatin1Char('/') + row.realName;
+    row.kind = VaultKit::kindName(VaultKit::kindForFile(row.path));
     row.size = 100;
     row.mtimeMs = 1;
     return row;
@@ -268,6 +268,7 @@ private slots:
     void manualPdfMatchSurvivesAutoPassAndExplicitSuppressionSemantics();
     void manualFlatShowTypePersistsWithoutCatalogueAndRejectsUnknownType();
     void audioSiloRequiresCorroboratedWorkAndSettledCandidates();
+    void bookRequiresVerifiedAppleBooksEvidence();
     void unsupportedAndUnverifiedIdentitiesStayIneligible();
 
 private:
@@ -298,8 +299,7 @@ void VaultIdentifierTest::duneRemakeYearAdoptsTheRightRow()
     QVERIFY(vaultDir.isValid());
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
-    auto row = fixtureRow(QStringLiteral("vault:dune-remake"), QStringLiteral("Dune"));
-    row.kind = QStringLiteral("video");
+    auto row = fixtureRow(QStringLiteral("vault:dune-remake"), QStringLiteral("Dune"), QStringLiteral("mkv"));
     row.parsedYear = 2021; // the census captured the year the cleaner stripped
     QVERIFY(index.publish({row}));
     ImdbCatalog imdb(m_imdbDunePath);
@@ -323,6 +323,12 @@ void VaultIdentifierTest::duneRemakeYearAdoptsTheRightRow()
     QCOMPARE(adopted.first().identityRating, 8.1);
     QCOMPARE(adopted.first().identityGenres, QStringLiteral("Sci-Fi · Adventure"));
     QCOMPARE(adopted.first().identityType, QStringLiteral("movie"));
+    auto legacy = adopted.first();
+    legacy.identityState.clear();
+    legacy.identityType.clear();
+    QVERIFY(identifier.hasCatalogueIdentity(legacy));
+    legacy.identityId = QStringLiteral("imdb:tt99999999");
+    QVERIFY(!identifier.hasCatalogueIdentity(legacy));
 
     // Un-identify clears them (no stale billboard on a filename-honest tile).
     QVERIFY(identifier.unidentifyGroup(row.groupKey));
@@ -338,8 +344,8 @@ void VaultIdentifierTest::numericTitleKeepsItsLeadingYearAndMatchesReleaseYear()
     ImdbCatalog imdb(m_imdbDunePath); QVERIFY(imdb.ready());
     VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     const QString raw = QStringLiteral("2001 A Space Odyssey (1968)");
-    auto row = fixtureRow(QStringLiteral("vault:odyssey"), VaultKit::cleanMediaFolderTitle(raw));
-    row.kind = QStringLiteral("video"); row.parsedYear = VaultKit::parsedTitleYear(raw);
+    auto row = fixtureRow(QStringLiteral("vault:odyssey"), VaultKit::cleanMediaFolderTitle(raw), QStringLiteral("mkv"));
+    row.parsedYear = VaultKit::parsedTitleYear(raw);
     QCOMPARE(row.groupTitle, QStringLiteral("2001 A Space Odyssey")); QCOMPARE(row.parsedYear, 1968);
     QVERIFY(index.upsert(row));
     auto match = identifier.matchGroup(row.groupKey);
@@ -378,8 +384,7 @@ void VaultIdentifierTest::yearlessDuneStaysHonestlyAmbiguous()
     QVERIFY(vaultDir.isValid());
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
-    auto row = fixtureRow(QStringLiteral("vault:dune-plain"), QStringLiteral("Dune"));
-    row.kind = QStringLiteral("video");
+    auto row = fixtureRow(QStringLiteral("vault:dune-plain"), QStringLiteral("Dune"), QStringLiteral("mkv"));
     row.parsedYear = 0; // no year in the raw folder name
     QVERIFY(index.publish({row}));
     ImdbCatalog imdb(m_imdbDunePath);
@@ -1034,6 +1039,36 @@ void VaultIdentifierTest::unsupportedAndUnverifiedIdentitiesStayIneligible()
     QVERIFY(index.upsert(loose));
     QVERIFY(!identifier.shouldAutoIdentify({loose}));
     QVERIFY(!identifier.hasCatalogueIdentity(loose));
+}
+
+void VaultIdentifierTest::bookRequiresVerifiedAppleBooksEvidence()
+{
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
+    auto ebook = fixtureRow(QStringLiteral("vault:book-provider"), QStringLiteral("The Hobbit"), QStringLiteral("epub"));
+    ebook.embeddedTitle = QStringLiteral("The Hobbit");
+    ebook.author = QStringLiteral("J. R. R. Tolkien");
+    ebook.metadataSource = QStringLiteral("EPUB");
+    QVERIFY(index.upsert(ebook));
+    QObject provider;
+    bool eligible = false;
+    identifier.setBookCatalogLookup(&provider, [&eligible](const QString&, const QString&) {
+        BiblioIdentityLookup result;
+        result.status = BiblioIdentityLookup::Status::Available;
+        const BiblioIdentitySource source{QStringLiteral("title"),
+            eligible ? QStringLiteral("apple") : QStringLiteral("openlibrary"),
+            eligible ? QStringLiteral("apple:1234") : QStringLiteral("OL123W"), {}};
+        result.candidates.append({QStringLiteral("hobbit"), QStringLiteral("The Hobbit"),
+            QStringLiteral("J. R. R. Tolkien"), {}, {source}});
+        return result;
+    });
+    QVERIFY(!identifier.matchGroup(ebook.groupKey).adopted);
+    eligible = true;
+    const auto match = identifier.matchGroup(ebook.groupKey);
+    QCOMPARE(match.sourceId, QStringLiteral("biblio:hobbit"));
+    QVERIFY(identifier.applyGroup(ebook.groupKey, match));
+    QVERIFY(identifier.hasCatalogueIdentity(index.rowForId(ebook.id)));
 }
 
 QTEST_MAIN(VaultIdentifierTest)

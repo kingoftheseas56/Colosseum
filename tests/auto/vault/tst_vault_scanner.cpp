@@ -103,7 +103,7 @@ private slots:
     void generation_guard_drops_stale_publish();
     void scan_root_async_delivers_candidate_only();
     void publish_confirmed_async_populates_index();
-    void releaseImportDefersArchivesAndPreservesIndexedRows();
+    void releaseImportSkipsArchivesAndPictures();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void movieBranchGetsFirstBatchAndOtherMediaStillPublishes();
     void flatFolderStartsWithStandaloneMovie();
@@ -650,7 +650,7 @@ void tst_vault_scanner::publish_confirmed_async_populates_index()
     QCOMPARE(idx.itemCount(), kExpectedItems);
 }
 
-void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()
+void tst_vault_scanner::releaseImportSkipsArchivesAndPictures()
 {
     QTemporaryDir tmp;
     QVERIFY(tmp.isValid());
@@ -668,9 +668,17 @@ void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()
     QTRY_COMPARE_WITH_TIMEOUT(published.size(), 1, 10000);
     const auto original = index.rowsForPath(legacy);
     QCOMPARE(original.size(), 1);
-    QVERIFY(QFile::remove(legacy));
     const auto deferred = writeMediaFile(root, QStringLiteral("New manga.cbr"));
-    QVERIFY(!deferred.isEmpty());
+    const auto disguised = root + QStringLiteral("/Archive mislabeled as video.mkv");
+    QFile archive(disguised);
+    QVERIFY(archive.open(QIODevice::WriteOnly));
+    QCOMPARE(archive.write("PK\x03\x04", 4), 4);
+    archive.close();
+    const auto photo = writeMediaFile(root, QStringLiteral("Cover.jpg"));
+    const auto pictures = root + QStringLiteral("/Picture sequence");
+    QVERIFY(QDir().mkpath(pictures));
+    const auto imagePage = writeMediaFile(pictures, QStringLiteral("001.png"));
+    QVERIFY(!deferred.isEmpty() && !photo.isEmpty() && !imagePage.isEmpty());
 
     scanner.setDeferComicArchives(true);
     QSignalSpy census(&scanner, &VaultScanner::scanFinished);
@@ -684,24 +692,26 @@ void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()
     QTRY_COMPARE_WITH_TIMEOUT(published.size(), 2, 10000);
     QVERIFY(published.last().first().toBool());
     QVERIFY(index.rowsForPath(deferred).isEmpty());
+    QVERIFY(index.rowsForPath(disguised).isEmpty());
+    QVERIFY(index.rowsForPath(photo).isEmpty());
+    QVERIFY(index.rowsForPath(imagePage).isEmpty());
     QCOMPARE(index.rowsForPath(book).size(), 1);
-    const auto preservedAfterScan = index.rowsForPath(legacy);
-    QCOMPARE(preservedAfterScan.size(), 1);
-    QCOMPARE(preservedAfterScan.first().id, original.first().id);
-    QCOMPARE(preservedAfterScan.first().away, original.first().away);
+    QVERIFY(index.rowsForPath(legacy).isEmpty());
+    QVERIFY(QFile::exists(legacy));
 
     const auto film = writeMediaFile(root, QStringLiteral("A film (2020).mkv"));
     QVERIFY(!film.isEmpty());
+    QVERIFY(index.upsert(original.first()));
     VaultWatcher watcher(&index, &identity, nullptr);
     watcher.setDeferComicArchives(true);
     const auto landing = watcher.processRoot(root, {}, {});
     QCOMPARE(landing.landedCount, 1);
     QVERIFY(index.rowsForPath(deferred).isEmpty());
+    QVERIFY(index.rowsForPath(disguised).isEmpty());
+    QVERIFY(index.rowsForPath(imagePage).isEmpty());
     QCOMPARE(index.rowsForPath(film).size(), 1);
-    const auto preservedAfterWatcher = index.rowsForPath(legacy);
-    QCOMPARE(preservedAfterWatcher.size(), 1);
-    QCOMPARE(preservedAfterWatcher.first().id, original.first().id);
-    QCOMPARE(preservedAfterWatcher.first().away, original.first().away);
+    QVERIFY(index.rowsForPath(legacy).isEmpty());
+    QVERIFY(QFile::exists(legacy));
 }
 
 void tst_vault_scanner::movieBranchGetsFirstBatchAndOtherMediaStillPublishes()
