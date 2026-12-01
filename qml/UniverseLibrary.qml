@@ -35,7 +35,7 @@ FocusScope {
     readonly property color lampColor: "#ffdcb8"
     readonly property real lampBrightness: 6.5
     readonly property real lampFade: 0.6
-    readonly property real fillBrightness: 0.14
+    readonly property real fillBrightness: 0.18
     readonly property url woodDiff: Qt.resolvedUrl("../assets/universes/library/walnut_diff.jpg")
     readonly property url woodRough: Qt.resolvedUrl("../assets/universes/library/walnut_rough.jpg")
     readonly property url woodNorm: Qt.resolvedUrl("../assets/universes/library/walnut_nor_gl.jpg")
@@ -244,9 +244,15 @@ FocusScope {
         property bool opening: false
         eulerRotation.x: -library.lean
         Texture { id: coverTexture; source: bk.coverReady ? bk.src : ""; generateMipmaps: true; mipFilter: Texture.Linear }
+        // Keep the typography on the front cover legible under the shelf spots.
+        // The wood, page block and spine still use the scene's real lighting.
         PrincipledMaterial { id: coverMat; baseColor: bk.coverReady ? "white" : "#231c18"
+            lighting: bk.coverReady ? PrincipledMaterial.NoLighting : PrincipledMaterial.FragmentLighting
             baseColorMap: bk.coverReady ? coverTexture : null
-            roughness: 0.62; specularAmount: 0.22 }
+            roughness: 0.9; specularAmount: 0 }
+        PrincipledMaterial { id: spineMat; baseColor: bk.coverReady ? "white" : "#231c18"
+            baseColorMap: bk.coverReady ? coverTexture : null
+            roughness: 0.9; specularAmount: 0 }
         Model { source: "#Cube"; position: Qt.vector3d(0.12, library.bookH / 2, library.bookT / 2); scale: Qt.vector3d((bk.w - 0.4) / 100, (library.bookH - 0.5) / 100, (library.bookT - 0.42) / 100)
             materials: PrincipledMaterial { baseColor: "#e6dbc4"; baseColorMap: Texture { source: library.mat + "lining-ivory.jpg" }
             roughness: 0.9 } }
@@ -267,7 +273,7 @@ FocusScope {
             }
         }
         Model { source: "#Cube"; position: Qt.vector3d(0, library.bookH / 2, 0.11); scale: Qt.vector3d(bk.w / 100, library.bookH / 100, 0.0022); materials: PrincipledMaterial { baseColor: "#231c18"; roughness: 0.6 } }
-        Model { source: "#Cube"; position: Qt.vector3d(-bk.w / 2 + 0.16, library.bookH / 2, library.bookT / 2); scale: Qt.vector3d(0.0032, library.bookH / 100, library.bookT / 100); materials: coverMat }
+        Model { source: "#Cube"; position: Qt.vector3d(-bk.w / 2 + 0.16, library.bookH / 2, library.bookT / 2); scale: Qt.vector3d(0.0032, library.bookH / 100, library.bookT / 100); materials: spineMat }
     }
 
     View3D {
@@ -294,8 +300,8 @@ FocusScope {
             adjustmentSaturation: 1.05
             adjustmentContrast: 1.06
             vignetteEnabled: true
-            vignetteStrength: 2.5
-            vignetteRadius: 0.4
+            vignetteStrength: 0.85
+            vignetteRadius: 0.62
         }
         PerspectiveCamera {
             id: camera

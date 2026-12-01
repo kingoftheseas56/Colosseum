@@ -22,6 +22,7 @@ Item {
     property Item backdrop: null
     property var rows: []
     property string worldName: ""
+    property url worldWordmark: ""
     property string textFamily: ""
     property string contextLabel: "WORLD"
     property string automationPrefix: "rowIndex"
@@ -234,7 +235,20 @@ Item {
                 font.pixelSize: 10
                 font.letterSpacing: 2.8
             }
+            Image {
+                objectName: "indexWorldWordmark"
+                visible: status === Image.Ready
+                width: Math.min(brand.width, 134)
+                height: visible ? 32 : 0
+                fillMode: Image.PreserveAspectFit
+                horizontalAlignment: Image.AlignLeft
+                source: rail.worldWordmark
+                Accessible.role: Accessible.Heading
+                Accessible.name: rail.worldName
+                id: indexWordmark
+            }
             Text {
+                visible: !indexWordmark.visible
                 text: rail.worldName
                 color: theme.ink
                 width: rail.textFamily ? brand.width : implicitWidth

@@ -116,6 +116,98 @@ Item {
                 if (first) first.triggered()
             }
         }
+        function test_westerosCarriesReviewDefaults() {
+            const previousWorld = world.universeName
+            try {
+                world.universeName = "A Song of Ice and Fire"
+                const index = findChild(world, "wizardingIndexSidebar")
+                compare(index.rows[0].key, "films")
+                verify(!index.rows.some(row => row.title === "Beyond the Saga"))
+                compare(findChild(world, "wizardingScreenTabs").titles,
+                    ["Game of Thrones", "House of the Dragon", "A Knight of the Seven Kingdoms"])
+                const cinema = findChild(world, "wizardingScreenCinema")
+                findChild(world, "wizardingScreenSeries_2").triggered()
+                compare(cinema.filmGroups[0].items[0].seriesId, "tt27497448")
+                const rack = findChild(world, "wizardingAudiobookRack")
+                compare(rack.firstTile, null)
+                findChild(world, "wizardingAudioTab_1").triggered()
+                compare(rack.entries.length, 9)
+                compare(rack.entries[0].recordingId, "harry-lloyd-2015")
+                compare(world.seriesReels.reduce((count, group) => count + group.items.length, 0), 11)
+                compare(world.soundtrackGroups.map(group => group.items.length), [8, 3, 1])
+                compare(world.comics.volumes.length, 4)
+                compare(world.informationTitle, "The Shadow Lands")
+                compare(world.informationSummary, "The night is dark and full of terrors.")
+                verify(world.informationCatalogues.every(catalogue => !!catalogue.mark))
+                verify(!index.rows.some(row => row.key === "beyond"))
+            } finally { world.universeName = previousWorld }
+        }
+        function test_dexterComicsDoubleFeatureAndBrand() {
+            const previousWorld = world.universeName
+            try {
+                world.universeName = "Dexter"
+                const index = findChild(world, "wizardingIndexSidebar")
+                verify(String(index.worldWordmark).endsWith("/dexter.svg"))
+                compare(index.rows.filter(row => row.key === "comics").length, 1)
+                const bill = findChild(world, "wizardingComicDoubleFeature")
+                verify(bill !== null)
+                compare(bill.films.map(item => item.id), ["gcd:75235", "gcd:79114"])
+                comic.clear()
+                bill.filmRequested(bill.films[1])
+                compare(comic.signalArguments[0][0].gcdId, 79114)
+            } finally { world.universeName = previousWorld }
+        }
+        function test_percyFlowKeepsAdaptationsSeparate() {
+            const previous = world.universeName
+            try {
+                world.universeName = "Percy Jackson"
+                const flow = findChild(world, "wizardingChronologicalComics")
+                verify(flow !== null)
+                compare(world.comicChronologyGroups.map(group => group.items.length), [5, 4, 3])
+                compare(world.comicPosterRows.length, 0)
+                compare(flow.volumes[0].id, "gcd:1253869")
+                findChild(world, "wizardingComicSeriesTab_1").triggered()
+                compare(flow.volumes[0].id, "gcd:1559054")
+                findChild(world, "wizardingComicSeriesTab_2").triggered()
+                compare(flow.volumes[0].id, "gcd:1449139")
+                comic.clear()
+                flow.opened(2)
+                compare(comic.signalArguments[0][0].id, "gcd:1745899")
+            } finally { world.universeName = previous }
+        }
+
+        function test_westerosChronologicalComicFlow() {
+            const previousWorld = world.universeName
+            try {
+                world.universeName = "A Song of Ice and Fire"
+                const flow = findChild(world, "wizardingChronologicalComics")
+                verify(flow !== null)
+                compare(flow.volumes.length, 6)
+                verify(flow.volumes[0].title.endsWith("Volume 1"))
+                verify(flow.volumes[5].title.includes("Part II"))
+                verify(!findChild(world, "wizardingComicFan").visible)
+                compare(world.comicPosterRows.length, 0)
+                comic.clear()
+                flow.volumeRequested(flow.volumes[5])
+                compare(comic.signalArguments[0][0].id, flow.volumes[5].id)
+            } finally { world.universeName = previousWorld }
+        }
+        function test_reviewDefaultsAcrossLiteraryProfiles() {
+            const previousWorld = world.universeName
+            try {
+                for (const name of ["Dexter", "Slow Horses", "Percy Jackson", "Dune",
+                    "Jurassic Park", "Studio Ghibli", "Sherlock Holmes", "Avatar: The Last Airbender",
+                    "DC Animated Universe", "Star Wars", "Star Trek", "James Bond"]) {
+                    world.universeName = name
+                    const index = findChild(world, "wizardingIndexSidebar")
+                    verify(!index.rows.some(row => row.title === "Beyond the Saga"), name)
+                    if (world.recordings.length)
+                        compare(findChild(world, "wizardingAudiobookRack").firstTile, null, name)
+                    const sideAlbums = world.scoreShelves.reduce((entries, group) => entries.concat(group.items), [])
+                    verify(sideAlbums.every(item => !(item.browseId && !item.videoId)), name)
+                }
+            } finally { world.universeName = previousWorld }
+        }
         function test_middleEarthEditorialLayout() {
             const previousWorld = world.universeName
             try {
@@ -426,9 +518,11 @@ Item {
                     compare(comic.signalArguments[0][0].issueIds[0].id, "1124955")
                 }
                 if (data.universe === "Slow Horses") {
-                    compare(world.shelves.find(shelf => shelf.key === "oxford-audio").items.length, 8)
-                    compare(world.shelves.find(shelf => shelf.key === "oxford-books").items.length, 5)
-                    compare(world.shelves.find(shelf => shelf.key === "oxford-tv").items[0].seriesId, "tt32132630")
+                    verify(!world.shelves.some(shelf => shelf.key.startsWith("oxford-")))
+                    verify(!world.libraryCategories.some(category => category.books.some(book => book.entry.id === "486493512")))
+                    verify(!world.additionalScores.some(album => album.id === "MPREb_cfCCbsWl0A6"))
+                    compare(world.informationTitle, "Slough House")
+                    verify(!world.seriesReels.some(reel => reel.items.some(item => item.seriesId === "tt32132630")))
                     const earlier = world.narrated.find(entry => entry.workId === "slow-horses")
                     compare(earlier.recordingId, "gerard-doyle-2017")
                     world.stepNarrator(1)
@@ -474,22 +568,16 @@ Item {
 
                 const comicsSection = findChild(world, "wizardingComicsSection")
                 world.revealSection(comicsSection)
-                const fan = findChild(comicsSection, "wizardingComicFan")
-                compare(fan.count, 4)
+                const flow = findChild(comicsSection, "wizardingChronologicalComics")
+                compare(flow.volumes.length, 6)
                 comic.clear()
-                fan.activated(2)
+                flow.opened(2)
                 compare(comic.count, 1)
                 compare(comic.signalArguments[0][0].id, "gcd:1664716")
                 compare(comic.signalArguments[0][0].issueIds[0].id, "1664716")
                 compare(comic.signalArguments[0][0].catalogueUrl, "https://www.comics.org/issue/1664716/")
-                const title = findChild(comicsSection, "wizardingComicSeries")
-                title.triggered()
-                compare(comic.signalArguments[1][0].id, "gcd:68750")
-                compare(comic.signalArguments[1][0].issueIds.length, 4)
-                const clash = findChild(comicsSection, "wizardingRow_clash-of-kings")
-                verify(clash !== null)
-                clash.itemRequested(clash.items[1])
-                compare(comic.signalArguments[2][0].catalogueUrl, "https://www.comics.org/series/155323/")
+                flow.opened(5)
+                compare(comic.signalArguments[1][0].catalogueUrl, "https://www.comics.org/series/155323/")
 
                 films.clear()
                 world.activate(world.films.find(entry => entry.id === "tt11198330:2"))
