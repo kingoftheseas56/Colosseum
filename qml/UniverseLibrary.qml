@@ -92,31 +92,48 @@ FocusScope {
         }
         return -1
     }
-    readonly property int visibleLampCount: lamps.size
-    readonly property var lamps: {
-        const first = [], extra = []
-        const middle = (cameraTop + cameraBottom) / 2
-        for (const bi of visibleBands) {
+    // Lamps are a FIXED pool that moves to the nearest shelves. Switching lights on and off
+    // while scrolling changes the scene's light set, and Qt Quick 3D compiles a new shader for
+    // every new set: that stalled scrolling for seconds. The pool never changes size, so the
+    // shaders are built once. An unused pool lamp is parked at brightness 0.
+    property int lampPool: 8
+    property bool lampShadows: true
+    // Only the lamps nearest the middle of the view cast shadows. Each shadow-casting lamp
+    // re-renders the wall every frame; the pool order (nearest first) keeps this set fixed.
+    property int shadowLamps: 3
+    // The key light's shadow needs six extra renders of the wall per frame (a point light
+    // shadows every direction); the lamps already give the wall its shade.
+    property bool keyShadow: false
+    readonly property var lampSlots: {
+        const slots = []
+        for (let bi = 0; bi < layout.length; ++bi) {
             const b = layout[bi]
             for (let ci = 0; ci < b.comps.length; ++ci) {
                 const c = b.comps[ci]
                 const n = Math.max(1, Math.round(c.w / 60))
                 for (let ri = 0; ri < c.rows.length; ++ri) {
                     const row = c.rows[ri]
-                    const inView = row.floorY <= cameraTop && row.floorY + levelH >= cameraBottom
-                    for (let li = 0; li < n; ++li) {
-                        const lamp = { key: bi + ":" + ci + ":" + ri + ":" + li,
-                            distance: Math.abs(row.floorY + levelH / 2 - middle) }
-                        if (li === Math.floor(n / 2) && inView) first.push(lamp)
-                        else extra.push(lamp)
-                    }
+                    for (let li = 0; li < n; ++li)
+                        slots.push({ band: bi, x: c.x0 + c.w * (li + 0.5) / n,
+                                     y: row.floorY + levelH - 0.6, z: depth / 2 - 2.2,
+                                     centre: li === Math.floor(n / 2) })
                 }
             }
         }
-        const closest = (a, b) => a.distance - b.distance
-        // Leave room for the directional fill and point key in Qt's light budget.
-        return new Set(first.sort(closest).concat(extra.sort(closest)).slice(0, 13).map(l => l.key))
+        return slots
     }
+    readonly property var lamps: {
+        const middle = (cameraTop + cameraBottom) / 2
+        const near = []
+        for (const slot of lampSlots) {
+            if (visibleBands.indexOf(slot.band) < 0) continue
+            // centre lamps first, then by distance from the middle of the view
+            near.push({ slot: slot, rank: Math.abs(slot.y - levelH / 2 - middle) + (slot.centre ? 0 : 40) })
+        }
+        near.sort((a, b) => a.rank - b.rank)
+        return near.slice(0, lampPool).map(n => n.slot)
+    }
+    readonly property int visibleLampCount: lamps.length
 
     property int hoveredBookIndex: -1
     property int focusedBookIndex: 0
@@ -287,7 +304,7 @@ FocusScope {
         environment: ExtendedSceneEnvironment {
             backgroundMode: SceneEnvironment.Transparent
             antialiasingMode: SceneEnvironment.MSAA
-            antialiasingQuality: SceneEnvironment.VeryHigh
+            antialiasingQuality: SceneEnvironment.High
             specularAAEnabled: true
             tonemapMode: SceneEnvironment.TonemapModeAces
             exposure: 0.92
@@ -314,7 +331,28 @@ FocusScope {
             clipFar: 4000
         }
         DirectionalLight { eulerRotation: Qt.vector3d(-24, -18, 0); brightness: library.fillBrightness; color: "#fff4ea"; ambientColor: "#0a0705" }
-        PointLight { position: Qt.vector3d(-230, camera.y + 140, 260); color: "#fff0e0"; brightness: 2.6; constantFade: 1; linearFade: 0; quadraticFade: 0.09; castsShadow: true; shadowMapQuality: Light.ShadowMapQualityHigh; softShadowQuality: Light.PCF16; shadowFactor: 40 }
+        PointLight { position: Qt.vector3d(-230, camera.y + 140, 260); color: "#fff0e0"; brightness: 2.6; constantFade: 1; linearFade: 0; quadraticFade: 0.09; castsShadow: library.keyShadow; shadowMapQuality: Light.ShadowMapQualityHigh; softShadowQuality: Light.PCF16; shadowFactor: 40 }
+        Repeater3D {
+            model: library.lampPool
+            delegate: SpotLight {
+                required property int index
+                readonly property var slot: library.lamps[index] || null
+                position: slot ? Qt.vector3d(slot.x, slot.y, slot.z) : Qt.vector3d(0, -10000, 0)
+                eulerRotation.x: -58
+                color: library.lampColor
+                brightness: slot ? library.lampBrightness : 0
+                constantFade: 1
+                linearFade: 0
+                quadraticFade: library.lampFade
+                coneAngle: 95
+                innerConeAngle: 25
+                castsShadow: library.lampShadows && index < library.shadowLamps
+                shadowMapQuality: Light.ShadowMapQualityMedium
+                softShadowQuality: Light.PCF8
+                shadowFactor: 70
+                shadowBias: 2
+            }
+        }
 
         // carcass: stepped plinth, four-part cornice, cheeks with proud pilaster faces
         WoodBox { size: Qt.vector3d(library.innerW + 2 * library.cheek + 4, library.plinth - 2, library.depth + 4); position: Qt.vector3d(0, (library.plinth - 2) / 2, 2) }
@@ -372,28 +410,6 @@ FocusScope {
                                 WoodBox { visible: !shelfRow.modelData.bottom; size: Qt.vector3d(comp.modelData.w, library.shelfT, library.depth - 3); position: Qt.vector3d(comp.modelData.x0 + comp.modelData.w / 2, shelfRow.floorY - library.shelfT / 2, -1.5); uOffset: comp.index * 0.23 + shelfRow.index * 0.37 }
                                 LampStrip { len: comp.modelData.w - 3; position: Qt.vector3d(comp.modelData.x0 + comp.modelData.w / 2, shelfRow.floorY + library.levelH - 0.4, shelfRow.index === 0 ? library.depth / 2 - 1.2 : library.depth / 2 - 4.2) }
                                 Repeater3D {
-                                    model: Math.max(1, Math.round(comp.modelData.w / 60))
-                                    delegate: SpotLight {
-                                        required property int index
-                                        visible: library.lamps.has(band.index + ':' + comp.index + ':' + shelfRow.index + ':' + index)
-                                        readonly property int n: Math.max(1, Math.round(comp.modelData.w / 60))
-                                        position: Qt.vector3d(comp.modelData.x0 + comp.modelData.w * (index + 0.5) / n, shelfRow.floorY + library.levelH - 0.6, library.depth / 2 - 2.2)
-                                        eulerRotation.x: -58
-                                        color: library.lampColor
-                                        brightness: library.lampBrightness
-                                        constantFade: 1
-                                        linearFade: 0
-                                        quadraticFade: library.lampFade
-                                        coneAngle: 95
-                                        innerConeAngle: 25
-                                        castsShadow: true
-                                        shadowMapQuality: Light.ShadowMapQualityHigh
-                                        softShadowQuality: Light.PCF16
-                                        shadowFactor: 70
-                                        shadowBias: 2
-                                    }
-                                }
-                                Repeater3D {
                                     model: shelfRow.modelData.books
                                     delegate: Node {
                                         id: slot
@@ -438,48 +454,55 @@ FocusScope {
             required property int index
             objectName: "universeLibraryLabel_" + index
             readonly property string labelText: modelData.title
-            readonly property vector3d tl: library.project(modelData.x-modelData.w/2, modelData.y+library.board/2, modelData.z)
-            readonly property vector3d br: library.project(modelData.x+modelData.w/2, modelData.y-library.board/2, modelData.z)
-            x: tl.x; y: tl.y + scene.y
-            width: Math.max(0, br.x - tl.x); height: Math.max(0, br.y - tl.y)
+            // Size comes from the camera's scale, not from projecting two corners: it stays fixed
+            // while scrolling, so the label's paper and text are not rebuilt every frame. Only the
+            // centre is projected, which moves the label with the wall.
+            readonly property real ppu: scene.height / (2 * Math.tan(13 * Math.PI / 180) * Math.max(1, camera.z - modelData.z))
+            readonly property vector3d centre: library.project(modelData.x, modelData.y, modelData.z)
+            width: Math.round(Math.max(0, modelData.w * ppu)); height: Math.round(Math.max(0, library.board * ppu))
+            x: centre.x - width / 2; y: centre.y - height / 2 + scene.y
             visible: library.visibleBands.indexOf(modelData.band) >= 0 && width > 0 && height > 0
-            readonly property real fullSize: Math.max(1, height * 0.58)
-            TextMetrics {
-                id: textMetrics
-                text: plate.labelText.toUpperCase()
-                font.family: letters.name
-                font.bold: true
-                font.pixelSize: Math.max(1, plate.fullSize * 0.88)
-                font.letterSpacing: plate.height * .05
-            }
-            Item {
-                id: paper
+            // Off-screen labels hold nothing: their paper and text are built only when in view.
+            Loader {
                 anchors.centerIn: parent
-                width: Math.min(parent.width, textMetrics.advanceWidth + parent.height * 1.1)
-                height: parent.height * 0.78
-                Rectangle { x: paper.height * 0.06; y: paper.height * 0.08; width: paper.width; height: paper.height; radius: 1; color: "#7a000000" }
-                Canvas {
-                    anchors.fill: parent
-                    onWidthChanged: requestPaint()
-                    onHeightChanged: requestPaint()
-                    onPaint: Parchment.label(getContext("2d"), width, height)
-                }
-                Text {
-                    id: ink
-                    anchors.fill: parent
-                    anchors.leftMargin: paper.height * 0.29
-                    anchors.rightMargin: paper.height * 0.29
-                    readonly property real typeScale: Math.min(1, Math.max(.2,
-                        (paper.width - paper.height * .58) / Math.max(1, textMetrics.advanceWidth)))
-                    textFormat: Text.RichText
-                    text: library.smallCapsHtml(plate.labelText, Math.max(1, Math.round(font.pixelSize * .80)))
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    font.family: letters.name
-                    font.bold: true
-                    font.pixelSize: Math.max(1, plate.fullSize * typeScale)
-                    font.letterSpacing: plate.height * 0.05
-                    color: "#2a1709"
+                active: plate.visible
+                sourceComponent: Item {
+                    id: paper
+                    readonly property real fullSize: Math.max(1, plate.height * 0.58)
+                    TextMetrics {
+                        id: textMetrics
+                        text: plate.labelText.toUpperCase()
+                        font.family: letters.name
+                        font.bold: true
+                        font.pixelSize: Math.max(1, paper.fullSize * 0.88)
+                        font.letterSpacing: plate.height * .05
+                    }
+                    width: Math.min(plate.width, textMetrics.advanceWidth + plate.height * 1.1)
+                    height: plate.height * 0.78
+                    Rectangle { x: paper.height * 0.06; y: paper.height * 0.08; width: paper.width; height: paper.height; radius: 1; color: "#7a000000" }
+                    Canvas {
+                        anchors.fill: parent
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+                        onPaint: Parchment.label(getContext("2d"), width, height)
+                    }
+                    Text {
+                        id: ink
+                        anchors.fill: parent
+                        anchors.leftMargin: paper.height * 0.29
+                        anchors.rightMargin: paper.height * 0.29
+                        readonly property real typeScale: Math.min(1, Math.max(.2,
+                            (paper.width - paper.height * .58) / Math.max(1, textMetrics.advanceWidth)))
+                        textFormat: Text.RichText
+                        text: library.smallCapsHtml(plate.labelText, Math.max(1, Math.round(font.pixelSize * .80)))
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        font.family: letters.name
+                        font.bold: true
+                        font.pixelSize: Math.max(1, paper.fullSize * typeScale)
+                        font.letterSpacing: plate.height * 0.05
+                        color: "#2a1709"
+                    }
                 }
             }
         }
@@ -494,12 +517,14 @@ FocusScope {
             readonly property var book: modelData
             objectName: "wizardingWork_" + book.id
             readonly property bool coverReady: cover.status === Image.Ready
-            readonly property vector3d tl: library.project(book.x-book.w/2, book.floorY+library.bookH*0.99,
-                library.bookPivotZ+library.bookT-library.bookH*Math.sin(library.lean*Math.PI/180))
-            readonly property vector3d br: library.project(book.x+book.w/2, book.floorY,
-                library.bookPivotZ+library.bookT)
+            // Only books on shelves in view are projected each frame; the rest sit still at zero size.
+            readonly property bool inView: library.visibleBands.indexOf(book.band) >= 0
+            readonly property vector3d tl: inView ? library.project(book.x-book.w/2, book.floorY+library.bookH*0.99,
+                library.bookPivotZ+library.bookT-library.bookH*Math.sin(library.lean*Math.PI/180)) : Qt.vector3d(0, 0, 0)
+            readonly property vector3d br: inView ? library.project(book.x+book.w/2, book.floorY,
+                library.bookPivotZ+library.bookT) : Qt.vector3d(0, 0, 0)
             x: tl.x; y: tl.y+scene.y
-            width: Math.max(0, br.x-tl.x); height: Math.max(0, br.y-tl.y)
+            width: Math.round(Math.max(0, br.x-tl.x)); height: Math.round(Math.max(0, br.y-tl.y))
             visible: library.visibleHeight > 0 && height > 0 && tl.y < scene.height && br.y > 0
             Accessible.role: Accessible.Button
             Accessible.name: book.entry.title || ""

@@ -74,8 +74,27 @@ Item {
                 const band = library.layout[i]
                 library.standaloneOffset = (library.topY + 13 - (band.floorY + band.bandH)) * library.scalePx
                 verify(library.visibleLampCount <= 13)
-                verify([...library.lamps].some(key => key.startsWith(i + ":")), "dark band: " + i)
+                verify(library.lamps.some(slot => slot.band === i), "dark band: " + i)
             }
+        }
+        // Scrolling must only move labels. A size change rebuilds a label's parchment and text,
+        // which made scrolling run at about one frame per second (2026-12-01).
+        function test_scrollingKeepsLabelSizesAndTheLampPoolFixed() {
+            library.standaloneOffset = 0
+            const label = findChild(library, "universeLibraryLabel_0")
+            tryVerify(() => label.width > 0 && label.height > 0)
+            const w = label.width, h = label.height
+            let changes = 0
+            const onW = () => ++changes
+            label.widthChanged.connect(onW); label.heightChanged.connect(onW)
+            for (let y = 0; y <= 600; y += 7) {
+                library.standaloneOffset = y
+                compare(library.lamps.length <= library.lampPool, true)
+            }
+            label.widthChanged.disconnect(onW); label.heightChanged.disconnect(onW)
+            compare(changes, 0, "label size changed while scrolling")
+            compare(label.width, w); compare(label.height, h)
+            library.standaloneOffset = 0
         }
         function test_keyboard() {
             library.forceActiveFocus()
