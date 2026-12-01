@@ -123,7 +123,15 @@ var worlds = {
         synopsis: "Studio Ghibli is one of the most acclaimed and influential animation studios in the world.",
         sourceTitle: "GKIDS · Studio Ghibli Collection"
     },
-    "Harry Potter": { creator: "J. K. Rowling" },
+    "Harry Potter": {
+        sectionTitle: "Platform 9¾",
+        creator: "J. K. Rowling",
+        synopsis: "You\u2019re a wizard, Harry",
+        catalogueMarks: {
+            "Cinemeta": "../assets/universes/information/stremio-black.svg",
+            "YouTube Music": "../assets/universes/information/youtubemusic-black.svg"
+        }
+    },
     "Slow Horses": { creator: "Mick Herron" },
     "Percy Jackson": { creator: "Rick Riordan" },
     "Dune": { creator: "Frank Herbert" },

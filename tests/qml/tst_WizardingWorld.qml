@@ -37,13 +37,51 @@ Item {
             compare(world.recordings.length, 33)
             compare(world.albums.length, 11)
             compare(world.music.length, 12)
-            const sectionNames = ["Novels", "Films", "Audiobooks", "Soundtracks", "Beyond"]
+            const sectionNames = ["Novels", "Films", "Audiobooks", "Soundtracks", "SeriesReels"]
             const sections = sectionNames.map(name => findChild(world, "wizarding" + name + "Section"))
             for (let i = 1; i < sections.length; ++i)
                 verify(sections[i - 1].y < sections[i].y)
             const works = world.books.concat(world.films, world.screens, world.recordings, world.albums, world.music)
             compare(new Set(works.map(work => work.id)).size, works.length)
             verify(works.every(work => String(work.cover).startsWith("file:")))
+        }
+
+        function test_harryPotterEditorialLayout() {
+            // Start from a fresh Harry Potter selection regardless of preceding tests.
+            world.universeName = "Dune"
+            world.universeName = "Harry Potter"
+            const index = findChild(world, "wizardingIndexSidebar")
+            verify(!index.rows.some(row => row.title === "Beyond the Saga"))
+            compare(index.rows.find(row => row.key === "seriesReels").title, "Specials & Documentaries")
+            const reel = findChild(world, "wizardingSeriesReel_specials")
+            compare(reel.stills.map(entry => entry.id), world.screens
+                .filter(entry => entry.id !== world.feature.seriesId).map(entry => entry.id))
+            verify(!world.films.some(entry => entry.id === world.feature.seriesId))
+            const tab = findChild(world, "wizardingAudioTab_4")
+            compare(tab.accessibleName, "Companion")
+            compare(world.audioGroupIndex, 0)
+            compare(findChild(world, "wizardingAudioTab_0").accessibleName, "Stephen Fry (2024 edition)")
+            compare(findChild(world, "wizardingNextNarrator"), null)
+            tab.triggered()
+            const rack = findChild(world, "wizardingAudiobookRack")
+            compare(rack.entries.length, 5)
+            audio.clear()
+            rack.itemRequested(rack.entries[0])
+            compare(audio.signalArguments[0][0].recordingId, "eddie-redmayne-2017")
+            findChild(world, "wizardingAudioTab_0").triggered()
+            compare(rack.entries.length, 7)
+            const soundtrack = findChild(world, "wizardingSoundtrackRack")
+            compare(soundtrack.entries.length, 11)
+            findChild(world, "wizardingAlbumSeries_1").triggered()
+            compare(soundtrack.entries.length, 5)
+            verify(soundtrack.entries.some(item => item.browseId === "MPREb_w47pQAuBclY"))
+            findChild(world, "wizardingAlbumSeries_0").triggered()
+            verify(index.rows.find(row => row.key === "featured"))
+            const folio = findChild(world, "wizardingInformationFolio")
+            compare(world.informationTitle, "Platform 9¾")
+            compare(folio.summary, "You\u2019re a wizard, Harry")
+            compare(world.informationCatalogues.length, 4)
+            verify(world.informationCatalogues.every(catalogue => String(catalogue.mark).endsWith("-black.svg")))
         }
 
         function test_percyFeaturedRoutesExactTrailer() {
@@ -136,7 +174,7 @@ Item {
                     world.universeName = entry.name
                     compare(world.informationData.creator, entry.creator)
                     compare(folio.folioMode, true)
-                    compare(folio.summary, "Synopsis pending editorial review.")
+                    compare(folio.summary, entry.name === "Harry Potter" ? "You\u2019re a wizard, Harry" : "Synopsis pending editorial review.")
                     compare(folio.summaryFormat, Text.PlainText)
                     compare(folio.facts.length, 0)
                     compare(folio.attributionText, "")
@@ -456,9 +494,9 @@ Item {
 
             shelf = findChild(world, "wizardingAudiobooksSection")
             world.revealSection(shelf)
-            const arrow = findChild(shelf, "wizardingNextNarrator")
-            verify(arrow !== null)
-            mouseClick(arrow, arrow.width / 2, arrow.height / 2)
+            const editionTab = findChild(shelf, "wizardingAudioTab_1")
+            verify(editionTab !== null)
+            mouseClick(editionTab, editionTab.width / 2, editionTab.height / 2)
             compare(world.narration.suffix, "stephen-fry-2015")
             compare(world.narrated.length, 7)
             const recording = findChild(shelf, "wizardingWork_audiosilo:harry-potter-and-the-philosophers-stone:stephen-fry-2015")
@@ -476,9 +514,8 @@ Item {
             compare(books.signalArguments[1][0].id, "1596867447")
             compare(findChild(world, "wizardingRow_filmVault"), null)
 
-            const extras = findChild(world, "wizardingRow_screens")
-            extras.currentIndex = extras.items.findIndex(item => item.id === "tt1781796")
-            extras.activateFocused()
+            const extras = findChild(world, "wizardingSeriesReel_specials")
+            extras.frameRequested(extras.stills.find(item => item.id === "tt1781796"))
             compare(films.signalArguments[1][0].id, "tt1781796")
             compare(films.signalArguments[1][0].type, "movie")
 
