@@ -240,10 +240,6 @@ Item {
                     onEntered: root.videoInteraction()
                     onPositionChanged: root.videoInteraction()
                     onClicked: root.videoInteraction()
-                    onDoubleClicked: {
-                        root.videoInteraction()
-                        root.videoFullscreenRequested()
-                    }
                 }
             }
             Column {

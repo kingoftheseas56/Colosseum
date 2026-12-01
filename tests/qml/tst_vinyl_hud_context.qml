@@ -150,18 +150,11 @@ TestCase {
         compare(playSpy.count,1);verify(empty.paused);
         verify(!item("vinylBarSeek").enabled);
     }
-    function test_fullscreenControlSignalsWithoutChangingPlayback() {
+    function test_noFullscreenControlInsideFullscreenApp() {
         viewed.videoShown=true;
         var owner=bar.pageData, position=owner.position, paused=owner.paused;
-        verify(item("vinylBarFullscreen").visible);
-        compare(item("vinylBarFullscreen").accessibleName,"Enter fullscreen");
         waitForRendering(host.contentItem);
-        mouseClick(item("vinylBarFullscreen"));
-        compare(host.videoFullscreen,true);
-        compare(bar.videoFullscreen,true);
-        compare(item("vinylBarFullscreen").accessibleName,"Exit fullscreen");
-        mouseClick(item("vinylBarFullscreen"));
-        compare(host.videoFullscreen,false);
+        compare(item("vinylBarFullscreen"),null,"Video has no separate fullscreen toggle (Theatre parity)");
         compare(owner.position,position);
         compare(owner.paused,paused);
         compare(bar.songData,viewed);
@@ -502,10 +495,7 @@ TestCase {
         page.videoControlsVisible=true;
         tryCompare(item("vinylSongPageActions"),"visible",true);
         tryCompare(item("vinylSongBack"),"visible",true);
-        verify(item("vinylBarFullscreen").visible);
-        item("vinylBarFullscreen").forceActiveFocus();
-        keyClick(Qt.Key_Return);
-        compare(host.videoFullscreen,false);
+        compare(item("vinylBarFullscreen"),null);
     }
     function test_noSourceSwitchAnywhereOnTheBar() {
         for (const name of ["vinylBarSources","vinylBarYouTube","vinylBarTankorent","vinylBarSourceCapsule","vinylBarSourceError"])

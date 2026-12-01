@@ -212,9 +212,9 @@ Item {
         }
         function test_noCreditsAndFullscreenSignals() {
             compare(action("vinylBarCredits"),null);
-            verify(!action("vinylBarFullscreen").visible);viewedSong.videoShown=true;verify(action("vinylBarFullscreen").visible);
-            action("vinylBarFullscreen").activate();compare(fullscreenSpy.count,1);
-            control.videoFullscreen=true;compare(action("vinylBarFullscreen").accessibleName,"Exit fullscreen");
+            compare(action("vinylBarFullscreen"),null);viewedSong.videoShown=true;
+            compare(action("vinylBarFullscreen"),null,"No fullscreen toggle inside a fullscreen app");
+            compare(fullscreenSpy.count,0);
         }
         function test_hostsSeparateSingleActionInstances() {
             const collection=Qt.createQmlObject('import QtQuick; Item { x:20; y:20 }',scene);

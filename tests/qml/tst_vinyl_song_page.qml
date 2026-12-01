@@ -57,14 +57,11 @@ TestCase {
         mouseClick(item(name));
     }
     function verifyVideoEdgeAlignment(page) {
-        var back=item("vinylSongBack"),fullscreen=item("vinylBarFullscreen");
-        var fullscreenAt=fullscreen.mapToItem(page,0,0);
+        var back=item("vinylSongBack");
         verify(Math.abs(back.mapToItem(page,0,0).x-12)<0.5,
             "Back uses the 12px outer page inset");
-        verify(Math.abs(page.width-fullscreenAt.x-fullscreen.width-12)<0.5,
-            "Fullscreen uses the matching 12px outer page inset");
-        verify(Math.abs(back.mapToItem(page,0,0).y-fullscreenAt.y)<0.5,
-            "Back and fullscreen stay aligned at the top");
+        verify(item("vinylBarFullscreen")===null,
+            "A fullscreen app has no separate video fullscreen button");
     }
     function init() {
         var c = Qt.createComponent('../../qml/vinyl/VinylPagesPrototype.qml');
@@ -296,16 +293,15 @@ TestCase {
             verify(frame.visible, "Video frame must remain visible at " + size.width + "px");
             verify(frame.width <= page.width + 0.5,
                    "Video frame must fit within the bounded width at " + size.width + "px");
-            verify(Math.abs(frame.width / frame.height - 16 / 9) < 0.001,
-                   "Video frame must keep its aspect ratio at " + size.width + "px");
+            tryVerify(function() { return Math.abs(frame.width - host.width) < 0.5 && Math.abs(frame.height - host.height) < 0.5; },
+                      1000, "Video fills the window at " + size.width + "px (the picture letterboxes inside)");
             var frameBounds = frame.mapToItem(page, 0, 0);
             verify(frameBounds.y >= 0,
                    "Video frame must stay inside the stage at " + size.width + "px");
             verify(frameBounds.y + frame.height <= page.height + 0.5,
                    "Video frame must stay inside the page at " + size.width + "px");
             verify(!metadata.visible, "Duplicate video metadata must be hidden");
-            var expectedHeight = Math.min(page.height, page.width * 9 / 16);
-            verify(Math.abs(frame.height - expectedHeight) < 0.5,
+            verify(Math.abs(frame.height - page.height) < 0.5,
                    "Video must use the available Song body at " + size.width + "px");
             verify(frame.height > page.centerWidth,
                    "Video must exceed the artwork size cap at " + size.width + "px");
@@ -474,31 +470,21 @@ TestCase {
         verify(lyrics.mapToItem(page,0,lyrics.height).y<=page.height);
         verify(poster.width<=page.width && poster.height>0);
     }
-    function test_regularVideoStaysAboveHudAndOverlayBack_data() {
+    function test_videoBackOverlaysFullWindowVideo_data() {
         return [{tag:"desktop",width:1280,height:720},{tag:"narrow",width:800,height:720}];
     }
-    function test_regularVideoStaysAboveHudAndOverlayBack(data) {
+    function test_videoBackOverlaysFullWindowVideo(data) {
         host.width=data.width;host.height=data.height;
         host.pageData.videoShown=true;
-        var page=item("vinylSongPage"),bar=item("vinylPlayerBar");
-        page.anchors.topMargin=124;
-        page.anchors.bottomMargin=14;
+        tryCompare(host,"videoFullscreen",true);
+        var page=item("vinylSongPage");
         waitForRendering(host.contentItem);
-        var frame=page.videoSurface,back=item("vinylSongBack"),stage=item("vinylSongVideoStage");
-        compare(stage.width,page.width);compare(stage.height,page.height);
-        verify(page.mapToItem(host.contentItem,0,page.height).y<=bar.y-14);
-        verify(frame.mapToItem(host.contentItem,0,frame.height).y<=bar.y-14);
-        verify(stage.visible);compare(stage.color,Qt.rgba(0,0,0,1));
-        compare(frame.height,Math.min(page.height,page.width*9/16));
-        verify(Math.abs(frame.width/frame.height-16/9)<0.001);
-        var origin=frame.mapToItem(page,0,0);
-        verify(Math.abs(origin.x-(page.width-frame.width)/2)<0.5);
-        verify(Math.abs(origin.y-(page.height-frame.height)/2)<0.5);
+        var frame=page.videoSurface,back=item("vinylSongBack");
+        compare(frame.width,data.width);compare(frame.height,data.height);
         verify(!item("vinylSongMetadata").visible);
         verify(back.visible && back.width>=44 && back.height>=44);
         verifyVideoEdgeAlignment(page);
-        verify(back.y>=origin.y && back.y+back.height<=origin.y+frame.height);
-        verify(back.z>frame.parent.z,"Back must stack over the video and its pointer layer");
+        verify(back.z>frame.z || back.parent!==frame.parent,"Back must stack over the video");
         verify(item("vinylSongBackScrim").visible);
         var requests=0,fullscreenRequests=0,position=host.pageData.position,paused=host.pageData.paused;
         page.backRequested.connect(function(){requests++;});
@@ -508,24 +494,26 @@ TestCase {
         compare(host.pageData.position,position);compare(host.pageData.paused,paused);
     }
 
-    function test_normalVideoIgnoresIdleHiddenFlagAndRestoresCoverAndReaders() {
+    function test_videoAlwaysFillsWindowAndRestoresCoverAndReaders() {
         var page=item("vinylSongPage"),bar=item("vinylPlayerBar"),poster=item("vinylSongPoster");
-        page.anchors.topMargin=124;page.anchors.bottomMargin=14;
         host.pageData.toggleLyrics();host.pageData.toggleNotes();host.pageData.showNotes(1);
         host.pageData.pauseLyrics(123);
         waitForRendering(host.contentItem);
         var before=poster.mapToItem(page,0,0),width=poster.width,height=poster.height;
-        var barAt=bar.y,barHeight=bar.height,position=host.pageData.position;
+        var position=host.pageData.position;
         mouseClick(item("vinylBarVideo"));
         compare(host.pageData.videoShown, true, "One HUD click enters video");
-        compare(host.videoFullscreen, false, "The HUD video toggle does not enter fullscreen");
-        page.videoControlsVisible=false;wait(180);
-        verify(item("vinylSongBack").visible,"Normal video keeps Back available despite stale idle state");
-        verify(item("vinylBarFullscreen").visible,"Normal video keeps the explicit fullscreen control available");
-        compare(bar.y,barAt);compare(bar.height,barHeight);
-        verify(page.videoSurface.mapToItem(host.contentItem,0,page.videoSurface.height).y<=bar.y-14);
+        tryCompare(host, "videoFullscreen", true, 1000, "Video always fills the window, like Theatre's player");
+        waitForRendering(host.contentItem);
+        var frame=page.videoSurface;
+        compare(frame.mapToItem(host.contentItem,0,0),Qt.point(0,0));
+        compare(frame.width,host.width);compare(frame.height,host.height);
+        verify(item("vinylBarFullscreen")===null,"No fullscreen toggle inside a fullscreen app");
+        verify(item("vinylSongBack").visible,"Back stays available over the video");
+        verify(bar.visible,"The player bar stays the transport over the video");
         mouseClick(item("vinylBarVideo"));
         compare(host.pageData.videoShown, false, "One HUD click returns to audio");
+        compare(host.videoFullscreen, false);
         compare(host.page, "song");
         waitForRendering(host.contentItem);
         compare(poster.mapToItem(page,0,0),before);compare(poster.width,width);compare(poster.height,height);
@@ -566,22 +554,21 @@ TestCase {
         compare(notes.visible, previousNotesVisible);
     }
 
-    function test_fullscreenReusesSurfaceAndRestoresGeometry_data() {
+    function test_videoReusesSurfaceAndRestoresGeometry_data() {
         return [{tag:"desktop",width:1280,height:720},{tag:"narrow",width:800,height:720}];
     }
-    function test_fullscreenReusesSurfaceAndRestoresGeometry(data) {
+    function test_videoReusesSurfaceAndRestoresGeometry(data) {
         host.width=data.width;host.height=data.height;
-        host.pageData.videoShown=true;
-        host.pageData.position=83;
-        var page=item("vinylSongPage"),frame=page.videoSurface,bar=item("vinylPlayerBar");
+        var page=item("vinylSongPage"),frame=page.videoSurface;
         waitForRendering(host.contentItem);
-        var ordinaryParent=frame.parent, ordinaryWidth=frame.width, ordinaryHeight=frame.height;
-        var position=host.pageData.position, paused=host.pageData.paused;
-        var edition=host.pageData.playingEditionId, track=host.pageData.playingIndex;
+        var ordinaryParent=frame.parent;
+        host.pageData.position=83;
         var attached=Qt.createQmlObject('import QtQuick; Item { property string identity: "existing-player-surface" }',frame);
-        mouseClick(item("vinylBarFullscreen"));
+        host.pageData.videoShown=true;
         tryCompare(host,"videoFullscreen",true);
         waitForRendering(host.contentItem);
+        var position=host.pageData.position, paused=host.pageData.paused;
+        var edition=host.pageData.playingEditionId, track=host.pageData.playingIndex;
         verify(page.videoSurface===frame);
         compare(frame.parent,page);
         compare(attached.parent,frame);
@@ -591,27 +578,16 @@ TestCase {
         verify(item("vinylSongBack").visible);
         verifyVideoEdgeAlignment(page);
         verify(!item("vinylSongMetadata").visible);
-        verify(frame.visible);
-        compare(host.pageData.position,position);compare(host.pageData.paused,paused);
         compare(host.pageData.playingEditionId,edition);compare(host.pageData.playingIndex,track);
-        mouseClick(item("vinylBarFullscreen"));
-        tryCompare(host,"videoFullscreen",false);
-        waitForRendering(host.contentItem);
-        verify(page.videoSurface===frame);
-        compare(frame.parent,ordinaryParent);
-        compare(frame.width,ordinaryWidth);compare(frame.height,ordinaryHeight);
-        compare(attached.parent,frame);
-        compare(host.pageData.position,position);compare(host.pageData.paused,paused);
-        verify(item("vinylSongBack").visible);
-        mouseClick(item("vinylBarFullscreen"));
-        verify(host.videoFullscreen);
         mouseClick(item("vinylBarVideo"));
         compare(host.pageData.videoShown, false, "Turning off video returns to audio");
-        compare(host.videoFullscreen, false, "Turning off video also exits fullscreen");
+        compare(host.videoFullscreen, false, "Leaving video leaves the full-window view");
         compare(frame.parent,ordinaryParent);
+        compare(attached.parent,frame);
+        compare(host.pageData.position,position);compare(host.pageData.paused,paused);
         attached.destroy();
     }
-    function test_videoPointerOnlyWakesControlsAndDoubleClickRequestsFullscreen() {
+    function test_videoPointerOnlyWakesControls() {
         var page=item("vinylSongPage");
         host.pageData.videoShown=true;
         waitForRendering(host.contentItem);
@@ -621,10 +597,10 @@ TestCase {
         page.videoFullscreenRequested.connect(function(){requests++;});
         var paused=host.pageData.paused,position=host.pageData.position;
         mouseClick(pointer,pointer.width/2,pointer.height/2);
-        verify(interactions>0);compare(requests,0);verify(!host.videoFullscreen);
-        compare(host.pageData.paused,paused);compare(host.pageData.position,position);
+        verify(interactions>0);
         mouseDoubleClickSequence(pointer,pointer.width/2,pointer.height/2);
-        compare(requests,1);verify(host.videoFullscreen);
+        compare(requests,0,"Double-click no longer toggles a second fullscreen mode");
+        verify(host.pageData.videoShown);
         compare(host.pageData.paused,paused);compare(host.pageData.position,position);
     }
 

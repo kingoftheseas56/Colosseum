@@ -132,7 +132,8 @@ Window {
     }
     VinylPageData {
         id: pageData
-        onVideoShownChanged: if (!videoShown) root.videoFullscreen = false
+        // Like VinylRuntime: a shown video always fills the window (no fullscreen toggle).
+        onVideoShownChanged: root.videoFullscreen = videoShown && root.page === "song"
         artworkRoot: Qt.resolvedUrl("../../tests/fixtures/vinyl-pages")
         onArtistRequested: name => root.openArtist(name)
     }
@@ -163,6 +164,8 @@ Window {
     }
     Item {
         id: header
+        // Like VinylRuntime's TopBar: no app chrome over a full-window video.
+        visible: !root.videoFullscreen
         x: theme.margin
         y: 30
         width: root.width - theme.margin * 2
@@ -406,7 +409,7 @@ Window {
     }
     Flow {
         id: dev
-        visible: root.developerStrip
+        visible: root.developerStrip && !root.videoFullscreen
         x: 8
         y: 2
         width: root.width - 16

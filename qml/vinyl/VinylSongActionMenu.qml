@@ -298,15 +298,6 @@ Item {
                     onTriggered: root.invokeCurrentSong("toggleNotes")
                 }
             }
-            Action {
-                objectName: "vinylBarFullscreen"
-                visible: root.showReaderTools && root.videoShown
-                selected: root.videoFullscreen
-                iconSource: root.videoFullscreen ? "../../assets/icons/fullscreen-exit.svg"
-                : "../../assets/icons/fullscreen.svg"
-                accessibleName: root.videoFullscreen ? qsTr("Exit fullscreen") : qsTr("Enter fullscreen")
-                onTriggered: root.videoFullscreenRequested()
-            }
         }
     }
 }

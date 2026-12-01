@@ -34,7 +34,7 @@ Item {
     readonly property bool videoDisplayed: page==="song" && !!song.pageData && song.pageData.videoShown===true
     onVideoDisplayedChanged: {
         if(!videoDisplayed){exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
-        else Qt.callLater(root.revealVideoHud);
+        else enterVideoFullscreen();
     }
     property bool videoHudVisible: true
     property var videoReturnFocus: null
@@ -315,7 +315,8 @@ Item {
     onLifecycleActiveChanged: {
         if (lifecycleActive) {
             hudOpen = false;
-            revealVideoHud();
+            if(videoDisplayed) enterVideoFullscreen();
+            else revealVideoHud();
         }
         else {root.cancelPendingVideoOpen(true);exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
     }
@@ -369,13 +370,23 @@ Item {
                 && !session.paused && !videoHudHover.hovered && !focusInside(bar))videoHudTimer.restart();
         else videoHudTimer.stop();
     }
-    function toggleVideoFullscreen() {
-        if(videoFullscreen){exitVideoFullscreen();return;}
-        if(!videoDisplayed)return;
-        videoReturnFocus=Window.window ? Window.window.activeFocusItem : null;
-        videoFullscreen=true;revealVideoHud();
+    // A song's video always fills the window, like Theatre's player: no separate
+    // fullscreen toggle inside a fullscreen app (Hemanth 2026-12-01). Leaving the
+    // video returns to the song page with the audio still playing.
+    function enterVideoFullscreen() {
+        if(!videoDisplayed || searchOpen || !visible || !lifecycleActive)return;
+        if(!videoFullscreen){
+            videoReturnFocus=Window.window ? Window.window.activeFocusItem : null;
+            videoFullscreen=true;
+        }
+        revealVideoHud();
         Qt.callLater(function(){if(root.videoFullscreen)song.forceActiveFocus(Qt.ShortcutFocusReason);});
     }
+    function leaveVideo() {
+        if(videoDisplayed && song.pageData && song.pageData.videoShown) song.pageData.toggleVideo();
+        else exitVideoFullscreen();
+    }
+    function toggleVideoFullscreen() { leaveVideo(); }
     function exitVideoFullscreen() {
         if(!videoFullscreen)return;
         videoFullscreen=false;revealVideoHud();
@@ -395,16 +406,10 @@ Item {
             && !videoHudHover.hovered && !root.focusInside(bar)
         onTriggered: if(root.videoFullscreen)root.videoHudVisible=false
     }
-    Shortcut {
-        sequence: "F"
-        enabled: root.visible && root.lifecycleActive && root.videoDisplayed
-            && !root.searchOpen && root.videoShortcutAllowed()
-        onActivated: root.toggleVideoFullscreen()
-    }
     Connections {
         target: root
         function onPageChanged(){root.pendingMixPlay=null;root.cancelPendingVideoOpen(true);if(root.page!=="song")root.exitVideoFullscreen();}
-        function onSearchOpenChanged(){if(root.searchOpen){root.cancelPendingVideoOpen(true);root.exitVideoFullscreen();}else if(root.videoDisplayed)root.revealVideoHud();}
+        function onSearchOpenChanged(){if(root.searchOpen){root.cancelPendingVideoOpen(true);root.exitVideoFullscreen();}else if(root.videoDisplayed)root.enterVideoFullscreen();}
         function onArtistSearchOpenChanged(){if(root.artistSearchOpen)root.cancelPendingVideoOpen(true);}
         function onVisibleChanged(){if(!root.visible)root.cancelPendingVideoOpen(true);}
         function onCanEnterVinylChanged(){if(!root.canEnterVinyl)root.cancelPendingVideoOpen(true);}
@@ -889,7 +894,7 @@ Item {
         if (albumSourcesOpen) return albumSources.item.requestEscape();
         if(pendingDiscoverItem) {root.cancelDiscoverItem();return true;}
         root.cancelPendingVideoOpen(true);
-        if(videoFullscreen){exitVideoFullscreen();return true;}
+        if(videoFullscreen){leaveVideo();return true;}
         if (openingAlbum) {
             const origin = pendingAlbumRoute;
             pendingAlbumRoute = null;
