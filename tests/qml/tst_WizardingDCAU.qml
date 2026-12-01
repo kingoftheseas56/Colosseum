@@ -50,14 +50,14 @@ Item {
         function test_sectionOrderAndLocalArt() {
             const sidebar = findChild(world, "wizardingIndexSidebar")
             const keys = ["television", "films", "comics", "soundtracks",
-                          "audiobooks", "behindTheScenes", "information"]
+                          "audiobooks", "seriesReels", "behindTheScenes", "information"]
             verify(!findChild(sidebar, "wizardingIndexRow_beyondAction"))
             for (const key of keys)
                 verify(!!findChild(sidebar, "wizardingIndexRow_" + key + "Action"), key)
             const cards = world.episodes.concat(world.films, world.comicWorks,
-                world.albums, world.recordings, ...world.behindTheScenesShelves.map(s => s.items))
+                world.albums, world.recordings, ...world.behindTheScenesShelves.map(s => s.items), ...world.seriesReels.map(s => s.items))
             compare(cards.length, new Set(cards.map(c => c.id)).size)
-            compare(world.albums.length, 18)
+            compare(world.albums.length, 17)
             for (const card of cards) {
                 if (!card.cover) continue
                 verify(String(card.cover).startsWith("file:"), card.title)
@@ -127,6 +127,26 @@ Item {
             future.triggered()
             compare(world.openShelf.items.length, 6)
             world.closeOverlay()
+        }
+        function test_manifestoReelsAndAlbums() {
+            const compilationIds = ["tt0177267", "tt0169590", "tt0231237", "tt4608596"]
+            compare(world.films.length, 6)
+            verify(world.films.every(work => !compilationIds.includes(work.id)))
+            const compilation = findChild(world, "wizardingSeriesReel_dcau-episode-compilations")
+            verify(!!compilation && compilation.visible && compilation.catalogueMode)
+            compare(compilation.stills.map(work => work.id), compilationIds)
+            const documentary = findChild(world, "wizardingDocumentaryReel_dcau-documentaries")
+            verify(!!documentary && documentary.visible && documentary.catalogueMode)
+            compare(documentary.stills.map(work => work.id), ["tt9555800", "tt13478014"])
+            verify(!findChild(world, "wizardingRow_dcau-documentaries"))
+            screen.clear()
+            for (const item of compilation.stills) compilation.frameRequested(item)
+            for (const item of documentary.stills) documentary.frameRequested(item)
+            compare(screen.count, 6)
+            compare(screen.signalArguments.map(args => args[0].id), compilationIds.concat(["tt9555800", "tt13478014"]))
+            verify(world.albumGroups.every(group => group.items.length > 0))
+            verify(world.albums.every(item => item.browseId !== "MPREb_E8uQpo4O9nA"))
+            screen.clear()
         }
         function test_catalogueRoutesAndBoundaries() {
             compare(world.episodeGroups.map(g => g.title), ["Gotham", "Metropolis", "Watchtower", "Future Gotham"])

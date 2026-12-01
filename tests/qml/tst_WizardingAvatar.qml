@@ -17,13 +17,14 @@ Item {
     SignalSpy { id: book; target: world; signalName: "bookRequested" }
     SignalSpy { id: audio; target: world; signalName: "audioRequested" }
     SignalSpy { id: comic; target: world; signalName: "comicsArchiveRequested" }
+    SignalSpy { id: trailer; target: world; signalName: "trailerRequested" }
     Component { id: imageProbe; Image { asynchronous: false } }
 
     TestCase {
         name: "WizardingAvatar"
         when: windowShown
 
-        function init() { screen.clear(); book.clear(); audio.clear(); comic.clear() }
+        function init() { screen.clear(); book.clear(); audio.clear(); comic.clear(); trailer.clear() }
 
         function test_rosterAndSectionOrder() {
             const entry = Roster.worldRoster().find(w => w.name === world.universeName)
@@ -57,14 +58,17 @@ Item {
                     ["679748378", "679751924", "679751992", "679751919"])
             verify(!findChild(novels, "wizardingRow_lost-scrolls"))
             verify(!!findChild(comics, "wizardingRow_adaptation-comics"))
-            const row = findChild(docs, "wizardingRow_behind-the-scenes")
-            verify(!!row && row.visible)
-            row.itemRequested(row.items[0])
-            compare(screen.signalArguments[0][0].id, "tt1900832")
+            verify(!findChild(docs, "wizardingRow_behind-the-scenes"))
+            const reel = findChild(docs, "wizardingDocumentaryReel_behind-the-scenes")
+            verify(!!reel && reel.visible && reel.catalogueMode)
+            compare(reel.stills.map(item => item.id), ["tt1900832", "tt1828167"])
+            for (const item of reel.stills) reel.frameRequested(item)
+            compare(screen.signalArguments.map(args => args[0].id), ["tt1900832", "tt1828167"])
         }
 
         function test_seasonRoutesKeepParentIds() {
-            verify(world.episodeGroups.length >= 2)
+            compare(world.episodeGroups.length, 2)
+            verify(world.episodes.every(item => !["tt35854736", "tt48498877"].includes(item.id)))
             compare(world.episodeGroups[0].items.length, 3)
             compare(world.episodeGroups[1].items.length, 4)
             for (const [g, i, id] of [[0, 1, "tt0417299"], [1, 3, "tt1695360"]]) {
@@ -154,6 +158,14 @@ Item {
             rack.itemRequested(rack.entries[0])
             compare(audio.signalArguments[0][0].browseId, "MPREb_SBEVwdiKioC")
             compare(world.feature.trailer, "nhdh962_ee0")
+            compare(world.featuredTrailers.map(item => item.videoId), ["nhdh962_ee0"])
+            const featured = findChild(world, "wizardingFeaturedSection")
+            const action = findChild(featured, "wizardingLatestTeaser")
+            verify(!!action && action.visible)
+            action.triggered()
+            compare(trailer.count, 1)
+            compare(trailer.signalArguments[0][0].videoId, "nhdh962_ee0")
+            compare(trailer.signalArguments[0][0].seriesId, "tt35854736")
         }
 
         function test_creditsSplitOriginalSeriesFromCatalogue() {

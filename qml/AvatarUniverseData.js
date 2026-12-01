@@ -8,6 +8,7 @@ var profile = {
     "screenLabel": "Animated Film",
     "informationStyle": "filmCredits",
     "order": ["television", "films", "liveAction", "comics", "novels", "audiobooks", "soundtracks", "behindTheScenes", "featured", "information"],
+    "featuredOnlySeriesIds": ["tt35854736", "tt48498877"],
     "episodeGroups": [
         {
             "title": "Aang",
@@ -233,17 +234,18 @@ var profile = {
     "behindTheScenesShelves": [
         {
             "key": "behind-the-scenes",
-            "title": "Behind the Scenes",
+            "title": "Documentaries",
             "items": [
                 {"id": "tt1900832", "medium": "screen", "title": "Avatar Spirits", "ratingSource": "Cinemeta", "type": "movie", "releaseInfo": "2010", "cover": "literary/avatar-the-last-airbender/screen-tt1900832.webp"},
                 {"id": "tt1828167", "medium": "screen", "title": "Discovering 'The Last Airbender'", "ratingSource": "Cinemeta", "type": "movie", "releaseInfo": "2010", "cover": ""}
             ]
         }
     ],
-    "feature": {
+    "features": [{
         "title": "Avatar: Seven Havens",
+        "seriesId": "tt35854736",
         "trailer": "nhdh962_ee0",
         "credit": "Paramount+",
         "cover": "literary/avatar-the-last-airbender/featured.webp"
-    }
+    }]
 };

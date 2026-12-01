@@ -47,6 +47,8 @@ FocusScope {
     signal seriesEntryRequested(var item)
 
     readonly property var profile: Literary.profiles[universeName] || null
+    readonly property bool dcauEditorial: universeName === "DC Animated Universe"
+    readonly property bool documentaryReels: dcauEditorial || universeName === "Avatar: The Last Airbender"
     readonly property bool filmCredits: profile?.informationStyle === "filmCredits"
     readonly property var informationData: Information.worlds[root.universeName] || null
     // a franchise may name its closing section (Dexter: "Written in Blood",
@@ -70,10 +72,14 @@ FocusScope {
     readonly property string televisionLabel: profile?.televisionLabel || qsTr("Animated Series")
     readonly property string carouselLabel: profile?.carouselLabel || qsTr("Series")
     readonly property string seriesReelLabel: wizardingEditorial ? qsTr("Specials & Documentaries")
-        : (profile?.seriesReelLabel || qsTr("Series Reels"))
+        : dcauEditorial ? qsTr("Episode Compilations") : (profile?.seriesReelLabel || qsTr("Series Reels"))
     readonly property string beyondLabel: profile?.remainingShelfLabel || qsTr("More Books")
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
-    readonly property var feature: profile ? profile.feature : Data.feature
+    readonly property var feature: profile ? (profile.features?.[0] || profile.feature) : Data.feature
+    readonly property var featuredTrailers: (profile?.features || []).filter(item => !!item.trailer).map(item => ({
+        videoId: item.trailer, title: item.title, cover: sagaAsset(item.cover),
+        credit: item.credit || "", releaseLabel: item.releaseLabel || "", seriesId: item.seriesId || ""
+    }))
     onUniverseNameChanged: audioGroupIndex = 0
     onProfileChanged: {
         albumGroupIndex = 0
@@ -91,14 +97,18 @@ FocusScope {
 
     readonly property url assetFolder: Qt.resolvedUrl("../assets/universes/wizarding-world/")
     readonly property var bookGroups: profile ? sagaGroups(profile.bookGroups) : []
-    readonly property var episodeGroups: profile?.episodeGroups ? sagaGroups(profile.episodeGroups) : []
+    readonly property var episodeGroups: profile?.episodeGroups ? nonEmptyRows(sagaGroups(profile.episodeGroups).map(group =>
+        Object.assign({}, group, { items: group.items.filter(item => !profile.featuredOnlySeriesIds?.includes(item.id)) }))) : []
     readonly property var seriesSlides: sagaEntries(profile?.seriesCarousel || []).map(reelEntry)
     readonly property var seriesReels: wizardingEditorial ? [
         { key: "specials", title: "", items: screens.filter(entry => entry.id !== feature.seriesId) }
-    ] : sagaGroups(profile?.seriesReels || []).concat(companionScreenReels)
+    ] : dcauEditorial ? sagaGroups(profile.screenGroups.filter(group => group.title === "Episode Compilations"))
+        .map(group => Object.assign({}, group, { key: "dcau-episode-compilations", title: "" }))
+        : sagaGroups(profile?.seriesReels || []).concat(companionScreenReels)
     readonly property var mangaShelves: sagaGroups(profile?.mangaShelves || []).concat(shelfRowsForMedium("manga"))
     readonly property var episodes: episodeGroups.reduce((works, group) => works.concat(group.items), [])
-    readonly property var screenGroups: profile ? sagaGroups(profile.screenGroups) : []
+    readonly property var screenGroups: profile ? sagaGroups(profile.screenGroups.filter(group =>
+        !dcauEditorial || group.title !== "Episode Compilations")) : []
     readonly property bool screenTabsEnabled: profile?.screenTabs === true && screenGroups.length > 1
     readonly property var liveActionGroups: sagaGroups(profile?.liveActionGroups || [])
     readonly property var liveAction: liveActionGroups.reduce((works, group) => works.concat(group.items), [])
@@ -112,7 +122,8 @@ FocusScope {
         : audioCompanionShelves.reduce((works, group) => works.concat(group.items), [])
     readonly property bool companionAudioActive: companionRecordings.length > 0 && audioGroupIndex === editions.length
     readonly property var displayedRecordings: companionAudioActive ? companionRecordings : narrated
-    readonly property var albumGroups: profile?.albumGroups ? sagaGroups(profile.albumGroups) : []
+    readonly property var albumGroups: profile?.albumGroups ? nonEmptyRows(sagaGroups(profile.albumGroups).map(group =>
+        Object.assign({}, group, { items: group.items.filter(item => !dcauEditorial || item.browseId !== "MPREb_E8uQpo4O9nA") }))) : []
     readonly property var additionalScores: wizardingEditorial ? music.filter(record => record.browseId)
         : profile ? additionalAlbumEntries() : []
     readonly property var soundtrackGroups: additionalScores.length
@@ -259,7 +270,8 @@ FocusScope {
     }
 
     function orderedProfileSections() {
-        const base = profile.order
+        const base = profile.order.slice()
+        if (dcauEditorial && !base.includes("seriesReels")) base.splice(base.indexOf("behindTheScenes"), 0, "seriesReels")
         // Rehome legacy shelves where the old group used to appear, unless the
         // franchise already has that medium explicitly placed in its index.
         const additions = ["comics", "manga", "seriesReels"].filter(key => !base.includes(key))
@@ -577,7 +589,7 @@ FocusScope {
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
             { key: "doubleBill", title: root.profile?.doubleBill?.indexTitle || "", iconPaths: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>', target: doubleBillSection },
             { key: "beyond", title: root.beyondLabel, iconText: "✦", target: beyondSection },
-            { key: "behindTheScenes", title: qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
+            { key: "behindTheScenes", title: root.documentaryReels ? qsTr("Documentaries") : qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
             { key: "gallery", title: qsTr("Gallery"), iconPaths: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-4 4 3 4-6 5 6"/>', target: gallerySection },
             { key: "information", title: root.informationTitle, iconPaths: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>', target: infoSection }
@@ -1344,13 +1356,25 @@ FocusScope {
                 width: parent.width
                 spacing: 28
                 Repeater {
-                    model: root.behindRows
+                    model: root.documentaryReels ? [] : root.behindRows
                     delegate: CatalogueRow {}
+                }
+                Repeater {
+                    model: root.documentaryReels ? root.behindRows : []
+                    delegate: TheatreStrip {
+                        required property var modelData
+                        objectName: "wizardingDocumentaryReel_" + modelData.key
+                        width: behindTheScenesSection.width
+                        catalogueMode: true
+                        heading: modelData.title
+                        stills: modelData.items.map(root.reelEntry)
+                        onFrameRequested: entry => root.activate(entry)
+                    }
                 }
             }
             Column {
                 id: featuredSection
-                readonly property bool available: !!root.feature?.trailer
+                readonly property bool available: root.featuredTrailers.length > 0 || !!root.feature?.trailer
                 visible: available
                 y: sections.offsetFor("featured")
                 objectName: "wizardingFeaturedSection"
@@ -1367,6 +1391,8 @@ FocusScope {
                     credit: root.profile ? (root.feature?.credit || "") : qsTr("HBO ORIGINAL SERIES")
                     releaseLabel: root.profile ? (root.feature?.releaseLabel || "") : qsTr("December 25, 2026")
                     playbackAvailable: root.musicAvailable
+                    trailers: root.featuredTrailers
+                    onFeaturedTrailerRequested: video => root.trailerRequested(video)
                     onTrailerRequested: root.trailerRequested({ videoId: root.feature.trailer,
                         title: featureCard.title, cover: String(featureCard.artwork || "") })
                 }
