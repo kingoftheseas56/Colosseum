@@ -14,6 +14,7 @@ Rectangle {
     required property url appleBooksMark
     required property url cinemetaMark
     property bool folioMode: false
+    property bool centeredQuote: false
     property string creator: ""
     property string sourceTitle: ""
     property string sourceUrl: ""
@@ -31,6 +32,11 @@ Rectangle {
     border.color: "#8a6e5e"
     color: "#5c4136"
     objectName: "wizardingInformationFolio"
+
+    FontLoader {
+        id: quoteFont
+        source: Qt.resolvedUrl("../assets/fonts/Literata-Italic.ttf")
+    }
 
     function htmlEscape(value) {
         return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -104,16 +110,33 @@ Rectangle {
                 lineHeight: 1.18
                 wrapMode: Text.WordWrap
             }
+            Text {
+                objectName: "wizardingFolioQuote"
+                visible: root.folioMode && root.centeredQuote
+                anchors.centerIn: parent
+                width: parent.width - 2 * root.inset
+                horizontalAlignment: Text.AlignHCenter
+                text: root.summary
+                textFormat: Text.PlainText
+                color: "#35241e"
+                font.family: quoteFont.status === FontLoader.Ready ? quoteFont.name : "Georgia"
+                font.italic: true
+                font.pixelSize: root.compact ? 29 : 35
+                lineHeight: 1.12
+                wrapMode: Text.WordWrap
+            }
             Column {
                 id: synopsisCopy
                 visible: root.folioMode
-                x: root.inset; y: root.inset
+                x: root.inset
+                y: root.centeredQuote ? parent.height - root.inset - height : root.inset
                 width: parent.width - 2 * x
                 spacing: root.compact ? 14 : 16
 
                 Text {
                     id: synopsisText
                     objectName: "wizardingSynopsisText"
+                    visible: !root.centeredQuote
                     width: parent.width
                     text: root.summary
                     textFormat: Text.PlainText

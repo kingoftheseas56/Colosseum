@@ -1238,6 +1238,7 @@ FocusScope {
                     compact: root.width <= 620
                     viewportWidth: root.width
                     folioMode: !!root.informationData
+                    centeredQuote: root.wizardingEditorial
                     creator: root.informationData?.creator || ""
                     sourceTitle: root.informationData?.sourceTitle || ""
                     sourceUrl: root.informationData?.sourceUrl || ""
