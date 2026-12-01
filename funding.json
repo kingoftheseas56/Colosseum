@@ -1,0 +1,65 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.0.json",
+  "version": "v1.1.0",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Hemanth Ganneni",
+    "email": "hemanthganneni@gmail.com",
+    "description": "Independent India-based maintainer of Colosseum, a free and open-source Qt/QML/C++ media application. I develop and maintain its application, catalogue infrastructure, first-party integrations and longer-term roadmap. This request supports twelve months of continued open development, independent testing and contributor participation.",
+    "webpageUrl": {
+      "url": "https://github.com/kingoftheseas56"
+    }
+  },
+  "projects": [
+    {
+      "guid": "colosseum",
+      "name": "Colosseum",
+      "description": "One media app for all art. Colosseum is an MIT-licensed application with dedicated worlds for films, television and anime (Theatre), manga and comics (Tankoban), books and audiobooks (Biblio), local media (Vault), curated franchise experiences (Universes), and music (Vinyl, introduced in the 1.6.0 development/release cycle). It uses a shared desktop-like Dock and session system, Grand Database catalogue infrastructure and first-party source adapters. It has published desktop and Android builds, including experimental Android TV support. Further development includes Feria Mode and Browser, Velarium, mobile experiences and long-term Linux-shell exploration (Arc 66). Funding sustains the existing project and advances these directions through public, reviewable work. Third-party content and data remain subject to their own terms.",
+      "webpageUrl": {
+        "url": "https://getcolosseum.world/"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/kingoftheseas56/Colosseum"
+      },
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "tags": [
+        "multimedia",
+        "desktop",
+        "qt",
+        "cpp",
+        "linux",
+        "android",
+        "manga",
+        "music",
+        "reader",
+        "open-source"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank-transfer",
+        "type": "bank",
+        "description": "Bank details can be provided privately to the grant administrator if approved. No account information is published here."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "colosseum-12-months",
+        "status": "active",
+        "name": "Colosseum 12-month development and maintainership grant",
+        "description": "12-month grant of INR 500,000 for continued public development and maintainership. Proposed budget: Maintainer stipend: INR 120,000; AI development subscriptions and credits: INR 72,000; Cloud hosting, APIs and CI/CD: INR 42,000; Paid testers and QA: INR 60,000; Targeted independent security reviews: INR 65,000; Cross-platform device access: INR 50,000; Universe researchers and curators: INR 36,000; External developer collaborators: INR 40,000; Code signing, licensing and distribution: INR 15,000. All expenditures subject to funder approval; in-kind support may reduce costs. Paid contributor and research assignments will have reviewable deliverables. Security spending is for scoped assessments, not a full application audit. Device access covers rental, borrowing, remote testing or necessary equipment. Milestones: (1) publish a supported-platform testing baseline, infrastructure inventory and prioritized security review scope; (2) publish initial paid QA results, catalogue research contributions, and accepted engineering improvements; (3) commission targeted independent security review and publish safe remediation status, further release testing and contributor outputs; (4) publish annual release and reliability evidence, completed paid assignments, remaining risks and budget reconciliation. At least one public community engagement per quarter. Aim for four documented release-testing rounds and at least four verified Universe research or curation contributions over the grant year. Work across worlds, catalogue infrastructure, Feria, Velarium, mobile and longer-term OS exploration can proceed concurrently; checkpoints measure evidence and outcomes rather than prescribing feature order. No completed browser or OS is promised. Paid influencer sponsorship is outside this request.",
+        "amount": 500000,
+        "currency": "INR",
+        "frequency": "one-time",
+        "channels": [
+          "bank-transfer"
+        ]
+      }
+    ]
+  }
+}
