@@ -163,7 +163,7 @@ Item {
     property string lastHudPlaybackOccurrence: ""
     readonly property var hudPendingSong: pendingDiscoverItem && pendingDiscoverItem.fromExplore
         && pendingDiscoverItem.action === "play" && pendingDiscoverItem.item.kind === "songs" ? pendingDiscoverItem.item : null
-    readonly property bool hudHasMedia: canEnterVinyl && (session.playingIndex >= 0 || !!hudPendingSong)
+    readonly property bool hudHasMedia: canEnterVinyl && !session.ephemeralTrailer && (session.playingIndex >= 0 || !!hudPendingSong)
     readonly property bool hudHasLoadedMedia: hudHasMedia && session.loaded
     onHudHasMediaChanged: if (!hudHasMedia) hudOpen = false
     onHudOpenChanged: if (!hudOpen) hudKeyboardFocusRequested = false
@@ -1036,7 +1036,7 @@ Item {
                 if (root.hudHasMedia && root.lifecycleActive && root.page !== "song") root.hudOpen = true;
             }
             if(root.canEnterVinyl && root.visible && root.lifecycleActive && !root.searchOpen
-                    && !root.artistSearchOpen && session.activeQueueRow && session.activeQueueRow.startWithVideo === true)
+                    && !root.artistSearchOpen && !session.ephemeralTrailer && session.activeQueueRow && session.activeQueueRow.startWithVideo === true)
                 root.pendingVideoOpen={context:root.videoOpenContextKey, startsPlayback:true};
             root.playbackRequested();
         }
@@ -1449,7 +1449,7 @@ Item {
             xScale: bar.slim ? 1 - bar.dockProgress * (1 - Math.min(1, 46 / Math.max(1, bar.width))) : 1
             yScale: xScale
         }
-        visible: root.canEnterVinyl && (!slim || (root.hudAtShell ? root.hudHasLoadedMedia : root.hudHasMedia))
+        visible: root.canEnterVinyl && !session.ephemeralTrailer && (!slim || (root.hudAtShell ? root.hudHasLoadedMedia : root.hudHasMedia))
             && opacity > 0.01
         opacity: slim ? 1 - dockProgress : root.videoFullscreen && root.videoDisplayed && !root.videoHudVisible ? 0 : 1
         enabled: visible && (!slim || root.hudOpen)

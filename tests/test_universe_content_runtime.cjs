@@ -218,13 +218,14 @@ queuedCalls.shift()();
 assert.equal(focusRestored, 1);
 // a trailer plays full screen over the Universe through Vinyl's video player, never in Vinyl
 const played = [];
+const ephemeralFlags = [];
 let cleared = 0;
 const surface = { name: 'trailer-surface' };
 shell.vinylEnabled = true;
 shell.vinylProfileActive = true;
 shell.universeLayer = { parkedForVinyl: false, item: null };
 shell.vinylWorld.trailerSurface = null;
-shell.vinylWorld.session = { playArtistVideo: (record, artist, id) => played.push(record), clearQueue: () => cleared++ };
+shell.vinylWorld.session = { playArtistVideo: (record, artist, id, ephemeral) => { played.push(record); ephemeralFlags.push(ephemeral); }, clearQueue: () => cleared++ };
 shell.vinylWorld.canEnterVinyl = true;
 shell.universeTrailer = { active: false, title: '', invoker: null, pending: null,
   get item() { return this.active ? { surface, takeKeyboardFocus() {} } : null } };
@@ -238,6 +239,7 @@ shell.closeUniverseTrailer();
 assert.equal(shell.universeTrailer.active, false);
 assert.equal(shell.vinylWorld.trailerSurface, null);
 assert.equal(cleared, 1, 'the clip leaves nothing queued in Vinyl');
+assert.deepEqual(ephemeralFlags, [true], 'the overlay explicitly borrows ephemeral playback');
 // Vinyl not built yet (it is not warmed at boot): the layer opens at once, Vinyl is built
 // hidden, and the clip starts when Vinyl is ready, without ever switching to it
 const world = shell.vinylWorld;
@@ -258,6 +260,7 @@ assert.equal(played.length, 2);
 assert.equal(world.trailerSurface, surface);
 shell.closeUniverseTrailer();
 assert.equal(cleared, 2);
+assert.deepEqual(ephemeralFlags, [true, true]);
 // closing before Vinyl was ready leaves Vinyl's queue alone
 shell.vinylWorld = null;
 shell.openUniverseTrailer({videoId: 'UrJmNU1GeMg', title: 'again'});

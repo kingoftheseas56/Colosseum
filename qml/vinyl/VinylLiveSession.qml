@@ -14,6 +14,9 @@ Item {
     property var emptyEdition: ({id:"", name:"", title:"", artist:"", artists:[], artistIds:[], year:"", cover:"", about:"", discs:[[]], credits:[]})
     property var shownEdition: emptyEdition
     readonly property var activeQueueRow: queueIndex>=0 && queueIndex<queue.length ? queue[queueIndex] : null
+    // A Universe overlay borrows the video player, not Vinyl listening state.
+    readonly property bool ephemeralTrailer: !!activeQueueRow && activeQueueRow.ephemeralTrailer === true
+    readonly property bool musicPlaying: !ephemeralTrailer && !paused && sourceState === "playing"
     readonly property var playingEdition: activeQueueRow ? activeQueueRow.edition : emptyEdition
     readonly property string shownEditionId: shownEdition.id
     readonly property string shownAlbumId: shownEdition.albumId || shownEdition.id
@@ -382,7 +385,7 @@ Item {
         sink: root.activityEnabled ? root.activitySink : null
     }
     function activityBegin() {
-        if(activityActive || !activityEnabled || !loaded || !player || playingIndex<0) return;
+        if(ephemeralTrailer || activityActive || !activityEnabled || !loaded || !player || playingIndex<0) return;
         try {
             if(!activitySink.newSessionId) return;
             var row=queue[queueIndex];if(!row) return;
@@ -411,7 +414,7 @@ Item {
         } catch(failure) {console.warn("Vinyl Activity begin",failure);activityActive=false;}
     }
     function activitySample(consuming) {
-        if(!profileActive || shuttingDown || !player || !loaded) return;
+        if(ephemeralTrailer || !profileActive || shuttingDown || !player || !loaded) return;
         var advancing=!seekPending && sourceState==="playing" && (consuming===undefined ? !paused : consuming);
         try {
             var qualified=backend.qualifyListeningSample(advancing);
@@ -1033,7 +1036,7 @@ Item {
         if(!rows.length){browseError="No available songs could be played.";return;}
         manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rows,0,!!shuffleOrder);snapshot();
     }
-    function playArtistVideo(record, artistName, artistId) {
+    function playArtistVideo(record, artistName, artistId, ephemeralTrailer) {
         if(shuttingDown || !profileActive) return;
         const videoId=String(record.videoId || "");
         const unavailable=qsTr("This video could not be played.");
@@ -1051,6 +1054,7 @@ Item {
         const row=albumTrackRow(album,0);
         if(!row) {browseError=unavailable;return;}
         row.startWithVideo=true;
+        if(ephemeralTrailer===true)row.ephemeralTrailer=true;
         manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource([row]);browseError="";
         if(backend.replaceRows([row],0,false))snapshot();
         else browseError=unavailable;
@@ -1191,6 +1195,8 @@ Item {
     property string continueCheckpointKey: ""
     function snapshot(allowEmpty) {
         if(resetting || shuttingDown || !profileActive || !progressStore) return;
+        // Never persist a borrowed trailer, including in a full-queue checkpoint.
+        if(queue.some(row=>row.ephemeralTrailer===true)) return;
         // Startup, deferred/failed restore and lifecycle callbacks do not own an empty
         // checkpoint. Only explicit queue removal may replace the durable session with one.
         if(!queue.length && allowEmpty!==true) return;

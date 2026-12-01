@@ -700,7 +700,7 @@ Item {
     }
     // Only this cheap boolean observes the clock. Shelf projection changes at
     // the same unfinished boundary, rather than rebuilding at every position tick.
-    readonly property bool playbackUnfinished: session.sourceState!=="ended"
+    readonly property bool playbackUnfinished: !session.ephemeralTrailer && session.sourceState!=="ended"
         && (!(session.duration>0) || session.position<session.duration-0.5)
     function mixesFirst(items) {
         return items.filter(item => item.kind === "mixes").concat(items.filter(item => item.kind !== "mixes"));
@@ -733,7 +733,7 @@ Item {
             progress:fraction<0 ? -1 : album ? (index+fraction)/total : fraction};
     }
     readonly property var continueListeningRow: {
-        var continuing=[],active=session.activeQueueRow;
+        var continuing=[],active=session.ephemeralTrailer ? null : session.activeQueueRow;
         if(session.profileActive===false || session.shuttingDown || !canEnterVinyl)
             return {key:"continue-listening",title:qsTr("Continue listening"),kind:"resume",items:[]};
         if(active && playbackUnfinished) {

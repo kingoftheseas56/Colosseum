@@ -3227,7 +3227,7 @@ Window {
         if (!video || !universeTrailer.active || !win.vinylWorld || !win.vinylWorld.canEnterVinyl) return
         universeTrailer.pending = null
         win.vinylWorld.trailerSurface = universeTrailer.item.surface
-        win.vinylWorld.session.playArtistVideo(video, "", "")
+        win.vinylWorld.session.playArtistVideo(video, "", "", true)
         // a freshly built Vinyl world may have taken focus; Back/Esc stay with the trailer
         universeTrailer.item.takeKeyboardFocus()
     }
@@ -7698,8 +7698,7 @@ Window {
         }
         vinylHudAvailable: !!win.vinylWorld && win.vinylWorld.hudHasLoadedMedia
         vinylHudOpen: !!win.vinylWorld && win.vinylWorld.hudOpen
-        vinylPlaying: !!win.vinylWorld && !win.vinylWorld.session.paused
-            && win.vinylWorld.session.sourceState === "playing"
+        vinylPlaying: !!win.vinylWorld && win.vinylWorld.session.musicPlaying
         vinylHasMedia: vinylHudAvailable
         onVinylHudClicked: viaPointer => {
             const item = win.vinylWorld // The keep-alive Vinyl worldLoader's item.
