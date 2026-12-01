@@ -665,7 +665,11 @@ Item {
                         if (!card || !card.visible || card.width <= 0) return false
                         const left = card.mapToItem(comicsSection, 0, 0).x
                         const right = card.mapToItem(comicsSection, card.width, 0).x
-                        return left >= -12 && right <= comicsSection.width + 12
+                        const center = flow.mapToItem(comicsSection, flow.width / 2, 0).x
+                        return card.label === String(i + 1)
+                            && String(card.cover) === String(flow.volumes[i].cover)
+                            && left >= -12 && right <= comicsSection.width + 12
+                            && Math.abs((left + right) / 2 - center) <= 1
                     }, 15000, "centered flow card " + i)
                 }
                 const every = world.books.concat(world.films, world.recordings, world.albums, world.comicWorks,
