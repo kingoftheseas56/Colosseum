@@ -32,9 +32,28 @@ Item {
         name: "WizardingWorld"
         when: windowShown
 
+        function verifyAdjacentBooks(baseId, alternateIds) {
+            const group = world.libraryCategories.find(category => category.books.some(book => book.id === baseId))
+            verify(group, "Missing book " + baseId)
+            const first = group.books.findIndex(book => book.id === baseId)
+            compare(group.books.slice(first + 1, first + 1 + alternateIds.length).map(book => book.id), alternateIds)
+            for (let i = 0; i < alternateIds.length; ++i) {
+                books.clear()
+                world.activate(group.books[first + 1 + i].entry)
+                compare(books.count, 1)
+                compare(books.signalArguments[0][0].id, alternateIds[i])
+            }
+        }
+
         function test_catalogueCoverageAndOrdering() {
             world.universeName = "Harry Potter"
             compare(world.books.length, 43)
+            compare(findChild(world, "wizardingBooksHeading").text, "Books")
+            compare(world.libraryBookCount, 43)
+            compare(world.libraryCategories.map(group => group.title),
+                ["The novels", "The Stage Play & Screenplays", "Hogwarts Library & Lore",
+                 "Reference & Companion Books", "Harry Potter Film Vault", "Pocket Potters"])
+            compare(world.libraryCategories.map(group => group.books.length), [7, 4, 4, 7, 12, 9])
             compare(world.novels.length, 7)
             compare(world.films.length + world.screens.length, 19)
             compare(world.recordings.length, 33)
@@ -264,9 +283,28 @@ Item {
                 compare(picker.current.text, "Rob Inglis")
                 verify(rack.entries.length > 0)
                 verify(rack.entries.every(item => item.editionKeys.includes("Rob Inglis")))
+                compare(world.libraryBookCount, 32)
+                verify(!world.libraryCategories.some(group => group.title === "Illustrated editions"))
+                verifyAdjacentBooks("1602694961", ["1602733630", "6446484137", "6782001013"])
+                verifyAdjacentBooks("1602695461", ["1602728897"])
+                verifyAdjacentBooks("1602671153", ["1617787445"])
                 const soundtrack = findChild(world, "wizardingSoundtrackRack")
-                findChild(world, "wizardingAlbumSeries_1").triggered()
-                compare(soundtrack.entries.map(item => item.id), world.shelves.find(shelf => shelf.key === "score-releases").items.map(item => item.id))
+                compare(world.soundtrackGroups.map(group => group.title),
+                    ["The Lord of the Rings", "The Hobbit", "The Rings of Power", "Animated films"])
+                compare(world.soundtrackGroups.map(group => group.items.length), [6, 3, 19, 2])
+                compare(world.albums.length, 30)
+                compare(new Set(world.albums.map(item => item.id)).size, 30)
+                compare(world.additionalScores.length, 0)
+                for (let i = 0; i < 4; ++i) {
+                    findChild(world, "wizardingAlbumSeries_" + i).triggered()
+                    compare(soundtrack.entries.map(item => item.id),
+                        world.soundtrackGroups[i].items.map(item => item.id))
+                    verify(soundtrack.entries.every(item => item.browseId.startsWith("MPREb_") && !item.videoId))
+                    audio.clear()
+                    soundtrack.itemRequested(soundtrack.entries[0])
+                    compare(audio.signalArguments[0][0].browseId, soundtrack.entries[0].browseId)
+                }
+                verify(world.soundtrackGroups[2].items.some(item => item.browseId === "MPREb_GVhPwKRN0j2"))
                 const bill = findChild(world, "wizardingTwoTitleBill")
                 compare(bill.billTitle, "Two Roads Through Middle-earth")
                 compare(bill.films.map(item => item.sign), ["Graphic Novel", "Upcoming Film"])
@@ -565,6 +603,18 @@ Item {
                 verify(!world.libraryCategories.some(category => category.books.some(book => book.entry.id === "486493512")))
                 verify(!world.additionalScores.some(album => album.id === "MPREb_cfCCbsWl0A6"))
                 compare(world.informationTitle, "Slough House")
+                const index = findChild(world, "wizardingIndexSidebar")
+                compare(index.rows.slice(0, 3).map(row => row.key), ["films", "novels", "soundtracks"])
+                compare(world.libraryBookCount, 20)
+                verify(!world.libraryCategories.some(group => group.title === "Other editions"))
+                verifyAdjacentBooks("6443129009", ["6758462894"])
+                const soundtrack = findChild(world, "wizardingSoundtrackRack")
+                compare(soundtrack.entries.map(item => item.browseId),
+                    ["MPREb_jPJ7Zg8S6t5", "MPREb_ivNnFCaBotr", "MPREb_Qw0BgKnWBld"])
+                verify(soundtrack.entries.every(item => !item.videoId))
+                audio.clear()
+                soundtrack.itemRequested(soundtrack.entries[0])
+                compare(audio.signalArguments[0][0].browseId, "MPREb_jPJ7Zg8S6t5")
                 verify(!world.seriesReels.some(reel => reel.items.some(item => item.seriesId === "tt32132630")))
                 const earlier = world.narrated.find(entry => entry.workId === "slow-horses")
                 compare(earlier.recordingId, "gerard-doyle-2017")
@@ -592,7 +642,18 @@ Item {
                 compare(world.screenLabel, "TV Shows")
                 compare(world.seriesReelLabel, "Specials & Documentaries")
                 compare(world.books.map(book => book.id),
-                        ["419935229", "419935303", "419935315", "419935414", "424007351"])
+                    ["419935229", "1155737033", "1121003099",
+                     "419935303", "1155737515", "1453312287",
+                     "419935315", "1155737622", "1498368639",
+                     "419935414", "1155737938", "6741528784",
+                     "424007351", "1155737979"])
+                compare(world.libraryBookCount, 29)
+                verify(!world.libraryCategories.some(group => group.title === "Other editions"))
+                verifyAdjacentBooks("419935229", ["1155737033", "1121003099"])
+                verifyAdjacentBooks("419935303", ["1155737515", "1453312287"])
+                verifyAdjacentBooks("419935315", ["1155737622", "1498368639"])
+                verifyAdjacentBooks("419935414", ["1155737938", "6741528784"])
+                verifyAdjacentBooks("424007351", ["1155737979"])
                 compare(world.screenGroups.map(group => group.items.length), [8, 3, 1])
                 compare(world.screenGroups.map(group => group.items[0].seriesId),
                         ["tt0944947", "tt11198330", "tt27497448"])
