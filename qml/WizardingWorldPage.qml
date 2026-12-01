@@ -212,7 +212,7 @@ FocusScope {
     readonly property var shelves: profile ? sagaGroups(profile.shelves) : [
         { key: "scripts", title: qsTr("The Stage Play & Screenplays"), items: bookGroup("scripts") },
         { key: "lore", title: qsTr("Hogwarts Library & Lore"), items: bookGroup("lore") },
-        { key: "reference", title: qsTr("Companion Books"), items: bookGroup("reference") },
+        { key: "reference", title: qsTr("Reference & Companion Books"), items: bookGroup("reference") },
         { key: "filmVault", title: qsTr("Harry Potter Film Vault"), items: bookGroup("filmVault") },
         { key: "pocketPotters", title: qsTr("Pocket Potters"), items: bookGroup("pocketPotters") },
         { key: "screens", title: qsTr("Series & Screen Specials"), items: screens },
@@ -734,7 +734,10 @@ FocusScope {
                     }
                 }
                 Item { visible: !root.profile; width: 1; height: Math.min(34, Math.max(18, root.width * 0.0235)) }
-                SectionHeading { text: root.profile ? qsTr("Books") : qsTr("The novels") }
+                SectionHeading {
+                    objectName: "wizardingBooksHeading"
+                    text: root.profile || root.desktopLibrary ? qsTr("Books") : qsTr("The novels")
+                }
                 Item { width: 1; height: 20 }
                 Loader {
                     id: libraryLoader
