@@ -123,16 +123,17 @@ TestCase {
         verify(!overflow || !overflow.visible, "An overflow button must not replace the window controls");
         verify(!bar.menuOpen);
         compare(countVisible(runtime, ["vinylArtistMoreButton"]), 0);
-        compare(countVisible(runtime, ["titleBarSearch", "vinylArtistSearchButton"]), 1);
+        // Detail pages carry no search; it lives on the world home tabs (Hemanth 2026-12-01).
+        compare(countVisible(runtime, ["titleBarSearch", "vinylArtistSearchButton"]), 0);
         const search = findChild(bar, "titleBarSearch");
-        verify(search && search.visible);
+        verify(!search || !search.visible);
         // Default TheatreSeries uses a 22 px SVG inside a 22 px item, with 20 px gaps.
         const controls = [
             ["Minimize", "minimize.svg", "minimizeClicked"],
             ["Fullscreen", "fullscreen-exit.svg", "fullscreenClicked"],
             ["Quit", "power.svg", "powerClicked"]
         ];
-        let lastX = search.mapToItem(bar, search.width, 0).x;
+        let lastX = bar.backItem.mapToItem(bar, bar.backItem.width, 0).x;
         for (const [name, glyph, signal] of controls) {
             const control = findChild(bar, "titleBarWindow" + name);
             verify(control && control.visible && control.enabled, name);
@@ -152,8 +153,6 @@ TestCase {
             mouseClick(control);
             compare(windowActionSpy.count, 1, signal);
         }
-        mouseClick(search);
-        tryCompare(runtime, "searchOpen", true);
     }
     function test_albumLoadsSilentlyAndFailureLeavesTheRouteAlone() {
         const source = prepareDetailRuntime();

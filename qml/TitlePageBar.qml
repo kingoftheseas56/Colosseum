@@ -3,7 +3,8 @@ pragma ComponentBehavior: Bound
 // docs/superpowers/specs/2026-09-24-colosseum-world-feel-design.md, "The shared frame").
 //
 // Left: a Back pill that names where Back goes. No world pills (removed 2026-09-28 at Hemanth's
-// call; the worlds keep theirs in TopBar). Right: search and ONE system menu (minimize /
+// call; the worlds keep theirs in TopBar). No search either: search lives on the world home tabs
+// only, never on a detail page (Hemanth 2026-12-01). Right: ONE system menu (minimize /
 // fullscreen / quit) so the window
 // controls stop sitting in the focus path, and Quit asks before it closes the app.
 //
@@ -19,7 +20,7 @@ Item {
     property string backLabel: "Back"         // destination-aware ("Theatre", "Search", "Magic")
     property string backObjectName: ""        // keeps each page's historical Back automation name
     property bool solid: false                // true once the page has scrolled under the bar
-    property bool searchVisible: true
+    property bool searchVisible: false
     property bool inlineWindowControls: false
     readonly property bool menuOpen: systemMenu.visible
     readonly property Item backItem: backAction

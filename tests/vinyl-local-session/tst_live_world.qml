@@ -114,7 +114,7 @@ TestCase {
     function test_artistSearchPopup(data){
         host.width=data.width;world.width=data.width;seed(3);world.showArtist("Local Artist");
         host.requestActivate();tryCompare(host,"active",true);
-        var page=item("vinylArtistPage"),origin=findChild(world.detailTitleBar,"titleBarSearch");
+        var page=item("vinylArtistPage"),origin=world.detailTitleBar.backItem;
         verify(!item("vinylArtistSearchButton").visible);
         // Exercise the standalone popup directly; the hosted room only exposes global search.
         origin.forceActiveFocus(Qt.TabFocusReason);
@@ -272,10 +272,7 @@ TestCase {
         tryCompare(artistBar, "solid", true);
         verify(!findChild(artistBar, "titleBarSystemMenu").visible);
         verify(findChild(artistBar, "titleBarWindowMinimize").visible);
-        mouseClick(findChild(artistBar, "titleBarSearch"));
-        tryCompare(world, "searchOpen", true);
-        world.closeSearch();
-        tryCompare(world, "searchOpen", false);
+        verify(!findChild(artistBar, "titleBarSearch").visible, "Detail pages carry no search");
         mouseClick(artistBar.backItem);
         compare(world.page, "library");
         verify(item("vinylTopBar").visible);
