@@ -492,8 +492,8 @@ void VaultLibrary::tryAutoIdentifyGroup(const QString& groupKey, bool standalone
     if (!m_identifier->shouldAutoIdentify(rows))
         return;
     const auto match = m_identifier->matchGroup(groupKey);
-    if (match.adopted && std::any_of(rows.cbegin(), rows.cend(), [&match](const auto& row) {
-            return row.identityId != match.sourceId;
+    if (match.adopted && std::any_of(rows.cbegin(), rows.cend(), [this, &match](const auto& row) {
+            return row.identityId != match.sourceId || !m_identifier->hasCatalogueIdentity(row);
         }))
         m_identifier->applyGroup(groupKey, match);
     else if (match.candidateCount > 1)

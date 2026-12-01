@@ -18,6 +18,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -32,15 +33,20 @@ BiblioWork work(const QString &id, const QString &title = QStringLiteral("The Ex
     return w;
 }
 
-BiblioCatalogSnapshot snapshot(const QList<BiblioWork> &works)
+BiblioCatalogSnapshot snapshot(const QList<BiblioWork> &works, bool appleBacked = false)
 {
     BiblioCatalogSnapshot s;
     s.capturedAt = QDateTime::currentDateTimeUtc();
     s.works = works;
-    for (const auto &w : works)
+    for (const auto &w : works) {
         s.sources.append({w.canonicalId, {QStringLiteral("title"),
             QStringLiteral("openlibrary"), QStringLiteral("/works/") + w.canonicalId,
             s.capturedAt}});
+        if (appleBacked)
+            s.sources.append({w.canonicalId, {QStringLiteral("appleEdition"),
+                QStringLiteral("apple"), QStringLiteral("apple:") + QString::number(s.sources.size()),
+                s.capturedAt}});
+    }
     return s;
 }
 
@@ -163,7 +169,7 @@ private slots:
     void migratedSplitConvergence_data();
     void migratedSplitConvergence();
     void contextSiblingCopies();
-    void epubConflictAndFallback();
+    void epubConflictAndMissingProviderAbstain();
     void liveReplay();
     void surnameSourceContradiction();
     void decidedRules_data();
@@ -174,6 +180,7 @@ private slots:
     void onlineLookup();
     void onlineOfflineRetries();
     void onlineVaultAdoptionAndRescan();
+    void legacyAgreementAddsAppleProofWithoutChangingWorkId();
     void personalPdfsNeverGoOnline();
     void exactPairCountsWorksAndCarriesProvenance();
     void distinctWorksStayAmbiguous();
@@ -275,9 +282,15 @@ void VaultBookIdentityTest::librarySiblingPreference()
     epub.metadataSource = "EPUB"; epub.embeddedTitle = embedded; epub.author = "George R. R. Martin";
     auto mobi = book("mobi", title + " - George R. R. Martin.mobi");
     mobi.identityId = "biblio:X"; mobi.identityTitle = title; mobi.identitySource = "BIBLIO"; mobi.identityState = "adopted";
+    mobi.identityWorld = "Biblio";
     QVERIFY(index.publish({epub, mobi}));
+    BiblioCatalogStore store; QVERIFY(store.open(d.filePath("catalog.sqlite")));
+    QVERIFY(store.publish(snapshot({work("X", title, "George R. R. Martin"),
+                                    work("Y", title, "George R. R. Martin")}, true)));
     QObject owner; VaultIdentifier identifier(&index, nullptr, nullptr, nullptr); int calls = 0;
-    identifier.setBookCatalogLookup(&owner, [&calls](const QString&, const QString&) { ++calls; return BiblioIdentityLookup{}; },
+    identifier.setBookCatalogLookup(&owner, [&store](const QString& title, const QString& author) {
+        return store.exactWorkMatches(title, author);
+    },
         [&calls](const QString&, const QString&, const QString&) { ++calls; return BiblioIdentityLookup{}; });
     const auto match = identifier.matchGroup(epub.groupKey);
     QVERIFY2(match.adopted, qPrintable(match.bookLookupReason)); QCOMPARE(match.sourceId, QString("biblio:X")); QCOMPARE(calls, 0);
@@ -285,6 +298,7 @@ void VaultBookIdentityTest::librarySiblingPreference()
     // A second, genuinely distinct identity must not be silently selected.
     auto pdf = book("pdf", title + " - George RR Martin.pdf");
     pdf.identityId = "biblio:Y"; pdf.identityTitle = title; pdf.identitySource = "BIBLIO";
+    pdf.identityWorld = "Biblio";
     QVERIFY(index.upsertMany({epub, pdf}));
     const auto ambiguous = identifier.matchGroup(epub.groupKey);
     QVERIFY(!ambiguous.adopted); QCOMPARE(ambiguous.candidateCount, 2); QCOMPARE(calls, 0);
@@ -302,8 +316,13 @@ void VaultBookIdentityTest::contextSiblingCopies()
         QTemporaryDir d; VaultIndex index(d.filePath("index.sqlite"));
         auto epub = book("epub", c[0]); epub.metadataSource = "EPUB"; epub.embeddedTitle = c[1]; epub.author = c[2];
         auto mobi = book("mobi", c[4]); mobi.identityId = "biblio:X"; mobi.identitySource = "BIBLIO"; mobi.identityTitle = c[3];
+        mobi.identityWorld = "Biblio";
         QVERIFY(index.publish({epub,mobi}));
+        BiblioCatalogStore store; QVERIFY(store.open(d.filePath("catalog.sqlite")));
+        QVERIFY(store.publish(snapshot({work("X", c[3], c[2])}, true)));
+        QObject owner;
         VaultIdentifier identifier(&index,nullptr,nullptr,nullptr);
+        wire(identifier, owner, store);
         const auto match = identifier.matchGroup(epub.groupKey);
         QVERIFY2(match.adopted && match.sourceId == "biblio:X", qPrintable(c[0] + ": " + match.bookLookupReason));
     }
@@ -313,9 +332,9 @@ void VaultBookIdentityTest::migratedSplitConvergence_data()
 {
     QTest::addColumn<QString>("shape");
     QTest::addColumn<int>("changes");
-    QTest::newRow("live-openlibrary-no-receipt") << "live" << 1;
+    QTest::newRow("verified-online-to-snapshot") << "live" << 1;
     QTest::newRow("manual") << "manual" << 0;
-    QTest::newRow("unknown-provenance") << "unknown" << 0;
+    QTest::newRow("unknown-provenance-can-recover") << "unknown" << 1;
     QTest::newRow("other-source") << "other" << 0;
     QTest::newRow("two-snapshots") << "ambiguous" << 0;
     QTest::newRow("online-majority") << "majority" << 1;
@@ -331,17 +350,21 @@ void VaultBookIdentityTest::migratedSplitConvergence()
     original.identityId = "epub:" + original.id; original.identitySource = "EPUB"; original.progressed = true;
     QFETCH(QString, shape); QFETCH(int, changes);
     BiblioCatalogStore store; QVERIFY(store.open(d.filePath("catalog.sqlite")));
+    QVERIFY(store.publish(snapshot({work("ta-feast", original.embeddedTitle, original.author),
+                                    work("ta-other", original.embeddedTitle, original.author)}, true)));
     auto online = [&](QString id) {
         return BiblioIdentityCandidate{id, "A Feast for Crows", "George R. R. Martin", {},
-            {{"title", "openlibrary", id.mid(QString("user:openlibrary:").size()), QDateTime::currentDateTimeUtc()}}};
+            {{"title", "openlibrary", id.mid(QString("user:openlibrary:").size()), QDateTime::currentDateTimeUtc()},
+             {"appleEdition", "apple", "apple:1234", QDateTime::currentDateTimeUtc()}}};
     };
     const QString onlineId = "user:openlibrary:/works/OL257948W";
     if (shape != "unknown") QVERIFY(store.retainVaultWork(online(onlineId)));
     auto migrated = original; migrated.identityId = "biblio:" + onlineId; migrated.identitySource = "BIBLIO";
     migrated.identityState = "adopted"; migrated.identityTitle = original.embeddedTitle;
+    migrated.identityWorld = "Biblio";
     auto sibling = book("mobi", "A Feast for Crows - George RR Martin.mobi");
     sibling.identityId = "biblio:ta-feast"; sibling.identityTitle = original.embeddedTitle; sibling.identitySource = "BIBLIO";
-    sibling.identityState = "adopted";
+    sibling.identityState = "adopted"; sibling.identityWorld = "Biblio";
     auto protectedRow = migrated; protectedRow.id = "old"; protectedRow.path += ".old"; protectedRow.groupKey = protectedRow.path;
     protectedRow.identityTitle = protectedRow.embeddedTitle = "An Older Work";
     auto pdf = sibling; pdf.id = "pdf"; pdf.path += ".pdf"; pdf.groupKey = pdf.path;
@@ -385,7 +408,7 @@ void VaultBookIdentityTest::epubSharedWorkAndProgress()
     QTemporaryDir d;
     BiblioCatalogStore store;
     QVERIFY(store.open(d.filePath("catalog.sqlite")));
-    QVERIFY(store.publish(snapshot({work("example")})));
+    QVERIFY(store.publish(snapshot({work("example")}, true)));
     VaultIndex index(d.filePath("index.sqlite"));
     auto epub = book("epub", "The Example - Jane A. Writer.epub");
     epub.metadataSource = "EPUB"; epub.embeddedTitle = "The Example"; epub.author = "Jane A. Writer";
@@ -415,7 +438,7 @@ void VaultBookIdentityTest::epubSharedWorkAndProgress()
     QCOMPARE(identifier.autoIdentifyExisting(), 0);
 }
 
-void VaultBookIdentityTest::epubConflictAndFallback()
+void VaultBookIdentityTest::epubConflictAndMissingProviderAbstain()
 {
     QTemporaryDir d;
     VaultIndex index(d.filePath("index.sqlite"));
@@ -433,22 +456,17 @@ void VaultBookIdentityTest::epubConflictAndFallback()
     epub.realName = "The Example - Jane A. Writer.epub";
     QVERIFY(index.upsertMany({epub}));
     match = identifier.matchGroup(epub.groupKey);
-    QVERIFY(match.adopted); QCOMPARE(match.sourceId, "epub:" + epub.id);
-    QVERIFY(identifier.applyGroup(epub.groupKey, match));
-    identifier.autoIdentifyExisting(); const int once = calls;
-    identifier.autoIdentifyExisting(); QCOMPARE(calls, once);
-    auto changed = index.rowsForGroup(epub.groupKey).first();
-    ++changed.mtimeMs; QVERIFY(index.upsertMany({changed}));
-    identifier.autoIdentifyExisting(); QCOMPARE(calls, once + 1);
-    const int afterEvidence = calls;
-    for (const QString& source : {QString("BIBLIO"), QString("OTHER"), QString("EPUB")}) {
+    QVERIFY(!match.adopted);
+    QCOMPARE(match.bookLookupReason, QStringLiteral("no-exact-work"));
+    QCOMPARE(calls, 1);
+    for (const QString& source : {QString("OTHER"), QString("EPUB")}) {
         epub.identityId = source == "EPUB" ? "epub:chosen" : source.toLower() + ":chosen";
         epub.identitySource = source; epub.identityState = source == "EPUB" ? "manual" : "adopted";
         QVERIFY(index.upsertMany({epub}));
-        identifier.autoIdentifyExisting();
+        QCOMPARE(identifier.autoIdentifyExisting(), 0);
         QCOMPARE(index.rowsForGroup(epub.groupKey).first().identityId, epub.identityId);
     }
-    QCOMPARE(calls, afterEvidence);
+    QCOMPARE(calls, 1);
 }
 
 void VaultBookIdentityTest::liveReplay()
@@ -640,8 +658,7 @@ void VaultBookIdentityTest::generalizedDecoration()
     const auto path = dir.filePath("books.sqlite");
     BiblioCatalog catalog(path, &transport);
     QSignalSpy done(&catalog, &BiblioCatalog::vaultLookupFinished);
-    // Exercise catalogue matching with the filename's title/context. EPUB's
-    // separate embedded-metadata adoption contract remains unchanged.
+    // Exercise catalogue matching using the filename's title and series context.
     const auto filenameTitle = QFileInfo(filename).completeBaseName().section(" - ",0,-2);
     catalog.onlineWorkMatches(title,author,filenameTitle);
     QTRY_COMPARE(done.size(),1);
@@ -772,6 +789,55 @@ void VaultBookIdentityTest::onlineVaultAdoptionAndRescan()
         return catalog.exactWorkMatches(t,a);
     });
     QCOMPARE(rescan.autoIdentifyExisting(), 1);
+    QCOMPARE(transport.calls, 2);
+}
+
+void VaultBookIdentityTest::legacyAgreementAddsAppleProofWithoutChangingWorkId()
+{
+    QTemporaryDir dir;
+    BookFakeTransport transport;
+    transport.ol = R"({"docs":[{"key":"/works/OL1W","title":"The Example","author_name":["Jane A. Writer"]}]})";
+    const auto catPath = dir.filePath(QStringLiteral("books.sqlite"));
+    const auto id = QStringLiteral("user:openlibrary:/works/OL1W");
+    {
+        BiblioCatalogStore store;
+        QVERIFY(store.open(catPath));
+        QVERIFY(store.publish(snapshot({work(QStringLiteral("unrelated"), QStringLiteral("Unrelated"))})));
+        QVERIFY(store.retainVaultWork({id, QStringLiteral("The Example"), QStringLiteral("Jane A. Writer"), {},
+            {{QStringLiteral("title"), QStringLiteral("openlibrary"), QStringLiteral("/works/OL1W"),
+              QDateTime::currentDateTimeUtc()}}}));
+    }
+    BiblioCatalog catalog(catPath, &transport);
+    VaultIndex index(dir.filePath(QStringLiteral("vault.sqlite")));
+    VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
+    identifier.setBookCatalogLookup(&catalog,
+        [&catalog](const QString& title, const QString& author) { return catalog.exactWorkMatches(title, author); },
+        [&catalog](const QString& title, const QString& author, const QString& file) {
+            return catalog.onlineWorkMatches(title, author, file);
+        }, [&catalog](const BiblioIdentityCandidate& candidate) { return catalog.retainVaultWork(candidate); });
+    connect(&catalog, &BiblioCatalog::vaultLookupFinished, &identifier, &VaultIdentifier::retryBookCatalog);
+    auto row = book(QStringLiteral("vault:legacy-agreement"), QStringLiteral("The Example - Jane A. Writer.mobi"));
+    row.identityId = QStringLiteral("biblio:") + id;
+    row.identityState = QStringLiteral("adopted");
+    row.identityTitle = QStringLiteral("The Example");
+    row.identitySource = QStringLiteral("BIBLIO");
+    row.identityWorld = QStringLiteral("Biblio");
+    row.progressed = true;
+    QVERIFY(index.publish({row}));
+    QVERIFY(!identifier.hasCatalogueIdentity(row));
+    QCOMPARE(identifier.autoIdentifyExisting(), 0);
+    QTRY_VERIFY(identifier.hasCatalogueIdentity(index.rowForId(row.id)));
+    const auto stored = index.rowForId(row.id);
+    QCOMPARE(stored.identityId, row.identityId);
+    QCOMPARE(stored.path, row.path);
+    QVERIFY(stored.progressed);
+
+    BiblioCatalog restarted(catPath, &transport);
+    VaultIdentifier afterRestart(&index, nullptr, nullptr, nullptr);
+    afterRestart.setBookCatalogLookup(&restarted, [&restarted](const QString& title, const QString& author) {
+        return restarted.exactWorkMatches(title, author);
+    });
+    QVERIFY(afterRestart.hasCatalogueIdentity(stored));
     QCOMPARE(transport.calls, 2);
 }
 
@@ -992,7 +1058,7 @@ void VaultBookIdentityTest::filenameEvidence()
     QTemporaryDir dir;
     BiblioCatalogStore store;
     QVERIFY(store.open(dir.filePath(QStringLiteral("books.sqlite"))));
-    QVERIFY(store.publish(snapshot({work(QStringLiteral("ol1w"), title, author)})));
+    QVERIFY(store.publish(snapshot({work(QStringLiteral("ol1w"), title, author)}, true)));
     VaultIndex index(dir.filePath(QStringLiteral("vault.sqlite")));
     auto row = book(QStringLiteral("vault:file"), filename);
     QVERIFY(index.publish({row}));
@@ -1004,7 +1070,9 @@ void VaultBookIdentityTest::filenameEvidence()
     if (adopts) {
         QCOMPARE(match.source, QStringLiteral("BIBLIO"));
         QCOMPARE(match.sourceId, QStringLiteral("biblio:ol1w"));
-        QCOMPARE(match.bookProvenance.size(), 1);
+        QVERIFY(std::any_of(match.bookProvenance.cbegin(), match.bookProvenance.cend(), [](const auto& source) {
+            return source.source == QLatin1String("apple") && source.sourceId.startsWith(QLatin1String("apple:"));
+        }));
         QVERIFY(identifier.applyGroup(row.groupKey, match));
         QCOMPARE(index.rowsForGroup(row.groupKey).first().id, row.id);
     }
@@ -1016,7 +1084,7 @@ void VaultBookIdentityTest::titleOnlySurnameMustRemainUnambiguous()
     BiblioCatalogStore store;
     QVERIFY(store.open(dir.filePath(QStringLiteral("books.sqlite"))));
     QVERIFY(store.publish(snapshot({work(QStringLiteral("one"), QStringLiteral("Words of Radiance"),
-        QStringLiteral("Brandon Sanderson"))})));
+        QStringLiteral("Brandon Sanderson"))}, true)));
     QCOMPARE(store.exactWorkMatches(QStringLiteral("Words of Radiance"), QString()).candidates.size(), 1);
     VaultIndex index(dir.filePath(QStringLiteral("vault.sqlite")));
     auto row = book(QStringLiteral("vault:book"),
@@ -1029,7 +1097,7 @@ void VaultBookIdentityTest::titleOnlySurnameMustRemainUnambiguous()
     QVERIFY(store.publish(snapshot({work(QStringLiteral("one"), QStringLiteral("Words of Radiance"),
         QStringLiteral("Brandon Sanderson")),
         work(QStringLiteral("two"), QStringLiteral("Words of Radiance"),
-        QStringLiteral("Another Sanders"))})));
+        QStringLiteral("Another Sanders"))}, true)));
     QCOMPARE(store.exactWorkMatches(QStringLiteral("Words of Radiance"), QString()).candidates.size(), 2);
     const auto ambiguous = identifier.matchGroup(row.groupKey);
     QVERIFY(!ambiguous.adopted);
@@ -1043,7 +1111,7 @@ void VaultBookIdentityTest::underscorePrefixMustNotChooseBetweenWorks()
     QVERIFY(store.open(dir.filePath(QStringLiteral("books.sqlite"))));
     QVERIFY(store.publish(snapshot({
         work(QStringLiteral("full"), QStringLiteral("Star Wars: Heir to the Empire"), QStringLiteral("Timothy Zahn")),
-        work(QStringLiteral("short"), QStringLiteral("Heir to the Empire"), QStringLiteral("Timothy Zahn"))})));
+        work(QStringLiteral("short"), QStringLiteral("Heir to the Empire"), QStringLiteral("Timothy Zahn"))}, true)));
     VaultIndex index(dir.filePath(QStringLiteral("vault.sqlite")));
     auto row = book(QStringLiteral("vault:book"),
         QStringLiteral("Star Wars_ Heir to the Empire - Timothy Zahn.mobi"));
@@ -1085,7 +1153,7 @@ void VaultBookIdentityTest::copiesAndExistingChoicesRemainPhysical()
     QTemporaryDir dir;
     BiblioCatalogStore store;
     QVERIFY(store.open(dir.filePath(QStringLiteral("books.sqlite"))));
-    QVERIFY(store.publish(snapshot({work(QStringLiteral("ol1w"))})));
+    QVERIFY(store.publish(snapshot({work(QStringLiteral("ol1w"))}, true)));
     VaultIndex index(dir.filePath(QStringLiteral("vault.sqlite")));
     auto mobi = book(QStringLiteral("vault:mobi"), QStringLiteral("The Example - Jane A. Writer.mobi"));
     mobi.progressed = true;
@@ -1101,13 +1169,13 @@ void VaultBookIdentityTest::copiesAndExistingChoicesRemainPhysical()
     QObject owner;
     VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
     wire(identifier, owner, store);
-    QCOMPARE(identifier.autoIdentifyExisting(), 3);
+    QCOMPARE(identifier.autoIdentifyExisting(), 2);
     auto now = index.rowsForGroup(mobi.groupKey).first();
     QCOMPARE(now.id, mobi.id); QCOMPARE(now.path, mobi.path); QVERIFY(now.progressed);
     QCOMPARE(now.identityId, QStringLiteral("biblio:ol1w"));
     const auto pdfNow = index.rowsForGroup(pdf.groupKey).first();
     QCOMPARE(pdfNow.id, pdf.id); QVERIFY(!pdfNow.progressed); QCOMPARE(pdfNow.groupKey, pdf.groupKey);
-    QCOMPARE(index.rowsForGroup(epub.groupKey).first().identityId, QStringLiteral("epub:") + epub.id);
+    QVERIFY(index.rowsForGroup(epub.groupKey).first().identityId.isEmpty());
     QCOMPARE(index.rowsForGroup(manual.groupKey).first().identityId, manual.identityId);
     for (const auto &original : {suppressed, corrupt, away})
         QVERIFY(index.rowsForGroup(original.groupKey).first().identityId.isEmpty());
@@ -1119,7 +1187,7 @@ void VaultBookIdentityTest::conflictingEmbeddedFactsAbstain()
     BiblioCatalogStore store;
     QVERIFY(store.open(dir.filePath(QStringLiteral("books.sqlite"))));
     QVERIFY(store.publish(snapshot({work(QStringLiteral("one")),
-        work(QStringLiteral("two"), QStringLiteral("A Different Work"))})));
+        work(QStringLiteral("two"), QStringLiteral("A Different Work"))}, true)));
     VaultIndex index(dir.filePath(QStringLiteral("vault.sqlite")));
     auto row = book(QStringLiteral("vault:file"), QStringLiteral("The Example - Jane A. Writer.mobi"));
     row.embeddedTitle = QStringLiteral("A Different Work"); row.author = QStringLiteral("Jane A Writer");
@@ -1132,7 +1200,7 @@ void VaultBookIdentityTest::conflictingEmbeddedFactsAbstain()
     row.embeddedTitle = QStringLiteral("The Example");
     QVERIFY(index.upsert(row));
     QVERIFY(identifier.matchGroup(row.groupKey).adopted);
-    QVERIFY(store.publish(snapshot({work(QStringLiteral("one")), work(QStringLiteral("two"))})));
+    QVERIFY(store.publish(snapshot({work(QStringLiteral("one")), work(QStringLiteral("two"))}, true)));
     const auto ambiguous = identifier.matchGroup(row.groupKey);
     QVERIFY(!ambiguous.adopted); QCOMPARE(ambiguous.candidateCount, 2);
     QVERIFY(identifier.recordAmbiguous(row.groupKey, ambiguous.candidateCount));
@@ -1169,12 +1237,15 @@ void VaultBookIdentityTest::revisionRetryGuards()
         if (change == QLatin1String("changed")) row.mtimeMs++;
         if (change == QLatin1String("progress")) row.progressed = true;
         if (change == QLatin1String("suppressed")) row.identitySuppressed = true;
-        if (change == QLatin1String("manual")) row.identityId = QStringLiteral("manual:chosen");
+        if (change == QLatin1String("manual")) {
+            row.identityId = QStringLiteral("manual:chosen");
+            row.identityState = QStringLiteral("manual");
+        }
         if (change == QLatin1String("away")) row.away = true;
         if (change == QLatin1String("corrupt")) row.errorState = QStringLiteral("corrupt");
         QVERIFY(index.upsert(row));
     }
-    QVERIFY(store.publish(snapshot({work(QStringLiteral("one"))})));
+    QVERIFY(store.publish(snapshot({work(QStringLiteral("one"))}, true)));
     if (change == QLatin1String("owner-destroyed")) owner.reset();
     identifier.retryBookCatalog();
     QTest::qWait(40);
@@ -1191,7 +1262,7 @@ void VaultBookIdentityTest::staleMatchAndOwnerReplacementAreRejected()
     QTemporaryDir dir;
     BiblioCatalogStore store;
     QVERIFY(store.open(dir.filePath(QStringLiteral("books.sqlite"))));
-    QVERIFY(store.publish(snapshot({work(QStringLiteral("one"))})));
+    QVERIFY(store.publish(snapshot({work(QStringLiteral("one"))}, true)));
     VaultIndex index(dir.filePath(QStringLiteral("vault.sqlite")));
     auto row = book(QStringLiteral("vault:file"), QStringLiteral("The Example - Jane A. Writer.mobi"));
     QVERIFY(index.publish({row}));

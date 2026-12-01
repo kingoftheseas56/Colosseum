@@ -53,6 +53,7 @@ bool buildImdbDuneFixture(const QString& path)
                     "INSERT INTO title VALUES "
                     "('tt0000001','movie','Dune','dune',1984,0,137,'[\"Sci-Fi\"]',7.1,6000,0,'en',0),"
                     "('tt0000002','movie','Dune','dune',2021,0,155,'[\"Sci-Fi\",\"Adventure\"]',8.1,30000,0,'en',0),"
+                    "('tt0012345','series','Cowboy Bebop','cowboy bebop',1998,1999,24,'[]',8.8,2000,26,'ja',1),"
                     "('tt0062622','movie','2001: A Space Odyssey','%1',1968,0,149,'[\"Sci-Fi\"]',8.3,30000,0,'en',0)")
                     .arg(VaultKit::normalizedTitle(QStringLiteral("2001: A Space Odyssey"))));
             }
@@ -202,22 +203,20 @@ private:
     qint64 m_offset = 0;
 };
 
-class DeferredMangaCatalogue final : public QNetworkAccessManager
+class DeferredImdbCatalogue final : public QNetworkAccessManager
 {
 public:
     QHash<QString, QPointer<FixtureReply>> pending;
-    QSet<QString> requestedMedia;
 
 protected:
     QNetworkReply* createRequest(Operation, const QNetworkRequest& request, QIODevice* data) override
     {
         const QString path = request.url().path();
-        if (path == QLatin1String("/v1/catalogue/mal/matchByTitle")) {
+        if (path == QLatin1String("/v1/catalogue/imdb/matchByTitle")) {
             const auto args = QJsonDocument::fromJson(data->readAll()).object().value("args").toArray();
-            requestedMedia.insert(args.at(2).toString());
             const QString title = args.at(0).toString();
-            const QJsonObject candidate{{"mal_id", title == QLatin1String("kingdom") ? 16765 : 1},
-                {"title", title}, {"type", "Manga"}, {"medium", "manga"}};
+            const QJsonObject candidate{{"tt", title == QLatin1String("kingdom") ? "tt0016765" : "tt0000001"},
+                {"title", title}, {"type", "movie"}};
             const QJsonObject payload{{"apiVersion", 1}, {"method", "matchByTitle"},
                 {"revision", QString(64, QLatin1Char('a'))}, {"result", QJsonArray{candidate}}};
             auto* reply = new FixtureReply(request, title == QLatin1String("error") ? 503 : 200, payload, this);
@@ -251,22 +250,21 @@ private slots:
     void reshelveChangesKindWithoutChangingFileId();
     // ── browse-face execution plan, Slice 2: durable identityState ──
     void identityStateRecordsAdoptedAmbiguousNoneAndSuppressed();
-    void laptop2MangaCandidatesExcludeTv_data();
-    void laptop2MangaCandidatesExcludeTv();
-    void cleanedWorkQueriesKeepEditionsSeparate();
-    void walkingDeadRunAmbiguitySurvivesCleanup();
+    void archivesStayOutsideVaultMatching_data();
+    void archivesStayOutsideVaultMatching();
+    void archiveManualChoicePreservesExistingFiles();
+    void comicsCatalogueDoesNotQualifyForVault();
     void emptyCacheSettlesDespiteUnrelatedRequests();
     void capturedMatchCannotReplaceManualChoice();
     void lateProviderRepliesAttachOnlyToCurrentEligibleGroups();
-    void corruptComicDoesNotVetoReadableSibling();
     // ── Vault ux uplift S16: the census's parsed year disambiguates remakes ──
     void duneRemakeYearAdoptsTheRightRow();
     void yearlessDuneStaysHonestlyAmbiguous();
     void numericTitleKeepsItsLeadingYearAndMatchesReleaseYear();
-    void bookMatchRequiresActualEmbeddedTitleInsteadOfFilenameFallback();
+    void embeddedBookTitleIsNotCatalogueIdentity();
     void conflictingBookTitlesOrUnprovenGroupMembersRefuseAutoMatch();
-    void manualPdfMatchSurvivesAutoPassAndExplicitSuppressionSemantics();
-    void manualFlatShowTypePersistsWithoutCatalogueAndRejectsUnknownType();
+    void manualPdfWithoutCatalogueKeepsSuppression();
+    void manualShowRequiresActualCatalogueType();
     void audioSiloRequiresCorroboratedWorkAndSettledCandidates();
     void bookRequiresVerifiedAppleBooksEvidence();
     void unsupportedAndUnverifiedIdentitiesStayIneligible();
@@ -274,7 +272,6 @@ private slots:
 private:
     QTemporaryDir m_dir;
     QString m_malPath;
-    QString m_ambiguousMalPath;
     QString m_imdbDunePath;
 };
 
@@ -282,9 +279,7 @@ void VaultIdentifierTest::initTestCase()
 {
     QVERIFY(m_dir.isValid());
     m_malPath = m_dir.filePath(QStringLiteral("mal.sqlite"));
-    m_ambiguousMalPath = m_dir.filePath(QStringLiteral("mal-ambiguous.sqlite"));
     QVERIFY(buildMalFixture(m_malPath, false));
-    QVERIFY(buildMalFixture(m_ambiguousMalPath, true));
     m_imdbDunePath = m_dir.filePath(QStringLiteral("imdb-dune.sqlite"));
     QVERIFY(buildImdbDuneFixture(m_imdbDunePath));
 }
@@ -356,23 +351,25 @@ void VaultIdentifierTest::numericTitleKeepsItsLeadingYearAndMatchesReleaseYear()
     QVERIFY(match.adopted); QCOMPARE(match.sourceId, QStringLiteral("imdb:tt0062622")); QCOMPARE(match.year, 1968);
 }
 
-void VaultIdentifierTest::manualFlatShowTypePersistsWithoutCatalogueAndRejectsUnknownType()
+void VaultIdentifierTest::manualShowRequiresActualCatalogueType()
 {
     QTemporaryDir tmp; VaultIndex index(tmp.filePath(QStringLiteral("manual-type.sqlite"))); QVERIFY(index.isOpen());
-    auto row = fixtureRow(QStringLiteral("vault:flat"), QStringLiteral("Flat show"));
-    row.kind = QStringLiteral("video"); row.progressed = true; QVERIFY(index.upsert(row));
-    VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
+    auto row = fixtureRow(QStringLiteral("vault:flat"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
+    row.progressed = true; QVERIFY(index.upsert(row));
+    ImdbCatalog imdb(m_imdbDunePath);
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
+    VaultIdentifier offline(&index, nullptr, nullptr, nullptr);
     VaultIdentifier::Match choice; choice.adopted = true; choice.source = QStringLiteral("IMDB");
-    choice.sourceId = QStringLiteral("imdb:tt123"); choice.title = QStringLiteral("Flat show");
+    choice.sourceId = QStringLiteral("imdb:tt0012345"); choice.title = QStringLiteral("Cowboy Bebop");
     choice.world = QStringLiteral("Theatre"); choice.type = QStringLiteral(" SERIES ");
+    QVERIFY(!offline.identifyGroupWith(row.groupKey, choice));
     QVERIFY(identifier.identifyGroupWith(row.groupKey, choice));
     auto saved = index.rowsForGroup(row.groupKey).first(); QCOMPARE(saved.identityType, QStringLiteral("series"));
     QCOMPARE(saved.id, row.id); QVERIFY(saved.progressed); QCOMPARE(identifier.autoIdentifyExisting(), 0);
     QVERIFY(identifier.unidentifyGroup(row.groupKey)); saved = index.rowsForGroup(row.groupKey).first();
     QVERIFY(saved.identityType.isEmpty()); QVERIFY(saved.identitySuppressed); QCOMPARE(saved.id, row.id); QVERIFY(saved.progressed);
-    choice.type = QStringLiteral("mini"); QVERIFY(identifier.identifyGroupWith(row.groupKey, choice));
-    QCOMPARE(index.rowsForGroup(row.groupKey).first().identityType, QStringLiteral("mini"));
-    choice.type = QStringLiteral("episode"); QVERIFY(identifier.identifyGroupWith(row.groupKey, choice));
+    choice.type = QStringLiteral("mini"); QVERIFY(!identifier.identifyGroupWith(row.groupKey, choice));
+    choice.type = QStringLiteral("episode"); QVERIFY(!identifier.identifyGroupWith(row.groupKey, choice));
     QVERIFY(index.rowsForGroup(row.groupKey).first().identityType.isEmpty());
 }
 
@@ -396,39 +393,39 @@ void VaultIdentifierTest::yearlessDuneStaysHonestlyAmbiguous()
     QCOMPARE(match.candidateCount, 2);
 }
 
-void VaultIdentifierTest::bookMatchRequiresActualEmbeddedTitleInsteadOfFilenameFallback()
+void VaultIdentifierTest::embeddedBookTitleIsNotCatalogueIdentity()
 {
     QTemporaryDir tmp; VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite"))); QVERIFY(index.isOpen());
-    auto row = fixtureRow(QStringLiteral("vault:book"), QStringLiteral("Release filename"));
-    row.kind = QStringLiteral("book"); row.metadataSource = QStringLiteral("EPUB");
+    auto row = fixtureRow(QStringLiteral("vault:book"), QStringLiteral("Release filename"), QStringLiteral("epub"));
+    row.metadataSource = QStringLiteral("EPUB");
     row.displayTitle = QStringLiteral("Release filename"); row.progressed = true;
     QVERIFY(index.publish({row})); VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
     QVERIFY(!identifier.matchGroup(row.groupKey).adopted); QCOMPARE(identifier.autoIdentifyExisting(), 0);
     row.embeddedTitle = QStringLiteral("Actual embedded title"); QVERIFY(index.upsert(row));
-    const auto match = identifier.matchGroup(row.groupKey); QVERIFY(match.adopted);
-    QCOMPARE(match.title, row.embeddedTitle); QCOMPARE(identifier.autoIdentifyExisting(), 1);
-    const auto adopted = index.rowsForGroup(row.groupKey).first();
-    QCOMPARE(adopted.identityTitle, row.embeddedTitle); QCOMPARE(adopted.id, row.id); QVERIFY(adopted.progressed);
+    const auto match = identifier.matchGroup(row.groupKey); QVERIFY(!match.adopted);
+    QCOMPARE(identifier.autoIdentifyExisting(), 0);
+    const auto stored = index.rowsForGroup(row.groupKey).first();
+    QVERIFY(stored.identityTitle.isEmpty()); QCOMPARE(stored.id, row.id); QVERIFY(stored.progressed);
 }
 
 void VaultIdentifierTest::conflictingBookTitlesOrUnprovenGroupMembersRefuseAutoMatch()
 {
     QTemporaryDir tmp; VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite"))); QVERIFY(index.isOpen());
-    auto first = fixtureRow(QStringLiteral("vault:first"), QStringLiteral("Books"));
-    first.kind = QStringLiteral("book"); first.metadataSource = QStringLiteral("EPUB"); first.embeddedTitle = QStringLiteral("First book");
-    auto second = first; second.id = QStringLiteral("vault:second"); second.path += QStringLiteral(".second");
+    auto first = fixtureRow(QStringLiteral("vault:first"), QStringLiteral("Books"), QStringLiteral("epub"));
+    first.metadataSource = QStringLiteral("EPUB"); first.embeddedTitle = QStringLiteral("First book");
+    auto second = first; second.id = QStringLiteral("vault:second"); second.path = first.subtreePath + QStringLiteral("/second.epub");
     second.embeddedTitle = QStringLiteral("Different book");
     QVERIFY(index.publish({first, second})); VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
     QVERIFY(!identifier.matchGroup(first.groupKey).adopted); QCOMPARE(identifier.autoIdentifyExisting(), 0);
     second.embeddedTitle = QStringLiteral(" first book "); QVERIFY(index.upsert(second));
-    QVERIFY(identifier.matchGroup(first.groupKey).adopted);
+    QVERIFY(!identifier.matchGroup(first.groupKey).adopted);
     second.metadataSource.clear(); QVERIFY(index.upsert(second));
     QVERIFY(!identifier.matchGroup(first.groupKey).adopted);
     second.metadataSource = QStringLiteral("EPUB"); second.embeddedTitle.clear(); QVERIFY(index.upsert(second));
     QVERIFY(!identifier.matchGroup(first.groupKey).adopted);
 }
 
-void VaultIdentifierTest::manualPdfMatchSurvivesAutoPassAndExplicitSuppressionSemantics()
+void VaultIdentifierTest::manualPdfWithoutCatalogueKeepsSuppression()
 {
     QTemporaryDir tmp; VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite"))); QVERIFY(index.isOpen());
     auto row = fixtureRow(QStringLiteral("vault:manual-book"), QStringLiteral("Books"));
@@ -437,16 +434,16 @@ void VaultIdentifierTest::manualPdfMatchSurvivesAutoPassAndExplicitSuppressionSe
     QVERIFY(index.publish({row})); VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
     VaultIdentifier::Match chosen; chosen.adopted = true; chosen.source = QStringLiteral("EPUB");
     chosen.sourceId = QStringLiteral("book:manual"); chosen.title = QStringLiteral("Deliberate manual title"); chosen.world = QStringLiteral("Biblio");
-    QVERIFY(identifier.identifyGroupWith(row.groupKey, chosen)); QCOMPARE(identifier.autoIdentifyExisting(), 0);
+    QVERIFY(!identifier.identifyGroupWith(row.groupKey, chosen)); QCOMPARE(identifier.autoIdentifyExisting(), 0);
     auto current = index.rowsForGroup(row.groupKey).first();
-    QCOMPARE(current.id, row.id); QVERIFY(current.progressed); QVERIFY(!current.identitySuppressed);
-    QCOMPARE(current.identityId, chosen.sourceId); QCOMPARE(current.identityTitle, chosen.title); QVERIFY(current.embeddedTitle.isEmpty());
+    QCOMPARE(current.id, row.id); QVERIFY(current.progressed); QVERIFY(current.identitySuppressed);
+    QVERIFY(current.identityId.isEmpty()); QVERIFY(current.identityTitle.isEmpty()); QVERIFY(current.embeddedTitle.isEmpty());
     QVERIFY(identifier.unidentifyGroup(row.groupKey)); QCOMPARE(identifier.autoIdentifyExisting(), 0);
     current = index.rowsForGroup(row.groupKey).first(); QVERIFY(current.identitySuppressed); QVERIFY(current.identityId.isEmpty());
     QCOMPARE(current.id, row.id); QVERIFY(current.progressed);
-    QVERIFY(identifier.identifyGroupWith(row.groupKey, chosen));
-    current = index.rowsForGroup(row.groupKey).first(); QVERIFY(!current.identitySuppressed);
-    QCOMPARE(current.identityTitle, chosen.title); QCOMPARE(current.id, row.id); QVERIFY(current.progressed);
+    QVERIFY(!identifier.identifyGroupWith(row.groupKey, chosen));
+    current = index.rowsForGroup(row.groupKey).first(); QVERIFY(current.identitySuppressed);
+    QVERIFY(current.identityTitle.isEmpty()); QCOMPARE(current.id, row.id); QVERIFY(current.progressed);
 }
 
 void VaultIdentifierTest::unambiguousMatchAdopts()
@@ -455,18 +452,17 @@ void VaultIdentifierTest::unambiguousMatchAdopts()
     QVERIFY(vaultDir.isValid());
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
-    const auto row = fixtureRow(QStringLiteral("vault:cowboy"), QStringLiteral("Cowboy Bebop"));
+    const auto row = fixtureRow(QStringLiteral("vault:cowboy"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
     QVERIFY(index.publish({row}));
-    MalCatalog mal(m_malPath);
-    QVERIFY(mal.ready());
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    QVERIFY(imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
 
     const VaultIdentifier::Match match = identifier.matchGroup(row.groupKey);
     QVERIFY(match.adopted);
-    QCOMPARE(match.source, QStringLiteral("MAL"));
-    QCOMPARE(match.sourceId, QStringLiteral("mal:3"));
+    QCOMPARE(match.source, QStringLiteral("IMDB"));
+    QCOMPARE(match.sourceId, QStringLiteral("imdb:tt0012345"));
     QCOMPARE(match.title, QStringLiteral("Cowboy Bebop"));
-    QCOMPARE(match.synopsis, QStringLiteral("synopsis-3"));
 }
 
 void VaultIdentifierTest::twoCandidatesStayUnidentified()
@@ -475,14 +471,15 @@ void VaultIdentifierTest::twoCandidatesStayUnidentified()
     QVERIFY(vaultDir.isValid());
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
-    const auto row = fixtureRow(QStringLiteral("vault:matrix"), QStringLiteral("The Matrix"));
+    const auto row = fixtureRow(QStringLiteral("vault:ambiguous"), QStringLiteral("Dune"), QStringLiteral("mkv"));
     QVERIFY(index.publish({row}));
-    MalCatalog mal(m_ambiguousMalPath);
-    QVERIFY(mal.ready());
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    QVERIFY(imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
 
     const VaultIdentifier::Match match = identifier.matchGroup(row.groupKey);
     QVERIFY(!match.adopted);
+    QCOMPARE(match.candidateCount, 2);
     QVERIFY(match.source.isEmpty());
 }
 
@@ -492,27 +489,27 @@ void VaultIdentifierTest::manualChosenCandidateWinsAndPreservesProgress()
     QVERIFY(vaultDir.isValid());
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
-    auto row = fixtureRow(QStringLiteral("vault:manual"), QStringLiteral("The Matrix"));
+    auto row = fixtureRow(QStringLiteral("vault:manual"), QStringLiteral("Dune"), QStringLiteral("mkv"));
     row.progressed = true;
     QVERIFY(index.publish({row}));
 
-    MalCatalog mal(m_ambiguousMalPath);
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     VaultIdentifier::Match chosen;
     chosen.adopted = true;
-    chosen.source = QStringLiteral("MAL");
-    chosen.sourceId = QStringLiteral("mal:2");
-    chosen.title = QStringLiteral("Matrix (2003)");
-    chosen.type = QStringLiteral("Manga");
+    chosen.source = QStringLiteral("IMDB");
+    chosen.sourceId = QStringLiteral("imdb:tt0000002");
+    chosen.title = QStringLiteral("Dune");
+    chosen.type = QStringLiteral("movie");
     chosen.synopsis = QStringLiteral("chosen B");
-    chosen.world = QStringLiteral("Tankoban");
-    chosen.year = 2003;
+    chosen.world = QStringLiteral("Theatre");
+    chosen.year = 2021;
 
     QVERIFY(identifier.identifyGroupWith(row.groupKey, chosen));
     const auto rows = index.rowsForGroup(row.groupKey);
     QCOMPARE(rows.size(), 1);
-    QCOMPARE(rows.first().identityId, QStringLiteral("mal:2"));
-    QCOMPARE(rows.first().identityTitle, QStringLiteral("Matrix (2003)"));
+    QCOMPARE(rows.first().identityId, chosen.sourceId);
+    QCOMPARE(rows.first().identityTitle, chosen.title);
     QCOMPARE(rows.first().identitySynopsis, QStringLiteral("chosen B"));
     QCOMPARE(rows.first().progressed, true);
     QCOMPARE(rows.first().id, row.id);
@@ -525,17 +522,16 @@ void VaultIdentifierTest::incoherentGroupTitlesAreRefused()
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
 
-    auto first = fixtureRow(QStringLiteral("vault:fused-1"), QStringLiteral("Cowboy Bebop"));
-    auto second = fixtureRow(QStringLiteral("vault:fused-2"), QStringLiteral("The Matrix"));
+    auto first = fixtureRow(QStringLiteral("vault:fused-1"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
+    auto second = fixtureRow(QStringLiteral("vault:fused-2"), QStringLiteral("Dune"), QStringLiteral("mkv"));
     second.groupKey = first.groupKey;
     second.subtreePath = first.subtreePath;
-    second.path = first.subtreePath + QStringLiteral("/The Matrix.mp4");
-    second.displayTitle = QStringLiteral("The Matrix");
+    second.path = first.subtreePath + QLatin1Char('/') + second.realName;
     QVERIFY(index.publish({first, second}));
 
-    MalCatalog mal(m_malPath);
-    QVERIFY(mal.ready());
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    QVERIFY(imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
 
     const VaultIdentifier::Match match = identifier.matchGroup(first.groupKey);
     QVERIFY(!match.adopted);
@@ -548,16 +544,24 @@ void VaultIdentifierTest::coherentSeriesAllowsDifferentDisplayTitles()
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
 
-    auto first = fixtureRow(QStringLiteral("vault:series-1"), QStringLiteral("Cowboy Bebop"));
-    auto second = fixtureRow(QStringLiteral("vault:series-2"), QStringLiteral("Cowboy Bebop"));
-    auto third = fixtureRow(QStringLiteral("vault:series-3"), QStringLiteral("Cowboy Bebop"));
-    second.displayTitle = QStringLiteral("Vol 2");
-    third.displayTitle = QStringLiteral("Chapter 45-53");
+    auto first = fixtureRow(QStringLiteral("vault:series-1"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
+    first.realName = QStringLiteral("Cowboy Bebop S01E01.mkv");
+    first.path = first.subtreePath + QLatin1Char('/') + first.realName;
+    auto second = first;
+    second.id = QStringLiteral("vault:series-2");
+    second.realName = QStringLiteral("Cowboy Bebop S01E02.mkv");
+    second.path = second.subtreePath + QLatin1Char('/') + second.realName;
+    second.displayTitle = QStringLiteral("Stray Dog Strut");
+    auto third = second;
+    third.id = QStringLiteral("vault:series-3");
+    third.realName = QStringLiteral("Cowboy Bebop S01E03.mkv");
+    third.path = third.subtreePath + QLatin1Char('/') + third.realName;
+    third.displayTitle = QStringLiteral("Honky Tonk Women");
     QVERIFY(index.publish({first, second, third}));
 
-    MalCatalog mal(m_malPath);
-    QVERIFY(mal.ready());
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    QVERIFY(imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
 
     const VaultIdentifier::Match match = identifier.matchGroup(first.groupKey);
     QVERIFY(match.adopted);
@@ -570,11 +574,11 @@ void VaultIdentifierTest::absentDatabaseNoOpsHonestly()
     QVERIFY(vaultDir.isValid());
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
-    const auto row = fixtureRow(QStringLiteral("vault:missing"), QStringLiteral("Cowboy Bebop"));
+    const auto row = fixtureRow(QStringLiteral("vault:missing"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
     QVERIFY(index.publish({row}));
-    MalCatalog mal(vaultDir.filePath(QStringLiteral("missing.sqlite")));
-    QVERIFY(!mal.ready());
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(vaultDir.filePath(QStringLiteral("missing.sqlite")));
+    QVERIFY(!imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
 
     const VaultIdentifier::Match match = identifier.matchGroup(row.groupKey);
     QVERIFY(!match.adopted);
@@ -588,28 +592,29 @@ void VaultIdentifierTest::autoPassIdentifiesOnlyCertainEligibleGroups()
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
 
-    auto certain = fixtureRow(QStringLiteral("vault:auto-certain"), QStringLiteral("Cowboy Bebop"));
+    auto certain = fixtureRow(QStringLiteral("vault:auto-certain"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
     certain.progressed = true;
-    auto ambiguous = fixtureRow(QStringLiteral("vault:auto-ambiguous"), QStringLiteral("The Matrix"));
-    auto suppressed = fixtureRow(QStringLiteral("vault:auto-suppressed"), QStringLiteral("Cowboy Bebop"));
-    suppressed.groupKey += QStringLiteral("/suppressed");
+    auto ambiguous = fixtureRow(QStringLiteral("vault:auto-ambiguous"), QStringLiteral("Dune"), QStringLiteral("mkv"));
+    auto suppressed = fixtureRow(QStringLiteral("vault:auto-suppressed"), QStringLiteral("Dune"), QStringLiteral("mp4"));
+    suppressed.groupKey = suppressed.path;
+    suppressed.parsedYear = 2021;
     suppressed.identitySuppressed = true;
-    auto away = fixtureRow(QStringLiteral("vault:auto-away"), QStringLiteral("Cowboy Bebop"));
-    away.groupKey += QStringLiteral("/away");
+    auto away = fixtureRow(QStringLiteral("vault:auto-away"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mp4"));
+    away.groupKey = away.path;
     away.away = true;
-    auto errored = fixtureRow(QStringLiteral("vault:auto-error"), QStringLiteral("Cowboy Bebop"));
-    errored.groupKey += QStringLiteral("/error");
+    auto errored = fixtureRow(QStringLiteral("vault:auto-error"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mov"));
+    errored.groupKey = errored.path;
     errored.errorState = QStringLiteral("corrupt");
     QVERIFY(index.publish({certain, ambiguous, suppressed, away, errored}));
 
-    MalCatalog mal(m_malPath);
-    QVERIFY(mal.ready());
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    QVERIFY(imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     QCOMPARE(identifier.autoIdentifyExisting(), 1);
 
     const auto certainRows = index.rowsForGroup(certain.groupKey);
     QCOMPARE(certainRows.size(), 1);
-    QCOMPARE(certainRows.first().identitySource, QStringLiteral("MAL"));
+    QCOMPARE(certainRows.first().identitySource, QStringLiteral("IMDB"));
     QCOMPARE(certainRows.first().id, certain.id);
     QCOMPARE(certainRows.first().progressed, true);
     QVERIFY(index.rowsForGroup(ambiguous.groupKey).first().identitySource.isEmpty());
@@ -624,11 +629,11 @@ void VaultIdentifierTest::unidentifyPreservesProgressAndFileId()
     QVERIFY(vaultDir.isValid());
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
-    auto row = fixtureRow(QStringLiteral("vault:roundtrip"), QStringLiteral("Cowboy Bebop"));
+    auto row = fixtureRow(QStringLiteral("vault:roundtrip"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
     row.progressed = true;
     QVERIFY(index.publish({row}));
-    MalCatalog mal(m_malPath);
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     const auto match = identifier.matchGroup(row.groupKey);
     QVERIFY(match.adopted);
     QVERIFY(identifier.applyGroup(row.groupKey, match));
@@ -639,7 +644,7 @@ void VaultIdentifierTest::unidentifyPreservesProgressAndFileId()
     QCOMPARE(rows.first().id, row.id);
     QCOMPARE(rows.first().progressed, true);
     QVERIFY(rows.first().identitySource.isEmpty());
-    QCOMPARE(rows.first().displayTitle, QStringLiteral("Vol 1"));
+    QCOMPARE(rows.first().displayTitle, row.displayTitle);
 }
 
 void VaultIdentifierTest::reshelveChangesKindWithoutChangingFileId()
@@ -675,25 +680,17 @@ void VaultIdentifierTest::identityStateRecordsAdoptedAmbiguousNoneAndSuppressed(
     VaultIndex index(vaultDir.filePath(QStringLiteral("index.sqlite")));
     QVERIFY(index.isOpen());
 
-    auto adopted = fixtureRow(QStringLiteral("vault:state-adopted"), QStringLiteral("Cowboy Bebop"));
-
-    auto ambiguous = fixtureRow(QStringLiteral("vault:state-ambiguous"), QStringLiteral("The Matrix"));
-    ambiguous.groupKey += QStringLiteral("/ambiguous");
-    ambiguous.subtreePath = ambiguous.groupKey;
-    ambiguous.path = ambiguous.subtreePath + QStringLiteral("/Vol 1.cbz");
-
+    auto adopted = fixtureRow(QStringLiteral("vault:state-adopted"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
+    auto ambiguous = fixtureRow(QStringLiteral("vault:state-ambiguous"), QStringLiteral("Dune"), QStringLiteral("mkv"));
     auto none = fixtureRow(QStringLiteral("vault:state-none"),
-                           QStringLiteral("Totally Unknown Franchise XYZ"));
-    none.groupKey += QStringLiteral("/none");
-    none.subtreePath = none.groupKey;
-    none.path = none.subtreePath + QStringLiteral("/Vol 1.cbz");
+                           QStringLiteral("Totally Unknown Franchise XYZ"), QStringLiteral("mkv"));
 
     QVERIFY(index.publish({adopted, ambiguous, none}));
 
     // one candidate -> adopted, durably (identityState survives past the reversible Match).
-    MalCatalog mal(m_malPath); // has exactly "Cowboy Bebop"; neither "The Matrix" nor the XYZ title
-    QVERIFY(mal.ready());
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    QVERIFY(imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     const VaultIdentifier::Match adoptedMatch = identifier.matchGroup(adopted.groupKey);
     QVERIFY(adoptedMatch.adopted);
     QVERIFY(identifier.applyGroup(adopted.groupKey, adoptedMatch));
@@ -707,13 +704,10 @@ void VaultIdentifierTest::identityStateRecordsAdoptedAmbiguousNoneAndSuppressed(
     QVERIFY(index.rowsForGroup(none.groupKey).first().identityState.isEmpty());
 
     // two candidates -> ambiguous(2), recorded, NEVER adopted.
-    MalCatalog ambiguousMal(m_ambiguousMalPath);
-    QVERIFY(ambiguousMal.ready());
-    VaultIdentifier ambiguousIdentifier(&index, nullptr, &ambiguousMal, nullptr);
-    const VaultIdentifier::Match ambiguousMatch = ambiguousIdentifier.matchGroup(ambiguous.groupKey);
+    const VaultIdentifier::Match ambiguousMatch = identifier.matchGroup(ambiguous.groupKey);
     QVERIFY(!ambiguousMatch.adopted);
     QCOMPARE(ambiguousMatch.candidateCount, 2);
-    QVERIFY(ambiguousIdentifier.recordAmbiguous(ambiguous.groupKey, ambiguousMatch.candidateCount));
+    QVERIFY(identifier.recordAmbiguous(ambiguous.groupKey, ambiguousMatch.candidateCount));
     const VaultIndex::FileRow ambiguousRow = index.rowsForGroup(ambiguous.groupKey).first();
     QCOMPARE(ambiguousRow.identityState, QStringLiteral("ambiguous"));
     QCOMPARE(ambiguousRow.identityCandidateCount, 2);
@@ -725,7 +719,7 @@ void VaultIdentifierTest::identityStateRecordsAdoptedAmbiguousNoneAndSuppressed(
     QCOMPARE(index.rowsForGroup(adopted.groupKey).first().identityState, QStringLiteral("suppressed"));
 }
 
-void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv_data()
+void VaultIdentifierTest::archivesStayOutsideVaultMatching_data()
 {
     QTest::addColumn<QString>("title");
     QTest::addColumn<QString>("expected");
@@ -735,7 +729,7 @@ void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv_data()
     QTest::newRow("tv-only") << QStringLiteral("TV Only") << QString();
 }
 
-void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv()
+void VaultIdentifierTest::archivesStayOutsideVaultMatching()
 {
     QFETCH(QString, title);
     QFETCH(QString, expected);
@@ -747,19 +741,13 @@ void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv()
     QCOMPARE(mal.matchByTitle(title).size(), expected.isEmpty() ? 1 : 2);
     VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
     const auto match = identifier.matchGroup(row.groupKey);
-    if (expected.isEmpty()) {
-        QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Empty);
-        QVERIFY(match.candidateIds.isEmpty());
-        QVERIFY(!match.adopted);
-    } else {
-        QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Candidates);
-        QCOMPARE(match.candidateIds, QStringList{expected});
-        QVERIFY(match.adopted);
-        QCOMPARE(match.sourceId, expected);
-    }
+    QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Unavailable);
+    QVERIFY(match.candidateIds.isEmpty());
+    QVERIFY(!match.adopted);
+    QVERIFY(!identifier.shouldAutoIdentify({row}));
 }
 
-void VaultIdentifierTest::cleanedWorkQueriesKeepEditionsSeparate()
+void VaultIdentifierTest::archiveManualChoicePreservesExistingFiles()
 {
     QTemporaryDir dir;
     VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
@@ -772,8 +760,8 @@ void VaultIdentifierTest::cleanedWorkQueriesKeepEditionsSeparate()
     VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
     for (const auto& row : {color, digital}) {
         const auto proposal = identifier.matchGroup(row.groupKey);
-        QCOMPARE(proposal.queryOutcome, VaultIdentifier::QueryOutcome::Candidates);
-        QCOMPARE(proposal.candidateIds, QStringList{QStringLiteral("mal:13")});
+        QCOMPARE(proposal.queryOutcome, VaultIdentifier::QueryOutcome::Unavailable);
+        QVERIFY(proposal.candidateIds.isEmpty());
         QVERIFY(!proposal.adopted);
     }
     VaultIdentifier::Match choice;
@@ -783,10 +771,10 @@ void VaultIdentifierTest::cleanedWorkQueriesKeepEditionsSeparate()
     choice.title = QStringLiteral("One Piece");
     choice.type = QStringLiteral("Manga");
     for (const auto& row : {color, digital}) {
-        QVERIFY(identifier.identifyGroupWith(row.groupKey, choice));
+        QVERIFY(!identifier.identifyGroupWith(row.groupKey, choice));
         const auto persisted = index.rowsForGroup(row.groupKey);
         QCOMPARE(persisted.size(), 1);
-        QCOMPARE(persisted.first().identityId, choice.sourceId);
+        QVERIFY(persisted.first().identityId.isEmpty());
         QCOMPARE(persisted.first().id, row.id);
         QCOMPARE(persisted.first().path, row.path);
         QCOMPARE(persisted.first().groupTitle, row.groupTitle);
@@ -796,7 +784,7 @@ void VaultIdentifierTest::cleanedWorkQueriesKeepEditionsSeparate()
     QCOMPARE(index.groupsForKind(QStringLiteral("comic")).size(), 2);
 }
 
-void VaultIdentifierTest::walkingDeadRunAmbiguitySurvivesCleanup()
+void VaultIdentifierTest::comicsCatalogueDoesNotQualifyForVault()
 {
     QTemporaryDir dir;
     QVERIFY(buildWalkingDeadComicsFixture(dir.filePath(QStringLiteral("comics.sqlite"))));
@@ -808,51 +796,50 @@ void VaultIdentifierTest::walkingDeadRunAmbiguitySurvivesCleanup()
     QVERIFY(index.upsert(row));
     VaultIdentifier identifier(&index, &comics, nullptr, nullptr);
     const auto match = identifier.matchGroup(row.groupKey);
-    QCOMPARE(match.candidateIds, (QStringList{QStringLiteral("comics:15174"), QStringLiteral("comics:15337"),
-                                              QStringLiteral("comics:40361")}));
-    QCOMPARE(match.candidateCount, 3);
+    QCOMPARE(comics.exactMatches(QStringLiteral("The Walking Dead")).size(), 3);
+    QVERIFY(match.candidateIds.isEmpty());
+    QCOMPARE(match.candidateCount, 0);
     QVERIFY(!match.adopted);
-    QVERIFY(identifier.recordAmbiguous(row.groupKey, match.candidateCount));
+    QVERIFY(!identifier.recordAmbiguous(row.groupKey, match.candidateCount));
     QVERIFY(!identifier.shouldAutoIdentify(index.rowsForGroup(row.groupKey)));
-    QCOMPARE(index.rowsForGroup(row.groupKey).first().identityState, QStringLiteral("ambiguous"));
+    QVERIFY(index.rowsForGroup(row.groupKey).first().identityState.isEmpty());
     QCOMPARE(index.rowsForGroup(row.groupKey).first().errorState, row.errorState);
 }
 
 void VaultIdentifierTest::emptyCacheSettlesDespiteUnrelatedRequests()
 {
     QTemporaryDir dir;
-    QNetworkAccessManager nam;
-    ComicsCatalog comics(QString{});
+    DeferredImdbCatalogue nam;
+    ImdbCatalog imdb(QString{});
     const QUrl endpoint(QStringLiteral("http://127.0.0.1:1"));
-    const auto key = comics.remoteQueryKey(QStringLiteral("exactMatches"), {QStringLiteral("My Hero Academia")});
+    const auto key = imdb.remoteQueryKey(QStringLiteral("matchByTitle"), {QStringLiteral("cowboy bebop"), 0});
     const QString revision(64, QLatin1Char('a'));
-    const QString cachePath = dir.filePath(QStringLiteral("comics-cache.json"));
+    const QString cachePath = dir.filePath(QStringLiteral("imdb-cache.json"));
     QFile cache(cachePath);
     QVERIFY(cache.open(QIODevice::WriteOnly));
-    const QJsonObject entry{{"method", "exactMatches"}, {"revision", revision},
+    const QJsonObject entry{{"method", "matchByTitle"}, {"revision", revision},
         {"fetchedAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}, {"result", QJsonArray{}}};
-    const QJsonObject payload{{"apiVersion", 1}, {"dataset", "comics"}, {"endpoint", endpoint.toString()},
+    const QJsonObject payload{{"apiVersion", 1}, {"dataset", "imdb"}, {"endpoint", endpoint.toString()},
         {"revision", revision}, {"entries", QJsonObject{{key, entry}}}};
     QVERIFY(cache.write(QJsonDocument(payload).toJson()) > 0);
     cache.close();
-    comics.configureRemote(&nam, endpoint, cachePath);
-    comics.exactMatches(QStringLiteral("Unrelated Pending Request"));
-    QVERIFY(comics.remoteWaiting());
+    imdb.configureRemote(&nam, endpoint, cachePath);
+    imdb.matchByTitle(QStringLiteral("Unrelated Pending Request"));
+    QVERIFY(imdb.remoteWaiting());
 
     VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
-    const auto row = fixtureRow(QStringLiteral("vault:local-mha"), QStringLiteral("My Hero Academia"));
+    const auto row = fixtureRow(QStringLiteral("vault:local-cowboy"), QStringLiteral("Cowboy Bebop"), QStringLiteral("mkv"));
     QVERIFY(index.upsert(row));
-    MalCatalog mal(m_malPath);
-    VaultIdentifier identifier(&index, &comics, &mal, nullptr);
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     const auto match = identifier.matchGroup(row.groupKey);
-    QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Candidates);
-    QCOMPARE(match.sourceId, QStringLiteral("mal:75989"));
-    QVERIFY(comics.remoteWaiting());
+    QCOMPARE(match.queryOutcome, VaultIdentifier::QueryOutcome::Empty);
+    QVERIFY(!match.adopted);
+    QVERIFY(imdb.remoteWaiting());
 
     // The same cache works without a network manager, but an uncached key stays unavailable.
-    comics.configureRemote(nullptr, endpoint, cachePath);
-    QCOMPARE(identifier.matchGroup(row.groupKey).sourceId, QStringLiteral("mal:75989"));
-    const auto uncached = fixtureRow(QStringLiteral("vault:uncached-kingdom"), QStringLiteral("Kingdom"));
+    imdb.configureRemote(nullptr, endpoint, cachePath);
+    QCOMPARE(identifier.matchGroup(row.groupKey).queryOutcome, VaultIdentifier::QueryOutcome::Empty);
+    const auto uncached = fixtureRow(QStringLiteral("vault:uncached-kingdom"), QStringLiteral("Kingdom"), QStringLiteral("mkv"));
     QVERIFY(index.upsert(uncached));
     const auto unavailable = identifier.matchGroup(uncached.groupKey);
     QCOMPARE(unavailable.queryOutcome, VaultIdentifier::QueryOutcome::Unavailable);
@@ -864,21 +851,21 @@ void VaultIdentifierTest::capturedMatchCannotReplaceManualChoice()
 {
     QTemporaryDir dir;
     VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
-    auto row = fixtureRow(QStringLiteral("vault:late-id"), QStringLiteral("My Hero Academia"));
+    auto row = fixtureRow(QStringLiteral("vault:late-id"), QStringLiteral("Dune"), QStringLiteral("mkv"));
+    row.parsedYear = 1984;
     row.progressed = true;
     QVERIFY(index.upsert(row));
-    MalCatalog mal(m_malPath);
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    ImdbCatalog imdb(m_imdbDunePath);
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     const auto late = identifier.matchGroup(row.groupKey);
     QVERIFY(late.adopted);
 
     auto manual = late;
-    manual.sourceId = QStringLiteral("mal:31964");
-    manual.type = QStringLiteral("TV");
+    manual.sourceId = QStringLiteral("imdb:tt0000002");
+    manual.type = QStringLiteral("series");
     QVERIFY(!identifier.identifyGroupWith(row.groupKey, manual));
-    manual.source = QStringLiteral("COMICS");
-    manual.sourceId = QStringLiteral("comics:5");
-    manual.title = QStringLiteral("My chosen title");
+    manual.type = QStringLiteral("movie");
+    manual.year = 2021;
     QVERIFY(identifier.identifyGroupWith(row.groupKey, manual));
     QVERIFY(!identifier.applyGroup(row.groupKey, late));
     QCOMPARE(index.rowsForGroup(row.groupKey).first().identityId, manual.sourceId);
@@ -894,67 +881,32 @@ void VaultIdentifierTest::capturedMatchCannotReplaceManualChoice()
 void VaultIdentifierTest::lateProviderRepliesAttachOnlyToCurrentEligibleGroups()
 {
     QTemporaryDir dir;
-    DeferredMangaCatalogue network;
-    MalCatalog mal(QString{});
-    mal.configureRemote(&network, QUrl(QStringLiteral("http://127.0.0.1:1")));
+    DeferredImdbCatalogue network;
+    ImdbCatalog imdb(QString{});
+    imdb.configureRemote(&network, QUrl(QStringLiteral("http://127.0.0.1:1")));
     VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
-    const auto kingdom = fixtureRow(QStringLiteral("vault:kingdom"), QStringLiteral("Kingdom"));
-    const auto monster = fixtureRow(QStringLiteral("vault:monster"), QStringLiteral("Monster"));
-    const auto failure = fixtureRow(QStringLiteral("vault:error"), QStringLiteral("Error"));
+    const auto kingdom = fixtureRow(QStringLiteral("vault:kingdom"), QStringLiteral("Kingdom"), QStringLiteral("mkv"));
+    const auto monster = fixtureRow(QStringLiteral("vault:monster"), QStringLiteral("Monster"), QStringLiteral("mkv"));
+    const auto failure = fixtureRow(QStringLiteral("vault:error"), QStringLiteral("Error"), QStringLiteral("mkv"));
     QVERIFY(index.upsertMany({kingdom, monster, failure}));
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
     for (const auto& row : {kingdom, monster, failure}) {
         QCOMPARE(identifier.matchGroup(row.groupKey).queryOutcome, VaultIdentifier::QueryOutcome::Pending);
         QVERIFY(!identifier.shouldAutoIdentify(index.rowsForGroup(row.groupKey)));
         QCOMPARE(index.rowsForGroup(row.groupKey).first().id, row.id);
     }
     QTRY_COMPARE(network.pending.size(), 3);
-    QCOMPARE(network.requestedMedia, QSet<QString>{QStringLiteral("manga")});
-
-    VaultIdentifier::Match manual;
-    manual.adopted = true;
-    manual.source = QStringLiteral("COMICS");
-    manual.sourceId = QStringLiteral("comics:7");
-    manual.title = QStringLiteral("My Monster");
-    QVERIFY(identifier.identifyGroupWith(monster.groupKey, manual));
+    QVERIFY(identifier.unidentifyGroup(monster.groupKey));
     network.pending.value(QStringLiteral("monster"))->complete();
     network.pending.value(QStringLiteral("error"))->complete();
     network.pending.value(QStringLiteral("kingdom"))->complete();
 
-    QTRY_COMPARE(index.rowsForGroup(kingdom.groupKey).first().identityId, QStringLiteral("mal:16765"));
-    QCOMPARE(index.rowsForGroup(monster.groupKey).first().identityId, manual.sourceId);
+    QTRY_COMPARE(index.rowsForGroup(kingdom.groupKey).first().identityId, QStringLiteral("imdb:tt0016765"));
+    QVERIFY(index.rowsForGroup(monster.groupKey).first().identityId.isEmpty());
+    QVERIFY(index.rowsForGroup(monster.groupKey).first().identitySuppressed);
     QCOMPARE(index.rowsForGroup(monster.groupKey).first().id, monster.id);
     QCOMPARE(identifier.matchGroup(failure.groupKey).queryOutcome, VaultIdentifier::QueryOutcome::Failed);
     QVERIFY(index.rowsForGroup(failure.groupKey).first().identityId.isEmpty());
-}
-
-void VaultIdentifierTest::corruptComicDoesNotVetoReadableSibling()
-{
-    QTemporaryDir dir;
-    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
-    auto broken = fixtureRow(QStringLiteral("vault:bad-volume"), QStringLiteral("Monster"));
-    broken.errorState = QStringLiteral("corrupt");
-    auto readable = fixtureRow(QStringLiteral("vault:good-volume"), broken.groupTitle);
-    readable.realName = QStringLiteral("Vol 2.cbz");
-    readable.path = readable.subtreePath + QLatin1Char('/') + readable.realName;
-    readable.errorState = QStringLiteral("cover-unreadable");
-    QVERIFY(index.upsert(broken));
-    MalCatalog mal(m_malPath);
-    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
-    const auto proposed = identifier.matchGroup(broken.groupKey);
-    QCOMPARE(proposed.candidateIds, QStringList{QStringLiteral("mal:1")});
-    QVERIFY(!proposed.adopted);
-
-    QVERIFY(index.upsert(readable));
-    const auto match = identifier.matchGroup(readable.groupKey);
-    QVERIFY(match.adopted);
-    QVERIFY(identifier.applyGroup(readable.groupKey, match));
-    const auto rows = index.rowsForGroup(readable.groupKey);
-    QCOMPARE(rows.size(), 2);
-    for (const auto& row : rows) {
-        QCOMPARE(row.identityId, QStringLiteral("mal:1"));
-        QCOMPARE(row.errorState, row.id == broken.id ? broken.errorState : readable.errorState);
-    }
 }
 
 void VaultIdentifierTest::audioSiloRequiresCorroboratedWorkAndSettledCandidates()

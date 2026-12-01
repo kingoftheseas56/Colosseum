@@ -776,6 +776,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         // EPUB or proven online identities may converge, never a user's choice.
         for (const auto& member : rows)
             if (member.identityState == QLatin1String("manual")
+                || (!member.identityId.isEmpty() && member.identitySource != QLatin1String("BIBLIO")
+                    && !automaticPrivateEpub(member))
                 || (hasCatalogueIdentity(member) && !automaticOnlineBook(member)))
                 return finish("protected-book-identity");
         auto sharedLookup = [&]() -> Match {
@@ -1341,6 +1343,7 @@ bool VaultIdentifier::shouldAutoIdentify(const QList<VaultIndex::FileRow>& rows)
         unresolved = unresolved || row.identityId.isEmpty();
         if (!row.identityId.isEmpty()) {
             if (row.kind == QLatin1String("book")) {
+                if (row.identitySource != QLatin1String("BIBLIO") && !automaticPrivateEpub(row)) return false;
                 if (hasCatalogueIdentity(row) && !automaticOnlineBook(row)) return false;
                 migration = true;
             } else if (!hasCatalogueIdentity(row)) return false;
@@ -1388,8 +1391,8 @@ int VaultIdentifier::autoIdentifyExisting()
                 continue;
 
             const Match match = matchGroup(groupKey);
-            if (match.adopted && std::any_of(rows.cbegin(), rows.cend(), [&match](const auto& row) {
-                    return row.identityId != match.sourceId;
+            if (match.adopted && std::any_of(rows.cbegin(), rows.cend(), [this, &match](const auto& row) {
+                    return row.identityId != match.sourceId || !hasCatalogueIdentity(row);
                 })
                 && applyGroup(groupKey, match))
                 ++adopted;

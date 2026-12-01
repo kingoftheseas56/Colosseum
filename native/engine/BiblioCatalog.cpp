@@ -408,7 +408,10 @@ void BiblioCatalog::finishVaultLookup(const QString &key, const QList<BiblioSour
         if (!libraryIds.contains(r.sourceId)) { libraryIds.insert(r.sourceId); library.append(r); }
     }
     QList<BiblioSourceRecord> chosen;
-    if (!apple.isEmpty()) chosen = apple;
+    if (apple.size() == 1) chosen = library.size() == 1
+        && MediaTitleNormalization::bookAuthorIdentityKey(library.first().author)
+            == MediaTitleNormalization::bookAuthorIdentityKey(apple.first().author) ? library : apple;
+    else if (apple.size() > 1) chosen = apple;
     else if (libraryAvailable) chosen = library;
     if (apple.size() == 1) for (const auto &r : library)
         if (MediaTitleNormalization::bookAuthorIdentityKey(r.author)
@@ -420,6 +423,15 @@ void BiblioCatalog::finishVaultLookup(const QString &key, const QList<BiblioSour
         const QString id = QStringLiteral("user:") + r.source + QLatin1Char(':') + r.sourceId;
         BiblioIdentityCandidate candidate{id, job.title, r.author, r.artworkUrl,
             {{QStringLiteral("title"), r.source, r.sourceId, r.observedAt}}};
+        // Keep the existing canonical work key when both catalogues agree, and
+        // retain the exact Apple edition used to qualify it for the Vault.
+        if (r.source == QLatin1String("openlibrary") && apple.size() == 1
+            && MediaTitleNormalization::bookAuthorIdentityKey(apple.first().author)
+                == MediaTitleNormalization::bookAuthorIdentityKey(r.author)) {
+            const auto& edition = apple.first();
+            candidate.sources.append({QStringLiteral("appleEdition"), edition.source,
+                                      edition.sourceId, edition.observedAt});
+        }
         // rawTitle provenance entries carry the unmodified provider title. They
         // are never used as identity fields, and survive restart/pruning.
         for (const auto &records : {job.apple, ol}) for (const auto &raw : records)
