@@ -43,6 +43,7 @@ FocusScope {
     onProfileChanged: {
         mangaSeriesIndex = 0
         themeIndex = 0
+        albumGroupIndex = 0
         openShelf = null
         compactIndexOpen = false
         if (page) page.contentY = 0
@@ -76,6 +77,11 @@ FocusScope {
     readonly property var endings: entries(themeGroup?.endings || profile?.endings).map(clip => Object.assign(clip, { thumb: clip.cover }))
     readonly property var bookends: themeGroup?.bookends || profile?.bookends || ({})
     readonly property var albums: entries(profile?.albums)
+    property int albumGroupIndex: 0
+    readonly property var albumGroups: profile?.albumGroups || []
+    readonly property var displayedAlbums: albumGroups.length > 0
+        ? albums.filter(entry => (albumGroups[albumGroupIndex]?.ids || []).includes(entry.id))
+        : albums
     readonly property var shelves: (profile?.shelves || []).map(group => Object.assign({}, group, { items: entries(group.items) }))
     readonly property var specials: entries(profile?.specials)
     readonly property var feature: profile?.feature || null
@@ -91,6 +97,9 @@ FocusScope {
         for (const shelf of shelves) works.push(...shelf.items)
         const sources = new Set(works.map(work => work.ratingSource))
         if (manga) sources.add("MyAnimeList")
+        if (profile?.themeCatalogueMark && (themeGroups.some(group => group.openings?.length || group.endings?.length)
+                || profile?.openings?.length || profile?.endings?.length))
+            sources.add("YouTube Music")
         return Object.keys(catalogueMarks).filter(name => sources.has(name))
             .map(name => ({ name: name, mark: String(Qt.resolvedUrl("../assets/universes/information/" + catalogueMarks[name])) }))
     }
@@ -641,6 +650,7 @@ FocusScope {
                     model: Math.ceil(root.novels.length / 8)
                     delegate: WizardingBookcase {
                         required property int index
+                        objectName: "animeUniverseBookcase_" + index
                         width: novelsSection.width
                         books: root.novels.slice(index * 8, index * 8 + 8)
                         desktopCase: Qt.resolvedUrl("../assets/universes/wizarding-world/bookcase-desktop.png")
@@ -727,11 +737,19 @@ FocusScope {
                 width: parent.width
                 spacing: 15
                 SectionHeading { text: qsTr("Soundtracks") }
+                WizardingGroupTabs {
+                    width: parent.width
+                    textFamily: root.textFamily
+                    titles: root.albumGroups.map(group => group.title)
+                    currentIndex: root.albumGroupIndex
+                    automationPrefix: "animeUniverseAlbumTab_"
+                    onGroupRequested: index => root.albumGroupIndex = index
+                }
                 Column {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(parent.width, 1040)
                     Text {
-                        visible: !!root.profile?.albumHeading
+                        visible: root.albumGroups.length === 0 && !!root.profile?.albumHeading
                         height: 32
                         color: theme.ink
                         font.family: root.textFamily
@@ -739,10 +757,11 @@ FocusScope {
                         text: root.profile?.albumHeading || ""
                     }
                     WizardingShelves {
+                        objectName: "animeUniverseSoundtrackRack"
                         width: parent.width
                         textFamily: root.textFamily
-                        entries: root.albums
-                        dividerTitle: root.profile?.albumDividerTitle || ""
+                        entries: root.displayedAlbums
+                        dividerTitle: root.albumGroups.length ? "" : (root.profile?.albumDividerTitle || "")
                         available: root.musicAvailable
                         reducedMotion: root.reducedMotion
                         onItemRequested: entry => root.activate(entry)
@@ -769,6 +788,34 @@ FocusScope {
                     root.openShelf = pin
                 }
             }
+            // Opt-in extras use the existing Theatre home filmstrip in finite catalogue mode.
+            component UniverseReel: TheatreStrip {
+                required property var shelfModel
+                objectName: "animeUniverseReel_" + shelfModel.key
+                width: sections.width
+                catalogueMode: true
+                heading: shelfModel.title
+                stills: shelfModel.items.map(entry => Object.assign({}, entry, {
+                    art: entry.cover, lane: entry.type === "series" ? qsTr("Shows") : qsTr("Specials"),
+                    c1: "#33445d", c2: "#0c1118"
+                }))
+                onFrameRequested: frame => root.activate(frame)
+            }
+            component UniverseExtra: Loader {
+                id: extra
+                required property var shelfModel
+                width: sections.width
+                sourceComponent: shelfModel.reel === true && shelfModel.items.length > 1
+                    ? reelComponent : posterComponent
+                Component {
+                    id: reelComponent
+                    UniverseReel { shelfModel: extra.shelfModel }
+                }
+                Component {
+                    id: posterComponent
+                    UniverseShelf { shelfModel: extra.shelfModel }
+                }
+            }
             Column {
                 id: specialsSection
                 objectName: "animeUniverseSpecialsSection"
@@ -776,8 +823,9 @@ FocusScope {
                 visible: available
                 y: sections.offsetFor("specials")
                 width: parent.width
-                UniverseShelf {
-                    shelfModel: ({ key: "specials", title: qsTr("Specials"), items: root.specials })
+                UniverseExtra {
+                    shelfModel: ({ key: "specials", title: qsTr("Specials"), items: root.specials,
+                                   reel: root.profile?.specialsReel === true })
                 }
             }
             Column {
@@ -791,7 +839,7 @@ FocusScope {
                 Repeater {
                     id: shelfRepeater
                     model: root.shelves
-                    delegate: UniverseShelf { required property var modelData; shelfModel: modelData }
+                    delegate: UniverseExtra { required property var modelData; shelfModel: modelData }
                 }
             }
             Column {

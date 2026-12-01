@@ -26,10 +26,10 @@ Item {
         name: "AnimeUniverse"
         when: windowShown
 
-        function init() { series.clear(); watch.clear(); book.clear(); audio.clear(); trailer.clear() }
+        function init() { series.clear(); watch.clear(); book.clear(); audio.clear(); trailer.clear(); world.albumGroupIndex = 0 }
 
         function test_sectionsRenderInTheReviewedOrder() {
-            const names = ["Manga", "Anime", "Films", "Live", "Themes", "Soundtracks", "Beyond", "Featured", "Information"]
+            const names = ["Manga", "Anime", "Films", "Live", "Novels", "Themes", "Soundtracks", "Beyond", "Featured", "Information"]
             let previous = -1
             for (const name of names) {
                 const section = findChild(world, "animeUniverse" + name + "Section")
@@ -45,10 +45,10 @@ Item {
             verify(rail !== null)
             tryVerify(() => rail.rows.some(row => row.key === "shelf-guidebooks"))
             const titles = rail.rows.map(row => row.title)
-            for (const title of ["Spin-offs", "Novels", "Guidebooks"])
+            for (const title of ["Light Novels", "Spin-off Manga", "Spin-off Shows", "Guidebooks"])
                 verify(titles.includes(title), title)
             verify(!titles.some(title => /beyond/i.test(title)), "no Beyond the Saga")
-            verify(titles.indexOf("Soundtracks") < titles.indexOf("Spin-offs"))
+            verify(titles.indexOf("Soundtracks") < titles.indexOf("Spin-off Manga"))
             verify(titles.indexOf("Guidebooks") < titles.indexOf("Featured"))
         }
 
@@ -62,15 +62,15 @@ Item {
             compare(world.liveFilms.map(f => f.seriesId), ["tt2072230", "tt4294052"])
             compare(world.openings.length, 8)
             compare(world.endings.length, 8)
-            compare(world.albums.length, 11)
+            compare(world.albums.length, 7)
             compare(world.shelves.map(s => s.key),
-                    ["spinoffs", "novels", "guidebooks"])
+                    ["spinoffs", "spinoff-shows", "guidebooks"])
             verify(!world.shelves.some(s => /ova|recap|short/i.test(s.key)), "no episode lists")
             compare(world.catalogues.map(c => c.name),
                     ["MyAnimeList", "Cinemeta", "YouTube Music", "Apple Books"])
             verify(world.catalogues.every(c => String(c.mark).endsWith("-black.svg")))
             compare(world.feature.trailer, "hdoIp2PEQaQ")
-            const every = world.seasons.concat(world.films, world.liveFilms, world.albums, world.openings,
+            const every = world.seasons.concat(world.films, world.liveFilms, world.albums, world.novels, world.openings,
                 world.endings, world.shelves.reduce((all, shelf) => all.concat(shelf.items), []))
             verify(every.every(work => String(work.cover).startsWith("file:")), "every work has real art")
         }
@@ -92,7 +92,7 @@ Item {
             world.activate(world.albums[0])
             compare(audio.signalArguments[1][0].browseId, "MPREb_V5AagYs4EfU")
 
-            world.activate(world.shelves.find(s => s.key === "novels").items[0])
+            findChild(world, "wizardingWork_1445076075").triggered()
             compare(book.signalArguments[0][0].id, "1445076075")
 
             world.activate(world.shelves.find(s => s.key === "spinoffs").items[1])
@@ -205,13 +205,46 @@ Item {
             page.contentY = 0
         }
 
+        function test_manifestoWidgetsAndExactRoutes() {
+            const rack = findChild(world, "animeUniverseSoundtrackRack")
+            verify(rack && !rack.divided)
+            const tv = findChild(world, "animeUniverseAlbumTab_0")
+            const film = findChild(world, "animeUniverseAlbumTab_1")
+            verify(tv && film)
+            compare(tv.accessibleName, "TV scores")
+            compare(film.accessibleName, "Film releases")
+            compare(rack.entries.length, 6)
+            film.triggered()
+            compare(rack.entries.map(e => e.id), ["MPREb_8s2BNWNWYo8"])
+            rack.itemRequested(rack.entries[0])
+            compare(audio.signalArguments[0][0].browseId, "MPREb_8s2BNWNWYo8")
+            tv.triggered()
+            compare(rack.entries.length, 6)
+            const shows = findChild(world, "animeUniverseReel_spinoff-shows")
+            verify(shows && shows.catalogueMode)
+            compare(shows.stills.map(w => w.id), ["tt4906830", "tt4573582"])
+            verify(!findChild(world, "animeUniverseRow_spinoff-shows"))
+            for (const frame of shows.stills) shows.frameRequested(frame)
+            compare(watch.signalArguments[0][0].id, "tt4906830")
+            compare(watch.signalArguments[1][0].id, "tt4573582")
+            const caseWidget = findChild(world, "animeUniverseBookcase_0")
+            verify(caseWidget && caseWidget.visible)
+            compare(caseWidget.books.map(w => w.id),
+                ["1445076075", "1445076821", "1445077293", "1445077738"])
+            verify(!findChild(world, "animeUniverseRow_novels"))
+            const ending = findChild(world, "animeUniverseEndings")
+            compare(String(ending.endCover), "")
+            verify(!findChild(ending, "universeThemeBookend_end").visible)
+            verify(!findChild(world, "universeAuthorPortrait").visible)
+        }
+
         function test_seeAllListsTheWholeRow() {
             const row = findChild(world, "animeUniverseRow_spinoffs")
             verify(row !== null)
             row.seeAllRequested(row.seeAllPin)
             const seeAll = findChild(world, "animeUniverseSeeAll")
             tryVerify(() => seeAll !== null || findChild(world, "animeUniverseSeeAll") !== null)
-            compare(findChild(world, "animeUniverseSeeAll").items.length, 4)
+            compare(findChild(world, "animeUniverseSeeAll").items.length, 2)
             verify(world.requestEscape())
         }
     }
