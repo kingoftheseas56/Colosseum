@@ -7,7 +7,8 @@ var profile = {
   "useWorkAuthor": true,
   "informationStyle": "filmCredits",
   "screenLabel": "Films",
-  "televisionLabel": "Flagship Series",
+  "televisionLabel": "TV Shows",
+  "seriesReelLabel": "Animated Series & Specials",
   "order": [
     "films",
     "television",
@@ -23,7 +24,7 @@ var profile = {
   "screenGroups": [
     {
       "key": "the-prequels",
-      "title": "The Prequels",
+      "title": "Prequel Trilogy",
       "items": [
         {
           "id": "tt0120915",
@@ -62,7 +63,7 @@ var profile = {
     },
     {
       "key": "the-originals",
-      "title": "The Originals",
+      "title": "Original Trilogy",
       "items": [
         {
           "id": "tt0076759",
@@ -101,7 +102,7 @@ var profile = {
     },
     {
       "key": "the-sequels",
-      "title": "The Sequels",
+      "title": "Sequel Trilogy",
       "items": [
         {
           "id": "tt2488496",
@@ -168,7 +169,7 @@ var profile = {
     },
     {
       "key": "across-the-eras",
-      "title": "Across the Eras",
+      "title": "Clone Wars & Mandalorian Films",
       "items": [
         {
           "id": "tt1185834",
@@ -192,109 +193,27 @@ var profile = {
           "cover": "literary/star-wars/poster-tt30825738.webp",
           "art": "",
           "releaseInfo": "2026"
-        },
-        {
-          "id": "tt28069611",
-          "type": "movie",
-          "title": "Star Wars: Starfighter",
-          "year": "2027",
-          "medium": "screen",
-          "ratingSource": "Cinemeta",
-          "cover": "literary/star-wars/poster-tt28069611.webp",
-          "art": "",
-          "releaseInfo": "2027"
-        }
-      ]
-    },
-    {
-      "key": "vintage-films-specials",
-      "title": "Vintage Films & Specials",
-      "items": [
-        {
-          "id": "tt0087225",
-          "type": "movie",
-          "title": "The Ewok Adventure",
-          "year": "1984",
-          "note": "VINTAGE",
-          "medium": "screen",
-          "ratingSource": "Cinemeta",
-          "cover": "literary/star-wars/poster-tt0087225.webp",
-          "art": "",
-          "releaseInfo": "1984"
-        },
-        {
-          "id": "tt0089110",
-          "type": "movie",
-          "title": "Ewoks: The Battle for Endor",
-          "year": "1985",
-          "note": "VINTAGE",
-          "medium": "screen",
-          "ratingSource": "Cinemeta",
-          "cover": "literary/star-wars/poster-tt0089110.webp",
-          "art": "",
-          "releaseInfo": "1985"
-        },
-        {
-          "id": "tt0193524",
-          "type": "movie",
-          "title": "The Star Wars Holiday Special",
-          "year": "1978",
-          "note": "VINTAGE",
-          "medium": "screen",
-          "ratingSource": "Cinemeta",
-          "cover": "literary/star-wars/poster-tt0193524.webp",
-          "art": "",
-          "releaseInfo": "1978"
-        }
-      ]
-    },
-    {
-      "key": "lego-star-wars",
-      "title": "LEGO Star Wars",
-      "items": [
-        {
-          "id": "tt12885438",
-          "type": "movie",
-          "title": "The Lego Star Wars Holiday Special",
-          "year": "2020",
-          "note": "LEGO",
-          "medium": "screen",
-          "ratingSource": "Cinemeta",
-          "cover": "literary/star-wars/poster-tt12885438.webp",
-          "art": "",
-          "releaseInfo": "2020"
-        },
-        {
-          "id": "tt15164924",
-          "type": "movie",
-          "title": "Lego Star Wars Terrifying Tales",
-          "year": "2021",
-          "note": "LEGO",
-          "medium": "screen",
-          "ratingSource": "Cinemeta",
-          "cover": "literary/star-wars/poster-tt15164924.webp",
-          "art": "",
-          "releaseInfo": "2021"
-        },
-        {
-          "id": "tt20784210",
-          "type": "movie",
-          "title": "Lego Star Wars Summer Vacation",
-          "year": "2022",
-          "note": "LEGO",
-          "medium": "screen",
-          "ratingSource": "Cinemeta",
-          "cover": "literary/star-wars/poster-tt20784210.webp",
-          "art": "",
-          "releaseInfo": "2022"
         }
       ]
     }
   ],
+  "announcedFilms": [
+    {
+      "id": "tt28069611",
+      "type": "movie",
+      "title": "Star Wars: Starfighter",
+      "year": "2027",
+      "medium": "screen",
+      "ratingSource": "Cinemeta",
+      "cover": "literary/star-wars/poster-tt28069611.webp",
+      "art": "",
+      "releaseInfo": "2027"
+    }
+  ],
   "episodeGroups": [
     {
-      "key": "flagship-series",
-      "title": "Flagship Series",
+      "key": "andor",
+      "title": "Andor",
       "items": [
         {
           "id": "tt9253284",
@@ -306,7 +225,13 @@ var profile = {
           "cover": "literary/star-wars/poster-tt9253284.webp",
           "art": "",
           "releaseInfo": "2022–2025"
-        },
+        }
+      ]
+    },
+    {
+      "key": "the-mandalorian",
+      "title": "The Mandalorian",
+      "items": [
         {
           "id": "tt8111088",
           "type": "series",
@@ -317,7 +242,13 @@ var profile = {
           "cover": "literary/star-wars/poster-tt8111088.webp",
           "art": "",
           "releaseInfo": "2019–"
-        },
+        }
+      ]
+    },
+    {
+      "key": "the-clone-wars",
+      "title": "Star Wars: The Clone Wars",
+      "items": [
         {
           "id": "tt0458290",
           "type": "series",
@@ -459,7 +390,7 @@ var profile = {
   "seriesReels": [
     {
       "key": "young-jedi-animated-shorts",
-      "title": "Other Animation",
+      "title": "Animated Series & Shorts",
       "items": [
         {
           "id": "tt20674124",
@@ -539,7 +470,7 @@ var profile = {
     },
     {
       "key": "vintage-legends",
-      "title": "Vintage & Legends",
+      "title": "Vintage Animated Series",
       "items": [
         {
           "id": "tt0361243",
@@ -581,7 +512,7 @@ var profile = {
     },
     {
       "key": "lego-star-wars",
-      "title": "LEGO Star Wars",
+      "title": "LEGO Series & Specials",
       "items": [
         {
           "id": "tt32306451",
@@ -654,6 +585,84 @@ var profile = {
           "cover": "literary/star-wars/still-tt8352934.webp",
           "art": "literary/star-wars/still-tt8352934.webp",
           "releaseInfo": "2016"
+        },
+        {
+          "id": "tt12885438",
+          "type": "movie",
+          "title": "The Lego Star Wars Holiday Special",
+          "year": "2020",
+          "note": "LEGO",
+          "medium": "screen",
+          "ratingSource": "Cinemeta",
+          "cover": "literary/star-wars/poster-tt12885438.webp",
+          "art": "",
+          "releaseInfo": "2020"
+        },
+        {
+          "id": "tt15164924",
+          "type": "movie",
+          "title": "Lego Star Wars Terrifying Tales",
+          "year": "2021",
+          "note": "LEGO",
+          "medium": "screen",
+          "ratingSource": "Cinemeta",
+          "cover": "literary/star-wars/poster-tt15164924.webp",
+          "art": "",
+          "releaseInfo": "2021"
+        },
+        {
+          "id": "tt20784210",
+          "type": "movie",
+          "title": "Lego Star Wars Summer Vacation",
+          "year": "2022",
+          "note": "LEGO",
+          "medium": "screen",
+          "ratingSource": "Cinemeta",
+          "cover": "literary/star-wars/poster-tt20784210.webp",
+          "art": "",
+          "releaseInfo": "2022"
+        }
+      ]
+    },
+    {
+      "key": "vintage-films-specials",
+      "title": "Vintage Films & Specials",
+      "items": [
+        {
+          "id": "tt0087225",
+          "type": "movie",
+          "title": "The Ewok Adventure",
+          "year": "1984",
+          "note": "VINTAGE",
+          "medium": "screen",
+          "ratingSource": "Cinemeta",
+          "cover": "literary/star-wars/poster-tt0087225.webp",
+          "art": "",
+          "releaseInfo": "1984"
+        },
+        {
+          "id": "tt0089110",
+          "type": "movie",
+          "title": "Ewoks: The Battle for Endor",
+          "year": "1985",
+          "note": "VINTAGE",
+          "medium": "screen",
+          "ratingSource": "Cinemeta",
+          "cover": "literary/star-wars/poster-tt0089110.webp",
+          "art": "",
+          "releaseInfo": "1985"
+        },
+        {
+          "id": "tt0193524",
+          "type": "movie",
+          "title": "The Star Wars Holiday Special",
+          "year": "1978",
+          "note": "VINTAGE",
+          "medium": "screen",
+          "ratingSource": "Cinemeta",
+          "cover": "literary/star-wars/poster-tt0193524.webp",
+          "art": "",
+          "releaseInfo": "1978"
         }
       ]
     }
@@ -2369,8 +2378,7 @@ var profile = {
   "mangaShelves": [
     {
       "key": "visions-manga",
-      "title": "Visions · Manga",
-      "volumeShowcase": true,
+      "title": "Manga Anthology",
       "items": [
         {
           "id": "148967",
@@ -2732,72 +2740,6 @@ var profile = {
           "artist": "Stephen Barton · Gordy Haab",
           "releaseInfo": "",
           "cover": "literary/star-wars/album-MPREb_T60UFJDLG3l.webp",
-          "continuity": "canon",
-          "edition": "original-release"
-        }
-      ]
-    },
-    {
-      "key": "official_themes_performances",
-      "title": "Themes & Performances",
-      "items": [
-        {
-          "id": "MPREb_cjP5Yey66Ps",
-          "browseId": "MPREb_cjP5Yey66Ps",
-          "title": "Rebels Theme (Flux Pavilion's The Ghost Remix/From \"Star Wars: Rebels\")",
-          "medium": "music",
-          "ratingSource": "YouTube Music",
-          "artist": "Kevin Kiner",
-          "releaseInfo": "",
-          "cover": "literary/star-wars/album-MPREb_cjP5Yey66Ps.webp",
-          "continuity": "canon",
-          "edition": "flux-pavilion-remix"
-        },
-        {
-          "id": "MPREb_dZCBycm4aCS",
-          "browseId": "MPREb_dZCBycm4aCS",
-          "title": "NIAMOS! (Chandrilian Club Mix) (From \"Andor (Season 2)\")",
-          "medium": "music",
-          "ratingSource": "YouTube Music",
-          "artist": "Nicholas Britell · Brandon Roberts",
-          "releaseInfo": "2025-06-06",
-          "cover": "literary/star-wars/album-MPREb_dZCBycm4aCS.webp",
-          "continuity": "canon",
-          "edition": "chandrilian-club-mix"
-        },
-        {
-          "id": "MPREb_9rOKGyuvgNt",
-          "browseId": "MPREb_9rOKGyuvgNt",
-          "title": "Disney Jr. Music: Star Wars - Young Jedi Adventures: Season 3",
-          "medium": "music",
-          "ratingSource": "YouTube Music",
-          "artist": "Star Wars: Young Jedi Adventures - Cast",
-          "releaseInfo": "2025-12-08",
-          "cover": "literary/star-wars/album-MPREb_9rOKGyuvgNt.webp",
-          "continuity": "canon",
-          "edition": "original-release"
-        },
-        {
-          "id": "MPREb_2RRUIkChBeo",
-          "browseId": "MPREb_2RRUIkChBeo",
-          "title": "Young Jedi Adventures Main Title (From \"Disney Junior Music: Star Wars - Young Jedi Adventures\")",
-          "medium": "music",
-          "ratingSource": "YouTube Music",
-          "artist": "Matthew Margeson",
-          "releaseInfo": "2023-05-04",
-          "cover": "literary/star-wars/album-MPREb_2RRUIkChBeo.webp",
-          "continuity": "canon",
-          "edition": "original-release"
-        },
-        {
-          "id": "MPREb_NFYnkDh9JMt",
-          "browseId": "MPREb_NFYnkDh9JMt",
-          "title": "Shadow Lord (From \"Star Wars: Maul - Shadow Lord\")",
-          "medium": "music",
-          "ratingSource": "YouTube Music",
-          "artist": "Kevin Kiner · Sean Kiner · Deana Kiner",
-          "releaseInfo": "",
-          "cover": "literary/star-wars/album-MPREb_NFYnkDh9JMt.webp",
           "continuity": "canon",
           "edition": "original-release"
         }
