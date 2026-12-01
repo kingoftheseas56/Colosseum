@@ -28,8 +28,10 @@ Item {
         }
 
         function test_listIsStandardPagesOnly() {
-            compare(world.shown.length, 22)
+            compare(world.shown.length, 21)
             verify(!world.shown.some(function(e) { return e.name === "Cosmere" }), "Cosmere is a Tribute only")
+            verify(!world.shown.some(function(e) { return e.name === "Marvel Cinematic Universe" }),
+                   "Marvel is a Tribute only (Hemanth 2026-12-01)")
             compare(world.tributes.length, 4)
         }
         function test_bannerIsAPortalWithItsMarkAndAboutCopy() {
@@ -51,8 +53,8 @@ Item {
         }
         function test_everyMarkFileLoads() {
             const ledger = findChild(world, "universesLedger")
-            tryVerify(function() { return ledger.children.length > 22 })
-            for (let i = 0; i < 22; ++i) {
+            tryVerify(function() { return ledger.children.length > 21 })
+            for (let i = 0; i < 21; ++i) {
                 // Art is requested around the viewport. Visit every banner
                 // instead of requiring offscreen artwork to load at startup.
                 const row = ledger.children[i]
@@ -83,7 +85,7 @@ Item {
             verify(world.shown.some(function(e) { return e.name === "A Song of Ice and Fire" }),
                    "a direct adaptation stands under both of its labels")
             strip.tabRequested("all")
-            compare(world.shown.length, 22)
+            compare(world.shown.length, 21)
         }
         function test_bannerOpensItsStandardPage() {
             const ledger = findChild(world, "universesLedger")

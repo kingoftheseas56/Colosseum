@@ -3183,7 +3183,7 @@ Window {
         var cfg = UniverseCanon.configFor(name)
         // same rule as the Universes world's roster: an anime universe (curated manga)
         // opens its shelves page; a curated sagaGrid opens the story grid
-        if (cfg && cfg.category)
+        if (cfg && cfg.category && !cfg.tributeOnly)
             win.openArchivedUniverse(cfg.name, cfg.standardPage || ((cfg.shelves || cfg.manga) ? "shelves" : (cfg.sagaGrid ? "saga" : cfg.category)))
     }
     function closeUniverse() {

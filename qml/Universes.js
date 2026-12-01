@@ -222,7 +222,9 @@ var universes = [
     // Studios series + the Special Presentations, release-ordered, ALL id-pinned (bare
     // names are impostor minefields — Loki/Hawkeye/Echo/What If all collide; Ms. Marvel
     // and She-Hulk sit on ADJACENT ids). X-Men '97 carries no phase (Marvel assigns none).
-    { name: "Marvel Cinematic Universe", c1: "#1a2436", category: "cinematic",
+    // Tribute only (Hemanth 2026-12-01: "delete marvel's universe. the tribute does the job just fine").
+    // The data stays; tributeOnly keeps it out of the Universes list and off any standard page.
+    { name: "Marvel Cinematic Universe", tributeOnly: true, c1: "#1a2436", category: "cinematic",
       // Wikipedia lead, fetched 2026-07-18 (verbatim) — sourced copy, never self-written
       blurb: "The Marvel Cinematic Universe (MCU) is an American media franchise and shared universe centered on a series of superhero films produced by Marvel Studios. The films are based on characters from American comic books published by Marvel Comics.",
       blurbSource: "Wikipedia — Marvel Cinematic Universe",
@@ -1202,6 +1204,7 @@ function worldRoster(installed) {
                       logoColored: !!mark.logo && mark.colored,
                       primary: PRIMARY[shelf[i].name] || null,
                       blurb: cfg.blurb || "", chips: cfg.chips || [] };
+        if (cfg.tributeOnly) continue;          // Tribute only: the carousel, never the list
         if (cfg.standardPage) entry.page = cfg.standardPage;
         else if (cfg.shelves || cfg.manga) entry.page = "shelves";
         else if (cfg.sagaGrid) entry.page = "saga";
@@ -1212,7 +1215,7 @@ function worldRoster(installed) {
     for (var j = 0; j < curated.length; j++) {
         var c = curated[j];
         var page = c.standardPage || ((c.shelves || c.manga) ? "shelves" : (c.sagaGrid ? "saga" : (opensPage[c.category] ? c.category : null)));
-        if (!page || seen[c.name]) continue;
+        if (!page || seen[c.name] || c.tributeOnly) continue;
         seen[c.name] = true;
         var cmark = markFor(c.name);
         roster.push({ name: c.name,
@@ -1284,7 +1287,7 @@ function tributes(installed) {
         .map(function(u, at) {
             var cfg = configFor(u.name);
             return { extensionId: u.extensionId, name: u.name, at: at,
-                     standard: !!(cfg.shelves || cfg.manga || cfg.sagaGrid),
+                     standard: !cfg.tributeOnly && !!(cfg.shelves || cfg.manga || cfg.sagaGrid),
                      banner: cfg.tributeBanner || (typeof ContentApi !== "undefined" ? ContentApi.asset(u.banner || "") : (u.banner || "")) || cfg.banner || "", blurb: cfg.blurb || "" };
         })
         .sort(function(x, y) { return rank(x.name) - rank(y.name) || x.at - y.at; });
