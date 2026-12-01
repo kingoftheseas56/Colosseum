@@ -176,6 +176,27 @@ Item {
             } finally { world.universeName = previous }
         }
 
+        function test_largeNarratorListsUseOneDropdown() {
+            const previous = world.universeName
+            try {
+                for (const [name, count] of [["Star Wars", 32], ["Star Trek", 23]]) {
+                    world.universeName = name
+                    const picker = findChild(world, "wizardingAudioPicker")
+                    verify(picker && picker.visible, name)
+                    compare(picker.options.length, count, name)
+                    const first = world.editions[0]
+                    compare(picker.current.text, first.label ? first.name + " (" + first.label + ")" : first.name)
+                    picker.picked("1")
+                    compare(world.audioGroupIndex, 1)
+                    compare(world.narration.key, world.editions[1].key)
+                    const rack = findChild(world, "wizardingAudiobookRack")
+                    compare(rack.firstTile, null)
+                    verify(rack.entries.length > 0)
+                    verify(rack.entries.every(item => item.editionKeys.includes(world.narration.key)))
+                }
+            } finally { world.universeName = previous }
+        }
+
         function test_westerosChronologicalComicFlow() {
             const previousWorld = world.universeName
             try {

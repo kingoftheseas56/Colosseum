@@ -35,7 +35,7 @@ FocusScope {
     readonly property color lampColor: "#ffdcb8"
     readonly property real lampBrightness: 6.5
     readonly property real lampFade: 0.6
-    readonly property real fillBrightness: 0.18
+    readonly property real fillBrightness: 0.26
     readonly property url woodDiff: Qt.resolvedUrl("../assets/universes/library/walnut_diff.jpg")
     readonly property url woodRough: Qt.resolvedUrl("../assets/universes/library/walnut_rough.jpg")
     readonly property url woodNorm: Qt.resolvedUrl("../assets/universes/library/walnut_nor_gl.jpg")
@@ -298,10 +298,10 @@ FocusScope {
             probeExposure: 0.45
             colorAdjustmentsEnabled: true
             adjustmentSaturation: 1.05
-            adjustmentContrast: 1.06
-            vignetteEnabled: true
-            vignetteStrength: 0.85
-            vignetteRadius: 0.62
+            adjustmentContrast: 1
+            // A viewport vignette makes covers darken as they approach the edges
+            // during scrolling. Let the shelf geometry and lamps supply depth.
+            vignetteEnabled: false
         }
         PerspectiveCamera {
             id: camera

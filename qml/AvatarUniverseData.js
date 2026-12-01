@@ -61,6 +61,7 @@ var profile = {
         "rows": [
             {
                 "key": "aang-comics",
+                "previewIds": ["gcd:92636", "gcd:136087", "gcd:236612"],
                 "title": "Aang & the Four Nations",
                 "items": [
                     {"id": "gcd:92636", "medium": "comic", "title": "Avatar: The Last Airbender - Smoke and Shadow", "ratingSource": "Grand Comics Database", "gcdId": 92636, "nativeCatalogueOnly": true, "catalogueUrl": "https://www.comics.org/series/92636/", "cover": "literary/avatar-the-last-airbender/comic-92636.webp", "issueIds": [{"id": 1461196, "title": "Avatar: The Last Airbender - Smoke and Shadow #1"}, {"id": 1510325, "title": "Avatar: The Last Airbender - Smoke and Shadow #2"}, {"id": 1546658, "title": "Avatar: The Last Airbender - Smoke and Shadow #3"}]},
@@ -70,6 +71,7 @@ var profile = {
             },
             {
                 "key": "korra-comics",
+                "previewIds": ["gcd:115630", "gcd:239469"],
                 "title": "Korra & Republic City",
                 "items": [
                     {"id": "gcd:115630", "medium": "comic", "title": "The Legend of Korra: Turf Wars", "ratingSource": "Grand Comics Database", "gcdId": 115630, "nativeCatalogueOnly": true, "catalogueUrl": "https://www.comics.org/series/115630/", "cover": "literary/avatar-the-last-airbender/comic-115630.webp", "issueIds": [{"id": 1723954, "title": "The Legend of Korra: Turf Wars #1"}, {"id": 1776713, "title": "The Legend of Korra: Turf Wars #2"}, {"id": 1838629, "title": "The Legend of Korra: Turf Wars #3"}]},

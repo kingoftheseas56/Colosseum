@@ -459,7 +459,7 @@ var profile = {
   "seriesReels": [
     {
       "key": "young-jedi-animated-shorts",
-      "title": "Young Jedi & Animated Shorts",
+      "title": "Other Animation",
       "items": [
         {
           "id": "tt20674124",
@@ -493,13 +493,7 @@ var profile = {
           "cover": "literary/star-wars/still-tt6779076.webp",
           "art": "literary/star-wars/still-tt6779076.webp",
           "releaseInfo": "2017–2018"
-        }
-      ]
-    },
-    {
-      "key": "resistance",
-      "title": "Resistance",
-      "items": [
+        },
         {
           "id": "tt8336340",
           "type": "series",
