@@ -213,7 +213,7 @@ FocusScope {
     Item {
         id: stage
         anchors.fill: parent
-        visible: flow.count > 0 && !flow.shortSeries
+        visible: flow.count > 5 || (flow.forceGlassTable && flow.count > 0)
         clip: true
         layer.enabled: flow.maskSupported
         layer.mipmap: true
