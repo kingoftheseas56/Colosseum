@@ -13,11 +13,31 @@ Item {
         categories: Fixture.categories(Fixture.percy)
         reducedMotion: true
     }
+    UI.WizardingBookcase {
+        id: fallbackShelf
+        width: 420
+        books: []
+        desktopCase: ""
+        compactCase: ""
+    }
     SignalSpy { id: route; target: library; signalName: "bookRequested" }
     TestCase {
         name: "UniverseLibrary"
         when: windowShown
         function init() { library.standaloneOffset = 0; library.focusedBookIndex = 0; route.clear() }
+        function test_largerCoversOnBothShelfStyles() {
+            const previousOverride = library.innerWidthOverride
+            try {
+                library.innerWidthOverride = 0
+                fuzzyCompare(library.scalePx * library.bookH * 0.675, 146, 0.01)
+                compare(library.bookCount, 57)
+                verify(library.plan.flatBooks.every(book => book.w * library.scalePx < library.width))
+                fuzzyCompare(fallbackShelf.bookWidth, fallbackShelf.cell * 0.95, 0.01)
+                verify(fallbackShelf.bookWidth < fallbackShelf.cell)
+            } finally {
+                library.innerWidthOverride = previousOverride
+            }
+        }
         function test_countsAndBookTargets() {
             compare(library.bandCount, 11)
             compare(library.bookCount, 57)

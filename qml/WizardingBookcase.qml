@@ -61,7 +61,7 @@ Item {
     // books split across both shelves (top gets the odd one), so a short series never leaves
     // the lower shelf bare on a wide case
     readonly property int topCount: shelfRows === 1 ? books.length : Math.min(columns, Math.ceil(books.length / 2))
-    readonly property real bookWidth: Math.min(158, cell * 0.88)
+    readonly property real bookWidth: Math.min(174, cell * 0.95)
     readonly property real bookHeight: bookWidth / 0.81
     readonly property real shelfPitch: bookHeight + seat + board + rowGap
     height: grouped ? groupedRows.reduce((sum, row) => sum + row.extent, 0) + Math.max(0, plinth - rowGap)

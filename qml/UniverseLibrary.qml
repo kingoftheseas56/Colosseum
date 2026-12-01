@@ -41,7 +41,7 @@ FocusScope {
     readonly property url woodNorm: Qt.resolvedUrl("../assets/universes/library/walnut_nor_gl.jpg")
     readonly property string mat: Qt.resolvedUrl("dexter/materials/").toString()
 
-    readonly property real thumbnailScale: 133 / (23 * 0.675)
+    readonly property real thumbnailScale: 146 / (bookH * 0.675)
     readonly property real requestedInnerWidth: innerWidthOverride > 0 ? innerWidthOverride
         : Math.max(28, width / thumbnailScale - 2 * cheek - 15)
     readonly property var plan: Layout.layout(categories, requestedInnerWidth)
