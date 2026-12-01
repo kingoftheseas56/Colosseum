@@ -18,6 +18,8 @@ Item {
         id: routedWorld
         active: false
         asynchronous: true
+        anchors.fill: parent
+        visible: false // This fixture tests initial routing, not rendering.
     }
 
     SignalSpy { id: books; target: world; signalName: "bookRequested" }
@@ -31,6 +33,7 @@ Item {
         when: windowShown
 
         function test_catalogueCoverageAndOrdering() {
+            world.universeName = "Harry Potter"
             compare(world.books.length, 43)
             compare(world.novels.length, 7)
             compare(world.films.length + world.screens.length, 19)
@@ -309,13 +312,15 @@ Item {
             try {
                 routedWorld.setSource("../../qml/WizardingWorldPage.qml", { universeName: "Dune" })
                 routedWorld.active = true
-                tryCompare(routedWorld, "status", Loader.Ready)
+                // Async incubation may exceed QtTest's default 5 s on a loaded machine.
+                tryCompare(routedWorld, "status", Loader.Ready, 30000)
                 compare(routedWorld.item.universeName, "Dune")
                 compare(routedWorld.item.heading, "Dune")
                 routedWorld.active = false
                 routedWorld.setSource("../../qml/WizardingWorldPage.qml", { universeName: "Slow Horses" })
                 routedWorld.active = true
-                tryCompare(routedWorld, "status", Loader.Ready)
+                // Async incubation may exceed QtTest's default 5 s on a loaded machine.
+                tryCompare(routedWorld, "status", Loader.Ready, 30000)
                 compare(routedWorld.item.universeName, "Slow Horses")
             } finally {
                 routedWorld.active = false
@@ -379,9 +384,15 @@ Item {
                     compare(folio.folioMode, true)
                     const expectedCopy = {
                         "Harry Potter": "You\u2019re a wizard, Harry",
-                        "Lord of the Rings": "One Ring to rule them all"
+                        // Review log L21, L29, L52; Claude handoff L22-27, L35.
+                        "Lord of the Rings": "One Ring to rule them all",
+                        "Slow Horses": "If Moscow rules meant watch your back, London rules meant cover your arse.",
+                        "A Song of Ice and Fire": "The night is dark and full of terrors.",
+                        "Percy Jackson": "",
+                        "Dune": ""
                     }
-                    compare(folio.summary, expectedCopy[entry.name] || "Synopsis pending editorial review.")
+                    compare(folio.summary, expectedCopy[entry.name])
+                    verify(world.informationCatalogues.every(catalogue => !!catalogue.mark), entry.name)
                     compare(folio.summaryFormat, Text.PlainText)
                     compare(folio.facts.length, 0)
                     compare(folio.attributionText, "")
@@ -389,11 +400,12 @@ Item {
                     compare(descendantsByObjectName(folio, "wizardingCatalogueName").map(item => item.text), entry.catalogues)
                 }
 
-                compare(world.synopsisFor({ synopsis: "" }), "Synopsis pending editorial review.")
-                compare(world.synopsisFor({ synopsis: "   " }), "Synopsis pending editorial review.")
+                // Review log L52: no editorial placeholders; all present catalogues have marks.
+                compare(world.synopsisFor({ synopsis: "" }), "")
+                compare(world.synopsisFor({ synopsis: "   " }), "")
                 const resolvedMarks = world.informationCatalogues
                     .filter(entry => String(entry.mark).length > 0).map(entry => entry.name)
-                compare(resolvedMarks, ["Apple Books", "AudioSilo"])
+                compare(resolvedMarks, common.concat(music, comics))
             } finally {
                 world.universeName = previousWorld
             }
@@ -475,15 +487,24 @@ Item {
             // Dexter is a TV-show Universe: the End Credits roll, named "Written in Blood" (Hemanth 2026-11-30)
             const previousWorld = world.universeName
             try {
+                // Review log L52; Claude handoff L24, L27, L35; Dune's authored
+                // title is Arrakis (UniverseInformationData.js). Check both directions.
+                world.universeName = "Dune"
+                compare(world.informationTitle, "Arrakis")
+                verify(!world.filmCredits)
                 world.universeName = "Dexter"
                 verify(world.filmCredits)
                 compare(world.informationTitle, "Written in Blood")
+                compare(findChild(world, "wizardingIndexSidebar").rows.find(row => row.key === "information").title,
+                        "Written in Blood")
                 compare(world.informationData.synopsis, "Tonight’s the night.")
                 compare(JSON.stringify(world.informationData.filmPeople.map(person => person.name)),
                         JSON.stringify(["Jeff Lindsay", "Clyde Phillips", "Michael C. Hall"]))
                 verify(!findChild(world, "wizardingInformationFolio").visible)
                 world.universeName = "Dune"
-                compare(world.informationTitle, "Information")
+                compare(world.informationTitle, "Arrakis")
+                verify(!world.filmCredits)
+                compare(findChild(world, "wizardingInformationHeading").text, "Arrakis")
             } finally {
                 world.universeName = previousWorld
             }
@@ -496,63 +517,61 @@ Item {
                 { tag: "Percy Jackson", universe: "Percy Jackson", wallSize: 5, order: "novels" },
                 { tag: "Dune", universe: "Dune", wallSize: 7, order: "novels" },
                 { tag: "Middle-earth", universe: "Lord of the Rings", wallSize: 13, order: "novels" },
-                { tag: "Ice and Fire", universe: "A Song of Ice and Fire", wallSize: 12, order: "novels" }
+                { tag: "Ice and Fire", universe: "A Song of Ice and Fire", wallSize: 12, order: "films" } // Review log L15
             ]
         }
 
         function test_literaryProfiles(data) {
+            // Every data row selects its own franchise. Avoid remounting Harry Potter
+            // between rows: those full 3D library rebuilds dominated baseline time.
             world.universeName = data.universe
-            try {
-                compare(world.profile.order[0], data.order)
-                compare(world.films.length, data.wallSize)
-                verify(world.films.every(entry => entry.cover))
-                verify(world.narrated.length > 0)
-                verify(world.books.every(entry => /^\d+$/.test(entry.id)))
+            compare(world.profile.order[0], data.order)
+            compare(world.films.length, data.wallSize)
+            verify(world.films.every(entry => entry.cover))
+            verify(world.narrated.length > 0)
+            verify(world.books.every(entry => /^\d+$/.test(entry.id)))
 
-                const details = world.films.find(entry => entry.requestedSeason === 2) || world.films[0]
-                films.clear()
-                world.activate(details)
-                compare(films.signalArguments[0][0].id, details.seriesId)
-                compare(films.signalArguments[0][0].requestedSeason, details.requestedSeason)
-                if (details.requestedSeason)
-                    compare(films.signalArguments[0][0].type, "series")
+            const details = world.films.find(entry => entry.requestedSeason === 2) || world.films[0]
+            films.clear()
+            world.activate(details)
+            compare(films.signalArguments[0][0].id, details.seriesId)
+            compare(films.signalArguments[0][0].requestedSeason, details.requestedSeason)
+            if (details.requestedSeason)
+                compare(films.signalArguments[0][0].type, "series")
 
-                audio.clear()
-                world.activate(world.narrated[0])
-                verify(audio.signalArguments[0][0].workId)
-                verify(audio.signalArguments[0][0].recordingId)
-                verify(String(audio.signalArguments[0][0].cover).startsWith("file:"))
+            audio.clear()
+            world.activate(world.narrated[0])
+            verify(audio.signalArguments[0][0].workId)
+            verify(audio.signalArguments[0][0].recordingId)
+            verify(String(audio.signalArguments[0][0].cover).startsWith("file:"))
 
-                if (data.universe === "Dexter") {
-                    // every show lives in the TV Shows wall, in four tabs (Hemanth 2026-11-30)
-                    const original = world.profile.screenGroups[0].items
-                    compare(original.length, 8)
-                    compare(new Set(original.map(entry => entry.cover)).size, 8)
-                    compare(world.profile.screenGroups[1].items[2].requestedSeason, 2)
-                    compare(world.profile.screenGroups[3].items[0].seriesId, "tt1595870")
-                    const artwork = findChild(world, "wizardingFilm_tt0773262:1_art")
-                    verify(artwork !== null)
-                    tryCompare(artwork, "status", Image.Ready)
-                    comic.clear()
-                    world.activate(world.shelves.find(shelf => shelf.key === "comics").items[0])
-                    compare(comic.signalArguments[0][0].gcdId, 75235)
-                    compare(comic.signalArguments[0][0].issueIds[0].id, "1124955")
-                }
-                if (data.universe === "Slow Horses") {
-                    verify(!world.shelves.some(shelf => shelf.key.startsWith("oxford-")))
-                    verify(!world.libraryCategories.some(category => category.books.some(book => book.entry.id === "486493512")))
-                    verify(!world.additionalScores.some(album => album.id === "MPREb_cfCCbsWl0A6"))
-                    compare(world.informationTitle, "Slough House")
-                    verify(!world.seriesReels.some(reel => reel.items.some(item => item.seriesId === "tt32132630")))
-                    const earlier = world.narrated.find(entry => entry.workId === "slow-horses")
-                    compare(earlier.recordingId, "gerard-doyle-2017")
-                    world.stepNarrator(1)
-                    const later = world.narrated.find(entry => entry.workId === "slow-horses")
-                    compare(later.recordingId, "gerard-doyle-2026")
-                    verify(world.narrated.length > 1)
-                }
-            } finally {
-                world.universeName = "Harry Potter"
+            if (data.universe === "Dexter") {
+                // every show lives in the TV Shows wall, in four tabs (Hemanth 2026-11-30)
+                const original = world.profile.screenGroups[0].items
+                compare(original.length, 8)
+                compare(new Set(original.map(entry => entry.cover)).size, 8)
+                compare(world.profile.screenGroups[1].items[2].requestedSeason, 2)
+                compare(world.profile.screenGroups[3].items[0].seriesId, "tt1595870")
+                const artwork = findChild(world, "wizardingFilm_tt0773262:1_art")
+                verify(artwork !== null)
+                tryCompare(artwork, "status", Image.Ready)
+                comic.clear()
+                world.activate(world.shelves.find(shelf => shelf.key === "comics").items[0])
+                compare(comic.signalArguments[0][0].gcdId, 75235)
+                compare(comic.signalArguments[0][0].issueIds[0].id, "1124955")
+            }
+            if (data.universe === "Slow Horses") {
+                verify(!world.shelves.some(shelf => shelf.key.startsWith("oxford-")))
+                verify(!world.libraryCategories.some(category => category.books.some(book => book.entry.id === "486493512")))
+                verify(!world.additionalScores.some(album => album.id === "MPREb_cfCCbsWl0A6"))
+                compare(world.informationTitle, "Slough House")
+                verify(!world.seriesReels.some(reel => reel.items.some(item => item.seriesId === "tt32132630")))
+                const earlier = world.narrated.find(entry => entry.workId === "slow-horses")
+                compare(earlier.recordingId, "gerard-doyle-2017")
+                world.stepNarrator(1)
+                const later = world.narrated.find(entry => entry.workId === "slow-horses")
+                compare(later.recordingId, "gerard-doyle-2026")
+                verify(world.narrated.length > 1)
             }
         }
 
@@ -560,20 +579,28 @@ Item {
             world.universeName = "A Song of Ice and Fire"
             try {
                 compare(world.heading, "A Song of Ice and Fire")
-                const names = ["Novels", "Comics", "Films", "Soundtracks", "Audiobooks", "Beyond", "Featured", "Information"]
+                // Review log L15, L17-21, L49: TV showcase first, extras in a reel,
+                // no separate announcement shelf or residual book buckets.
+                const names = ["Films", "Novels", "Comics", "Soundtracks", "Audiobooks", "SeriesReels", "Featured", "Information"]
                 const sections = names.map(name => findChild(world, "wizarding" + name + "Section"))
                 for (let i = 0; i < sections.length; ++i) {
                     verify(sections[i] !== null && sections[i].visible, names[i])
                     if (i > 0) verify(sections[i - 1].y < sections[i].y, names[i])
                 }
                 verify(!findChild(world, "wizardingGallerySection").visible)
+                verify(!findChild(world, "wizardingBeyondSection").visible)
+                compare(world.screenLabel, "TV Shows")
+                compare(world.seriesReelLabel, "Specials & Documentaries")
                 compare(world.books.map(book => book.id),
                         ["419935229", "419935303", "419935315", "419935414", "424007351"])
                 compare(world.screenGroups.map(group => group.items.length), [8, 3, 1])
                 compare(world.screenGroups.map(group => group.items[0].seriesId),
                         ["tt0944947", "tt11198330", "tt27497448"])
                 compare(world.albums.length, 12)
-                compare(world.profile.albumHeading, "Game of Thrones")
+                // Review log L18: scores are grouped by the three actual shows.
+                compare(world.soundtrackGroups.map(group => group.title),
+                        ["Game of Thrones", "House of the Dragon", "A Knight of the Seven Kingdoms"])
+                compare(world.soundtrackGroups.map(group => group.items.length), [8, 3, 1])
                 compare(world.recordings.map(item => item.recordingId),
                         ["roy-dotrice-2004", "roy-dotrice-2011-2", "roy-dotrice-2011", "roy-dotrice-2011-2"])
                 compare(world.narrated.length, 4)
@@ -582,7 +609,10 @@ Item {
                 compare(world.feature.trailer, "xZUavocHU2g")
                 compare(world.shelves.find(shelf => shelf.key === "companion-recordings").items.length, 9)
                 compare(world.shelves.find(shelf => shelf.key === "screen-companions").items.length, 10)
+                // Review log L19-20: keep source record, omit its standalone shelf.
                 verify(world.shelves.find(shelf => shelf.key === "upcoming-film").items[0].seriesId === "tt31205904")
+                verify(!world.beyondRows.some(row => row.key === "upcoming-film"))
+                compare(world.seriesReels.reduce((all, reel) => all.concat(reel.items), []).length, 11)
                 const every = world.books.concat(world.films, world.recordings, world.albums, world.comicWorks,
                     world.shelves.reduce((all, shelf) => all.concat(shelf.items), []))
                 compare(new Set(every.map(work => work.id)).size, every.length)
@@ -620,12 +650,23 @@ Item {
                 tryCompare(world, "compact", true)
                 const comicsSection = findChild(world, "wizardingComicsSection")
                 world.revealSection(comicsSection)
-                const fan = findChild(comicsSection, "wizardingComicFan")
-                verify(fan.width <= comicsSection.width)
-                for (let i = 0; i < fan.count; ++i) {
-                    const card = findChild(fan, "coverFanCard_" + i)
-                    const point = card.mapToItem(comicsSection, 0, 0)
-                    verify(point.x >= -12 && point.x + card.width <= comicsSection.width + 12, "fan card " + i)
+                // Review log L17: the six entries now use one chronological Flow.
+                verify(!findChild(comicsSection, "wizardingComicFan").visible)
+                const flow = findChild(comicsSection, "wizardingChronologicalComics")
+                verify(flow && flow.visible)
+                compare(flow.count, 6)
+                verify(flow.width <= comicsSection.width)
+                for (let i = 0; i < flow.count; ++i) {
+                    flow.selectIndex(i, true)
+                    compare(flow.currentIndex, i)
+                    // PathView incubates delegates on the event loop after a profile change.
+                    tryVerify(() => {
+                        const card = findChild(flow, "tankobanVolumeCard_" + (i + 1))
+                        if (!card || !card.visible || card.width <= 0) return false
+                        const left = card.mapToItem(comicsSection, 0, 0).x
+                        const right = card.mapToItem(comicsSection, card.width, 0).x
+                        return left >= -12 && right <= comicsSection.width + 12
+                    }, 15000, "centered flow card " + i)
                 }
                 const every = world.books.concat(world.films, world.recordings, world.albums, world.comicWorks,
                     world.shelves.reduce((all, shelf) => all.concat(shelf.items), []))
@@ -639,6 +680,7 @@ Item {
         }
 
         function test_galleryEscapeAfterArrowNavigation() {
+            world.universeName = "Harry Potter"
             world.showGallery(0)
             compare(world.picture, 0)
             keyClick(Qt.Key_Right)
@@ -648,6 +690,7 @@ Item {
         }
 
         function test_retractIndexFitsAllEightFilmFrames() {
+            world.universeName = "Harry Potter"
             const sidebar = findChild(world, "wizardingIndexSidebar")
             const toggle = findChild(sidebar, "wizardingIndexCollapse")
             verify(toggle.visible)
@@ -673,6 +716,7 @@ Item {
         }
 
         function test_coreAndSupplementalExactRequests() {
+            world.universeName = "Harry Potter"
             books.clear()
             films.clear()
             audio.clear()

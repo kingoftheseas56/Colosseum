@@ -30,12 +30,13 @@ FocusScope {
     readonly property real lean: 8
     readonly property real bookPivotZ: backFront + bookH * Math.sin(lean * Math.PI / 180) + 0.25
     // Match the warm rosewood reference without changing scene exposure.
-    readonly property color woodTint: "#ffe4e6"
-    readonly property color backTint: "#ead0d7"
+    readonly property color woodTint: "#7b8ca7"
+    readonly property color uprightTint: "#8aa1bf"
+    readonly property color backTint: "#9bb0d1"
     readonly property color lampColor: "#ffdcb8"
     readonly property real lampBrightness: 6.5
     readonly property real lampFade: 0.6
-    readonly property real fillBrightness: 0.26
+    readonly property real fillBrightness: 0.14
     readonly property url woodDiff: Qt.resolvedUrl("../assets/universes/library/walnut_diff.jpg")
     readonly property url woodRough: Qt.resolvedUrl("../assets/universes/library/walnut_rough.jpg")
     readonly property url woodNorm: Qt.resolvedUrl("../assets/universes/library/walnut_nor_gl.jpg")
@@ -222,6 +223,7 @@ FocusScope {
         }
     }
     component Upright: WoodBox {
+        tint: library.uprightTint
         property real w: 3
         property real h: 30
         property real d: 30
@@ -298,7 +300,7 @@ FocusScope {
             probeExposure: 0.45
             colorAdjustmentsEnabled: true
             adjustmentSaturation: 1.05
-            adjustmentContrast: 1
+            adjustmentContrast: 1.06
             // A viewport vignette makes covers darken as they approach the edges
             // during scrolling. Let the shelf geometry and lamps supply depth.
             vignetteEnabled: false

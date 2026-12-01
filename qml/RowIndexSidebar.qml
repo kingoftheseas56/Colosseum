@@ -1,8 +1,7 @@
 // RowIndexSidebar — a compact table of contents for shelf pages.
 // The host supplies page-ordered descriptors: { key, title, target }. Targets are the
 // real row items, so activation can use the page's existing parking/scrolling path.
-// Every row tracks from one reading line a third into the viewport (capped by the
-// tightest row gap), so tall sections and closers light up like any other row.
+// Track a fixed viewport reading line; short-row parking belongs only to explicit clicks.
 // Optional icons: iconText (short label), iconSource (URL), or iconPaths (24x24 SVG markup).
 pragma ComponentBehavior: Bound
 import QtQuick
@@ -115,39 +114,77 @@ Item {
         return tops
     }
 
-    // The scroll offset is the host's parking inset, not the reading line.
-    // Read a third of the way into the viewport, but never so far beyond the
-    // parking inset that clicking a short shelf immediately selects its successor.
-    readonly property real _readingInset: {
-        if (!rail.pageFlick)
-            return 0
-        var park = Math.max(0, rail.currentOffset)
-        var inset = Math.max(park, rail.pageFlick.height / 3)
-        for (var i = 1; i < rail._rowTops.length; i++) {
-            var gap = rail._rowTops[i] - rail._rowTops[i - 1]
-            if (gap > 0)
-                inset = Math.min(inset, park + Math.max(0, gap - Math.max(1, rail.currentEpsilon)))
+    // The host's parking offset and viewport reading line have different jobs.
+    // A short shelf elsewhere must not pull the reading line toward the top.
+    readonly property real _readingInset: rail.pageFlick
+        ? Math.max(Math.max(0, rail.currentOffset), rail.pageFlick.height / 3) : 0
+
+    // Only an explicit index request can temporarily own its parking coordinate.
+    // The token follows the host's synchronous or animated parking path and dies
+    // on departure, interrupted movement, or a changed parking geometry.
+    property Item _parkTarget: null
+    property real _parkY: 0
+    property real _parkDistance: 0
+    readonly property int _parkIndex: rail.visibleRows.findIndex(row => row.target === rail._parkTarget)
+    function _parkingY(index) {
+        const flick = rail.pageFlick
+        return Math.max(flick.originY, Math.min(
+            flick.originY + Math.max(0, flick.contentHeight - flick.height),
+            rail._rowTops[index] - rail.currentOffset))
+    }
+    readonly property real parkedPosition: rail.pageFlick && rail._parkIndex >= 0
+        ? rail._parkingY(rail._parkIndex) : -1
+    onParkedPositionChanged: {
+        if (rail._parkTarget && Math.abs(rail.parkedPosition - rail._parkY) > 0.5)
+            rail._parkTarget = null
+    }
+    function _requestRow(target) {
+        const index = rail.visibleRows.findIndex(row => row.target === target)
+        rail._parkTarget = null
+        if (rail.pageFlick && index >= 0) {
+            rail._parkY = rail._parkingY(index)
+            rail._parkDistance = Math.abs(rail.pageFlick.contentY - rail._parkY)
+            rail._parkTarget = target
         }
-        return inset
+        rail.rowRequested(target)
+    }
+    Connections {
+        target: rail.pageFlick
+        function onMovementStarted() { rail._parkTarget = null }
+        function onContentYChanged() {
+            if (!rail._parkTarget)
+                return
+            const distance = Math.abs(rail.pageFlick.contentY - rail._parkY)
+            if ((rail._parkDistance <= 0.5 && distance > 0.5)
+                    || distance > rail._parkDistance + 0.001)
+                rail._parkTarget = null
+            else
+                rail._parkDistance = distance
+        }
     }
 
     readonly property int currentIndex: {
         if (!rail.pageFlick || rail._rowTops.length === 0)
             return -1
-        var flick = rail.pageFlick
-        var maxY = flick.originY + Math.max(0, flick.contentHeight - flick.height)
-        // Only force the final row at the actual end (subpixel rounding).
-        // The parking inset must not make the last row light up early.
+        const flick = rail.pageFlick
+        // A click may park a short row with its successor already on the line.
+        // Keep the clicked row only at that explicit destination.
+        if (rail._parkIndex >= 0 && Math.abs(flick.contentY - rail._parkY) <= 0.5)
+            return rail._parkIndex
+        const maxY = flick.originY + Math.max(0, flick.contentHeight - flick.height)
+        if (flick.contentY <= flick.originY + 0.5)
+            return 0
         if (maxY > flick.originY + 0.5 && flick.contentY >= maxY - 0.5)
             return rail._rowTops.length - 1
-        var line = flick.contentY + rail._readingInset
-        var current = 0
-        for (var i = 0; i < rail._rowTops.length; i++) {
+        const line = flick.contentY + rail._readingInset
+        let current = 0
+        for (let i = 0; i < rail._rowTops.length; i++) {
             if (rail._rowTops[i] <= line + 0.001)
                 current = i
         }
         return current
     }
+
     readonly property string automationCurrentRow: currentIndex >= 0
         && currentIndex < rail.visibleRows.length
         ? String(rail.visibleRows[currentIndex].title || "") : ""
@@ -394,7 +431,7 @@ Item {
                         accessibleName: "Row " + String(rowItem.modelData.title || "row")
                         focusRadius: 12
                         focusOnPointer: false
-                        onTriggered: rail.rowRequested(rowItem.modelData.target)
+                        onTriggered: rail._requestRow(rowItem.modelData.target)
                     }
                     Component.onCompleted: rail._rowActions[rowItem.index] = rowAction
                     Component.onDestruction: {

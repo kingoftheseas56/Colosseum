@@ -48,7 +48,14 @@ Item {
             const comics = findChild(world, "wizardingComicsSection")
             const docs = findChild(world, "wizardingBehindTheScenesSection")
             verify(!!docs && docs.visible)
-            verify(!!findChild(novels, "wizardingRow_lost-scrolls"))
+            // Review log L46, L49; Claude handoff L34: book groups live in one library.
+            const library = findChild(novels, "universeLibrary")
+            verify(library && library.visible)
+            const lostScrolls = world.libraryCategories.find(category => category.title === "The Lost Scrolls")
+            verify(!!lostScrolls)
+            compare(lostScrolls.books.map(book => book.id),
+                    ["679748378", "679751924", "679751992", "679751919"])
+            verify(!findChild(novels, "wizardingRow_lost-scrolls"))
             verify(!!findChild(comics, "wizardingRow_adaptation-comics"))
             const row = findChild(docs, "wizardingRow_behind-the-scenes")
             verify(!!row && row.visible)
