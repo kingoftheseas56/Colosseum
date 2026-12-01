@@ -95,7 +95,11 @@ In tests, the rules give Middle-earth (32 books) 4 shelves at a wide wall, and P
 
 ## Category lettering
 
-- The category title as it is in the catalogue, in Cinzel Black, in gold `#f0c35a`, with a dark engraved copy just below and to the right of each letter.
+- The category title as it is in the catalogue, in Cinzel Black, set on **a small aged-paper label**. Hemanth asked for textured paper "wherever the font is", using the same parchment as the dock's Colosseum World Map slide and the One Piece tribute.
+  - The label is just wider than its name and about three-quarters of the rail's height, with a soft drop shadow so it sits proud of the wood.
+  - The paper is painted with the World Map's recipe (`DockWorldMapMaterial.qml`, `foil` and `veins`): the warm parchment gradient (`#f4dfae` to `#d8b276`), mottling, fine fibre veins, and aged, darker edges like the East Blue atlas.
+  - The builder should share that recipe rather than copy it.
+- On the paper the ink is dark brown `#2a1709` (gold on light paper would vanish). Without paper, the fallback is gold `#f0c35a` with a dark engraved edge.
 - **Drawn as 2D text over the 3D view, not inside it.** Each label is positioned by projecting its rail's corners with `View3D.mapFrom3DScene`. Inside the 3D scene, the tone curve turned the gold olive and barely brighter than the wood; Hemanth judged that version "really bad". As 2D text it is exactly the gold specified, crisp at any size, and "bold and visible against a brown background", as he asked.
 - Centred on the rail front above the category's first row; scaled down to fit long names.
 - No lettering on a tall compartment's later rows.
@@ -129,7 +133,7 @@ The scene redraws only while the camera or a hovered book moves; at rest it cost
 - Resizing the window re-packs the wall without changing book size.
 - Clicking or pressing Enter on any book opens the same Biblio entry as today.
 - The "Books" index row scrolls to the library.
-- Hemanth looks at it in the app and it matches the approved render `renders/06` (wood and lettering) and the layout of `renders/02`.
+- Hemanth looks at it in the app and it matches the approved render `renders/07` (wood and paper labels) and the layout of `renders/02`.
 - Packing has deterministic tests, ported from `pack.py`: same input, same bands.
 
 ## Left to the builder
@@ -143,6 +147,7 @@ The scene redraws only while the camera or a hovered book moves; at rest it cost
 
 - The black-walnut scan finished to the photo's measured colour, with clear-coat polish; ACES; no glow; lamps every ~60 cm in a slightly less orange warm white (`#ffdcb8`).
 - Lettering drawn in 2D over the scene.
+- Dark-brown ink on the paper labels rather than gold; each label sized to its name, not to the rail.
 - Signs as lettering on the rail above the category rather than below it.
 - Continuation rows unlettered.
 - Lone small categories centred on their shelf.

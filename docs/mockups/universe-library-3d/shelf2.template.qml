@@ -432,26 +432,63 @@ Window {
             id: plate
             required property var modelData
             x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
-            // engraved edge: a dark copy just below and right of the gilt face
-            Text {
-                anchors.fill: parent
-                anchors.leftMargin: plate.height * __SHX__
-                anchors.rightMargin: -plate.height * __SHX__
-                anchors.topMargin: plate.height * __SHY__
-                anchors.bottomMargin: -plate.height * __SHY__
-                text: plate.modelData.title
-                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                fontSizeMode: Text.Fit; minimumPixelSize: 8; font.pixelSize: plate.height * __LETTERSIZE__
-                font.family: letterFont.name; font.weight: __LETTERWEIGHT__; font.letterSpacing: plate.height * 0.06
-                color: "__LETTERSHADOW__"
-            }
-            Text {
-                anchors.fill: parent
-                text: plate.modelData.title
-                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                fontSizeMode: Text.Fit; minimumPixelSize: 8; font.pixelSize: plate.height * __LETTERSIZE__
-                font.family: letterFont.name; font.weight: __LETTERWEIGHT__; font.letterSpacing: plate.height * 0.06
-                color: "__GILT__"
+            visible: __PAPER__ || true
+            TextMetrics { id: tm; font: ink.font; text: plate.modelData.title }
+            // a small aged-paper label, painted with the dock world map's parchment recipe
+            Item {
+                id: label
+                readonly property real padX: plate.height * 0.55
+                height: plate.height * __PAPERH__
+                width: Math.min(plate.width, tm.advanceWidth + 2 * padX)
+                anchors.centerIn: parent
+                Rectangle { x: plate.height * 0.06; y: plate.height * 0.08; width: parent.width; height: parent.height; radius: 1; color: "#7a000000" }
+                Canvas {
+                    id: paper
+                    anchors.fill: parent
+                    function randomFrom(seed) { return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 } }
+                    onPaint: {
+                        const ctx = getContext("2d"); ctx.reset()
+                        const W = width, H = height
+                        const random = randomFrom(Math.round(W * 7 + H))
+                        const base = ctx.createLinearGradient(0, 0, W, H)
+                        base.addColorStop(0, "#f4dfae"); base.addColorStop(0.35, "#ecd39d")
+                        base.addColorStop(0.62, "#e2c084"); base.addColorStop(1, "#d8b276")
+                        ctx.fillStyle = base; ctx.fillRect(0, 0, W, H)
+                        for (let i = 0; i < 40; ++i) {
+                            const x = random() * W, y = random() * H, r = H * (0.3 + random() * 1.2)
+                            const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+                            g.addColorStop(0, i % 3 === 0 ? "#227a4a1a" : "#30fff4d6"); g.addColorStop(1, "transparent")
+                            ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2)
+                        }
+                        for (let i = 0; i < Math.round(W / 6); ++i) {
+                            let x = random() * W, y = random() * H
+                            const a = (random() - 0.5) * 0.7
+                            ctx.beginPath(); ctx.moveTo(x, y)
+                            for (let j = 0; j < 6; ++j) { x += Math.cos(a + (random() - 0.5) * 1.2) * 3; y += Math.sin(a + (random() - 0.5) * 1.2) * 3; ctx.lineTo(x, y) }
+                            ctx.strokeStyle = "#1a7a4a22"; ctx.lineWidth = 0.6; ctx.stroke()
+                        }
+                        // aged, slightly burnt edges like the East Blue atlas
+                        const edge = Math.min(H * 0.45, W * 0.2)
+                        const sides = [[0, 0, edge, 0], [W, 0, W - edge, 0], [0, 0, 0, edge * 0.8], [0, H, 0, H - edge * 0.8]]
+                        for (const sd of sides) {
+                            const g = ctx.createLinearGradient(sd[0], sd[1], sd[2], sd[3])
+                            g.addColorStop(0, "#9a6b3a26"); g.addColorStop(0.25, "#5a8a5a2e"); g.addColorStop(1, "transparent")
+                            ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
+                        }
+                        ctx.strokeStyle = "#8a5a2a3a"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, W - 1, H - 1)
+                    }
+                    onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
+                }
+                Text {
+                    id: ink
+                    anchors.centerIn: parent
+                    text: plate.modelData.title
+                    font.family: letterFont.name
+                    font.weight: __LETTERWEIGHT__
+                    font.pixelSize: plate.height * __INKSIZE__
+                    font.letterSpacing: plate.height * 0.05
+                    color: "__INK__"
+                }
             }
         }
     }
