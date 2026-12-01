@@ -25,8 +25,11 @@
 namespace VaultTrace {
 namespace Detail {
 
-inline constexpr qsizetype maxQueued = 4096;
+inline constexpr size_t maxQueued = 4096;
 inline constexpr qint64 maxFileBytes = 64 * 1024 * 1024;
+// Keep space for scan boundaries even when per-file artwork traffic is continuous.
+inline constexpr qint64 detailLimitBytes = maxFileBytes * 7 / 8;
+inline constexpr size_t milestoneQueueReserve = 128;
 inline constexpr qsizetype maxEventBytes = 16 * 1024;
 inline constexpr qint64 endRecordReserve = 512;
 
@@ -97,6 +100,16 @@ inline QJsonObject safeFields(const QVariantMap& input)
     return result;
 }
 
+inline bool milestone(const QString& name)
+{
+    return name.startsWith(QLatin1String("scan.root_"))
+        || name == QLatin1String("scan.census_started") || name == QLatin1String("scan.census_finished")
+        || name == QLatin1String("scan.publish_started") || name == QLatin1String("scan.publish_finished")
+        || name == QLatin1String("library.scanning") || name == QLatin1String("library.publication_finished")
+        || name == QLatin1String("library.folder_selection_confirmed")
+        || name == QLatin1String("artwork.thumbnail_backend");
+}
+
 class Sink
 {
 public:
@@ -119,14 +132,22 @@ public:
             const std::lock_guard lock(m_mutex);
             if (m_stopping || m_failed)
                 return;
-            if (m_queue.size() >= maxQueued) {
+            const bool firstMovieShelf = !m_movieOnShelf && name == QLatin1String("ui.shelf.publication")
+                && fields.value(QStringLiteral("movies")).toInt() > 0;
+            const bool firstMovieSlide = !m_movieInCarousel && name == QLatin1String("ui.carousel.selection")
+                && fields.value(QStringLiteral("kind")).toString() == QLatin1String("movie");
+            const bool keep = firstMovieShelf || firstMovieSlide || milestone(name);
+            if (!keep && m_detailsLimited)
+                return;
+            if (m_queue.size() >= (keep ? maxQueued : maxQueued - milestoneQueueReserve)) {
                 ++m_dropped;
                 return;
             }
             if (!m_writer.joinable()) {
-                m_queue.push_back(line(QStringLiteral("session.start"),
+                m_bytesAccepted = QFileInfo(outputPath()).size();
+                enqueue(line(QStringLiteral("session.start"),
                     {{QStringLiteral("maxFileBytes"), maxFileBytes},
-                     {QStringLiteral("maxQueued"), maxQueued}}));
+                     {QStringLiteral("maxQueued"), static_cast<qint64>(maxQueued)}}));
                 try {
                     m_writer = std::thread([this] { write(); });
                 } catch (const std::system_error&) {
@@ -135,12 +156,30 @@ public:
                     return;
                 }
             }
-            m_queue.push_back(line(name, fields));
+            if (!keep && m_bytesAccepted >= detailLimitBytes) {
+                m_detailsLimited = true;
+                enqueue(line(QStringLiteral("trace.detail_limit"), {{"detailLimitBytes", detailLimitBytes}}));
+            } else {
+                enqueue(line(name, fields));
+                if (name == QLatin1String("scan.census_started")) {
+                    m_movieOnShelf = false;
+                    m_movieInCarousel = false;
+                }
+                m_movieOnShelf |= firstMovieShelf;
+                m_movieInCarousel |= firstMovieSlide;
+            }
         }
         m_ready.notify_one();
     }
 
 private:
+    // Called under m_mutex. Account for records already queued for the writer.
+    void enqueue(QByteArray data)
+    {
+        m_bytesAccepted += data.size();
+        m_queue.push_back(std::move(data));
+    }
+
     QByteArray line(const QString& name, const QJsonObject& fields)
     {
         QJsonObject entry{
@@ -201,6 +240,7 @@ private:
                 batch.swap(m_queue);
                 if (m_dropped > 0) {
                     dropped = line(QStringLiteral("trace.dropped"), {{"count", m_dropped}});
+                    m_bytesAccepted += dropped.size();
                     m_dropped = 0;
                 }
             }
@@ -240,6 +280,10 @@ private:
     std::condition_variable m_ready;
     std::deque<QByteArray> m_queue;
     std::thread m_writer;
+    qint64 m_bytesAccepted = 0;
+    bool m_detailsLimited = false;
+    bool m_movieOnShelf = false;
+    bool m_movieInCarousel = false;
     qint64 m_sequence = 0;
     qint64 m_dropped = 0;
     bool m_stopping = false;

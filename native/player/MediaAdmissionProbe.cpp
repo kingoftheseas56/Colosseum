@@ -4,6 +4,9 @@
 #include <QElapsedTimer>
 
 #include <mpv/client.h>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <cstring>
 
@@ -21,6 +24,34 @@ bool fileLoadedModeForTest()
 void setOpt(mpv_handle* h, const char* name, const char* val)
 {
     mpv_set_option_string(h, name, val);
+}
+
+// Reuse the open demuxer. These small track facts travel with the admitted
+// file's existing size/mtime-stamped verdict; no extra open or probe is needed.
+QString decodedTrackFacts(mpv_handle* handle, int width, int height)
+{
+    QJsonObject facts{{"width", width}, {"height", height}};
+    int64_t count = 0;
+    mpv_get_property(handle, "track-list/count", MPV_FORMAT_INT64, &count);
+    QJsonArray audio;
+    for (int64_t i = 0; i < count; ++i) {
+        const QByteArray prefix = "track-list/" + QByteArray::number(i) + "/";
+        const auto property = [handle, &prefix](const char* name) {
+            char* value = mpv_get_property_string(handle, (prefix + name).constData());
+            const QString text = QString::fromUtf8(value);
+            if (value) mpv_free(value);
+            return text;
+        };
+        const QString type = property("type");
+        if (type == "audio") {
+            audio.append(QJsonObject{{"lang", property("lang")}, {"codec", property("codec")},
+                {"channels", property("demux-channel-count").toInt()}});
+        } else if (type == "video" && property("selected") == "yes") {
+            facts.insert("videoCodec", property("codec"));
+        }
+    }
+    facts.insert("audio", audio);
+    return QString::fromUtf8(QJsonDocument(facts).toJson(QJsonDocument::Compact));
 }
 
 } // namespace
@@ -159,6 +190,13 @@ MediaAdmissionProbe::Result MediaAdmissionProbe::probe(const QString& path, int 
         }
     }
 
+    if (r.verdict == Verdict::Admitted && r.width > 0) {
+        // dwidth can arrive before the dheight notification for the same frame.
+        int64_t height = 0;
+        if (!r.height && mpv_get_property(h, "dheight", MPV_FORMAT_INT64, &height) >= 0)
+            r.height = static_cast<int>(height);
+        r.detail = decodedTrackFacts(h, r.width, r.height);
+    }
     mpv_terminate_destroy(h);
     return r;
 }

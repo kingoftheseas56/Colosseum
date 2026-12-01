@@ -3,6 +3,7 @@
 #include "CbzArchive.h"
 #include "VaultCacheKey.h" // shared (normalizedPath,size,mtimeMs) -> key, also used by VaultThumbnailer
 #include "VaultInterpretation.h"
+#include "VaultMediaTool.h"
 #include "VaultKit.h"      // CancellationToken
 #include "VaultStoreIo.h"
 #include "third_party/miniz/miniz.h"
@@ -10,7 +11,6 @@
 
 #include <QByteArray>
 #include <QBuffer>
-#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
@@ -22,7 +22,6 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
-#include <QStandardPaths>
 #include <QThread>
 #include <QUrl>
 #include <QXmlStreamReader>
@@ -520,25 +519,7 @@ double VaultEnricher::durationForVideo(const QString& path, qint64 size, qint64 
 
 QString VaultEnricher::findFfprobe()
 {
-    const QString exe =
-#ifdef Q_OS_WIN
-        QStringLiteral("ffprobe.exe");
-#else
-        QStringLiteral("ffprobe");
-#endif
-    const QString appDir = QCoreApplication::applicationDirPath();
-    for (const QString& cand : {appDir + QLatin1Char('/') + exe,
-                                appDir + QStringLiteral("/tools/") + exe}) {
-        if (QFileInfo::exists(cand))
-            return cand;
-    }
-    // PATH hit via QStandardPaths — the same third step MpvItem::findFfmpeg applies to
-    // ffmpeg (player/mpvitem.cpp): a PATH-installed ffprobe is discovered deterministically
-    // instead of depending on CreateProcess's own PATH resolution of the bare name below.
-    const QString pathHit = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
-    if (!pathHit.isEmpty())
-        return pathHit;
-    return exe; // fall back to PATH
+    return VaultMediaTool::find(QStringLiteral("ffprobe"));
 }
 
 double VaultEnricher::probeDurationSec(const QString& path)
@@ -550,7 +531,10 @@ double VaultEnricher::probeDurationSec(const QString& path)
 #endif
     QProcess proc;
     proc.setProcessChannelMode(QProcess::MergedChannels);
-    proc.start(findFfprobe(), {QStringLiteral("-v"), QStringLiteral("quiet"),
+    const QString ffprobe = findFfprobe();
+    if (ffprobe.isEmpty())
+        return -1.0;
+    proc.start(ffprobe, {QStringLiteral("-v"), QStringLiteral("quiet"),
                                QStringLiteral("-show_entries"), QStringLiteral("format=duration"),
                                QStringLiteral("-of"),
                                QStringLiteral("default=noprint_wrappers=1:nokey=1"), path});

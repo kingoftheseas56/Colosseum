@@ -52,15 +52,24 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                       const VaultKit::CancellationToken* cancel,
                       const std::function<bool(const QString&, const QStringList&)>& directoryReady,
                       const std::function<void(bool)>& onEntry = {},
-                      bool deferComicArchives = false, quint64 generation = 0)
+                      bool deferComicArchives = false, quint64 generation = 0,
+                      bool leadWithMovie = false)
 {
     struct Scope { QString path; int depth; };
     QList<Scope> pending{{root, 0}};
+    QList<Scope> movieScopes;
+    // Give a labelled movie branch a short head start, then resume the normal walk.
+    int movieBudget = leadWithMovie ? 32 : 0;
+    int ordinarySinceMovie = 0;
     bool complete = true;
     const bool tracing = VaultTrace::enabled();
-    while (!pending.isEmpty()) {
+    while (!pending.isEmpty() || !movieScopes.isEmpty()) {
         if (cancel && cancel->isCancelled()) return false;
-        const Scope scope = pending.takeLast();
+        const bool movieBranch = !movieScopes.isEmpty()
+            && (movieBudget > 0 || pending.isEmpty() || ordinarySinceMovie >= 4);
+        const Scope scope = movieBranch ? movieScopes.takeLast() : pending.takeLast();
+        if (movieBranch && movieBudget > 0) --movieBudget;
+        ordinarySinceMovie = movieBranch ? 0 : qMin(4, ordinarySinceMovie + 1);
         if (personal.excludes(scope.path, true) || VaultKit::pathHitsNeedle(scope.path, needles))
             continue;
         const QFileInfo info(scope.path);
@@ -76,6 +85,9 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
 
         QStringList media;
         QStringList children;
+        qsizetype movie = -1;
+        bool seekMovie = leadWithMovie && !VaultKit::isExtrasDirName(info.fileName())
+            && !VaultKit::isSeasonLikeDirName(info.fileName());
         std::error_code error;
         bool directoryComplete = true;
         qsizetype otherFiles = 0;
@@ -100,7 +112,18 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
             const auto kind = entry.isFile() ? VaultKit::kindForFile(path) : VaultKit::MediaKind::Unknown;
             const bool recognized = kind != VaultKit::MediaKind::Unknown
                 && (!deferComicArchives || kind != VaultKit::MediaKind::Comic);
-            if (recognized) media.append(path);
+            if (recognized) {
+                // Prefer a standalone title with a release year in a mixed, loose folder.
+                if (seekMovie && kind == VaultKit::MediaKind::Video && !VaultKit::isSampleVideo(path)
+                    && !VaultKit::parseEpisodeNumber(entry.fileName()).matched) {
+                    if (movie < 0) movie = media.size();
+                    if (VaultKit::parsedTitleYear(entry.completeBaseName())) {
+                        movie = media.size();
+                        seekMovie = false;
+                    }
+                }
+                media.append(path);
+            }
             if (tracing && !dir && !recognized) {
                 if (kind == VaultKit::MediaKind::Comic)
                     ++deferredComics;
@@ -123,10 +146,20 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                 {{"scanId", generation}, {"rootPath", root}, {"path", scope.path},
                  {"recognizedFiles", media.size()}, {"unrecognizedFiles", otherFiles},
                  {"deferredComics", deferredComics}, {"childDirectories", children.size()}});
+        if (movie >= 0) {
+            media.move(movie, 0);
+            leadWithMovie = false;
+            movieBudget = 0;
+        }
         if (!directoryReady(scope.path, media)) return false;
         children.sort(Qt::CaseInsensitive);
-        for (auto child = children.crbegin(); child != children.crend(); ++child)
-            pending.append({*child, scope.depth + 1});
+        for (auto child = children.crbegin(); child != children.crend(); ++child) {
+            const auto name = QFileInfo(*child).fileName().toCaseFolded();
+            const bool movieFolder = name == QLatin1String("movies") || name == QLatin1String("films")
+                || name == QLatin1String("movie") || name == QLatin1String("film");
+            auto& queue = movieBranch || (movieBudget > 0 && movieFolder) ? movieScopes : pending;
+            queue.append({*child, scope.depth + 1});
+        }
     }
     return complete && (!cancel || !cancel->isCancelled());
 }
@@ -1132,7 +1165,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     continue; // a document provider cannot prove a same-volume absence
                 }
                 const bool complete = visitDirectories(root, volume, needles, scopePolicy,
-                                                        cancel.get(), publishDirectory, {}, deferComicArchives, generation);
+                                                        cancel.get(), publishDirectory, {}, deferComicArchives, generation, true);
                 if (cancel->isCancelled()) break;
                 if (!complete || (!volume.isEmpty() && volumeIdentity(root) != volume)) {
                     if (tracing)

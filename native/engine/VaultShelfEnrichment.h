@@ -23,7 +23,7 @@ public:
     void enqueue(const QList<VaultIndex::FileRow>& rows);
     void prioritize(const QStringList& groupKeys);
     void refresh();
-    void beginScan() { m_attempted.clear(); }
+    void beginScan() { m_attempted.clear(); m_preferBooks = false; }
     void pause();
     void stop();
     bool busy() const;
@@ -47,6 +47,6 @@ private:
     QQueue<QString> m_videos;
     QStringList m_priority;
     std::shared_ptr<VaultKit::CancellationToken> m_cancel;
-    bool m_preferBooks = true;
+    bool m_preferBooks = false;
     bool m_stopped = false;
 };

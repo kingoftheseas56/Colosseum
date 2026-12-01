@@ -224,7 +224,7 @@ TestCase {
         compare(world.count, 1)
         compare(world.signalArguments[0][0].fileId, "book-1")
     }
-    function test_heroVideoWatchPrefersLocalAndLeavesAmbiguousCopyChoiceInTheatre() {
+    function test_heroVideoWatchPlaysPreferredLocalMovieAndCorrectEpisode() {
         const library = createTemporaryObject(localVideoLibrary, suite)
         model.library = library
         model.admission = library.admissionById()
@@ -234,12 +234,12 @@ TestCase {
         compare(playback.signalArguments[0][0], "/fixture/movie.mkv")
         compare(world.count, 0)
         playback.clear()
-        library.movies = library.movies.concat([{id:"second-copy",path:"/fixture/other.mkv"}])
+        library.movies = library.movies.concat([{id:"second-copy",path:"/fixture/other.2160p.mkv"}])
         page.playRow(movie)
-        compare(playback.count, 0)
-        compare(world.count, 1)
-        compare(world.signalArguments[0][0].resumeSources.id, "tt1")
-        world.clear()
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/other.2160p.mkv")
+        compare(world.count, 0)
+        playback.clear()
         const show = {kind:"show",nativeKind:"video",title:"A show",identity:{world:"Theatre",identityId:"imdb:tt2"},
             copies:[{key:"show"}],items:library.episodes}
         page.playRow(show)
@@ -249,6 +249,20 @@ TestCase {
         page.playRow(Object.assign({}, show, {progressFraction:0.4,resumePath:"/fixture/episode-3.mkv"}))
         compare(playback.count, 1)
         compare(playback.signalArguments[0][0], "/fixture/episode-3.mkv")
+    }
+    function test_movieCopyUsesDecodedFactsAndPreferredLanguage() {
+        function copy(path, width, lang, codec, channels) {
+            return {localPath: path, release: path, available: true, admissionDetail: JSON.stringify({
+                width: width, videoCodec: "hevc", audio: [{lang:lang, codec:codec, channels:channels}]})}
+        }
+        const low = copy("misleading.2160p.mkv", 1280, "eng", "aac", 2)
+        const stereo = copy("b.mkv", 1920, "eng", "aac", 2)
+        const surround = copy("c.mkv", 1920, "eng", "truehd", 8)
+        const german = copy("a.mkv", 3840, "deu", "truehd", 8)
+        const dead = Object.assign({}, german, {available:false})
+        compare(SmartPlay.preferredLocalMovie([low, german, stereo, surround, dead], ["eng"]), 3)
+        compare(SmartPlay.preferredLocalMovie([low, german, stereo, surround, dead], ["deu"]), 1)
+        compare(SmartPlay.preferredLocalMovie([dead], ["eng"]), -1)
     }
     function test_multiFormatBookOpensBiblioWithoutAFilePopup() {
         const ebook = {
@@ -493,7 +507,8 @@ TestCase {
         tryCompare(shelf, "count", 13)
         tryVerify(() => hero.rows.length === 4)
         compare(content(), home)
-        compare(hero.currentIndex, 1)
+        compare(hero.rows[0].id, movie.id)
+        compare(hero.currentIndex, 2) // The movie entered the lineup before both existing books.
         compare(hero.row.id, "book-1")
         compare(hero.row.subtitle, "Updated")
         compare(shelf.currentIndex, 5)
@@ -570,22 +585,24 @@ TestCase {
         verify(stop.visible && stop.enabled)
         const progressPosition = progress.mapToItem(page, 0, 0)
         const progressWidth = progress.width
-        const stopPosition = stop.mapToItem(page, 0, 0)
+        const stopPosition = stop.mapToItem(null, 0, 0)
+        const stopSize = Qt.size(stop.width, stop.height)
         const contentY = loader.y
-        const phases = ["publishing", "processing", "publishing", "processing"]
-        for (const phase of phases) {
-            library.scanPhase = phase
-            library.scanCanCancel = phase === "processing"
+        stop.forceActiveFocus()
+        const phases = ["publishing", "processing", "privacy", "publishing"]
+        for (let i = 0; i < phases.length; ++i) {
+            library.scanPhase = phases[i]
+            library.scanCanCancel = true
+            library.scanDone += 100
+            model.displayedScanTitleCount = i === 1 ? 10000 : 1
             wait(0)
-            compare(progress.Accessible.name, "Scanning folders · 1 title ready")
-            compare(stop.visible, phase === "processing")
-            compare(stop.enabled, phase === "processing")
-            compare(stop.mapToItem(page, 0, 0), stopPosition)
+            verify(stop.visible && stop.enabled && stop.activeFocus)
+            compare(stop.mapToItem(null, 0, 0), stopPosition)
+            compare(Qt.size(stop.width, stop.height), stopSize)
             compare(progress.mapToItem(page, 0, 0), progressPosition)
             compare(progress.width, progressWidth)
             compare(loader.y, contentY)
         }
-        stop.forceActiveFocus()
         keyClick(Qt.Key_Space)
         compare(library.stops, 1)
     }

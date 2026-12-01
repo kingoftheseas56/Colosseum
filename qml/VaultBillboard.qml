@@ -12,6 +12,7 @@ FocusScope {
     property alias currentIndex: carousel.index
     readonly property var row: rows.length ? rows[Math.max(0, Math.min(currentIndex, rows.length - 1))] : ({})
     property var curated: []
+    property bool movieAtNextAdvance: false
     property var decodedSizes: new Map()
     readonly property var traceLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
     readonly property bool traceEnabled: VaultData.traceEnabled(traceLibrary)
@@ -101,6 +102,10 @@ FocusScope {
         if (next.length !== curated.length || next.some((entry, index) => entry.row !== curated[index].row
                 || entry.art !== curated[index].art)) {
             const index = next.findIndex(entry => VaultData.sameHeroWork(entry, selected))
+            if (next.length && next[0].medium === "movie" && selected
+                    && !curated.some(entry => entry.medium === "movie"))
+                movieAtNextAdvance = true
+            if (!next.some(entry => entry.medium === "movie")) movieAtNextAdvance = false
             curated = next
             if (next.length) currentIndex = index >= 0 ? index : 0
         }
@@ -199,7 +204,11 @@ FocusScope {
         interval: 9000
         repeat: true
         running: hero.autoAdvance && hero.visible && hero.rows.length > 1 && !hero.activeFocus && !hover.hovered
-        onTriggered: hero.currentIndex = (hero.currentIndex + 1) % hero.rows.length
+        onTriggered: {
+            hero.currentIndex = hero.movieAtNextAdvance && hero.row.kind !== "movie"
+                ? 0 : (hero.currentIndex + 1) % hero.rows.length
+            hero.movieAtNextAdvance = false
+        }
     }
     HoverHandler { id: hover }
     Keys.onDownPressed: hero.moveDown()

@@ -486,6 +486,9 @@ bool VaultIndex::ensureSchema()
         return rollback();
 
     if (!execSchemaSql(m_db, QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS idx_files_identity ON files(identityId) WHERE identitySuppressed=0")))
+        return rollback();
+    if (!execSchemaSql(m_db, QStringLiteral(
             "CREATE INDEX IF NOT EXISTS idx_files_group_sort ON files(groupKey, sortKey)")))
         return rollback();
 

@@ -69,6 +69,8 @@ def report(path, match, timeline):
         for event, count in sorted(data.counts.items()):
             print(f"  {count:7}  {data.first_seen[event] / 1000:11.3f}  "
                   f"{data.last_seen[event] / 1000:11.3f}  {event}")
+        if "trace.detail_limit" in data.counts:
+            print("  Detail limit reached. Subsequent records cover scan milestones only.", file=sys.stderr)
         if data.gaps:
             print(f"  Discontinuities in recorded sequence: {data.gaps}", file=sys.stderr)
         if data.dropped or "trace.file_limit" in data.counts:

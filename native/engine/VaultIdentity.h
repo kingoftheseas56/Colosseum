@@ -49,8 +49,8 @@ public:
         qint64 size = 0;
         qint64 mtimeMs = 0;
     };
-    // Same observations and ambiguity policy as observeFile, with one persistence
-    // notification for the bounded batch. Does not approve identity ceremonies.
+    // During a scanner batch, likely copies retain independent state without
+    // prompting; replacements keep their explicit decision. Persist once per batch.
     QList<QVariantMap> observeFiles(const QList<FileFacts>& files);
     struct ReconcileResult {
         // each: [oldId, newComputedId, oldPath, newPath]

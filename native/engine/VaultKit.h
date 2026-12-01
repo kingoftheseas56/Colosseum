@@ -23,6 +23,7 @@
 #include "VaultLocation.h"
 
 #include <QString>
+#include <QSet>
 #include <QStringList>
 #include <QMap>
 #include <QList>
@@ -112,6 +113,12 @@ MediaKind kindFromName(const QString& name); // inverse of kindName; Unknown for
 
 const QStringList& comicFilters();          // *.cbz *.cbr
 const QStringList& bookFilters();           // *.epub *.pdf *.mobi *.fb2 *.azw3 *.djvu (NOT .txt — release junk)
+inline const QSet<QString>& videoExtensions()
+{
+    static const QSet<QString> extensions { "mp4", "mkv", "avi", "webm", "mov", "wmv",
+                                           "flv", "m4v", "ts", "mpg", "mpeg", "ogv" };
+    return extensions;
+}
 const QStringList& videoFilters();          // mp4 mkv avi webm mov wmv flv m4v ts mpg mpeg ogv
 const QStringList& audioFilters();          // local audio formats, medium inferred separately from tags
 // Deterministic physical ownership among configured user roots; never follows links.

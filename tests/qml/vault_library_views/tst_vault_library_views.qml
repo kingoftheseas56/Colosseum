@@ -132,6 +132,8 @@ TestCase {
         billboard.candidates = [movie, movieCopy, remake, show, book, copy, otherAuthor, audio, audioCopy]
         tryVerify(() => billboard.rows.length === 5)
         compare(billboard.row.id, "audio")
+        compare(billboard.rows[0].kind, "movie")
+        compare(billboard.rows[1].kind, "movie")
         compare(new Set(billboard.rows.map(row => row.kind)).size, 4)
         compare(billboard.rows.filter(row => ["movie", "movie-copy"].includes(row.id)).length, 1)
         const carousel = findChild(billboard, "vaultFeaturedCarousel")
@@ -141,6 +143,23 @@ TestCase {
         billboard.candidates = [movie, movieCopy, remake]
         tryVerify(() => billboard.rows.length === 2)
         verify(billboard.rows.some(row => row.id === "remake"))
+    }
+    function test_movieAppearsAtNextSlideBoundaryDuringImport() {
+        const book = {id: "novel", title: "A Novel", kind: "book", cover: portrait}
+        const film = {id: "film", title: "First Film", kind: "movie", backdrop: backdrop}
+        const home = createTemporaryObject(homeComponent, testCase, {scanActive: true, heroRows: [book]})
+        const billboard = findChild(home, "vaultHomeBillboard")
+        const timer = findChild(billboard, "vaultBillboardAdvance")
+        testCase.forceActiveFocus()
+        mouseMove(testCase, 900, 580)
+        tryVerify(() => billboard.row.id === "novel")
+        home.heroRows = [book, film]
+        tryVerify(() => billboard.rows.length === 2)
+        compare(billboard.row.id, "novel")
+        tryCompare(timer, "running", true)
+        timer.interval = 40
+        tryVerify(() => billboard.row.id === "film")
+        tryCompare(timer, "running", false)
     }
     function test_billboardCopyStaysInsetWithoutDuplicateFallback_data() {
         return [{tag:"actual-desktop",width:942,height:308},

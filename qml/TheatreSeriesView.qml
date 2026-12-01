@@ -487,6 +487,10 @@ Item {
     function heroEpisode() {
         return (mediaType === "series" && episodes && episodes.length) ? episodes[0] : null
     }
+    function openMovieSources() {
+        page.sheetEpisode=null
+        sources.show("movie",page.currentId(),page.title,{"title":page.title,"year":page.year,"metaLine":page.sourceMetaLine(),"backdrop":page.sourceBackdrop(),"tmdbId":page.tmdbId,"imdbId":page.currentId()})
+    }
     function openHeroForPlay() {
         if (page.mediaType === "series") {
             var ep=page.heroEpisode(); if(!ep) return
@@ -495,9 +499,8 @@ Item {
             page.sheetEpisode=ep
             sources.show("series",page.episodeStreamId(ep),label,Object.assign({"title":page.title,"metaLine":page.episodeSourceLine(ep),"backdrop":page.sourceBackdrop(),"tmdbId":page.tmdbId,"imdbId":page.currentId(),"season":page.episodeSeason(ep),"episode":page.episodeNumber(ep)},page.adjacentEpisodeContext(ep)))
         } else {
-            if (page.tryPlayLocal(page.currentId(),page.title,"movie") || page.tryPlayArriving(page.currentId())) return
-            page.sheetEpisode=null
-            sources.show("movie",page.currentId(),page.title,{"title":page.title,"year":page.year,"metaLine":page.sourceMetaLine(),"backdrop":page.sourceBackdrop(),"tmdbId":page.tmdbId,"imdbId":page.currentId()})
+            if (sources.playVaultMovie(page.currentId()) || page.tryPlayLocal(page.currentId(),page.title,"movie") || page.tryPlayArriving(page.currentId())) return
+            openMovieSources()
         }
     }
 
@@ -1371,6 +1374,13 @@ Item {
                                         page.openHeroForPlay()
                                 }
                             }
+                        }
+                        CollectionsUi.CollectionActionButton {
+                            text: qsTr("Sources")
+                            visible: page.mediaType === "movie" && !!sources.vaultLibraryService
+                                && typeof sources.vaultLibraryService.hasLocalMovie === "function"
+                                && (sources.vaultLibraryService.revision, sources.vaultLibraryService.hasLocalMovie(page.currentId()))
+                            onClicked: page.openMovieSources()
                         }
                         SmartPickToggle {
                             visible: page.mediaType !== "series"

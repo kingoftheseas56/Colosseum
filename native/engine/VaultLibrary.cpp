@@ -312,13 +312,15 @@ QVariantList VaultLibrary::identityCeremonies() const
     if (!m_identity || (m_index && m_index->isPreparingPersonalPaths()))
         return {};
     auto ceremonies = m_identity->pendingCeremonies();
-    if (m_scanner && m_scanner->defersComicArchives()) {
-        ceremonies.removeIf([](const QVariant& value) {
-            const auto row = value.toMap();
-            return VaultScanner::comicArchive(row.value(QStringLiteral("oldPath")).toString())
-                || VaultScanner::comicArchive(row.value(QStringLiteral("newPath")).toString());
-        });
-    }
+    const bool deferComics = m_scanner && m_scanner->defersComicArchives();
+    ceremonies.removeIf([deferComics](const QVariant& value) {
+        const auto row = value.toMap();
+        // An import in another world can have its own pending identity
+        // decision. It must never interrupt the Vault scan.
+        return row.value("type") == QLatin1String("likely-copy")
+            || (deferComics && (VaultScanner::comicArchive(row.value("oldPath").toString())
+                || VaultScanner::comicArchive(row.value("newPath").toString())));
+    });
     return ceremonies;
 }
 
@@ -810,6 +812,18 @@ QVariantList VaultLibrary::items(const QString& kind, const QString& seriesKey) 
 QVariantList VaultLibrary::shelfItems(const QString& kind, const QString& seriesKey) const
 {
     return projectItems(kind, seriesKey, true);
+}
+
+bool VaultLibrary::hasLocalMovie(const QString& identityId) const
+{
+    if (!m_index || identityId.isEmpty() || m_index->isPreparingPersonalPaths()) return false;
+    const auto id = identityId.startsWith("tt") ? "imdb:" + identityId : identityId;
+    const auto rows = m_index->rowsForIdentity(id);
+    return std::any_of(rows.cbegin(), rows.cend(), [this](const auto& row) {
+        return row.kind == "video" && !row.away && row.admissionVerdict == "Admitted"
+            && (!m_config || !m_config->isHidden(row.id))
+            && !VaultKit::isExtrasDirName(row.subfolder.section('/', 0, 0));
+    });
 }
 
 static bool biblioFileAvailable(const VaultIndex::FileRow& row)

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtCore
+import "TrackLanguage.js" as TrackLanguage
 import "VaultLibraryData.js" as Data
 import "LocalLibrarySources.js" as LocalSources
 
@@ -12,6 +13,11 @@ FocusScope {
     property Item backdrop: null
     property real desktopDockInset: 0
     property var adapter: ownedAdapter
+    Settings {
+        id: playerPreferences
+        location: Qt.resolvedUrl("../player.ini")
+        category: "transport"
+    }
     property var sidebarSettings: ownedSidebarSettings
     property string currentView: "home"
     property string currentServer: ""
@@ -363,9 +369,12 @@ FocusScope {
             const id = LocalSources.canonical(identity.identityId)
             const type = show ? "series" : "movie"
             const local = episode ? LocalSources.sources(root.adapter.library, type, id, episode) : []
-            if (local.length === 1) {
+            if (local.length === 1 || (!show && local.length > 1)) {
+                const copy = LocalSources.preferredMovie(local, SmartPlay,
+                    TrackLanguage.parseLanguageList(playerPreferences.value("preferredAudioLanguages", "eng,jpn"), ["eng", "jpn"]))
+                if (!copy) return
                 traceRoute(row, "play", "local_media", local.length)
-                openMediaRequested(local[0].localPath)
+                openMediaRequested(copy.localPath)
                 return
             }
             if (local.length > 1) {
@@ -505,11 +514,21 @@ FocusScope {
                 loops: Animation.Infinite
             }
         }
+        ScanStopSlot {
+            id: scanStopSlot
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            width: implicitWidth
+            height: implicitHeight
+            visible: root.adapter.indexing
+            buttonName: "vaultScanStripStop"
+        }
         RowLayout {
             id: scanStripRow
             anchors.fill: parent
             anchors.leftMargin: root.adapter.indexing ? 16 : 50
-            anchors.rightMargin: 16
+            anchors.rightMargin: root.adapter.indexing ? 32 + scanStopSlot.width : 16
             anchors.topMargin: 8
             anchors.bottomMargin: 8
             spacing: 16
@@ -530,11 +549,6 @@ FocusScope {
                     Layout.maximumWidth: 360
                     Accessible.name: root.libraryStatus
                 }
-            }
-            ScanStopSlot {
-                id: scanStopSlot
-                visible: root.adapter.indexing
-                buttonName: "vaultScanStripStop"
             }
         }
     }

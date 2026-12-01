@@ -93,7 +93,8 @@ public:
     int revision() const { return m_revision; }
     bool scanning() const { return m_scanning || m_watcherScanning; }
     bool firstFolderIndexing() const { return m_firstFolderIndexing; }
-    bool scanCanCancel() const { return m_scanning && m_scanPhase != QLatin1String("publishing"); }
+    // The scanner checks its token between atomic writes, including during publication.
+    bool scanCanCancel() const { return m_scanning; }
     int itemCount() const;
 
     // Slice 18 — wire the synthetic downloads root. `path` is the synthetic root's
@@ -134,6 +135,7 @@ public:
     Q_INVOKABLE void prioritizeShelfArtwork(const QStringList& groupKeys);
     Q_INVOKABLE QVariantList items(const QString& kind, const QString& seriesKey) const;
     Q_INVOKABLE QVariantList shelfItems(const QString& kind, const QString& seriesKey) const;
+    Q_INVOKABLE bool hasLocalMovie(const QString& identityId) const;
     Q_INVOKABLE QVariantList ebookCopies(const QString& identityId, const QString& selectedFileId) const;
     Q_INVOKABLE QVariantMap audiobookCopy(const QString& fileId) const;
     Q_INVOKABLE QVariantList audiobookCopiesForTitle(const QString& title) const;

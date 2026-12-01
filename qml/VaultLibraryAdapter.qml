@@ -375,6 +375,7 @@ QtObject {
     function publishReadyShelves() {
         const shelves = {movies: [], shows: [], books: [], audiobooks: [], audio: []}
         const pending = new Set()
+        let firstMoviePoster = ""
         const previous = new Map(movies.concat(shows, books, audiobooks).map(row => [row.id, row]))
         const diagnostics = traceEnabled ? new Map() : null
         for (const plan of shelfArtworkPlans) {
@@ -389,6 +390,8 @@ QtObject {
             for (const url of plan.sources) {
                 if (!shelfArtworkResults.has(url)) {
                     pending.add(url)
+                    if (!firstMoviePoster && !movies.length && plan.shelf === "movies"
+                            && !shelfArtworkActive.has(url)) firstMoviePoster = url
                     pendingSource = url
                     break
                 }
@@ -429,13 +432,14 @@ QtObject {
             }
         }
         for (const url of shelfArtworkActive) pending.delete(url)
+        if (firstMoviePoster) pending.delete(firstMoviePoster)
         const queue = pending.values()
         for (let i = 0; i < artworkProbes.count; ++i) {
             const probe = artworkProbes.itemAt(i)
             if (!probe || probe.requestUrl) continue
-            const request = queue.next()
-            if (request.done) break
-            const url = request.value
+            const url = firstMoviePoster || queue.next().value
+            if (!url) break
+            firstMoviePoster = ""
             shelfArtworkActive.add(url)
             probe.requestUrl = url
             probe.source = url

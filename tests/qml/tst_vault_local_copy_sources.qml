@@ -180,6 +180,16 @@ Item {
             compare(play.signalArguments[2][0], fixture.episodes[1].path)
         }
 
+        function test_movieWatchStartsPreferredCopyWithoutOpeningSources() {
+            const previous = play.count
+            verify(!sheet.open)
+            verify(sheet.playVaultMovie("tt1234567"))
+            compare(play.count, previous + 1)
+            compare(play.signalArguments[previous][0], fixture.movies[1].path)
+            verify(!sheet.open)
+            verify(!sheet.playVaultMovie("tt0000000"))
+            compare(play.count, previous + 1)
+        }
         function test_otherSourcesRevealProviderStateAndPreserveEpisode() {
             extensions.enabled = true
             const withCopies = "tt7654321:1:5"

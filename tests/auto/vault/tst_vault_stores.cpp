@@ -61,6 +61,7 @@ private slots:
     void identity_changed_content_asks_and_remembers_same_media();
     void identity_changed_content_tolerance_boundary_is_material();
     void identity_copy_asks_and_remembers_separate_state();
+    void videoCopiesKeepDistinctIdsWithoutPrompting();
     void reader2_book_state_migrates_with_identity_alias();
     void reader2_destination_collision_preserves_existing_state();
 
@@ -471,6 +472,50 @@ void tst_vault_stores::identity_changed_content_tolerance_boundary_is_material()
     const auto beyond = id.reconcile({{path, 100, 4501}});
     QCOMPARE(beyond.ceremonies.size(), 1);
     QCOMPARE(beyond.ceremonies.first().at(0), QStringLiteral("changed-content"));
+}
+
+void tst_vault_stores::videoCopiesKeepDistinctIdsWithoutPrompting()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString original = tmp.filePath("movie.1080p.mkv");
+    const QString copy = tmp.filePath("movie-copy.mkv");
+    QFile originalFile(original);
+    QVERIFY(originalFile.open(QIODevice::WriteOnly));
+    originalFile.close();
+    const VaultIdentity::FileFacts a{original, 120, 42};
+    const VaultIdentity::FileFacts b{copy, 120, 42};
+    VaultIdentity identity(tmp.filePath("progress"));
+    const auto observed = identity.observeFiles({a, b});
+    QVERIFY(!observed[1].value("prompt").toBool());
+    QVERIFY(observed[0].value("id") != observed[1].value("id"));
+    QVERIFY(identity.pendingCeremonies().isEmpty());
+    // A stopped older build may have saved this exact copy question.
+    auto saved = VaultStoreIo::load(tmp.filePath("progress"), "identity.json");
+    const auto originalId = observed[0].value("id").toString();
+    const auto copyId = observed[1].value("id").toString();
+    const auto relationship = "likely-copy|" + originalId + "|" + VaultIdentity::normalizePath(copy);
+    saved["pendingCeremonies"] = QJsonArray{QJsonObject{{"type", "likely-copy"},
+        {"relationship", relationship}, {"oldId", originalId}, {"newId", copyId},
+        {"oldPath", original}, {"newPath", copy}}};
+    QVERIFY(VaultStoreIo::save(tmp.filePath("progress"), "identity.json", saved));
+    VaultIdentity reloaded(tmp.filePath("progress"));
+    QVERIFY(reloaded.pendingCeremonies().isEmpty());
+    QCOMPARE(reloaded.observeFile(copy, 120, 42).value("id"), observed[1].value("id"));
+
+    VaultIdentity batch(tmp.filePath("batch"));
+    batch.reconcile({a});
+    QVERIFY(batch.reconcile({a, b}).ceremonies.isEmpty());
+    QVERIFY(batch.pendingCeremonies().isEmpty());
+
+    const auto bookPath = tmp.filePath("novel.epub");
+    QFile book(bookPath);
+    QVERIFY(book.open(QIODevice::WriteOnly));
+    book.close();
+    const auto books = identity.observeFiles({{bookPath, 15, 7}, {tmp.filePath("backup.epub"), 15, 7}});
+    QVERIFY(!books[1].value("prompt").toBool());
+    QVERIFY(books[0].value("id") != books[1].value("id"));
+    QVERIFY(identity.pendingCeremonies().isEmpty());
 }
 
 void tst_vault_stores::identity_copy_asks_and_remembers_separate_state()

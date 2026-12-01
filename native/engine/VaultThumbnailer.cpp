@@ -1,48 +1,34 @@
 #include "VaultThumbnailer.h"
 
 #include "VaultCacheKey.h"
+#include "VaultMediaTool.h"
 #include "VaultTrace.h"
 
-#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QStandardPaths>
 
 #include <algorithm>
 
 namespace {
 constexpr int kStallMs = 10000;          // same bound as SeekThumbnailer — never leave a zombie ffmpeg
+constexpr int kFailureRetryMs = 60000;
 constexpr int kMaxInFlight = 3;          // small bounded concurrency, not "one big batch of forks"
 constexpr double kOffsetFraction = 0.10; // "~10% into the file"
 constexpr double kOffsetFloorSec = 3.0;  // "floored to a few seconds in" — skip black/logo lead-in
 constexpr double kFallbackOffsetSec = 60.0; // duration unknown (spec-mandated fixed fallback)
 
-QString findFfmpeg()
-{
-#ifdef Q_OS_WIN
-    const QString exe = QStringLiteral("ffmpeg.exe");
-#else
-    const QString exe = QStringLiteral("ffmpeg");
-#endif
-    const QString appPath = QCoreApplication::applicationDirPath();
-    const QString local = QDir(appPath).filePath(exe);
-    if (QFileInfo::exists(local))
-        return local;
-    const QString tools = QDir(appPath).filePath(QStringLiteral("tools/") + exe);
-    if (QFileInfo::exists(tools))
-        return tools;
-    const QString pathHit = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
-    return pathHit;
-}
-
 } // namespace
 
 VaultThumbnailer::VaultThumbnailer(QString cacheDir, QObject* parent)
-    : QObject(parent), m_cacheDir(std::move(cacheDir))
+    : QObject(parent), m_cacheDir(std::move(cacheDir)),
+      m_ffmpeg(VaultMediaTool::find(QStringLiteral("ffmpeg")))
 {
     QDir().mkpath(thumbsDir());
+    if (VaultTrace::enabled())
+        VaultTrace::event(QStringLiteral("artwork.thumbnail_backend"),
+            {{"available", !m_ffmpeg.isEmpty()}, {"executable", m_ffmpeg}});
 }
 
 VaultThumbnailer::~VaultThumbnailer()
@@ -103,10 +89,14 @@ QString VaultThumbnailer::requestThumb(const QString& path, qint64 size, qint64 
     if (QFileInfo::exists(out))
         return out;
 
-    if (m_activeKeys.contains(key))
+    if (m_ffmpeg.isEmpty() || m_activeKeys.contains(key))
         return QString(); // already grabbing (running or queued) — caller waits on thumbReady
 
     const double offset = offsetSecondsForDuration(knownDurationSec);
+    const auto failure = m_failures.constFind(key);
+    if (failure != m_failures.cend() && failure->offsetSec == offset && !failure->retryAfter.hasExpired())
+        return {};
+    m_failures.remove(key);
     m_activeKeys.insert(key);
     if (m_jobs.size() >= kMaxInFlight) {
         m_pending.enqueue({key, path, offset});
@@ -121,17 +111,6 @@ QString VaultThumbnailer::requestThumb(const QString& path, qint64 size, qint64 
 
 void VaultThumbnailer::startJob(const QString& key, const QString& sourcePath, double offsetSec)
 {
-    // Discovery can walk the Windows PATH. Reuse the executable selected for
-    // this process when the queue starts another frame grab.
-    static const QString ffmpeg = findFfmpeg();
-    if (ffmpeg.isEmpty()) {
-        m_activeKeys.remove(key); // silent fallback: no thumb, same contract as SeekThumbnailer
-        if (VaultTrace::enabled())
-            VaultTrace::event(QStringLiteral("artwork.thumbnail_finished"),
-                {{"thumbKey", key}, {"path", sourcePath}, {"success", false}, {"reason", "ffmpeg-unavailable"}});
-        return;
-    }
-
     QDir().mkpath(thumbsDir());
     const QString out = outputPathForKey(key);
     const QString tmp = out + QStringLiteral(".tmp");
@@ -145,7 +124,7 @@ void VaultThumbnailer::startJob(const QString& key, const QString& sourcePath, d
     stallTimer->setInterval(kStallMs);
     connect(stallTimer, &QTimer::timeout, this, [this, proc]() { killJob(proc); });
 
-    m_jobs.insert(proc, Job{key, tmp, out, stallTimer});
+    m_jobs.insert(proc, Job{key, tmp, out, stallTimer, offsetSec});
 
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this, proc](int exitCode, QProcess::ExitStatus status) {
@@ -162,7 +141,11 @@ void VaultThumbnailer::startJob(const QString& key, const QString& sourcePath, d
         QStringLiteral("-f"), QStringLiteral("mjpeg"),
         tmp,
     };
-    proc->start(ffmpeg, args);
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            finishJob(proc, -1, QProcess::CrashExit);
+    });
+    proc->start(m_ffmpeg, args);
     stallTimer->start();
     if (VaultTrace::enabled())
         VaultTrace::event(QStringLiteral("artwork.thumbnail_started"),
@@ -180,6 +163,7 @@ void VaultThumbnailer::killJob(QProcess* proc)
     if (job.stallTimer)
         job.stallTimer->deleteLater();
     m_activeKeys.remove(job.key);
+    m_failures.insert(job.key, {job.offsetSec, QDeadlineTimer(kFailureRetryMs)});
     QFile::remove(job.tmpPath);
     if (VaultTrace::enabled())
         VaultTrace::event(QStringLiteral("artwork.thumbnail_finished"),
@@ -210,6 +194,8 @@ void VaultThumbnailer::finishJob(QProcess* proc, int exitCode, QProcess::ExitSta
     } else {
         QFile::remove(job.tmpPath); // dead stream / bad seek offset files nothing, ever
     }
+    if (!saved)
+        m_failures.insert(job.key, {job.offsetSec, QDeadlineTimer(kFailureRetryMs)});
     if (VaultTrace::enabled())
         VaultTrace::event(QStringLiteral("artwork.thumbnail_finished"),
             {{"thumbKey", job.key}, {"success", saved}, {"exitCode", exitCode},

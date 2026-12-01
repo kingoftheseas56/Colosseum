@@ -16,11 +16,19 @@ function sourceRow(file, detail) {
         infoHash: "vault-local:" + file.id, fileIdx: 0, streamKind: "Local",
         addonId: "vault-local", addonName: "Your Copy", source: "Vault",
         release: fileName, quality: quality,
-        qualityLine: qualityLine, format: extension ? extension[1].toUpperCase() : "",
+        qualityLine: qualityLine, admissionDetail: file.admissionDetail || "", format: extension ? extension[1].toUpperCase() : "",
         size: Number(file.size) || 0,
         sizeBytes: Number(file.size) || 0, sizeText: detail.sizeText || "",
         seeds: 0, seeders: 0, audio: "", languages: [], tags: [],
         offline: !!file.away, available: !file.away, admissionVerdict: file.admissionVerdict || "" }
+}
+// Call with admitted local rows only. The same native release parser and quality
+// scorer used in Theatre also handle local release names and language preferences.
+function preferredMovie(copies, picker, preferredLanguages) {
+    if (!copies.length) return null
+    if (copies.length === 1) return copies[0]
+    const index = picker.preferredLocalMovie(copies, preferredLanguages)
+    return index >= 0 ? copies[index] : null
 }
 function sources(library, type, id, context) {
     if (!library || typeof library.series !== "function" || typeof library.items !== "function") return []

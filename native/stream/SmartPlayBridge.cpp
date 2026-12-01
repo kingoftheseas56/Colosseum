@@ -1,8 +1,104 @@
 #include "SmartPlayBridge.h"
 #include "SourceScorer.h"
+#include "StreamParser.h"
+#include <tuple>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
+
+namespace {
+using namespace colosseum::stream;
+
+int languagePreference(const QStringList& available, const QStringList& preferred)
+{
+    if (preferred.isEmpty()) return 0;
+    for (int i = 0; i < preferred.size(); ++i)
+        if (available.contains(preferred[i], Qt::CaseInsensitive))
+            return preferred.size() - i;
+    return available.isEmpty() || available.contains("Multi", Qt::CaseInsensitive) ? 0 : -1;
+}
+
+void applyDecodedFacts(ParsedStream& parsed, const QJsonObject& facts, const QStringList& preferred)
+{
+    const int width = facts.value("width").toInt(), height = facts.value("height").toInt();
+    if (width > 0) {
+        if (width >= 3800 || height >= 2160) parsed.resolution = Resolution::UHD;
+        else if (width >= 1900 || height >= 1080) parsed.resolution = Resolution::P1080;
+        else if (width >= 1260 || height >= 720) parsed.resolution = Resolution::P720;
+        else parsed.resolution = height >= 480 ? Resolution::P480 : Resolution::SD;
+    }
+    const auto codec = facts.value("videoCodec").toString();
+    if (!codec.isEmpty())
+        parsed.codec = codec == "av1" ? Codec::Av1 : codec == "hevc" ? Codec::Hevc
+                    : codec == "h264" ? Codec::Avc : Codec::Other;
+    static const QHash<QString, AudioCodec> codecs{{"truehd", AudioCodec::TrueHd}, {"flac", AudioCodec::Flac},
+        {"dts", AudioCodec::Dts}, {"eac3", AudioCodec::DdPlus}, {"ac3", AudioCodec::Ac3},
+        {"aac", AudioCodec::Aac}, {"opus", AudioCodec::Opus}};
+    QStringList detectedLanguages;
+    std::tuple<int, bool, int> bestAudio{-2, false, 0};
+    for (const auto& value : facts.value("audio").toArray()) {
+        const auto track = value.toObject();
+        const auto language = QLocale::codeToLanguage(track.value("lang").toString().section('-', 0, 0), QLocale::AnyLanguageCode);
+        const QStringList names = language == QLocale::AnyLanguage ? QStringList{} : QStringList{QLocale::languageToString(language)};
+        detectedLanguages.append(names);
+        const auto codec = track.value("codec").toString();
+        const int channels = track.value("channels").toInt();
+        const bool lossless = codec == "truehd" || codec == "flac" || codec.startsWith("pcm_");
+        const auto rank = std::make_tuple(languagePreference(names, preferred), lossless, channels);
+        if (rank > bestAudio) {
+            bestAudio = rank;
+            if (channels > 0) parsed.audio.channels = channels;
+            if (!codec.isEmpty()) parsed.audio.codec = codecs.value(codec, AudioCodec::Other);
+        }
+    }
+    if (!detectedLanguages.isEmpty()) parsed.audio_languages = detectedLanguages;
+}
+}
+
+// These rows have already passed Vault admission and belong to the same movie.
+int SmartPlayBridge::preferredLocalMovie(const QVariantList &copies, const QStringList &languages) const
+{
+    using namespace colosseum::stream;
+    ScoreOptions options;
+    options.target_resolution = Resolution::UHD;
+    for (const QString &code : languages) {
+        const auto language = QLocale::codeToLanguage(code, QLocale::AnyLanguageCode);
+        options.preferred_languages.append(language == QLocale::AnyLanguage ? code : QLocale::languageToString(language));
+    }
+    int best = -1;
+    std::tuple<int, bool, int, double, int, quint64> bestRank;
+    QString bestPath;
+    for (int i = 0; i < copies.size(); ++i) {
+        const auto row = copies[i].toMap();
+        const auto path = row.value("localPath").toString();
+        if (path.isEmpty() || !row.value("available").toBool()) continue;
+        Stream stream;
+        stream.behavior_hints.insert("filename", row.value("release").toString());
+        stream.size = row.value("sizeBytes").toULongLong();
+        auto parsed = StreamParser::parse(stream);
+        if (parsed.resolution == Resolution::SD) {
+            const auto quality = row.value("quality").toString();
+            if (quality == "4K") parsed.resolution = Resolution::UHD;
+            else if (quality == "1080p") parsed.resolution = Resolution::P1080;
+            else if (quality == "720p") parsed.resolution = Resolution::P720;
+        }
+        applyDecodedFacts(parsed, QJsonDocument::fromJson(row.value("admissionDetail").toByteArray()).object(),
+                          options.preferred_languages);
+        const int languageRank = languagePreference(parsed.audio_languages, options.preferred_languages);
+        const auto scored = SourceScorer::score(parsed, options, {});
+        const auto rank = std::make_tuple(languageRank, scored.tier != Tier::Rough,
+                -static_cast<int>(parsed.resolution), scored.score, parsed.audio.channels, *stream.size);
+        if (best < 0 || rank > bestRank || (rank == bestRank && path < bestPath)) {
+            best = i;
+            bestRank = rank;
+            bestPath = path;
+        }
+    }
+    return best;
+}
 
 QVariantMap SmartPlayBridge::pick(const QVariantList &rows, const QString &quality,
                                 const QVariantMap &context) const {

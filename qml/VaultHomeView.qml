@@ -93,6 +93,11 @@ Flickable {
                 if (row && row.seriesKey && (row.kind === "book" || row.kind === "movie" || row.kind === "show"))
                     keys.add(row.seriesKey)
             }
+            if (home.scanActive && !(home.kindRows.movie || []).length) {
+                // A movie waiting for a poster cannot be requested by a visible shelf tile yet.
+                const movies = home.heroRows.filter(row => row.kind === "movie" && !row.offline)
+                priority(movies.find(row => row.identity && row.identity.identityId) || movies[0])
+            }
             if (billboard.visible && billboard.y < bottom && billboard.y + billboard.height > top)
                 priority(billboard.row)
             if (continueShelf.visible && continueShelf.y < bottom && continueShelf.y + continueShelf.height > top)
@@ -120,7 +125,7 @@ Flickable {
             objectName: "vaultHomeBillboard"
             width: parent.width; candidates: home.heroRows; height: visible ? 308 : 0
             prepareArt: home.visible
-            autoAdvance: !home.scanActive
+            autoAdvance: !home.scanActive || billboard.movieAtNextAdvance
             onRowsChanged: if (home.pendingHeroNavigation) Qt.callLater(home.restoreHeroNavigation)
             onCurrentIndexChanged: home.scheduleArtworkDemand()
             onActivated: row => home.playRequested(row)

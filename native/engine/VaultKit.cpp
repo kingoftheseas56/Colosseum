@@ -216,8 +216,6 @@ static const QSet<QString> kComicExts  = { "cbz", "cbr" };
 // under Books (e.g. a Spider-Man .mp4 + YIFYStatus.com.txt filed as a book). Nobody packages books
 // as .txt; treat it as ignorable like .srt/.jpg. (2026-08-09)
 static const QSet<QString> kBookExts   = { "epub", "pdf", "mobi", "fb2", "azw3", "djvu" };
-static const QSet<QString> kVideoExts  = { "mp4", "mkv", "avi", "webm", "mov", "wmv",
-                                           "flv", "m4v", "ts", "mpg", "mpeg", "ogv" };
 static const QSet<QString> kAudioExts  = { "mp3", "m4a", "m4b", "aac", "flac", "wav",
                                            "ogg", "oga", "opus", "wma", "aiff", "aif", "alac" };
 
@@ -232,7 +230,7 @@ static QStringList filtersFor(const QSet<QString>& exts)
 
 const QStringList& comicFilters() { static const QStringList f = filtersFor(kComicExts); return f; }
 const QStringList& bookFilters()  { static const QStringList f = filtersFor(kBookExts);  return f; }
-const QStringList& videoFilters() { static const QStringList f = filtersFor(kVideoExts); return f; }
+const QStringList& videoFilters() { static const QStringList f = filtersFor(videoExtensions()); return f; }
 const QStringList& audioFilters() { static const QStringList f = filtersFor(kAudioExts); return f; }
 
 
@@ -306,7 +304,7 @@ MediaKind kindForFile(const QString& path)
     const QString ext = QFileInfo(path).suffix().toLower();
     if (kComicExts.contains(ext)) return MediaKind::Comic;
     if (kBookExts.contains(ext))  return MediaKind::Book;
-    if (kVideoExts.contains(ext)) return MediaKind::Video;
+    if (videoExtensions().contains(ext)) return MediaKind::Video;
     if (kAudioExts.contains(ext)) return MediaKind::Audio;
     return MediaKind::Unknown;
 }

@@ -41,6 +41,6 @@ For a saved-state cross-check, query the running process with Lanista's `vault-f
 
 ## Capture boundaries
 
-Use a private local path with a writable parent directory. The file contains local titles, filenames, folder paths and identifiers. Review those fields before sharing a capture. The trace writer runs on a background thread. A full queue records `trace.dropped` with a lost-event count. Reaching the file cap records `trace.file_limit` and ends the capture. A crash can lose the last buffered events. An event's absence in an incomplete capture cannot establish that the action never happened.
+Use a private local path with a writable parent directory. The file contains local titles, filenames, folder paths and identifiers. Review those fields before sharing a capture. The trace writer runs on a background thread. A full queue records `trace.dropped` with a lost-event count. At 56 MiB, `trace.detail_limit` marks the end of detailed capture. The remaining 8 MiB are reserved for root, census and publication milestones, including the first movie shelf and hero observations after census starts. Reaching the 64 MiB file cap records `trace.file_limit` and ends the capture. A crash can lose the last buffered events. An event's absence in an incomplete capture cannot establish that the action never happened.
 
 To return the shell to normal launch settings after the session, run `Remove-Item Env:COLOSSEUM_VAULT_TRACE_FILE, Env:COLOSSEUM_APPDATA_TAG`.

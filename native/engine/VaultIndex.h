@@ -100,7 +100,7 @@ public:
         // value is EXACTLY one of Admitted / RejectedNoVideo / RejectedError / RejectedTimeout.
         // Carried across a destructive publish() only when (id,size,mtimeMs) is unchanged.
         QString admissionVerdict;
-        QString admissionDetail; // human-readable reason; empty whenever the verdict is empty
+        QString admissionDetail; // rejection reason or optional decoded track facts on admission
     };
 
     explicit VaultIndex(const QString& dbPath, QObject* parent = nullptr);

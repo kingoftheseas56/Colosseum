@@ -135,6 +135,14 @@ function chooseHeroes(ready, previous, active) {
         var unique = entries.filter((entry, index) => entries.findIndex(other => sameHeroWork(entry, other)) === index)
         return {medium: medium, entries: entries, works: unique.length}
     })
+    // Keep two movie slots when two distinct, backdrop-qualified films exist.
+    const movies = pools[0].entries
+    const movieChoices = previous.filter(entry => entry.medium === "movie")
+        .map(entry => retained(entry, movies)).filter(Boolean).concat(movies)
+    for (const movie of movieChoices) {
+        if (selected.filter(entry => entry.medium === "movie").length >= 2) break
+        add(movie)
+    }
     // The medium with fewer choices gets first pick if an ebook and audiobook share a work.
     pools.sort((a, b) => a.works - b.works)
     for (var pool of pools) {
@@ -146,7 +154,8 @@ function chooseHeroes(ready, previous, active) {
     ready.forEach(add)
     // Hold the visual sequence through candidate updates wherever the chosen works survive.
     var ordered = previous.map(old => retained(old, selected)).filter(Boolean)
-    return [...new Set(ordered.concat(selected))]
+    ordered = [...new Set(ordered.concat(selected))]
+    return ordered.filter(entry => entry.medium === "movie").concat(ordered.filter(entry => entry.medium !== "movie"))
 }
 
 function normalize(group, items, structure, hidden, detail, shelf) {

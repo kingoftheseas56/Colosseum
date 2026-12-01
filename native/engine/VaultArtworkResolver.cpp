@@ -76,6 +76,9 @@ QString VaultArtworkResolver::resolve(const RowFacts& facts)
             report("thumbnail-cache");
             return QUrl::fromLocalFile(cached).toString();
         }
+        // The producer records backend availability once per instance.
+        if (!m_thumbnailer->canGenerate())
+            return {};
         const QString key = VaultCacheKey::make(facts.path, facts.size, facts.mtimeMs);
         m_pendingThumbRowKeys[key].insert(facts.rowKey);
         m_pendingRows.insert(facts.rowKey, facts);

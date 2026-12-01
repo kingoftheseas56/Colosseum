@@ -49,5 +49,8 @@ MediaAdmissionProbe::Result MediaAdmissionProbe::probe(const QString &path, int 
     result.width = object.value(QStringLiteral("width")).toInt();
     result.height = object.value(QStringLiteral("height")).toInt();
     result.detail = object.value(QStringLiteral("detail")).toString();
+    if (result.verdict == Verdict::Admitted && result.width > 0)
+        result.detail = QString::fromUtf8(QJsonDocument(QJsonObject{{"width", result.width},
+            {"height", result.height}}).toJson(QJsonDocument::Compact));
     return result;
 }

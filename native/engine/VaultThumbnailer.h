@@ -18,6 +18,7 @@
 // video duration cache uses, via the shared VaultCacheKey::make() — never a second,
 // silently-diverging derivation.
 
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QObject>
 #include <QProcess>
@@ -51,6 +52,15 @@ public:
     // sits in the cache for this key, "" otherwise. Never spawns ffmpeg.
     QString cachedThumbPath(const QString& path, qint64 size, qint64 mtimeMs) const;
 
+    bool canGenerate() const
+    {
+#ifdef Q_OS_ANDROID
+        return true; // JNI media probe, no external executable needed.
+#else
+        return !m_ffmpeg.isEmpty();
+#endif
+    }
+
     // Test/diagnostic seam: how many ffmpeg grabs are currently running.
     int inFlightCount() const { return m_jobs.size() + m_asyncInFlight; }
 
@@ -70,6 +80,7 @@ private:
         QString tmpPath;
         QString outPath;
         QTimer* stallTimer = nullptr;
+        double offsetSec = 0.0;
     };
 
     QString thumbsDir() const;
@@ -80,7 +91,13 @@ private:
     void killJob(QProcess* proc);
     void pumpQueue();
 
+    struct Failure {
+        double offsetSec;
+        QDeadlineTimer retryAfter;
+    };
     QString m_cacheDir;
+    QString m_ffmpeg;
+    QHash<QString, Failure> m_failures;
     int m_asyncInFlight = 0;
     QHash<QProcess*, Job> m_jobs;
     QSet<QString> m_activeKeys;     // keys with a job running OR queued (never double-spawned)

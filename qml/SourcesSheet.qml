@@ -574,6 +574,18 @@ Item {
         }
     }
 
+    function movieCopies(id) {
+        return LocalLibrarySources.sources(sheet.vaultLibraryService, "movie", id, {})
+    }
+    function playVaultMovie(id) {
+        const rows = movieCopies(id)
+        if (!rows.length) return false
+        const copy = LocalLibrarySources.preferredMovie(rows, SmartPlay,
+            TrackLanguage.parseLanguageList(smartPlaySettings.value("preferredAudioLanguages", "eng,jpn"), ["eng", "jpn"]))
+        if (!copy) return false
+        sheet.localMediaRequested(copy.localPath)
+        return true
+    }
     function refreshVaultLocalRows() {
         sheet.vaultLocalRows = sheet.open && sheet.mode === "play"
             ? LocalLibrarySources.sources(sheet.vaultLibraryService, sheet.subType, sheet.subId, sheet.playbackContext) : []

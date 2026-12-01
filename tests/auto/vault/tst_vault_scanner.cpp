@@ -105,6 +105,8 @@ private slots:
     void publish_confirmed_async_populates_index();
     void releaseImportDefersArchivesAndPreservesIndexedRows();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
+    void movieBranchGetsFirstBatchAndOtherMediaStillPublishes();
+    void flatFolderStartsWithStandaloneMovie();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
     void progressiveRescanDoesNotAdoptAnotherVolume();
     void unboundLegacyRootKeepsOldRowsUntilARealAnchor();
@@ -700,6 +702,53 @@ void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()
     QCOMPARE(preservedAfterWatcher.size(), 1);
     QCOMPARE(preservedAfterWatcher.first().id, original.first().id);
     QCOMPARE(preservedAfterWatcher.first().away, original.first().away);
+}
+
+void tst_vault_scanner::movieBranchGetsFirstBatchAndOtherMediaStillPublishes()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath("Library");
+    for (const QString& folder : {"Books", "Movies/English/A", "Movies/English/B"}) {
+        QVERIFY(QDir().mkpath(root + "/" + folder));
+    }
+    QVERIFY(!writeMediaFile(root + "/Books", "Dune.epub").isEmpty());
+    QVERIFY(!writeMediaFile(root + "/Movies/English/A", "Arrival (2016).mkv").isEmpty());
+    QVERIFY(!writeMediaFile(root + "/Movies/English/B", "Solaris (1972).mkv").isEmpty());
+    VaultIndex index(tmp.filePath("index.sqlite"));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QStringList committed;
+    connect(&scanner, &VaultScanner::scanBatchPublished, this, [&](const auto& rows) {
+        for (const auto& row : rows) committed.append(row.realName);
+    });
+    QSignalSpy complete(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(complete.size(), 1, 10000);
+    QCOMPARE(committed, QStringList({"Arrival (2016).mkv", "Dune.epub", "Solaris (1972).mkv"}));
+}
+
+void tst_vault_scanner::flatFolderStartsWithStandaloneMovie()
+{
+    QTemporaryDir tmp;
+    const QString root = tmp.filePath("Mixed");
+    QVERIFY(QDir().mkpath(root));
+    for (int i = 0; i < 80; ++i)
+        QVERIFY(!writeMediaFile(root, QStringLiteral("Book %1.epub").arg(i)).isEmpty());
+    QVERIFY(!writeMediaFile(root, "A Show S01E01.mkv").isEmpty());
+    QVERIFY(!writeMediaFile(root, "Sample.mkv").isEmpty());
+    QVERIFY(!writeMediaFile(root, "Zodiac (2007).mkv").isEmpty());
+    VaultIndex index(tmp.filePath("index.sqlite"));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    QStringList committed;
+    connect(&scanner, &VaultScanner::scanBatchPublished, this, [&](const auto& rows) {
+        for (const auto& row : rows) committed.append(row.realName);
+    });
+    QSignalSpy complete(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE_WITH_TIMEOUT(complete.size(), 1, 10000);
+    QCOMPARE(committed.size(), 83);
+    QCOMPARE(committed.first(), QStringLiteral("Zodiac (2007).mkv"));
 }
 
 void tst_vault_scanner::activeImportCommitsOpenableRowsAndResumesAfterCancellation()

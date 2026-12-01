@@ -28,7 +28,7 @@ public:
         Verdict verdict = Verdict::RejectedError;
         int width = 0;
         int height = 0;
-        QString detail; // human-readable reason (mpv error string, etc.)
+        QString detail; // failure reason, or optional compact decoded track facts on admission
     };
 
     // Probe a local file. Admits only when a decoded frame's dwidth > 0 arrives

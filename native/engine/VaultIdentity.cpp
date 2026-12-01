@@ -1,4 +1,5 @@
 #include "VaultIdentity.h"
+#include "VaultKit.h"
 
 #include "VaultStoreIo.h"
 #include "VaultLocation.h"
@@ -11,6 +12,13 @@
 #include <QVariantMap>
 
 #include <utility>
+
+namespace {
+bool silentVideoCopy(const QString& path)
+{
+    return VaultKit::videoExtensions().contains(QFileInfo(path).suffix().toLower());
+}
+}
 
 VaultIdentity::VaultIdentity(QString vaultDir, QObject* parent)
     : QObject(parent), m_dir(std::move(vaultDir))
@@ -88,6 +96,8 @@ void VaultIdentity::load()
             m_recoverUnresolvedCandidates = true;
             continue; // Cached admission below reconstructs malformed/legacy candidates.
         }
+        if (type == QLatin1String("likely-copy") && silentVideoCopy(newPath) && !m_decisions.contains(relationship))
+            m_decisions.insert(relationship, QStringLiteral("separate-copy"));
         if (!m_decisions.contains(relationship))
             rememberPending({type, relationship, oldId, newId, oldPath, newPath});
     }
@@ -205,8 +215,15 @@ QList<QVariantMap> VaultIdentity::observeFiles(const QList<FileFacts>& files)
     m_deferPersist = true;
     QList<QVariantMap> results;
     results.reserve(files.size());
-    for (const auto& file : files)
-        results.append(observeFile(file.path, file.size, file.mtimeMs));
+    for (const auto& file : files) {
+        auto observed = observeFile(file.path, file.size, file.mtimeMs);
+        // Discovery must continue unattended. A size/time collision alone
+        // cannot establish that two local files share playback progress.
+        if (observed.value("type") == QLatin1String("likely-copy")
+            && decideCeremony(observed.value("relationship").toString(), QStringLiteral("separate-copy")))
+            observed = observeFile(file.path, file.size, file.mtimeMs);
+        results.append(observed);
+    }
     m_deferPersist = alreadyDeferred;
     if (!alreadyDeferred && m_persistPending) {
         m_persistPending = false;
@@ -312,7 +329,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
                 return changed ? choice == QLatin1String("new-media") || choice == QLatin1String("same-media")
                     : choice == QLatin1String("separate-copy") || choice == QLatin1String("use-existing-state");
             };
-            if (approved(forward) || approved(reverse)) continue;
+            if (approved(forward) || approved(reverse) || (copy && silentVideoCopy(path))) continue;
             if (copy) {
                 // Old storage has no provenance telling which equal-signature
                 // copy was accepted first. Never invent a merge direction.
@@ -400,7 +417,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
         registerFresh();
         const QStringList fields{QStringLiteral("likely-copy"), relationship,
                                  copyEntry.id, cid, copyEntry.path, path};
-        if (choice.isEmpty()) {
+        if (choice.isEmpty() && !silentVideoCopy(path)) {
             rememberPending(fields);
             const QVariantMap prompt = ceremonyMap(fields);
             for (auto it = prompt.constBegin(); it != prompt.constEnd(); ++it)
@@ -579,7 +596,7 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(
     QSet<int> migratedFresh;
     // A known path whose facts changed materially is not a rename. Likewise, a fresh path
     // with an identical signature while its old canonical remains present is only a likely copy.
-    // Both relationships are explicit ceremonies; an unambiguous rename below remains silent.
+    // Changed content and interactive non-video copies can require an explicit decision.
     for (int i = 0; i < fresh.size(); ++i) {
         const Item& candidate = fresh.at(i);
         const QString normalized = normalizePath(candidate.f.path);
@@ -630,7 +647,7 @@ VaultIdentity::ReconcileResult VaultIdentity::reconcile(
         if (choice == QLatin1String("use-existing-state")) {
             m_alias.insert(candidate.cid, copyEntry.id);
             migratedFresh.insert(i);
-        } else if (choice.isEmpty()) {
+        } else if (choice.isEmpty() && !silentVideoCopy(candidate.f.path)) {
             const QStringList fields{QStringLiteral("likely-copy"), relationship,
                                      copyEntry.id, candidate.cid, copyEntry.path,
                                      candidate.f.path};

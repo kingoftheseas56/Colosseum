@@ -220,7 +220,11 @@ void tst_vault_artwork::corrupt_input_yields_no_file_and_no_hang()
     QVERIFY2(!ready.wait(5000), "corrupt/undecodable bytes must never produce a still");
 
     QCOMPARE(thumbnailer.cachedThumbPath(corrupt, size, 1), QString());
+    thumbnailer.requestThumb(corrupt, size, 1);
     QCOMPARE(thumbnailer.inFlightCount(), 0);
+    thumbnailer.requestThumb(corrupt, size, 2);
+    QCOMPARE(thumbnailer.inFlightCount(), 1);
+    QTRY_COMPARE(thumbnailer.inFlightCount(), 0);
 }
 
 // ── VaultPosterFetcher (Slice 2) ────────────────────────────────────────────────
