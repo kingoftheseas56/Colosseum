@@ -6,7 +6,7 @@
     "role": "maintainer",
     "name": "Hemanth Ganneni",
     "email": "hemanthganneni@gmail.com",
-    "description": "Independent India-based maintainer of Colosseum, a free and open-source Qt/QML/C++ media application. I develop and maintain its application, catalogue infrastructure, first-party integrations and longer-term roadmap. This request supports twelve months of continued open development, independent testing and contributor participation.",
+    "description": "I am the independent, India-based sole maintainer of Colosseum. I have worked full-time for over a year on Colosseum and its predecessors, evolving local media libraries, readers and players into an open-source environment for discovering, consuming and archiving art. AI-assisted engineering is central to my development workflow; I currently spend approximately USD 460 per month on development tools.",
     "webpageUrl": {
       "url": "https://github.com/kingoftheseas56"
     }
@@ -15,9 +15,9 @@
     {
       "guid": "colosseum",
       "name": "Colosseum",
-      "description": "One media app for all art. Colosseum is an MIT-licensed application with dedicated worlds for films, television and anime (Theatre), manga and comics (Tankoban), books and audiobooks (Biblio), local media (Vault), curated franchise experiences (Universes), and music (Vinyl, introduced in the 1.6.0 development/release cycle). It uses a shared desktop-like Dock and session system, Grand Database catalogue infrastructure and first-party source adapters. It has published desktop and Android builds, including experimental Android TV support. Feria already has a browser integrated into the application. Funded development includes a public release of Feria Browser, further work on Feria Mode, Velarium and mobile experiences. Funding sustains the existing project and advances these directions through public, reviewable work. Third-party content and data remain subject to their own terms. Grant milestones: (1) publish a platform testing baseline, infrastructure inventory and security review scope; (2) report initial paid QA, verified catalogue contributions and accepted engineering work; (3) commission targeted independent security review and report remediation and further QA; (4) publish annual release evidence, completed assignments, remaining risks and budget reconciliation. Aim for four documented release-testing rounds, four verified Universe contributions and quarterly public community engagement. Development can proceed concurrently. Deliver and qualify Feria Browser during the grant period, including navigation, session restoration, bookmarks, history, private browsing, permissions, downloads, and compatibility and security testing. In-kind support may reduce costs. Device access may include rental or remote testing. Security reviews are scoped, not a full audit. Paid influencer sponsorship is excluded.",
+      "description": "One media app for all art. Colosseum is an existing MIT-licensed Qt/QML/C++ media application for Windows, Linux, macOS and Android, with experimental Android TV builds. Its dedicated worlds cover films, television and anime (Theatre), manga and comics (Tankoban), books and audiobooks (Biblio), local media (Vault), curated cross-media cultural catalogues (Universes), and music (Vinyl, in the 1.6.0 release cycle). Feria provides integrated browser technology. Colosseum differs from conventional readers and players through a shared desktop-like Dock and retained media sessions, while each medium has its own dedicated experience. The next major goal is Colosseum OS: an open-source Linux-based media operating system and alternative to Android TV and Fire TV, using the existing Colosseum application as the actual graphical environment. The grant will support development of a bootable distribution, installation, updates, recovery, device qualification and remote-friendly operation. Longer-term sustainability will be pursued through community-supported catalogue and artwork distribution, peer-to-peer infrastructure and voluntary donations. Early isolated tests have demonstrated multi-peer transfer and catalogue failover on a physical Android tablet; production deployment remains future work. Accounts are optional. Third-party media and data remain subject to their own rights and terms. Project website: https://getcolosseum.world/",
       "webpageUrl": {
-        "url": "https://getcolosseum.world/"
+        "url": "https://github.com/kingoftheseas56/Colosseum"
       },
       "repositoryUrl": {
         "url": "https://github.com/kingoftheseas56/Colosseum"
@@ -51,8 +51,8 @@
       {
         "guid": "colosseum-12-months",
         "status": "active",
-        "name": "Colosseum 12-month development and maintainership grant",
-        "description": "12 months, INR 500,000. Budget (INR): maintainer 120,000; AI tools 72,000; hosting/APIs/CI 42,000; paid QA 60,000; targeted security audits 65,000; cross-platform device access 50,000; Universe research/curation 36,000; developers 40,000; signing/licensing/distribution 15,000. Quarterly public updates, reviewable contributions, release testing, security remediation and annual budget reconciliation. Flexible feature order; expenses subject to approval.",
+        "name": "Colosseum OS development grant",
+        "description": "INR 500,000 to develop Colosseum OS, an open-source alternative to Android TV and Fire TV. Proposed costs: INR 460,000 for AI development tools; INR 40,000 for hardware access and testing, subject to approval. Milestones: publish a bootable Linux image with Colosseum as its system interface; qualify supported devices and remote navigation; deliver installation, updates and recovery; publish test evidence and quarterly community updates.",
         "amount": 500000,
         "currency": "INR",
         "frequency": "one-time",
