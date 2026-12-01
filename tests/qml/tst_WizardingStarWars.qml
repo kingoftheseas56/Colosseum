@@ -33,7 +33,8 @@ Item {
             compare(world.profile.announcedFilms.map(film => film.id), ["tt28069611"])
             verify(!world.films.some(film => film.id === "tt28069611"))
             compare(world.televisionLabel, "TV Shows")
-            compare(world.episodeGroups.map(group => group.title),
+            compare(world.episodeGroups.map(group => group.title), ["TV Shows"])
+            compare(world.episodeGroups[0].items.map(show => show.title),
                 ["Andor", "The Mandalorian", "Star Wars: The Clone Wars"])
             compare(world.seriesReelLabel, "Animated Series & Specials")
             compare(world.episodes.map(s => s.id), ["tt9253284", "tt8111088", "tt0458290"])
@@ -61,20 +62,27 @@ Item {
             world.seriesReelIndex = 0
             screen.clear()
         }
-        function test_namedTelevisionCinemaTabsKeepExactRoutes() {
+        function test_sharedTelevisionCinemaWallKeepsExactSeriesRoutes() {
             const section = findChild(world, "wizardingTelevisionSection")
             verify(!!section)
+            const stage = findChild(section, "wizardingCinemaStage")
+            verify(!!stage)
+            const cinema = stage.parent
             const expected = ["tt9253284", "tt8111088", "tt0458290"]
+            compare(cinema.filmGroups.length, 1)
+            compare(cinema.posters.map(show => show.id), expected)
+            verify(!findChild(section, "wizardingFilmSeries_1"))
             for (let i = 0; i < expected.length; ++i) {
-                const tab = findChild(section, "wizardingFilmSeries_" + i)
-                verify(!!tab)
-                tab.triggered()
+                if (i > 0) cinema.turn(1)
                 screen.clear()
-                findChild(section, "wizardingCinemaStage").triggered()
+                stage.triggered()
                 compare(screen.count, 1)
                 compare(screen.signalArguments[0][0].id, expected[i])
+                compare(screen.signalArguments[0][0].type, "series")
+                compare(screen.signalArguments[0][0].requestedSeason, undefined)
             }
-            findChild(section, "wizardingFilmSeries_0").triggered()
+            cinema.turn(-1)
+            cinema.turn(-1)
             screen.clear()
         }
         function test_movedSpecialsUseTheatreReelsAndExactRoutes() {

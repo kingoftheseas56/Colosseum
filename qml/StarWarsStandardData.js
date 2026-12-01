@@ -212,8 +212,8 @@ var profile = {
   ],
   "episodeGroups": [
     {
-      "key": "andor",
-      "title": "Andor",
+      "key": "tv-shows",
+      "title": "TV Shows",
       "items": [
         {
           "id": "tt9253284",
@@ -225,13 +225,7 @@ var profile = {
           "cover": "literary/star-wars/poster-tt9253284.webp",
           "art": "",
           "releaseInfo": "2022–2025"
-        }
-      ]
-    },
-    {
-      "key": "the-mandalorian",
-      "title": "The Mandalorian",
-      "items": [
+        },
         {
           "id": "tt8111088",
           "type": "series",
@@ -242,13 +236,7 @@ var profile = {
           "cover": "literary/star-wars/poster-tt8111088.webp",
           "art": "",
           "releaseInfo": "2019–"
-        }
-      ]
-    },
-    {
-      "key": "the-clone-wars",
-      "title": "Star Wars: The Clone Wars",
-      "items": [
+        },
         {
           "id": "tt0458290",
           "type": "series",
