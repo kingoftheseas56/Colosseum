@@ -10,6 +10,8 @@ FocusScope {
     property bool allowCoverEdgeSpine: false
     property bool selecting: false
     property bool volumeWheel: false
+    // Editorial reading sequences must use the glass table even when short.
+    property bool forceGlassTable: false
     property color gold: "#f0c44a"
     property color pageColor: "transparent"
     property var coverFor: row => row.cover || ""
@@ -22,7 +24,7 @@ FocusScope {
     readonly property int count: volumes.length
     readonly property bool compact: width < 600
     readonly property bool maskSupported: GraphicsInfo.api !== GraphicsInfo.Software
-    readonly property bool shortSeries: count > 0 && count <= 5
+    readonly property bool shortSeries: !forceGlassTable && count > 0 && count <= 5
     readonly property int radius: compact ? 3 : 6
     readonly property int slots: Math.min(count, 17)
     readonly property real tableY: height * (compact ? .70 : .85)
@@ -211,7 +213,7 @@ FocusScope {
     Item {
         id: stage
         anchors.fill: parent
-        visible: flow.count > 5
+        visible: flow.count > 0 && !flow.shortSeries
         clip: true
         layer.enabled: flow.maskSupported
         layer.mipmap: true

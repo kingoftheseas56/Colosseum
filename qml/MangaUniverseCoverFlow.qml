@@ -5,6 +5,7 @@ import QtQuick
 MangaCoverFlow {
     id: showcase
     volumeWheel: false
+    forceGlassTable: true
     signal volumeRequested(var volume)
     onOpened: index => showcase.volumeRequested(showcase.volumes[index])
 }

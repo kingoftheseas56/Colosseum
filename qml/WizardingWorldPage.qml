@@ -1126,6 +1126,7 @@ FocusScope {
                                     width: parent.width
                                     // A single English anthology uses the widget's short-series cover display.
                                     // Activate the catalogue work, not an inferred provider volume.
+                                    forceGlassTable: false
                                     height: Math.min(implicitHeight, 440)
                                     volumes: mangaShelf.modelData.items
                                     seriesTitle: volumes[0].title
