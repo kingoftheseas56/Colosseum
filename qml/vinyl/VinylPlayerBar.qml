@@ -21,6 +21,9 @@ Item {
     property bool queueEnabled: true
     property bool trackNavigationEnabled: true
     property bool shellControls: false
+    // The same transport surface can serve an ephemeral Universe trailer without
+    // exposing any music identity, queue or library actions.
+    property bool trailerControls: false
     readonly property bool slim: page !== "song"
     readonly property bool narrow: width < 700
     readonly property bool slimTight: slim && width < 440
@@ -30,10 +33,10 @@ Item {
     readonly property real identitySize: 44
     readonly property real toolsStep: slimTight ? 34 : 45
     readonly property real toolWidth: slimTight ? 32 : 40
-    readonly property bool showVideoTool: !shellControls && (!slim || pageData.hasVideo === true || videoShown || videoBusy)
+    readonly property bool showVideoTool: !trailerControls && !shellControls && (!slim || pageData.hasVideo === true || videoShown || videoBusy)
     readonly property real slimIdentityWidth: Math.max(0,
         Math.min(260, volumeLeft - transport.width - nowPlaying.x - (slimTight ? 8 : 24)))
-    readonly property real transportCenter: slim
+    readonly property real transportCenter: trailerControls ? width / 2 : slim
         ? nowPlaying.x + slimIdentityWidth + (slimTight ? 4 : 12) + transport.width / 2
         : narrow ? width - 18 - transport.width / 2
         : Math.min(width / 2, songToolsLeft - transport.width / 2 - 5)
@@ -90,7 +93,7 @@ Item {
         backdrop: root.backdrop
         radius: root.narrow ? 18 : 21
         tint: 0.10
-        scrim: 0.08
+        scrim: root.trailerControls ? 0.78 : 0.08
     }
     function focusPlayback() {
         if (play.enabled) play.forceActiveFocus(Qt.TabFocusReason);
@@ -192,6 +195,7 @@ Item {
     }
     KeyboardAction {
         objectName: "vinylBarOpenSong"
+        visible: !root.trailerControls
         focusOnPointer: false
         x: root.identityLeft
         y: root.identityTop
@@ -210,6 +214,7 @@ Item {
     Item {
         id: nowPlaying
         objectName: "vinylBarNowPlaying"
+        visible: !root.trailerControls
         readonly property string accessibleName: root.pendingSong ? qsTr("Waiting to play: %1").arg(root.displayedTitle)
             : qsTr("Now playing: %1").arg(root.displayedTitle)
         Accessible.role: Accessible.StaticText
@@ -257,6 +262,7 @@ Item {
         spacing: root.slimTight ? 3 : 12
         KeyboardAction {
             objectName: "vinylBarPrev"
+            visible: !root.trailerControls
             focusOnPointer: false
             enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canPrevious === undefined || root.pageData.canPrevious)
             opacity: enabled ? 1 : 0.35
@@ -303,6 +309,7 @@ Item {
         }
         KeyboardAction {
             objectName: "vinylBarNext"
+            visible: !root.trailerControls
             focusOnPointer: false
             enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canNext === undefined || root.pageData.canNext)
             opacity: enabled ? 1 : 0.35
@@ -406,7 +413,7 @@ Item {
     }
     Tool {
         objectName: "vinylBarDownload"
-        visible: !root.slim
+        visible: !root.slim && !root.trailerControls
         x: root.songToolsLeft
         y: root.toolsTop
         // Downloaded is a state, not a dimmed action: it stays fully drawn (and hoverable for its
@@ -422,7 +429,7 @@ Item {
     }
     Tool {
         objectName: "vinylBarLike"
-        visible: !root.slim
+        visible: !root.slim && !root.trailerControls
         x: root.songToolsLeft + root.toolsStep
         y: root.toolsTop
         enabled: root.canToggleSaved && !root.pendingSong
@@ -465,7 +472,7 @@ Item {
     }
     Tool {
         objectName: "vinylBarQueue"
-        visible: !root.shellControls
+        visible: !root.shellControls && !root.trailerControls
         x: root.slim ? root.minimiseLeft - root.toolsStep : root.toolsLeft + 45
         y: root.toolsTop
         enabled: !root.pendingSong && root.queueEnabled

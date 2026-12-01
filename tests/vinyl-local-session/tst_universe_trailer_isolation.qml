@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Colosseum.Vinyl 1.0
 import "../../qml/vinyl" as Vinyl
+import "../../qml" as House
 import "../../qml/vinyl/VinylLibraryProjection.js" as LibraryProjection
 
 // Native queue/session and actual world projections; no external video fetch.
@@ -11,6 +12,7 @@ TestCase {
     id: test
     name: "UniverseTrailerIsolation"
     when: windowShown
+    visible: true
     width: 1280; height: 720
     property var world
     property var source
@@ -18,6 +20,18 @@ TestCase {
     property var store
     property var tracker
     Component { id: sourceFactory; VideoTestSource {} }
+    Component {
+        id: trailerFactory
+        Loader {
+            width: 1280; height: 720; z: 950
+            active: false
+            property var playbackSession: null
+            sourceComponent: House.UniverseTrailerLayer {
+                session: playbackSession
+                title: "Fixture video"
+            }
+        }
+    }
     Component {
         id: prefsFactory
         QtObject {
@@ -90,9 +104,6 @@ TestCase {
         world.session.activityRecorder=tracker;
         world.session.activitySink=store;
         world.session.activityPreferences=prefs;
-        // Prevent the actual mpv renderer from opening a URL: the same backend
-        // receives a synthetic decoded notification for both occurrences.
-        world.session.videoSurface=null;
         source.requested.connect(function(lane,id,op,value,options) {
             if(lane==="video-stream") request={lane:lane,id:id,trackId:value,options:options};
         });
@@ -106,6 +117,8 @@ TestCase {
         else s.playArtistVideo(record,"Fixture artist","ytm:artist:UCedvOgsKFzcK3hA5taf3KoQ");
         tryVerify(()=>request!==null);
         compare(request.options.videoId,record.videoId);
+        // Detach only at the renderer boundary; never open the external URL.
+        s.videoSurface=null;
         source.reply(request.lane,request.id,{version:1,trackId:request.trackId,videoId:record.videoId,
             url:"https://media.googlevideo.com/videoplayback",headers:{},hasVideo:true,hasAudio:true},"");
         tryVerify(()=>s.player!==null);
@@ -121,6 +134,70 @@ TestCase {
         var rows=LibraryProjection.project(null,{}, {ok:true,enabled:true,chronology:tracker.chronology}, []);
         var row=rows.find(r=>r.key==="recently-played");
         return row ? row.items : [];
+    }
+    function assertOnScreen(item, layer) {
+        verify(item && item.visible && item.opacity > 0.01, "Control must be visibly presented: " + (item ? item.objectName + " visible=" + item.visible + " opacity=" + item.opacity : "missing"));
+        const p=item.mapToItem(layer,0,0);
+        verify(item.width>0 && item.height>0 && p.x>=0 && p.y>=0
+            && p.x+item.width<=layer.width+1 && p.y+item.height<=layer.height+1,
+            "Control must be within the trailer viewport");
+    }
+    function test_trailerControlsAreVisibleAndFunctional() {
+        var s=world.session;
+        var loader=createTemporaryObject(trailerFactory,test,{playbackSession:s});
+        verify(loader!==null);
+        loader.active=true;
+        tryVerify(()=>loader.item!==null);
+        var layer=loader.item;
+        // The same surface/session wiring as Main.openUniverseTrailer, with only
+        // the renderer detached before the fixture delivers the stream result.
+        world.trailerSurface=layer.surface;
+        compare(s.videoSurface,layer.surface);
+        layer.dismissed.connect(function() {
+            loader.active=false;
+            world.trailerSurface=null;
+            s.clearQueue();
+        });
+        layer.takeKeyboardFocus();
+        startVideo(true);
+        var host=findChild(layer,"universeTrailerControlsHost");
+        verify(host && host.parent===layer && host.z>layer.surface.z,
+            "Transport must stack above the video surface");
+        tryVerify(()=>!!findChild(layer,"universeTrailerControls"),2000,
+            "Trailer must mount the house player controls");
+        var bar=findChild(layer,"universeTrailerControls");
+        assertOnScreen(bar,layer);
+        var play=findChild(bar,"vinylBarPlay");
+        var seek=findChild(bar,"vinylBarSeek");
+        var elapsed=findChild(bar,"vinylBarElapsed");
+        var duration=findChild(bar,"vinylBarDuration");
+        var volume=findChild(bar,"vinylBarVolumeInline");
+        var back=findChild(layer,"universeTrailerBack");
+        [play,seek,elapsed,duration,volume,back].forEach(item=>assertOnScreen(item,layer));
+        verify(play.enabled && seek.enabled && volume.enabled);
+        compare(duration.text,s.formatTime(120));
+        verify(!findChild(bar,"vinylBarLike").visible && !findChild(bar,"vinylBarQueue").visible
+            && !findChild(bar,"vinylBarDownload").visible && !findChild(bar,"vinylBarVideo").visible);
+        mouseClick(play);
+        tryCompare(s,"paused",true);
+        mouseClick(play);
+        tryCompare(s,"paused",false);
+        mouseMove(layer,10,130);
+        tryVerify(()=>!bar.visible && bar.opacity<0.01,4500,"Transport auto-hides during playback");
+        mouseMove(layer,40,150);
+        tryVerify(()=>bar.visible && bar.opacity>0.9,1500,"Pointer movement reveals transport");
+        verify(s.ephemeralTrailer && !world.hudHasMedia && !s.musicPlaying);
+        s.activitySample(true);
+        compare(store.actions.length,0);
+        compare(tracker.starts.length,0);
+        compare(recentCards().length,0);
+        compare(world.worldData.continueListeningRow.items.length,0);
+        mouseClick(back);
+        tryCompare(loader,"active",false);
+        compare(s.queue.length,0);
+        verify(!world.hudHasMedia && !world.hudHasLoadedMedia);
+        compare(store.recent("music",0).length,0);
+        compare(recentCards().length,0);
     }
     function test_trailerDoesNotEnterMusicAndSameVideoStillDoes() {
         var s=world.session;

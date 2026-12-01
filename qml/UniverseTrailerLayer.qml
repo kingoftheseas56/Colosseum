@@ -1,8 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import "vinyl" as Vinyl
 
-// A Universe trailer or OP/ED clip, full screen over the Universe page. The video is Vinyl's
+// A Universe trailer, full screen over the Universe page. The video is Vinyl's
 // yt-dlp player: Vinyl draws it into `surface` here instead of its Song page, so the app never
 // switches to Vinyl. Back or Esc closes it and the Universe is exactly where it was
 // (Hemanth 2026-11-30: "you click the trailer and you see the trailer, and when you click back,
@@ -14,18 +15,73 @@ FocusScope {
     property var session: null
     property string title: ""
     readonly property alias surface: surface
-    readonly property bool showing: !!session && session.videoShown
+    readonly property bool showing: !!session && session.ephemeralTrailer && session.videoShown
+    property bool controlsRevealed: true
     signal dismissed()
+
+    function focusInside(item) {
+        var focused = Window.window ? Window.window.activeFocusItem : null
+        while (focused) {
+            if (focused === item) return true
+            focused = focused.parent
+        }
+        return false
+    }
+
+    function revealControls() {
+        controlsRevealed = true
+        if (showing) hideControls.restart()
+    }
+
+    function pointerOverControls() {
+        if (!pointerHover.hovered || !controlsHost.item || !controlsHost.item.visible) return false
+        const p = pointerHover.point.position
+        return controlsHost.contains(controlsHost.mapFromItem(root, p.x, p.y))
+    }
+
+    Timer {
+        id: hideControls
+        interval: 2500
+        onTriggered: {
+            if (!root.showing) return
+            if (!root.session.loaded || root.session.paused || root.pointerOverControls()
+                    || root.focusInside(controlsHost.item) || (controlsHost.item && controlsHost.item.scrubbing)) {
+                restart()
+                return
+            }
+            root.controlsRevealed = false
+        }
+    }
+
+    HoverHandler {
+        id: pointerHover
+        property point lastPosition: Qt.point(-1, -1)
+        onPointChanged: {
+            const p = point.position
+            if (hovered && (p.x !== lastPosition.x || p.y !== lastPosition.y)) {
+                lastPosition = p
+                root.revealControls()
+            }
+        }
+        onHoveredChanged: if (hovered) root.revealControls()
+    }
 
     // when the clip ends or cannot be played, go back to the Universe on our own
     property bool started: false
     onShowingChanged: {
-        if (showing) started = true
-        else if (started && session && !session.videoBusy) dismissed()
+        if (showing) {
+            started = true
+            revealControls()
+        } else {
+            hideControls.stop()
+            if (started && session && !session.videoBusy) dismissed()
+        }
     }
     Connections {
         target: root.session
         function onVideoErrorChanged() { if (root.session.videoError) root.dismissed() }
+        function onPausedChanged() { if (root.showing) root.revealControls() }
+        function onLoadedChanged() { if (root.showing && root.session.loaded) root.revealControls() }
     }
 
     function takeKeyboardFocus() { backAction.forceActiveFocus(Qt.TabFocusReason) }
@@ -50,9 +106,18 @@ FocusScope {
         color: "#000000"
         // swallow every click so nothing underneath reacts; a click on the picture pauses
         MouseArea {
+            id: pictureInput
             anchors.fill: parent
             acceptedButtons: Qt.AllButtons
-            onClicked: if (root.session && root.showing) root.session.togglePause()
+            onClicked: mouse => {
+                if (!root.showing) return
+                // A click on the shared transport must not also toggle the picture.
+                if (controlsHost.item && controlsHost.item.visible) {
+                    const p = controlsHost.mapFromItem(pictureInput, mouse.x, mouse.y)
+                    if (controlsHost.contains(p)) return
+                }
+                root.session.togglePause()
+            }
             onWheel: wheel => wheel.accepted = true
         }
     }
@@ -63,6 +128,32 @@ FocusScope {
         anchors.centerIn: parent
         width: Math.min(parent.width, parent.height * 16 / 9)
         height: width * 9 / 16
+    }
+
+    // The normal Vinyl HUD remains suppressed for ephemeral sessions. Mount the
+    // house transport above this borrowed video surface instead.
+    Loader {
+        id: controlsHost
+        objectName: "universeTrailerControlsHost"
+        z: 2
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 18
+        width: Math.max(0, Math.min(960, parent.width - 24))
+        active: root.showing
+        sourceComponent: Vinyl.VinylPlayerBar {
+            objectName: "universeTrailerControls"
+            pageData: root.session
+            backdrop: null // no live video texture grab
+            page: "song"
+            trailerControls: true
+            trackNavigationEnabled: false
+            queueEnabled: false
+            visible: opacity > 0.01
+            enabled: visible
+            opacity: root.controlsRevealed ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+        }
     }
 
     BusyIndicator {

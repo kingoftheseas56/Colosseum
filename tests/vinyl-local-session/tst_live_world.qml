@@ -837,7 +837,7 @@ TestCase {
                 transport.reply(lane,id,{trackId:value,url:audioUrl,headers:{},provider:"local"},"");
             });
             // Deliberately provide no catalogue video match. Curated footage is exact.
-            if(lane==="video-stream")video={operation:operation,trackId:value,videoId:options.videoId};
+            if(lane==="video-stream")video={id:id,operation:operation,trackId:value,videoId:options.videoId};
         });
         world.session.source=transport;
         world.activateItem(target);
@@ -847,6 +847,7 @@ TestCase {
         var camera=item("vinylBarVideo");
         verify(camera && camera.visible);
         tryCompare(camera,"enabled",true);
+        world.session.videoSurface=null; // synthetic renderer completion, never fetch a remote video
         mouseClick(camera);
         tryVerify(function(){return video!==null;},2000);
         compare(video.operation,"resolveVideo");
@@ -854,6 +855,32 @@ TestCase {
         compare(video.videoId,entry.videoId);
         compare(world.session.playingIndex,0);
         compare(world.session.queue.length,1);
+        transport.reply("video-stream",video.id,{version:1,trackId:video.trackId,
+            videoId:video.videoId,url:"https://media.googlevideo.com/videoplayback",
+            headers:{},hasVideo:true,hasAudio:true},"");
+        tryCompare(world.session,"videoShown",true);
+        var player=world.session.player;
+        compare(player.playbackGeneration,0,"Fixture must not open the remote URL");
+        player.nativePlaybackEvent("loaded",1,0,120,player.playbackGeneration,BridgeFixtures.monotonicMs(),1);
+        tryCompare(world.session,"loaded",true);
+        tryCompare(world,"page","song");
+        verify(!world.session.ephemeralTrailer);
+        var frame=item("vinylSongVideoFrame");
+        var bar=item("vinylPlayerBar");
+        tryVerify(()=>frame && frame.visible && bar && bar.visible && bar.opacity>0.01);
+        function onScreen(control) {
+            verify(control && control.visible && control.opacity>0.01);
+            var p=control.mapToItem(world,0,0);
+            verify(control.width>0 && control.height>0 && p.x>=0 && p.y>=0
+                && p.x+control.width<=world.width+1 && p.y+control.height<=world.height+1);
+        }
+        [bar,item("vinylBarPlay"),item("vinylBarSeek"),item("vinylBarElapsed"),
+            item("vinylBarDuration"),item("vinylBarVolumeInline")].forEach(onScreen);
+        var wasPaused=world.session.paused;
+        mouseClick(item("vinylBarPlay"));
+        tryCompare(world.session,"paused",!wasPaused);
+        mouseClick(item("vinylBarPlay"));
+        tryCompare(world.session,"paused",wasPaused);
     }
     function test_browsedAlbumBackRestoresOriginal(){
         seed(3);world.session.shownEdition=world.session.normalize(record(0));world.page="album";
