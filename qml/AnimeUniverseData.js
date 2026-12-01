@@ -70,17 +70,15 @@ var profiles = {
             {"id": "MPREb_V5AagYs4EfU", "medium": "music", "title": "Attack on Titan Original Soundtrack", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_V5AagYs4EfU.jpg", "artists": [], "browseId": "MPREb_V5AagYs4EfU"},
             {"id": "MPREb_LZtClQ2Gcpc", "medium": "music", "title": "Attack on Titan Season 2 Original Soundtrack", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_LZtClQ2Gcpc.jpg", "artists": [], "browseId": "MPREb_LZtClQ2Gcpc"},
             {"id": "MPREb_ir74z4rkL3L", "medium": "music", "title": "Attack on Titan Season 3 Original Soundtrack", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_ir74z4rkL3L.jpg", "artists": [], "browseId": "MPREb_ir74z4rkL3L"},
-            {"id": "MPREb_symUrV96v9G", "medium": "music", "title": "Ashes on The Fire", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_symUrV96v9G.jpg", "artists": [], "browseId": "MPREb_symUrV96v9G"},
             {"id": "MPREb_8EpjB1V9HuF", "medium": "music", "title": "Attack on Titan The Final Season Original Soundtrack", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_8EpjB1V9HuF.jpg", "artists": [], "browseId": "MPREb_8EpjB1V9HuF"},
             {"id": "MPREb_WrgmYrKmFGe", "medium": "music", "title": "Attack on Titan The Final Season Original Soundtrack 02", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_WrgmYrKmFGe.jpg", "artists": [], "browseId": "MPREb_WrgmYrKmFGe"},
-            {"id": "MPREb_7jn705zdWNn", "medium": "music", "title": "Attack on Titan The Final Season Original Soundtrack 03", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_7jn705zdWNn.jpg", "artists": [], "browseId": "MPREb_7jn705zdWNn"},
             {"id": "MPREb_nu1ngjIOy9q", "medium": "music", "title": "Attack on Titan The Final Season Original Sound Track Complete Album", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_nu1ngjIOy9q.jpg", "artists": [], "browseId": "MPREb_nu1ngjIOy9q"},
-            {"id": "MPREb_QyZci57cg4v", "medium": "music", "title": "YAMANAIAME produced by Hiroyuki Sawano", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_QyZci57cg4v.jpg", "artists": [], "browseId": "MPREb_QyZci57cg4v"},
-            {"id": "MPREb_2modEeaVv9K", "medium": "music", "title": "theDOGS produced by Hiroyuki Sawano", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_2modEeaVv9K.jpg", "artists": [], "browseId": "MPREb_2modEeaVv9K"},
             {"id": "MPREb_8s2BNWNWYo8", "medium": "music", "title": "Attack on Titan (Original Motion Picture Soundtrack)", "ratingSource": "YouTube Music", "cover": "anime/attack-on-titan/album-MPREb_8s2BNWNWYo8.jpg", "artists": [], "browseId": "MPREb_8s2BNWNWYo8"}
         ],
-        "albumHeading": "TV scores",
-        "albumDividerTitle": "Film releases",
+        "albumGroups": [
+            {"title": "TV scores", "ids": ["MPREb_V5AagYs4EfU", "MPREb_LZtClQ2Gcpc", "MPREb_ir74z4rkL3L", "MPREb_8EpjB1V9HuF", "MPREb_WrgmYrKmFGe", "MPREb_nu1ngjIOy9q"]},
+            {"title": "Film releases", "ids": ["MPREb_8s2BNWNWYo8"]}
+        ],
         "openings": [
             {"id": "AW5_k_Cf4wM", "medium": "clip", "videoId": "AW5_k_Cf4wM", "title": "Guren no Yumiya", "artist": "Linked Horizon", "cover": "anime/attack-on-titan/op1.jpg"},
             {"id": "43spp3kzGVw", "medium": "clip", "videoId": "43spp3kzGVw", "title": "Jiyuu no Tsubasa", "artist": "Linked Horizon", "cover": "anime/attack-on-titan/op2.jpg"},
@@ -104,30 +102,31 @@ var profiles = {
         "bookends": {
             "firstFront": "anime/attack-on-titan/first-front.jpg",
             "firstBack": "anime/attack-on-titan/first-back.jpg",
-            "lastFront": "anime/attack-on-titan/last-front.jpg",
-            "lastBack": "anime/attack-on-titan/last-back.jpg"
+            "lastFront": "anime/attack-on-titan/last-front.jpg"
         },
+        "novels": [
+            {"id": "1445076075", "medium": "book", "title": "Before the Fall", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445076075.jpg"},
+            {"id": "1445076821", "medium": "book", "title": "Kuklo Unbound", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445076821.jpg"},
+            {"id": "1445077293", "medium": "book", "title": "The Harsh Mistress of the City, Part 1", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445077293.jpg"},
+            {"id": "1445077738", "medium": "book", "title": "The Harsh Mistress of the City, Part 2", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445077738.jpg"}
+        ],
         "shelves": [
             {
                 "key": "spinoffs",
-                "title": "Spin-offs",
+                "title": "Spin-off Manga",
                 "square": false,
                 "items": [
                     {"id": "mal:57795", "medium": "manga", "title": "Before the Fall", "ratingSource": "MyAnimeList", "malId": 57795, "cover": "anime/attack-on-titan/manga-before-the-fall.jpg"},
-                    {"id": "mal:58007", "medium": "manga", "title": "No Regrets", "ratingSource": "MyAnimeList", "malId": 58007, "cover": "anime/attack-on-titan/manga-no-regrets.jpg"},
-                    {"id": "tt4906830", "medium": "screen", "title": "Attack on Titan: Junior High", "ratingSource": "Cinemeta", "seriesId": "tt4906830", "type": "series", "cover": "anime/attack-on-titan/screen-junior-high.jpg"},
-                    {"id": "tt4573582", "medium": "screen", "title": "Counter Rockets", "ratingSource": "Cinemeta", "seriesId": "tt4573582", "type": "series", "cover": "anime/attack-on-titan/screen-counter-rockets.jpg"}
+                    {"id": "mal:58007", "medium": "manga", "title": "No Regrets", "ratingSource": "MyAnimeList", "malId": 58007, "cover": "anime/attack-on-titan/manga-no-regrets.jpg"}
                 ]
             },
             {
-                "key": "novels",
-                "title": "Novels",
-                "square": false,
+                "key": "spinoff-shows",
+                "title": "Spin-off Shows",
+                "reel": true,
                 "items": [
-                    {"id": "1445076075", "medium": "book", "title": "Before the Fall", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445076075.jpg"},
-                    {"id": "1445076821", "medium": "book", "title": "Kuklo Unbound", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445076821.jpg"},
-                    {"id": "1445077293", "medium": "book", "title": "The Harsh Mistress of the City, Part 1", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445077293.jpg"},
-                    {"id": "1445077738", "medium": "book", "title": "The Harsh Mistress of the City, Part 2", "ratingSource": "Apple Books", "author": "Hajime Isayama", "cover": "anime/attack-on-titan/book-1445077738.jpg"}
+                    {"id": "tt4906830", "medium": "screen", "title": "Attack on Titan: Junior High", "ratingSource": "Cinemeta", "seriesId": "tt4906830", "type": "series", "cover": "anime/attack-on-titan/screen-junior-high.jpg"},
+                    {"id": "tt4573582", "medium": "screen", "title": "Counter Rockets", "ratingSource": "Cinemeta", "seriesId": "tt4573582", "type": "series", "cover": "anime/attack-on-titan/screen-counter-rockets.jpg"}
                 ]
             },
             {
@@ -150,8 +149,7 @@ var profiles = {
         "information": {
             "quote": "“The world is merciless, and it’s also very beautiful.”",
             "signature": "—Hajime Isayama",
-            "emblem": "../assets/universes/marks/attack-on-titan.svg",
-            "portrait": "anime/attack-on-titan/portrait-placeholder.jpg"
+            "emblem": "../assets/universes/marks/attack-on-titan.svg"
         }
     },
     "One Piece": {
@@ -3530,6 +3528,8 @@ var profiles = {
                 ]
             }
         ],
+        "specialsReel": true,
+        "themeCatalogueMark": true,
         "specials": [
             {
                 "title": "Bardock — The Father of Goku",
@@ -3597,8 +3597,9 @@ var profiles = {
         ],
         "shelves": [
             {
-                "key": "spinoffs",
-                "title": "Spin-offs",
+                "key": "spinoff-shows",
+                "title": "Spin-off Shows",
+                "reel": true,
                 "items": [
                     {
                         "title": "Dragon Ball Z Kai",
@@ -3617,7 +3618,13 @@ var profiles = {
                         "ratingSource": "Cinemeta",
                         "releaseInfo": "2018",
                         "cover": "anime/dragon-ball/poster-tt8433216.jpg"
-                    },
+                    }
+                ]
+            },
+            {
+                "key": "spinoffs",
+                "title": "Spin-off Manga",
+                "items": [
                     {
                         "id": "mal:103047",
                         "title": "That Time I Got Reincarnated as Yamcha!",
