@@ -229,6 +229,47 @@ shell.vinylWorld.session = { playArtistVideo: (record, artist, id, ephemeral) =>
 shell.vinylWorld.canEnterVinyl = true;
 shell.universeTrailer = { active: false, title: '', invoker: null, pending: null,
   get item() { return this.active ? { surface, takeKeyboardFocus() {} } : null } };
+// Exercise the actual anime page activation against the shell's real routing functions.
+const anime = load('AnimeUniverseData.js');
+const aot = anime.profiles['Attack on Titan'];
+const animePageSource = fs.readFileSync(path.join(__dirname, '../qml/AnimeUniversePage.qml'), 'utf8');
+const animeActivate = animePageSource.match(/^    function activate\(entry\) \{[\s\S]*?^    }/m);
+assert.ok(animeActivate, 'missing anime activation');
+const animePage = { musicAvailable: true,
+  audioRequested: entry => shell.openUniverseAudio(entry, true),
+  trailerRequested: video => shell.openUniverseTrailer(video) };
+vm.createContext(animePage);
+vm.runInContext(animeActivate[0], animePage);
+shell.openWorld = medium => { shell.worldStack.current = medium; };
+for (const entry of [aot.openings[0], aot.endings[0]]) {
+  shell.worldStack.current = 'Universes';
+  shell.universeLayer = { active: true, parkedForVinyl: false };
+  shell.vinylWorld.externalDetailReturnDepth = -1;
+  animePage.activate(entry);
+  assert.equal(shell.universeTrailer.active, false, 'OP/ED must not open trailer layer');
+  assert.equal(shell.worldStack.current, 'Vinyl');
+  shell.applyUniverseVinyl();
+  const target = activated.at(-1);
+  assert.equal(target.destination.kind, 'song');
+  assert.equal(target.destination.providerId, entry.videoId);
+  assert.equal(target.playOnOpen, true);
+  assert.equal(target.trackIndex, 0);
+  assert.equal(target.record.artists[0], entry.artist);
+  assert.equal(target.record.cover, entry.cover);
+  assert.equal(shell.universeLayer.parkedForVinyl, true);
+  assert.equal(shell.restoreUniverseFromVinyl(), true);
+  assert.equal(shell.worldStack.current, 'Universes');
+}
+assert.equal(played.length, 0, 'OP/ED never use the trailer player');
+assert.equal(cleared, 0, 'OP/ED never clear the queue through the trailer');
+assert.equal(audio.vinylItem({medium:'clip', videoId:'bad'}), null);
+animePage.musicAvailable = false;
+const routeCount = activated.length;
+animePage.activate(aot.openings[0]);
+assert.equal(activated.length, routeCount);
+assert.equal(shell.hasPendingUniverseVinyl(), false);
+assert.equal(shell.universeTrailer.active, false);
+shell.universeLayer = { parkedForVinyl: false, item: null };
 shell.openWorld = medium => assert.fail('a trailer must not open ' + medium);
 shell.openUniverseTrailer({videoId: 'UrJmNU1GeMg', title: 'Percy Jackson trailer', cover: 'featured.jpg'});
 assert.equal(shell.universeTrailer.active, true);

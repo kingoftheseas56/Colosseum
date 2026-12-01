@@ -334,7 +334,13 @@ Item {
         if(!canEnterVinyl || !visible || !lifecycleActive || searchOpen || artistSearchOpen){
             cancelPendingVideoOpen(true);return;
         }
-        if(session.videoShown){pendingVideoOpen=null;showSong();return;}
+        if(session.videoShown){
+            pendingVideoOpen=null;
+            // The current Universe song already owns its Back route.
+            if(session.universeClipVideoId && page==="song" && browsingSong && browseSong.isCurrent)
+                browsingSong=false;
+            showSong();return;
+        }
         if(!session.videoBusy)cancelPendingVideoOpen(false);
     }
     function requestHudVideo() {

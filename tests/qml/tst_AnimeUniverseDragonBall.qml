@@ -16,6 +16,7 @@ Item {
     SignalSpy { id: series; target: world; signalName: "seriesEntryRequested" }
     SignalSpy { id: watch; target: world; signalName: "watchRequested" }
     SignalSpy { id: video; target: world; signalName: "trailerRequested" }
+    SignalSpy { id: audio; target: world; signalName: "audioRequested" }
     Component { id: imageProbe; Image { asynchronous: false } }
     TestCase {
         name: "AnimeUniverseDragonBall"
@@ -23,7 +24,7 @@ Item {
         function section(name) { return findChild(world, "animeUniverse" + name + "Section") }
         function init() {
             harness.width = 1280
-            series.clear(); watch.clear(); video.clear()
+            series.clear(); watch.clear(); video.clear(); audio.clear()
             world.mangaSeriesIndex = 0
             world.themeIndex = 0
         }
@@ -76,7 +77,8 @@ Item {
             world.themeIndex = 5
             const reel = findChild(world, "animeUniverseOpenings")
             reel.clipRequested(world.openings[0])
-            compare(video.signalArguments[0][0].videoId, "YUDbl9qBihk")
+            compare(video.count, 0)
+            compare(audio.signalArguments[0][0].videoId, "YUDbl9qBihk")
             verify(world.information.quote.endsWith("Until we meet again—so long!"))
         }
         function test_wheelAndKeyboardAndCompact() {

@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import "../../qml" as Colosseum
 import "../../qml/AnimeUniverseData.js" as Anime
+import "../../qml/UniverseAudio.js" as UniverseAudio
 
 Item {
     id: harness
@@ -85,16 +86,56 @@ Item {
             compare(watch.signalArguments[0][0].requestedSeason, 3)
 
             world.activate(world.openings[6])
-            compare(trailer.signalArguments[0][0].videoId, "2S4qGKmzBJE")
+            compare(trailer.count, 0)
+            compare(audio.signalArguments[0][0].videoId, "2S4qGKmzBJE")
 
             world.activate(world.albums[0])
-            compare(audio.signalArguments[0][0].browseId, "MPREb_V5AagYs4EfU")
+            compare(audio.signalArguments[1][0].browseId, "MPREb_V5AagYs4EfU")
 
             world.activate(world.shelves.find(s => s.key === "novels").items[0])
             compare(book.signalArguments[0][0].id, "1445076075")
 
             world.activate(world.shelves.find(s => s.key === "spinoffs").items[1])
             compare(series.signalArguments[1][0].malId, 58007)
+        }
+
+        function test_themeClicksChooseVinylSongsAndFeaturedStillTrailers() {
+            try {
+                for (const [reelName, entry] of [["animeUniverseOpenings", world.openings[0]],
+                                                 ["animeUniverseEndings", world.endings[0]]]) {
+                    const reel = findChild(world, reelName)
+                    verify(reel !== null)
+                    world.revealSection(reel, false)
+                    const action = findChild(reel, "universeThemeClip_" + entry.videoId)
+                    verify(action !== null)
+                    wait(0)
+                    audio.clear()
+                    mouseClick(action)
+                    compare(trailer.count, 0, "OP/ED must not open the trailer")
+                    compare(audio.count, 1)
+                    const target = UniverseAudio.vinylItem(audio.signalArguments[0][0])
+                    compare(target.destination.kind, "song")
+                    compare(target.destination.providerId, entry.videoId)
+                    compare(target.playOnOpen, true)
+                    compare(target.trackIndex, 0)
+                    compare(target.record.title, entry.title)
+                    compare(target.record.artists, [entry.artist])
+                    compare(target.record.cover, entry.cover)
+                    compare(target.record.tracks[0].videoId, entry.videoId)
+                }
+                audio.clear()
+                const featured = findChild(world, "animeUniverseFeaturedSection")
+                world.revealSection(featured, false)
+                const action = findChild(featured, "wizardingLatestTeaser")
+                verify(action !== null && action.enabled)
+                wait(0)
+                mouseClick(action)
+                compare(audio.count, 0)
+                compare(trailer.count, 1)
+                compare(trailer.signalArguments[0][0].videoId, world.feature.trailer)
+            } finally {
+                world.revealSection(findChild(world, "animeUniverseMangaSection"), false)
+            }
         }
 
         function test_mangaFlowOpensTheCentredVolumeAndRingsRound() {

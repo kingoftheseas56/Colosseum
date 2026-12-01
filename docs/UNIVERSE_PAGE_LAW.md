@@ -76,7 +76,8 @@ Follows the approved franchise order (§7).
 | Audiobook | AudioSilo work ID and recording ID → Biblio's audiobook bridge. |
 | Music | Official YouTube Music album browse ID or track/video ID → Vinyl. |
 | Manga | MAL ID (`seriesEntryRequested`, provider `anilist`, plus `requestedVolumeNumber` for a volume) → Tankoban. An edition with its own series identity (`mal:13:color`) uses provider `tankoban` and keeps its own progress. |
-| Opening / ending / trailer | YouTube video ID → Vinyl's yt-dlp video player, full screen over the Universe page (`UniverseTrailerLayer`). The app never switches to Vinyl; Back or Esc returns to the page, and the clip leaves nothing queued in Vinyl (Hemanth 2026-11-30). |
+| Opening / ending | Exact YouTube video ID → Vinyl as a playing song, with the existing music-video view available. Back restores the Universe while playback continues (Hemanth 2026-12-01). |
+| Trailer | YouTube video ID → Vinyl's yt-dlp video player, full screen over the Universe page (`UniverseTrailerLayer`). The app never switches to Vinyl; Back or Esc returns to the page, and the clip leaves nothing queued in Vinyl (Hemanth 2026-11-30). |
 | Fan edit via add-on | The add-on's extension ID and meta ID (One Pace: `com.onepace.fedew`, `pp_onepace`). It opens the add-on's series when the add-on is enabled, otherwise Extensions. |
 | Western comic | Exact GCD series or issue identity → the native comic catalogue route. |
 

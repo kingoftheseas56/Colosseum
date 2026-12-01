@@ -5,7 +5,7 @@ import QtQuick
 // Left to right is the story: volume 1 at the start, the final (or latest) volume at the end.
 // Openings are bookended by the two front covers, endings by the two back covers.
 // Each clip carries the Top 10 numeral (Fraunces bold, 16% ink, card overlapping it) and opens in
-// Vinyl's yt-dlp video player. Drag or wheel sideways to travel the row; chevrons when it overflows.
+// Vinyl as a playing song. Drag or wheel sideways to travel the row; chevrons when it overflows.
 Item {
     id: root
 

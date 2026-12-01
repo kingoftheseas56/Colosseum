@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import Colosseum.Vinyl 1.0
 import "../../qml/UniverseAudio.js" as UniverseAudio
+import "../../qml/AnimeUniverseData.js" as Anime
 TestCase {
     id:test
     name:"VinylLiveWorldPages"
@@ -624,7 +625,12 @@ TestCase {
         verify(world.goBack());compare(world.worldView.listKey,"");
     }
     function test_songChosenToListenOpensPlaying_data() {
+        var aot=Anime.profiles["Attack on Titan"];
+        var op=Object.assign({},aot.openings[0],{cover:String(Qt.resolvedUrl("../../assets/universes/"+aot.openings[0].cover))});
+        var ed=Object.assign({},aot.endings[0],{cover:String(Qt.resolvedUrl("../../assets/universes/"+aot.endings[0].cover))});
         return [
+            {tag:"Attack on Titan OP",videoId:op.videoId,title:op.title,artists:[op.artist],entry:op},
+            {tag:"Attack on Titan ED",videoId:ed.videoId,title:ed.title,artists:[ed.artist],entry:ed},
             {tag:"Dexter",videoId:"KWnhuDZMkuc",title:"Dexter Main Title",artists:["Rolfe Kent"]},
             {tag:"Wizarding World",videoId:"FbbmkxtD3aI",title:"Hedwig's Theme",artists:["Anne-Sophie Mutter"]}
         ];
@@ -640,8 +646,10 @@ TestCase {
         world.session.source=transport;
         world.externalDetailBackRequested.connect(function(){returns++;});
 
-        var target=UniverseAudio.vinylItem({medium:"music",videoId:data.videoId,title:data.title,
+        var target=UniverseAudio.vinylItem(data.entry || {medium:"music",videoId:data.videoId,title:data.title,
                                             artists:data.artists,cover:""});
+        compare(target.record.artists,data.artists);
+        compare(target.record.title,data.title);
         var browse=Object.assign({},target);
         delete browse.playOnOpen;
         var depth=world.routeStack.length;
@@ -671,6 +679,40 @@ TestCase {
         compare(world.externalDetailReturnDepth,-1);
         compare(world.routeStack.length,depth);
         compare(world.session.playingTrack.videoId,data.videoId,"Back preserves playback");
+    }
+    function test_universeClipVideoUsesExactSong() {
+        seed(3);verify(world.worldData.canEnterVinyl);
+        var entry=Anime.profiles["Attack on Titan"].openings[0];
+        var target=UniverseAudio.vinylItem(Object.assign({},entry,
+            {cover:String(Qt.resolvedUrl("../../assets/universes/"+entry.cover))}));
+        var transport=createTemporaryObject(videoSourceFactory,test);
+        verify(transport!==null);
+        var audioPath=BridgeFixtures.createIdentityAudio();
+        BridgeFixtures.changeIdentityAudio(audioPath,120*8000);
+        var audioUrl="file:///"+audioPath.replace(/\\/g,"/");
+        var video=null;
+        transport.requested.connect(function(lane,id,operation,value,options){
+            if(lane==="play")Qt.callLater(function(){
+                transport.reply(lane,id,{trackId:value,url:audioUrl,headers:{},provider:"local"},"");
+            });
+            // Deliberately provide no catalogue video match. Curated footage is exact.
+            if(lane==="video-stream")video={operation:operation,trackId:value,videoId:options.videoId};
+        });
+        world.session.source=transport;
+        world.activateItem(target);
+        tryCompare(world.session,"loaded",true,10000);
+        compare(world.session.playingTrack.id,"ytm:song:"+entry.videoId);
+        compare(video,null,"Audio opens before any video choice");
+        var camera=item("vinylBarVideo");
+        verify(camera && camera.visible);
+        tryCompare(camera,"enabled",true);
+        mouseClick(camera);
+        tryVerify(function(){return video!==null;},2000);
+        compare(video.operation,"resolveVideo");
+        compare(video.trackId,"ytm:song:"+entry.videoId);
+        compare(video.videoId,entry.videoId);
+        compare(world.session.playingIndex,0);
+        compare(world.session.queue.length,1);
     }
     function test_browsedAlbumBackRestoresOriginal(){
         seed(3);world.session.shownEdition=world.session.normalize(record(0));world.page="album";

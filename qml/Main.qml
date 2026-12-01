@@ -3202,7 +3202,7 @@ Window {
         const target = UniverseAudio.vinylItem(item)
         if (target) openUniverseVinyl(target, item.title, keepUniverse)
     }
-    // Universe trailers and OP/ED clips play full screen over the Universe page through Vinyl's
+    // Universe trailers play full screen over the Universe page through Vinyl's
     // yt-dlp video player, without switching to Vinyl; Back returns to the page (Hemanth 2026-11-30).
     function openUniverseTrailer(video) {
         if (!video || !/^[A-Za-z0-9_-]{11}$/.test(String(video.videoId || ""))) return

@@ -143,20 +143,24 @@ function shelvesFor(name, musicAvailable) {
 }
 
 function vinylItem(item) {
-    if (!item || item.medium !== "music" || item.resolved === false) return null;
-    if (item.browseId)
+    if (!item || (item.medium !== "music" && item.medium !== "clip") || item.resolved === false) return null;
+    const clip = item.medium === "clip";
+    if (!clip && item.browseId)
         return { destination: { kind: "album", provider: "youtube-music", providerId: item.browseId } };
-    if (!item.videoId) return null;
-    const id = "ytm:song:" + item.videoId;
+    const videoId = clip ? validId(item.videoId, /^[a-zA-Z0-9_-]{11}$/) : item.videoId;
+    if (!videoId) return null;
+    const artists = clip ? names([item.artist]) : item.artists;
+    const id = "ytm:song:" + videoId;
     return {
-        destination: { kind: "song", provider: "youtube-music", providerId: item.videoId },
+        destination: { kind: "song", provider: "youtube-music", providerId: videoId },
         trackIndex: 0,
         // A song on a Universe page is a listening choice: Vinyl opens it playing.
         playOnOpen: true,
         record: {
-            id: id, type: "Song", origin: "youtube-music", title: item.title, artists: item.artists,
+            id: id, type: "Song", origin: "youtube-music", title: item.title, artists: artists,
+            universeClipVideoId: clip ? videoId : "",
             cover: item.cover,
-            tracks: [{ id: id, videoId: item.videoId, title: item.title, artists: item.artists, available: true }]
+            tracks: [{ id: id, videoId: videoId, title: item.title, artists: artists, available: true }]
         }
     };
 }

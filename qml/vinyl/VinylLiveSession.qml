@@ -494,7 +494,15 @@ Item {
     readonly property bool hasNotes: Object.keys(notes).length > 0
     // The related-video lookup can finish before the audio opens. The HUD
     // must not offer a switch until the backend can preserve the current audio.
-    readonly property bool hasVideo: backend.hasVideo && backend.loaded
+    // Curated Universe clips already identify the footage, even when catalogue
+    // video matching cannot classify an anime opening as a music video.
+    readonly property string universeClipVideoId: {
+        const record=playingEdition.sourceAlbum || {};
+        const id=String(record.universeClipVideoId || "");
+        return playingEdition.origin==="youtube-music" && /^[A-Za-z0-9_-]{11}$/.test(id)
+            && playingTrack.videoId===id && playingTrack.id==="ytm:song:"+id ? id : "";
+    }
+    readonly property bool hasVideo: backend.loaded && (backend.hasVideo || universeClipVideoId!=="")
     readonly property bool torrentAvailable: backend.torrentAvailable
     readonly property bool torrentBusy: backend.torrentBusy
     readonly property string torrentError: backend.torrentError
@@ -616,7 +624,14 @@ Item {
     function pauseLyrics(y) { reading.pauseLyrics(y); }
     function resumeLyrics() { reading.resumeLyrics(); }
     function retryLyrics() { lyricService.retry(); }
-    function toggleVideo() { backend.toggleVideo(); }
+    function toggleVideo() {
+        if(loaded && !torrentBusy && !videoShown && !videoBusy && universeClipVideoId
+                && activeQueueRow && activeQueueRow.startWithVideo!==true) {
+            playArtistVideo({videoId:universeClipVideoId}, "", "", false, true);
+            return;
+        }
+        backend.toggleVideo();
+    }
     // Not reachable from the player bar any more (Tankorent is per album); kept for the explicit-torrent tests.
     function findTorrent() { backend.findTorrent(); }
     function cancelTorrent() { backend.cancelTorrent(); }
@@ -1036,7 +1051,7 @@ Item {
         if(!rows.length){browseError="No available songs could be played.";return;}
         manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rows,0,!!shuffleOrder);snapshot();
     }
-    function playArtistVideo(record, artistName, artistId, ephemeralTrailer) {
+    function playArtistVideo(record, artistName, artistId, ephemeralTrailer, reuseUniverseSong) {
         if(shuttingDown || !profileActive) return;
         const videoId=String(record.videoId || "");
         const unavailable=qsTr("This video could not be played.");
@@ -1051,12 +1066,17 @@ Item {
             seconds:Math.max(0,Number(record.seconds) || 0)};
         const album={id:id, title:title, origin:"youtube-music", cover:record.cover || "",
             artists:artists, artistIds:artistIds, tracks:[track]};
-        const row=albumTrackRow(album,0);
+        // An explicit video choice for a curated song uses the same recording
+        // and queue contents rather than introducing a second video identity.
+        const reuse=reuseUniverseSong===true && universeClipVideoId===videoId && activeQueueRow;
+        const row=reuse ? Object.assign({},activeQueueRow) : albumTrackRow(album,0);
         if(!row) {browseError=unavailable;return;}
         row.startWithVideo=true;
         if(ephemeralTrailer===true)row.ephemeralTrailer=true;
-        manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource([row]);browseError="";
-        if(backend.replaceRows([row],0,false))snapshot();
+        const at=reuse ? queueIndex : 0;
+        const rows=reuse ? queue.map((entry,index)=>index===at ? row : entry) : [row];
+        manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";
+        if(backend.replaceRows(rows,at,false))snapshot();
         else browseError=unavailable;
     }
     function rowsForSongs(songs) {

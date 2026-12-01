@@ -101,9 +101,8 @@ FocusScope {
             watchRequested(Object.assign({}, entry, { id: entry.seriesId || entry.id, canonicalSourceId: entry.seriesId || entry.id }))
         else if (entry.medium === "manga")
             seriesEntryRequested({ provider: "anilist", title: entry.title, malId: entry.malId })
-        else if (entry.medium === "clip")
-            trailerRequested({ videoId: entry.videoId, title: entry.title, cover: String(entry.cover || "") })
         else if (entry.medium === "onePace") onePaceEditRequested(entry)
+        // OP/ED clips are listening choices; only Featured sends trailerRequested.
         else if (musicAvailable) audioRequested(entry)
     }
 
