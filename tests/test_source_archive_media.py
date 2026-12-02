@@ -25,7 +25,20 @@ class TestSourceArchiveMedia(unittest.TestCase):
         fields = response.split(b"\0")
         excluded = {fields[i].decode("utf-8") for i in range(0, len(fields) - 1, 3)
                     if fields[i + 2] == b"set"}
-        self.assertEqual(excluded, {row["path"] for row in MANIFEST["files"]})
+        pinned = {row["path"] for row in MANIFEST["files"]}
+        self.assertLessEqual(pinned, excluded)
+
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+        universe = {line.split()[0][1:] for line in attributes
+                    if line.startswith("/assets/universes/") and line.endswith(" export-ignore")}
+        self.assertTrue(universe)
+        for path in universe:
+            self.assertRegex(path, r"^assets/universes/[A-Za-z0-9_./-]+\.(?:jpg|png|webp)$")
+        self.assertEqual({path for path in excluded if path.startswith("assets/universes/")}, universe)
+
+        # Hall artwork and README showcases can grow without changes to the pinned restorer.
+        self.assertEqual({path for path in excluded - pinned - universe if not path.startswith((
+            "release/presentation/artwork/hall/", ".github/readme-showcase/"))}, set())
 
     def test_pinned_media_matches_checkout(self):
         self.assertEqual(MANIFEST["version"], 1)

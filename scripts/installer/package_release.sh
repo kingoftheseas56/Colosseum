@@ -35,7 +35,8 @@ if [ -n "$(git -C "$REPO" status --porcelain --untracked-files=all)" ]; then
   exit 1
 fi
 EXPECTED_TAG="v$VERSION"
-HEAD_TAG="$(git -C "$REPO" describe --exact-match --tags HEAD 2>/dev/null || true)"
+SOURCE_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+HEAD_TAG="$(git -C "$REPO" describe --exact-match --tags "$SOURCE_COMMIT" 2>/dev/null || true)"
 if [ "$HEAD_TAG" != "$EXPECTED_TAG" ]; then
   echo "refusing tag mismatch: HEAD=$HEAD_TAG expected=$EXPECTED_TAG"
   exit 1
@@ -96,12 +97,16 @@ echo "[1/6] clean stage -> $STAGE"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 
 echo "[2/6] source tree at HEAD (tracked files)"
-archive_exclusions=()
+archive_exclusions=(--exclude=assets/universes)
 if [ -n "${COLOSSEUM_UNIVERSE_ART_MANIFEST:-}" ]; then
   # These same-named WebP overrides are build inputs for Android only.
   archive_exclusions+=(--exclude=packaging/android/asset-overrides)
 fi
-git -C "$REPO" archive --format=tar HEAD | tar -x -C "$STAGE" "${archive_exclusions[@]}"
+git -C "$REPO" archive --format=tar "$SOURCE_COMMIT" | tar -x -C "$STAGE" "${archive_exclusions[@]}"
+# Archiving the subtree separately bypasses the root's source ZIP exclusions.
+# The package's artwork audit below still decides which originals to ship.
+git -C "$REPO" archive --format=tar --prefix=assets/universes/ "$SOURCE_COMMIT:assets/universes" \
+  | tar -x -C "$STAGE"
 
 echo "[3/6] overlay windeployqt runtime from $BUILD_DIR"
 mkdir -p "$STAGE/native/build-msvc"

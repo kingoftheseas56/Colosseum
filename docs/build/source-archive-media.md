@@ -1,12 +1,26 @@
 # Optional media in source ZIP/TAR archives
 
-Colosseum's official GitHub source downloads omit selected non-runtime media
-payloads to keep the source archive small. No originals are deleted from Git:
-a normal git clone contains every media file, signed fixture and test input.
+Colosseum's GitHub source ZIP and TAR omit selected large media so the source
+is easier to download and inspect. Clone the repository for a full local build
+or for tests that read the original artwork from disk.
 
-The exact omitted files, byte lengths and SHA-256 checksums are recorded in
-scripts/source_archive_media_manifest.json. Originals are addressable in
-the public GitHub repository at the immutable sourceCommit listed there.
+## Universe artwork
+
+The exact archive exclusions are listed in [`.gitattributes`](../../.gitattributes).
+For an individual original, open its path in the [pinned GitHub artwork tree](https://github.com/kingoftheseas56/Colosseum/tree/2136dc856f076d48b774b598fd2656b958cf5b1b/assets/universes)
+and choose **Download raw file**. Save it under the same path in the extracted
+ZIP if you need it there.
+
+For the published, optimized image, look up the repository-relative path
+(starting with `assets/universes/`) in `assets` in the [live artwork manifest](https://colosseum-universe-art.colosseum-watchparty-relay.workers.dev/manifest.json).
+Append that entry's `path` to the manifest's origin to download it. The entry
+also provides the optimized file's SHA-256 and byte length.
+
+## Documentation, presentation and capture media
+
+The existing restorer's pinned files, lengths and SHA-256 checksums are recorded
+in [`scripts/source_archive_media_manifest.json`](../../scripts/source_archive_media_manifest.json).
+It retrieves those files from the GitHub commit recorded in that manifest.
 
 To restore media from an extracted GitHub source ZIP using the network:
 
@@ -31,12 +45,8 @@ The restorer verifies the expected length and SHA-256 before atomically
 installing each file. It refuses to overwrite a present file with a
 different hash. Offline mode never contacts GitHub.
 
-Only documentation images, presentation art and Lanista visual/capture
-media are archive-excluded. Application QML/C++, fonts, icons, Universe
-art, wallpapers, Reader2 resources, test code, test manifests, release
-manifests and signed metadata remain in both ZIP and normal checkout.
+Application QML/C++, fonts, icons, wallpapers, Reader2 resources, test code,
+test manifests, release manifests and signed metadata are included in the ZIP.
 
-The Windows installer already discards documentation/tests/presentation
-during runtime staging. Linux release CI uses a full Git checkout.
 When running optional Lanista tests from the downloaded source ZIP,
 restore their corresponding scope before executing those tests.

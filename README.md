@@ -112,6 +112,8 @@ Colosseum is still growing. **Vinyl** is a planned world for music, with songs, 
 
 [Build on Windows](docs/build/windows.md) · [Linux](docs/build/linux.md) · [macOS](docs/build/macos.md) · [Contributing](CONTRIBUTING.md) · [Documentation](docs/README.md) · [Report an issue](https://github.com/kingoftheseas56/Colosseum/issues/new/choose)
 
+[Source ZIP and omitted artwork](docs/build/source-archive-media.md)
+
 **Notes:** The Linux DEB targets Ubuntu 24.04 and Debian 13 amd64. Colosseum checks for updates from 1.5.0 onward. Windows installs updates through the app. Android, Linux, and macOS open the matching package for manual installation. Vinyl and Feria are not available in the 1.5.0 installers. Colosseum is a client and does not host media; external sources are independent services.
 
 [Security](SECURITY.md) · [MIT License](LICENSE) © 2026 Hemanth Ganneni
