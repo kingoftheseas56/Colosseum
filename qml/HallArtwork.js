@@ -35,6 +35,11 @@ const publishedAssets = {
         "trident.webp": "23a7cf8cab5ac20c1875f54675acd8753c0b15e8ff90b350d1085911f5a7759d.webp",
         "wordmark.webp": "7c0bd39844dee57777b6d87663cc2c751d0ff60042d80b1e0febb422c96b4ffc.webp"
     },
+    "james-bond": {
+        "007.webp": "8a80ebb60c8710f3965ee6267d077e5d689b9f43d9c8eb3581ccc08c7631fe1b.webp",
+        "case.webp": "1908cdd4bbf6b721d5adda3ca0b8a42da8fcc0a776a417eaa0d7dabb021c5306.webp",
+        "spiral.webp": "8653a2530455362fd2d22d7ddc7422a86570b64ee71070e66c5a9cda53c7404a.webp"
+    },
     "star-trek": {
         "delta.webp": "1fcb5ee4e76fb3fa388786d035161d1560cd11cc44b231be7ab0e01bc2bd0f10.webp",
         "enterprise.webp": "62d12f4bccb17f275f9a2ee73824830aba24e7eee6b01a059db755da84fcdf21.webp",
