@@ -1183,12 +1183,17 @@ function markFor(name) {
                  shape: m[1], colored: COLORED_MARKS.has(m[0]) } : { logo: "", shape: "", colored: false };
 }
 
+// Keep the magazine's catalogue and saved links available while omitting it from discovery.
+function isDiscoverableUniverse(name) {
+    return !/^weekly sh[oō]nen jump$/i.test(String(name || "").trim().normalize("NFC"));
+}
+
 function worldRoster(installed) {
     var roster = [];
     var seen = {};
     var shelf = installed || [];
     for (var i = 0; i < shelf.length; i++) {
-        if (!shelf[i] || !shelf[i].name) continue;
+        if (!shelf[i] || !shelf[i].name || !isDiscoverableUniverse(shelf[i].name)) continue;
         seen[shelf[i].name] = true;
         // an installed universe supplies identity and art; what it holds comes from curation
         var cfg = configFor(shelf[i].name);
@@ -1210,7 +1215,7 @@ function worldRoster(installed) {
     for (var j = 0; j < curated.length; j++) {
         var c = curated[j];
         var page = c.standardPage || ((c.shelves || c.manga) ? "shelves" : (c.sagaGrid ? "saga" : (opensPage[c.category] ? c.category : null)));
-        if (!page || seen[c.name] || isTributeOnly(c.name)) continue;
+        if (!page || seen[c.name] || isTributeOnly(c.name) || !isDiscoverableUniverse(c.name)) continue;
         seen[c.name] = true;
         var cmark = markFor(c.name);
         roster.push({ name: c.name,
@@ -1283,7 +1288,9 @@ function isTributeOnly(name) { return TRIBUTE_ONLY.indexOf(String(name || "")) >
 var TRIBUTE_ORDER = ["One Piece", "Cosmere", "DC Animated Universe", "Star Wars", "Marvel Cinematic Universe"];
 function tributes(installed) {
     function rank(name) { var i = TRIBUTE_ORDER.indexOf(name); return i < 0 ? TRIBUTE_ORDER.length : i; }
-    return (installed || []).filter(function(u) { return u && u.name && u.extensionId; })
+    return (installed || []).filter(function(u) {
+            return u && u.name && u.extensionId && isDiscoverableUniverse(u.name);
+        })
         .map(function(u, at) {
             var cfg = configFor(u.name);
             return { extensionId: u.extensionId, name: u.name, at: at,

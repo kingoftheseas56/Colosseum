@@ -738,7 +738,10 @@ Item {
     // the other anime universes with a working page
     readonly property var siblings: {
         const all = (root.universeContentGeneration, UDB.universes).concat((root.universeContentGeneration, UDB.archive))
-        return all.filter(function(u) { return (!!u.shelves || !!u.manga) && u.name !== (root.universeName || root.uni.name) })
+        return all.filter(function(u) {
+            return (!!u.shelves || !!u.manga) && UDB.isDiscoverableUniverse(u.name)
+                && u.name !== (root.universeName || root.uni.name)
+        })
                   .slice(0, 4)
     }
 

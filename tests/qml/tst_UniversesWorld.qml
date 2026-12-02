@@ -32,7 +32,7 @@ Item {
         }
 
         function test_listIsStandardPagesOnly() {
-            compare(world.shown.length, 21)
+            compare(world.shown.length, 20)
             verify(!world.shown.some(function(e) { return e.name === "Cosmere" }), "Cosmere is a Tribute only")
             verify(!world.shown.some(function(e) { return e.name === "Marvel Cinematic Universe" }),
                    "Marvel is a Tribute only (Hemanth 2026-12-01)")
@@ -104,6 +104,7 @@ Item {
             return [
                 { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
                 { tag: "DCAU", name: "DC Animated Universe", artName: "dcauHallArt", count: 1, page: "wizarding" },
+                { tag: "Wizarding World", name: "Harry Potter", artName: "wizardingWorldHallArt", count: 1, page: "saga" },
                 { tag: "Dune", name: "Dune", artName: "duneHallArt", count: 1, page: "wizarding" },
                 { tag: "Dragon Ball", name: "Dragon Ball", artName: "dragonBallHallArt", count: 1, page: "animeUniverse" },
                 { tag: "Jurassic Park", name: "Jurassic Park", artName: "jurassicParkHallArt", count: 3, page: "wizarding" },
@@ -162,7 +163,7 @@ Item {
             keyClick(Qt.Key_Return)
             compare(opened.count, 1)
             search.clear()
-            compare(world.shown.length, 21)
+            compare(world.shown.length, 20)
         }
         function test_bannerOpensItsStandardPage() {
             const ledger = findChild(world, "universesLedger")
@@ -206,7 +207,7 @@ Item {
                 world.installed = installed
             }
         }
-        function test_pointedBannerWarmsItsFirstPosters() {
+        function test_nativeBannerDoesNotWarmRemoteShelves() {
             const ledger = findChild(world, "universesLedger")
             const warmer = findChild(world, "universesWarmer")
             world.warming = ""
@@ -217,13 +218,24 @@ Item {
             wait(400)
             compare(warmer.count, 0)
 
-            const magazine = "Weekly Shonen Jump"
-            const shelfIndex = world.shown.findIndex(e => e.name === magazine && e.page === "shelves")
-            verify(shelfIndex >= 0)
-            ledger.currentIndex = shelfIndex
-            tryCompare(world, "warming", magazine)
-            compare(warmer.count, 16) // first eight in each of the two tables
-            ledger.currentIndex = 0
+        }
+        function test_weeklyShonenJumpIsHiddenFromDiscovery() {
+            const installed = world.installed
+            world.installed = installed.concat([{ extensionId: "test.jump", name: "Weekly Shōnen Jump" }])
+            try {
+                const search = findChild(world, "universesSearch")
+                verify(!world.roster.some(e => e.name === "Weekly Shonen Jump" || e.extensionId === "test.jump"))
+                verify(!world.tributes.some(e => e.extensionId === "test.jump"))
+                search.text = "shonen jump"
+                compare(world.shown.length, 0)
+                search.text = "shōnen jump"
+                compare(world.shown.length, 0)
+                search.text = ""
+                verify(world.shown.some(e => e.name === "Studio Ghibli"))
+                verify(world.shown.some(e => e.name === "The Witcher"))
+            } finally {
+                world.installed = installed
+            }
         }
         function test_arrowsWalkFromTheCarouselIntoTheListAndBack() {
             // found in the running app 2026-10-05: with Tributes installed the list starts
