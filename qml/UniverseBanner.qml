@@ -96,6 +96,8 @@ Item {
             sourceComponent: {
                 switch (bar.spine) {
                 case "avatar": return avatarSpine
+                case "dune": return duneSpine
+                case "dragon-ball": return dragonBallSpine
                 case "jurassic-park": return jurassicParkSpine
                 case "westeros": return westerosSpine
                 case "middle-earth": return middleEarthSpine
@@ -113,6 +115,28 @@ Item {
     }
 
     Component { id: avatarSpine; AvatarHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component {
+        id: duneSpine
+        PrintedHallSpine {
+            objectName: "duneHallArt"
+            compact: bar.compact
+            artworkUrls: bar.artworkUrls
+            assetKey: "assets/universes/hall/dune/spine.png"
+            sourcePixelWidth: 1470
+            color: "#1a2730"
+        }
+    }
+    Component {
+        id: dragonBallSpine
+        PrintedHallSpine {
+            objectName: "dragonBallHallArt"
+            compact: bar.compact
+            artworkUrls: bar.artworkUrls
+            assetKey: "assets/universes/hall/dragon-ball/spine.webp"
+            sourcePixelWidth: 1680
+            color: "#aa1427"
+        }
+    }
     Component { id: jurassicParkSpine; JurassicParkHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: westerosSpine; WesterosHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: middleEarthSpine; MiddleEarthHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }

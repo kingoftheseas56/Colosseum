@@ -10,6 +10,12 @@ const publishedAssets = {
         "nickelodeon.webp": "cfce4de9d73161c2c4ad7b63a09337247c62267eedc22da34f68b137b5501bbe.webp",
         "wordmark.webp": "1ad55c6503e6346a9df0a7ff61e16e4106211ff606ea2e35d41f5e68d55c01f1.webp"
     },
+    "dragon-ball": {
+        "spine.webp": "275a2689ed21571142c613d3bf81a389a7205ff1c031cd32df6317d2a1a5afa0.webp"
+    },
+    "dune": {
+        "spine.png": "e6fec09691caa9e36497dd3d8a5cb25f32e533f856c41f443daa673894c98258.png"
+    },
     "jurassic-park": {
         "paper.webp": "95999cdb0ad3df71d72e137ce499affa917c3846b96bcf33e7bd5110e294c15c.webp",
         "publisher.webp": "654b3a50cb83d3ded91871c31c7199c366910c80abe915997f9eeab6cea22bc2.webp",
