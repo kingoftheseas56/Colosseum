@@ -65,4 +65,29 @@ test('Developer Tools is available from the Windows app tray with the camera off
     ctx.handleEscape();
     assert.equal(ctx.developerToolsLayer.active, false);
     assert.equal(focusRestored, true);
+
+    shortcut.run();
+    assert.equal(ctx.developerToolsLayer.active, true);
+    let picked = null;
+    ctx.openDockPick = (medium, entry, state) => {
+        assert.equal(ctx.developerToolsLayer.active, false, 'Tools has yielded before opening the detail');
+        picked = [medium, entry, state];
+    };
+    const pickerHandler = /^        onPickerPickRequested: \(medium, entry, returnState\) => \{([\s\S]*?)^        \}/m.exec(main);
+    assert.ok(pickerHandler, 'Missing Main picker handler');
+    vm.runInContext(`function pick(medium, entry, returnState) { ${pickerHandler[1]} }`, ctx);
+    const entry = { title: 'A film' };
+    const returnState = { medium: 'movies' };
+    ctx.pick('movies', entry, returnState);
+    assert.deepEqual(picked, ['movies', entry, returnState]);
+
+    shortcut.run();
+    const sessionHandler = /^        onSwitchRequested: \(id\) => \{([\s\S]*?)^        \}/m.exec(main);
+    assert.ok(sessionHandler, 'Missing Main session handler');
+    ctx.Sessions = { switchTo: id => {
+        assert.equal(ctx.developerToolsLayer.active, false, 'Tools has yielded before restoring the session');
+        assert.equal(id, 'existing-session');
+    }};
+    vm.runInContext(`function restoreSession(id) { ${sessionHandler[1]} }`, ctx);
+    ctx.restoreSession('existing-session');
 });

@@ -4090,6 +4090,7 @@ Window {
     // ---- search: each world supplies its own catalogue to the shared search surface. ----
     function openSearch() {
         if (win.guardNamedCollectionsNavigation(function() { win.openSearch() })) return
+        developerToolsLayer.active = false
  win.cancelCatalogueRoute();
         win.bookRouteGeneration += 1
         setGuiStallContext("open", "Search")
@@ -7733,7 +7734,10 @@ Window {
         }
         pickerReducedMotion: win.reducedMotion
         onPickerPickRequested: (medium, entry, returnState) => {
-            const open = () => win.openDockPick(medium, entry, returnState)
+            const open = () => {
+                developerToolsLayer.active = false
+                win.openDockPick(medium, entry, returnState)
+            }
             if (!win.guardNamedCollectionsNavigation(open)) open()
         }
         onPickerWallpaperRequested: win.openWallpaperSearch(win.currentSurface)
@@ -7749,7 +7753,11 @@ Window {
                 && universeLayer.bespokeId === "com.colosseum.universe.onepiece")
         enabled: visible
         onSwitchRequested: (id) => {
-            if (!win.guardNamedCollectionsNavigation(function() { Sessions.switchTo(id) })) Sessions.switchTo(id)
+            const open = () => {
+                developerToolsLayer.active = false
+                Sessions.switchTo(id)
+            }
+            if (!win.guardNamedCollectionsNavigation(open)) open()
         }
         onCloseRequested: (id) => win.closeSession(id)
         onStartClicked: { /* Start menu is a later spec - placeholder */ }

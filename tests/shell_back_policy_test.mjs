@@ -109,6 +109,7 @@ function dockRouteFixture() {
         bookReaderLayer: makeLayer('bookReader', []),
         westernLayer: makeLayer('western', []),
         shellInputMethod: { visible: false },
+        developerToolsLayer: { active: false },
         androidHost: false,
         namedCollectionsProfileGeneration: 0,
         bookRouteGeneration: 0,
