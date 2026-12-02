@@ -35,7 +35,8 @@ WorldPage {
         "Jurassic Park": { artwork: "jurassic-park", title: "Jurassic Park" },
         "A Song of Ice and Fire": { artwork: "westeros", title: "Westeros" },
         "Lord of the Rings": { artwork: "middle-earth", title: "Middle-earth" },
-        "One Piece": { artwork: "one-piece", title: "One Piece" }
+        "One Piece": { artwork: "one-piece", title: "One Piece" },
+        "Naruto": { artwork: "naruto", title: "Naruto" }
     })
     readonly property var shown: {
         const query = hallSearch.text.trim().toLowerCase()

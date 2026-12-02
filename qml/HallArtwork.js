@@ -27,6 +27,15 @@ const publishedAssets = {
         "publisher.png": "1fd24d930040a6bcf814a67f9fcd6fbffca1ed74890c3fd0c2c913d05a9db181.png",
         "wordmark.png": "d73779b83aa665005615e9c89e42f17a26d9bd57bd3ec06f3538358f3c6fbc78.png"
     },
+    "naruto": {
+        "author.webp": "363f7401225469d59e8a733414ec070a836e3330c0f3610ae98991ce95c59401.webp",
+        "binding.webp": "b08dc4c8bc25dc054898da986de37fac6dbdf3fa2256d4ab6208f6941f89befb.webp",
+        "jump.webp": "9c3c1c0378045b605df1caacdac6414c50aa85c521eab14e31f7695c58ca3488.webp",
+        "leaf.webp": "3e57e5cd7adbdc42590cb5b8cc1c79490b4ce74acf765d0c717aca25e3b117cf.webp",
+        "naruto.webp": "5ffc2207fab2ea547cb73118457843f4ad9ee5b05f473b34b91d372ee00ca958.webp",
+        "viz.webp": "b4dcb73824513f7701a4dd74e34ee6146b2c67f9d4613184f3ee7de8031672c0.webp",
+        "wordmark.webp": "8415fd49bded9bff9460c4ab2ab17b577545a8ceac4f796bb048a1a5b643ed8d.webp"
+    },
     "one-piece": {
         "binding.webp": "8f87215ba88ad065098e2873514155bf013a3874c3813319ce1fd0ccf770fd53.webp",
         "jump.webp": "a325ff843fff90505235be8d094557a049f2c07efa728fb4648dbaacb28216b8.webp",
