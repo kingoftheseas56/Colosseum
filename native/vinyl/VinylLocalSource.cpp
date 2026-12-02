@@ -40,7 +40,6 @@ VinylLocalSource::VinylLocalSource(VaultIdentity *identity, QObject *parent, int
 }
 
 namespace {
-const QSet<QString> audioExtensions={"mp3","flac","wav","ogg","opus","m4a","aac","aiff","aif","wma","ape","alac","m4b"};
 QVariantMap inspectMusic(const QStringList &inputs, bool folders, const std::atomic_bool *cancel,
     const std::function<void(int,int,const QString &)> &progress={}) {
     QStringList paths,errors;QSet<QString> seen,visited;
@@ -105,10 +104,6 @@ QVariantMap organizeAlbum(QVariantMap album, QVariantList tracks) {
     const QVariantMap edition{{"id",editionId},{"title","Local files"},{"tracks",tracks},{"discs",discs}};
     album["tracks"]=tracks;album["discs"]=discs;album["editions"]=QVariantList{edition};return album;
 }
-}
-
-bool VinylLocalSource::isAudioSuffix(const QString &suffix) {
-    return audioExtensions.contains(suffix.toLower());
 }
 
 VinylLocalSource::~VinylLocalSource() {
