@@ -103,6 +103,7 @@ Item {
         function test_spineArtworkResizesWithinTheTile_data() {
             return [
                 { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
+                { tag: "Jurassic Park", name: "Jurassic Park", artName: "jurassicParkHallArt", count: 3, page: "wizarding" },
                 { tag: "Westeros", name: "A Song of Ice and Fire", artName: "westerosHallArt", count: 5, page: "wizarding" },
                 { tag: "Middle-earth", name: "Lord of the Rings", artName: "middleEarthHallArt", count: 3, page: "wizarding" },
                 { tag: "One Piece", name: "One Piece", artName: "onePieceHallArt", count: 7, page: "animeUniverse" }

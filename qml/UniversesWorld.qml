@@ -32,6 +32,7 @@ WorldPage {
     readonly property var roster: (universes.universeContentGeneration, Universes.worldRoster)(universes.installed)
     readonly property var hallSpines: ({
         "Avatar: The Last Airbender": { artwork: "avatar", title: "Avatar" },
+        "Jurassic Park": { artwork: "jurassic-park", title: "Jurassic Park" },
         "A Song of Ice and Fire": { artwork: "westeros", title: "Westeros" },
         "Lord of the Rings": { artwork: "middle-earth", title: "Middle-earth" },
         "One Piece": { artwork: "one-piece", title: "One Piece" }

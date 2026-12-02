@@ -96,6 +96,7 @@ Item {
             sourceComponent: {
                 switch (bar.spine) {
                 case "avatar": return avatarSpine
+                case "jurassic-park": return jurassicParkSpine
                 case "westeros": return westerosSpine
                 case "middle-earth": return middleEarthSpine
                 case "one-piece": return onePieceSpine
@@ -106,6 +107,7 @@ Item {
     }
 
     Component { id: avatarSpine; AvatarHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component { id: jurassicParkSpine; JurassicParkHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: westerosSpine; WesterosHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: middleEarthSpine; MiddleEarthHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: onePieceSpine; OnePieceHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }

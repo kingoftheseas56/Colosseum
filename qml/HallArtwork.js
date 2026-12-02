@@ -10,6 +10,11 @@ const publishedAssets = {
         "nickelodeon.webp": "cfce4de9d73161c2c4ad7b63a09337247c62267eedc22da34f68b137b5501bbe.webp",
         "wordmark.webp": "1ad55c6503e6346a9df0a7ff61e16e4106211ff606ea2e35d41f5e68d55c01f1.webp"
     },
+    "jurassic-park": {
+        "paper.webp": "95999cdb0ad3df71d72e137ce499affa917c3846b96bcf33e7bd5110e294c15c.webp",
+        "publisher.webp": "654b3a50cb83d3ded91871c31c7199c366910c80abe915997f9eeab6cea22bc2.webp",
+        "skull.webp": "5ffc2fa7820883929b9fa5a483fc6c1432b5e83c4c0989c170cbefbb0fbed26e.webp"
+    },
     "middle-earth": {
         "cloth-spine.png": "b724b7c564667e9c8f2b4241783c21b03cb23dc4fcff005fe911c6d2a41501ca.png",
         "ring-and-eye.png": "c4bdefb1ca575e478541c659dfdea8a915700e74b627d85b54e14602e4e8f0b2.png",
