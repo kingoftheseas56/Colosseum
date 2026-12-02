@@ -235,6 +235,12 @@ FocusScope {
         Object.assign({}, shelf, { items: shelf.items.filter(item => item.medium === "book"
             || (item.medium === "screen" && shelf.key === "upcoming-film" && !profile.hideUpcomingFilmShelf && !isDoubleBillShelf(shelf))) }))) : shelves
 
+    // Profiles that need multiple bills reuse the same house widget for each pair.
+    readonly property var screenDoubleBills: profile?.screenDoubleBills
+        ? sagaGroups(profile.screenDoubleBills).filter(bill => bill.items.length === 2)
+        : doubleBillPanels.length === 2
+            ? [{ title: profile.doubleBill.title, items: doubleBillPanels }] : []
+
     function isDoubleBillShelf(shelf) {
         return doubleBillPanels.length === 2 && profile.doubleBill.panels.some(panel => panel.shelf === shelf.key)
     }
@@ -580,7 +586,7 @@ FocusScope {
             { key: "liveAction", title: qsTr("Live Action"), iconPaths: '<rect x="3" y="4" width="18" height="15" rx="2"/><path d="m10 8 5 3-5 3z"/>', target: liveActionSection },
             { key: "audiobooks", title: qsTr("Audiobooks"), iconPaths: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="8" rx="2"/><rect x="16" y="12" width="5" height="8" rx="2"/>', target: audioSection },
             { key: "soundtracks", title: qsTr("Soundtracks"), iconPaths: '<path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>', target: albumsSection },
-            { key: "doubleBill", title: root.profile?.doubleBill?.indexTitle || "", iconPaths: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>', target: doubleBillSection },
+            { key: "doubleBill", title: root.profile?.screenDoubleBillsLabel || root.profile?.doubleBill?.indexTitle || "", iconPaths: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>', target: doubleBillSection },
             { key: "beyond", title: root.beyondLabel, iconText: "✦", target: beyondSection },
             { key: "behindTheScenes", title: qsTr("Behind the Scenes"), iconPaths: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18M8 5l2 4m4-4 2 4"/>', target: behindTheScenesSection },
             { key: "featured", title: qsTr("Featured"), iconPaths: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="m10 8 5 3-5 3zM8 22h8"/>', target: featuredSection },
@@ -1303,27 +1309,33 @@ FocusScope {
                     delegate: CatalogueRow {}
                 }
             }
-            Loader {
+            Column {
                 id: doubleBillSection
                 objectName: "wizardingTwoTitleSection"
-                readonly property bool available: root.doubleBillPanels.length === 2
-                active: available
+                readonly property bool available: root.screenDoubleBills.length > 0
                 visible: available
                 y: available ? sections.offsetFor("doubleBill") : 0
                 width: parent.width
-                sourceComponent: AnimeDoubleFeature {
-                    objectName: "wizardingTwoTitleBill"
-                    textFamily: root.textFamily
-                    films: root.doubleBillPanels
-                    billTitle: root.profile?.doubleBill?.title || ""
-                    banner: root.heading.toUpperCase()
-                    footerText: ""
-                    tag: ""
-                    tomato: "#64392f"
-                    turquoise: "#30463a"
-                    mustard: "#e7bf76"
-                    wall: root.asset("cinema-wall.png")
-                    onFilmRequested: entry => root.activate(entry)
+                spacing: sections.spacing
+                Repeater {
+                    model: root.screenDoubleBills
+                    delegate: AnimeDoubleFeature {
+                        required property int index
+                        required property var modelData
+                        objectName: "wizardingTwoTitleBill" + (index ? "_" + index : "")
+                        width: doubleBillSection.width
+                        textFamily: root.textFamily
+                        films: modelData.items
+                        billTitle: modelData.title || ""
+                        banner: root.heading.toUpperCase()
+                        footerText: ""
+                        tag: ""
+                        tomato: "#64392f"
+                        turquoise: "#30463a"
+                        mustard: "#e7bf76"
+                        wall: root.asset("cinema-wall.png")
+                        onFilmRequested: entry => root.activate(entry)
+                    }
                 }
             }
             Column {
@@ -1399,7 +1411,7 @@ FocusScope {
             }
             Column {
                 id: infoSection
-                readonly property bool available: true
+                readonly property bool available: root.profile?.hideInformation !== true
                 visible: available
                 y: sections.offsetFor("information")
                 objectName: "wizardingInformationSection"
