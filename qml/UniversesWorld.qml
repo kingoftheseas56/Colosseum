@@ -36,6 +36,7 @@ WorldPage {
         "Studio Ghibli": { artwork: "studio-ghibli", title: "Studio Ghibli" },
         "The Witcher": { artwork: "the-witcher", title: "The Witcher" },
         "Harry Potter": { artwork: "wizarding-world", title: "Wizarding World" },
+        "Dexter": { artwork: "dexter", title: "Dexter" },
         "Dune": { artwork: "dune", title: "Dune" },
         "Dragon Ball": { artwork: "dragon-ball", title: "Dragon Ball" },
         "Jurassic Park": { artwork: "jurassic-park", title: "Jurassic Park" },

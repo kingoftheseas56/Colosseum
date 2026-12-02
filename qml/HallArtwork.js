@@ -10,8 +10,21 @@ const publishedAssets = {
         "nickelodeon.webp": "cfce4de9d73161c2c4ad7b63a09337247c62267eedc22da34f68b137b5501bbe.webp",
         "wordmark.webp": "1ad55c6503e6346a9df0a7ff61e16e4106211ff606ea2e35d41f5e68d55c01f1.webp"
     },
+    "dexter": {
+        "field.webp": "287eda43cb3b41f40cba8da15be8203eac2b050870c9448a93572204f456f721.webp",
+        "field-compact.webp": "a9023856944792c8d4fe31234b69bb05d7d7d579466b44ef15b97d809db2009a.webp",
+        "showtime.webp": "d2b550b6d6a91b1bf590e1ce2f48233ff4a6ce8f92446d421d4a762d77545b61.webp",
+        "portrait.webp": "719b087a1b737c83b3fb975d0d182b610996e646d2b3c3781df866465f55a070.webp",
+        "title.webp": "a254ebd2061d892eb9ed2d92b6a68215b96f4a5abff3c4008ca153da43f9e4ef.webp",
+        "media.webp": "4825971c20ee2d2baa25a404acefc66970b5da70b8ef5264b36dab7950081c99.webp"
+    },
     "dcau": {
-        "spine.png": "1a216fe4002d3a5811065d2b413018eb2a4a847aae7113c792507d5672a230e4.png"
+        "field.webp": "5afc670d2810a26ba61d6a552619a3398cb3d80dccecbf42685337dd6d20a1b5.webp",
+        "field-compact.webp": "664d21fe8a250783bdadb4ab0d8183953024a287271edf489d929112fe869bb1.webp",
+        "superman.webp": "6cbb7da3db64abb4de4d6e7f378f7da808650d87866e0c927d2d9a805dd05b66.webp",
+        "steel-title.webp": "a44eb6a7ac225d1755fad2698d8bd55dda27e2906d507dd6971a6290ff5b56fa.webp",
+        "batman.webp": "16cec8fb37e5d2c11a6b00666dc563e700a5d5460e970c44e4d0bf3e07381228.webp",
+        "publisher.webp": "4eb552ed5f19c0634550bdb829b6871abc64009af14689d8f85af0443beb7170.webp"
     },
     "studio-ghibli": {
         "spine.webp": "177f3315a159ecd9b2c9f1261e33772555ae80f155157bee43f0e22517a11e75.webp"
@@ -20,13 +33,30 @@ const publishedAssets = {
         "spine.webp": "bd09a5f4c3d9f50f21881f812ab9ccc82daa4b63bb3d64e62587cc0bfbba021b.webp"
     },
     "wizarding-world": {
-        "spine.webp": "54b16170eae425e9a28c62d9e8843e1c1d14bb126be302648fa1f8417e364d22.webp"
+        "field.webp": "5276632f3218daf78e199fbfd1dedf176dfd548c5a1de88f82f4823c1f3ddf7a.webp",
+        "field-compact.webp": "e677a8fc9d522d491607d519af935530a6e44030dc191e7452d8c6cf4324902c.webp",
+        "rowling.webp": "73592b2ffed0111f669d129accaa0384dfcf2fd32a05b9e1835ee7feab42d044.webp",
+        "title.webp": "c25ef2c764a7b219b4cc452c0b0114c30f533a0ac64ee7610ebd5d2937d07f3c.webp",
+        "hogwarts.webp": "06a7e2912e47868d084988344bbde4eb4b84db5c399eef1a5b52cb18c8f47232.webp"
     },
     "dragon-ball": {
-        "spine.webp": "275a2689ed21571142c613d3bf81a389a7205ff1c031cd32df6317d2a1a5afa0.webp"
+        "field.webp": "cdf9a241dc7e8986580031d55d7e97957057b31015252cb2a3fa53f7957187f9.webp",
+        "field-compact.webp": "d1f4eaed608ecae0a9b58179657db9dd1ccc7ba4153d3d547f8757fb761294ad.webp",
+        "jump.webp": "876b702424756a29192ba77947c3399f395524a251757d795a6ee0cdd3efc14c.webp",
+        "title.webp": "d87be77d73261c38dfef3c233e9c6d921a43254b43f2a6a7c61af63ca9ede681.webp",
+        "toriyama.webp": "33c0022fc8b96f9ba9f79a52ea4589136fe2bebc4b0476e8fec76f4c0e73f95d.webp",
+        "shenron.webp": "d801a18a58f65309f3d3e3d0e9753aa0c2365185a56ace9500afab98466b7d72.webp",
+        "viz.webp": "e3ca315032f197b3fb39a99cf42f192f475177f1753c166151e724243d56c15b.webp"
     },
     "dune": {
-        "spine.png": "e6fec09691caa9e36497dd3d8a5cb25f32e533f856c41f443daa673894c98258.png"
+        "field.webp": "56c599dd02480cf6f5a8401171c4c7a54b079e2ee5662c1c468fcf1a70dc63a5.webp",
+        "field-compact.webp": "603edcba94da358c1ba71a4408d8016fbbccfbb2726235056e129d6f7358df5b.webp",
+        "herbert.webp": "9244d39b4f585275346897854528c151187fcb788b839442f39acb7800b7d356.webp",
+        "d.webp": "397d5aae540b746901c05ee49365d381edb188eab7d8a35cba6888e5c5ee75ab.webp",
+        "u.webp": "013732d6682ceba5da58066d6b63ed6ef6c81972a0de3a72500e2fc2a174c5b5.webp",
+        "n.webp": "4437c94339ef04133b19606730910e4a7ce7c01061e3705609ae3934b7581a35.webp",
+        "e.webp": "4fc5eda6edeaed2220f65061f76d22b2c9b9a552685679a789dd3585d8cdbb44.webp",
+        "ace.webp": "2e64183f53c6fc62ad68b7c0cd97a64a2eec5481de4e601b8fd14aec98907c76.webp"
     },
     "jurassic-park": {
         "paper.webp": "95999cdb0ad3df71d72e137ce499affa917c3846b96bcf33e7bd5110e294c15c.webp",

@@ -103,12 +103,13 @@ Item {
         function test_spineArtworkResizesWithinTheTile_data() {
             return [
                 { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
-                { tag: "DCAU", name: "DC Animated Universe", artName: "dcauHallArt", count: 1, page: "wizarding" },
+                { tag: "Dexter", name: "Dexter", artName: "dexterHallArt", fullSpan: true, count: 6, page: "wizarding" },
+                { tag: "DCAU", name: "DC Animated Universe", artName: "dcauHallArt", fullSpan: true, count: 6, page: "wizarding" },
                 { tag: "Studio Ghibli", name: "Studio Ghibli", artName: "studioGhibliHallArt", count: 1, page: "wizarding" },
                 { tag: "The Witcher", name: "The Witcher", artName: "witcherHallArt", count: 1, page: "wizarding" },
-                { tag: "Wizarding World", name: "Harry Potter", artName: "wizardingWorldHallArt", count: 1, page: "saga" },
-                { tag: "Dune", name: "Dune", artName: "duneHallArt", count: 1, page: "wizarding" },
-                { tag: "Dragon Ball", name: "Dragon Ball", artName: "dragonBallHallArt", count: 1, page: "animeUniverse" },
+                { tag: "Wizarding World", name: "Harry Potter", artName: "wizardingWorldHallArt", fullSpan: true, count: 5, page: "saga" },
+                { tag: "Dune", name: "Dune", artName: "duneHallArt", fullSpan: true, count: 8, page: "wizarding" },
+                { tag: "Dragon Ball", name: "Dragon Ball", artName: "dragonBallHallArt", fullSpan: true, count: 7, page: "animeUniverse" },
                 { tag: "Jurassic Park", name: "Jurassic Park", artName: "jurassicParkHallArt", count: 3, page: "wizarding" },
                 { tag: "Westeros", name: "A Song of Ice and Fire", artName: "westerosHallArt", count: 5, page: "wizarding" },
                 { tag: "Middle-earth", name: "Lord of the Rings", artName: "middleEarthHallArt", count: 3, page: "wizarding" },
@@ -135,6 +136,13 @@ Item {
             const art = findChild(row, data.artName)
             const title = findChild(row, "universeLedgerName")
             verify(!art.compact)
+            const field = data.fullSpan ? findChild(art, "hallSpineField") : null
+            if (data.fullSpan) {
+                verify(field !== null)
+                compare(field.width, row.width - 2)
+                compare(field.height, row.height - 2)
+                compare(field.fillMode, Image.Stretch)
+            }
             const urls = Object.values(art.artworkUrls)
             compare(urls.length, data.count)
             verify(urls.every(url => /^https:\/\/[^/]+\/assets\/content\/[a-f0-9]{64}\.(png|webp)$/.test(url)))
@@ -144,6 +152,8 @@ Item {
 
             host.width = 420
             tryCompare(art, "compact", true)
+            if (data.fullSpan)
+                compare(field.width, row.width - 2)
             compare(row.height, 64)
             mouseClick(row, row.width / 2, row.height / 2)
             compare(opened.count, 1)

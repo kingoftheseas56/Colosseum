@@ -96,6 +96,7 @@ Item {
             sourceComponent: {
                 switch (bar.spine) {
                 case "avatar": return avatarSpine
+                case "dexter": return dexterSpine
                 case "dcau": return dcauSpine
                 case "studio-ghibli": return studioGhibliSpine
                 case "the-witcher": return witcherSpine
@@ -118,16 +119,28 @@ Item {
         }
     }
 
+    Component {
+        id: dexterSpine
+        DexterHallArt {
+            compact: bar.compact
+            artworkUrls: bar.artworkUrls
+            motionEnabled: bar.artActive && !bar.reducedMotion
+        }
+    }
     Component { id: avatarSpine; AvatarHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component {
         id: dcauSpine
-        PrintedHallSpine {
+        HallPrintLayout {
             objectName: "dcauHallArt"
             compact: bar.compact
             artworkUrls: bar.artworkUrls
-            assetKey: "assets/universes/hall/dcau/spine.png"
-            sourcePixelWidth: 992
-            color: "#8d1710"
+            franchise: "dcau"
+            marks: [
+                { piece: "superman", center: .085, span: .17, narrowCenter: .115, narrowSpan: .23, height: 1, right: true },
+                { piece: "steel-title", center: 0.500, span: 0.460, height: 0.93 },
+                { piece: "batman", center: .8325, span: .175, height: 1, right: true },
+                { piece: "publisher", center: 0.966, span: 0.055, height: 0.57 }
+            ]
         }
     }
     Component {
@@ -154,35 +167,49 @@ Item {
     }
     Component {
         id: wizardingWorldSpine
-        PrintedHallSpine {
+        HallPrintLayout {
             objectName: "wizardingWorldHallArt"
             compact: bar.compact
             artworkUrls: bar.artworkUrls
-            assetKey: "assets/universes/hall/wizarding-world/spine.webp"
-            sourcePixelWidth: 1680
-            color: "#102364"
+            franchise: "wizarding-world"
+            marks: [
+                { piece: "rowling", center: 0.100, span: 0.195, height: 0.82 },
+                { piece: "title", center: 0.473, span: 0.325, height: 0.76 },
+                { piece: "hogwarts", center: 0.811, span: 0.363, height: 0.90 }
+            ]
         }
     }
     Component {
         id: duneSpine
-        PrintedHallSpine {
+        HallPrintLayout {
             objectName: "duneHallArt"
             compact: bar.compact
             artworkUrls: bar.artworkUrls
-            assetKey: "assets/universes/hall/dune/spine.png"
-            sourcePixelWidth: 1470
-            color: "#1a2730"
+            franchise: "dune"
+            marks: [
+                { piece: "herbert", center: 0.086, span: 0.125, height: 0.89 },
+                { piece: "d", center: 0.376, span: 0.093, height: 0.86 },
+                { piece: "u", center: 0.458, span: 0.092, height: 0.86 },
+                { piece: "n", center: 0.543, span: 0.092, height: 0.86 },
+                { piece: "e", center: 0.625, span: 0.093, height: 0.86 },
+                { piece: "ace", center: 0.943, span: 0.081, height: 0.63 }
+            ]
         }
     }
     Component {
         id: dragonBallSpine
-        PrintedHallSpine {
+        HallPrintLayout {
             objectName: "dragonBallHallArt"
             compact: bar.compact
             artworkUrls: bar.artworkUrls
-            assetKey: "assets/universes/hall/dragon-ball/spine.webp"
-            sourcePixelWidth: 1680
-            color: "#aa1427"
+            franchise: "dragon-ball"
+            marks: [
+                { piece: "jump", center: 0.055, span: 0.090, height: 0.79 },
+                { piece: "title", center: 0.245, span: 0.275, height: 0.83 },
+                { piece: "toriyama", center: 0.455, span: 0.120, height: 0.73 },
+                { piece: "shenron", center: 0.711, span: 0.365, height: 0.92 },
+                { piece: "viz", center: 0.949, span: 0.070, height: 0.73 }
+            ]
         }
     }
     Component { id: jurassicParkSpine; JurassicParkHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
