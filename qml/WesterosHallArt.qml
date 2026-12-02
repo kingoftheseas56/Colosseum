@@ -5,6 +5,7 @@ Item {
 
     objectName: "westerosHallArt"
     required property bool compact
+    required property var artworkUrls
     readonly property bool ready: paper.status === BorderImage.Ready
                                   && author.status === Image.Ready
                                   && dragon.status === Image.Ready
@@ -19,7 +20,8 @@ Item {
     BorderImage {
         id: paper
         anchors.fill: parent
-        source: "../assets/universes/hall/westeros/paper.webp"
+        source: art.artworkUrls["assets/universes/hall/westeros/paper.webp"] || ""
+        asynchronous: true
         border { left: 12; right: 12; top: 10; bottom: 10 }
     }
 
@@ -29,7 +31,8 @@ Item {
         x: art.edgeInset + (art.authorSpace - width) / 2
         width: Math.min(art.authorSpace, wordmark.width * (art.compact ? 0.52 : 0.47))
         height: width * 305 / 773
-        source: "../assets/universes/hall/westeros/author.png"
+        source: art.artworkUrls["assets/universes/hall/westeros/author.png"] || ""
+        asynchronous: true
         sourceSize: Qt.size(230, 91)
         fillMode: Image.PreserveAspectFit
     }
@@ -40,7 +43,8 @@ Item {
         x: art.edgeInset + art.authorSpace
         width: Math.min(art.compact ? 42 : 46, art.width * 0.135, art.height * 371 / 422)
         height: width * 422 / 371
-        source: "../assets/universes/hall/westeros/dragon.png"
+        source: art.artworkUrls["assets/universes/hall/westeros/dragon.png"] || ""
+        asynchronous: true
         sourceSize: Qt.size(116, 132)
         fillMode: Image.PreserveAspectFit
     }
@@ -51,7 +55,8 @@ Item {
         x: dragon.x + dragon.width + (art.textSpace - art.authorSpace - width) / 2
         width: Math.min(art.compact ? 171 : 213, (art.textSpace - art.authorSpace) * 0.93)
         height: width * 152 / 842
-        source: "../assets/universes/hall/westeros/wordmark.png"
+        source: art.artworkUrls["assets/universes/hall/westeros/wordmark.png"] || ""
+        asynchronous: true
         sourceSize: Qt.size(450, 81)
         fillMode: Image.PreserveAspectFit
     }
@@ -62,7 +67,8 @@ Item {
         x: art.width - art.edgeInset - width
         width: Math.min(art.compact ? 24 : 31, art.width * 0.052)
         height: width * 102 / 163
-        source: "../assets/universes/hall/westeros/publisher.png"
+        source: art.artworkUrls["assets/universes/hall/westeros/publisher.png"] || ""
+        asynchronous: true
         sourceSize: Qt.size(78, 49)
         fillMode: Image.PreserveAspectFit
     }

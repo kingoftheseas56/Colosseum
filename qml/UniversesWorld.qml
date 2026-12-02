@@ -33,7 +33,8 @@ WorldPage {
     readonly property var hallSpines: ({
         "Avatar: The Last Airbender": { artwork: "avatar", title: "Avatar" },
         "A Song of Ice and Fire": { artwork: "westeros", title: "Westeros" },
-        "Lord of the Rings": { artwork: "middle-earth", title: "Middle-earth" }
+        "Lord of the Rings": { artwork: "middle-earth", title: "Middle-earth" },
+        "One Piece": { artwork: "one-piece", title: "One Piece" }
     })
     readonly property var shown: {
         const query = hallSearch.text.trim().toLowerCase()

@@ -1,5 +1,6 @@
 // Fixed-height, direct-entry tile for the Hall of Universes.
 import QtQuick
+import "HallArtwork.js" as HallArtwork
 
 Item {
     id: bar
@@ -16,6 +17,9 @@ Item {
 
     readonly property bool compact: width < 550
     readonly property bool reducedMotion: !!(Window.window && Window.window["reducedMotion"] === true)
+    readonly property var artworkUrls: artRequested && spine !== ""
+                                       ? HallArtwork.urls(spine, typeof Content !== "undefined" ? Content : null)
+                                       : ({})
     readonly property bool spineArtReady: spineArt.status === Loader.Ready && spineArt.item.ready
     Accessible.role: Accessible.Button
     Accessible.name: String(entry.name || "")
@@ -94,15 +98,17 @@ Item {
                 case "avatar": return avatarSpine
                 case "westeros": return westerosSpine
                 case "middle-earth": return middleEarthSpine
+                case "one-piece": return onePieceSpine
                 default: return null
                 }
             }
         }
     }
 
-    Component { id: avatarSpine; AvatarHallArt { compact: bar.compact } }
-    Component { id: westerosSpine; WesterosHallArt { compact: bar.compact } }
-    Component { id: middleEarthSpine; MiddleEarthHallArt { compact: bar.compact } }
+    Component { id: avatarSpine; AvatarHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component { id: westerosSpine; WesterosHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component { id: middleEarthSpine; MiddleEarthHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component { id: onePieceSpine; OnePieceHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
 
     MouseArea {
         anchors.fill: parent

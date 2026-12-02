@@ -5,6 +5,7 @@ Item {
     objectName: "middleEarthHallArt"
 
     required property bool compact
+    required property var artworkUrls
     readonly property bool ready: cloth.status === BorderImage.Ready
                                   && monogram.status === Image.Ready
                                   && ring.status === Image.Ready
@@ -21,7 +22,8 @@ Item {
     BorderImage {
         id: cloth
         anchors.fill: parent
-        source: "../assets/universes/hall/middle-earth/cloth-spine.png"
+        source: art.artworkUrls["assets/universes/hall/middle-earth/cloth-spine.png"] || ""
+        asynchronous: true
         border { left: 13; top: 13; right: 13; bottom: 13 }
         horizontalTileMode: BorderImage.Repeat
     }
@@ -32,7 +34,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: art.compact ? 27 : 30
         height: width * 88 / 64
-        source: "../assets/universes/hall/middle-earth/tolkien-monogram.png"
+        source: art.artworkUrls["assets/universes/hall/middle-earth/tolkien-monogram.png"] || ""
+        asynchronous: true
         sourceSize: Qt.size(64, 88)
         fillMode: Image.PreserveAspectFit
     }
@@ -61,7 +64,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: art.compact ? 40 : 46
         height: width * 124 / 100
-        source: "../assets/universes/hall/middle-earth/ring-and-eye.png"
+        source: art.artworkUrls["assets/universes/hall/middle-earth/ring-and-eye.png"] || ""
+        asynchronous: true
         sourceSize: Qt.size(100, 124)
         fillMode: Image.PreserveAspectFit
     }

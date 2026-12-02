@@ -1,0 +1,47 @@
+.pragma library
+
+const origin = "https://colosseum-universe-art.colosseum-watchparty-relay.workers.dev"
+// Worker assets are immutable. Keep these filenames paired with the publisher's manifest keys.
+const publishedAssets = {
+    "avatar": {
+        "case-compact.webp": "d9dfa285bb969dd0160a0324c9afb6a89cabeac6cfac94995b8c5506c4afd6d2.webp",
+        "case.webp": "c6d29aa7da060490634502e0b0bb213afbe7ce9e0910f4b288ad84a29a72bcb0.webp",
+        "elements-and-lotus.webp": "8e442b91765217ded89484aa18710e4e6bf819820ef8ead32bb13ed816a1042b.webp",
+        "nickelodeon.webp": "cfce4de9d73161c2c4ad7b63a09337247c62267eedc22da34f68b137b5501bbe.webp",
+        "wordmark.webp": "1ad55c6503e6346a9df0a7ff61e16e4106211ff606ea2e35d41f5e68d55c01f1.webp"
+    },
+    "middle-earth": {
+        "cloth-spine.png": "b724b7c564667e9c8f2b4241783c21b03cb23dc4fcff005fe911c6d2a41501ca.png",
+        "ring-and-eye.png": "c4bdefb1ca575e478541c659dfdea8a915700e74b627d85b54e14602e4e8f0b2.png",
+        "tolkien-monogram.png": "3ff4043100d09e026f49b661922fe56dd04d47ebfaad17f58a110648ec31ae55.png"
+    },
+    "westeros": {
+        "author.png": "175be3eced82e750c2807f1f3e283cf21c7efea161369d867e8f63252064b483.png",
+        "dragon.png": "17cf4b9c6d1dcca44dd28042fe5b222e9a2ff8ac4c297eb6c6852b01323caac3.png",
+        "paper.webp": "6f7791084ae98c182d1e1920bda28a38081419a916b17ccb3183edcee0ca2410.webp",
+        "publisher.png": "1fd24d930040a6bcf814a67f9fcd6fbffca1ed74890c3fd0c2c913d05a9db181.png",
+        "wordmark.png": "d73779b83aa665005615e9c89e42f17a26d9bd57bd3ec06f3538358f3c6fbc78.png"
+    },
+    "one-piece": {
+        "binding.webp": "8f87215ba88ad065098e2873514155bf013a3874c3813319ce1fd0ccf770fd53.webp",
+        "jump.webp": "a325ff843fff90505235be8d094557a049f2c07efa728fb4648dbaacb28216b8.webp",
+        "luffy.webp": "cbc3ca40732955249762186ddf71f3bf8a4e7dfa2efc5e64001304553d5a4c9c.webp",
+        "oda.webp": "c05bb03dff79fbaf4892efe8e14ba894413b576c40558602f8a0d05bb8120922.webp",
+        "odyssey.webp": "2b91981e2dc71cdf873612738f3b131d57001bac6a81418260e154b6cf275925.webp",
+        "viz.webp": "079333f738917098cf9c275fa7ffadff4afee4bdab425788bd2514b6ec269f1e.webp",
+        "wordmark.webp": "6b123afaf1d7cb7bffbacc497fdeb613078911cd3d8da4194d931a1838e655e0.webp"
+    }
+}
+
+function urls(franchise, content) {
+    const published = publishedAssets[franchise]
+    const resolved = {}
+    if (!published) return resolved
+    const hasArtworkIndex = content && typeof content.artworkUrl === "function" && content.artworkGeneration > 0
+    for (const file in published) {
+        const key = "assets/universes/hall/" + franchise + "/" + file
+        const managed = hasArtworkIndex ? content.artworkUrl(key) : ""
+        resolved[key] = managed || origin + "/assets/content/" + published[file]
+    }
+    return resolved
+}

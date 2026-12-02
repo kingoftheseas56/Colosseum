@@ -102,9 +102,10 @@ Item {
         }
         function test_spineArtworkResizesWithinTheTile_data() {
             return [
-                { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt" },
-                { tag: "Westeros", name: "A Song of Ice and Fire", artName: "westerosHallArt" },
-                { tag: "Middle-earth", name: "Lord of the Rings", artName: "middleEarthHallArt" }
+                { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
+                { tag: "Westeros", name: "A Song of Ice and Fire", artName: "westerosHallArt", count: 5, page: "wizarding" },
+                { tag: "Middle-earth", name: "Lord of the Rings", artName: "middleEarthHallArt", count: 3, page: "wizarding" },
+                { tag: "One Piece", name: "One Piece", artName: "onePieceHallArt", count: 7, page: "animeUniverse" }
             ]
         }
         function test_spineArtworkResizesWithinTheTile(data) {
@@ -117,21 +118,24 @@ Item {
 
             const row = findChild(world, "universesLedger").children[0]
             revealRow(row)
-            tryVerify(() => row.spineArtReady)
+            tryVerify(() => findChild(row, data.artName) !== null)
             const art = findChild(row, data.artName)
             const title = findChild(row, "universeLedgerName")
-            verify(art.visible)
             verify(!art.compact)
-            verify(!title.visible)
+            const urls = Object.values(art.artworkUrls)
+            compare(urls.length, data.count)
+            verify(urls.every(url => /^https:\/\/[^/]+\/assets\/content\/[a-f0-9]{64}\.(png|webp)$/.test(url)))
+            art.artworkUrls = ({})
+            tryVerify(() => !row.spineArtReady && title.visible)
             compare(row.Accessible.name, data.name)
 
             host.width = 420
-            tryVerify(() => art.compact && art.visible && row.spineArtReady)
+            tryCompare(art, "compact", true)
             compare(row.height, 64)
             mouseClick(row, row.width / 2, row.height / 2)
             compare(opened.count, 1)
             compare(opened.signalArguments[0][0].name, data.name)
-            compare(opened.signalArguments[0][0].page, "wizarding")
+            compare(opened.signalArguments[0][0].page, data.page)
         }
         function test_searchFiltersAndOpensMatchingUniverse() {
             const search = findChild(world, "universesSearch")
