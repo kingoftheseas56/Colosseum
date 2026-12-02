@@ -4,18 +4,19 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
-function evaluateModule(file) {
+function evaluateModule(file, imports = {}) {
   const source = fs.readFileSync(path.join(root, 'qml', file), 'utf8');
-  const context = { ContentApi: { register() {}, document() { return {}; }, asset(value) { return value; } } };
+  const context = { ContentApi: { register() {}, document() { return {}; }, asset(value) { return value; } }, ...imports };
   vm.createContext(context);
   vm.runInContext(source.replace(/^\.(?:pragma|import).*$/gm, ''), context, { filename: file });
   return context;
 }
-function readModule(file) {
-  const context = evaluateModule(file);
+function readModule(file, imports = {}) {
+  const context = evaluateModule(file, imports);
   const data = {};
   for (const key of Object.keys(context)) {
-    if (key !== 'ContentApi' && !key.startsWith('_') && typeof context[key] !== 'function') data[key] = context[key];
+    if (key !== 'ContentApi' && !Object.hasOwn(imports, key) && !key.startsWith('_')
+      && typeof context[key] !== 'function') data[key] = context[key];
   }
   return JSON.parse(JSON.stringify(data, (_key, value) =>
     Object.prototype.toString.call(value) === '[object RegExp]'

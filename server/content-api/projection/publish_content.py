@@ -12,6 +12,7 @@ import subprocess
 import shutil
 import re
 from io import BytesIO
+from urllib.parse import urlsplit
 
 
 def delivery_copy(path, max_size=1920):
@@ -28,7 +29,10 @@ def delivery_copy(path, max_size=1920):
         atlas = any(word in path.stem.lower() for word in ("atlas", "map"))
         transparent = image.getchannel("A").getextrema()[0] < 255
         badge = "badge" in path.stem.lower() or any(part in ("badges", "marks") or part.endswith("markers") for part in path.parts)
-        lossless = atlas or (transparent and (badge or max(image.size) <= 512))
+        # Material channels are data as well as color. A lossy encoding changes surface
+        # normals and roughness even when the result looks similar as a 2D image.
+        material = path.parent.name == "library" and path.stem.startswith("walnut_")
+        lossless = atlas or material or (transparent and (badge or max(image.size) <= 512))
         if not lossless:
             image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
             if not transparent:
@@ -166,11 +170,238 @@ def build(native_source, output, starter=None, previous=None):
             "deliveredArtworkBytes": sum(asset["bytes"] for asset in assets.values()), "retainedArtworkFiles": retained}
 
 
+def exact_provider_url(entry, mapping):
+    provenance = entry.get("provenance") or {}
+    # Only promote an original's recorded source when the reviewed artwork still
+    # matches its digest. The identity and visual role must also match.
+    if not provenance.get("recordedSha256") or provenance["recordedSha256"] != mapping["sourceSha256"]:
+        return ""
+    for candidate in provenance["urls"]:
+        url = urlsplit(candidate)
+        if url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment:
+            continue
+        host = url.hostname
+        for reference in entry["referencedBy"]:
+            identity = reference["identity"]
+            role = reference["role"]
+            if host == "c.bookwalker.jp" and role == "cover" and ".volumes." in reference.get("fieldPath", ""):
+                if identity.get("malId") and identity.get("requestedVolumeNumber") and url.path.endswith(".jpg"):
+                    return candidate
+            if host.endswith(".mzstatic.com") and role in ("cover", "shelfCover"):
+                if identity.get("appleId") or (identity.get("ratingSource") == "Apple Books"
+                                              and str(identity.get("id", "")).isdigit()):
+                    return candidate
+            if host in ("images.metahub.space", "live.metahub.space") and not identity.get("requestedSeason"):
+                visual_kind = "poster" if role == "cover" else "background" if role in ("art", "backdrop") else ""
+                title = identity.get("seriesId") or identity.get("id") or ""
+                if visual_kind and re.fullmatch(r"tt[0-9]{7,}", str(title)) and re.fullmatch(
+                        "/" + visual_kind + r"/(?:small|medium|large)/" + str(title) + r"/img", url.path):
+                    return candidate
+    return ""
+
+
+def intrinsic_artwork_groups(key):
+    """Account for artwork referenced by scene bindings and path prefixes."""
+    folders = {
+        "dcau/": "DC Animated Universe",
+        "information/": "@universes",
+        "library/": "@library",
+        "marks/": "@universes",
+        "one-piece/": "One Piece",
+        "wizarding-world/": "Harry Potter",
+    }
+    for folder, group in folders.items():
+        if key.startswith("assets/universes/" + folder):
+            yield group
+    if key in ("assets/universes/wizarding-world/cinema-wall.png",
+               "assets/universes/wizarding-world/cinema-wall-compact.png"):
+        yield from ("Attack on Titan", "Avatar: The Last Airbender", "DC Animated Universe", "Dexter")
+
+
+def merge_artwork_baseline(baseline, output, assets, external, groups):
+    """Preserve the visible mappings and immutable bytes of an asset-only publication."""
+    baseline = Path(baseline).resolve(strict=True)
+    manifest = json.loads((baseline / "manifest.json").read_bytes())
+    if manifest.get("schemaVersion") != 1 or any(
+            not isinstance(manifest.get(field), dict) for field in ("assets", "external", "groups")):
+        raise ValueError("Unsupported existing artwork manifest")
+
+    for name, staged in (("assets", assets), ("external", external)):
+        for key, published in manifest[name].items():
+            if key in staged and staged[key] != published:
+                raise ValueError("Existing artwork mapping changed: " + key)
+    retained = retain_immutable_artwork(baseline, output)
+    files = {entry["path"]: entry for entry in retained["entries"]}
+    for name, staged in (("assets", assets), ("external", external)):
+        for key, published in manifest[name].items():
+            delivery = files.get(published["path"])
+            if not delivery or delivery["sha256"] != published["sha256"] or delivery["bytes"] != published["bytes"]:
+                raise ValueError("Existing artwork manifest is missing verified bytes: " + key)
+            staged[key] = published
+    for world, keys in manifest["groups"].items():
+        if not isinstance(keys, list) or any(key not in assets and key not in external for key in keys):
+            raise ValueError("Existing artwork group contains an unknown key: " + world)
+        groups.setdefault(world, set()).update(keys)
+    return retained["copiedFiles"]
+
+
+def stage_universe_artwork(content_stage, inventory_path, output, previous=None, external_evidence=None,
+                           supplemental_evidence=None, add_to=None):
+    """Stage an asset-only graph from already encoded and inventoried artwork."""
+    content_stage = Path(content_stage).resolve(strict=True)
+    output = Path(output).resolve()
+    if output.exists():
+        raise ValueError("Use a fresh output directory")
+    content_manifest = json.loads((content_stage / "internal/content/manifest.json").read_bytes())
+    inventory = json.loads(Path(inventory_path).read_bytes())
+    if inventory.get("schemaVersion") != 1:
+        raise ValueError("Unsupported artwork inventory")
+
+    assets, groups = {}, {}
+    for key, entry in sorted(inventory["assets"].items()):
+        if not key.startswith("assets/universes/") or ".." in key.split("/") or "\\" in key:
+            raise ValueError("Invalid universe artwork key")
+        if entry["hosted"]["status"] != "verified":
+            raise ValueError("Artwork inventory lacks verified delivery: " + key)
+        mapping = content_manifest["assets"][key]
+        if entry["hosted"]["path"] != mapping["path"] or entry["hosted"]["bytes"] != mapping["bytes"]:
+            raise ValueError("Artwork inventory differs from delivery manifest: " + key)
+        remote = mapping["path"]
+        if not re.fullmatch(r"/assets/content/[a-f0-9]{64}\.[a-z0-9]+", remote):
+            raise ValueError("Invalid immutable asset path")
+        source = (content_stage / remote.lstrip("/")).resolve(strict=True)
+        if not source.is_relative_to(content_stage / "assets/content"):
+            raise ValueError("Artwork source outside content stage")
+        data = source.read_bytes()
+        if len(data) != mapping["bytes"] or len(data) > 25 * 1024 * 1024 or (
+                hashlib.sha256(data).hexdigest() != source.stem or source.stem != mapping["sha256"]):
+            raise ValueError("Artwork delivery changed: " + key)
+        target = output / remote.lstrip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            target.write_bytes(data)
+        primary = exact_provider_url(entry, mapping)
+        assets[key] = {**mapping, "primaryUrl": primary} if primary else mapping
+        for reference in entry["referencedBy"]:
+            world = reference.get("world")
+            if world:
+                groups.setdefault(world, set()).add(key)
+            if reference.get("source") == "universes-roster" and reference.get("role") in ("banner", "logo"):
+                groups.setdefault("@universes", set()).add(key)
+        for world in intrinsic_artwork_groups(key):
+            groups.setdefault(world, set()).add(key)
+    if not assets:
+        raise ValueError("No universe artwork")
+
+    external = {}
+    references = inventory.get("externalReferences", [])
+    if external_evidence:
+        evidence_file = Path(external_evidence).resolve(strict=True)
+        evidence = json.loads(evidence_file.read_bytes())
+        sources = {row["url"]: row for row in evidence["external"] if row.get("status") == "decoded"}
+        for reference in references:
+            url = reference["url"]
+            if url not in sources:
+                continue
+            if url not in external:
+                external[url] = stage_external_artwork(evidence_file.parent, output, sources[url])
+            world = reference.get("world")
+            if world:
+                groups.setdefault(world, set()).add(url)
+            if reference.get("source") == "universes-roster" and reference.get("role") in ("banner", "logo"):
+                groups.setdefault("@universes", set()).add(url)
+
+    supplements = 0
+    if supplemental_evidence:
+        evidence_file = Path(supplemental_evidence).resolve(strict=True)
+        for row in json.loads(evidence_file.read_bytes()):
+            key = row["key"]
+            identity = row["catalogueIdentity"]
+            apple = str(identity.get("appleId", ""))
+            mal = str(identity.get("malId", ""))
+            volume = str(identity.get("volumeNumber", ""))
+            imdb = str(identity.get("imdbId", ""))
+            post = str(identity.get("getComicsPostId", ""))
+            series = str(identity.get("gcdSeriesId", ""))
+            valid_key = (apple.isdigit() and key == f"assets/universes/catalogue/apple-books/{apple}.jpg"
+                         or mal.isdigit() and volume.isdigit()
+                         and key == f"assets/universes/catalogue/mal/{mal}/volume-{volume}.jpg"
+                         or re.fullmatch(r"tt[0-9]{7,}", imdb)
+                         and key == f"assets/universes/catalogue/cinemeta/{imdb}.jpg"
+                         or post.isdigit() and key == f"assets/universes/catalogue/getcomics/posts-{post}.jpg"
+                         or series.isdigit() and key == f"assets/universes/catalogue/gcd/series-{series}.jpg")
+            primary = urlsplit(row["primaryUrl"])
+            source = urlsplit(row["source"])
+            if not valid_key or key in assets or not row["world"] or any(
+                    url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment
+                    for url in (primary, source)):
+                raise ValueError("Invalid supplemental artwork identity")
+            assets[key] = {**stage_external_artwork(evidence_file.parent, output, row),
+                           "primaryUrl": row["primaryUrl"], "catalogueIdentity": identity}
+            groups.setdefault(row["world"], set()).add(key)
+            supplements += 1
+
+    retained = retain_immutable_artwork(previous, output)["copiedFiles"] if previous else 0
+    if add_to:
+        retained += merge_artwork_baseline(add_to, output, assets, external, groups)
+    # The order from the live manifest and the order from the inventory must not change the revision.
+    assets = dict(sorted(assets.items()))
+    external = dict(sorted(external.items()))
+    manifest = {"schemaVersion": 1, "assets": assets, "external": external,
+                "groups": {world: sorted(keys) for world, keys in sorted(groups.items())}}
+    manifest["revision"] = hashlib.sha256(encode(manifest).encode()).hexdigest()
+    headers = ("/manifest.json\n  Cache-Control: no-cache\n"
+               "/assets/content/*\n  Cache-Control: public, max-age=31536000, immutable\n"
+               "  X-Content-Type-Options: nosniff\n")
+    (output / "_headers").write_text(headers, encoding="utf8")
+    files = [file for file in output.rglob("*") if file.is_file()]
+    if len(files) + 1 > 20000:
+        raise ValueError("Too many free static asset files")
+    payload = encode(manifest).encode("utf8")
+    if len(payload) > 4 * 1024 * 1024:
+        raise ValueError("Artwork manifest exceeds the client size limit")
+    # Write the current pointer after all referenced bytes have passed validation.
+    (output / "manifest.json").write_bytes(payload)
+    return {"revision": manifest["revision"], "files": len(files) + 1,
+            "bytes": sum(file.stat().st_size for file in files) + len(payload),
+            "assetMappings": len(assets), "groups": len(groups), "manifestBytes": len(payload),
+            "exactProviderArtwork": sum("primaryUrl" in value for value in assets.values()),
+            "retainedArtworkFiles": retained,
+            "qualifiedExternalObjects": len(external), "supplementalArtworkObjects": supplements,
+            "unqualifiedExternalReferences": inventory["summary"]["externalReferences"] -
+            sum(reference["url"] in external for reference in references),
+            "blankCoverFields": inventory["summary"]["blankCoverFields"]}
+
+
+def stage_external_artwork(evidence_root, output, row):
+    sha256 = row["sha256"]
+    if not re.fullmatch(r"[a-f0-9]{64}", sha256) or not re.fullmatch(
+            sha256 + r"\.(?:avif|bmp|gif|ico|jpg|png|svg|webp)", row["path"]):
+        raise ValueError("Invalid verified provider artwork pathname")
+    source = (evidence_root / row["path"]).resolve(strict=True)
+    if source.parent != evidence_root:
+        raise ValueError("Provider artwork outside evidence root")
+    data = source.read_bytes()
+    if len(data) != row["bytes"] or len(data) > 25 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError("Provider artwork bytes do not match evidence")
+    remote = "/assets/content/" + source.name
+    target = output / remote.lstrip("/")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        target.write_bytes(data)
+    return {"path": remote, "sha256": sha256, "bytes": len(data)}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--native-source")
     parser.add_argument("--output", required=True)
     parser.add_argument("--starter")
+    parser.add_argument("--verified-content-stage")
+    parser.add_argument("--artwork-inventory")
+    parser.add_argument("--external-artwork-evidence")
+    parser.add_argument("--supplemental-artwork-evidence")
+    parser.add_argument("--add-artwork-to", help="Preserve every mapping, group, and immutable object from this artwork root")
     parser.add_argument("--retain-assets-from", help="Previous publication root whose immutable artwork URLs remain valid")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--retain-only", action="store_true")
@@ -180,6 +411,12 @@ if __name__ == "__main__":
         if not args.retain_assets_from:
             parser.error("--retain-assets-from is required for retention")
         print(encode(retain_immutable_artwork(args.retain_assets_from, args.output, args.verify_retained)))
+    elif args.verified_content_stage or args.artwork_inventory or args.add_artwork_to:
+        if not args.verified_content_stage or not args.artwork_inventory:
+            parser.error("--verified-content-stage and --artwork-inventory are both required")
+        print(encode(stage_universe_artwork(args.verified_content_stage, args.artwork_inventory,
+                                           args.output, args.retain_assets_from, args.external_artwork_evidence,
+                                           args.supplemental_artwork_evidence, args.add_artwork_to)))
     else:
         if not args.native_source:
             parser.error("--native-source is required to build content")

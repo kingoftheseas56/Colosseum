@@ -549,7 +549,9 @@ FocusScope {
                             id: arcPoster
                             objectName: "paradiseArcPoster"
                             anchors.fill: parent
-                            source: root.selectedRoute ? root.selectedRoute.posterSource : ""
+                            source: root.selectedRoute ? UniverseContent.visual(
+                                    root.selectedRoute.posterSource,
+                                    typeof Content !== "undefined" ? Content : null) : ""
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: true
@@ -558,7 +560,10 @@ FocusScope {
                             sourceSize.width: 148
                             sourceSize.height: 192
                             opacity: status === Image.Ready && !root.selectedPosterFailed ? 1 : 0
-                            onStatusChanged: if (status === Image.Error) root.selectedPosterFailed = true
+                            onStatusChanged: {
+                                if (status === Image.Error || status === Image.Ready)
+                                    root.selectedPosterFailed = status === Image.Error
+                            }
                         }
                         ParadiseLandform {
                             objectName: "paradisePosterFallback"

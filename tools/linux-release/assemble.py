@@ -95,6 +95,11 @@ def main():
     for name in ('qml','assets','resources','data'):shutil.copytree(src/name,out/name,symlinks=False)
     spec=importlib.util.spec_from_file_location('stage_api_content',src/'scripts/stage_api_content.py')
     staging=importlib.util.module_from_spec(spec);spec.loader.exec_module(staging)
+    universe_art_manifest = os.environ.get('COLOSSEUM_UNIVERSE_ART_MANIFEST')
+    if universe_art_manifest:
+        universe_art_staging = staging.prune_universe_art(
+            out, universe_art_manifest, staging.configured_artwork_origin(build/'CMakeCache.txt'), apply=True)
+        print(json.dumps({'universe_art_staging': universe_art_staging}))
     content_staging=staging.stage_api_content(out,apply=True)
     for name in ('qml','plugins','resources','translations'):
         if (qt/name).exists():shutil.copytree(qt/name,out/'usr'/name,symlinks=False,ignore=shutil.ignore_patterns('*.o','*.obj','objects-*','*.a','*.debug','*.prl','*.la','*.cmake','*.pdb'))

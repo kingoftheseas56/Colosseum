@@ -87,6 +87,37 @@ Item {
     readonly property bool sideDetail: grid.cols > 0 && grid.cols <= 4 && !compact
 
     // ---- identity: loader pushes rebuild every item, so selection is held by key ----
+    function visual(path) {
+        return UniverseContent.visual(path, root.contentStore)
+    }
+
+    function itemCover(item) {
+        if (item.cover) return visual(item.cover)
+        const apple = String(item.apple || (item.medium === "book" ? item.id : "") || "")
+        const identity = String(item.id || "")
+        if (/^\d+$/.test(apple))
+            return UniverseContent.visual("assets/universes/catalogue/apple-books/" + apple + ".jpg",
+                                          root.contentStore, "")
+        if ((item.medium === "movie" || item.medium === "series") && !item.requestedSeason
+                && !item.season && /^tt\d{7,}$/.test(identity))
+            return UniverseContent.visual("assets/universes/catalogue/cinemeta/" + identity + ".jpg",
+                                          root.contentStore, "")
+        if (item.medium === "comic") {
+            const posts = /^gc:posts:([1-9]\d*)$/.exec(identity)
+            const series = /^gcd:([1-9]\d*)$/.exec(identity)
+            if (posts)
+                return UniverseContent.visual("assets/universes/catalogue/getcomics/posts-" + posts[1] + ".jpg",
+                                              root.contentStore, "")
+            const catalogueUrl = String(item.catalogueUrl || "").replace(/\/$/, "")
+            const gcdId = String(item.gcdId || "")
+            if (series && (!gcdId || gcdId === series[1])
+                    && (catalogueUrl ? catalogueUrl.endsWith("/series/" + series[1]) : gcdId === series[1]))
+                return UniverseContent.visual("assets/universes/catalogue/gcd/series-" + series[1] + ".jpg",
+                                              root.contentStore, "")
+        }
+        return ""
+    }
+
     function keyOf(item) {
         if (!item) return ""
         if (item.key && (item.medium === "audiobook" || item.medium === "music")) return item.key
@@ -433,7 +464,7 @@ Item {
         Image {
             id: worldWallpaper
             anchors.fill: parent
-            source: root.guide.wallpaper || root.uni.banner
+            source: root.visual(root.guide.wallpaper || root.uni.banner)
             asynchronous: true; cache: true
             fillMode: Image.PreserveAspectCrop
         }
@@ -863,7 +894,7 @@ Item {
                     border.color: sagaComicsKey.interactionActive ? root.goldEdge : Qt.rgba(0.97, 0.97, 0.96, 0.10)
                     Image {
                         anchors.fill: parent
-                        source: root.uni.comics ? root.uni.banner : ""
+                        source: root.uni.comics ? root.visual(root.uni.banner) : ""
                         asynchronous: true; cache: true
                         fillMode: Image.PreserveAspectCrop
                         opacity: status === Image.Ready ? (sagaComicsKey.interactionActive ? 0.5 : 0.28) : 0
@@ -968,7 +999,7 @@ Item {
                             border.width: 1; border.color: Qt.rgba(0.97, 0.97, 0.96, 0.12)
                             Image {
                                 anchors.fill: parent; anchors.margins: 1
-                                source: still.modelData.art
+                                source: root.visual(still.modelData.art)
                                 asynchronous: true; cache: true
                                 sourceSize.width: 640
                                 fillMode: Image.PreserveAspectCrop
@@ -1082,7 +1113,7 @@ Item {
                             border.color: siblingKey.interactionActive ? root.goldEdge : Qt.rgba(0.97, 0.97, 0.96, 0.12)
                             Image {
                                 anchors.fill: parent; anchors.margins: 1
-                                source: Qt.resolvedUrl(sibling.modelData.wallpaper)
+                                source: sibling.modelData.wallpaper ? root.visual(Qt.resolvedUrl(sibling.modelData.wallpaper)) : ""
                                 asynchronous: true; cache: true
                                 sourceSize.width: 640
                                 fillMode: Image.PreserveAspectCrop
@@ -1325,7 +1356,7 @@ Item {
             Image {
                 id: art
                 anchors.fill: parent
-                source: tile.item ? ((tile.banner ? tile.item.art : tile.item.cover) || "") : ""
+                source: tile.item ? (tile.banner ? root.visual(tile.item.art) : root.itemCover(tile.item)) : ""
                 asynchronous: true; cache: true
                 sourceSize.width: tile.banner ? 1280 : 400
                 fillMode: tile.banner ? Image.PreserveAspectCrop : Image.PreserveAspectFit
@@ -1348,7 +1379,7 @@ Item {
                 x: 18; height: 46; width: Math.min(parent.width * 0.46, 260)
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 18
                 source: tile.banner && tile.item && tile.item.id
-                        ? "https://live.metahub.space/logo/medium/" + tile.item.id + "/img" : ""
+                        ? root.visual("https://live.metahub.space/logo/medium/" + tile.item.id + "/img") : ""
                 asynchronous: true; cache: true
                 fillMode: Image.PreserveAspectFit
                 horizontalAlignment: Image.AlignLeft; verticalAlignment: Image.AlignBottom

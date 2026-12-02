@@ -115,6 +115,39 @@ Item {
         })
         return out
     }
+    function visual(path) {
+        return UniverseContent.visual(path, typeof Content !== "undefined" ? Content : null)
+    }
+
+    function itemCover(item, fallback) {
+        const source = item.cover || fallback || ""
+        if (item.cover) return visual(source)
+        const store = typeof Content !== "undefined" ? Content : null
+        const apple = String(item.apple || "")
+        const identity = String(item.id || "")
+        if (item.medium === "book" && /^\d+$/.test(apple))
+            return UniverseContent.visual("assets/universes/catalogue/apple-books/" + apple + ".jpg",
+                                          store, visual(source))
+        if ((item.medium === "movie" || item.medium === "series") && !item.requestedSeason
+                && !item.season && /^tt\d{7,}$/.test(identity))
+            return UniverseContent.visual("assets/universes/catalogue/cinemeta/" + identity + ".jpg",
+                                          store, visual(source))
+        if (item.medium === "comic") {
+            const posts = /^gc:posts:([1-9]\d*)$/.exec(identity)
+            const series = /^gcd:([1-9]\d*)$/.exec(identity)
+            if (posts)
+                return UniverseContent.visual("assets/universes/catalogue/getcomics/posts-" + posts[1] + ".jpg",
+                                              store, visual(source))
+            const catalogueUrl = String(item.catalogueUrl || "").replace(/\/$/, "")
+            const gcdId = String(item.gcdId || "")
+            if (series && (!gcdId || gcdId === series[1])
+                    && (catalogueUrl ? catalogueUrl.endsWith("/series/" + series[1]) : gcdId === series[1]))
+                return UniverseContent.visual("assets/universes/catalogue/gcd/series-" + series[1] + ".jpg",
+                                              store, visual(source))
+        }
+        return visual(source)
+    }
+
     function isManga(item) { return !!item && item.medium === "manga" }
     function isComic(item) { return !!item && item.medium === "comic" }
     function isBook(item) { return !!item && item.medium === "book" }
@@ -360,7 +393,7 @@ Item {
                 fillMode: Image.PreserveAspectCrop; cache: true }
         Image {
             anchors.fill: parent
-            source: root.uni.wallpaper || root.uni.banner
+            source: root.visual(root.uni.wallpaper || root.uni.banner)
             asynchronous: true; cache: true
             fillMode: Image.PreserveAspectCrop
         }
@@ -560,7 +593,8 @@ Item {
                                 objectName: "shelvesGalleryArt_" + index
                                 property string readySource: ""
                                 onStatusChanged: if (status === Image.Ready) readySource = String(source)
-                                source: still.requested && (root.visible || readySource === String(still.modelData.art)) ? still.modelData.art : ""
+                                readonly property string artworkSource: still.requested ? root.visual(still.modelData.art) : ""
+                                source: root.visible || readySource === artworkSource ? artworkSource : ""
                                 asynchronous: true; cache: true
                                 sourceSize.width: 640
                                 fillMode: Image.PreserveAspectCrop
@@ -637,7 +671,7 @@ Item {
                             border.color: siblingKey.interactionActive ? root.goldEdge : Qt.rgba(0.97, 0.97, 0.96, 0.12)
                             Image {
                                 anchors.fill: parent; anchors.margins: 1
-                                source: sibling.modelData.wallpaper || sibling.modelData.banner || ""
+                                source: root.visual(sibling.modelData.wallpaper || sibling.modelData.banner)
                                 asynchronous: true; cache: true
                                 sourceSize.width: 640
                                 fillMode: Image.PreserveAspectCrop
@@ -1288,7 +1322,8 @@ Item {
                                 anchors.fill: parent; anchors.margins: 1
                                 property string readySource: ""
                                 onStatusChanged: if (status === Image.Ready) readySource = String(source)
-                                source: line.imageRequested && (root.visible || readySource === String(line.modelData.cover || "")) ? (line.modelData.cover || "") : ""
+                                readonly property string artworkSource: line.imageRequested ? root.itemCover(line.modelData) : ""
+                                source: root.visible || readySource === artworkSource ? artworkSource : ""
                                 asynchronous: true; cache: true
                                 sourceSize.width: 160
                                 fillMode: Image.PreserveAspectCrop
@@ -1452,7 +1487,9 @@ Item {
                 anchors.fill: parent
                 property string readySource: ""
                 onStatusChanged: if (status === Image.Ready) readySource = String(source)
-                source: tile.imageRequested && tile.item && (root.visible || readySource === String(tile.item.cover || tile.resolvedCover || "")) ? (tile.item.cover || tile.resolvedCover || "") : ""
+                readonly property string artworkSource: tile.imageRequested && tile.item
+                    ? root.itemCover(tile.item, tile.resolvedCover) : ""
+                source: root.visible || readySource === artworkSource ? artworkSource : ""
                 asynchronous: true; cache: true
                 sourceSize.width: 400
                 fillMode: Image.PreserveAspectCrop

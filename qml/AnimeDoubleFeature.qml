@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "UniverseContentApi.js" as UniverseContent
 
 // A two-film "double feature" bill in a display case, for a franchise's live-action pair
 // (from the reviewed Attack on Titan pass). Opt-in labels also allow a mixed-media bill.
@@ -12,7 +13,8 @@ Column {
     property string footerText: qsTr("TWO FILMS.  BACK TO BACK.")
     property string banner: qsTr("THE 2015 JAPANESE LIVE-ACTION FILMS")
     property string tag: qsTr("JAPANESE LIVE ACTION  /  2015")
-    property url wall: "../assets/universes/wizarding-world/cinema-wall.png"
+    property url wall: UniverseContent.visual(Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png"),
+                                              typeof Content !== "undefined" ? Content : null)
     signal filmRequested(var film)
 
     spacing: 13

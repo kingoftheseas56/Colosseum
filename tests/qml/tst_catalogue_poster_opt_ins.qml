@@ -9,6 +9,7 @@ TestCase {
     when: windowShown
     Component { id: cardComponent; App.CataloguePosterCard { width: 148; height: 320 } }
     Component { id: gridComponent; App.CataloguePosterGrid { width: 800; height: 600 } }
+    QtObject { id: artworkIndex; property bool available: false }
     SignalSpy { id: activated; signalName: "activated" }
     SignalSpy { id: contextAction; signalName: "contextActionTriggered" }
     function cleanup() {
@@ -64,6 +65,19 @@ TestCase {
         const galleryHeight=grid.cellHeight
         grid.metadataExtraHeight=32
         compare(grid.cellHeight,galleryHeight+32)
+    }
+    function test_artworkUpdatesWithoutReplacingTheItem() {
+        const row = { title: "Exact volume", id: "volume-2", cover: "original.webp" }
+        const card = createTemporaryObject(cardComponent, testCase, { artworkEnabled: false })
+        card.item = row
+        card.artworkResolver = (entry, candidates) => artworkIndex.available
+            ? ["image://universe-art/" + entry.id].concat(candidates) : candidates
+        compare(card.coverCandidates[0], "original.webp")
+        artworkIndex.available = true
+        tryVerify(() => card.coverCandidates[0] === "image://universe-art/volume-2")
+        compare(card.coverCandidates[1], "original.webp")
+        verify(card.item === row)
+        artworkIndex.available = false
     }
     function test_subtitleHugsRenderedTitle_data() {
         return [{tag:"one-line",title:"Title"},

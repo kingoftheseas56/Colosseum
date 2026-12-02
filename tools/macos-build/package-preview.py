@@ -371,6 +371,11 @@ def package(receipt_path, output):
         raise RuntimeError('Refusing to overwrite staged application')
     run('ditto', original, app)
     runtime = stage_runtime(source, app)
+    universe_art_manifest = os.environ.get('COLOSSEUM_UNIVERSE_ART_MANIFEST')
+    if universe_art_manifest:
+        run('python3', source / 'scripts/stage_api_content.py', '--stage', runtime, '--apply',
+            '--universe-art-manifest', universe_art_manifest, '--build-cache',
+            Path(receipt['build']) / 'CMakeCache.txt')
     info_path = app / 'Contents/Info.plist'
     with info_path.open('rb') as stream:
         info = plistlib.load(stream)

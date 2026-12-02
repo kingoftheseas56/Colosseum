@@ -7,9 +7,17 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <memory>
+#include <utility>
 
 namespace {
+constexpr qint64 maxArtworkIndexBytes = 4 * 1024 * 1024;
+constexpr auto artworkProviderPrefix = "image://universe-art/";
+
 bool hash(const QString& value) {
     static const QRegularExpression expression(QStringLiteral("^[a-f0-9]{64}$"));
     return expression.match(value).hasMatch();
@@ -17,6 +25,24 @@ bool hash(const QString& value) {
 bool key(const QString& value) {
     static const QRegularExpression expression(QStringLiteral("^[a-z][a-z0-9-]{0,100}$"));
     return expression.match(value).hasMatch();
+}
+
+QString normalizedAssetPath(QString path) {
+    while (path.startsWith(QStringLiteral("../"))) path.remove(0, 3);
+    while (path.startsWith(QStringLiteral("./"))) path.remove(0, 2);
+    if (!path.startsWith(QStringLiteral("assets/")) || path.contains(QStringLiteral(".."))
+        || path.contains('\\') || path.contains('?') || path.contains('#')) return {};
+    return path;
+}
+
+QUrl installedAsset(const QString& path) {
+    if (path.isEmpty()) return {};
+    const auto root = QFileInfo(QDir::current().filePath(QStringLiteral("assets"))).canonicalFilePath();
+    const QFileInfo local(QDir::current().filePath(path));
+    const auto canonical = local.canonicalFilePath();
+    if (!root.isEmpty() && local.isFile() && canonical.startsWith(root + QLatin1Char('/')))
+        return QUrl::fromLocalFile(canonical);
+    return {};
 }
 }
 SourceContentStore::SourceContentStore(QObject* parent)
@@ -46,26 +72,14 @@ QVariantMap SourceContentStore::document(const QString& name) const {
 }
 QString SourceContentStore::assetUrl(const QString& relative) const {
     if (relative.startsWith(QStringLiteral("https://"))) return relative;
-    QString path = relative;
-    while (path.startsWith(QStringLiteral("../"))) path.remove(0, 3);
-    while (path.startsWith(QStringLiteral("./"))) path.remove(0, 2);
-    if (!path.startsWith(QStringLiteral("assets/")) || path.contains(QStringLiteral(".."))
-        || path.contains('\\') || path.contains('?') || path.contains('#')) return {};
-    const auto localUrl = [&path]() -> QString {
-        const auto root = QFileInfo(QDir::current().filePath(QStringLiteral("assets"))).canonicalFilePath();
-        const QFileInfo local(QDir::current().filePath(path));
-        const auto canonical = local.canonicalFilePath();
-        if (!root.isEmpty() && local.isFile() && canonical.startsWith(root + QLatin1Char('/')))
-            return QUrl::fromLocalFile(canonical).toString();
-        return {};
-    };
-    if (m_endpoint.isEmpty()) return localUrl();
+    const QString path = normalizedAssetPath(relative);
+    if (m_endpoint.isEmpty() || path.isEmpty()) return installedAsset(path).toString();
     const auto asset = m_manifest.value(QStringLiteral("assets")).toObject().value(path).toObject();
     const auto target = asset.value(QStringLiteral("path")).toString();
     // Published artwork is always served online. Artwork the publication does not
     // declare is never stripped from a package (stage_api_content.py), so shipped
     // files such as the default wallpaper still resolve from the installation.
-    if (target.isEmpty()) return localUrl();
+    if (target.isEmpty()) return installedAsset(path).toString();
     return m_endpoint.resolved(QUrl(target)).toString();
 }
 void SourceContentStore::refresh(const QString& name) {
@@ -149,6 +163,12 @@ bool SourceContentStore::install(const QJsonObject& bundle, bool commit) {
     const auto old = m_documents;
     m_manifest = manifest;
     m_documents = documents;
+    m_legacyArtworkKeys.clear();
+    for (auto it = assets.begin(); it != assets.end(); ++it) {
+        if (!it.key().startsWith(QLatin1String("assets/universes/"))) continue;
+        const auto path = it.value().toObject().value(QStringLiteral("path")).toString();
+        m_legacyArtworkKeys.insert(m_endpoint.resolved(QUrl(path)).toString(), it.key());
+    }
     ++m_generation;
     setError({});
     for (auto it = documents.begin(); it != documents.end(); ++it)
@@ -159,4 +179,225 @@ bool SourceContentStore::install(const QJsonObject& bundle, bool commit) {
 void SourceContentStore::synchronize() {
     const auto result = m_remote->read(QStringLiteral("bundle"), {}, QVariantMap()).toMap();
     if (!result.isEmpty() && !install(QJsonObject::fromVariantMap(result))) setError(QStringLiteral("CONTENT_INVALID"));
+}
+
+void SourceContentStore::configureArtwork(QNetworkAccessManager* network,
+                                          const QUrl& origin,
+                                          const QString& cacheRoot)
+{
+    if (m_artwork || !network || cacheRoot.isEmpty()) return;
+    const bool fixture = origin.scheme() == QLatin1String("http")
+        && origin.host() == QLatin1String("127.0.0.1") && origin.port() > 0;
+    if (!origin.isValid() || (origin.scheme() != QLatin1String("https") && !fixture)
+        || origin.host().isEmpty() || !origin.path().isEmpty() || !origin.userInfo().isEmpty()
+        || origin.hasQuery() || origin.hasFragment())
+        return;
+
+    const QString partition = QString::fromLatin1(QCryptographicHash::hash(
+        origin.toEncoded(), QCryptographicHash::Sha256).toHex());
+    const QDir directory(QDir(cacheRoot).filePath(partition));
+    if (!directory.exists() && !QDir().mkpath(directory.absolutePath())) return;
+    m_artworkNetwork = network;
+    m_artworkOrigin = origin;
+    m_artworkIndexPath = directory.filePath(QStringLiteral("manifest.json"));
+    m_artwork = new UniverseArtworkCache(this);
+    m_artwork->configure(network, directory.filePath(QStringLiteral("files")));
+    QFile index(m_artworkIndexPath);
+    if (index.open(QIODevice::ReadOnly) && index.size() <= maxArtworkIndexBytes)
+        installArtwork(index.readAll());
+}
+
+bool SourceContentStore::installArtwork(const QByteArray& bytes)
+{
+    QJsonParseError error;
+    const QJsonObject index = QJsonDocument::fromJson(bytes, &error).object();
+    if (error.error != QJsonParseError::NoError
+        || index.value(QStringLiteral("schemaVersion")).toInt() != 1
+        || !hash(index.value(QStringLiteral("revision")).toString()))
+        return false;
+
+    const QJsonObject assets = index.value(QStringLiteral("assets")).toObject();
+    if (assets.isEmpty() || assets.size() > 20000) return false;
+    static const QRegularExpression deliveryPath(
+        QStringLiteral("^/assets/content/([a-f0-9]{64})\\.[a-z0-9]+$"));
+    const QJsonObject external = index.value(QStringLiteral("external")).toObject();
+    if (assets.size() + external.size() > 20000) return false;
+    const auto validObject = [](const QJsonValue& entry) {
+        const auto metadata = entry.toObject();
+        const auto digest = deliveryPath.match(metadata.value(QStringLiteral("path")).toString());
+        const double size = metadata.value(QStringLiteral("bytes")).toDouble(-1);
+        const double sourceSize = metadata.value(QStringLiteral("sourceBytes")).toDouble(-1);
+        const auto sourceHash = metadata.value(QStringLiteral("sourceSha256")).toString();
+        const QUrl primary(metadata.value(QStringLiteral("primaryUrl")).toString());
+        if (metadata.contains(QStringLiteral("sourceBytes"))
+            && (sourceSize <= 0 || sourceSize > 25 * 1024 * 1024
+                || sourceSize != qint64(sourceSize) || !hash(sourceHash)))
+            return false;
+        if (!primary.isEmpty() && (!primary.isValid() || primary.scheme() != QLatin1String("https")
+            || primary.host().isEmpty() || !primary.userInfo().isEmpty() || primary.hasFragment()))
+            return false;
+        return digest.hasMatch()
+            && digest.captured(1) == metadata.value(QStringLiteral("sha256")).toString()
+            && size > 0 && size <= 25 * 1024 * 1024 && size == qint64(size);
+    };
+    for (auto it = assets.constBegin(); it != assets.constEnd(); ++it) {
+        const QString& key = it.key();
+        if (!key.startsWith(QStringLiteral("assets/universes/"))
+            || key.contains(QLatin1Char('\\')) || key.contains(QLatin1Char('?'))
+            || key.contains(QLatin1Char('#')) || key.contains(QStringLiteral(".."))
+            || !validObject(it.value()))
+            return false;
+    }
+    for (auto it = external.constBegin(); it != external.constEnd(); ++it) {
+        const QUrl key(it.key());
+        if (!key.isValid() || key.scheme() != QLatin1String("https") || key.host().isEmpty()
+            || !key.userInfo().isEmpty() || key.hasFragment() || !validObject(it.value()))
+            return false;
+    }
+
+    const QJsonObject groups = index.value(QStringLiteral("groups")).toObject();
+    for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
+        if (it.key().isEmpty() || !it.value().isArray()) return false;
+        for (const auto& key : it.value().toArray()) {
+            if (!key.isString() || (!assets.contains(key.toString()) && !external.contains(key.toString())))
+                return false;
+        }
+    }
+
+    const QString revision = index.value(QStringLiteral("revision")).toString();
+    if (m_artworkRevision == revision) return true;
+    m_artworkRevision = revision;
+    m_artworkAssets = assets;
+    m_externalArtwork = external;
+    m_artworkGroups = groups;
+    ++m_artworkGeneration;
+    emit artworkGenerationChanged();
+    for (const auto& world : std::as_const(m_openArtworkGroups))
+        primeArtworkGroup(world);
+    return true;
+}
+
+void SourceContentStore::warmUniverseArtwork(const QString& world)
+{
+    if (world.isEmpty() || m_artworkOrigin.isEmpty() || !m_artwork) return;
+    m_openArtworkGroups.insert(world);
+    primeArtworkGroup(world);
+    requestArtworkIndex();
+}
+
+void SourceContentStore::requestArtworkIndex()
+{
+    if (m_artworkRequested || !m_artworkNetwork ||
+        (m_artworkAttempt.isValid() && !m_artworkAttempt.hasExpired(10000))) return;
+
+    m_artworkAttempt.start();
+    m_artworkRequested = true;
+    QNetworkRequest request(m_artworkOrigin.resolved(QUrl(QStringLiteral("/manifest.json"))));
+    request.setTransferTimeout(10000);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+    auto* reply = m_artworkNetwork->get(request);
+
+    reply->setReadBufferSize(maxArtworkIndexBytes + 1);
+    const auto payload = std::make_shared<QByteArray>();
+    connect(reply, &QNetworkReply::readyRead, this, [reply, payload] {
+        payload->append(reply->read(maxArtworkIndexBytes + 1 - payload->size()));
+        if (payload->size() > maxArtworkIndexBytes) reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, payload] {
+        const auto success = reply->error() == QNetworkReply::NoError
+            && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200;
+        if (success && payload->size() <= maxArtworkIndexBytes)
+            payload->append(reply->read(maxArtworkIndexBytes + 1 - payload->size()));
+        reply->deleteLater();
+        if (!success || payload->size() > maxArtworkIndexBytes || !installArtwork(*payload)) {
+            m_artworkRequested = false;
+            return;
+        }
+        QSaveFile cached(m_artworkIndexPath);
+        if (cached.open(QIODevice::WriteOnly) && cached.write(*payload) == payload->size()) cached.commit();
+    });
+}
+
+QList<UniverseArtworkCache::Candidate> SourceContentStore::artworkCandidates(const QString& key) const
+{
+    const bool fromProvider = m_externalArtwork.contains(key);
+    const auto metadata = fromProvider ? m_externalArtwork.value(key).toObject()
+                                       : m_artworkAssets.value(key).toObject();
+    if (metadata.isEmpty()) return {};
+
+    QList<UniverseArtworkCache::Candidate> result;
+    // primaryUrl is emitted only for an exact provider role that passed projection
+    // qualification. Read failures are handled by moving to the immutable object.
+    const QUrl primary(fromProvider ? key : metadata.value(QStringLiteral("primaryUrl")).toString());
+    const auto pinnedHash = metadata.value(QStringLiteral("sha256")).toString().toLatin1();
+    const auto pinnedBytes = qint64(metadata.value(QStringLiteral("bytes")).toDouble());
+    const auto sourceHash = metadata.value(QStringLiteral("sourceSha256")).toString().toLatin1();
+    const auto sourceBytes = qint64(metadata.value(QStringLiteral("sourceBytes")).toDouble(-1));
+    if (!primary.isEmpty())
+        result.append({primary, sourceHash.isEmpty() ? pinnedHash : sourceHash,
+                       sourceBytes < 0 ? pinnedBytes : sourceBytes});
+    result.append({m_artworkOrigin.resolved(QUrl(metadata.value(QStringLiteral("path")).toString())),
+                   pinnedHash, pinnedBytes});
+    return result;
+}
+
+void SourceContentStore::primeArtworkGroup(const QString& world)
+{
+    for (const auto& item : m_artworkGroups.value(world).toArray())
+        m_artwork->resolve(artworkCandidates(item.toString()), {}, false);
+}
+
+QString SourceContentStore::artworkKey(const QString& source) const
+{
+    if (m_externalArtwork.contains(source)) return source;
+    const auto legacy = m_legacyArtworkKeys.constFind(source);
+    if (legacy != m_legacyArtworkKeys.cend()) return legacy.value();
+
+    QString path = normalizedAssetPath(source);
+    if (path.isEmpty()) {
+        const QUrl url(source);
+        if (url.isLocalFile()) {
+            const auto relative = QDir::current().relativeFilePath(url.toLocalFile());
+            if (relative.startsWith(QLatin1String("assets/universes/"))) path = normalizedAssetPath(relative);
+        }
+    }
+    return path.startsWith(QLatin1String("assets/universes/")) ? path : QString{};
+}
+
+QString SourceContentStore::artworkUrl(const QString& source)
+{
+    if (!m_artwork || source.isEmpty()) return {};
+    const QString key = artworkKey(source);
+    if (!m_artworkAssets.contains(key) && !m_externalArtwork.contains(key)) {
+        if (!key.isEmpty() || source.startsWith(QLatin1String("https://"))) requestArtworkIndex();
+        return {};
+    }
+    return QLatin1String(artworkProviderPrefix)
+        + QString::fromLatin1(key.toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))
+        + QLatin1Char('/') + m_artworkRevision;
+}
+
+QUrl SourceContentStore::artworkLocalFile(const QString& providerUrl) const
+{
+    const QLatin1String prefix(artworkProviderPrefix);
+    if (!m_artwork || !providerUrl.startsWith(prefix)) return {};
+    const auto encoded = providerUrl.sliced(prefix.size()).section(QLatin1Char('/'), 0, 0);
+    const auto key = QString::fromUtf8(QByteArray::fromBase64(encoded.toLatin1(), QByteArray::Base64UrlEncoding));
+    const auto candidates = artworkCandidates(key);
+    if (candidates.isEmpty()) return {};
+    const auto cached = m_artwork->cachedFile(candidates);
+    return cached.isEmpty() ? installedAsset(normalizedAssetPath(key)) : cached;
+}
+
+void SourceContentStore::resolveArtwork(const QString& key, UniverseArtworkCache::Completion complete)
+{
+    const auto candidates = artworkCandidates(key);
+    if (!m_artwork || candidates.isEmpty()) {
+        complete({});
+        return;
+    }
+    m_artwork->resolve(candidates, [key, complete = std::move(complete)](const QUrl& file) {
+        complete(file.isEmpty() ? installedAsset(normalizedAssetPath(key)) : file);
+    });
 }

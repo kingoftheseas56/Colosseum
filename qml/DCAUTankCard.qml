@@ -1,4 +1,5 @@
 import QtQuick
+import "UniverseContentApi.js" as UniverseContent
 
 FocusScope {
     id: root
@@ -17,7 +18,8 @@ FocusScope {
         anchors.fill: parent
         radius: 14
         hovered: pointer.containsMouse
-        sources: root.cover.toString().length ? [root.cover] : []
+        sources: root.cover.toString().length
+                ? [UniverseContent.visual(root.cover, typeof Content !== "undefined" ? Content : null)] : []
     }
 
     Text {

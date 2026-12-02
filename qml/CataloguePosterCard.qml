@@ -30,6 +30,7 @@ Item {
     property real artworkRatio: card.squareArtwork ? 1 : card._m.posterRatio
     property string artworkObjectName: ""
     property bool artworkEnabled: true
+    property var artworkResolver: null
     property size artworkDecodeSize: Qt.size(0, 0)
     readonly property bool artworkReady: art.ready
     // optional source attribution, revealed bottom-right on gallery hover only (Theatre supplies "IMDb").
@@ -105,9 +106,11 @@ Item {
     readonly property string accessibleName: card.capText
 
     // ordered candidate URLs handed to the shared art primitive (medium→small for Metahub).
-    readonly property var coverCandidates: card.item
-        ? PosterPolicy.candidates(card.item.cover || "", card.item.coverCandidates || [])
-        : []
+    readonly property var coverCandidates: {
+        if (!card.item) return [];
+        const candidates = PosterPolicy.candidates(card.item.cover || "", card.item.coverCandidates || []);
+        return card.artworkResolver ? card.artworkResolver(card.item, candidates) : candidates;
+    }
 
     Theme { id: theme }
 

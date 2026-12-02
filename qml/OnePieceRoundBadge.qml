@@ -1,9 +1,10 @@
 import QtQuick
+import "UniverseContentApi.js" as UniverseContent
 
 // Circular canvas clipping works in both software and hardware renderers.
 Item {
     id: root
-    property alias source: decoded.source
+    property url source: ""
     property alias sourceSize: decoded.sourceSize
     property alias asynchronous: decoded.asynchronous
     property alias cache: decoded.cache
@@ -15,6 +16,7 @@ Item {
         id: decoded
         objectName: "onePieceRoundBadgeDecoded"
         visible: false
+        source: UniverseContent.visual(root.source, typeof Content !== "undefined" ? Content : null)
         asynchronous: true
         cache: true
         smooth: root.smooth
@@ -30,7 +32,7 @@ Item {
         anchors.fill: parent
         canvasSize: Qt.size(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)))
         canvasWindow: Qt.rect(0, 0, canvasSize.width, canvasSize.height)
-        property url imageSource: String(root.source).length ? Qt.resolvedUrl(root.source) : ""
+        property url imageSource: String(decoded.source).length ? Qt.resolvedUrl(decoded.source) : ""
         property url previousSource: ""
         property bool imageReady: false
         function loadSource() {

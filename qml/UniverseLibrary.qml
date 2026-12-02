@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick3D
 import QtQuick3D.Helpers
 import "UniverseLibraryLayout.js" as Layout
+import "UniverseContentApi.js" as UniverseContent
 import "DockWorldMapParchment.js" as Parchment
 
 // One viewport-sized 3D surface represents the page's tall, scrollable wall.
@@ -37,9 +38,9 @@ FocusScope {
     readonly property real lampBrightness: 6.5
     readonly property real lampFade: 0.6
     readonly property real fillBrightness: 0.14
-    readonly property url woodDiff: Qt.resolvedUrl("../assets/universes/library/walnut_diff.jpg")
-    readonly property url woodRough: Qt.resolvedUrl("../assets/universes/library/walnut_rough.jpg")
-    readonly property url woodNorm: Qt.resolvedUrl("../assets/universes/library/walnut_nor_gl.jpg")
+    readonly property url woodDiff: diffuseArtwork.textureSource
+    readonly property url woodRough: roughnessArtwork.textureSource
+    readonly property url woodNorm: normalArtwork.textureSource
     readonly property string mat: Qt.resolvedUrl("dexter/materials/").toString()
 
     readonly property real thumbnailScale: 146 / (bookH * 0.675)
@@ -144,18 +145,43 @@ FocusScope {
     property bool keyboardActive: false
     property bool pointerActivating: false
     readonly property int activeBookIndex: hoveredBookIndex >= 0 ? hoveredBookIndex : activeFocus && keyboardActive ? focusedBookIndex : -1
-    property var readiness: ({})
+    property var coverFiles: ({})
     onPlanChanged: {
         hoveredBookIndex = -1
         focusedBookIndex = Math.max(0, Math.min(bookCount - 1, focusedBookIndex))
     }
-    function setCoverStatus(source, ready) {
-        const key = String(source || "")
-        if (!key || readiness[key] === ready) return
-        const snapshot = Object.assign({}, readiness)
-        snapshot[key] = ready
-        readiness = snapshot
+    function artwork(source) {
+        return UniverseContent.visual(source, typeof Content !== "undefined" ? Content : null)
     }
+
+    function textureFile(source) {
+        const url = String(source || "")
+        // Qt Quick 3D textures need the file produced by the 2D artwork cache.
+        return url.startsWith("image://universe-art/") ? Content.artworkLocalFile(url) : url
+    }
+
+    function setCoverFile(source, file) {
+        const key = source ? String(Qt.resolvedUrl(source)) : ""
+        const url = String(file || "")
+        if (!key || (coverFiles[key] || "") === url) return
+        const snapshot = Object.assign({}, coverFiles)
+        if (url) snapshot[key] = url
+        else delete snapshot[key]
+        coverFiles = snapshot
+    }
+
+    component MaterialArtwork: Image {
+        required property string path
+        readonly property url textureSource: status === Image.Ready ? library.textureFile(source) : ""
+        source: library.bookCount > 0 && library.visible ? library.artwork(path) : ""
+        asynchronous: true
+        sourceSize.width: 2
+        visible: false
+    }
+
+    MaterialArtwork { id: diffuseArtwork; path: "../assets/universes/library/walnut_diff.jpg" }
+    MaterialArtwork { id: roughnessArtwork; path: "../assets/universes/library/walnut_rough.jpg" }
+    MaterialArtwork { id: normalArtwork; path: "../assets/universes/library/walnut_nor_gl.jpg" }
 
     function smallCapsHtml(label, smallSize) {
         const escape = value => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -263,7 +289,7 @@ FocusScope {
         id: bk
         property real w: 15
         property url src
-        property bool coverReady: false
+        readonly property bool coverReady: String(src).length > 0
         property bool opening: false
         eulerRotation.x: -library.lean
         Texture { id: coverTexture; source: bk.coverReady ? bk.src : ""; generateMipmaps: true; mipFilter: Texture.Linear }
@@ -431,8 +457,11 @@ FocusScope {
                                             materials: PrincipledMaterial { lighting: PrincipledMaterial.NoLighting; baseColor: "black"; baseColorMap: Texture { source: library.mat + "shadow.png" }
                                                 opacity: 0.65; alphaMode: PrincipledMaterial.Blend; depthDrawMode: Material.NeverDepthDraw }
                                         }
-                                        Book { w: slot.modelData.w; src: slot.modelData.src; opening: slot.modelData.index === library.activeBookIndex;
-                                            coverReady: library.readiness[String(Qt.resolvedUrl(slot.modelData.src))] === true; position: Qt.vector3d(slot.modelData.x, shelfRow.floorY, slot.pivotZ)
+                                        Book {
+                                            w: slot.modelData.w
+                                            src: slot.modelData.src ? (library.coverFiles[String(Qt.resolvedUrl(slot.modelData.src))] || "") : ""
+                                            opening: slot.modelData.index === library.activeBookIndex
+                                            position: Qt.vector3d(slot.modelData.x, shelfRow.floorY, slot.pivotZ)
                                         }
                                     }
                                 }
@@ -542,17 +571,17 @@ FocusScope {
                 objectName: target.objectName + "_art"
                 visible: false
                 width: 0; height: 0
-                source: library.visibleBands.indexOf(target.book.band) >= 0 ? target.book.src : ""
+                source: target.inView ? library.artwork(target.book.src) : ""
                 sourceSize.width: 2
                 asynchronous: true
-                onStatusChanged: {
-                    if (status === Image.Ready || status === Image.Error)
-                        library.setCoverStatus(source, status === Image.Ready)
-                }
-                Component.onCompleted: {
+                function updateCoverFile() {
                     if (status === Image.Ready)
-                        library.setCoverStatus(source, true)
+                        library.setCoverFile(target.book.src, library.textureFile(source))
+                    else if (status === Image.Error)
+                        library.setCoverFile(target.book.src, "")
                 }
+                onStatusChanged: updateCoverFile()
+                Component.onCompleted: updateCoverFile()
             }
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor

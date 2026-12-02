@@ -5,6 +5,7 @@ import "WizardingWorldData.js" as Data
 import "LiteraryUniverseData.js" as Literary
 import "UniverseInformationData.js" as Information
 import "UniverseLibraryCoverAspects.js" as LibraryCovers
+import "UniverseContentApi.js" as UniverseContent
 
 FocusScope {
     id: root
@@ -66,7 +67,7 @@ FocusScope {
     }
     readonly property string informationSummary: root.synopsisFor(root.informationData)
     readonly property string heading: profile?.title || qsTr("The Wizarding World")
-    readonly property url franchiseMark: profile?.wordmark ? Qt.resolvedUrl(profile.wordmark) : ""
+    readonly property url franchiseMark: profile?.wordmark ? root.visual(Qt.resolvedUrl(profile.wordmark)) : ""
     readonly property string televisionLabel: profile?.televisionLabel || qsTr("Animated Series")
     readonly property string carouselLabel: profile?.carouselLabel || qsTr("Series")
     readonly property string seriesReelLabel: wizardingEditorial ? qsTr("Specials & Documentaries")
@@ -174,10 +175,10 @@ FocusScope {
                 "YouTube Music": "youtubemusic", "Cinemeta": "cinemeta",
                 "MyAnimeList (MAL)": "myanimelist" }
             const mark = names[catalogue.name]
-            if (mark) return Qt.resolvedUrl("../assets/universes/information/" + mark + "-film-credit.svg")
+            if (mark) return visual(Qt.resolvedUrl("../assets/universes/information/" + mark + "-film-credit.svg"))
         }
         const override = root.informationData?.catalogueMarks?.[catalogue.name]
-        return override ? Qt.resolvedUrl(override) : (catalogue.mark ? Qt.resolvedUrl(catalogue.mark) : "")
+        return override || catalogue.mark ? visual(Qt.resolvedUrl(override || catalogue.mark)) : ""
     }
 
     function synopsisFor(information) {
@@ -300,7 +301,7 @@ FocusScope {
             for (const entry of group.items) {
                 if (entry.medium !== "book" || !entry.id || seen.has(entry.id)) continue
                 seen.add(entry.id)
-                const url = String(entry.shelfCover || entry.cover || "")
+                const url = String(entry.sourceShelfCover || entry.sourceCover || entry.cover || "")
                 const key = url.match(/\/assets\/universes\/(.*)$/)
                 const aspect = key ? LibraryCovers.aspects[key[1]] : 0
                 entries.push({ id: entry.id, cover: url, aspect: aspect || 0.67, entry })
@@ -310,16 +311,39 @@ FocusScope {
         return categories
     }
 
-    function sagaAsset(path) {
+    function visual(path) {
+        return UniverseContent.visual(path, typeof Content !== "undefined" ? Content : null)
+    }
+
+    function sagaAssetSource(path) {
         const source = String(path || "")
         return /^(?:saga|literary)\//.test(source) ? String(Qt.resolvedUrl("../assets/universes/" + source)) : source
     }
 
+    function sagaAsset(path) {
+        return visual(sagaAssetSource(path))
+    }
+
+    function entryCover(entry, source) {
+        return UniverseContent.entryCover(entry, source, typeof Content !== "undefined" ? Content : null)
+    }
+
+    function seriesVolumeCover(work, volume) {
+        const mal = String(work?.malId || "")
+        if (!/^\d+$/.test(mal)) return volume.cover || ""
+        const key = "assets/universes/catalogue/mal/" + mal + "/volume-" + volume.number + ".jpg"
+        return UniverseContent.visual(key, typeof Content !== "undefined" ? Content : null, volume.cover || "")
+    }
+
     function sagaEntries(entries) {
-        return entries.map(entry => Object.assign({}, entry, {
-            cover: sagaAsset(entry.cover), shelfCover: sagaAsset(entry.shelfCover),
-            art: sagaAsset(entry.art)
-        }))
+        return entries.map(entry => {
+            const sourceCover = sagaAssetSource(entry.cover)
+            const sourceShelfCover = sagaAssetSource(entry.shelfCover)
+            return Object.assign({}, entry, {
+                cover: entryCover(entry, sourceCover), shelfCover: visual(sourceShelfCover),
+                art: sagaAsset(entry.art), sourceCover, sourceShelfCover
+            })
+        })
     }
 
     function reelEntry(entry) {
@@ -332,15 +356,24 @@ FocusScope {
         return groups.map(group => Object.assign({}, group, { items: sagaEntries(group.items) }))
     }
 
+    function assetSource(name) {
+        const source = String(name || "")
+        return !source || /^([a-z][a-z0-9+.-]*:|\/)/i.test(source) ? source : String(assetFolder) + source
+    }
+
     function asset(name) {
-        return !name || name.startsWith("https://") ? name : String(assetFolder) + name
+        return visual(assetSource(name))
     }
 
     function withArtwork(entries) {
-        return entries.map(entry => Object.assign({}, entry, { cover: asset(entry.cover),
-            shelfCover: asset(entry.shelfCover),
-            ratingSource: ({ book: "Apple Books", screen: "Cinemeta",
-                             audiobook: "AudioSilo", music: "YouTube Music" })[entry.medium] || "" }))
+        return entries.map(entry => {
+            const sourceCover = assetSource(entry.cover)
+            const sourceShelfCover = assetSource(entry.shelfCover)
+            const ratingSource = ({ book: "Apple Books", screen: "Cinemeta",
+                audiobook: "AudioSilo", music: "YouTube Music" })[entry.medium] || ""
+            const work = Object.assign({}, entry, { ratingSource, sourceCover, sourceShelfCover })
+            return Object.assign(work, { cover: entryCover(work, sourceCover), shelfCover: visual(sourceShelfCover) })
+        })
     }
 
     function bookGroup(group) {
@@ -348,6 +381,8 @@ FocusScope {
     }
 
     function activate(entry) {
+        if (entry.sourceCover !== undefined)
+            entry = Object.assign({}, entry, { cover: entry.sourceCover, shelfCover: entry.sourceShelfCover })
         if (entry.medium === "book") bookRequested(entry)
         else if (entry.medium === "screen")
             watchRequested(Object.assign({}, entry, { id: entry.seriesId || entry.id, canonicalSourceId: entry.seriesId || entry.id }))
@@ -1126,6 +1161,8 @@ FocusScope {
                                         }))
                                         : mangaShelf.modelData.items
                                     seriesTitle: volumeShelf.work.title
+                                    coverFor: volume => volumeShelf.numbered
+                                        ? root.seriesVolumeCover(volumeShelf.work, volume) : (volume.cover || "")
                                     tokenFor: volume => String(volume.number || 1)
                                     reducedMotion: root.reducedMotion
                                     pressHandler: volumeShelf.numbered ? index => volumeFlow.opened(index) : null
@@ -1548,6 +1585,8 @@ FocusScope {
             color: "#19151e"
             TheatreSeeAllPage {
                 objectName: "wizardingSeeAll"
+                artworkResolver: (item, candidates) => UniverseContent.posterCandidates(item, candidates,
+                    typeof Content !== "undefined" ? Content : null)
                 anchors.fill: parent
                 pin: root.openShelf
                 titleFamily: root.textFamily
@@ -1582,7 +1621,7 @@ FocusScope {
             anchors.rightMargin: anchors.leftMargin
             anchors.topMargin: 76
             anchors.bottomMargin: 62
-            source: root.picture < 0 ? "" : root.sagaAsset(root.gallery[root.picture]?.cover)
+            source: root.picture < 0 ? "" : (root.gallery[root.picture]?.cover || "")
             fillMode: Image.PreserveAspectFit
             sourceSize.width: 1080
         }

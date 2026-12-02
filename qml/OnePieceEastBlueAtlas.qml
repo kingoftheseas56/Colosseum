@@ -8,7 +8,7 @@ import "OnePieceEastBlueData.js" as EastBlue
 
 FocusScope {
     id: root
-    function resolveContentAsset(path) { root.universeContentGeneration; return UniverseContent.asset(path) }
+    function visual(path) { return UniverseContent.visual(path, typeof Content !== "undefined" ? Content : null) }
     readonly property int universeContentGeneration: typeof Content !== "undefined" ? (UniverseContent.reload(Content.generation), Content.generation) : 0
 
     property bool reducedMotion: false
@@ -48,6 +48,19 @@ FocusScope {
         id: atlasBodyFont
         objectName: "eastBlueAtlasBodyFont"
         source: "../assets/fonts/Literata-Regular.ttf"
+    }
+
+    // Warm the alternate artwork before it is needed by a failed preview or arc hero.
+    Repeater {
+        model: (root.universeContentGeneration, AtlasData.canonMarkers)
+        delegate: Image {
+            required property var modelData
+            objectName: "eastBlueCanonPosterCache-" + modelData.id
+            visible: false
+            source: root.visible ? root.visual(modelData.poster) : ""
+            asynchronous: true
+            sourceSize.width: 1
+        }
     }
 
     function arcFor(id) {
@@ -418,7 +431,7 @@ FocusScope {
                         background: null
                         contentItem: Image {
                             id: badgeImage
-                            source: (root.universeContentGeneration, AtlasData.badgeSource)(marker.markerId)
+                            source: root.visual((root.universeContentGeneration, AtlasData.badgeSource)(marker.markerId))
                             fillMode: Image.PreserveAspectFit
                             smooth: true
                             mipmap: true
@@ -720,10 +733,11 @@ FocusScope {
 
                     Repeater {
                         id: nonCanonRepeater
-                        model: root.nonCanonMode ? (root.universeContentGeneration, AtlasData.nonCanonEntries) : []
+                        model: (root.universeContentGeneration, AtlasData.nonCanonEntries)
                         delegate: Row {
                             id: nonCanonRow
                             required property var modelData
+                            visible: root.nonCanonMode
                             width: indexContent.width
                             height: 98
                             spacing: 8
@@ -732,17 +746,18 @@ FocusScope {
                                 width: 64; height: 82
                                 Image {
                                     id: nonCanonPoster
+                                    objectName: "eastBlueNonCanonPoster-" + nonCanonRow.modelData.id
                                     anchors.fill: parent
-                                    source: nonCanonRow.modelData.poster
+                                    source: root.visual(nonCanonRow.modelData.poster)
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
+                                    sourceSize.width: 128
                                 }
                                 Rectangle {
                                     anchors.fill: parent
-                                    visible: nonCanonPoster.status === Image.Error
+                                    visible: nonCanonPoster.status !== Image.Ready
                                     color: "#d8bd8a"
                                     border.color: "#80633e"
-                                    Text { anchors.centerIn: parent; text: "POSTER\nUNAVAILABLE"; color: "#80633e"; font.family: atlasBodyFont.name; font.pixelSize: 8; horizontalAlignment: Text.AlignHCenter }
                                 }
                             }
                             Column {
@@ -864,12 +879,18 @@ FocusScope {
                     objectName: "eastBlueArcPreviewPoster"
                     property bool canonPosterFallback: false
                     property bool posterFallback: false
-                    source: {
-                        var marker = root.selectedArc ? (root.universeContentGeneration, AtlasData.canonMarker)(root.selectedArc.id) : null
-                        return marker ? (posterFallback ? marker.badge
-                                       : canonPosterFallback ? marker.poster
-                                       : (root.universeContentGeneration, AtlasData.bannerSource)(marker.id)) : ""
+                    readonly property var marker: root.selectedArc
+                        ? (root.universeContentGeneration, AtlasData.canonMarker)(root.selectedArc.id) : null
+                    readonly property string bannerSource: marker
+                        ? root.visual((root.universeContentGeneration, AtlasData.bannerSource)(marker.id)) : ""
+                    readonly property string alternateSource: marker ? root.visual(marker.poster) : ""
+                    source: posterFallback && marker ? root.visual(marker.badge)
+                        : canonPosterFallback ? alternateSource : bannerSource
+                    onBannerSourceChanged: {
+                        canonPosterFallback = false
+                        posterFallback = false
                     }
+                    onAlternateSourceChanged: posterFallback = false
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     smooth: true

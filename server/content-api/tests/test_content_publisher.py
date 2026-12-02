@@ -58,6 +58,122 @@ class ContentPublisherTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(raw).hexdigest(), bundle["manifest"]["documents"]["universes-roster"]["sha256"])
         self.assertEqual(before, {p.relative_to(self.native): p.read_bytes() for p in self.native.rglob("*") if p.is_file()})
 
+    def test_provider_candidate_checks_exact_role_and_source_hash(self):
+        url = "https://images.metahub.space/poster/small/tt0087544/img"
+        entry = {"provenance": {"recordedSha256": "sha", "urls": [url]}, "referencedBy": [
+            {"role": "cover", "identity": {"id": "tt0087544"}}
+        ]}
+        mapping = {"sourceSha256": "sha"}
+        self.assertEqual(publisher.exact_provider_url(entry, mapping), url)
+        entry["referencedBy"][0]["identity"]["requestedSeason"] = 1
+        self.assertEqual(publisher.exact_provider_url(entry, mapping), "")
+        entry["referencedBy"][0]["identity"] = {"id": "tt0087545"}
+        self.assertEqual(publisher.exact_provider_url(entry, mapping), "")
+        entry["referencedBy"][0]["identity"] = {"id": "tt0087544"}
+        self.assertEqual(publisher.exact_provider_url(entry, {"sourceSha256": "changed"}), "")
+
+    def test_asset_only_stage_uses_verified_objects_and_excludes_catalogue_payloads(self):
+        self.build()
+        content_stage = self.root / "output"
+        manifest = json.loads((content_stage / "internal/content/manifest.json").read_text(encoding="utf8"))
+        assets = {key: {"hosted": {"status": "verified", "path": mapping["path"], "bytes": mapping["bytes"]},
+                        "referencedBy": [{"world": "Example"}]}
+                  for key, mapping in manifest["assets"].items() if key.startswith("assets/universes/")}
+        inventory = self.root / "inventory.json"
+        inventory.write_text(json.dumps({"schemaVersion": 1, "assets": assets,
+            "summary": {"externalReferences": 1, "blankCoverFields": 2}}), encoding="utf8")
+        output = self.root / "artwork-only"
+        provider = "https://example.test/exact-cover.png"
+        inventory_data = json.loads(inventory.read_text(encoding="utf8"))
+        inventory_data["externalReferences"] = [{"url": provider, "world": "Example"}]
+        inventory.write_text(json.dumps(inventory_data), encoding="utf8")
+        external_file = self.root / "provider.png"
+        Image.new("RGB", (16, 16), "orange").save(external_file)
+        original = external_file.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        exact = external_file.with_name(digest + ".png")
+        external_file.rename(exact)
+        evidence = self.root / "provider-evidence.json"
+        evidence.write_text(json.dumps({"external": [{"url": provider, "status": "decoded", "path": exact.name,
+            "sha256": digest, "bytes": len(original)}]}), encoding="utf8")
+        supplement = self.root / "supplement.json"
+        volume_key = "assets/universes/catalogue/mal/651/volume-2.jpg"
+        supplement_row = {"key": volume_key, "catalogueIdentity": {"malId": 651, "volumeNumber": 2},
+            "world": "Example", "source": "https://example.test/edition-2", "primaryUrl": provider,
+            "sha256": digest, "path": exact.name, "bytes": len(original)}
+        supplement.write_text(json.dumps([supplement_row]), encoding="utf8")
+        result = publisher.stage_universe_artwork(content_stage, inventory, output,
+            external_evidence=evidence, supplemental_evidence=supplement)
+        published = json.loads((output / "manifest.json").read_text(encoding="utf8"))
+        self.assertEqual(set(published["assets"]), {*assets, volume_key})
+        self.assertEqual(published["assets"][volume_key]["catalogueIdentity"], {"malId": 651, "volumeNumber": 2})
+        self.assertEqual(published["groups"], {"Example": sorted([*assets, provider, volume_key])})
+        self.assertEqual(result["supplementalArtworkObjects"], 1)
+        self.assertEqual(published["external"][provider]["sha256"], digest)
+        self.assertFalse((output / "internal").exists())
+        self.assertEqual(len(list((output / "assets/content").iterdir())), 2)
+        self.assertEqual(result["qualifiedExternalObjects"], 1)
+        self.assertEqual(result["unqualifiedExternalReferences"], 0)
+        self.assertEqual(result["blankCoverFields"], 2)
+
+        supplement_row["catalogueIdentity"]["volumeNumber"] = 3
+        supplement.write_text(json.dumps([supplement_row]), encoding="utf8")
+        mismatched_output = self.root / "wrong-volume"
+        with self.assertRaisesRegex(ValueError, "Invalid supplemental artwork identity"):
+            publisher.stage_universe_artwork(content_stage, inventory, mismatched_output,
+                supplemental_evidence=supplement)
+        self.assertFalse((mismatched_output / "manifest.json").exists())
+
+        first_remote = next(iter(published["assets"].values()))["path"]
+        (content_stage / first_remote.lstrip("/")).write_bytes(b"corrupt")
+        failed_output = self.root / "rejected"
+        with self.assertRaisesRegex(ValueError, "Artwork delivery changed"):
+            publisher.stage_universe_artwork(content_stage, inventory, failed_output)
+        self.assertFalse((failed_output / "manifest.json").exists())
+
+    def test_asset_only_stage_preserves_existing_mappings_groups_and_retired_assets(self):
+        self.build()
+        content_stage = self.root / "output"
+        manifest = json.loads((content_stage / "internal/content/manifest.json").read_bytes())
+        interior = {key: {"hosted": {"status": "verified", "path": mapping["path"], "bytes": mapping["bytes"]},
+                          "referencedBy": [{"world": "Example"}]}
+                    for key, mapping in manifest["assets"].items() if key.startswith("assets/universes/")}
+        inventory = self.root / "inventory.json"
+        inventory.write_text(json.dumps({"schemaVersion": 1, "assets": interior, "summary": {
+            "externalReferences": 0, "blankCoverFields": 0}}), encoding="utf8")
+
+        baseline = self.root / "live"
+        objects = baseline / "assets/content"
+        objects.mkdir(parents=True)
+        hall = "assets/universes/hall/example/spine.png"
+        raw = b"existing hall artwork"
+        digest = hashlib.sha256(raw).hexdigest()
+        existing = {"path": "/assets/content/" + digest + ".png", "sha256": digest, "bytes": len(raw)}
+        (objects / (digest + ".png")).write_bytes(raw)
+        retired = b"old immutable artwork still referenced by installed clients"
+        retired_file = objects / (hashlib.sha256(retired).hexdigest() + ".png")
+        retired_file.write_bytes(retired)
+        initial = {"schemaVersion": 1, "assets": {hall: existing}, "external": {},
+                   "groups": {"@universes": [hall], "Example": [hall]}}
+        baseline_manifest = baseline / "manifest.json"
+        baseline_manifest.write_text(json.dumps(initial), encoding="utf8")
+
+        output = self.root / "artwork-only"
+        result = publisher.stage_universe_artwork(content_stage, inventory, output, add_to=baseline)
+        merged = json.loads((output / "manifest.json").read_bytes())
+        self.assertEqual(merged["assets"][hall], existing)
+        self.assertEqual(merged["groups"]["@universes"], [hall])
+        self.assertEqual(merged["groups"]["Example"], sorted([hall, *interior]))
+        self.assertEqual((output / retired_file.relative_to(baseline)).read_bytes(), retired)
+        self.assertEqual(result["retainedArtworkFiles"], 2)
+
+        initial["assets"][next(iter(interior))] = existing
+        baseline_manifest.write_text(json.dumps(initial), encoding="utf8")
+        rejected = self.root / "rejected"
+        with self.assertRaisesRegex(ValueError, "Existing artwork mapping changed"):
+            publisher.stage_universe_artwork(content_stage, inventory, rejected, add_to=baseline)
+        self.assertFalse((rejected / "manifest.json").exists())
+
     def test_missing_declared_art_is_rejected(self):
         self.documents["universes-roster"]["wallpaper"] = "../assets/missing.jpg"
         with self.assertRaisesRegex(ValueError, "missing or outside"):
@@ -113,6 +229,25 @@ class ContentPublisherTests(unittest.TestCase):
         self.assertFalse(asset["lossless"])
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual(asset["sourceSha256"], hashlib.sha256(original).hexdigest())
+
+    def test_library_material_channel_values_are_lossless(self):
+        source = self.native / "assets/universes/library/walnut_nor_gl.jpg"
+        source.parent.mkdir(parents=True)
+        Image.linear_gradient("L").convert("RGB").save(source)
+        self.build()
+        assets = json.loads((self.root / "starter/bundle.json").read_text())["manifest"]["assets"]
+        material = assets["assets/universes/library/walnut_nor_gl.jpg"]
+        with Image.open(source) as original, Image.open(self.root / "output" / material["path"].lstrip("/")) as delivered:
+            self.assertTrue(material["lossless"])
+            self.assertEqual(delivered.size, original.size)
+            self.assertEqual(delivered.convert("RGB").tobytes(), original.convert("RGB").tobytes())
+
+    def test_scene_artwork_warms_with_its_world(self):
+        for path, group in (
+                ("dcau/environments/gotham-v11-bg.png", "DC Animated Universe"),
+                ("one-piece/final-sea/final-sea-map.png", "One Piece"),
+                ("library/walnut_nor_gl.jpg", "@library")):
+            self.assertEqual(list(publisher.intrinsic_artwork_groups("assets/universes/" + path)), [group])
 
     def test_free_static_asset_size_cap_is_enforced(self):
         with (self.native / "assets/universes/oversized.png").open("wb") as stream:

@@ -169,7 +169,8 @@ Item {
             id: environment
             anchors.fill: parent
             visible: root.currentDestination && String(root.currentDestination.env || "").length > 0
-            source: visible ? Qt.resolvedUrl(String(root.currentDestination.env)) : ""
+            source: visible ? Qt.resolvedUrl(UniverseContent.visual(
+                    root.currentDestination.env, typeof Content !== "undefined" ? Content : null)) : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true; cache: true
             sourceSize.width: 1920

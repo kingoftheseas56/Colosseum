@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "UniverseContentApi.js" as UniverseContent
 
 Item {
     id: root
@@ -25,7 +26,7 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             height: 150
-            source: root.entry.thumbnail || ""
+            source: UniverseContent.visual(root.entry.thumbnail, typeof Content !== "undefined" ? Content : null)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: true

@@ -96,7 +96,12 @@ echo "[1/6] clean stage -> $STAGE"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 
 echo "[2/6] source tree at HEAD (tracked files)"
-git -C "$REPO" archive --format=tar HEAD | tar -x -C "$STAGE"
+archive_exclusions=()
+if [ -n "${COLOSSEUM_UNIVERSE_ART_MANIFEST:-}" ]; then
+  # These same-named WebP overrides are build inputs for Android only.
+  archive_exclusions+=(--exclude=packaging/android/asset-overrides)
+fi
+git -C "$REPO" archive --format=tar HEAD | tar -x -C "$STAGE" "${archive_exclusions[@]}"
 
 echo "[3/6] overlay windeployqt runtime from $BUILD_DIR"
 mkdir -p "$STAGE/native/build-msvc"
@@ -127,6 +132,11 @@ done
 
 # API builds ship a small offline metadata starter and fetch content-addressed
 # artwork on demand. Whole catalogue databases never enter this package.
+if [ -n "${COLOSSEUM_UNIVERSE_ART_MANIFEST:-}" ]; then
+  python "$REPO/scripts/stage_api_content.py" --stage "$STAGE" --apply \
+    --universe-art-manifest "$COLOSSEUM_UNIVERSE_ART_MANIFEST" \
+    --build-cache "$BUILD_DIR/CMakeCache.txt"
+fi
 if grep -Eq '^COLOSSEUM_CONTENT_API_URL:STRING=https://' "$BUILD_DIR/CMakeCache.txt"; then
   python "$REPO/scripts/stage_api_content.py" --stage "$STAGE" --apply
 fi

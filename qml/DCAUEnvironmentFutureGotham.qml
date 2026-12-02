@@ -3,7 +3,10 @@ import "UniverseContentApi.js" as UniverseContent
 
 Item {
     id: root
-    function resolveContentAsset(path) { root.universeContentGeneration; return UniverseContent.asset(path) }
+    function resolveContentAsset(path) {
+        root.universeContentGeneration
+        return UniverseContent.visual(UniverseContent.asset(path), typeof Content !== "undefined" ? Content : null)
+    }
     readonly property int universeContentGeneration: typeof Content !== "undefined" ? Content.generation : 0
     objectName: "dcauEnvironmentFutureGothamV11"
     property bool reducedMotion: false

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "UniverseContentApi.js" as UniverseContent
 import "UniverseExtApi.js" as UniverseApi
+import "OnePieceEastBlueAtlasData.js" as EastBlueAtlasData
 import "OnePieceParadiseAdapter.js" as ParadiseAdapter
 import "OnePieceNewWorldAdapter.js" as NewWorldAdapter
 import "OnePieceFinalSeaAdapter.js" as FinalSeaAdapter
@@ -20,6 +21,8 @@ Item {
     property var installedExtensions: []
     property bool reducedMotion: false
     property var payload: null
+    readonly property string fallbackHero: UniverseContent.visual(
+        EastBlueAtlasData.resolvePoster(root.arc && root.arc.heroFallbackSource), typeof Content !== "undefined" ? Content : null)
 
     signal backRequested()
     signal minimizeRequested()
@@ -53,8 +56,11 @@ Item {
             if (!updated) return
             if (root.arc.seaId === "east-blue") {
                 updated.seaId = "east-blue"; updated.seaLabel = "East Blue"; updated.sagaLabel = "East Blue"
-                var art = data.artByArc && UniverseContent.resolveAssets(data.artByArc[record.id])
-                if (art) { updated.heroSource = art.posterSource; updated.heroFallbackSource = art.fallbackSource }
+                var art = data.artByArc && data.artByArc[record.id]
+                if (art) {
+                    updated.heroSource = UniverseContent.resolveAssets(art.posterSource)
+                    updated.heroFallbackSource = UniverseContent.resolveAssets(EastBlueAtlasData.resolvePoster(art.fallbackSource))
+                }
             }
             root.arc = updated
             return
@@ -127,19 +133,28 @@ Item {
         anchors.fill: parent
         Rectangle { anchors.fill: parent; color: "#080b0f" }
         Image {
+            objectName: "eastBlueArcHeroCache"
+            visible: false
+            source: root.visible && root.arc && root.arc.seaId === "east-blue" ? root.fallbackHero : ""
+            sourceSize.width: 1
+            asynchronous: true
+        }
+        Image {
             id: heroImage
             objectName: "onePieceArcHero"
             property bool fallbackActive: false
+            readonly property string primarySource: UniverseContent.visual(
+                root.heroSourceForArc(), typeof Content !== "undefined" ? Content : null)
             anchors.fill: parent
-            source: fallbackActive && root.arc && root.arc.heroFallbackSource
-                    ? root.arc.heroFallbackSource : root.heroSourceForArc()
+            source: fallbackActive && root.fallbackHero ? root.fallbackHero : primarySource
+            onPrimarySourceChanged: fallbackActive = false
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: true
             sourceSize.width: 1920
             opacity: 0.30
             onStatusChanged: {
-                if (status === Image.Error && !fallbackActive && root.arc && root.arc.heroFallbackSource)
+                if (status === Image.Error && !fallbackActive && root.fallbackHero)
                     fallbackActive = true
             }
         }

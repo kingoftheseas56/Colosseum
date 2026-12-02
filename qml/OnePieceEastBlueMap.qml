@@ -6,7 +6,10 @@ import "OnePieceEastBlueData.js" as EastBlue
 
 Item {
     id: root
-    function resolveContentAsset(path) { root.universeContentGeneration; return UniverseContent.asset(path) }
+    function resolveContentAsset(path) {
+        root.universeContentGeneration
+        return UniverseContent.visual(UniverseContent.asset(path), typeof Content !== "undefined" ? Content : null)
+    }
     readonly property int universeContentGeneration: typeof Content !== "undefined" ? (UniverseContent.reload(Content.generation), Content.generation) : 0
 
     property bool reducedMotion: false

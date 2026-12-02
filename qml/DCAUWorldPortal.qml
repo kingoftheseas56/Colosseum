@@ -1,4 +1,5 @@
 import QtQuick
+import "UniverseContentApi.js" as UniverseContent
 import QtQuick.Effects
 
 FocusScope {
@@ -42,7 +43,8 @@ FocusScope {
 
         Image {
             anchors.fill: parent
-            source: root.imageSources && root.imageSources.length ? root.imageSources[0] : ""
+            source: root.imageSources && root.imageSources.length
+                    ? UniverseContent.visual(root.imageSources[0], typeof Content !== "undefined" ? Content : null) : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: true

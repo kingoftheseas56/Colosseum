@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "UniverseContentApi.js" as UniverseContent
 
 // Story-catalogue volume tile using Tankoban's real cover-flow geometry.
 // Tankoban tops its physical book at 276px high, 2:3 aspect, and lifts the
@@ -39,7 +40,7 @@ Item {
         Image {
             id: coverImage
             anchors.fill: parent
-            source: root.entry.cover || ""
+            source: UniverseContent.visual(root.entry.cover, typeof Content !== "undefined" ? Content : null)
             sourceSize: Qt.size(Math.ceil(width * 1.6), Math.ceil(height * 1.6))
             asynchronous: true
             cache: true

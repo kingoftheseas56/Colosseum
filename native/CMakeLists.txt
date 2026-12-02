@@ -85,6 +85,8 @@ option(COLOSSEUM_FERIA_IN_APP
 
 set(COLOSSEUM_CONTENT_API_URL "" CACHE STRING
     "Qualified HTTPS semantic catalogue endpoint; empty disables remote enrichment")
+set(COLOSSEUM_UNIVERSE_ART_URL "" CACHE STRING
+    "Qualified HTTPS Universe artwork endpoint; empty uses packaged artwork")
 option(COLOSSEUM_ENABLE_VINYL_QUALIFICATION
     "Restrict Vinyl to an environment opt-in in non-shipping qualification builds" OFF)
 option(COLOSSEUM_ENABLE_VINYL_TEST_FIXTURES
@@ -702,6 +704,10 @@ qt_add_executable(colosseum
     engine/AudiobookCatalog.h
     engine/SourceContentStore.cpp
     engine/SourceContentStore.h
+    engine/UniverseArtworkCache.cpp
+    engine/UniverseArtworkCache.h
+    engine/UniverseArtworkImageProvider.cpp
+    engine/UniverseArtworkImageProvider.h
     engine/CatalogRemote.cpp
     engine/CatalogRemote.h
     engine/StaticCatalogueResolver.cpp
@@ -1206,6 +1212,12 @@ if(COLOSSEUM_CONTENT_API_URL)
         message(FATAL_ERROR "COLOSSEUM_CONTENT_API_URL must be an HTTPS origin without credentials or path")
     endif()
     target_compile_definitions(colosseum PRIVATE COLOSSEUM_CONTENT_API_URL="${COLOSSEUM_CONTENT_API_URL}")
+endif()
+if(COLOSSEUM_UNIVERSE_ART_URL)
+    if(NOT COLOSSEUM_UNIVERSE_ART_URL MATCHES "^https://[A-Za-z0-9.-]+(:[0-9]+)?$")
+        message(FATAL_ERROR "COLOSSEUM_UNIVERSE_ART_URL must be an HTTPS origin without credentials or path")
+    endif()
+    set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_UNIVERSE_ART_URL="${COLOSSEUM_UNIVERSE_ART_URL}")
 endif()
 if(COLOSSEUM_ENABLE_COLLECTIONS_TEST_FIXTURES AND NOT ANDROID)
     target_compile_definitions(colosseum PRIVATE COLOSSEUM_ENABLE_COLLECTIONS_TEST_FIXTURES=1)
@@ -3329,28 +3341,44 @@ target_link_libraries(biblio_catalog_service_harness PRIVATE Qt6::Core Qt6::Netw
 add_executable(source_content_store_harness
     ../tests/source_content_store_harness.cpp
     engine/SourceContentStore.cpp engine/SourceContentStore.h
+    engine/UniverseArtworkCache.cpp engine/UniverseArtworkCache.h
     engine/CatalogRemote.cpp engine/CatalogRemote.h)
 target_include_directories(source_content_store_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(source_content_store_harness PRIVATE Qt6::Core Qt6::Network)
+target_link_libraries(source_content_store_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent)
 add_test(NAME colosseum.source_content_store_harness COMMAND source_content_store_harness)
 
 add_executable(source_content_refresh_harness
     ../tests/source_content_refresh_harness.cpp
     engine/SourceContentStore.cpp engine/SourceContentStore.h
+    engine/UniverseArtworkCache.cpp engine/UniverseArtworkCache.h
     engine/CatalogRemote.cpp engine/CatalogRemote.h)
 target_include_directories(source_content_refresh_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(source_content_refresh_harness PRIVATE Qt6::Core Qt6::Network)
+target_link_libraries(source_content_refresh_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Concurrent)
 add_test(NAME colosseum.source_content_refresh_harness COMMAND source_content_refresh_harness)
 
 add_executable(universe_native_delivery_harness
     ../tests/universe_native_delivery_harness.cpp
     engine/SourceContentStore.cpp engine/SourceContentStore.h
+    engine/UniverseArtworkCache.cpp engine/UniverseArtworkCache.h
+    engine/UniverseArtworkImageProvider.cpp engine/UniverseArtworkImageProvider.h
     engine/CatalogRemote.cpp engine/CatalogRemote.h)
 target_include_directories(universe_native_delivery_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(universe_native_delivery_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick)
+target_link_libraries(universe_native_delivery_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Concurrent)
 add_test(NAME colosseum.universe_native_delivery_harness COMMAND universe_native_delivery_harness "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set_tests_properties(colosseum.universe_native_delivery_harness PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+
+add_executable(universe_artwork_harness
+    ../tests/universe_artwork_harness.cpp
+    engine/SourceContentStore.cpp engine/SourceContentStore.h
+    engine/UniverseArtworkCache.cpp engine/UniverseArtworkCache.h
+    engine/UniverseArtworkImageProvider.cpp engine/UniverseArtworkImageProvider.h
+    engine/CatalogRemote.cpp engine/CatalogRemote.h)
+target_include_directories(universe_artwork_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(universe_artwork_harness PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Concurrent)
+add_test(NAME colosseum.universe_artwork_harness COMMAND universe_artwork_harness "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set_tests_properties(colosseum.universe_artwork_harness PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
 add_executable(catalog_remote_harness
     ../tests/catalog_remote_harness.cpp

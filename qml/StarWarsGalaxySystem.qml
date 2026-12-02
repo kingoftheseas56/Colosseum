@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "UniverseContentApi.js" as UniverseContent
 
 FocusScope {
     id: root
@@ -234,7 +235,7 @@ FocusScope {
                 }
                 Image {
                     anchors.centerIn: parent
-                    source: gate.modelData.mark || ""
+                    source: UniverseContent.visual(gate.modelData.mark, typeof Content !== "undefined" ? Content : null)
                     width: gate.modelData.id === "high" ? gate.r*1.72 : gate.r*1.35
                     height: gate.modelData.id === "high" ? gate.r*.58 : gate.r*1.35
                     sourceSize.width: Math.max(32, width*3)

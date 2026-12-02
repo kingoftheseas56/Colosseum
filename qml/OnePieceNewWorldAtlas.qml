@@ -516,7 +516,9 @@ FocusScope {
                         objectName: "newWorldPreviewHero"
                         anchors.fill: parent
                         anchors.margins: 4
-                        source: root.selectedArc ? Qt.resolvedUrl((root.universeContentGeneration, Adapter.heroSourceForArc)(root.selectedArc)) : ""
+                        source: root.selectedArc ? Qt.resolvedUrl(UniverseContent.visual(
+                                (root.universeContentGeneration, Adapter.heroSourceForArc)(root.selectedArc),
+                                typeof Content !== "undefined" ? Content : null)) : ""
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         mipmap: true

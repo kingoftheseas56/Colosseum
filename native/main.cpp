@@ -97,6 +97,7 @@
 #include "engine/ComicDownloader.h"
 #include "engine/CatalogVaultClient.h"
 #include "engine/SourceContentStore.h"
+#include "engine/UniverseArtworkImageProvider.h"
 #include "engine/ComicsCatalog.h"
 #include "engine/MalCatalog.h"
 #include "engine/TankobanCatalog.h"
@@ -1581,6 +1582,12 @@ int main(int argc, char *argv[]) {
     auto* sourceContent = new SourceContentStore(&backendServices);
     sourceContent->configure(catalogNam, contentEndpoint, catalogVaultDir + QStringLiteral("/content_api_v1.json"),
                              QDir::current().filePath(QStringLiteral("assets/content-starter/bundle.json")));
+#ifdef COLOSSEUM_UNIVERSE_ART_URL
+    const QUrl artworkEndpoint(QStringLiteral(COLOSSEUM_UNIVERSE_ART_URL));
+    sourceContent->configureArtwork(engine.networkAccessManager(), artworkEndpoint,
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/universe-artwork"));
+    engine.addImageProvider(QStringLiteral("universe-art"), new UniverseArtworkImageProvider(sourceContent));
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("Content"), sourceContent);
     // configure() synchronizes the bundle through the shared freshness policy.
     // A second forced boot refresh would revalidate even a just-checked cache.

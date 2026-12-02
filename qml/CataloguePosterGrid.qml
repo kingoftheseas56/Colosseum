@@ -22,6 +22,7 @@ GridView {
     property bool showBookIdentity: false
     property bool squareArtwork: false
     property bool fitArtwork: false
+    property var artworkResolver: null
     readonly property bool _gallery: wall.visualProfile === "gallery"
     readonly property var _gm: Metrics.gallery
     signal requestMore()
@@ -92,6 +93,7 @@ GridView {
         visualProfile: wall.visualProfile
         squareArtwork: wall.squareArtwork
         fitArtwork: wall.fitArtwork
+        artworkResolver: wall.artworkResolver
         showAuthorAtRest: wall.showBookIdentity
         subtitleText: wall.showBookIdentity && item ? String(item.year || "") : ""
         hoverSourceText: !wall._gallery ? ""

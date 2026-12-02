@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import "AnimeUniverseData.js" as Anime
+import "UniverseContentApi.js" as UniverseContent
 
 // The manga/anime Universe template: the glass-table manga flow, season and film walls, the
 // live-action bill, openings and endings, the record shelves (each its own section), Featured and the
@@ -49,18 +50,44 @@ FocusScope {
         if (page) page.contentY = 0
     }
 
-    function asset(path) {
+    function visual(path) {
+        return UniverseContent.visual(path, typeof Content !== "undefined" ? Content : null)
+    }
+    function assetSource(path) {
         const source = String(path || "")
         return source.startsWith("anime/") ? String(Qt.resolvedUrl("../assets/universes/" + source)) : source
     }
+    function asset(path) {
+        return visual(assetSource(path))
+    }
+    function entryCover(entry, source) {
+        return UniverseContent.entryCover(entry, source, typeof Content !== "undefined" ? Content : null)
+    }
+    function volumeCover(volume) {
+        const source = assetSource(volume.cover)
+        if (source) return visual(source)
+        const store = typeof Content !== "undefined" ? Content : null
+        const mal = String(root.manga?.malId || "")
+        const apple = String(volume.appleId || "")
+        const number = String(volume.number || "")
+        const appleCover = /^\d+$/.test(apple)
+            ? UniverseContent.visual("assets/universes/catalogue/apple-books/" + apple + ".jpg", store, "") : ""
+        return !appleCover && /^\d+$/.test(mal) && /^[1-9]\d*$/.test(number)
+            ? UniverseContent.visual("assets/universes/catalogue/mal/" + mal + "/volume-" + number + ".jpg", store, "")
+            : appleCover
+    }
     function entries(list) {
-        return (list || []).map(entry => Object.assign({}, entry, { cover: asset(entry.cover) }))
+        return (list || []).map(entry => {
+            const source = assetSource(entry.cover)
+            return Object.assign({}, entry, { cover: entryCover(entry, source), sourceCover: source })
+        })
     }
 
     readonly property var mangaSeries: profile?.manga?.series || []
     property int mangaSeriesIndex: 0
     readonly property var manga: mangaSeries[mangaSeriesIndex] || profile?.manga || null
-    readonly property var volumes: (manga?.volumes || []).map(volume => Object.assign({}, volume, { cover: asset(volume.cover) }))
+    readonly property var volumes: (manga?.volumes || []).map(volume =>
+        Object.assign({}, volume, { cover: assetSource(volume.cover) }))
     readonly property var seasons: entries(profile?.seasons)
     readonly property var editions: profile?.manga?.editions || []
     // the classic Colosseum carousel for a series without seasons (Hemanth 2026-11-30)
@@ -103,10 +130,12 @@ FocusScope {
         if (themeGroups.length ? themeGroups.some(hasThemeClips) : hasThemeClips(profile))
             sources.add("YouTube Music")
         return Object.keys(catalogueMarks).filter(name => sources.has(name))
-            .map(name => ({ name: name, mark: String(Qt.resolvedUrl("../assets/universes/information/" + catalogueMarks[name])) }))
+            .map(name => ({ name: name, mark: visual(Qt.resolvedUrl("../assets/universes/information/" + catalogueMarks[name])) }))
     }
 
     function activate(entry) {
+        if (entry.sourceCover !== undefined)
+            entry = Object.assign({}, entry, { cover: entry.sourceCover })
         if (entry.medium === "book") bookRequested(entry)
         else if (entry.medium === "screen")
             watchRequested(Object.assign({}, entry, { id: entry.seriesId || entry.id, canonicalSourceId: entry.seriesId || entry.id }))
@@ -520,6 +549,7 @@ FocusScope {
                     width: parent.width
                     height: implicitHeight
                     volumes: root.volumes
+                    coverFor: volume => root.volumeCover(volume)
                     seriesTitle: root.manga?.title || ""
                     reducedMotion: root.reducedMotion
                     allowCoverEdgeSpine: true
@@ -544,8 +574,8 @@ FocusScope {
                         textFamily: root.textFamily
                         films: root.seasons
                         filmGroups: [{ title: qsTr("TV seasons"), items: root.seasons }]
-                        wall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png")
-                        compactWall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png")
+                        wall: root.visual(Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png"))
+                        compactWall: root.visual(Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png"))
                         viewportHeight: root.height
                         expandedWall: !root.compact && indexRail.collapsed
                         reducedMotion: root.reducedMotion
@@ -580,8 +610,8 @@ FocusScope {
                     textFamily: root.textFamily
                     films: root.films
                     filmGroups: root.filmEras.length ? root.filmEras : [{ title: qsTr("Anime Films"), items: root.films }]
-                    wall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png")
-                    compactWall: Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png")
+                    wall: root.visual(Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall.png"))
+                    compactWall: root.visual(Qt.resolvedUrl("../assets/universes/wizarding-world/cinema-wall-compact.png"))
                     viewportHeight: root.height
                     expandedWall: !root.compact && indexRail.collapsed
                     reducedMotion: root.reducedMotion
@@ -635,8 +665,8 @@ FocusScope {
                         objectName: "animeUniverseBookcase_" + index
                         width: novelsSection.width
                         books: root.novels.slice(index * 8, index * 8 + 8)
-                        desktopCase: Qt.resolvedUrl("../assets/universes/wizarding-world/bookcase-desktop.png")
-                        compactCase: Qt.resolvedUrl("../assets/universes/wizarding-world/bookcase-compact.png")
+                        desktopCase: root.visual(Qt.resolvedUrl("../assets/universes/wizarding-world/bookcase-desktop.png"))
+                        compactCase: root.visual(Qt.resolvedUrl("../assets/universes/wizarding-world/bookcase-compact.png"))
                         preserveCovers: true
                         useWorkAuthor: true
                         reducedMotion: root.reducedMotion
@@ -853,7 +883,7 @@ FocusScope {
                 AnimeAuthorNote {
                     width: parent.width
                     textFamily: "Switzer"
-                    emblem: root.information ? Qt.resolvedUrl(root.information.emblem) : ""
+                    emblem: root.information?.emblem ? root.visual(Qt.resolvedUrl(root.information.emblem)) : ""
                     portrait: root.asset(root.information?.portrait)
                     quote: root.information?.quote || ""
                     signature: root.information?.signature || ""
@@ -878,6 +908,8 @@ FocusScope {
             color: "#19151e"
             TheatreSeeAllPage {
                 objectName: "animeUniverseSeeAll"
+                artworkResolver: (item, candidates) => UniverseContent.posterCandidates(item, candidates,
+                    typeof Content !== "undefined" ? Content : null)
                 anchors.fill: parent
                 pin: root.openShelf
                 titleFamily: root.textFamily
