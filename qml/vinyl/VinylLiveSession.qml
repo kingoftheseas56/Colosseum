@@ -934,8 +934,13 @@ Item {
         var selected=library.find(entry=>entry.id===shownAlbumId);
         saved=!!selected && selected.payload.saved!==false;
     }
-    function refreshLibrary() {
-        if(!libraryDirty) {updateShownSaved();return;}
+    function refreshLibrary(forceSourceRefresh) {
+        if (!libraryDirty) {
+            // Checkpoint restore can replace the queue while the collection stays clean.
+            if (forceSourceRefresh) refreshSource();
+            updateShownSaved();
+            return;
+        }
         libraryDirty=false;
         collectionEntries=collectionStore && profileActive && !shuttingDown
             ? plainData(collectionStore.items("Vinyl")) || [] : [];
@@ -1308,7 +1313,7 @@ Item {
             if(backend.restoreCheckpoint(checkpoint)) {
                 if(queueIndex>=0) {shownEdition=playingEdition;shownDisc=playingDisc;}
                 else if(queue.length) shownEdition=queue[0].edition;
-                refreshLibrary();editionSelected();
+                refreshLibrary(true);editionSelected();
                 browseError="";
                 return true;
             }
@@ -1345,7 +1350,7 @@ Item {
             ["off","all","one"].indexOf(r.repeatMode)>=0 ? r.repeatMode : "off",
             r.completed ? 0 : Math.max(0,r.position),Math.max(0,Number(r.duration)||0))) {
             shownEdition=qi>=0 ? playingEdition : rows[0].edition;shownDisc=playingDisc;
-            refreshLibrary();editionSelected();snapshot();browseError="";
+            refreshLibrary(true);editionSelected();snapshot();browseError="";
             return true;
         }
         return rejected();

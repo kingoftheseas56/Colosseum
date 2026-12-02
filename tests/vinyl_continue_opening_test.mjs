@@ -169,6 +169,24 @@ for(const play of [false,true]) {
     assert.equal(session.restore(),true);assert.equal(session.queue.length,0);
 }
 {
+    const {session,win}=fixture();
+    const registrations=[];
+    session.libraryDirty=false;
+    session.updateShownSaved=()=>{};
+    session.refreshSource=()=>registrations.push({track:session.queue[0].trackId,paused:session.paused});
+    session.refreshLibrary=load(adapter,'refreshLibrary',session);
+    session.refreshLibrary();
+    assert.deepEqual(registrations,[],'an ordinary clean Library refresh does not register sources again');
+    win.openVinylResume(entry,true);
+    assert.equal(session.paused,false);
+    assert.deepEqual(registrations,[{track:'requested',paused:true}],
+        'v3 Continue registers the restored occurrence before requesting playback even with a clean Library');
+    const edition={discs:[[{id:'legacy'}]]};
+    assert.equal(session.restore({resume:{version:1,queue:[0],edition,queueIndex:0,trackId:'legacy',position:8}}),true);
+    assert.deepEqual(registrations.at(-1),{track:'legacy',paused:true},
+        'legacy restore registers the migrated occurrence even with a clean Library');
+}
+{
     const {win}=fixture();win.pendingVinylResume={entry,play:true,generation:4};
     Object.assign(win,{androidHost:false,guardNamedCollectionsNavigation:()=>false,cancelCatalogueRoute(){},
         parkFeria(){},refreshWallpaper(){},armHomeIntroWidgets(){},armHomeContinueRail(){},
