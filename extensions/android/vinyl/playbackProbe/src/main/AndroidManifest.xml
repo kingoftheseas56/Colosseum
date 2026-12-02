@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <queries><provider android:authorities="world.getcolosseum.vinyl.resolver"/></queries>
+    <application android:label="Vinyl Playback Probe" android:allowBackup="false">
+        <activity android:name=".PlaybackActivity" android:exported="true"/>
+    </application>
+</manifest>
