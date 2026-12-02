@@ -44,7 +44,7 @@ Item {
             flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, top - gap))
             tryVerify(() => !world.walking)
         }
-        function test_hallRestoresTheOriginalLedgerGeometry() {
+        function test_hoverKeepsTilesFixedAndClickOpensUniverse() {
             const ledger = findChild(world, "universesLedger")
             const first = ledger.children[0], next = ledger.children[1]
             const heading = findChild(world, "universesHeadingLabel")
@@ -62,19 +62,15 @@ Item {
             const artUrl = first.entry.banner.indexOf("://") >= 0 ? first.entry.banner
                 : String(Qt.resolvedUrl("../../qml/" + first.entry.banner))
             tryVerify(() => String(art.source) === artUrl)
+            const nextTop = next.y
             mouseMove(first, first.width / 2, 32)
-            tryCompare(first, "height", 176)
-            compare(next.height, 64)
+            tryCompare(first, "highlighted", true)
+            compare(first.height, 64)
+            compare(next.y, nextTop)
             compare(opened.count, 0)
-            const action = findChild(first, "universeLedgerEnter")
-            tryVerify(() => action.opacity > 0.99)
-            const blurb = findChild(first, "universeLedgerBlurb")
-            const media = findChild(first, "universeLedgerMedia")
-            compare(blurb.text, first.entry.blurb)
-            verify(blurb.lineCount <= 2)
-            for (const chip of first.entry.chips) {
-                for (const word of chip.t.split(" ")) verify(media.text.indexOf(word) >= 0)
-            }
+            mouseClick(first, first.width - 12, 32)
+            compare(opened.count, 1)
+            compare(opened.signalArguments[0][0].name, first.entry.name)
         }
         function test_compactHallTapAndFlick() {
             host.width = 420
@@ -126,7 +122,8 @@ Item {
             ledger.forceActiveFocus()
             keyClick(Qt.Key_Down)
             tryCompare(ledger, "currentIndex", 1)
-            verify(ledger.children[1].keyboardSelected && ledger.children[1].open)
+            verify(ledger.children[1].keyboardSelected)
+            compare(ledger.children[1].height, 64)
             // Enter straight after the arrow, with no pause: a fast hand must not lose it
             keyClick(Qt.Key_Return)
             tryCompare(opened, "count", 1)

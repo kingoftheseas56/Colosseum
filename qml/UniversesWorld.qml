@@ -39,7 +39,7 @@ WorldPage {
         pile.currentIndex = universes.shown.length > 0 ? 0 : -1
     }
 
-    // A stationary cursor must not expand rows as the page scrolls under it.
+    // A stationary cursor must not warm rows as the page scrolls under it.
     property int hovered: -1              // which banner the pointer is on (-1 = none)
     property bool walking: false
     Timer { id: walkSettle; interval: 260; onTriggered: universes.walking = false }
@@ -211,7 +211,6 @@ WorldPage {
                 required property var modelData
                 required property int index
                 entry: bar.modelData
-                numeral: bar.index
                 baseColor: Universes.configFor(bar.modelData.name).c1 || "#14161d"
                 // Repeater creates the whole ledger; request art only around the page viewport.
                 property bool artLayoutReady: false
@@ -228,7 +227,7 @@ WorldPage {
                            && bar.artTop + bar.height >= universes.viewportContentY - bar.height - pile.spacing
                            && bar.artTop <= universes.viewportContentY + universes.viewportHeight + bar.height + pile.spacing
                 keyboardSelected: pile.activeFocus && pile.currentIndex === bar.index
-                open: universes.hovered >= 0 ? universes.hovered === bar.index : bar.keyboardSelected
+                highlighted: universes.hovered >= 0 ? universes.hovered === bar.index : bar.keyboardSelected
                 onHoverEntered: if (!universes.walking && !ledgerNav.keyboardRecentlyMoved)
                                     universes.hovered = bar.index
                 onHoverExited: if (universes.hovered === bar.index) universes.hovered = -1
@@ -262,7 +261,7 @@ WorldPage {
                 if (!item) return
                 const flick = universes.pageFlickable
                 const top = item.mapToItem(flick.contentItem, 0, 0).y
-                const bottom = top + item.openHeight
+                const bottom = top + item.height
                 const maxY = Math.max(0, flick.contentHeight - flick.height)
                 if (top < flick.contentY) flick.contentY = Math.max(0, top)
                 else if (bottom > flick.contentY + flick.height)
