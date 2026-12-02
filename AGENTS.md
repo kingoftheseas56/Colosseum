@@ -71,6 +71,22 @@ This file guides contributors and coding agents working in Colosseum. The instru
 - Do not reset, clean, stash, rewrite history, or discard unrelated changes to simplify a task.
 - Do not commit credentials, tokens, machine-specific paths, local databases, caches, logs, screenshots, or build output unless they are intentional repository artifacts.
 
+## Sharing master with other agents
+Several agents (Codex and Claude) often work in this same checkout on `master` at once. That is normal and safe when
+each touches different files; do not stop, warn, or ask for a worktree because another agent is editing elsewhere
+(Hemanth, 2026-12-02). Another agent's uncommitted files are simply "unrelated work": leave them alone.
+- Commit by path, only your files: `git commit -m "..." -- path/a.qml path/b.js`. Never `git add -A`, `git add .`,
+  `git commit -a`, or a bare `git commit` after staging: the index is shared and would sweep up another agent's work.
+- Get others' commits without stashing: `git pull --no-rebase --no-edit origin master`, then `git push origin master`.
+  (A merge works with other agents' uncommitted files in place; rebase and `--autostash` would move them.)
+- Never `stash`, `reset`, `checkout -- <file>`, `restore`, `clean`, or switch branches in this checkout; each of those
+  rewrites files another agent may be editing.
+- If your own file shows edits you did not make, another agent owns that file right now: pick a different file or wait,
+  and tell Hemanth if you are blocked.
+- Builds and test runs read the whole tree, so a failure in a file you did not touch is someone else's work in progress,
+  not yours to fix. Rerun once their commit lands.
+- New worktrees, branches or build folders still need Hemanth's explicit yes.
+
 ## Verification
 - Do not require manual acceptance testing when automated or agent-runtime checks adequately verify the requested outcome. Offer a short, relevant human-test checklist when useful.
 - For recent implementations, record outstanding human/live-provider checks and their actual results. Skipped or unrecorded checks remain unverified; automated, agent-runtime, and human-tested evidence stay distinct.
