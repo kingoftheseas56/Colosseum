@@ -27,6 +27,20 @@ const publishedAssets = {
         "publisher.png": "1fd24d930040a6bcf814a67f9fcd6fbffca1ed74890c3fd0c2c913d05a9db181.png",
         "wordmark.png": "d73779b83aa665005615e9c89e42f17a26d9bd57bd3ec06f3538358f3c6fbc78.png"
     },
+    "percy-jackson": {
+        "binding.webp": "e8ae73ac0568d78f69aef307b3bf731fc49ff548bb0cad1f356088733b7d21d1.webp",
+        "divider.webp": "f11165c272a0122c71b760a0601afe3a9df4ad3c12c6ccdeed5655860e335933.webp",
+        "hyperion.webp": "2ec113d3b7eb93adc1141894792753c589fd0785855de82ef223f9caf60eac68.webp",
+        "riordan.webp": "1396f54cb763bd794fa5ae8052e6f5dae592398fbab2906e54118d1eabf4ba2c.webp",
+        "trident.webp": "23a7cf8cab5ac20c1875f54675acd8753c0b15e8ff90b350d1085911f5a7759d.webp",
+        "wordmark.webp": "7c0bd39844dee57777b6d87663cc2c751d0ff60042d80b1e0febb422c96b4ffc.webp"
+    },
+    "sherlock-holmes": {
+        "glass.webp": "75bd18f54663d3f12de3017619f66d1a955435a58eef7e31d2d2f866e6ca3fd4.webp",
+        "hat.webp": "21ef935dde8b2bceba94e9948e857676514811fc668ef77494792ed68e1027a7.webp",
+        "leather.webp": "75d7645bdec6350073c252deab407bbdce2e295f4acca0639eaa26a151251ce6.webp",
+        "pipe.webp": "c55eeb10256b75f32318d35d33e3886bd9ee59773a433b0395173b214958ba6e.webp"
+    },
     "naruto": {
         "author.webp": "363f7401225469d59e8a733414ec070a836e3330c0f3610ae98991ce95c59401.webp",
         "binding.webp": "b08dc4c8bc25dc054898da986de37fac6dbdf3fa2256d4ab6208f6941f89befb.webp",

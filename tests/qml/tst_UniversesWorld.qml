@@ -107,7 +107,9 @@ Item {
                 { tag: "Westeros", name: "A Song of Ice and Fire", artName: "westerosHallArt", count: 5, page: "wizarding" },
                 { tag: "Middle-earth", name: "Lord of the Rings", artName: "middleEarthHallArt", count: 3, page: "wizarding" },
                 { tag: "One Piece", name: "One Piece", artName: "onePieceHallArt", count: 7, page: "animeUniverse" },
-                { tag: "Naruto", name: "Naruto", artName: "narutoHallArt", count: 7, page: "animeUniverse" }
+                { tag: "Naruto", name: "Naruto", artName: "narutoHallArt", count: 7, page: "animeUniverse" },
+                { tag: "Percy Jackson", name: "Percy Jackson", artName: "percyJacksonHallArt", count: 6, page: "wizarding" },
+                { tag: "Sherlock Holmes", name: "Sherlock Holmes", artName: "sherlockHolmesHallArt", count: 4, page: "wizarding" }
             ]
         }
         function test_spineArtworkResizesWithinTheTile(data) {

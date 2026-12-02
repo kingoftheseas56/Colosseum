@@ -101,6 +101,8 @@ Item {
                 case "middle-earth": return middleEarthSpine
                 case "one-piece": return onePieceSpine
                 case "naruto": return narutoSpine
+                case "percy-jackson": return percyJacksonSpine
+                case "sherlock-holmes": return sherlockHolmesSpine
                 default: return null
                 }
             }
@@ -113,6 +115,8 @@ Item {
     Component { id: middleEarthSpine; MiddleEarthHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: onePieceSpine; OnePieceHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: narutoSpine; NarutoHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component { id: percyJacksonSpine; PercyJacksonHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component { id: sherlockHolmesSpine; SherlockHolmesHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
 
     MouseArea {
         anchors.fill: parent
