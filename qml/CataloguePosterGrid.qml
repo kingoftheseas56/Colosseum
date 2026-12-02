@@ -38,7 +38,7 @@ GridView {
     keyNavigationEnabled: true
     // Classic keeps its exact prior tuning (~132px tiles). Gallery derives its stride/height from the
     // gallery tokens: wider tiles (poster + card gap) and room for the two-line title reserve.
-    readonly property int columnCount: Math.max(3, Math.floor(width / (wall._gallery
+    property int columnCount: Math.max(3, Math.floor(width / (wall._gallery
         ? (wall._gm.posterWidth + wall._gm.cardGap) : 146)))
     cellWidth: Math.floor(width / columnCount)
     cellHeight: wall.metadataExtraHeight + (wall.squareArtwork ? cellWidth + 16 + (wall._gallery ? wall._gm.titleMinHeight : 32)

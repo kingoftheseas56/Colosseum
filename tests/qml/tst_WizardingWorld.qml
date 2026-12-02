@@ -740,7 +740,7 @@ Item {
                 const seeAll = findChild(world, "wizardingSeeAll")
                 verify(seeAll && seeAll.visible)
                 compare(seeAll.items.map(item => item.id), group.items.map(item => item.id))
-                verify(!seeAll.hasMore)
+                compare(findChild(seeAll, "universeSeeAllPosterWall").count, group.items.length)
                 comic.clear()
                 for (const [index, item] of seeAll.items.entries()) {
                     seeAll.itemRequested(item)

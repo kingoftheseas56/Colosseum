@@ -904,24 +904,16 @@ FocusScope {
         anchors.fill: parent
         z: 2
         active: root.openShelf !== null
-        sourceComponent: Rectangle {
-            color: "#19151e"
-            TheatreSeeAllPage {
-                objectName: "animeUniverseSeeAll"
-                artworkResolver: (item, candidates) => UniverseContent.posterCandidates(item, candidates,
-                    typeof Content !== "undefined" ? Content : null)
-                anchors.fill: parent
-                pin: root.openShelf
-                titleFamily: root.textFamily
-                squareArtwork: pin?.square === true
-                fitArtwork: squareArtwork
-                pageLoader: (shelf, offset, limit, options, done) => {
-                    const end = Math.min(shelf.items.length, offset + limit)
-                    done({ items: shelf.items.slice(offset, end), nextCursor: end, hasMore: end < shelf.items.length })
-                }
-                onBackRequested: root.closeOverlay()
-                onItemRequested: item => root.activate(item)
-            }
+        sourceComponent: UniverseSeeAllPage {
+            objectName: "animeUniverseSeeAll"
+            artworkResolver: (item, candidates) => UniverseContent.posterCandidates(item, candidates,
+                typeof Content !== "undefined" ? Content : null)
+            pin: root.openShelf
+            titleFamily: root.textFamily
+            squareArtwork: pin?.square === true
+            fitArtwork: squareArtwork
+            onBackRequested: root.closeOverlay()
+            onItemRequested: item => root.activate(item)
         }
     }
 }

@@ -244,7 +244,15 @@ Item {
             row.seeAllRequested(row.seeAllPin)
             const seeAll = findChild(world, "animeUniverseSeeAll")
             tryVerify(() => seeAll !== null || findChild(world, "animeUniverseSeeAll") !== null)
-            compare(findChild(world, "animeUniverseSeeAll").items.length, 2)
+            const shelf = findChild(world, "animeUniverseSeeAll")
+            compare(shelf.items.length, 2)
+            const wall = findChild(shelf, "universeSeeAllPosterWall")
+            const search = findChild(shelf, "universeSeeAllSearch")
+            compare(wall.items.map(item => item.title), row.seeAllPin.items.map(item => item.title))
+            search.text = "No such title"
+            tryCompare(wall, "count", 0)
+            search.clear()
+            tryCompare(wall, "count", 2)
             verify(world.requestEscape())
         }
     }
