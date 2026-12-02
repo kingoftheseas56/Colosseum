@@ -41,22 +41,21 @@ Item {
             }
             verify(!section("Live").visible)
             verify(!section("Soundtracks").visible)
-            compare(world.animeSlides.map(w => w.id), ["tt0088509", "tt0121220", "tt0139774", "tt4644488", "tt29485149"])
+            const animeIds = ["tt0088509", "tt0121220", "tt1409055", "tt0139774",
+                              "tt4644488", "tt8433216", "tt29485149"]
+            compare(world.animeSlides.map(w => w.id), animeIds)
+            compare(world.shelves.map(s => s.key), ["spinoffs"])
             compare(world.filmEras.map(e => e.items.length), [4,13,4])
             const row = findChild(world, "animeUniverseReel_specials")
             verify(row && row.catalogueMode)
             const ids = row.stills.map(w => w.id)
             compare(ids, ["tt0142245", "tt0142247", "tt1286785", "tt0142232", "tt1317478", "tt4008518", "tt2980736"])
+            verify(!ids.includes("tt1409055") && !ids.includes("tt8433216"))
+            verify(!findChild(world, "animeUniverseReel_spinoff-shows"))
             verify(world.films.every(w => !ids.includes(w.id)))
             verify(!findChild(world, "animeUniverseRow_specials"))
             row.frameRequested(row.stills[2])
             compare(watch.signalArguments[0][0].id, "tt1286785")
-            const shows = findChild(world, "animeUniverseReel_spinoff-shows")
-            verify(shows && shows.catalogueMode)
-            compare(shows.stills.map(w => w.id), ["tt1409055", "tt8433216"])
-            for (const frame of shows.stills) shows.frameRequested(frame)
-            compare(watch.signalArguments[1][0].id, "tt1409055")
-            compare(watch.signalArguments[2][0].id, "tt8433216")
             const manga = findChild(world, "animeUniverseRow_spinoffs")
             verify(manga && manga.visible)
             compare(manga.items.map(w => w.id), ["mal:103047"])
@@ -68,6 +67,8 @@ Item {
         }
         function test_carouselAndArtwork() {
             const slider = findChild(world, "animeUniverseCarousel")
+            verify(slider && slider.visible)
+            compare(slider.slides.map(w => w.id), world.animeSlides.map(w => w.id))
             const all = world.animeSlides.concat(world.films, world.specials,
                 ...world.shelves.map(s => s.items), ...world.mangaSeries.map(m => world.entries(m.volumes)),
                 ...world.themeGroups.map(g => world.entries(g.openings.concat(g.endings))))
@@ -82,7 +83,22 @@ Item {
                 slider.primaryClicked(i)
                 slider.secondaryClicked(i)
                 compare(watch.signalArguments[2*i][0].id, world.animeSlides[i].id)
+                compare(watch.signalArguments[2*i][0].canonicalSourceId, world.animeSlides[i].id)
                 compare(watch.signalArguments[2*i+1][0].id, world.animeSlides[i].id)
+                compare(watch.signalArguments[2*i+1][0].canonicalSourceId, world.animeSlides[i].id)
+            }
+            for (const id of ["tt1409055", "tt8433216"]) {
+                const index = world.animeSlides.findIndex(work => work.id === id)
+                verify(index >= 0)
+                compare(world.animeSlides[index].seriesId, id)
+                compare(world.animeSlides[index].artKind, "poster")
+                slider.index = index
+                const slide = findChild(slider, "featuredSlide_" + index)
+                tryVerify(() => slide && slide.visible)
+                const poster = findChild(slide, "featuredInsetArt_" + index)
+                verify(poster && poster.visible)
+                tryCompare(poster, "status", Image.Ready)
+                compare(String(poster.source), String(world.animeSlides[index].art))
             }
             world.themeIndex = 5
             const reel = findChild(world, "animeUniverseOpenings")
@@ -102,8 +118,26 @@ Item {
             tryVerify(() => scroll.contentY > 0)
             harness.width = 420
             tryCompare(world, "compact", true)
-            const tab = findChild(world, "animeUniverseMangaTab_2")
-            tryVerify(() => tab.x + tab.width <= section("Manga").width + 0.5)
+            const mangaSection = section("Manga")
+            const mangaPicker = findChild(world, "animeUniverseMangaTab_Picker")
+            const mangaTabs = [0, 1, 2].map(index => findChild(world, "animeUniverseMangaTab_" + index))
+            verify(!!mangaSection && !!mangaPicker)
+            tryVerify(() => mangaPicker.visible)
+            compare(mangaPicker.options.map(option => option.text), world.mangaSeries.map(item => item.label))
+            compare(mangaTabs.filter(tab => tab && tab.visible).length, 0)
+            const pickerLeft = mangaPicker.mapToItem(mangaSection, 0, 0).x
+            const pickerRight = mangaPicker.mapToItem(mangaSection, mangaPicker.width, 0).x
+            verify(pickerLeft >= -0.5)
+            verify(pickerRight <= mangaSection.width + 0.5)
+            mangaPicker.choose(2)
+            tryCompare(world, "mangaSeriesIndex", 2)
+            compare(mangaPicker.current.text, world.mangaSeries[2].label)
+
+            harness.width = 1280
+            tryVerify(() => !mangaPicker.visible)
+            tryVerify(() => mangaTabs[2].visible)
+            compare(world.mangaSeriesIndex, 2)
+            compare(mangaTabs[2].Accessible.selected, true)
         }
         function test_volumeAndBookendRoutes() {
             compare(world.mangaSeries.map(m => m.volumes.length), [16,26,24])

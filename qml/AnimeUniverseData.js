@@ -2895,6 +2895,19 @@ var profiles = {
                 "ghost": "S"
             },
             {
+                "title": "Dragon Ball Z Kai",
+                "id": "tt1409055",
+                "medium": "screen",
+                "type": "series",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2009",
+                "artKind": "poster",
+                "cover": "anime/dragon-ball/poster-tt1409055.jpg",
+                "blurb": "Goku and his allies return to battle to protect the peace of the universe.",
+                "seriesId": "tt1409055",
+                "ghost": "S"
+            },
+            {
                 "title": "Dragon Ball GT",
                 "id": "tt0139774",
                 "medium": "screen",
@@ -2916,6 +2929,19 @@ var profiles = {
                 "cover": "anime/dragon-ball/carousel-tt4644488.jpg",
                 "blurb": "Six months after the defeat of Majin Buu, the mighty Saiyan Son Goku continues his quest on becoming stronger.",
                 "seriesId": "tt4644488",
+                "ghost": "S"
+            },
+            {
+                "title": "Super Dragon Ball Heroes",
+                "id": "tt8433216",
+                "medium": "screen",
+                "type": "series",
+                "ratingSource": "Cinemeta",
+                "releaseInfo": "2018",
+                "artKind": "poster",
+                "cover": "anime/dragon-ball/poster-tt8433216.jpg",
+                "blurb": "The Z-Fighters launch a mission to rescue Trunks from the Prison Planet.",
+                "seriesId": "tt8433216",
                 "ghost": "S"
             },
             {
@@ -3606,31 +3632,6 @@ var profiles = {
             }
         ],
         "shelves": [
-            {
-                "key": "spinoff-shows",
-                "title": "Spin-off Shows",
-                "reel": true,
-                "items": [
-                    {
-                        "title": "Dragon Ball Z Kai",
-                        "id": "tt1409055",
-                        "medium": "screen",
-                        "type": "series",
-                        "ratingSource": "Cinemeta",
-                        "releaseInfo": "2009",
-                        "cover": "anime/dragon-ball/poster-tt1409055.jpg"
-                    },
-                    {
-                        "title": "Super Dragon Ball Heroes",
-                        "id": "tt8433216",
-                        "medium": "screen",
-                        "type": "series",
-                        "ratingSource": "Cinemeta",
-                        "releaseInfo": "2018",
-                        "cover": "anime/dragon-ball/poster-tt8433216.jpg"
-                    }
-                ]
-            },
             {
                 "key": "spinoffs",
                 "title": "Spin-off Manga",
