@@ -792,7 +792,6 @@ tests/lanista_fixtures/installed-chronicle/artwork/** export-ignore
 /assets/universes/literary/avatar-the-last-airbender/comic-236612.webp export-ignore
 /assets/universes/literary/avatar-the-last-airbender/comic-239469.webp export-ignore
 /assets/universes/literary/avatar-the-last-airbender/comic-92636.webp export-ignore
-/assets/universes/literary/avatar-the-last-airbender/credits-diptych.webp export-ignore
 /assets/universes/literary/avatar-the-last-airbender/featured.webp export-ignore
 /assets/universes/literary/avatar-the-last-airbender/korra-1.webp export-ignore
 /assets/universes/literary/avatar-the-last-airbender/korra-2.webp export-ignore
@@ -1105,7 +1104,6 @@ tests/lanista_fixtures/installed-chronicle/artwork/** export-ignore
 /assets/universes/literary/sherlock-holmes/comic-92121.jpg export-ignore
 /assets/universes/literary/sherlock-holmes/comic-98150.jpg export-ignore
 /assets/universes/literary/sherlock-holmes/featured-enola-3.jpg export-ignore
-/assets/universes/literary/sherlock-holmes/gcd-mark.png export-ignore
 /assets/universes/literary/sherlock-holmes/screen-tt0031022.jpg export-ignore
 /assets/universes/literary/sherlock-holmes/screen-tt0031448.jpg export-ignore
 /assets/universes/literary/sherlock-holmes/screen-tt0035317.jpg export-ignore
@@ -2335,7 +2333,6 @@ tests/lanista_fixtures/installed-chronicle/artwork/** export-ignore
 /assets/universes/saga/ff11120b001e564d9a24.jpg export-ignore
 /assets/universes/saga/ff189994b54ba34c198c.jpg export-ignore
 /assets/universes/saga/ffd4e705c0029fc71ac0.jpg export-ignore
-/assets/universes/wizarding-world/apple-books.png export-ignore
 /assets/universes/wizarding-world/audio-fantastic-beasts-and-where-to-find-them_eddie-redmayne-2017.jpg export-ignore
 /assets/universes/wizarding-world/audio-fantastic-beasts-the-crimes-of-grindelwald-makers-mysteries-and-magic_dan-fogler-2018.jpg export-ignore
 /assets/universes/wizarding-world/audio-harry-potter-a-history-of-magic_natalie-dormer-2018.jpg export-ignore
@@ -2412,7 +2409,6 @@ tests/lanista_fixtures/installed-chronicle/artwork/** export-ignore
 /assets/universes/wizarding-world/book-6758658258.jpg export-ignore
 /assets/universes/wizarding-world/book-6825446057.jpg export-ignore
 /assets/universes/wizarding-world/book-6825446341.jpg export-ignore
-/assets/universes/wizarding-world/cinema-plaster.jpg export-ignore
 /assets/universes/wizarding-world/gallery-tt0241527.jpg export-ignore
 /assets/universes/wizarding-world/gallery-tt0295297.jpg export-ignore
 /assets/universes/wizarding-world/gallery-tt0304141.jpg export-ignore
@@ -2470,5 +2466,3 @@ tests/lanista_fixtures/installed-chronicle/artwork/** export-ignore
 /assets/universes/wizarding-world/voice-full-cast.jpg export-ignore
 /assets/universes/wizarding-world/voice-jim-dale.jpg export-ignore
 /assets/universes/wizarding-world/voice-stephen-fry.jpg export-ignore
-/assets/universes/wizarding-world/wizarding-title-regular.png export-ignore
-/assets/universes/wizarding-world/wizarding-title-stacked.png export-ignore

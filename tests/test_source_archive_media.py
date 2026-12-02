@@ -35,6 +35,14 @@ class TestSourceArchiveMedia(unittest.TestCase):
         for path in universe:
             self.assertRegex(path, r"^assets/universes/[A-Za-z0-9_./-]+\.(?:jpg|png|webp)$")
         self.assertEqual({path for path in excluded if path.startswith("assets/universes/")}, universe)
+        self.assertTrue(universe.isdisjoint({
+            "assets/universes/literary/avatar-the-last-airbender/credits-diptych.webp",
+            "assets/universes/literary/sherlock-holmes/gcd-mark.png",
+            "assets/universes/wizarding-world/apple-books.png",
+            "assets/universes/wizarding-world/cinema-plaster.jpg",
+            "assets/universes/wizarding-world/wizarding-title-regular.png",
+            "assets/universes/wizarding-world/wizarding-title-stacked.png",
+        }))
 
         # Hall artwork and README showcases can grow without changes to the pinned restorer.
         self.assertEqual({path for path in excluded - pinned - universe if not path.startswith((
