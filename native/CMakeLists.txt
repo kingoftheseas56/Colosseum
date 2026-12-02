@@ -1291,7 +1291,8 @@ add_custom_target(colosseum_runtime_ready
 if(WIN32)
     # Windows exe/taskbar icon (colosseum.ico) + Windows-only system libs (arc-17 Linux port:
     # both are meaningless off Windows, so they move here instead of the shared source/link list).
-    target_sources(colosseum PRIVATE app_icon.rc)
+    target_sources(colosseum PRIVATE app_icon.rc
+        devtools/DockScreenshot.cpp devtools/DockScreenshot.h)
     target_link_libraries(colosseum PRIVATE advapi32 user32)
     set_target_properties(colosseum PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()

@@ -46,6 +46,10 @@
 #include <QThread>
 #include <QTimer>
 
+#ifdef Q_OS_WIN
+#include "devtools/DockScreenshot.h"
+#endif
+
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -2445,6 +2449,13 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("AnimeOrder"), animeOrder);
     const bool devWorldWarmer = qEnvironmentVariableIntValue("COLOSSEUM_WORLD_WARMER") == 1;
     engine.rootContext()->setContextProperty(QStringLiteral("DevWorldWarmer"), devWorldWarmer);
+#ifdef Q_OS_WIN
+    if (qEnvironmentVariableIsSet("COLOSSEUM_DEV")
+        || qEnvironmentVariableIntValue("COLOSSEUM_DEV_DOCK_CAMERA") == 1) {
+        engine.rootContext()->setContextProperty(QStringLiteral("DevDockScreenshot"),
+                                                 new DockScreenshot(&engine));
+    }
+#endif
     // KeyboardSpatialNavigator's focus seams walk the whole item tree and re-run on every
     // child/focus/geometry change; only an automation session driving the app reads them.
     // COLOSSEUM_AUTOMATION_FOCUS_SEAMS=0 keeps them off in a driven session that measures

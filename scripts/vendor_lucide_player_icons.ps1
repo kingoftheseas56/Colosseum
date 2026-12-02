@@ -1,11 +1,10 @@
-# Vendors the exact Lucide SVG subset the Colosseum player renders, pinned to
-# lucide-static@0.460.0 (Harbor's pinned lucide-react version). Run once, and again only when
-# the player's icon set changes. Assets are committed to the repo and NEVER fetched at app runtime.
+# Vendors the Lucide SVG subset Colosseum renders, pinned to
+# lucide-static@0.460.0 (Harbor's pinned lucide-react version).
+# Assets are committed to the repo and NEVER fetched at app runtime.
 #
 #   pwsh -File scripts/vendor_lucide_player_icons.ps1
 #
-# Mapped set = the 18 kinds the player actually instantiates (18th is the circle-alert fallback),
-# not the whole Lucide library. Add a name below only when a real player action needs it.
+# Add a name below when a Colosseum control uses it.
 
 $ErrorActionPreference = "Stop"
 
@@ -29,7 +28,9 @@ $icons = @(
   # account tabs
   'log-in','user-plus',
   # fallback for any unmapped kind
-  'circle-alert'
+  'circle-alert',
+  # developer dock
+  'camera'
 )
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("lucide_vendor_" + [System.Guid]::NewGuid().ToString("N"))

@@ -7631,6 +7631,17 @@ Window {
         id: taskbar
         pickerScene: dockScene
         pickerPicks: dockCatalog.picks
+        screenshotAvailable: typeof DevDockScreenshot !== "undefined" && DevDockScreenshot !== null
+        onScreenshotRequested: {
+            if (screenshotAvailable) DevDockScreenshot.capture(win)
+        }
+        Connections {
+            target: taskbar.screenshotAvailable ? DevDockScreenshot : null
+            function onFinished(saved) {
+                localLaunchToast.flash(saved ? qsTr("Screenshot saved to Pictures/Colosseum")
+                                            : qsTr("Could not save screenshot"), false)
+            }
+        }
         pickerUtilityShortcuts: !win.desktopPickerUtilities ? [] : [
             {
                 key: "sync", title: qsTr("Sync"), icon: "trackers.svg", available: true, utility: true,

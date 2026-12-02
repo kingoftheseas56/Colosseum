@@ -43,6 +43,9 @@ Item {
     readonly property int closedWidth: (pickerScene
         ? 250 + (extensionsActive ? 60 : 0) + (historyStatsActive ? 60 : 0) : 190)
         + (vinylHudAvailable ? 60 : 0)
+        + (screenshotAvailable ? 60 : 0)
+    property bool screenshotAvailable: false
+    signal screenshotRequested()
     Keys.onPressed: (event) => spatialNav.handle(event)
 
     signal switchRequested(string id)
@@ -704,6 +707,34 @@ Item {
                     spaceActivates: true
                     focusRadius: 13
                     onTriggered: bar.historyStatsClicked()
+                }
+            }
+
+            KeyboardAction {
+                id: screenshotInput
+                objectName: "taskbarScreenshotAction"
+                Layout.preferredWidth: 46
+                Layout.preferredHeight: 46
+                Layout.alignment: Qt.AlignVCenter
+                visible: bar.screenshotAvailable
+                focusOnPointer: false
+                focusRadius: 13
+                spaceActivates: true
+                accessibleName: qsTr("Take screenshot")
+                onTriggered: bar.screenshotRequested()
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 13
+                    color: screenshotInput.interactionActive ? Qt.rgba(1, 1, 1, 0.15)
+                                                             : Qt.rgba(1, 1, 1, 0.055)
+                }
+                Image {
+                    anchors.centerIn: parent
+                    width: 24
+                    height: 24
+                    source: screenshotInput.visible ? "../assets/icons/lucide/camera.svg" : ""
+                    fillMode: Image.PreserveAspectFit
                 }
             }
 

@@ -11,6 +11,7 @@ Item {
 
     Rectangle { id: scene; anchors.fill: parent; color: "#26354e" }
     FontLoader { id: fraunces; source: "../../assets/fonts/Fraunces-Regular.ttf" }
+    Component { id: screenshotSpy; SignalSpy { signalName: "screenshotRequested" } }
     Component { id: mapComponent; Item {} }
     Component { id: collectionsComponent; Collections.CollectionsPanel { nativeStore: null } }
     Component { id: nativeMapComponent; App.DockWorldMap {} }
@@ -557,6 +558,34 @@ Item {
             verify(!activity.visible)
             verify(!bar.open)
             verify(findChild(bar, "taskbarToggleAction").activeFocus)
+        }
+
+        function test_developerScreenshotAction() {
+            const dock = findChild(bar, "taskbarDock")
+            const camera = findChild(bar, "taskbarScreenshotAction")
+            const closedWidth = bar.closedWidth
+            const captures = createTemporaryObject(screenshotSpy, bar, { target: bar })
+            verify(!camera.visible)
+            verify(!camera.activate())
+            compare(captures.count, 0)
+
+            bar.screenshotAvailable = true
+            verify(camera.visible)
+            tryCompare(dock, "width", closedWidth + 60)
+            tryVerify(() => camera.mapToItem(dock, camera.width, 0).x <= dock.width)
+            mouseClick(camera)
+            compare(captures.count, 1)
+            verify(!bar.open)
+
+            bar.open = true
+            mouseClick(camera)
+            compare(captures.count, 2)
+            verify(bar.open)
+
+            camera.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            compare(captures.count, 3)
+            verify(bar.open)
         }
 
         function test_vinylPlayerContext() {
