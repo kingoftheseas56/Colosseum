@@ -96,6 +96,7 @@ Item {
             sourceComponent: {
                 switch (bar.spine) {
                 case "avatar": return avatarSpine
+                case "dcau": return dcauSpine
                 case "dune": return duneSpine
                 case "dragon-ball": return dragonBallSpine
                 case "jurassic-park": return jurassicParkSpine
@@ -115,6 +116,17 @@ Item {
     }
 
     Component { id: avatarSpine; AvatarHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component {
+        id: dcauSpine
+        PrintedHallSpine {
+            objectName: "dcauHallArt"
+            compact: bar.compact
+            artworkUrls: bar.artworkUrls
+            assetKey: "assets/universes/hall/dcau/spine.png"
+            sourcePixelWidth: 992
+            color: "#8d1710"
+        }
+    }
     Component {
         id: duneSpine
         PrintedHallSpine {

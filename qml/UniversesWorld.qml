@@ -32,6 +32,7 @@ WorldPage {
     readonly property var roster: (universes.universeContentGeneration, Universes.worldRoster)(universes.installed)
     readonly property var hallSpines: ({
         "Avatar: The Last Airbender": { artwork: "avatar", title: "Avatar" },
+        "DC Animated Universe": { artwork: "dcau", title: "DCAU" },
         "Dune": { artwork: "dune", title: "Dune" },
         "Dragon Ball": { artwork: "dragon-ball", title: "Dragon Ball" },
         "Jurassic Park": { artwork: "jurassic-park", title: "Jurassic Park" },

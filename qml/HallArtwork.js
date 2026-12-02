@@ -10,6 +10,9 @@ const publishedAssets = {
         "nickelodeon.webp": "cfce4de9d73161c2c4ad7b63a09337247c62267eedc22da34f68b137b5501bbe.webp",
         "wordmark.webp": "1ad55c6503e6346a9df0a7ff61e16e4106211ff606ea2e35d41f5e68d55c01f1.webp"
     },
+    "dcau": {
+        "spine.png": "1a216fe4002d3a5811065d2b413018eb2a4a847aae7113c792507d5672a230e4.png"
+    },
     "dragon-ball": {
         "spine.webp": "275a2689ed21571142c613d3bf81a389a7205ff1c031cd32df6317d2a1a5afa0.webp"
     },

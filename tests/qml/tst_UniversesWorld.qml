@@ -103,6 +103,7 @@ Item {
         function test_spineArtworkResizesWithinTheTile_data() {
             return [
                 { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
+                { tag: "DCAU", name: "DC Animated Universe", artName: "dcauHallArt", count: 1, page: "wizarding" },
                 { tag: "Dune", name: "Dune", artName: "duneHallArt", count: 1, page: "wizarding" },
                 { tag: "Dragon Ball", name: "Dragon Ball", artName: "dragonBallHallArt", count: 1, page: "animeUniverse" },
                 { tag: "Jurassic Park", name: "Jurassic Park", artName: "jurassicParkHallArt", count: 3, page: "wizarding" },
