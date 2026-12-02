@@ -38,6 +38,7 @@ WorldPage {
         "One Piece": { artwork: "one-piece", title: "One Piece" },
         "Naruto": { artwork: "naruto", title: "Naruto" },
         "Percy Jackson": { artwork: "percy-jackson", title: "Percy Jackson" },
+        "Slow Horses": { artwork: "slough-house", title: "Slough House" },
         "Sherlock Holmes": { artwork: "sherlock-holmes", title: "Sherlock Holmes" }
     })
     readonly property var shown: {

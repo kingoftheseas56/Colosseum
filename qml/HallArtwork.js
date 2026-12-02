@@ -35,6 +35,12 @@ const publishedAssets = {
         "trident.webp": "23a7cf8cab5ac20c1875f54675acd8753c0b15e8ff90b350d1085911f5a7759d.webp",
         "wordmark.webp": "7c0bd39844dee57777b6d87663cc2c751d0ff60042d80b1e0febb422c96b4ffc.webp"
     },
+    "slough-house": {
+        "author.webp": "d7c3a7c0e96632b8c15ea36d6082221c8e575423b7a82f027227ae7639b0eca9.webp",
+        "binding.webp": "70f16ccf6524c6481c45f2e4ff17b29bf42be81f59c758b6edfe7bae0298782c.webp",
+        "imprint.webp": "8ae03f405434516d00118b4f75095c625e8c86ce241d7a0626bce6dd92881a62.webp",
+        "title.webp": "95237382966351a5acc05906c37cad33a7fe8d6829490fb3889425bb5cbe9e44.webp"
+    },
     "sherlock-holmes": {
         "glass.webp": "75bd18f54663d3f12de3017619f66d1a955435a58eef7e31d2d2f866e6ca3fd4.webp",
         "hat.webp": "21ef935dde8b2bceba94e9948e857676514811fc668ef77494792ed68e1027a7.webp",
