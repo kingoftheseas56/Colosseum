@@ -16,7 +16,7 @@ Literary saga template (`standardPage: "wizarding"`). Remove `archived` from the
 | --- | --- | --- |
 | 1 | **The films** | Cinema-wall showcases **by director** |
 | 2 | **The music** | Record wall: one score per film, mirroring the walls (Hemanth: "studio ghibli will have music showcase") |
-| 3 | **Beyond the Saga** | Poster rows: Nausicaä's manga, English studio books |
+| 3 | **Manga** | *Nausicaä* as a Volume Flow of its seven English volumes (QA 2026-12-02); studio books sit in the library |
 | 4 | **Featured** | The Boy and the Heron's official trailer |
 | 5 | **Information** | The literary folio |
 

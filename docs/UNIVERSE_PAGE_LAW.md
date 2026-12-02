@@ -176,6 +176,24 @@ The source is [universe-widget-manifesto-verbatim.md](universe-widget-manifesto-
 - **Sherlock Holmes:** only the Cumberbatch *Sherlock* gets the cinema wall (Hemanth 2026-12-01); other adaptations follow the Carousel/Reel tiers.
 - **DCAU tiers** (Hemanth 2026-12-01): there are no lesser DCAU shows. Every DCAU series gets cinema posters on the wall.
 - **Dune** (Hemanth 2026-12-02): the cinema wall is for Denis Villeneuve's recent work (his films and Dune: Prophecy) plus Lynch's film. The Sci Fi Channel miniseries *Frank Herbert's Dune* and *Children of Dune* go in the Carousel.
+- **QA review 2026-12-02 (Hemanth; source: Colosseum_Universe_QA_Complaints_2026-12-02.pdf):**
+  - **Two-title categories:** a small category of exactly two titles (including two documentaries) uses the
+    **Double Feature** (Dexter's Grindhouse bill), each half opening its own title. This takes precedence over the
+    documentary Theatre Reel. Avatar's two documentaries and DCAU's two documentaries use it.
+  - **Dragon Ball:** *Dragon Ball Z Kai* and *Super Dragon Ball Heroes* sit in the main Anime Carousel with the other
+    series, never under Specials. Genuine specials and OVAs stay in Specials.
+  - **Selector overflow, every selector:** category tabs (soundtracks, comic series/editions, narrators, authors and any
+    analogous selector) stay on one row; when the full set cannot fit, the whole selector becomes a dropdown. Never wrap
+    to a second line. Keep the active selection.
+  - **Fan vs Flow:** a Tankoban Home Fan for any non-chronological group, **including collections of standalone comics
+    and one-shots**; activating it opens See All with every item. A Volume Flow for any ordered multivolume manga,
+    whatever the template (Ghibli's *Nausicaä*: seven English volumes, each its own destination). A Poster Rail never
+    substitutes for either.
+  - **Openings and endings start as video:** a Universe OP/ED starts its exact video immediately in Vinyl; soundtrack
+    albums start as audio. Trailers keep their separate over-the-page behaviour.
+  - **Back says where it goes:** when Back returns to the originating Universe, its label reads "Universe", not "Vinyl".
+  - **Music session:** the taskbar's music-session icon restores the active music session, like the reader and player
+    sessions (shell behaviour, outside the widget law).
 - **Screen tiers:** the most important shows and films go on the cinema wall, important shows in the Carousel, and everything lesser in a Theatre Reel (Star Wars: Andor, The Mandalorian and The Clone Wars on the wall; the other Disney+ shows plus Rebels in the Carousel, led by Rebels through Ahsoka; everything else in reels). A TV show that deserves it gets the hallway too, with posters per season.
 - **Tab names:** real part names. Never "Screen", "Screen 1" or similar ("remove 'screen'").
 - **Anime:** seasonal anime gets cinema posters per season; long-running anime without seasons and multi-anime franchises use the Carousel; live action gets the Double Feature. Manga volumes use the Tankoban Flow: volumes visible, no rotating carousel, sideways drag with no scroll, no bottom bar, and a visible glass table under the volumes.
