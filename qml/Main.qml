@@ -50,10 +50,16 @@ Window {
 
     property bool applicationQuitPending: false
     property bool applicationQuitReady: false
+    property bool applicationQuitWaitingForRecording: false
     property string applicationQuitError: ""
 
     function completeApplicationQuit() {
         if (!applicationQuitPending || applicationQuitReady) return
+        if (win.dockVideoRecorder && win.dockVideoRecorder.busy) {
+            applicationQuitWaitingForRecording = true
+            win.dockVideoRecorder.stop()
+            return
+        }
         applicationQuitReady = true
         console.info("[quit] Feria drained")
         Qt.callLater(function() { Qt.quit() })
@@ -103,6 +109,7 @@ Window {
 
     property string currentSurface: "Home"
     readonly property QtObject dockScreenshot: typeof DockScreenshot !== "undefined" ? DockScreenshot : null
+    readonly property QtObject dockVideoRecorder: typeof DockVideoRecorder !== "undefined" ? DockVideoRecorder : null
     readonly property bool feriaComingSoon: typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled
     property bool feriaRuntimeReady: false
     readonly property alias televisionMode: phoneShell.televisionMode
@@ -7767,6 +7774,7 @@ Window {
             DeveloperToolsPage {
                 backdrop: wall
                 screenshot: win.dockScreenshot
+                videoRecorder: win.dockVideoRecorder
                 bottomInset: taskbar.contentBottomInset
                 onBackRequested: win.closeDeveloperToolsPage()
                 onMinimizeRequested: win.minimizeShell()
@@ -7863,6 +7871,17 @@ Window {
         visible: taskbar.visible
     }
 
+    Connections {
+        target: win.dockVideoRecorder
+        function onFinished(saved, error) {
+            localLaunchToast.flash(saved ? qsTr("Video saved to Videos/Colosseum") : error, false)
+            if (win.applicationQuitWaitingForRecording) {
+                win.applicationQuitWaitingForRecording = false
+                win.completeApplicationQuit()
+            }
+        }
+    }
+
     DockPickerCatalog {
         id: dockCatalog
         active: taskbar.pickerShown
@@ -7885,6 +7904,13 @@ Window {
                 localLaunchToast.flash(saved ? qsTr("Screenshot saved to Pictures/Colosseum")
                                             : qsTr("Could not save screenshot"), false)
             }
+        }
+        recorderAvailable: win.dockVideoRecorder !== null
+            && (win.dockVideoRecorder.showOnDock || win.dockVideoRecorder.busy)
+        recorderRecording: win.dockVideoRecorder !== null && win.dockVideoRecorder.recording
+        recorderBusy: win.dockVideoRecorder !== null && win.dockVideoRecorder.busy
+        onRecorderRequested: {
+            if (!win.applicationQuitPending && win.dockVideoRecorder) win.dockVideoRecorder.toggle(win)
         }
         pickerUtilityShortcuts: !win.desktopPickerUtilities ? [] : [
             {

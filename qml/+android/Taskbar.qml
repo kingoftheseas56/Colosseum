@@ -29,6 +29,10 @@ Item {
     property bool extensionsActive: false
     property bool historyStatsActive: false
     property bool feriaContext: false
+    property bool recorderAvailable: false
+    property bool recorderRecording: false
+    property bool recorderBusy: false
+    signal recorderRequested()
     signal switchRequested(string id)
     signal closeRequested(string id)
     signal startClicked()

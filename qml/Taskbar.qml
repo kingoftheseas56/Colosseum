@@ -44,8 +44,13 @@ Item {
         ? 250 + (extensionsActive ? 60 : 0) + (historyStatsActive ? 60 : 0) : 190)
         + (vinylHudAvailable ? 60 : 0)
         + (screenshotAvailable ? 60 : 0)
+        + (recorderAvailable ? 60 : 0)
     property bool screenshotAvailable: false
+    property bool recorderAvailable: false
+    property bool recorderRecording: false
+    property bool recorderBusy: false
     signal screenshotRequested()
+    signal recorderRequested()
     Keys.onPressed: (event) => spatialNav.handle(event)
 
     signal switchRequested(string id)
@@ -735,6 +740,45 @@ Item {
                     height: 24
                     source: screenshotInput.visible ? "../assets/icons/lucide/camera.svg" : ""
                     fillMode: Image.PreserveAspectFit
+                }
+            }
+
+            KeyboardAction {
+                id: recorderInput
+                objectName: "taskbarRecorderAction"
+                Layout.preferredWidth: 46
+                Layout.preferredHeight: 46
+                Layout.alignment: Qt.AlignVCenter
+                visible: bar.recorderAvailable
+                enabled: !bar.recorderBusy || bar.recorderRecording
+                focusOnPointer: false
+                focusRadius: 13
+                spaceActivates: true
+                accessibleName: bar.recorderRecording ? qsTr("Stop video recording") : qsTr("Record video")
+                onTriggered: bar.recorderRequested()
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 13
+                    color: recorderInput.interactionActive ? Qt.rgba(1, 1, 1, 0.15)
+                                                           : Qt.rgba(1, 1, 1, 0.055)
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: bar.recorderRecording ? 14 : 18
+                    height: width
+                    radius: bar.recorderRecording ? 2 : width / 2
+                    color: bar.recorderRecording ? "#ff535e" : "transparent"
+                    border.width: bar.recorderRecording ? 0 : 2
+                    border.color: "#f2f4f8"
+
+                    // Keep presenting frames for window capture when Vinyl is visually still.
+                    SequentialAnimation on opacity {
+                        running: bar.recorderBusy
+                        loops: Animation.Infinite
+                        OpacityAnimator { from: 1; to: 0.65; duration: 500 }
+                        OpacityAnimator { from: 0.65; to: 1; duration: 500 }
+                    }
                 }
             }
 

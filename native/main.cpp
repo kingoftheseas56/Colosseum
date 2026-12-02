@@ -48,6 +48,7 @@
 
 #ifdef Q_OS_WIN
 #include "devtools/DockScreenshot.h"
+#include "devtools/DockVideoRecorder.h"
 #endif
 
 #include <cstdio>
@@ -2461,6 +2462,8 @@ int main(int argc, char *argv[]) {
         || qEnvironmentVariableIntValue("COLOSSEUM_DEV_DOCK_CAMERA") == 1;
     engine.rootContext()->setContextProperty(QStringLiteral("DockScreenshot"),
         new DockScreenshot(showDockCameraByDefault, &engine));
+    engine.rootContext()->setContextProperty(QStringLiteral("DockVideoRecorder"),
+        new DockVideoRecorder(&engine));
 #endif
     // KeyboardSpatialNavigator's focus seams walk the whole item tree and re-run on every
     // child/focus/geometry change; only an automation session driving the app reads them.

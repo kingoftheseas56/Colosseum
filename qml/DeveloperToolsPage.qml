@@ -6,6 +6,7 @@ FocusScope {
     id: root
     objectName: "developerToolsPage"
     required property QtObject screenshot
+    property QtObject videoRecorder: null
     required property Item backdrop
     property real bottomInset: 0
     readonly property real pageInset: Math.min(theme.margin, Math.max(22, width * 0.05))
@@ -81,8 +82,12 @@ FocusScope {
                 wrapMode: Text.WordWrap
             }
 
-            Glass {
-                Layout.fillWidth: true
+            component DockVisibilitySetting: Glass {
+                id: setting
+                required property string label
+                required property string switchName
+                required property QtObject tool
+
                 implicitHeight: settingRow.implicitHeight + 32
                 backdrop: root.backdrop
                 scrim: 0.34
@@ -95,20 +100,35 @@ FocusScope {
 
                     Text {
                         Layout.fillWidth: true
-                        text: qsTr("Show camera on dock")
+                        text: setting.label
                         font.family: theme.ui
                         font.pixelSize: 15
                         color: theme.ink
                         wrapMode: Text.WordWrap
                     }
                     Account.AccountAuthoritativeSwitch {
-                        objectName: "showDockCameraSwitch"
-                        accessibleName: qsTr("Show camera on dock")
-                        authoritativeChecked: root.screenshot !== null && root.screenshot.showOnDock
-                        enabled: root.screenshot !== null
-                        onChangeRequested: show => root.screenshot.showOnDock = show
+                        objectName: setting.switchName
+                        accessibleName: setting.label
+                        authoritativeChecked: setting.tool !== null && setting.tool.showOnDock
+                        enabled: setting.tool !== null
+                        onChangeRequested: show => setting.tool.showOnDock = show
                     }
                 }
+            }
+
+            DockVisibilitySetting {
+                Layout.fillWidth: true
+                label: qsTr("Show camera on dock")
+                switchName: "showDockCameraSwitch"
+                tool: root.screenshot
+            }
+
+            DockVisibilitySetting {
+                Layout.fillWidth: true
+                visible: root.videoRecorder !== null
+                label: qsTr("Show video recorder on dock")
+                switchName: "showDockRecorderSwitch"
+                tool: root.videoRecorder
             }
         }
     }

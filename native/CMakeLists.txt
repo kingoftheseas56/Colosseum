@@ -1304,8 +1304,10 @@ if(WIN32)
     # Windows exe/taskbar icon (colosseum.ico) + Windows-only system libs (arc-17 Linux port:
     # both are meaningless off Windows, so they move here instead of the shared source/link list).
     target_sources(colosseum PRIVATE app_icon.rc
-        devtools/DockScreenshot.cpp devtools/DockScreenshot.h)
-    target_link_libraries(colosseum PRIVATE advapi32 user32)
+        devtools/DockScreenshot.cpp devtools/DockScreenshot.h
+        devtools/DockVideoRecorder.cpp devtools/DockVideoRecorder.h
+        devtools/ProcessLoopbackAudio.cpp devtools/ProcessLoopbackAudio.h)
+    target_link_libraries(colosseum PRIVATE advapi32 user32 ole32 mmdevapi)
     set_target_properties(colosseum PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
