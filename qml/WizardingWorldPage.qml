@@ -473,7 +473,7 @@ FocusScope {
     // The black ground travels with the credits, below page content and house chrome.
     Rectangle {
         objectName: "universeFilmCreditsGround"
-        visible: root.filmCredits && y < root.height
+        visible: infoSection.available && root.filmCredits && y < root.height
         x: 0
         y: root.filmCredits ? Math.max(0, sections.y + infoSection.y - page.contentY) : root.height
         width: root.width
@@ -1447,6 +1447,7 @@ FocusScope {
             Column {
                 id: infoSection
                 readonly property bool available: root.profile?.hideInformation !== true
+                    && (root.filmCredits ? !!root.informationData?.filmPeople?.length : !!root.informationSummary.trim())
                 visible: available
                 y: sections.offsetFor("information")
                 objectName: "wizardingInformationSection"

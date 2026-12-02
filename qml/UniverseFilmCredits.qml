@@ -102,7 +102,7 @@ Rectangle {
                         name: modelData.name
                         nameFamily: root.peopleNameFamily
                         thanks: modelData.thanks || ""
-                        objectName: thanks ? "filmCreditThanks_" + index : ""
+                        objectName: thanks ? "filmCreditThanks_" + index : "filmCreditPerson_" + index
                     }
                 }
             }
@@ -285,7 +285,8 @@ Rectangle {
         height: thanks.length > 0 ? note.implicitHeight
             : Math.max(labelText.implicitHeight, nameText.implicitHeight, badge.visible ? badge.height : 0)
         Accessible.role: Accessible.StaticText
-        Accessible.name: thanks.length > 0 ? name + ". " + thanks : label + ": " + name
+        readonly property bool nameOnly: !label && !thanks && !mark.toString()
+        Accessible.name: thanks ? name + ". " + thanks : label ? label + ": " + name : name
 
         Text {
             id: labelText
@@ -318,7 +319,8 @@ Rectangle {
         Text {
             id: nameText
             visible: pair.thanks.length === 0
-            x: pair.seam + pair.pairGap + (badge.visible ? badge.width + 8 : 0)
+            x: pair.nameOnly ? 0 : pair.seam + pair.pairGap + (badge.visible ? badge.width + 8 : 0)
+            horizontalAlignment: pair.nameOnly ? Text.AlignHCenter : Text.AlignLeft
             width: Math.max(0, pair.width - x)
             text: pair.name
             textFormat: Text.PlainText

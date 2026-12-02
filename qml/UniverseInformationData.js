@@ -43,10 +43,10 @@ var worlds = {
         creditsPeopleHeading: "Special Thanks",
         creditsOnly: true,
         filmPeople: [
-            { name: "Bruce Timm", thanks: "For a Gotham we could recognize by silhouette alone." },
-            { name: "Paul Dini", thanks: "For making us care what happened to Mr. Freeze." },
-            { name: "Kevin Conroy", thanks: "For letting us hear the man beneath the cowl." },
-            { name: "Mark Hamill", thanks: "For a laugh that could turn the whole room cold." }
+            { name: "Bruce Timm" },
+            { name: "Paul Dini" },
+            { name: "Kevin Conroy" },
+            { name: "Mark Hamill" }
         ],
         catalogueMarks: {
             "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"

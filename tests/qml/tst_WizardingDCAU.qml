@@ -40,10 +40,12 @@ Item {
             const right = findChild(credits, "filmCreditMetadata")
             verify(!!left && !!right && left.x < right.x)
             for (let i = 0; i < credits.people.length; i++) {
-                const pair = findChild(left, "filmCreditThanks_" + i)
+                const pair = findChild(left, "filmCreditPerson_" + i)
                 verify(!!pair)
                 const copy = findChild(pair, "filmCreditThanksCopy")
-                verify(copy.visible && copy.text.startsWith("For "))
+                compare(pair.name, credits.people[i].name)
+                verify(pair.nameOnly)
+                verify(!copy.visible && copy.text === "")
                 compare(findChild(right, "filmCreditThanks_" + i), null)
             }
         }

@@ -431,6 +431,8 @@ Item {
                         "Dune": ""
                     }
                     compare(folio.summary, expectedCopy[entry.name])
+                    compare(findChild(world, "wizardingInformationSection").available, !!folio.summary)
+                    compare(findChild(world, "wizardingIndexSidebar").rows.some(row => row.key === "information"), !!folio.summary)
                     verify(world.informationCatalogues.every(catalogue => !!catalogue.mark), entry.name)
                     compare(folio.summaryFormat, Text.PlainText)
                     compare(folio.facts.length, 0)
