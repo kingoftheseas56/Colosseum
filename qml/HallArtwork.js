@@ -35,6 +35,12 @@ const publishedAssets = {
         "trident.webp": "23a7cf8cab5ac20c1875f54675acd8753c0b15e8ff90b350d1085911f5a7759d.webp",
         "wordmark.webp": "7c0bd39844dee57777b6d87663cc2c751d0ff60042d80b1e0febb422c96b4ffc.webp"
     },
+    "star-trek": {
+        "delta.webp": "1fcb5ee4e76fb3fa388786d035161d1560cd11cc44b231be7ab0e01bc2bd0f10.webp",
+        "enterprise.webp": "62d12f4bccb17f275f9a2ee73824830aba24e7eee6b01a059db755da84fcdf21.webp",
+        "silver.webp": "5ffc1df29b5450dbeda3e9d02d404e4e890b9abce919513f9f7b27efa1eef191.webp",
+        "wordmark.webp": "6b4f0793e0263afcd37dac14f154c2645bb985c7e860b2b680a805a8272b1bde.webp"
+    },
     "slough-house": {
         "author.webp": "d7c3a7c0e96632b8c15ea36d6082221c8e575423b7a82f027227ae7639b0eca9.webp",
         "binding.webp": "70f16ccf6524c6481c45f2e4ff17b29bf42be81f59c758b6edfe7bae0298782c.webp",

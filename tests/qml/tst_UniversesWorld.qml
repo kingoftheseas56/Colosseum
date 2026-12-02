@@ -109,6 +109,7 @@ Item {
                 { tag: "One Piece", name: "One Piece", artName: "onePieceHallArt", count: 7, page: "animeUniverse" },
                 { tag: "Naruto", name: "Naruto", artName: "narutoHallArt", count: 7, page: "animeUniverse" },
                 { tag: "Percy Jackson", name: "Percy Jackson", artName: "percyJacksonHallArt", count: 6, page: "wizarding" },
+                { tag: "Star Trek", name: "Star Trek", artName: "starTrekHallArt", count: 4, page: "wizarding" },
                 { tag: "Slough House", name: "Slow Horses", artName: "sloughHouseHallArt", count: 4, page: "wizarding" },
                 { tag: "Sherlock Holmes", name: "Sherlock Holmes", artName: "sherlockHolmesHallArt", count: 4, page: "wizarding" }
             ]
