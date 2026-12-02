@@ -102,6 +102,7 @@ Window {
     }
 
     property string currentSurface: "Home"
+    readonly property QtObject dockScreenshot: typeof DockScreenshot !== "undefined" ? DockScreenshot : null
     readonly property bool feriaComingSoon: typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled
     property bool feriaRuntimeReady: false
     readonly property alias televisionMode: phoneShell.televisionMode
@@ -110,7 +111,7 @@ Window {
         && win.vinylWorld.visible && !win.vinylWorld.searchOpen && !win.vinylWorld.artistSearchOpen
         && !win.fullWindowPageOpen && !downloadsLayer.active && !extensionsLayer.active
         && !updateLayer.active && !historyStatsLayer.active && !syncCenterLayer.active
-        && !yourFeriaLayer.active && !feriaLayer.open
+        && !yourFeriaLayer.active && !feriaLayer.open && !developerToolsLayer.active
     readonly property bool vinylSongPageOpen: win.vinylWorldFront
         && win.vinylWorld.page === "song" && win.vinylWorld.canEnterVinyl
     readonly property bool vinylVideoFullscreen: !!win.vinylWorld && worldStack.current === "Vinyl"
@@ -1038,6 +1039,7 @@ Window {
         historyStatsLayer.active = false
         syncCenterLayer.active = false
         yourFeriaLayer.open = false
+        developerToolsLayer.active = false
         taskbar.open = false
         collectionsPanel.showOverview()
     }
@@ -1327,6 +1329,7 @@ Window {
             bookReaderActive: bookReaderLayer.active,
             vaultComicActive: vaultComicLayer.active,
             comicReaderActive: win.embeddedComicReaderOpen(),
+            developerToolsActive: developerToolsLayer.active,
             updateActive: updateLayer.active,
             historyStatsActive: historyStatsLayer.active,
             yourFeriaActive: yourFeriaLayer.active,
@@ -1466,6 +1469,7 @@ Window {
         case "player": win.requestPlayerEscape(); return
         case "bookReader": win.requestBookReaderEscape(); return
         case "comicReader": win.requestComicReaderEscape(); return
+        case "developerTools": win.closeDeveloperToolsPage(); return
         case "update": win.closeUpdatePage(); return
         case "historyStats": win.closeHistoryStatsPage(); taskbar.focusHistoryStatsAction(); return
         case "yourFeria": win.closeYourFeriaPage(); taskbar.focusHistoryStatsAction(); return
@@ -1748,6 +1752,7 @@ Window {
             if (win.vinylWorld) win.vinylWorld.externalDetailReturnDepth = -1
         }
         if (medium === "Feria") { win.openFeriaPage(); return }
+        developerToolsLayer.active = false
         if (win.parkFeria) win.parkFeria(true)
         if (medium === "Biblio" && biblioTab === "audiobooks") {
             if (audiobookFlow.world) audiobookFlow.world.activeTab = biblioTab
@@ -2895,6 +2900,7 @@ Window {
         if (win.guardNamedCollectionsNavigation(function() { win.openFeriaPage() })) return
 
         if (!win.ensureFeriaRuntime()) return
+        developerToolsLayer.active = false
         win.bookRouteGeneration += 1
         downloadsLayer.active = false
         vaultLayer.active = false
@@ -2917,6 +2923,7 @@ Window {
     // ---- Tracker Sync Center: tracker connections, separate from Stremio Main Sync ----
     function openSyncCenterPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openSyncCenterPage() })) return
+        developerToolsLayer.active = false
         const openingServices = win.vaultServerConnectionsPending || win.externalServiceCardsPending
 
         win.parkFeria(true)
@@ -2972,6 +2979,7 @@ Window {
     function openHistoryStatsPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openHistoryStatsPage() })) return
 
+        developerToolsLayer.active = false
         win.parkFeria(true)
         win.bookRouteGeneration += 1
         downloadsLayer.active = false
@@ -3009,6 +3017,7 @@ Window {
     function openDownloadsPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openDownloadsPage() })) return
 
+        developerToolsLayer.active = false
         win.parkFeria(true)
         win.bookRouteGeneration += 1
         setGuiStallContext("open", "Downloads")
@@ -3028,6 +3037,7 @@ Window {
     function openVaultPage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openVaultPage() })) return
 
+        developerToolsLayer.active = false
         win.parkFeria(true)
         win.bookRouteGeneration += 1
         downloadsLayer.active = false
@@ -3372,6 +3382,7 @@ Window {
     function openExtensionsPage(world, configurationId, suggestedStreamSource) {
         if (win.guardNamedCollectionsNavigation(function() { win.openExtensionsPage(world, configurationId, suggestedStreamSource) })) return
 
+        developerToolsLayer.active = false
         pendingExtensionConfiguration = String(configurationId || "")
         pendingStreamExtensionSetup = suggestedStreamSource === true
         pendingPlaySourcesBrowse = suggestedStreamSource === "playSources"
@@ -3411,11 +3422,32 @@ Window {
         extensionsLayer.active = false
     }
 
+    function openDeveloperToolsPage() {
+        if (!win.dockScreenshot || developerToolsLayer.active) return
+        if (win.guardNamedCollectionsNavigation(win.openDeveloperToolsPage)) return
+
+        win.parkFeria(true)
+        win.bookRouteGeneration += 1
+        downloadsLayer.active = false
+        vaultLayer.active = false
+        extensionsLayer.active = false
+        updateLayer.active = false
+        historyStatsLayer.active = false
+        syncCenterLayer.active = false
+        taskbar.open = false
+        developerToolsLayer.active = true
+    }
+    function closeDeveloperToolsPage() {
+        developerToolsLayer.active = false
+        Qt.callLater(taskbar.focusPickerButton)
+    }
+
     // ---- Update page: the verified release chronicle, mutually exclusive with the other
     // taskbar full-pages. Opening it marks only the current release as seen; availability stays.
     function openUpdatePage() {
         if (win.guardNamedCollectionsNavigation(function() { win.openUpdatePage() })) return
 
+        developerToolsLayer.active = false
         win.parkFeria(true)
         win.bookRouteGeneration += 1
         downloadsLayer.active = false
@@ -7535,6 +7567,27 @@ Window {
     }
 
     Loader {
+        id: developerToolsLayer
+        parent: dockScene
+        anchors.fill: parent
+        z: 58
+        active: false
+        visible: active
+        sourceComponent: Component {
+            DeveloperToolsPage {
+                backdrop: wall
+                screenshot: win.dockScreenshot
+                bottomInset: taskbar.contentBottomInset
+                onBackRequested: win.closeDeveloperToolsPage()
+                onMinimizeRequested: win.minimizeShell()
+                onFullscreenRequested: win.toggleFullscreenShell()
+                onQuitRequested: win.requestApplicationQuit()
+            }
+        }
+        onLoaded: item.takeKeyboardFocus()
+    }
+
+    Loader {
         id: feedbackLayer
         objectName: "feedbackLayer"
         anchors.fill: parent
@@ -7631,12 +7684,12 @@ Window {
         id: taskbar
         pickerScene: dockScene
         pickerPicks: dockCatalog.picks
-        screenshotAvailable: typeof DevDockScreenshot !== "undefined" && DevDockScreenshot !== null
+        screenshotAvailable: win.dockScreenshot !== null && win.dockScreenshot.showOnDock
         onScreenshotRequested: {
-            if (screenshotAvailable) DevDockScreenshot.capture(win)
+            if (taskbar.screenshotAvailable) win.dockScreenshot.capture(win)
         }
         Connections {
-            target: taskbar.screenshotAvailable ? DevDockScreenshot : null
+            target: win.dockScreenshot
             function onFinished(saved) {
                 localLaunchToast.flash(saved ? qsTr("Screenshot saved to Pictures/Colosseum")
                                             : qsTr("Could not save screenshot"), false)
@@ -7660,8 +7713,13 @@ Window {
                     const anchor = invoker.mapToItem(null, invoker.width, invoker.height)
                     dlnaSharePopup.toggleAt(anchor.x, anchor.y)
                 }
+            },
+            {
+                key: "developerTools", title: qsTr("Developer Tools"), icon: "settings.svg",
+                available: true, utility: true, run: win.openDeveloperToolsPage
             }
-        ].filter(shortcut => shortcut.key !== "dlna" || dlnaSharePopup.available)
+        ].filter(shortcut => (shortcut.key !== "dlna" || dlnaSharePopup.available)
+                             && (shortcut.key !== "developerTools" || win.dockScreenshot !== null))
         pickerMapSlide: Component {
             DockWorldMap {
                 onWorldRequested: world => {

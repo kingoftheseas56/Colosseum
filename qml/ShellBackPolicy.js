@@ -39,6 +39,7 @@ function actionFor(state) {
     // Taskbar full pages occupy the upper shell layers. Later document siblings win if a
     // broken caller ever leaves two active at once, so recovery remains deterministic.
     if (on(s.collectionsActive)) return "collections"
+    if (on(s.developerToolsActive)) return "developerTools"
     if (on(s.updateActive)) return "update"
     if (on(s.yourFeriaActive)) return "yourFeria"
     if (on(s.historyStatsActive)) return "historyStats"

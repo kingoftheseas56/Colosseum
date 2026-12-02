@@ -5,9 +5,32 @@
 #include <QFutureWatcher>
 #include <QImage>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
 #include <QtConcurrentRun>
+
+namespace {
+constexpr QLatin1StringView ShowCameraSetting("DeveloperTools/showCameraOnDock");
+}
+
+DockScreenshot::DockScreenshot(bool showByDefault, QObject *parent)
+    : QObject(parent),
+      m_showOnDock(QSettings().value(ShowCameraSetting, showByDefault).toBool())
+{
+}
+
+void DockScreenshot::setShowOnDock(bool show)
+{
+    if (m_showOnDock == show)
+        return;
+
+    QSettings settings;
+    settings.setValue(ShowCameraSetting, show);
+    settings.sync();
+    m_showOnDock = show;
+    emit showOnDockChanged();
+}
 
 void DockScreenshot::capture(QQuickWindow *window)
 {
