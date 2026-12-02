@@ -96,6 +96,19 @@ Item {
             compare(label.width, w); compare(label.height, h)
             library.standaloneOffset = 0
         }
+        function test_leavingShelfKeepsRenderTargetAndCameraFixed() {
+            const scene = findChild(library, "universeLibraryScene")
+            const expected = Math.min(library.height, 720)
+            library.standaloneOffset = library.height - expected
+            const cameraY = scene.camera.y
+            for (const remaining of [120, 60, 1, 0]) {
+                library.standaloneOffset = library.height - remaining
+                compare(scene.height, expected)
+                compare(scene.y + scene.height, library.height)
+                compare(scene.camera.y, cameraY)
+                compare(scene.visible, remaining > 0)
+            }
+        }
         function test_keyboard() {
             library.forceActiveFocus()
             library.focusBook(0)

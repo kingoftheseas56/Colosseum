@@ -66,8 +66,12 @@ FocusScope {
         : Math.min(height, Math.max(0, standaloneOffset))
     readonly property real visibleHeight: Math.max(0, Math.min(height - scrollOffset,
         viewport ? viewport.height - Math.max(0, startInContent - viewport.contentY) : 720))
-    readonly property real cameraTop: topY + 13 - scrollOffset / Math.max(0.001, scalePx)
-    readonly property real cameraBottom: cameraTop - visibleHeight / Math.max(0.001, scalePx)
+    // Keep the offscreen render target stable as the shelf crosses a viewport edge.
+    // The page clips the remaining slice once the camera reaches the last shelf.
+    readonly property real renderHeight: Math.min(height, viewport ? viewport.height : 720)
+    readonly property real renderOffset: Math.min(scrollOffset, height - renderHeight)
+    readonly property real cameraTop: topY + 13 - renderOffset / Math.max(0.001, scalePx)
+    readonly property real cameraBottom: cameraTop - renderHeight / Math.max(0.001, scalePx)
     readonly property var visibleBands: {
         const bands = []
         let first = -1, last = -1
@@ -297,9 +301,10 @@ FocusScope {
 
     View3D {
         id: scene
-        x: 0; y: library.scrollOffset
-        width: library.width; height: library.visibleHeight
-        visible: height > 0 && library.bookCount > 0
+        objectName: "universeLibraryScene"
+        x: 0; y: library.renderOffset
+        width: library.width; height: library.renderHeight
+        visible: library.visibleHeight > 0 && library.bookCount > 0
         camera: camera
         environment: ExtendedSceneEnvironment {
             backgroundMode: SceneEnvironment.Transparent
