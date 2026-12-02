@@ -554,7 +554,7 @@ Item {
                 { tag: "Dexter", universe: "Dexter", wallSize: 12, order: "films" },
                 { tag: "Slow Horses", universe: "Slow Horses", wallSize: 6, order: "films" },
                 { tag: "Percy Jackson", universe: "Percy Jackson", wallSize: 5, order: "novels" },
-                { tag: "Dune", universe: "Dune", wallSize: 7, order: "novels" },
+                { tag: "Dune", universe: "Dune", wallSize: 5, order: "novels" }, // miniseries moved to the Carousel 2026-12-02
                 { tag: "Middle-earth", universe: "Lord of the Rings", wallSize: 13, order: "novels" },
                 { tag: "Ice and Fire", universe: "A Song of Ice and Fire", wallSize: 12, order: "films" } // Review log L15
             ]
@@ -658,7 +658,10 @@ Item {
                 }
                 compare(world.soundtrackGroups.length, 0) // No catalogue album entries yet.
                 world.universeName = "Dune"
-                compare(world.screenGroups[2].title, "Frank Herbert's Dune & Children of Dune")
+                // Villeneuve's work and Lynch's film keep the wall; the Sci Fi miniseries ride the Carousel.
+                compare(world.screenGroups.map(g => g.title), ["Villeneuve films", "David Lynch film", "Dune: Prophecy"])
+                compare(world.seriesSlides.map(s => s.id), ["tt0142032", "tt0287839"])
+                compare(world.carouselLabel, "Television Miniseries")
                 compare(world.soundtrackGroups.map(g => g.title),
                     ["Dune (Villeneuve)", "Dune (1984)", "Frank Herbert's Dune", "Children of Dune", "Dune: Prophecy", "Additional Scores"])
                 compare(world.soundtrackGroups.map(g => g.items.length), [3, 1, 1, 1, 1, 1])

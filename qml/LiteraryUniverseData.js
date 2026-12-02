@@ -558,7 +558,7 @@ var profiles = {
         "comicFanShelfKeys": ["comics"],
         "title": "Dune",
         "summary": "Start with Frank Herbert’s six novels, or explore the expanded saga by series. The films and television adaptations have their own poster wall.",
-        "order": ["novels", "films", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"],
+        "order": ["novels", "films", "seriesCarousel", "audiobooks", "soundtracks", "beyond", "featured", "gallery", "information"],
         "screenLabel": "Films & TV",
         "bookGroups": [
             {
@@ -625,6 +625,12 @@ var profiles = {
                 ]
             }
         ],
+        // Sci Fi Channel miniseries: whole shows, not Villeneuve's, so the Carousel (Hemanth 2026-12-02).
+        "carouselLabel": "Television Miniseries",
+        "seriesCarousel": [
+            {"id": "tt0142032", "medium": "screen", "title": "Frank Herbert's Dune (2000)", "ratingSource": "Cinemeta", "seriesId": "tt0142032", "type": "series", "cover": "saga/0d648e275553560a3bf6.jpg", "releaseInfo": "2000", "art": "saga/0d648e275553560a3bf6.jpg", "artKind": "poster"},
+            {"id": "tt0287839", "medium": "screen", "title": "Frank Herbert's Children of Dune (2003)", "ratingSource": "Cinemeta", "seriesId": "tt0287839", "type": "series", "cover": "saga/9c2bef8e6d6835f015ec.jpg", "releaseInfo": "2003", "art": "saga/9c2bef8e6d6835f015ec.jpg", "artKind": "poster"}
+        ],
         "screenGroups": [
             {
                 "title": "Villeneuve films",
@@ -638,13 +644,6 @@ var profiles = {
                 "title": "David Lynch film",
                 "items": [
                     {"id": "tt0087182", "medium": "screen", "title": "Dune", "ratingSource": "Cinemeta", "seriesId": "tt0087182", "type": "movie", "cover": "saga/dd622ade1b744b98e2a2.jpg", "releaseInfo": "1984"}
-                ]
-            },
-            {
-                "title": "Frank Herbert's Dune & Children of Dune",
-                "items": [
-                    {"id": "tt0142032", "medium": "screen", "title": "Frank Herbert's Dune (2000)", "ratingSource": "Cinemeta", "seriesId": "tt0142032", "type": "series", "cover": "saga/0d648e275553560a3bf6.jpg", "releaseInfo": "2000"},
-                    {"id": "tt0287839", "medium": "screen", "title": "Frank Herbert's Children of Dune (2003)", "ratingSource": "Cinemeta", "seriesId": "tt0287839", "type": "series", "cover": "saga/9c2bef8e6d6835f015ec.jpg", "releaseInfo": "2003"}
                 ]
             },
             {

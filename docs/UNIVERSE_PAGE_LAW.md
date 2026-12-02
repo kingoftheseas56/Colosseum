@@ -175,6 +175,7 @@ The source is [universe-widget-manifesto-verbatim.md](universe-widget-manifesto-
 - **Dexter and Slow Horses order:** TV first, books second (Hemanth 2026-11-29, reaffirmed 2026-12-01).
 - **Sherlock Holmes:** only the Cumberbatch *Sherlock* gets the cinema wall (Hemanth 2026-12-01); other adaptations follow the Carousel/Reel tiers.
 - **DCAU tiers** (Hemanth 2026-12-01): there are no lesser DCAU shows. Every DCAU series gets cinema posters on the wall.
+- **Dune** (Hemanth 2026-12-02): the cinema wall is for Denis Villeneuve's recent work (his films and Dune: Prophecy) plus Lynch's film. The Sci Fi Channel miniseries *Frank Herbert's Dune* and *Children of Dune* go in the Carousel.
 - **Screen tiers:** the most important shows and films go on the cinema wall, important shows in the Carousel, and everything lesser in a Theatre Reel (Star Wars: Andor, The Mandalorian and The Clone Wars on the wall; the other Disney+ shows plus Rebels in the Carousel, led by Rebels through Ahsoka; everything else in reels). A TV show that deserves it gets the hallway too, with posters per season.
 - **Tab names:** real part names. Never "Screen", "Screen 1" or similar ("remove 'screen'").
 - **Anime:** seasonal anime gets cinema posters per season; long-running anime without seasons and multi-anime franchises use the Carousel; live action gets the Double Feature. Manga volumes use the Tankoban Flow: volumes visible, no rotating carousel, sideways drag with no scroll, no bottom bar, and a visible glass table under the volumes.
