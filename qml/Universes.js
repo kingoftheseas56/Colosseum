@@ -1204,7 +1204,7 @@ function worldRoster(installed) {
                       logoColored: !!mark.logo && mark.colored,
                       primary: PRIMARY[shelf[i].name] || null,
                       blurb: cfg.blurb || "", chips: cfg.chips || [] };
-        if (cfg.tributeOnly) continue;          // Tribute only: the carousel, never the list
+        if (isTributeOnly(shelf[i].name)) continue;          // Tribute only: the carousel, never the list
         if (cfg.standardPage) entry.page = cfg.standardPage;
         else if (cfg.shelves || cfg.manga) entry.page = "shelves";
         else if (cfg.sagaGrid) entry.page = "saga";
@@ -1215,7 +1215,7 @@ function worldRoster(installed) {
     for (var j = 0; j < curated.length; j++) {
         var c = curated[j];
         var page = c.standardPage || ((c.shelves || c.manga) ? "shelves" : (c.sagaGrid ? "saga" : (opensPage[c.category] ? c.category : null)));
-        if (!page || seen[c.name] || c.tributeOnly) continue;
+        if (!page || seen[c.name] || isTributeOnly(c.name)) continue;
         seen[c.name] = true;
         var cmark = markFor(c.name);
         roster.push({ name: c.name,
@@ -1280,6 +1280,11 @@ function filterRoster(roster, key) {
 // Their order is fixed (Hemanth 2026-10-05), whatever order the shell hands them down in;
 // a Tribute nobody has placed yet follows the four. `standard` says whether the universe
 // also has a standard page: Cosmere has none, so its slide offers the Tribute only.
+// Tribute-only universes: the app owns this list, so the published roster (syncContent
+// replaces the curated entries) can never bring a standard page back. Hemanth 2026-12-01/02:
+// "delete marvel's universe. the tribute does the job just fine".
+var TRIBUTE_ONLY = ["Marvel Cinematic Universe"];
+function isTributeOnly(name) { return TRIBUTE_ONLY.indexOf(String(name || "")) >= 0; }
 var TRIBUTE_ORDER = ["One Piece", "Cosmere", "DC Animated Universe", "Star Wars", "Marvel Cinematic Universe"];
 function tributes(installed) {
     function rank(name) { var i = TRIBUTE_ORDER.indexOf(name); return i < 0 ? TRIBUTE_ORDER.length : i; }
@@ -1287,7 +1292,7 @@ function tributes(installed) {
         .map(function(u, at) {
             var cfg = configFor(u.name);
             return { extensionId: u.extensionId, name: u.name, at: at,
-                     standard: !cfg.tributeOnly && !!(cfg.shelves || cfg.manga || cfg.sagaGrid),
+                     standard: !isTributeOnly(u.name) && !!(cfg.shelves || cfg.manga || cfg.sagaGrid),
                      banner: cfg.tributeBanner || (typeof ContentApi !== "undefined" ? ContentApi.asset(u.banner || "") : (u.banner || "")) || cfg.banner || "", blurb: cfg.blurb || "" };
         })
         .sort(function(x, y) { return rank(x.name) - rank(y.name) || x.at - y.at; });
