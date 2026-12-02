@@ -861,15 +861,10 @@ var universes = [
 
     // ===== the 2026-07-12 second expansion (10 more, researched via parallel agents:
     // every Cinemeta name query-verified, every banner HEAD-checked 200 on pinned hosts) =====
-    { name: "The Witcher", c1: "#26221c", category: "saga",
+    { name: "The Witcher", standardPage: "wizarding", c1: "#26221c", category: "saga",
       wallpaper: "../assets/wallpaper/sagas/the-witcher.jpg",
-      sagaBranches: [{ title: "Stories of the Continent", books: [7, 8], films: [0, 1, 2], shows: [1] }],
-      sagaGrid: { stories: [ { book: 0 }, { book: 1 }, { book: 2 }, { book: 3 }, { book: 4 },
-                             { book: 5 }, { book: 6 } ],
-                  spans: [ { shows: 0, from: 1, to: 7 } ] },
-      archived: true,   // benched 2026-07-18 — returns when custom-made
       blurb: "Geralt's path through a Continent of monsters — the saga, the Netflix shows, and the animated film, in one place.",
-      banner: "https://live.metahub.space/background/medium/tt5180504/img",
+      banner: "../assets/wallpaper/sagas/the-witcher.jpg",
       // + Crossroads of Ravens (English Sep 2025, Orbit — Geralt's-youth prequel, shelved
       // last per publication order; expansion 2026-07-13)
       novels: [ "The Last Wish", "Sword of Destiny", "Blood of Elves", "The Time of Contempt",

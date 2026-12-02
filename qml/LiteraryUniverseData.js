@@ -3,6 +3,7 @@
 .import "DCAUStandardData.js" as DCAU
 .import "StarWarsStandardData.js" as StarWars
 .import "StarTrekUniverseData.js" as StarTrek
+.import "WitcherUniverseData.js" as Witcher
 
 // Catalogue identities from the reviewed visual passes and November 2026 audit.
 var profiles = {
@@ -10,6 +11,7 @@ var profiles = {
     "DC Animated Universe": DCAU.profile,
     "Star Wars": StarWars.profile,
     "Star Trek": StarTrek.profile,
+    "The Witcher": Witcher.profile,
     "Dexter": {
         "seriesReelLabel": "Web Series & Aftershows",
         "seriesReels": [
