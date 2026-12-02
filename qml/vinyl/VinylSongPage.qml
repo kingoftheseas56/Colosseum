@@ -10,6 +10,7 @@ Item {
     property string backLabel: "Back"
     property bool browseMode: false
     property bool videoFullscreen: false
+    property bool directVideoLoading: false
     property bool videoControlsVisible: true
     signal videoFullscreenRequested()
     signal videoInteraction()
@@ -18,8 +19,8 @@ Item {
     readonly property string songTitle: pageData.playingTrack.title
     readonly property bool lyricsShown: pageData.lyricsShown
     readonly property bool autoNotes: pageData.autoNotes
-    readonly property bool videoShown: pageData.videoShown
-    readonly property bool videoLoading: pageData.videoBusy === true && !videoShown
+    readonly property bool videoShown: pageData.videoShown || directVideoLoading
+    readonly property bool videoLoading: directVideoLoading || (pageData.videoBusy === true && !pageData.videoShown)
     property alias videoSurface: videoFrame
     readonly property bool stackedReaders: width < 720
     readonly property real sideInset: Math.max(20, Math.min(54, width * 0.034))
@@ -210,6 +211,7 @@ Item {
             }
             Rectangle {
                 objectName: "vinylSongVideoLoading"
+                parent: root.directVideoLoading ? videoFrame : poster
                 anchors.centerIn: parent
                 width: 56; height: 56; radius: 28
                 color: Qt.rgba(0, 0, 0, 0.45)

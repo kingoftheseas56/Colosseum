@@ -1026,7 +1026,7 @@ Item {
         if(queueRequest<0){pendingCataloguePlay=null;browseError="This catalogue release could not be loaded.";}
     }
     function playTrack(index) { startQueue(index,false); }
-    function playAlbum(album,index,editionId) {
+    function playAlbum(album,index,editionId,startWithVideo) {
         if(shuttingDown || !profileActive) return;
         album=albumData(album);
         if(!validAlbum(album)) return;
@@ -1040,6 +1040,7 @@ Item {
         var at=selected ? rows.findIndex(r=>r.discIndex===selected.discIndex && r.trackIndex===selected.trackIndex) : -1;
         if(at<0){browseError="This song is unavailable.";return;}
         if(rows.length>10000){browseError="This collection exceeds the queue limit.";return;}
+        if(startWithVideo === true) rows[at].startWithVideo = true;
         manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rows,at,false);snapshot();
     }
     function shuffleAlbum(album) {album=albumData(album);if(!validAlbum(album)) return;if(album.type==="Playlist"&&album.complete!==true){playCatalogueAlbum(album.id,true);return;}playSongs(editionRows(normalize(album)).map(r=>({album:album,track:r.track})),true);}

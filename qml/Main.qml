@@ -164,10 +164,13 @@ Window {
             playerLayer.item.requestAudioPlayback()
     }
 
-    function openVinylNowPlaying() {
-        if (!win.vinylWorld || !win.vinylWorld.hudHasLoadedMedia) return
-        if (win.guardNamedCollectionsNavigation(win.openVinylNowPlaying)) return
-        win.clearBrowsingPages()
+    function openVinylNowPlaying(restoreSession) {
+        const item = win.vinylWorld
+        if (!item || !item.canEnterVinyl || item.session.ephemeralTrailer) return
+        const hasPlayback = restoreSession === true ? item.session.playingIndex >= 0 : item.hudHasLoadedMedia
+        if (!hasPlayback) return
+        if (win.guardNamedCollectionsNavigation(function() { win.openVinylNowPlaying(restoreSession) })) return
+        win.clearBrowsingPages(universeLayer.parkedForVinyl)
         downloadsLayer.active = false
         vaultLayer.active = false
         extensionsLayer.active = false
@@ -1072,7 +1075,7 @@ Window {
         }
         vaultLayer.item.openDetailSheet({key:detail.key, state:detail.identityState, kind:"video", nodeType:"film"})
     }
-    function clearBrowsingPages() {
+    function clearBrowsingPages(keepParkedUniverse) {
         // Clear detail covers only. This does not close, resume, or create a
         // playback/reader session and never writes Library or Progress.
         seriesLayer.active = false
@@ -1084,7 +1087,7 @@ Window {
         bookReturnSnapshot = null
         searchLayer.active = false
         worldSearchLayer.active = false
-        universeLayer.active = false
+        if (!keepParkedUniverse) universeLayer.active = false
         onePieceArcLayer.active = false
         locgPublisherLayer.active = false
         comicIndexLayer.active = false
@@ -3201,7 +3204,7 @@ Window {
             return
         }
         const target = UniverseAudio.vinylItem(item)
-        if (target) openUniverseVinyl(target, item.title, keepUniverse)
+        if (target) openUniverseVinyl(target, item.title, universeLayer.active)
     }
     // Universe trailers play full screen over the Universe page through Vinyl's
     // yt-dlp video player, without switching to Vinyl; Back returns to the page (Hemanth 2026-11-30).
@@ -4770,6 +4773,13 @@ Window {
                 playerLayer.item.restoreState(resumeSt)
         }
         win.warmPlayerSessionId = rec.id
+    }
+
+    function switchTaskbarSession(id) {
+        const record = Sessions.get(id)
+        Sessions.switchTo(id)
+        // The music record can still be selected while its keep-alive world is in the background.
+        if (record && record.contentKind === "music") win.openVinylNowPlaying(true)
     }
 
     function activateSession(rec) {
@@ -7691,7 +7701,8 @@ Window {
                 && universeLayer.bespokeId === "com.colosseum.universe.onepiece")
         enabled: visible
         onSwitchRequested: (id) => {
-            if (!win.guardNamedCollectionsNavigation(function() { Sessions.switchTo(id) })) Sessions.switchTo(id)
+            const activate = () => win.switchTaskbarSession(id)
+            if (!win.guardNamedCollectionsNavigation(activate)) activate()
         }
         onCloseRequested: (id) => win.closeSession(id)
         onStartClicked: { /* Start menu is a later spec - placeholder */ }

@@ -21,6 +21,10 @@ Item {
     property bool resumePresentationPending: false
     property string universeMusicTitle: ""
     property int externalDetailReturnDepth: -1
+    readonly property bool externalDetailAtBoundary: externalDetailReturnDepth >= 0
+        && routeStack.length === externalDetailReturnDepth
+    readonly property bool externalDetailReturnOnBack: externalDetailAtBoundary
+        || (externalDetailReturnDepth >= 0 && !openingAlbum && routeStack.length === externalDetailReturnDepth + 1)
     signal externalDetailBackRequested()
     visible: !resumePresentationPending
     property Item backdrop
@@ -31,7 +35,9 @@ Item {
     property var pendingVideoOpen: null
     readonly property string videoOpenContextKey: JSON.stringify([session.profileScope,session.profileGeneration,session.activeQueueRow ? session.activeQueueRow.queueId : ""])
     onVideoOpenContextKeyChanged: root.cancelPendingVideoOpen(false)
-    readonly property bool videoDisplayed: page==="song" && !!song.pageData && song.pageData.videoShown===true
+    readonly property bool universeClipActive: page === "song" && !browsingSong && !!session.universeClipVideoId
+        && !!session.activeQueueRow && session.activeQueueRow.startWithVideo === true
+    readonly property bool videoDisplayed: page === "song" && song.videoShown
     onVideoDisplayedChanged: {
         if(!videoDisplayed){exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
         else enterVideoFullscreen();
@@ -219,6 +225,7 @@ Item {
     readonly property Item detailTitleBar: detailView === album ? albumTitle : detailView === artist ? artistTitle
         : detailView === song ? songTitle : detailView === homeMix ? mixTitle : null
     readonly property string detailBackLabel: {
+        if (externalDetailReturnOnBack) return qsTr("Universe");
         const previous = openingAlbum ? pendingAlbumRoute : routeStack[routeStack.length - 1];
         if (!previous) return qsTr("Library");
         if (previous.searchOpen) return qsTr("Search");
@@ -367,7 +374,7 @@ Item {
     function revealVideoHud() {
         videoHudVisible=true;
         if(videoFullscreen && videoDisplayed && visible && lifecycleActive && !searchOpen
-                && !session.paused && !videoHudHover.hovered && !focusInside(bar))videoHudTimer.restart();
+                && session.loaded && !session.paused && !videoHudHover.hovered && !focusInside(bar))videoHudTimer.restart();
         else videoHudTimer.stop();
     }
     // A song's video always fills the window, like Theatre's player: no separate
@@ -392,7 +399,7 @@ Item {
         videoFullscreen=false;revealVideoHud();
         var previous=videoReturnFocus;videoReturnFocus=null;
         Qt.callLater(function(){
-            if(!root.visible || !root.lifecycleActive || root.page!=="song")return;
+            if(!root || !root.visible || !root.lifecycleActive || root.page!=="song")return;
             try{if(previous && previous.visible && previous.enabled){previous.forceActiveFocus(Qt.BacktabFocusReason);return;}}catch(error){}
             if (root.fullWindowDetail && songTitle.visible) songTitle.backItem.focusControl(Qt.BacktabFocusReason);
             else song.focusBackControl();
@@ -402,7 +409,7 @@ Item {
         id: videoHudTimer
         interval: 2500
         running: root.videoFullscreen && root.videoDisplayed && root.visible && root.lifecycleActive && !root.searchOpen
-            && root.videoHudVisible && !session.paused
+            && root.videoHudVisible && session.loaded && !session.paused
             && !videoHudHover.hovered && !root.focusInside(bar)
         onTriggered: if(root.videoFullscreen)root.videoHudVisible=false
     }
@@ -423,6 +430,7 @@ Item {
                 root.cancelPendingVideoOpen(false);
         }
         function onPausedChanged(){if(root.videoDisplayed)root.revealVideoHud();}
+        function onLoadedChanged(){if(root.videoDisplayed)root.revealVideoHud();}
         function onProfileGenerationChanged(){root.cancelPendingVideoOpen(false);root.exitVideoFullscreen();}
     }
     function enterDiscoverSearch(online,modeToggle) {
@@ -803,9 +811,14 @@ Item {
                 trackIndex=tracks.findIndex(function(track){return track && trackIds.indexOf(String(track.id || ""))>=0;});
             }
             if(record && trackIndex>=0 && trackIndex<tracks.length) {
-                showBrowseSong(record,trackIndex,String(item.editionId || ""));
-                // Browsing never starts playback; a song chosen to listen to (Universe pages) does.
-                if(item.playOnOpen===true && browseSong.playingTrack.available!==false) browseSong.play();
+                const editionId = String(item.editionId || "");
+                showBrowseSong(record, trackIndex, editionId);
+                if (item.playOnOpen === true && browseSong.playingTrack.available !== false) {
+                    if (item.startWithVideo === true) {
+                        browsingSong = false;
+                        session.playAlbum(record, trackIndex, editionId, true);
+                    } else browseSong.play();
+                }
             }
             else session.browseError="Song details are not available.";
             return;
@@ -894,11 +907,12 @@ Item {
         if (albumSourcesOpen) return albumSources.item.requestEscape();
         if(pendingDiscoverItem) {root.cancelDiscoverItem();return true;}
         root.cancelPendingVideoOpen(true);
-        if(videoFullscreen){leaveVideo();return true;}
+        if (videoFullscreen && !(universeClipActive && externalDetailReturnOnBack)) {leaveVideo();return true;}
         if (openingAlbum) {
             const origin = pendingAlbumRoute;
             pendingAlbumRoute = null;
             session.cancelBrowse();
+            if (finishExternalDetailReturn()) return true;
             restoreAlbumOrigin(origin);
             return true;
         }
@@ -971,8 +985,7 @@ Item {
         return false;
     }
     function finishExternalDetailReturn() {
-        if (externalDetailReturnDepth < 0 || routeStack.length !== externalDetailReturnDepth)
-            return false
+        if (!externalDetailAtBoundary) return false
         externalDetailReturnDepth = -1
         externalDetailBackRequested()
         return true
@@ -1088,7 +1101,8 @@ Item {
                 if (root.hudHasMedia && root.lifecycleActive && root.page !== "song") root.hudOpen = true;
             }
             if(root.canEnterVinyl && root.visible && root.lifecycleActive && !root.searchOpen
-                    && !root.artistSearchOpen && !session.ephemeralTrailer && session.activeQueueRow && session.activeQueueRow.startWithVideo === true)
+                    && !root.artistSearchOpen && !session.ephemeralTrailer && !root.universeClipActive
+                    && session.activeQueueRow && session.activeQueueRow.startWithVideo === true)
                 root.pendingVideoOpen={context:root.videoOpenContextKey, startsPlayback:true};
             root.playbackRequested();
         }
@@ -1312,7 +1326,7 @@ Item {
     }
     BackAction {
         focusOnPointer: false
-        id:albumBack;objectName:root.fullWindowDetails ? "" : "vinylAlbumBack";x:theme.margin;y:top.y+top.height+24;height:44;label:"Back";visible:!root.fullWindowDetails && root.canEnterVinyl && root.detailView===album;onTriggered:root.goBack();Keys.onReturnPressed:root.goBack();Keys.onEnterPressed:root.goBack()}
+        id:albumBack;objectName:root.fullWindowDetails ? "" : "vinylAlbumBack";x:theme.margin;y:top.y+top.height+24;height:44;label:root.externalDetailReturnOnBack ? qsTr("Universe") : qsTr("Back");visible:!root.fullWindowDetails && root.canEnterVinyl && root.detailView===album;onTriggered:root.goBack();Keys.onReturnPressed:root.goBack();Keys.onEnterPressed:root.goBack()}
     VinylAlbumPage {
         id:album;x:0;y:root.fullWindowDetails ? 0 : albumBack.y+albumBack.height+8;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
         titleBarHeight: root.fullWindowDetails ? albumTitle.height : 0
@@ -1363,11 +1377,14 @@ Item {
         titleBarHeight: root.fullWindowDetails && !root.videoFullscreen ? songTitle.height : 0
         titleActionsHost: titleBarHeight > 0 ? songTitle.pageActionsHost : null
         visible:root.canEnterVinyl && root.detailView===song;pageData:root.browsingSong && !browseSong.isCurrent ? browseSong : session;browseMode:root.browsingSong && !browseSong.isCurrent;artistNavigationEnabled:true
+        directVideoLoading: root.universeClipActive && session.videoBusy && !session.loaded
         videoFullscreen: root.videoFullscreen
         videoControlsVisible: !root.videoFullscreen || root.videoHudVisible
         onVideoFullscreenRequested: root.toggleVideoFullscreen()
         onVideoInteraction: if(root.videoDisplayed)root.revealVideoHud()
-        backLabel:"Back";onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
+        backLabel: root.externalDetailReturnOnBack && (!root.videoFullscreen || root.universeClipActive)
+            ? qsTr("Universe") : qsTr("Back")
+        onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
         onPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
         onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(song.albumRef.external){if(song.albumRef.browseId.length)root.openAlbum(song.albumRef.browseId);return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
         DetailBar {

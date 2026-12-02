@@ -622,12 +622,7 @@ TestCase {
         verify(world.goBack());compare(world.worldView.listKey,"");
     }
     function test_songChosenToListenOpensPlaying_data() {
-        var aot=Anime.profiles["Attack on Titan"];
-        var op=Object.assign({},aot.openings[0],{cover:String(Qt.resolvedUrl("../../assets/universes/"+aot.openings[0].cover))});
-        var ed=Object.assign({},aot.endings[0],{cover:String(Qt.resolvedUrl("../../assets/universes/"+aot.endings[0].cover))});
         return [
-            {tag:"Attack on Titan OP",videoId:op.videoId,title:op.title,artists:[op.artist],entry:op},
-            {tag:"Attack on Titan ED",videoId:ed.videoId,title:ed.title,artists:[ed.artist],entry:ed},
             {tag:"Dexter",videoId:"KWnhuDZMkuc",title:"Dexter Main Title",artists:["Rolfe Kent"]},
             {tag:"Wizarding World",videoId:"FbbmkxtD3aI",title:"Hedwig's Theme",artists:["Anne-Sophie Mutter"]}
         ];
@@ -679,7 +674,7 @@ TestCase {
     }
     // Source-extract Main's real routing/foreground bindings, as in the shell QML
     // tests, then host the real native Vinyl world and Taskbar in the same scene.
-    function universeShellFixture(pageFile) {
+    function universeShellFixture(pageFile, universeName) {
         function read(relative) {
             const req = new XMLHttpRequest();
             req.open("GET", Qt.resolvedUrl(relative), false); req.send();
@@ -700,6 +695,9 @@ TestCase {
         const end = main.indexOf("\n        enabled:",start);
         verify(start >= 0 && end > start);
         const uv = /visible: active && !parkedForVinyl[^\n]*/.exec(main);
+        const switchHandler = /onSwitchRequested: \(id\) => \{[\s\S]*?^        \}/m.exec(main);
+        verify(switchHandler !== null);
+        const switchSession = method(main,"switchTaskbarSession").replace(/\bSessions\b/g,"sessionStore");
         const outside = /initialProperties\.shellHudOutsideWorld = Qt\.binding\(function\(\) \{\s*return ([^\n]+)/.exec(main);
         verify(uv !== null && outside !== null);
         const inert = ["theatreSeriesLayer","bookLayer","audiobookFlow","seriesLayer","westernLayer",
@@ -718,44 +716,46 @@ TestCase {
             "property alias currentWorld: worldStack.current; property alias parkedLayer: universeLayer",
             "property alias trailer: universeTrailer; property alias dock: taskbar; property alias hudHost: shellVinylHud",
             "property alias page: universePage",
+            "readonly property var musicRecord: ({id:'same-session', title:'Vinyl', contentKind:'music'})",
+            "QtObject { id: sessionStore; property string activeId: win.musicRecord.id;",
+            "function get(id) { return id === win.musicRecord.id ? win.musicRecord : {} }",
+            "function switchTo(id) { if (id !== activeId) activeId = id } }",
+            "function clearBrowsingPages(keepParkedUniverse) { if (!keepParkedUniverse) universeLayer.active = false }",
             "readonly property bool outsideVinyl: " + outside[1],
             prop("fullWindowPageOpen"),prop("vinylWorldFront"),prop("vinylSongPageOpen"),
             "QtObject { id: worldStack; property string current: 'Universes' }",
             "QtObject { id: collectionsPanel; property bool showing: false }",
-            "QtObject { id: vaultLayer; property bool open: false }",
+            "QtObject { id: vaultLayer; property bool open: false; property bool active: false }",
             "QtObject { id: feriaLayer; property bool open: false; property var item: null }",
             ...inert,
             // Only the unrelated world loading services are faked.
             "function guardNamedCollectionsNavigation(action) { return false }",
             "function openWorld(medium) { if (medium !== 'Vinyl') { pendingVinylResume = null; pendingUniverseVinyl = null; universeLayer.parkedForVinyl = false; vinylWorld.externalDetailReturnDepth = -1; } worldStack.current = medium }",
             "function closeUniverse() { universeLayer.active = false }",
-            ...["openUniverseAudio","openUniverseVinyl","hasPendingUniverseVinyl","applyUniverseVinyl","restoreUniverseFromVinyl"].map(n => method(main,n)),
+            ...["openUniverseAudio","openUniverseVinyl","hasPendingUniverseVinyl","applyUniverseVinyl","restoreUniverseFromVinyl",
+                "openVinylNowPlaying"].map(n => method(main,n)), switchSession,
             "Item { id: universeLayer; anchors.fill: parent; z: 52; property bool active: true; property bool parkedForVinyl: false",
             "property bool nativePage: true; property int status: Loader.Ready; property string vinylOrigin: ''; property string bespokeId: 'archive.test'",
-            uv[0], "property QtObject item: QtObject { function takeKeyboardFocus() {} }",
-            "Rectangle { anchors.fill: parent; color: '#161616' } }",
+            uv[0],
+            universeName
+                ? "property Item item: universePage; App.AnimeUniversePage { id: universePage; anchors.fill: parent; reducedMotion: true; universeName: "
+                    + JSON.stringify(universeName) + "; onAudioRequested: entry => win.openUniverseAudio(entry,true) }"
+                : "property QtObject item: QtObject { function takeKeyboardFocus() {} }; Rectangle { anchors.fill: parent; color: '#161616' }",
+            "}",
             "Rectangle { id: universeTrailer; anchors.fill: parent; z: 950; property bool active: false; visible: active; color: 'black' }",
-            "QtObject { id: universePage; property bool musicAvailable: true; signal audioRequested(var entry)",
-            method(read("../../qml/" + pageFile),"activate"),
-            "onAudioRequested: entry => win.openUniverseAudio(entry,true) }",
+            universeName ? "" : [
+                "QtObject { id: universePage; property bool musicAvailable: true; signal audioRequested(var entry)",
+                method(read("../../qml/" + pageFile),"activate"),
+                "onAudioRequested: entry => win.openUniverseAudio(entry,true) }"
+            ].join("\n"),
             "Item { id: shellVinylHud; anchors.fill: parent; z: 70; visible: taskbar.visible }",
-            "App.Taskbar { id: taskbar; z: 900; pickerScene: win; groups: [];",
-            main.slice(start,end), "enabled: visible }", "}"
+            "App.Taskbar { id: taskbar; z: 900; pickerScene: win; pickerReducedMotion: true; activeId: sessionStore.activeId;",
+            "groups: [{appType:'vinyl', icon:'../assets/icons/music.svg', sessions:[win.musicRecord]}];",
+            main.slice(start,end), switchHandler[0], "enabled: visible }", "}"
         ].join("\n");
         return Qt.createQmlObject(qml,host.contentItem,Qt.resolvedUrl("UniversePlayerShellFixture.qml"));
     }
-    function test_universePlayerVisible_data() {
-        const ed = Anime.profiles["Attack on Titan"].endings[0];
-        return [
-            {tag:"Attack on Titan ending",pageFile:"AnimeUniversePage.qml",
-                entry:Object.assign({},ed,{cover:String(Qt.resolvedUrl("../../assets/universes/"+ed.cover))}),openDock:false},
-            {tag:"Dexter song",pageFile:"WizardingWorldPage.qml",
-                entry:{medium:"music",videoId:"KWnhuDZMkuc",title:"Dexter Main Title",artists:["Rolfe Kent"],cover:""},openDock:true}
-        ];
-    }
-    function test_universePlayerVisible(data) {
-        seed(3); verify(world.canEnterVinyl);
-        const shell = universeShellFixture(data.pageFile);
+    function attachUniverseShell(shell) {
         verify(shell !== null);
         shell.vinylWorld = world; world.parent = shell;
         world.shellHudHost = shell.hudHost;
@@ -766,6 +766,45 @@ TestCase {
         world.shellDockRight = Qt.binding(() => shell.dock.visible ? shell.dock.leftEdge + shell.dock.closedWidth : 0);
         world.shellDockBottomExtent = Qt.binding(() => shell.dock.visible ? shell.dock.bottomGap + shell.dock.closedSize : 0);
         world.externalDetailBackRequested.connect(() => shell.restoreUniverseFromVinyl());
+    }
+
+    function clickMusicSession(shell) {
+        shell.dock.open = true;
+        const dock = findChild(shell.dock,"taskbarDock");
+        tryCompare(dock,"width",shell.dock.pickerWidth);
+        const tiles = findChild(shell.dock,"taskbarSessionTiles");
+        tryVerify(() => tiles.opacity > 0.99);
+        const tile = tiles.children.find(child => child.isActive === true);
+        verify(tile !== undefined,"The real music tile already has the selected session");
+        const action = tile.children.find(child => child.accessibleName === "Vinyl");
+        verify(action && action.enabled && action.visible);
+        let requested = "";
+        shell.dock.switchRequested.connect(id => requested = id);
+        mouseClick(action);
+        compare(requested, shell.musicRecord.id,"The round taskbar action dispatches its session ID");
+    }
+
+    function clickUniverseMedia(shell, section, action) {
+        verify(section !== null && action !== null);
+        verify(waitForRendering(shell.page));
+        shell.page.revealSection(section,false);
+        tryVerify(() => {
+            const center = action.mapToItem(shell,action.width/2, action.height/2);
+            return action.visible && action.enabled && center.x > 0 && center.x < shell.width
+                && center.y > 0 && center.y < shell.height - shell.dock.closedSize - shell.dock.bottomGap;
+        }, 1000, "The real Universe control is inside the visible page");
+        let picked = null;
+        shell.page.audioRequested.connect(entry => picked = entry);
+        mouseClick(action);
+        verify(picked !== null, "Pointer activated the production Universe control");
+        return picked;
+    }
+
+    function test_universePlayerVisible() {
+        seed(3); verify(world.canEnterVinyl);
+        const shell = universeShellFixture("WizardingWorldPage.qml");
+        attachUniverseShell(shell);
+        const entry = {medium:"music",videoId:"KWnhuDZMkuc",title:"Dexter Main Title",artists:["Rolfe Kent"],cover:""};
         const transport = createTemporaryObject(videoSourceFactory,test);
         const audioPath = BridgeFixtures.createIdentityAudio();
         BridgeFixtures.changeIdentityAudio(audioPath,120*8000);
@@ -777,13 +816,13 @@ TestCase {
         });
         world.session.source = transport;
         // Exercise real DockBackdrop teardown with an open picker on the second route.
-        shell.dock.open = data.openDock;
+        shell.dock.open = true;
         compare(shell.parkedLayer.visible,true);
-        shell.page.activate(data.entry);
+        shell.page.activate(entry);
         tryCompare(world,"page","song");
         tryCompare(world.session,"playingIndex",0);
         tryCompare(world.session,"loaded",true,10000);
-        compare(world.session.playingTrack.videoId,data.entry.videoId);
+        compare(world.session.playingTrack.videoId,entry.videoId);
         verify(shell.parkedLayer.active && shell.parkedLayer.parkedForVinyl,"Keep Universe alive for Back");
         const bar = findChild(shell,"vinylPlayerBar");
         verify(bar !== null);
@@ -811,45 +850,64 @@ TestCase {
         tryCompare(seek,"enabled",true,5000);
         mouseClick(seek,seek.width/2,seek.height/2);
         tryVerify(() => world.session.position > 10,5000,"Seek reaches the actual session");
-        verify(world.goBack());
+        const back = world.detailTitleBar.backItem;
+        compare(back.label,"Universe");
+        mouseClick(back);
         compare(shell.currentWorld,"Universes");
         verify(shell.parkedLayer.visible && !shell.parkedLayer.parkedForVinyl);
-        compare(world.session.playingTrack.videoId,data.entry.videoId);
+        compare(world.session.playingTrack.videoId,entry.videoId);
         verify(!world.session.paused,"Back leaves music playing");
+
+        const occurrence = world.session.activeQueueRow.queueId;
+        const position = world.session.position;
+        shell.currentWorld = "";
+        clickMusicSession(shell);
+        tryCompare(shell,"currentWorld","Vinyl");
+        compare(world.page,"song");
+        compare(world.detailTitleBar.backItem.label,"Vinyl");
+        compare(world.session.activeQueueRow.queueId,occurrence);
+        compare(world.session.queue.length,1);
+        verify(world.session.position >= position);
+        verify(!world.session.paused);
     }
 
-    function test_universeClipVideoUsesExactSong() {
-        seed(3);verify(world.worldData.canEnterVinyl);
-        var entry=Anime.profiles["Attack on Titan"].openings[0];
-        var target=UniverseAudio.vinylItem(Object.assign({},entry,
-            {cover:String(Qt.resolvedUrl("../../assets/universes/"+entry.cover))}));
-        var transport=createTemporaryObject(videoSourceFactory,test);
-        verify(transport!==null);
-        var audioPath=BridgeFixtures.createIdentityAudio();
-        BridgeFixtures.changeIdentityAudio(audioPath,120*8000);
-        var audioUrl="file:///"+audioPath.replace(/\\/g,"/");
-        var video=null;
-        transport.requested.connect(function(lane,id,operation,value,options){
-            if(lane==="play")Qt.callLater(function(){
-                transport.reply(lane,id,{trackId:value,url:audioUrl,headers:{},provider:"local"},"");
-            });
-            // Deliberately provide no catalogue video match. Curated footage is exact.
-            if(lane==="video-stream")video={id:id,operation:operation,trackId:value,videoId:options.videoId};
+    function test_universeClipVideoUsesExactSong_data() {
+        return [
+            { tag: "Naruto opening", universe: "Naruto", reel: "animeUniverseOpenings", videoId: "q1aq9GEHR8Q" },
+            { tag: "Attack on Titan ending", universe: "Attack on Titan", reel: "animeUniverseEndings",
+              videoId: Anime.profiles["Attack on Titan"].endings[0].videoId }
+        ];
+    }
+    function test_universeClipVideoUsesExactSong(data) {
+        seed(3); verify(world.canEnterVinyl);
+        const shell = universeShellFixture("AnimeUniversePage.qml", data.universe);
+        attachUniverseShell(shell);
+        const transport = createTemporaryObject(videoSourceFactory,test);
+        verify(transport !== null);
+        let video = null;
+        let audioRequests = 0;
+        transport.requested.connect(function(lane,id,operation,value,options) {
+            if (lane === "play") ++audioRequests;
+            if (lane === "video-stream") video = {id:id,operation:operation,trackId:value,videoId:options.videoId};
         });
-        world.session.source=transport;
-        world.activateItem(target);
-        tryCompare(world.session,"loaded",true,10000);
-        compare(world.session.playingTrack.id,"ytm:song:"+entry.videoId);
-        compare(video,null,"Audio opens before any video choice");
-        var camera=item("vinylBarVideo");
-        verify(camera && camera.visible);
-        tryCompare(camera,"enabled",true);
-        world.session.videoSurface=null; // synthetic renderer completion, never fetch a remote video
-        mouseClick(camera);
-        tryVerify(function(){return video!==null;},2000);
+        world.session.source = transport;
+        world.session.videoSurface = null; // inject renderer completion without opening a remote URL
+        const reel = findChild(shell.page, data.reel);
+        verify(reel !== null);
+        const clip = findChild(reel, "universeThemeClip_" + data.videoId);
+        compare(clickUniverseMedia(shell,reel,clip).videoId, data.videoId);
+        tryCompare(shell,"currentWorld","Vinyl");
+        tryCompare(world,"page","song");
+        tryVerify(() => video !== null,2000,"Vinyl requests the selected video without a second action");
+        compare(audioRequests,0,"The exact video is the first playback request");
+        compare(world.session.playingTrack.id,"ytm:song:" + data.videoId);
+        tryCompare(world,"videoFullscreen",true);
+        verify(item("vinylSongVideoLoading").visible && item("vinylSongVideoFrame").visible);
+        verify(!item("vinylSongArtwork").visible,"Show the video stage while the exact clip resolves");
+        compare(item("vinylSongBack").label,"Universe");
         compare(video.operation,"resolveVideo");
-        compare(video.trackId,"ytm:song:"+entry.videoId);
-        compare(video.videoId,entry.videoId);
+        compare(video.trackId,"ytm:song:" + data.videoId);
+        compare(video.videoId,data.videoId);
         compare(world.session.playingIndex,0);
         compare(world.session.queue.length,1);
         transport.reply("video-stream",video.id,{version:1,trackId:video.trackId,
@@ -878,6 +936,75 @@ TestCase {
         tryCompare(world.session,"paused",!wasPaused);
         mouseClick(item("vinylBarPlay"));
         tryCompare(world.session,"paused",wasPaused);
+        const occurrence = world.session.activeQueueRow.queueId;
+        const renderer = world.session.player;
+        const back = item("vinylSongBack");
+        compare(back.label,"Universe");
+        mouseClick(back);
+        compare(shell.currentWorld,"Universes");
+        verify(shell.parkedLayer.visible && !shell.parkedLayer.parkedForVinyl);
+        compare(world.session.activeQueueRow.queueId,occurrence);
+        compare(world.session.player,renderer);
+        compare(world.session.videoShown,true);
+        compare(world.session.paused,wasPaused);
+
+        clickMusicSession(shell);
+        tryCompare(shell,"currentWorld","Vinyl");
+        tryCompare(world,"videoFullscreen",true);
+        compare(world.session.activeQueueRow.queueId,occurrence);
+        compare(world.session.player,renderer);
+        compare(world.session.queue.length,1);
+        world.revealVideoHud();
+        compare(item("vinylSongBack").label,"Back");
+    }
+    function test_universeSoundtrackOpensAsAudioAlbum() {
+        seed(3); verify(world.canEnterVinyl);
+        const shell = universeShellFixture("AnimeUniversePage.qml", "Attack on Titan");
+        attachUniverseShell(shell);
+        const transport = createTemporaryObject(videoSourceFactory,test);
+        verify(transport !== null);
+        const soundtrack = shell.page.displayedAlbums[0];
+        const track = {id:"ytm:song:dQw4w9WgXcQ", videoId:"dQw4w9WgXcQ", title:"Fixture track", available:true};
+        const album = {id:soundtrack.browseId, title:soundtrack.title, type:"Album", origin:"youtube-music", tracks:[track]};
+        const audioPath = BridgeFixtures.createIdentityAudio();
+        BridgeFixtures.changeIdentityAudio(audioPath,120*8000);
+        const audioUrl = "file:///" + audioPath.replace(/\\/g,"/");
+        let requestedAlbum = "";
+        let audioRequests = 0;
+        let videoRequests = 0;
+        transport.requested.connect(function(lane,id,operation,value) {
+            if (lane === "browse" && operation === "album") {
+                requestedAlbum = value;
+                Qt.callLater(() => transport.reply(lane,id,album,""));
+            }
+            if (lane === "play") {
+                ++audioRequests;
+                Qt.callLater(() => transport.reply(lane,id,{trackId:value,url:audioUrl,headers:{},provider:"local"},""));
+            }
+            if (lane === "video-stream") ++videoRequests;
+        });
+        world.session.source = transport;
+        const rack = findChild(shell.page,"animeUniverseSoundtrackRack");
+        verify(rack !== null);
+        const cover = findChild(rack,"wizardingWork_" + soundtrack.id);
+        compare(clickUniverseMedia(shell,rack,cover).browseId,soundtrack.browseId);
+        tryCompare(world,"page","album");
+        compare(requestedAlbum,soundtrack.browseId);
+        compare(world.session.shownEdition.sourceAlbum.title,soundtrack.title);
+        compare(audioRequests,0,"An album opens the detail page before the user presses Play");
+        const play = item("vinylAlbumPlay");
+        verify(play && play.visible && play.enabled);
+        mouseClick(play);
+        tryCompare(world.session,"loaded",true,10000);
+        compare(audioRequests,1);
+        compare(videoRequests,0);
+        compare(world.session.playingTrack.id,track.id);
+        verify(!world.session.videoShown);
+        const back = world.detailTitleBar.backItem;
+        compare(back.label,"Universe");
+        mouseClick(back);
+        compare(shell.currentWorld,"Universes");
+        verify(shell.parkedLayer.visible && !world.session.paused);
     }
     function test_browsedAlbumBackRestoresOriginal(){
         seed(3);world.session.shownEdition=world.session.normalize(record(0));world.page="album";
