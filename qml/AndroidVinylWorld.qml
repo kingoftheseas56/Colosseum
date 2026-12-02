@@ -1,4 +1,6 @@
 import QtQuick
+import "collections"
+import "AndroidVinylCatalogue.js" as Catalogue
 import Colosseum.Player 1.0
 import "AnimeUniverseData.js" as Anime
 import "WizardingWorldData.js" as Wizarding
@@ -8,35 +10,84 @@ WorldPage {
     objectName: "androidVinylWorld"
     medium: "Vinyl"
     signal playbackRequested()
-    readonly property var tracks: Wizarding.music.concat(Anime.profiles["Attack on Titan"].openings,
+    readonly property var universeTracks: Wizarding.music.concat(Anime.profiles["Attack on Titan"].openings,
                                                           Anime.profiles["Attack on Titan"].endings)
                                               .filter(track => track && track.videoId)
-    property int selected: -1
+    readonly property var tracks: searchField.text.trim() ? results : universeTracks
+    property var results: []
+    property var request: null
+    property string searchStatus: ""
+    property string selectedId: ""
+    property string selectedTitle: ""
+    function cancelSearch() {
+        searchDelay.stop()
+        searchTimeout.stop()
+        const previous = request
+        request = null
+        if (previous) previous.abort()
+    }
+    function search() {
+        cancelSearch()
+        const query = searchField.text.trim()
+        if (!query || !lifecycleActive) return
+        searchStatus = qsTr("Searching…")
+        const xhr = new XMLHttpRequest()
+        request = xhr
+        xhr.open("POST", "https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+        xhr.setRequestHeader("Content-Type", "application/json")
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE || world.request !== xhr) return
+            world.request = null
+            searchTimeout.stop()
+            try {
+                if (xhr.status !== 200) throw new Error("Catalogue unavailable")
+                world.results = Catalogue.songs(JSON.parse(xhr.responseText))
+                world.searchStatus = world.results.length ? "" : qsTr("No songs found.")
+            } catch (error) {
+                world.searchStatus = qsTr("Could not load songs. Submit the search to retry.")
+            }
+        }
+        searchTimeout.start()
+        xhr.send(Catalogue.requestBody(query))
+    }
+    Timer { id: searchDelay; interval: 500; onTriggered: world.search() }
+    Timer {
+        id: searchTimeout
+        interval: 20000
+        onTriggered: {
+            world.cancelSearch()
+            world.searchStatus = qsTr("Search timed out. Submit the search to retry.")
+        }
+    }
     property int pendingRequest: 0
     property string message: ""
     readonly property real duration: player.duration
     readonly property real position: player.position
 
-    function trackArtists(i) { return tracks[i].artist || (tracks[i].artists || []).join(", ") }
-    function isPlayingTrack(i) { return i === selected && !player.pause && !pendingRequest }
+    function trackArtists(i) { return tracks[i]?.artist || (tracks[i]?.artists || []).join(", ") }
+    function isPlayingTrack(i) { return tracks[i]?.videoId === selectedId && !player.pause && !pendingRequest }
     function formatTime(value) { return Math.floor(value / 60) + ":" + String(Math.floor(value % 60)).padStart(2, "0") }
     function playTrack(i) {
-        if (i === selected && pendingRequest) return
-        if (i === selected && player.currentUrl.toString() && !message) {
+        if (tracks[i]?.videoId === selectedId && pendingRequest) return
+        if (tracks[i]?.videoId === selectedId && player.currentUrl.toString() && !message) {
             if (player.pause) playbackRequested()
             player.pause = !player.pause
             return
         }
         player.stopPlayback()
-        selected = i
+        selectedId = tracks[i].videoId
+        selectedTitle = tracks[i].title
         message = qsTr("Opening %1…").arg(tracks[i].title)
         pendingRequest = AndroidVinylResolver.resolve(tracks[i].videoId)
     }
     onLifecycleActiveChanged: if (!lifecycleActive) {
+        cancelSearch()
         pendingRequest = 0
-        selected = -1
+        selectedId = ""
         message = ""
         player.stopPlayback()
+    } else if (searchField.text.trim()) {
+        searchDelay.restart()
     }
     Connections {
         target: PlatformRuntime
@@ -45,7 +96,7 @@ WorldPage {
             if (PlatformRuntime.applicationState !== "active" && world.pendingRequest) {
                 world.pendingRequest = 0
                 world.message = ""
-                world.selected = -1
+                world.selectedId = ""
             }
         }
     }
@@ -73,17 +124,37 @@ WorldPage {
     Column {
         width: parent.width
         spacing: 8
+        CollectionSearchField {
+            id: searchField
+            objectName: "vinylSongSearch"
+            width: parent.width
+            placeholderText: qsTr("Search songs or artists")
+            inputMethodHints: Qt.ImhNoPredictiveText
+            onTextChanged: {
+                world.cancelSearch()
+                world.results = []
+                world.searchStatus = ""
+                if (text.trim()) searchDelay.restart()
+            }
+            onAccepted: { Qt.inputMethod.hide(); world.search() }
+        }
         Text {
-            text: qsTr("Universe tracks")
+            visible: text.length > 0
+            text: world.searchStatus
+            color: colors.inkDim
+            font.family: colors.ui
+        }
+        Text {
+            text: searchField.text.trim() ? qsTr("Songs") : qsTr("Universe tracks")
             font.family: colors.ui
             font.pixelSize: 24
             color: colors.ink
         }
         Text {
             visible: text.length > 0
-            text: world.message || (world.selected < 0 ? "" : (player.pause
+            text: world.message || (!world.selectedId ? "" : (player.pause
                 ? qsTr("Paused · %1 · %2") : qsTr("Playing · %1 · %2"))
-                .arg(world.tracks[world.selected].title).arg(player.formattedPosition))
+                .arg(world.selectedTitle).arg(player.formattedPosition))
             color: colors.inkDim
             font.family: colors.ui
             Accessible.name: text
