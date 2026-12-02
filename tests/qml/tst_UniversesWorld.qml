@@ -100,6 +100,39 @@ Item {
             compare(opened.signalArguments[0][0].name, "Avatar: The Last Airbender")
             compare(opened.signalArguments[0][0].page, "wizarding")
         }
+        function test_spineArtworkResizesWithinTheTile_data() {
+            return [
+                { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt" },
+                { tag: "Westeros", name: "A Song of Ice and Fire", artName: "westerosHallArt" },
+                { tag: "Middle-earth", name: "Lord of the Rings", artName: "middleEarthHallArt" }
+            ]
+        }
+        function test_spineArtworkResizesWithinTheTile(data) {
+            const search = findChild(world, "universesSearch")
+            search.text = data.name
+            compare(world.shown.length, 1)
+            search.text = data.tag
+            compare(world.shown.length, 1)
+            compare(world.shown[0].name, data.name)
+
+            const row = findChild(world, "universesLedger").children[0]
+            revealRow(row)
+            tryVerify(() => row.spineArtReady)
+            const art = findChild(row, data.artName)
+            const title = findChild(row, "universeLedgerName")
+            verify(art.visible)
+            verify(!art.compact)
+            verify(!title.visible)
+            compare(row.Accessible.name, data.name)
+
+            host.width = 420
+            tryVerify(() => art.compact && art.visible && row.spineArtReady)
+            compare(row.height, 64)
+            mouseClick(row, row.width / 2, row.height / 2)
+            compare(opened.count, 1)
+            compare(opened.signalArguments[0][0].name, data.name)
+            compare(opened.signalArguments[0][0].page, "wizarding")
+        }
         function test_searchFiltersAndOpensMatchingUniverse() {
             const search = findChild(world, "universesSearch")
             search.forceActiveFocus()

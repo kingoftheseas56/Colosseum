@@ -30,9 +30,15 @@ WorldPage {
     readonly property var tributes: (universes.universeContentGeneration, Universes.tributes)(universes.installed)
 
     readonly property var roster: (universes.universeContentGeneration, Universes.worldRoster)(universes.installed)
+    readonly property var hallSpines: ({
+        "Avatar: The Last Airbender": { artwork: "avatar", title: "Avatar" },
+        "A Song of Ice and Fire": { artwork: "westeros", title: "Westeros" },
+        "Lord of the Rings": { artwork: "middle-earth", title: "Middle-earth" }
+    })
     readonly property var shown: {
         const query = hallSearch.text.trim().toLowerCase()
-        return query ? roster.filter(entry => entry.name.toLowerCase().includes(query)) : roster
+        return query ? roster.filter(entry => entry.name.toLowerCase().includes(query)
+                                               || hallSpines[entry.name]?.title.toLowerCase().includes(query)) : roster
     }
     onShownChanged: {
         universes.hovered = -1
@@ -211,6 +217,7 @@ WorldPage {
                 required property var modelData
                 required property int index
                 entry: bar.modelData
+                spine: universes.hallSpines[bar.modelData.name]?.artwork || ""
                 baseColor: Universes.configFor(bar.modelData.name).c1 || "#14161d"
                 // Repeater creates the whole ledger; request art only around the page viewport.
                 property bool artLayoutReady: false

@@ -8,6 +8,7 @@ Item {
     property bool highlighted: false
     property bool keyboardSelected: false
     property color baseColor: "#14161d"
+    property string spine: ""
     property bool artActive: true
     property bool artRequested: false
     onArtActiveChanged: if (artActive) artRequested = true
@@ -15,6 +16,7 @@ Item {
 
     readonly property bool compact: width < 550
     readonly property bool reducedMotion: !!(Window.window && Window.window["reducedMotion"] === true)
+    readonly property bool spineArtReady: spineArt.status === Loader.Ready && spineArt.item.ready
     Accessible.role: Accessible.Button
     Accessible.name: String(entry.name || "")
     Accessible.onPressAction: if (bar.enabled && bar.visible) bar.activated()
@@ -45,7 +47,7 @@ Item {
             anchors.fill: parent
             property string readySource: ""
             onStatusChanged: if (status === Image.Ready) readySource = String(source)
-            source: bar.artRequested && (bar.visible || readySource === String(bar.entry.banner || ""))
+            source: bar.artRequested && !bar.spineArtReady && (bar.visible || readySource === String(bar.entry.banner || ""))
                 ? (bar.entry.banner || "") : ""
             asynchronous: true
             cache: true
@@ -59,6 +61,7 @@ Item {
         }
         Rectangle {
             anchors.fill: parent
+            visible: !bar.spineArtReady
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.74) }
@@ -68,6 +71,7 @@ Item {
 
         Text {
             objectName: "universeLedgerName"
+            visible: !bar.spineArtReady
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 22
@@ -78,7 +82,27 @@ Item {
             font.pixelSize: bar.compact ? 19 : 21
             elide: Text.ElideRight
         }
+
+        Loader {
+            id: spineArt
+            anchors.fill: parent
+            anchors.margins: 1
+            active: bar.artRequested && bar.spine !== ""
+            visible: bar.spineArtReady
+            sourceComponent: {
+                switch (bar.spine) {
+                case "avatar": return avatarSpine
+                case "westeros": return westerosSpine
+                case "middle-earth": return middleEarthSpine
+                default: return null
+                }
+            }
+        }
     }
+
+    Component { id: avatarSpine; AvatarHallArt { compact: bar.compact } }
+    Component { id: westerosSpine; WesterosHallArt { compact: bar.compact } }
+    Component { id: middleEarthSpine; MiddleEarthHallArt { compact: bar.compact } }
 
     MouseArea {
         anchors.fill: parent
