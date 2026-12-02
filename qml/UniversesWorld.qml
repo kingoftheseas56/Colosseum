@@ -1,16 +1,6 @@
-// UniversesWorld — the fourth world. Unlike the other three it is not an endless catalogue:
-// the set is finite and curated, so the page is two things (Hemanth 2026-10-04):
-//   · a carousel of TRIBUTES — the hand-made art pages;
-//   · every universe that has a standard page, as a large full-width BANNER (never a tile),
-//     under one glass strip that filters by what a universe holds. The strip is the house
-//     WorldTabBar, but it FILTERS one list in place; it never splits the list across pages.
-// Layout 2026-10-05 from Preflight's Universes world prototype (Preflight-Architect/arcs/
-// 58-universes-and-tributes/prototypes/universes-world-html-mock): "Explore Universes" with
-// its count, the glass facet strip, and 178px portal banners (UniverseBanner).
-// WorldPage owns the top bar, the ONE page scroller and keyboard routing. A banner's click
-// or Enter emits universeRequested with the roster entry; Main routes it to that universe's
-// standard page (openRosterUniverse). The carousel emits tributeRequested for the art page.
+// The fourth world hosts Tributes and the Hall's vertical Ledger Stack.
 import QtQuick
+import "collections" as Collections
 import "UniverseContentApi.js" as UniverseContent
 import "Universes.js" as Universes
 import "SagaApi.js" as Saga
@@ -40,19 +30,16 @@ WorldPage {
     readonly property var tributes: (universes.universeContentGeneration, Universes.tributes)(universes.installed)
 
     readonly property var roster: (universes.universeContentGeneration, Universes.worldRoster)(universes.installed)
-    // the filter: "" shows everything; otherwise only universes that hold that form
-    property string facet: ""
-    readonly property var facets: (universes.universeContentGeneration, Universes.rosterFacets)(universes.roster)
-    // the strip's tabs: All, then each form some universe holds ("all" stands for the empty filter)
-    readonly property var facetTabs: [{ key: "all", label: "All" }].concat(universes.facets)
-    readonly property var shown: (universes.universeContentGeneration, Universes.filterRoster)(universes.roster, universes.facet)
+    readonly property var shown: {
+        const query = hallSearch.text.trim().toLowerCase()
+        return query ? roster.filter(entry => entry.name.toLowerCase().includes(query)) : roster
+    }
     onShownChanged: {
         universes.hovered = -1
         pile.currentIndex = universes.shown.length > 0 ? 0 : -1
     }
 
-    // hover goes STILL while the page moves (the Hall's walking rule, Hemanth 2026-07-13):
-    // a stationary cursor must not light banner after banner as the page scrolls under it.
+    // A stationary cursor must not expand rows as the page scrolls under it.
     property int hovered: -1              // which banner the pointer is on (-1 = none)
     property bool walking: false
     Timer { id: walkSettle; interval: 260; onTriggered: universes.walking = false }
@@ -101,10 +88,10 @@ WorldPage {
         // Keep vertical navigation on the catalogue sections. The heading action
         // remains in the Tab chain.
         Keys.onDownPressed: (event) => {
-            event.accepted = facetBar.visible
+            event.accepted = hallSearch.visible
             if (event.accepted) {
-                facetBar.forceActiveFocus(Qt.TabFocusReason)
-                universes.parkRow(facetBar)
+                hallSearch.forceActiveFocus(Qt.TabFocusReason)
+                universes.parkRow(hallSearch)
             }
         }
         slides: universes.tributes.map(function(t) {
@@ -134,16 +121,19 @@ WorldPage {
         width: parent.width
         height: compact ? headingLabel.height + 4 + headingActions.height
                         : Math.max(headingLabel.height, headingActions.height)
-        readonly property bool compact: width < headingLabel.implicitWidth + headingActions.width + 16
+        readonly property bool compact: width < headingLabel.implicitWidth + 2 * (headingActions.width + 16)
         Text {
             id: headingLabel
-            width: heading.compact ? heading.width : heading.width - headingActions.width - 16
+            objectName: "universesHeadingLabel"
+            anchors.horizontalCenter: parent.horizontalCenter
+            horizontalAlignment: Text.AlignHCenter
+            width: heading.compact ? heading.width : heading.width - 2 * (headingActions.width + 16)
             y: heading.compact ? 0 : (heading.height - height) / 2
-            text: qsTr("Explore Universes")
+            text: qsTr("Hall of Universes")
             wrapMode: Text.WordWrap
             color: theme.ink
             font.family: theme.display
-            font.pixelSize: 26
+            font.pixelSize: heading.compact ? 28 : 34
         }
         FeedbackActionButton {
             id: headingActions
@@ -168,17 +158,13 @@ WorldPage {
         }
     }
 
-    // ---- THE FILTER — the house glass tab strip: All, then each form some universe holds ----
-    WorldTabBar {
-        id: facetBar
-        objectName: "universesFilter"
-        tabPrefix: "universesFilter"
-        visible: universes.facets.length > 1
-        backdrop: universes.backdrop
-        track: universes.viewportContentY
-        tabModel: universes.facetTabs
-        currentTab: universes.facet.length ? universes.facet : "all"
-        onTabRequested: (tab) => universes.facet = (tab === "all" ? "" : tab)
+    Collections.CollectionSearchField {
+        id: hallSearch
+        objectName: "universesSearch"
+        width: Math.min(parent.width, 560)
+        anchors.horizontalCenter: parent.horizontalCenter
+        placeholderText: qsTr("Search universes")
+        onAccepted: if (universes.shown.length) universes.universeRequested(universes.shown[0])
         Keys.onUpPressed: (event) => {
             event.accepted = tributeCarousel.visible
             if (event.accepted) {
@@ -211,7 +197,7 @@ WorldPage {
         id: pile
         objectName: "universesLedger"     // one keyboard focus region (the Hall's own law)
         width: parent.width
-        spacing: 14
+        spacing: 8
 
         property int currentIndex: universes.shown.length > 0 ? 0 : -1
         focusPolicy: universes.shown.length > 0 ? Qt.TabFocus : Qt.NoFocus
@@ -225,6 +211,8 @@ WorldPage {
                 required property var modelData
                 required property int index
                 entry: bar.modelData
+                numeral: bar.index
+                baseColor: Universes.configFor(bar.modelData.name).c1 || "#14161d"
                 // Repeater creates the whole ledger; request art only around the page viewport.
                 property bool artLayoutReady: false
                 Component.onCompleted: Qt.callLater(function() {
@@ -239,8 +227,8 @@ WorldPage {
                 artActive: bar.artLayoutReady && universes.visible && universes.viewportHeight > 0
                            && bar.artTop + bar.height >= universes.viewportContentY - bar.height - pile.spacing
                            && bar.artTop <= universes.viewportContentY + universes.viewportHeight + bar.height + pile.spacing
-                hot: universes.hovered === bar.index
                 keyboardSelected: pile.activeFocus && pile.currentIndex === bar.index
+                open: universes.hovered >= 0 ? universes.hovered === bar.index : bar.keyboardSelected
                 onHoverEntered: if (!universes.walking && !ledgerNav.keyboardRecentlyMoved)
                                     universes.hovered = bar.index
                 onHoverExited: if (universes.hovered === bar.index) universes.hovered = -1
@@ -253,7 +241,7 @@ WorldPage {
 
         Text {
             visible: universes.shown.length === 0
-            text: "No universes hold this yet."
+            text: "No matching universes."
             color: theme.inkDim
             font.family: theme.ui; font.pixelSize: 14
             topPadding: 24; bottomPadding: 24
@@ -266,6 +254,7 @@ WorldPage {
             view: pile
             orientation: "vertical"
             count: universes.shown.length
+            onKeyboardRecentlyMovedChanged: if (keyboardRecentlyMoved) universes.hovered = -1
             // the pile scrolls with WorldPage's ONE page scroller — keep the landed bar
             // inside it (the Hall's own reveal math, mapped into the page's contentItem)
             positionIndexFn: function(index) {
@@ -273,7 +262,7 @@ WorldPage {
                 if (!item) return
                 const flick = universes.pageFlickable
                 const top = item.mapToItem(flick.contentItem, 0, 0).y
-                const bottom = top + item.height
+                const bottom = top + item.openHeight
                 const maxY = Math.max(0, flick.contentHeight - flick.height)
                 if (top < flick.contentY) flick.contentY = Math.max(0, top)
                 else if (bottom > flick.contentY + flick.height)

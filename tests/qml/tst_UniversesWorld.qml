@@ -2,9 +2,9 @@ import QtQuick
 import QtTest
 import "../../qml" as App
 
-// The Universes world (Arc 58, portal layout 2026-10-05): a Tribute carousel, then every
-// universe with a standard page as a 178px portal banner under one glass facet strip.
+// The Universes world keeps its Tribute carousel and opens standard pages from the Hall.
 Item {
+    id: host
     width: 1280; height: 720
     App.UniversesWorld {
         id: world
@@ -22,8 +22,12 @@ Item {
         name: "UniversesWorld"
         when: windowShown
         function init() {
-            world.facet = ""; opened.clear(); tribute.clear()
+            host.width = 1280
+            findChild(world, "universesSearch").clear(); opened.clear(); tribute.clear()
+            findChild(world, "universesLedger").currentIndex = 0
+            world.forceActiveFocus()
             world.pageFlickable.contentY = 0
+            mouseMove(host, 4, 4)
             wait(20) // Finish WorldPage's deferred initial focus before exercising arrows.
         }
 
@@ -34,57 +38,87 @@ Item {
                    "Marvel is a Tribute only (Hemanth 2026-12-01)")
             compare(world.tributes.length, 4)
         }
-        function test_bannerIsAPortalWithItsMarkAndAboutCopy() {
-            const ledger = findChild(world, "universesLedger")
-            tryVerify(function() { return ledger.children.length > 20 })
-            const banner = ledger.children[0]
-            compare(banner.height, 178)
-            compare(banner.entry.name, "Attack on Titan")
-            const mark = findChild(banner, "universeBannerMark")
-            verify(String(mark.source).indexOf("assets/universes/marks/attack-on-titan.svg") >= 0)
-            tryCompare(mark, "status", Image.Ready, 10000)
-            const blurb = findChild(banner, "universeBannerBlurb")
-            compare(blurb.text, banner.entry.blurb)
-            verify(blurb.lineCount <= 2, "the About copy is clamped to two lines")
-            // the copy starts after the rail and never runs under the Explore affordance
-            const copy = findChild(banner, "universeBannerCopy"), explore = findChild(banner, "universeBannerExplore")
-            compare(copy.x, 30 + 98 + 26)
-            verify(copy.x + copy.width <= banner.width - 28 - explore.width)
+        function revealRow(row, gap = 86) {
+            const flick = world.pageFlickable
+            const top = row.mapToItem(flick.contentItem, 0, 0).y
+            flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, top - gap))
+            tryVerify(() => !world.walking)
         }
-        function test_everyMarkFileLoads() {
+        function test_hallRestoresTheOriginalLedgerGeometry() {
             const ledger = findChild(world, "universesLedger")
-            tryVerify(function() { return ledger.children.length > 21 })
-            for (let i = 0; i < 21; ++i) {
-                // Art is requested around the viewport. Visit every banner
-                // instead of requiring offscreen artwork to load at startup.
-                const row = ledger.children[i]
-                const flick = world.pageFlickable
-                flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height,
-                                        row.mapToItem(flick.contentItem, 0, 0).y))
-                tryVerify(function() { return row.artActive }, 2000,
-                          "scrolled banner must become art-active: " + row.entry.name)
-                const mark = findChild(row, "universeBannerMark")
-                tryVerify(function() { return mark.status === Image.Ready }, 5000,
-                          "mark did not load for " + ledger.children[i].entry.name + ": " + mark.source)
+            const first = ledger.children[0], next = ledger.children[1]
+            const heading = findChild(world, "universesHeadingLabel")
+            compare(first.entry.name, "Attack on Titan")
+            compare(first.height, 64)
+            compare(ledger.spacing, 8)
+            compare(first.width, ledger.width)
+            compare(heading.text, "Hall of Universes")
+
+            revealRow(first)
+            const title = findChild(first, "universeLedgerName")
+            const art = findChild(first, "universeLedgerArt")
+            compare(title.text, first.entry.name)
+            compare(title.rotation, 0)
+            const artUrl = first.entry.banner.indexOf("://") >= 0 ? first.entry.banner
+                : String(Qt.resolvedUrl("../../qml/" + first.entry.banner))
+            tryVerify(() => String(art.source) === artUrl)
+            mouseMove(first, first.width / 2, 32)
+            tryCompare(first, "height", 176)
+            compare(next.height, 64)
+            compare(opened.count, 0)
+            const action = findChild(first, "universeLedgerEnter")
+            tryVerify(() => action.opacity > 0.99)
+            const blurb = findChild(first, "universeLedgerBlurb")
+            const media = findChild(first, "universeLedgerMedia")
+            compare(blurb.text, first.entry.blurb)
+            verify(blurb.lineCount <= 2)
+            for (const chip of first.entry.chips) {
+                for (const word of chip.t.split(" ")) verify(media.text.indexOf(word) >= 0)
             }
         }
-        function test_facetStripFiltersTheOneList() {
-            const strip = findChild(world, "universesFilter")
-            compare(strip.tabModel.map(function(t) { return t.key }).join(","), "all,books,manga,anime,films,series")
-            compare(strip.currentTab, "all")
-            strip.tabRequested("manga")
-            compare(world.facet, "manga")
-            compare(world.shown.map(function(e) { return e.name }).join("|"),
-                    "Attack on Titan|Dragon Ball|Naruto|One Piece|Weekly Shonen Jump")
-            // a tab is what a universe PRIMARILY is: Avatar holds novels but is a series
-            strip.tabRequested("books")
-            compare(world.shown.map(function(e) { return e.name }).join("|"),
-                    "Dexter|Dune|Harry Potter|Lord of the Rings|Percy Jackson|Sherlock Holmes|Slow Horses|A Song of Ice and Fire|The Witcher")
-            strip.tabRequested("series")
-            verify(world.shown.some(function(e) { return e.name === "Avatar: The Last Airbender" }))
-            verify(world.shown.some(function(e) { return e.name === "A Song of Ice and Fire" }),
-                   "a direct adaptation stands under both of its labels")
-            strip.tabRequested("all")
+        function test_compactHallTapAndFlick() {
+            host.width = 420
+            const ledger = findChild(world, "universesLedger")
+            const row = ledger.children[1]
+            verify(waitForRendering(world))
+            revealRow(row, 208)
+            const flick = world.pageFlickable
+            const pos = row.mapToItem(flick, row.width * 0.5, row.height * 0.5)
+            const before = flick.contentY
+            const swipe = touchEvent(flick)
+            swipe.press(0, flick, pos.x, pos.y).commit()
+            wait(16)
+            swipe.move(0, flick, pos.x, pos.y - 28).commit()
+            wait(16)
+            swipe.move(0, flick, pos.x, pos.y - 105).commit()
+            wait(16)
+            swipe.release(0, flick, pos.x, pos.y - 145).commit()
+            tryVerify(() => flick.contentY > before + 20)
+            compare(opened.count, 0)
+            flick.cancelFlick()
+            revealRow(row)
+            const touch = touchEvent(row)
+            touch.press(0, row, row.width * 0.5, 32).commit()
+            touch.release(0, row, row.width * 0.5, 32).commit()
+            tryCompare(opened, "count", 1)
+            compare(opened.signalArguments[0][0].name, "Avatar: The Last Airbender")
+            compare(opened.signalArguments[0][0].page, "wizarding")
+        }
+        function test_searchFiltersAndOpensMatchingUniverse() {
+            const search = findChild(world, "universesSearch")
+            search.forceActiveFocus()
+            search.text = "  sTaR  "
+            compare(world.shown.map(entry => entry.name).join("|"), "Star Trek|Star Wars")
+            search.text = "holmes"
+            keyClick(Qt.Key_Return)
+            compare(opened.count, 1)
+            compare(opened.signalArguments[0][0].name, "Sherlock Holmes")
+            compare(opened.signalArguments[0][0].page, "wizarding")
+            search.text = "no such franchise"
+            compare(world.shown.length, 0)
+            keyClick(Qt.Key_Return)
+            compare(opened.count, 1)
+            search.clear()
             compare(world.shown.length, 21)
         }
         function test_bannerOpensItsStandardPage() {
@@ -92,6 +126,7 @@ Item {
             ledger.forceActiveFocus()
             keyClick(Qt.Key_Down)
             tryCompare(ledger, "currentIndex", 1)
+            verify(ledger.children[1].keyboardSelected && ledger.children[1].open)
             // Enter straight after the arrow, with no pause: a fast hand must not lose it
             keyClick(Qt.Key_Return)
             tryCompare(opened, "count", 1)
@@ -112,6 +147,20 @@ Item {
             // Cosmere has none: its slide offers the Tribute alone
             compare(carousel.slides[1].secondaryLabel, "")
             verify(carousel.slides[0].secondaryLabel === undefined)
+
+            const installed = world.installed
+            try {
+                const marvel = { extensionId: "com.colosseum.universe.marvel", name: "Marvel Cinematic Universe" }
+                world.installed = installed.concat(marvel)
+                const index = world.tributes.findIndex(entry => entry.extensionId === marvel.extensionId)
+                verify(index >= 0)
+                compare(carousel.slides[index].secondaryLabel, "")
+                verify(!world.shown.some(entry => entry.name === marvel.name))
+                carousel.primaryClicked(index)
+                compare(tribute.signalArguments[1][0].extensionId, marvel.extensionId)
+            } finally {
+                world.installed = installed
+            }
         }
         function test_pointedBannerWarmsItsFirstPosters() {
             const ledger = findChild(world, "universesLedger")
@@ -139,16 +188,18 @@ Item {
             ledger.currentIndex = 0
             findChild(world, "universesTributeCarouselView").forceActiveFocus()
             keyClick(Qt.Key_Down)
-            compare(world.automationFocusedObject, "universesFilter")
+            compare(world.automationFocusedObject, "universesSearch")
             keyClick(Qt.Key_Down)
             verify(ledger.activeFocus, "Down from the filter strip enters the list")
             compare(ledger.currentIndex, 0)
             keyClick(Qt.Key_Down)
             compare(ledger.currentIndex, 1)
             keyClick(Qt.Key_Up); keyClick(Qt.Key_Up)
-            compare(world.automationFocusedObject, "universesFilter")
+            compare(world.automationFocusedObject, "universesSearch")
             keyClick(Qt.Key_Up)
-            compare(world.automationFocusedObject, "universesTributeCarouselView")
+            const carouselView = findChild(world, "universesTributeCarouselView")
+            const firstSlide = findChild(carouselView, "featuredSlide_0")
+            verify(firstSlide && firstSlide.activeFocus, "Up from the filter restores focus to a real Tribute slide")
             ledger.currentIndex = 0
         }
         function test_tributeOrderIsFixed() {

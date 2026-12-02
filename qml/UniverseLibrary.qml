@@ -324,6 +324,9 @@ FocusScope {
         }
         PerspectiveCamera {
             id: camera
+            // Adjacent bands stay loaded for transitions and shadows. Cull meshes
+            // outside the camera from the visible scene and its depth prepass.
+            frustumCullingEnabled: true
             fieldOfView: 26
             y: (library.cameraTop + library.cameraBottom) / 2
             z: Math.max(5, scene.height / (2 * Math.tan(13 * Math.PI / 180) * Math.max(0.001, library.scalePx))) + 14

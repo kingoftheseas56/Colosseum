@@ -5772,6 +5772,8 @@ Window {
                 objectName: "worldLoader_" + mode
                 anchors.fill: parent
                 visible: worldStack.current === mode && !win.immersiveSurfaceOpen
+                // The detail can leave blank pointer space above the still-visible roster.
+                enabled: mode !== "Universes" || !universeLayer.active || universeLayer.parkedForVinyl
                 // Use the shell's Cold Ripple artwork while Universes is opening.
                 Image {
                     id: universesLoading
