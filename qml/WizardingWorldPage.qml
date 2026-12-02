@@ -850,19 +850,11 @@ FocusScope {
                     width: parent.width
                     active: root.comicBill.length === 2
                     visible: active
-                    sourceComponent: AnimeDoubleFeature {
+                    sourceComponent: EditorialDoubleFeature {
                         objectName: "wizardingComicDoubleFeature"
                         width: comicsSection.width
-                        textFamily: root.textFamily
                         films: root.comicBill
                         billTitle: root.universeName === "Dexter" ? qsTr("Comics") : qsTr("COMICS DOUBLE FEATURE")
-                        banner: ""
-                        footerText: ""
-                        tag: ""
-                        tomato: "#9e252c"
-                        turquoise: "#557570"
-                        mustard: "#efbd74"
-                        onFilmRequested: entry => root.activate(entry)
                     }
                 }
                 Rectangle {
@@ -948,7 +940,7 @@ FocusScope {
                                 boundSpread: true
                                 books: fanAction.modelData.previewIds.map(id =>
                                     fanAction.modelData.items.find(entry => entry.id === id))
-                                    .filter(entry => !!entry && (!!entry.cover || !!fanAction.modelData.previewCovers?.[entry.id]))
+                                    .filter(Boolean)
                                     .map(entry => ({ cover: entry.cover || root.sagaAsset(fanAction.modelData.previewCovers?.[entry.id]), title: entry.title,
                                         c1: "#532f49", c2: "#1d121b" }))
                             }
@@ -982,31 +974,13 @@ FocusScope {
                     automationPrefix: "wizardingScreenSeries_"
                     onGroupRequested: index => root.screenGroupIndex = index
 
-                    function focusTab(index) {
-                        for (const child of children) {
-                            if (child.objectName === automationPrefix + index) {
+                    Keys.onDownPressed: event => {
+                        if (screenTabs.needsPicker) return
+                        for (const child of screenCinema.children) {
+                            if (child.objectName === "wizardingCinemaStage") {
                                 child.forceActiveFocus(Qt.TabFocusReason)
-                                return true
-                            }
-                        }
-                        return false
-                    }
-
-                    Keys.onPressed: event => {
-                        const focused = root.Window.window?.activeFocusItem
-                        if (!focused || !focused.objectName.startsWith(automationPrefix)) return
-                        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
-                            const index = Number(focused.objectName.slice(automationPrefix.length))
-                            const next = Math.max(0, Math.min(titles.length - 1,
-                                index + (event.key === Qt.Key_Left ? -1 : 1)))
-                            event.accepted = focusTab(next)
-                        } else if (event.key === Qt.Key_Down) {
-                            for (const child of screenCinema.children) {
-                                if (child.objectName === "wizardingCinemaStage") {
-                                    child.forceActiveFocus(Qt.TabFocusReason)
-                                    event.accepted = true
-                                    break
-                                }
+                                event.accepted = true
+                                break
                             }
                         }
                     }
@@ -1112,6 +1086,7 @@ FocusScope {
             }
             Column {
                 id: mangaSection
+                objectName: "wizardingMangaSection"
                 readonly property bool available: root.mangaShelves.length > 0
                 visible: available
                 y: available ? sections.offsetFor("manga") : 0
@@ -1122,31 +1097,40 @@ FocusScope {
                         id: mangaShelf
                         required property var modelData
                         width: mangaSection.width
-                        sourceComponent: modelData.volumeShowcase && modelData.items.length === 1
-                                         ? anthologyShowcase : standardMangaRow
+                        readonly property var work: modelData.items.length === 1 ? modelData.items[0] : null
+                        sourceComponent: work && (modelData.volumeShowcase || work.volumeCount > 0)
+                                         ? volumeShowcase : standardMangaRow
 
                         Component {
                             id: standardMangaRow
                             CatalogueRow { modelData: mangaShelf.modelData }
                         }
                         Component {
-                            id: anthologyShowcase
+                            id: volumeShowcase
                             Column {
+                                id: volumeShelf
+                                readonly property var work: mangaShelf.work
+                                readonly property bool numbered: work.volumeCount > 0
                                 width: mangaShelf.width
                                 spacing: 12
                                 SectionHeading { text: mangaShelf.modelData.title }
                                 MangaUniverseCoverFlow {
+                                    id: volumeFlow
                                     objectName: "wizardingMangaFlow_" + mangaShelf.modelData.key
                                     width: parent.width
-                                    // A single English anthology uses the widget's short-series cover display.
-                                    // Activate the catalogue work, not an inferred provider volume.
-                                    forceGlassTable: false
+                                    forceGlassTable: volumeShelf.numbered
                                     height: Math.min(implicitHeight, 440)
-                                    volumes: mangaShelf.modelData.items
-                                    seriesTitle: volumes[0].title
-                                    tokenFor: () => "1"
+                                    volumes: volumeShelf.numbered
+                                        ? Array.from({ length: volumeShelf.work.volumeCount }, (_, index) => ({
+                                            number: index + 1, cover: index === 0 ? volumeShelf.work.cover : "", binding: "right"
+                                        }))
+                                        : mangaShelf.modelData.items
+                                    seriesTitle: volumeShelf.work.title
+                                    tokenFor: volume => String(volume.number || 1)
                                     reducedMotion: root.reducedMotion
-                                    onVolumeRequested: work => root.activate(work)
+                                    pressHandler: volumeShelf.numbered ? index => volumeFlow.opened(index) : null
+                                    onVolumeRequested: volume => root.activate(volumeShelf.numbered
+                                        ? Object.assign({}, volumeShelf.work, { requestedVolumeNumber: volume.number }) : volume)
                                 }
                             }
                         }
@@ -1189,10 +1173,7 @@ FocusScope {
                 spacing: 20
                 SectionHeading { text: qsTr("Audiobooks") }
                 WizardingGroupTabs {
-                    id: audioTabs
                     width: parent.width
-                    height: visible ? implicitHeight : 0
-                    singleRow: true
                     titles: root.audioEditionTabs
                         ? root.editions.map(edition => edition.label ? qsTr("%1 (%2)").arg(edition.name).arg(edition.label) : edition.name)
                             .concat(root.companionRecordings.length ? [qsTr("Companion")] : [])
@@ -1201,23 +1182,10 @@ FocusScope {
                     textFamily: root.textFamily
                     currentIndex: root.audioGroupIndex
                     automationPrefix: "wizardingAudioTab_"
+                    pickerName: "wizardingAudioPicker"
+                    pickerLabel: qsTr("Narrator")
+                    pickerDescription: qsTr("Choose an audiobook narrator or edition")
                     onGroupRequested: index => root.pickAudioGroup(index)
-                }
-                DiscoverPicker {
-                    objectName: "wizardingAudioPicker"
-                    automationName: "wizardingAudioPicker"
-                    visible: audioTabs.needsPicker
-                    width: Math.min(parent.width, 520)
-                    height: visible ? implicitHeight : 0
-                    options: visible ? audioTabs.titles.map((title, index) => ({ key: String(index), text: title })) : []
-                    currentKey: String(root.audioGroupIndex)
-                    label: qsTr("Narrator")
-                    actionAccessibleName: current ? qsTr("Narrator: %1").arg(current.text) : label
-                    actionAccessibleDescription: qsTr("Choose an audiobook narrator or edition")
-                    clearable: false
-                    openOnDown: true
-                    wrapLongLabels: true
-                    onPicked: key => root.pickAudioGroup(Number(key))
                 }
                 WizardingShelves {
                     objectName: "wizardingAudiobookRack"
@@ -1357,6 +1325,17 @@ FocusScope {
                     delegate: CatalogueRow {}
                 }
             }
+            component EditorialDoubleFeature: AnimeDoubleFeature {
+                textFamily: root.textFamily
+                banner: ""
+                footerText: ""
+                tag: ""
+                tomato: "#9e252c"
+                turquoise: "#557570"
+                mustard: "#efbd74"
+                onFilmRequested: entry => root.activate(entry)
+            }
+
             Column {
                 id: behindTheScenesSection
                 readonly property bool available: root.behindRows.length > 0
@@ -1367,7 +1346,26 @@ FocusScope {
                 spacing: 28
                 Repeater {
                     model: root.behindRows
-                    delegate: CatalogueRow {}
+                    delegate: Loader {
+                        id: behindRow
+                        required property var modelData
+                        width: behindTheScenesSection.width
+                        sourceComponent: modelData.items.length === 2 && modelData.items.every(entry => entry.medium === "screen")
+                            ? documentaryBill : standardBehindRow
+
+                        Component {
+                            id: documentaryBill
+                            EditorialDoubleFeature {
+                                objectName: "wizardingDocumentaryBill_" + behindRow.modelData.key
+                                films: behindRow.modelData.items
+                                billTitle: behindRow.modelData.title
+                            }
+                        }
+                        Component {
+                            id: standardBehindRow
+                            CatalogueRow { modelData: behindRow.modelData }
+                        }
+                    }
                 }
             }
             Column {

@@ -128,6 +128,26 @@ Item {
             compare(world.openShelf.items.length, 6)
             world.closeOverlay()
         }
+        function test_documentaryDoubleFeatureOpensBothDocumentaries() {
+            const docs = findChild(world, "wizardingBehindTheScenesSection")
+            world.revealSection(docs, false)
+            const bill = findChild(docs, "wizardingDocumentaryBill_dcau-documentaries")
+            verify(bill && bill.visible)
+            compare(bill.billTitle, "Documentaries")
+            verify(!findChild(docs, "wizardingRow_dcau-documentaries"))
+            const ids = ["tt9555800", "tt13478014"]
+            compare(bill.films.map(film => film.id), ids)
+            for (const [index, id] of ids.entries()) {
+                const half = findChild(bill, "universeLiveFilm_" + id)
+                verify(half && half.visible)
+                mouseClick(half, half.width / 2, 20)
+                compare(screen.count, index + 1)
+                compare(screen.signalArguments[index][0].canonicalSourceId, id)
+                compare(screen.signalArguments[index][0].type, "movie")
+            }
+            screen.clear()
+        }
+
         function test_catalogueRoutesAndBoundaries() {
             compare(world.episodeGroups.map(g => g.title), ["Gotham", "Metropolis", "Watchtower", "Future Gotham"])
             compare(world.episodes.length, 8)

@@ -767,6 +767,7 @@ var profiles = {
             {
                 "key": "comic-standalones",
                 "title": "Standalone comics & one-shots",
+                "previewIds": ["gcd:39463", "gcd:2400577", "gcd:2248427"],
                 "items": [
                     {"id": "gcd:39463", "medium": "comic", "title": "Dune (Marvel Super Special #36)", "ratingSource": "Grand Comics Database", "gcdId": 2401, "issueIds": [{"id": "39463", "title": "Dune (Marvel Super Special #36)"}], "catalogueUrl": "https://www.comics.org/issue/39463/", "cover": ""},
                     {"id": "gcd:306629", "medium": "comic", "title": "The Marvel Comics Illustrated Version of Dune", "ratingSource": "Grand Comics Database", "gcdId": 19473, "issueIds": [{"id": "306629", "title": "The Marvel Comics Illustrated Version of Dune"}], "catalogueUrl": "https://www.comics.org/issue/306629/", "cover": ""},
@@ -1667,7 +1668,7 @@ var profiles = {
                 "key": "studio-manga",
                 "title": "Manga",
                 "items": [
-                    {"id": "mal:651", "seriesId": "651", "malId": "651", "provider": "anilist", "medium": "manga", "title": "Nausicaä of the Valley of the Wind", "ratingSource": "MyAnimeList", "cover": "literary/studio-ghibli/manga-651.jpg"}
+                    {"id": "mal:651", "seriesId": "651", "malId": "651", "provider": "anilist", "medium": "manga", "volumeCount": 7, "title": "Nausicaä of the Valley of the Wind", "ratingSource": "MyAnimeList", "cover": "literary/studio-ghibli/manga-651.jpg"}
                 ]
             },
             {

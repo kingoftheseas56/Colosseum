@@ -113,14 +113,26 @@ Item {
             compare(book.signalArguments[0][0].id, "1051140307")
             if (world.feature) compare(world.feature.trailer, "yKELA1qBAKA")
         }
-        function test_compactTabsFit() {
-            harness.width = 420
-            tryCompare(world, "compact", true)
-            const tab = findChild(world, "animeUniverseMangaTab_2")
-            const manga = section("Manga")
-            // The viewport changes before Flow's next polish, which may wrap the last tab.
-            tryVerify(() => tab.x + tab.width <= manga.width + 0.5,
-                      2500, "the compact manga tabs fit after layout")
+        function test_categorySelectorsKeepTheirSelectionOnResize() {
+            const manga = findChild(world, "animeUniverseMangaTab_Picker")
+            const themes = findChild(world, "animeUniverseThemeTab_Picker")
+            verify(!manga.visible && !themes.visible)
+            const mangaTab = findChild(world, "animeUniverseMangaTab_2")
+            const themeTab = findChild(world, "animeUniverseThemeTab_1")
+            mangaTab.triggered()
+            themeTab.triggered()
+
+            harness.width = 340
+            tryVerify(() => manga.visible && themes.visible)
+            verify(!mangaTab.visible && !themeTab.visible)
+            compare(manga.current.text, world.mangaSeries[2].label)
+            compare(themes.current.text, world.themeGroups[1].label)
+
+            harness.width = 1280
+            tryVerify(() => !manga.visible && !themes.visible)
+            verify(mangaTab.visible && themeTab.visible)
+            compare(world.mangaSeriesIndex, 2)
+            compare(world.themeIndex, 1)
         }
     }
 }

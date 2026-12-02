@@ -57,10 +57,26 @@ Item {
                     ["679748378", "679751924", "679751992", "679751919"])
             verify(!findChild(novels, "wizardingRow_lost-scrolls"))
             verify(!!findChild(comics, "wizardingRow_adaptation-comics"))
-            const row = findChild(docs, "wizardingRow_behind-the-scenes")
-            verify(!!row && row.visible)
-            row.itemRequested(row.items[0])
-            compare(screen.signalArguments[0][0].id, "tt1900832")
+        }
+
+        function test_behindTheScenesDoubleFeatureOpensBothDocumentaries() {
+            const docs = findChild(world, "wizardingBehindTheScenesSection")
+            world.revealSection(docs, false)
+            const bill = findChild(docs, "wizardingDocumentaryBill_behind-the-scenes")
+            verify(bill && bill.visible)
+            compare(bill.billTitle, "Behind the Scenes")
+            verify(!findChild(docs, "wizardingRow_behind-the-scenes"))
+            const ids = ["tt1900832", "tt1828167"]
+            compare(bill.films.map(film => film.id), ids)
+            for (const [index, id] of ids.entries()) {
+                const half = findChild(bill, "universeLiveFilm_" + id)
+                verify(half && half.visible)
+                half.forceActiveFocus()
+                keyClick(Qt.Key_Return)
+                compare(screen.count, index + 1)
+                compare(screen.signalArguments[index][0].canonicalSourceId, id)
+                compare(screen.signalArguments[index][0].type, "movie")
+            }
         }
 
         function test_seasonRoutesKeepParentIds() {

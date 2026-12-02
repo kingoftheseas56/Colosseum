@@ -667,13 +667,14 @@ Item {
                 compare(world.soundtrackGroups.map(g => g.items.length), [3, 1, 1, 1, 1, 1])
                 compare(world.comicWorks.length, 36)
                 compare(world.comicChronologyGroups.reduce((n,g) => n + g.items.length, 0), 18)
-                compare(world.comicFanGroups.length, 1)
+                compare(world.comicFanGroups.length, 2)
                 compare(world.comicFanGroups[0].items.length, 6)
                 verify(world.comicFanGroups[0].items.every(x => x.issueIds.length > 1))
-                const rail = world.comicPosterRows.find(g => g.key === "comic-standalones")
-                verify(!!rail)
-                compare(rail.items.length, 12)
-                verify(rail.items.every(x => x.issueIds.length === 1))
+                const standalones = world.comicFanGroups.find(g => g.key === "comic-standalones")
+                verify(!!standalones)
+                compare(standalones.items.length, 12)
+                verify(standalones.items.every(x => x.issueIds.length === 1))
+                verify(!world.comicPosterRows.some(row => row.key === standalones.key))
                 const fan = findChild(world,"wizardingComicGroup_comics")
                 verify(!!fan)
                 compare(findChild(fan,"wizardingComicGroupArt").count, 3)
@@ -682,6 +683,80 @@ Item {
                 world.closeOverlay()
             } finally { world.universeName = previous }
         }
+        function test_duneCategoryPickersAndStandaloneFan() {
+            const previousWorld = world.universeName
+            const previousWidth = harness.width
+            try {
+                harness.width = 1920
+                world.universeName = "Dune"
+                const comicPicker = findChild(world, "wizardingComicSeriesTab_Picker")
+                const scorePicker = findChild(world, "wizardingAlbumSeries_Picker")
+                const scoreTab = findChild(world, "wizardingAlbumSeries_1")
+                const comicTab = findChild(world, "wizardingComicSeriesTab_2")
+                verify(comicPicker && scorePicker && scoreTab && comicTab)
+                verify(!scorePicker.visible && !comicPicker.visible)
+                compare(scoreTab.y, findChild(world, "wizardingAlbumSeries_0").y)
+                compare(comicTab.y, findChild(world, "wizardingComicSeriesTab_0").y)
+                scoreTab.triggered()
+                comicTab.triggered()
+                compare(world.albumGroupIndex, 1)
+                compare(world.comicGroupIndex, 2)
+
+                harness.width = 580
+                tryVerify(() => scorePicker.visible && comicPicker.visible)
+                verify(!scoreTab.visible && !comicTab.visible)
+                compare(scorePicker.current.text, world.soundtrackGroups[1].title)
+                compare(comicPicker.current.text, world.comicChronologyGroups[2].title)
+                const trigger = findChild(scorePicker, "wizardingAlbumSeries_PickerAction")
+                world.revealSection(findChild(world, "wizardingSoundtracksSection"), false)
+                wait(100)
+                trigger.forceActiveFocus()
+                tryCompare(trigger, "activeFocus", true)
+                keyClick(Qt.Key_Return)
+                tryCompare(scorePicker, "open", true)
+                const list = findChild(scorePicker, "wizardingAlbumSeries_PickerList")
+                tryCompare(list, "activeFocus", true)
+                compare(list.currentIndex, 1)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Return)
+                tryCompare(world, "albumGroupIndex", 2)
+                tryCompare(trigger, "activeFocus", true)
+
+                harness.width = 1920
+                tryVerify(() => !scorePicker.visible && !comicPicker.visible)
+                compare(world.albumGroupIndex, 2)
+                compare(world.comicGroupIndex, 2)
+
+                const group = world.comicFanGroups.find(row => row.key === "comic-standalones")
+                const fan = findChild(world, "wizardingComicGroup_comic-standalones")
+                const preview = findChild(fan, "wizardingComicGroupArt")
+                verify(preview.count > 1 && preview.count < group.items.length)
+                world.revealSection(fan, false)
+                fan.forceActiveFocus()
+                tryCompare(fan, "activeFocus", true)
+                keyClick(Qt.Key_Return)
+                const seeAll = findChild(world, "wizardingSeeAll")
+                verify(seeAll && seeAll.visible)
+                compare(seeAll.items.map(item => item.id), group.items.map(item => item.id))
+                verify(!seeAll.hasMore)
+                comic.clear()
+                for (const [index, item] of seeAll.items.entries()) {
+                    seeAll.itemRequested(item)
+                    compare(comic.count, index + 1)
+                    const route = comic.signalArguments[index][0]
+                    compare(route.gcdId, item.gcdId)
+                    compare(route.issueIds[0].id, item.id.slice(4))
+                }
+                world.closeOverlay()
+                tryCompare(fan, "activeFocus", true)
+            } finally {
+                world.closeOverlay()
+                world.universeName = previousWorld
+                harness.width = previousWidth
+                comic.clear()
+            }
+        }
+
         function test_manifestoLane5SherlockAndJurassicPark() {
             const previous = world.universeName
             try {

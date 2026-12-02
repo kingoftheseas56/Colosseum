@@ -175,11 +175,23 @@ Item {
         }
         readonly property bool showClear: picker.hasValue && picker.clearable
         Text {
-            text: pill.showClear ? "✕" : "▾"
-            color: pill.showClear ? theme.ink : theme.inkDim
-            font.pixelSize: pill.showClear ? 12 : 11
+            visible: pill.showClear
+            text: "✕"
+            color: theme.ink
+            font.pixelSize: 12
             anchors.right: parent.right; anchors.rightMargin: 13
             anchors.verticalCenter: parent.verticalCenter
+        }
+        Image {
+            visible: !pill.showClear
+            width: 16; height: width
+            sourceSize: Qt.size(32, 32)
+            anchors.right: parent.right; anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            source: "../assets/icons/lucide/chevron-right.svg"
+            rotation: picker.open ? -90 : 90
+            opacity: 0.72
+            Accessible.ignored: true
         }
         MouseArea {
             id: ma

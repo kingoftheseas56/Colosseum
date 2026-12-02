@@ -449,30 +449,6 @@ FocusScope {
                 Accessible.role: Accessible.Heading
             }
 
-            component SeriesPill: KeyboardAction {
-                id: pill
-                required property string label
-                required property bool selected
-                width: Math.min(pillText.implicitWidth + 24, 150)
-                height: 32
-                focusRadius: 16
-                accessibleName: label
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 16
-                    color: pill.selected || pill.interactionActive ? "#24ffffff" : "#0fffffff"
-                    border.color: pill.selected || pill.interactionActive ? theme.gold : "#2effffff"
-                }
-                Text {
-                    id: pillText
-                    anchors.centerIn: parent
-                    text: pill.label
-                    color: pill.selected || pill.interactionActive ? theme.gold : theme.ink
-                    font.family: theme.ui
-                    font.pixelSize: 13
-                }
-            }
-
             Column {
                 id: mangaSection
                 objectName: "animeUniverseMangaSection"
@@ -481,25 +457,27 @@ FocusScope {
                 y: sections.offsetFor("manga")
                 width: parent.width
                 spacing: 16
-                Flow {
+                Row {
                     visible: root.mangaSeries.length > 0
                     width: parent.width
                     spacing: 8
-                    SectionHeading { id: mangaHeading; visible: root.mangaSeries.length > 0; text: qsTr("Manga") }
-                    Repeater {
-                        model: root.mangaSeries
-                        delegate: SeriesPill {
-                            required property var modelData
-                            required property int index
-                            objectName: "animeUniverseMangaTab_" + index
-                            label: modelData.label
-                            selected: root.mangaSeriesIndex === index
-                            onTriggered: {
-                                if (root.mangaSeriesIndex === index) return
-                                root.mangaSeriesIndex = index
-                                mangaFlow.position = 0
-                                mangaFlow.currentIndex = 0
-                            }
+                    SectionHeading {
+                        id: mangaHeading
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Manga")
+                    }
+                    WizardingGroupTabs {
+                        width: Math.max(0, parent.width - mangaHeading.width - parent.spacing)
+                        titles: root.mangaSeries.map(series => series.label)
+                        textFamily: theme.ui
+                        currentIndex: root.mangaSeriesIndex
+                        automationPrefix: "animeUniverseMangaTab_"
+                        pickerLabel: qsTr("Manga series")
+                        onGroupRequested: index => {
+                            if (root.mangaSeriesIndex === index) return
+                            root.mangaSeriesIndex = index
+                            mangaFlow.position = 0
+                            mangaFlow.currentIndex = 0
                         }
                     }
                 }
@@ -679,25 +657,18 @@ FocusScope {
                 width: parent.width
                 spacing: 16
                 SectionHeading { text: qsTr("Openings & Endings") }
-                Flow {
-                    visible: root.themeGroups.length > 0
+                WizardingGroupTabs {
                     width: parent.width
-                    spacing: 8
-                    Repeater {
-                        model: root.themeGroups
-                        delegate: SeriesPill {
-                            required property var modelData
-                            required property int index
-                            objectName: "animeUniverseThemeTab_" + index
-                            label: modelData.label
-                            selected: root.themeIndex === index
-                            onTriggered: {
-                                if (root.themeIndex === index) return
-                                root.themeIndex = index
-                                openingReel.scrollToStart()
-                                endingReel.scrollToStart()
-                            }
-                        }
+                    titles: root.themeGroups.map(group => group.label)
+                    textFamily: theme.ui
+                    currentIndex: root.themeIndex
+                    automationPrefix: "animeUniverseThemeTab_"
+                    pickerLabel: qsTr("Anime series")
+                    onGroupRequested: index => {
+                        if (root.themeIndex === index) return
+                        root.themeIndex = index
+                        openingReel.scrollToStart()
+                        endingReel.scrollToStart()
                     }
                 }
                 SectionHeading { visible: themesSection.showOpenings; text: qsTr("Openings"); font.pixelSize: 19 }

@@ -92,6 +92,38 @@ Item {
             tryVerify(() => scroller.contentY > start)
         }
 
+        function test_nausicaaFlowOpensExactVolumes() {
+            const mangaSection = findChild(world, "wizardingMangaSection")
+            world.revealSection(mangaSection, false)
+            const flow = findChild(mangaSection, "wizardingMangaFlow_studio-manga")
+            verify(flow && flow.visible)
+            verify(!findChild(mangaSection, "wizardingRow_studio-manga"))
+            compare(flow.volumes.map(volume => volume.number), [1, 2, 3, 4, 5, 6, 7])
+            verify(flow.forceGlassTable && !flow.volumeWheel)
+
+            const manga = createTemporaryObject(spyComponent, world)
+            verify(manga.valid)
+            // Clicking an off-centre volume goes to that volume in the same series.
+            const second = findChild(flow, "tankobanVolumeCard_2")
+            verify(second && second.visible)
+            mouseClick(second, second.width / 2, second.height / 2)
+            compare(manga.count, 1)
+            compare(manga.signalArguments[0][0].requestedVolumeNumber, 2)
+            manga.clear()
+
+            flow.forceActiveFocus()
+            keyClick(Qt.Key_Home)
+            for (let number = 1; number <= 7; ++number) {
+                keyClick(Qt.Key_Return)
+                compare(manga.count, number)
+                const route = manga.signalArguments[number - 1][0]
+                compare(route.malId, "651")
+                compare(route.provider, "anilist")
+                compare(route.requestedVolumeNumber, number)
+                if (number < 7) keyClick(Qt.Key_Right)
+            }
+        }
+
         function test_exactNativeRoutePayloads() {
             verify(world.profile !== null)
             for (const film of world.films) {
