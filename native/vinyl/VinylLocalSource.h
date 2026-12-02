@@ -1,6 +1,8 @@
 #pragma once
 #include <QObject>
 #include <QHash>
+#include <QSet>
+#include <QString>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -16,7 +18,11 @@ public:
     // Internal construction seam for isolated native timing qualification; ordinary default is zero.
     explicit VinylLocalSource(VaultIdentity *identity, QObject *parent = nullptr, int resolutionDelayMs = 0);
     ~VinylLocalSource() override;
-    static bool isAudioSuffix(const QString &suffix);
+    // Header-only: Android compiles album downloads without the rest of local Vinyl.
+    static bool isAudioSuffix(const QString &suffix) {
+        static const QSet<QString> extensions={"mp3","flac","wav","ogg","opus","m4a","aac","aiff","aif","wma","ape","alac","m4b"};
+        return extensions.contains(suffix.toLower());
+    }
     Q_INVOKABLE QVariantMap importFiles(const QStringList &pathsOrUrls);
     Q_INVOKABLE int startImport(const QStringList &pathsOrUrls);
     Q_INVOKABLE void cancelImport();

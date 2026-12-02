@@ -11,6 +11,14 @@ Item {
 
     Rectangle { id: scene; anchors.fill: parent; color: "#26354e" }
     FontLoader { id: fraunces; source: "../../assets/fonts/Fraunces-Regular.ttf" }
+    Component {
+        id: cameraPreferenceComponent
+        QtObject { property bool showOnDock: false }
+    }
+    Component {
+        id: developerToolsComponent
+        App.DeveloperToolsPage { backdrop: scene }
+    }
     Component { id: screenshotSpy; SignalSpy { signalName: "screenshotRequested" } }
     Component { id: mapComponent; Item {} }
     Component { id: collectionsComponent; Collections.CollectionsPanel { nativeStore: null } }
@@ -586,6 +594,45 @@ Item {
             keyClick(Qt.Key_Return)
             compare(captures.count, 3)
             verify(bar.open)
+        }
+
+        function test_developerToolsOpensWithCameraOffAndControlsDock() {
+            const preference = createTemporaryObject(cameraPreferenceComponent, root)
+            const camera = findChild(bar, "taskbarScreenshotAction")
+            const picker = findChild(bar, "dockPicker")
+            let page = null
+            bar.screenshotAvailable = Qt.binding(() => preference.showOnDock)
+            verify(!camera.visible)
+            bar.open = true
+            verify(findChild(picker, "dockShortcut_developerTools") === null)
+
+            bar.pickerUtilityShortcuts = [{
+                key: "developerTools", title: "Developer Tools", icon: "settings.svg",
+                available: true, utility: true,
+                run: () => page = createTemporaryObject(developerToolsComponent, root, {
+                    screenshot: preference, width: root.width, height: root.height
+                })
+            }]
+            const shortcut = findChild(picker, "dockShortcut_developerTools")
+            verify(shortcut && shortcut.visible)
+            mouseClick(shortcut)
+            verify(page !== null)
+            verify(!bar.pickerShown)
+
+            const toggle = findChild(page, "showDockCameraSwitch")
+            verify(toggle && !toggle.authoritativeChecked)
+            mouseClick(toggle)
+            verify(toggle.authoritativeChecked)
+            verify(camera.visible)
+            toggle.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Space)
+            verify(!toggle.authoritativeChecked)
+            verify(!camera.visible)
+
+            page.backRequested.connect(() => page.visible = false)
+            page.takeKeyboardFocus()
+            keyClick(Qt.Key_Return)
+            verify(!page.visible)
         }
 
         function test_vinylPlayerContext() {

@@ -704,7 +704,8 @@ TestCase {
             "comicSeriesLayer","locgPublisherLayer","comicIndexLayer","comicBoardLayer","genreLayer",
             "genreIndexLayer","biblioGenreLayer","biblioGenreIndexLayer","theatreGenreLayer",
             "theatreGenreIndexLayer","searchLayer","worldSearchLayer","onePieceArcLayer","continueSeeAllLayer",
-            "downloadsLayer","extensionsLayer","updateLayer","historyStatsLayer","syncCenterLayer","yourFeriaLayer"]
+            "downloadsLayer","extensionsLayer","updateLayer","historyStatsLayer","syncCenterLayer","yourFeriaLayer",
+            "developerToolsLayer"]
             .map(n => "QtObject { id: " + n + "; property bool active: false }");
         const qml = [
             "import QtQuick", 'import "../../qml" as App', 'import "../../qml/UniverseAudio.js" as UniverseAudio',

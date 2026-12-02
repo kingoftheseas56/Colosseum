@@ -2450,11 +2450,10 @@ int main(int argc, char *argv[]) {
     const bool devWorldWarmer = qEnvironmentVariableIntValue("COLOSSEUM_WORLD_WARMER") == 1;
     engine.rootContext()->setContextProperty(QStringLiteral("DevWorldWarmer"), devWorldWarmer);
 #ifdef Q_OS_WIN
-    if (qEnvironmentVariableIsSet("COLOSSEUM_DEV")
-        || qEnvironmentVariableIntValue("COLOSSEUM_DEV_DOCK_CAMERA") == 1) {
-        engine.rootContext()->setContextProperty(QStringLiteral("DevDockScreenshot"),
-                                                 new DockScreenshot(&engine));
-    }
+    const bool showDockCameraByDefault = qEnvironmentVariableIsSet("COLOSSEUM_DEV")
+        || qEnvironmentVariableIntValue("COLOSSEUM_DEV_DOCK_CAMERA") == 1;
+    engine.rootContext()->setContextProperty(QStringLiteral("DockScreenshot"),
+        new DockScreenshot(showDockCameraByDefault, &engine));
 #endif
     // KeyboardSpatialNavigator's focus seams walk the whole item tree and re-run on every
     // child/focus/geometry change; only an automation session driving the app reads them.
