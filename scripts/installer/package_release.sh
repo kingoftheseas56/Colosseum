@@ -103,10 +103,10 @@ if [ -n "${COLOSSEUM_UNIVERSE_ART_MANIFEST:-}" ]; then
   archive_exclusions+=(--exclude=packaging/android/asset-overrides)
 fi
 git -C "$REPO" archive --format=tar "$SOURCE_COMMIT" | tar -x -C "$STAGE" "${archive_exclusions[@]}"
-# Archiving the subtree separately bypasses the root's source ZIP exclusions.
-# The package's artwork audit below still decides which originals to ship.
+# Fill the gaps left by the source ZIP exclusions. Keep files already staged
+# from the root archive, which applies the root's line-ending attributes.
 git -C "$REPO" archive --format=tar --prefix=assets/universes/ "$SOURCE_COMMIT:assets/universes" \
-  | tar -x -C "$STAGE"
+  | tar -x --skip-old-files -C "$STAGE"
 
 echo "[3/6] overlay windeployqt runtime from $BUILD_DIR"
 mkdir -p "$STAGE/native/build-msvc"
