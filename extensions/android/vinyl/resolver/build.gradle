@@ -1,15 +1,38 @@
 plugins { id 'com.android.application' }
+def extractorVersion = '2026.11.23'
+def extractorSha = 'e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256'
+def resourceRoot = layout.buildDirectory.dir('generated/extractor/res')
+def prepareExtractor = tasks.register('prepareExtractor') {
+    inputs.property('version', extractorVersion)
+    inputs.property('sha256', extractorSha)
+    def resource = resourceRoot.map { it.file('raw/ytdlp') }
+    outputs.file(resource)
+    doLast {
+        def target = resource.get().asFile
+        def url = new URI("https://github.com/yt-dlp/yt-dlp/releases/download/${extractorVersion}/yt-dlp").toURL()
+        byte[] archive = url.bytes
+        if (java.security.MessageDigest.getInstance('SHA-256').digest(archive).encodeHex().toString() != extractorSha) {
+            throw new GradleException("Unexpected yt-dlp digest for ${extractorVersion}")
+        }
+        target.parentFile.mkdirs()
+        target.bytes = archive
+    }
+}
 android {
+    buildFeatures { buildConfig = true }
+    sourceSets.main.res.srcDir(resourceRoot.get().asFile)
     namespace 'world.getcolosseum.vinyl.resolver'
     compileSdk 36
     defaultConfig {
         applicationId 'world.getcolosseum.vinyl.resolver'
         minSdk 28
         targetSdk 36
-        versionCode 1
-        versionName '0.1'
+        versionCode 3
+        versionName '0.3'
+        buildConfigField 'String', 'EXTRACTOR_SHA256', '"' + extractorSha + '"'
         ndk { abiFilters 'arm64-v8a' }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
 }
+tasks.named('preBuild') { dependsOn prepareExtractor }
 dependencies { implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1' }

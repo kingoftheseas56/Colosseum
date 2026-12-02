@@ -1,4 +1,5 @@
 #include "platform/android/AndroidBootstrap.h"
+#include "platform/android/AndroidVinylResolver.h"
 
 #include "bootstrap/StartupLayout.h"
 #include "platform/AndroidGraphicsWorkarounds.h"
@@ -88,6 +89,10 @@ void installAndroidEngineBindings(QQmlApplicationEngine *engine,
                                   QGuiApplication *app) {
     if (!engine)
         return;
+#if COLOSSEUM_VINYL_IN_APP
+    engine->rootContext()->setContextProperty(QStringLiteral("AndroidVinylResolver"),
+                                              new AndroidVinylResolver(engine));
+#endif
     engine->rootContext()->setContextProperty(
         QStringLiteral("AndroidFeedbackBrowser"), new AndroidFeedbackBrowser(app));
     engine->rootContext()->setContextProperty(

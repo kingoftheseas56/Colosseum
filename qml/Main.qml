@@ -207,6 +207,7 @@ Window {
                 win.closeSession(records[i].id)
     }
     readonly property bool vinylEnabled: typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled
+    readonly property bool androidVinylAvailable: androidHost && typeof AndroidVinylResolver !== "undefined"
     function traceVinylResume(phase, pending) {
         if (typeof CatalogueTraceEnabled === "undefined" || !CatalogueTraceEnabled || !pending) return
         var track = String(pending.entry && pending.entry.resume && pending.entry.resume.trackId || "")
@@ -1703,7 +1704,7 @@ Window {
         { name: "Tankoban", source: "TankobanWorld.qml", icon: "../assets/icons/comic-book.svg" },
         { name: "Biblio",   source: "BiblioWorld.qml",   icon: "../assets/icons/book-library.svg" },
         { name: "Universes", source: "UniversesWorld.qml", icon: "../assets/icons/universes-atom.svg" }
-    ]
+    ].concat(androidVinylAvailable ? [{ name: "Vinyl", source: "AndroidVinylWorld.qml", icon: "../assets/icons/music.svg" }] : [])
     function worldSourceFor(medium) {
         if (medium === "Vinyl" && vinylEnabled) return "vinyl/VinylAppWorld.qml"
         for (var i = 0; i < win.worldDefinitions.length; ++i)
@@ -1747,7 +1748,7 @@ Window {
  win.cancelCatalogueRoute();
         // These worlds are not available in this release, including through indirect callers.
         var requestedWorld = String(medium || "").trim().toLowerCase()
-        if ((requestedWorld === "feria" && win.feriaComingSoon !== false) || (requestedWorld === "vinyl" && !win.vinylEnabled)) return
+        if ((requestedWorld === "feria" && win.feriaComingSoon !== false) || (requestedWorld === "vinyl" && !win.vinylEnabled && !win.androidVinylAvailable)) return
         if (medium !== "Vinyl") {
             win.pendingVinylResume = null
             win.pendingUniverseVinyl = null
@@ -5866,7 +5867,7 @@ Window {
                         "lifecycleActive": worldStack.current === mode && !win.immersiveSurfaceOpen
                     }
                     // Vinyl's local catalogue does not expose the WorldPage filter.
-                    if (mode !== "Vinyl")
+                    if (mode !== "Vinyl" || win.androidVinylAvailable)
                         initialProperties.showExplicitContent = contentPreferences.showExplicit
                     else {
                         initialProperties.backdrop = wall
@@ -5912,6 +5913,10 @@ Window {
                     item.backdrop = wall
                     item.homeRequested.connect(win.closeWorld)
                     item.mediumSelected.connect(win.openWorld)
+                    if (mode === "Vinyl" && win.androidVinylAvailable) {
+                        item.playbackRequested.connect(function() { win.claimAudio("vinyl") })
+                        return
+                    }
                     if (mode === "Vinyl") {
                         item.accountClicked.connect(function(anchorRight, anchorBottom) {
                             accountFlyout.toggleAt(anchorRight, anchorBottom)

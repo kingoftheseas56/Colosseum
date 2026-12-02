@@ -8,12 +8,79 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Process;
+import android.util.AtomicFile;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.math.BigInteger;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.UnknownHostException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.security.MessageDigest;
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
 import org.json.JSONObject;
 
 public final class TrackProvider extends ContentProvider {
+    private boolean initialized;
     @Override public boolean onCreate() { return true; }
+
+    private static boolean reachable(InetAddress address) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(address, 443), 1500);
+            return true;
+        } catch (IOException unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean needsIpv4Fallback() {
+        try {
+            InetAddress[] addresses = InetAddress.getAllByName("www.youtube.com");
+            if (addresses.length == 0 || !(addresses[0] instanceof Inet6Address)) return false;
+            for (InetAddress address : addresses) {
+                if (address instanceof Inet4Address) {
+                    // A dual-stack network can advertise IPv6 while dropping its packets.
+                    // Python otherwise waits for the timeout on each IPv6 address in turn.
+                    return !reachable(addresses[0]) && reachable(address);
+                }
+            }
+        } catch (UnknownHostException unavailable) {
+            // Let the extractor report the actual lookup failure.
+        }
+        return false;
+    }
+
+    private synchronized void initialize(YoutubeDL engine) throws Exception {
+        if (initialized) return;
+        // The wrapper unpacks its script only on first install. Refresh that private
+        // copy on APK upgrades before accepting any requests in this process.
+        File directory = new File(getContext().getNoBackupFilesDir(), YoutubeDL.baseName + "/" + YoutubeDL.ytdlpDirName);
+        Files.createDirectories(directory.toPath());
+        File archive = new File(directory, YoutubeDL.ytdlpBin);
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        BigInteger expected = new BigInteger(BuildConfig.EXTRACTOR_SHA256, 16);
+        if (!archive.isFile() || !expected.equals(new BigInteger(1, digest.digest(Files.readAllBytes(archive.toPath()))))) {
+            AtomicFile dest = new AtomicFile(archive);
+            FileOutputStream output = dest.startWrite();
+            try (InputStream input = getContext().getResources().openRawResource(R.raw.ytdlp)) {
+                byte[] buffer = new byte[16384];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                dest.finishWrite(output);
+            } catch (Exception failure) {
+                dest.failWrite(output);
+                throw failure;
+            }
+        }
+        engine.init(getContext().getApplicationContext());
+        initialized = true;
+    }
 
     @Override public Bundle call(String method, String videoId, Bundle extras) {
         if (getContext().getPackageManager().checkSignatures(Process.myUid(), Binder.getCallingUid())
@@ -26,8 +93,9 @@ public final class TrackProvider extends ContentProvider {
         Bundle result = new Bundle();
         try {
             YoutubeDL engine = YoutubeDL.getInstance();
-            engine.init(getContext().getApplicationContext());
+            initialize(engine);
             YoutubeDLRequest request = new YoutubeDLRequest("https://www.youtube.com/watch?v=" + videoId);
+            if (needsIpv4Fallback()) request.addOption("--force-ipv4");
             request.addOption("--no-playlist");
             request.addOption("--socket-timeout", 15);
             request.addOption("--retries", 1);

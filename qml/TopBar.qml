@@ -349,7 +349,8 @@ Item {
             Pill {
                 id: vinylPill
                 label: "Vinyl"
-                readonly property bool qualificationEnabled: typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled
+                readonly property bool qualificationEnabled: (typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
+                    || typeof AndroidVinylResolver !== "undefined"
                 comingSoon: !qualificationEnabled
                 objectName: bar.visible && bar.lifecycleActive ? (qualificationEnabled ? "worldPillVinyl" : "modePill_Vinyl") : ""
                 Item {

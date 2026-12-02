@@ -18,17 +18,19 @@ import org.json.JSONObject;
 
 public final class PlaybackActivity extends Activity {
     private static final String TAG = "VinylPlaybackProbe";
-    private static final String VIDEO_ID = "dQw4w9WgXcQ";
+    private static final String DEFAULT_VIDEO_ID = "dQw4w9WgXcQ";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ExoPlayer player;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        String requested = getIntent().getStringExtra("videoId");
+        final String videoId = requested == null ? DEFAULT_VIDEO_ID : requested;
         new Thread(() -> {
             try {
-                Log.i(TAG, "Resolving " + VIDEO_ID);
+                Log.i(TAG, "Resolving " + videoId);
                 Bundle track = getContentResolver().call(Uri.parse("content://world.getcolosseum.vinyl.resolver"),
-                        "resolve", VIDEO_ID, null);
+                        "resolve", videoId, null);
                 if (track == null || track.containsKey("error")) {
                     Log.e(TAG, track == null ? "Empty reply" : track.getString("error"));
                     return;
@@ -59,7 +61,7 @@ public final class PlaybackActivity extends Activity {
                                         long after = player.getCurrentPosition();
                                         boolean passed = player.isPlaying() && player.getAudioFormat() != null
                                                 && before > 1500 && Math.abs(paused - before) < 250 && after > paused + 1500;
-                                        Log.i(TAG, (passed ? "PASS " : "FAIL ") + VIDEO_ID + " positions(ms) "
+                                        Log.i(TAG, (passed ? "PASS " : "FAIL ") + videoId + " positions(ms) "
                                                 + before + "/" + paused + "/" + after);
                                         finish();
                                     }, 3000);

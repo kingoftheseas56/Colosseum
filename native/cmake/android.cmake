@@ -1,5 +1,7 @@
 # native/cmake/android.cmake — Android-only target sources, runtime bundle staging,
 # manifest generation, and APK target properties extracted from native/CMakeLists.txt (A02).
+set_property(SOURCE platform/android/AndroidBootstrap.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS COLOSSEUM_VINYL_IN_APP=$<BOOL:${COLOSSEUM_VINYL_IN_APP}>)
 
 target_sources(colosseum PRIVATE
     feedback/AndroidFeedbackBrowser.cpp
@@ -14,6 +16,8 @@ target_sources(colosseum PRIVATE
     platform/AndroidWindowModeAdapter.h
     platform/android/AndroidBootstrap.cpp
     platform/android/AndroidBootstrap.h
+    platform/android/AndroidVinylResolver.h
+    platform/android/AndroidVinylResolver.cpp
     reader2/AndroidEbookRenderer.cpp
     reader2/AndroidEbookRenderer.h
     player/androidmedia3state.cpp
