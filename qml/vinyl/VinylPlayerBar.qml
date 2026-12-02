@@ -54,6 +54,7 @@ Item {
         && typeof songData.downloadPlayingSong === "function"
         && !!songData.playingTrack && songData.playingTrack.available !== false
     readonly property bool songDownloaded: !!songData && songData.downloadedPlayingSong === true
+    readonly property string songDownloadState: songData ? String(songData.playingSongDownloadState || "") : ""
     readonly property bool canToggleSaved: !!songData && songData.personalEnabled === true
         && typeof songData.togglePlayingSongSaved === "function"
     readonly property bool songSaved: {
@@ -155,10 +156,21 @@ Item {
         if (accepted) pageData.seek(target)
     }
     onCurrentSeekTrackKeyChanged: if (scrubbing && scrubTrackKey !== currentSeekTrackKey) cancelScrub()
+    property bool shellOwnsBack: false
+    function requestOverlayBack() {
+        if (volumePopup.visible) {
+            volumePopup.close();
+            return true;
+        }
+        if (!scrubbing) return false;
+        cancelScrub();
+        return true;
+    }
+
     Shortcut {
         sequence: "Escape"
         context: Qt.WindowShortcut
-        enabled: root.scrubbing
+        enabled: root.scrubbing && !root.shellOwnsBack
         onActivated: root.cancelScrub()
     }
     component Tool: KeyboardAction {
@@ -416,16 +428,28 @@ Item {
         visible: !root.slim && !root.trailerControls
         x: root.songToolsLeft
         y: root.toolsTop
-        // Downloaded is a state, not a dimmed action: it stays fully drawn (and hoverable for its
-        // tooltip) but does nothing when pressed.
-        enabled: root.songDownloaded || (root.downloadSupported && !root.pendingSong)
+        enabled: root.songDownloaded || (root.downloadSupported && !root.pendingSong
+                 && (root.songDownloadState === "" || root.songDownloadState === "failed"))
         glyph: root.songDownloaded ? "downloaded" : "download"
+        loading: !root.songDownloaded && root.songDownloadState !== ""
+                 && root.songDownloadState !== "paused" && root.songDownloadState !== "failed"
+        symbol: root.songDownloaded ? "" : root.songDownloadState === "failed" ? "retry"
+              : root.songDownloadState === "paused" ? "pause" : ""
         selected: root.songDownloaded
-        accessibleName: root.songDownloaded ? qsTr("Downloaded") : qsTr("Download")
+        accessibleName: root.songDownloaded ? qsTr("Downloaded")
+                      : root.songDownloadState === "failed" ? qsTr("Retry download")
+                      : root.songDownloadState === "paused" ? qsTr("Download paused")
+                      : root.songDownloadState !== "" ? qsTr("Download in progress") : qsTr("Download")
         ToolTip.text: accessibleName
         ToolTip.visible: hovered
         ToolTip.delay: 500
         onTriggered: if (!root.songDownloaded && typeof root.songData.downloadPlayingSong === "function") root.songData.downloadPlayingSong()
+        BusyIndicator {
+            anchors.centerIn: parent
+            width: 22; height: 22
+            running: parent.loading && parent.visible
+            visible: running
+        }
     }
     Tool {
         objectName: "vinylBarLike"
@@ -436,7 +460,7 @@ Item {
         symbol: root.songSaved ? "saved" : "save"
         selected: root.songSaved
         accessibleName: root.songSaved ? qsTr("Unsave") : qsTr("Save")
-        ToolTip.text: root.songSaved ? qsTr("Unlike") : qsTr("Like")
+        ToolTip.text: accessibleName
         ToolTip.visible: hovered
         ToolTip.delay: 500
         onTriggered: if (typeof root.songData.togglePlayingSongSaved === "function") root.songData.togglePlayingSongSaved()

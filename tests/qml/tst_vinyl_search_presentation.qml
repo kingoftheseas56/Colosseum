@@ -17,6 +17,7 @@ TestCase {
         property bool browsing: false
         property var catalogueRequests: ({})
         property var requestCalls: []
+        property var failedCatalogueOpenIds: ({})
         property var catalogueKinds: ["artists","songs","albums","playlists"]
         property var cataloguePages: ({artists:{items:[{id:"artist",title:"Artist",kind:"artists"}]},
             songs:{items:[{id:"song",title:"Song",artist:"Singer",subtitle:"Singer",kind:"songs"}]},
@@ -51,7 +52,9 @@ TestCase {
         onItemRequested: data => test.opened=data
     } }
     function init() {
+        opened = null;
         sessionStub.catalogueRequests=({});sessionStub.requestCalls=[];
+        sessionStub.failedCatalogueOpenIds = ({});
         sessionStub.cataloguePages=({artists:{items:[{id:"artist",title:"Artist",kind:"artists"}]},
             songs:{items:[{id:"song",title:"Song",artist:"Singer",subtitle:"Singer",kind:"songs"}]},
             albums:{items:[]},playlists:{items:[]}});
@@ -61,6 +64,100 @@ TestCase {
         for(var child of node.children||[])count+=visibleTextCount(child,value);
         return count;
     }
+    function test_albumRetryIsOnTheExactSearchAction() {
+        const top = {id:"album-top",albumId:"provider-top",title:"Same title",kind:"albums"};
+        const grouped = {id:"album-grouped",albumId:"provider-grouped",title:"Same title",kind:"albums"};
+        sessionStub.cataloguePages = {artists:{items:[]},songs:{items:[]},
+            albums:{items:[top,grouped]},playlists:{items:[]}};
+        const page = createTemporaryObject(vinylFactory,test);
+        const topAction = findChild(page,"searchTopResultAction");
+        const topIcon = findChild(page,"searchTopRetryIcon");
+        const groupedCard = findChild(page,"searchResult_album-grouped");
+        const artwork = findChild(page,"searchGroupedPresentation_album-grouped");
+        tryCompare(artwork,"status",Loader.Ready);
+        verify(topAction && topIcon && groupedCard);
+
+        sessionStub.failedCatalogueOpenIds = {"album-grouped":true,"provider-top":true};
+        tryCompare(artwork.item,"catalogueOpenFailed",true);
+        compare(groupedCard.Accessible.name,"Retry Same title");
+        compare(topAction.accessibleName,"Open top match");
+        verify(!topIcon.visible,"The album provider key is not its returned Search result identity.");
+        groupedCard.Accessible.pressAction();
+        compare(opened.id,grouped.id);
+
+        sessionStub.failedCatalogueOpenIds = {"album-top":true};
+        tryCompare(topIcon,"visible",true);
+        compare(topAction.accessibleName,"Retry Same title");
+        compare(groupedCard.Accessible.name,"Open Same title");
+        verify(!artwork.item.catalogueOpenFailed);
+        topAction.Accessible.pressAction();
+        compare(opened.id,top.id);
+
+        sessionStub.failedCatalogueOpenIds = ({});
+        tryCompare(topIcon,"visible",false);
+        compare(topAction.accessibleName,"Open top match");
+        const standard = createTemporaryObject(defaultFactory,test);
+        standard.results = [{title:top.title,data:top}];
+        const standardTop = findChild(standard,"searchTopResultAction");
+        sessionStub.failedCatalogueOpenIds = {"album-top":true};
+        compare(standardTop.accessibleName,"Open top match");
+        verify(!findChild(standard,"searchTopRetryIcon").visible);
+    }
+
+    function test_narrowTopMatchRestoresRetryAndFallsBackWhenMissing() {
+        const album = {id:"narrow-album",title:"Narrow album",kind:"albums"};
+        sessionStub.cataloguePages = {artists:{items:[]},songs:{items:[]},
+            albums:{items:[album]},playlists:{items:[]}};
+        sessionStub.failedCatalogueOpenIds = {"narrow-album":true};
+        const snapshot = {query:"needle",catalogue:{},resultId:album.id,resultKind:album.kind};
+        const page = createTemporaryObject(vinylFactory,test,{androidHost:true,width:650,initialState:snapshot});
+        const action = findChild(page,"searchPhoneTopResultAction");
+        const icon = findChild(page,"searchPhoneTopRetryIcon");
+        verify(page.phoneNarrow && action && icon);
+        tryCompare(action,"activeFocus",true);
+        tryCompare(icon,"visible",true);
+        compare(action.accessibleName,"Retry Narrow album");
+        keyClick(Qt.Key_Return);
+        compare(opened.id,album.id);
+        page.destroy();
+        wait(0);
+
+        sessionStub.cataloguePages = {artists:{items:[]},songs:{items:[]},
+            albums:{items:[{id:"replacement",title:album.title,kind:"albums"}]},playlists:{items:[]}};
+        const fallback = createTemporaryObject(vinylFactory,test,{androidHost:true,width:650,initialState:snapshot});
+        const input = findChild(fallback,"searchSurfaceInput");
+        tryCompare(input,"activeFocus",true);
+        verify(!findChild(fallback,"searchPhoneTopRetryIcon").visible);
+    }
+
+    function test_resultFocusRestoredByProviderIdentity() {
+        const first = {id:"old",title:"First",kind:"songs"};
+        const selected = {id:"kept",title:"Selected",kind:"songs"};
+        sessionStub.cataloguePages.songs = {items:[first, selected]};
+        sessionStub.cataloguePages = Object.assign({}, sessionStub.cataloguePages);
+        const page = createTemporaryObject(vinylFactory,test);
+        page.openItem(selected);
+        const state = page.captureState(opened);
+        page.destroy();
+        wait(0);
+        sessionStub.cataloguePages = Object.assign({}, sessionStub.cataloguePages,{songs:{items:[selected,first]}});
+        const restored = createTemporaryObject(vinylFactory,test,{initialState:state});
+        const grid = findChild(restored,"searchGroup_songs");
+        verify(grid);
+        tryCompare(grid,"activeFocus",true);
+        compare(grid.currentIndex,0);
+        keyClick(Qt.Key_Return);
+        compare(opened.id,selected.id);
+        restored.destroy();
+        wait(0);
+
+        sessionStub.cataloguePages = Object.assign({}, sessionStub.cataloguePages,{songs:{items:[first]}});
+        const missing = createTemporaryObject(vinylFactory,test,{initialState:state});
+        const input = findChild(missing,"searchSurfaceInput");
+        verify(input);
+        tryCompare(input,"activeFocus",true);
+    }
+
     function test_loadingFootprintsPartialErrorAndCompletion() {
         sessionStub.cataloguePages=({artists:{items:[]},songs:{items:[]},albums:{items:[]},playlists:{items:[]}});
         sessionStub.catalogueRequests=({artists:1,songs:2,albums:3,playlists:4});

@@ -51,6 +51,11 @@ Item {
         return Array.from(cards.values()).slice(0, 12);
     }
     readonly property string missingArtKey: missingArt.map(card => card.id).join("|")
+    function selectCard(item) {
+        if (Presentation.kind(item) === "songs") playRequested(item);
+        else openRequested(item);
+    }
+
     function existingArt(item) {
         var card = item.catalogueItem || {};
         var record = item.record || (item.song || {}).album || {};
@@ -324,7 +329,7 @@ Item {
                 pointerEnabled: true; focusOnPointer: false
                 accessibleName: String(face.item.title || "")
                 focusRadius: cover.radius
-                onTriggered: hero.openRequested(face.item)
+                onTriggered: hero.selectCard(face.item)
                 Rectangle {
                     anchors.fill: parent; radius: cover.radius
                     color: "#18ffffff"; opacity: parent.hovered ? 1 : 0
@@ -346,7 +351,7 @@ Item {
                     pointerEnabled: true; focusOnPointer: false
                     accessibleName: String(face.item.title || "")
                     focusRadius: 6
-                    onTriggered: hero.openRequested(face.item)
+                    onTriggered: hero.selectCard(face.item)
                     Text {
                         anchors.fill: parent
                         text: String(face.item.title || "")
@@ -433,7 +438,7 @@ Item {
                         width: side.width; height: face.sideRowHeight
                         pointerEnabled: true; focusRadius: hero.narrow ? 5 : 9
                         accessibleName: String(item.title || "")
-                        onTriggered: hero.openRequested(item)
+                        onTriggered: hero.selectCard(item)
                         Text {
                             visible: !hero.narrow && face.slideData.kind!=="forYou"
                             x: 6; width: 22; anchors.verticalCenter: parent.verticalCenter

@@ -118,6 +118,7 @@ function project(personalLibrary,feedbackState,historySnapshot,downloadedMusic) 
         {key:"playlists",title:qsTr("Playlists"),items:values(owned.playlists).map(function(item){return card(item,"playlists","openPlaylist");})},
         {key:"recently-played",title:qsTr("Recently played"),items:historyCards(historySnapshot,songsByOccurrence)},
         {key:"saved-albums",title:qsTr("Saved albums"),items:values(owned.albums).map(function(item){return card(item,"albums","activateAlbum");})},
+        {key:"saved-songs",title:qsTr("Saved songs"),items:values(owned.songs).map(function(item){return card(item,"songs","openSong");})},
         {key:"liked-songs",title:qsTr("Liked songs"),items:liked},
         {key:"followed-artists",title:qsTr("Followed artists"),items:values(owned.artists).map(function(item){return card(item,"artists","activateArtist");})},
         {key:"downloads",title:qsTr("Downloads"),items:personalEnabled ? downloadCards(downloadedMusic) : []}

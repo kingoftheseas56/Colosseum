@@ -47,6 +47,31 @@ Item {
         function deleteAlbum(id) { note("delete", id); done = done.filter(a => a.id !== id); changed(); return { success: true } }
     }
 
+    QtObject {
+        id: fakeMusic
+        property var active: []
+        property var done: []
+        property var calls: []
+        signal changed()
+        signal libraryChanged()
+        function musicJobs(scope) { return scope === "music-a" ? active : [] }
+        function downloadedMusic(scope) { return scope === "music-a" ? done : [] }
+        function changeJob(id, state) {
+            active = active.map(j => j.id === id ? Object.assign({}, j, {state: state}) : j);
+            changed();
+        }
+        function pauseJob(id) { calls = calls.concat(["pause:" + id]); changeJob(id, "paused"); }
+        function resumeJob(id) { calls = calls.concat(["resume:" + id]); changeJob(id, "queued"); }
+        function retryJob(id) { calls = calls.concat(["retry:" + id]); changeJob(id, "queued"); }
+        function cancelJob(id) { calls = calls.concat(["cancel:" + id]); active = active.filter(j => j.id !== id); changed(); }
+        function removeMusic(id, scope) {
+            calls = calls.concat(["delete:" + scope + ":" + id]);
+            done = done.filter(item => item.id !== id);
+            libraryChanged();
+            return {success: true};
+        }
+    }
+
     readonly property string hashA: "a".repeat(40)
     readonly property var liveJob: ({ world: "vinyl", id: host.hashA, title: "All Eyez On Me", artist: "2Pac",
         state: "downloading", received: 485 * 1048576, total: 971 * 1048576, ratio: 0.4995,
@@ -62,10 +87,13 @@ Item {
             audiobooksApi: fakeAudiobooks
             vaultApi: null
             vinylApi: fakeVinyl
+            vinylMusicApi: fakeMusic
+            musicProfileScope: "music-a"
         }
     }
     Component { id: spyComponent; SignalSpy { signalName: "openWorldRequested" } }
     Component { id: albumSpyComponent; SignalSpy { signalName: "openVinylAlbumRequested" } }
+    Component { id: trackSpyComponent; SignalSpy { signalName: "openVinylTrackRequested" } }
 
     TestCase {
         name: "VinylDownloadsPage"
@@ -76,6 +104,7 @@ Item {
             fakeVinyl.active = []
             fakeVinyl.done = []
             fakeVinyl.calls = []
+            fakeMusic.active = []; fakeMusic.done = []; fakeMusic.calls = [];
             page = createTemporaryObject(pageComponent, host)
             verify(page)
             page.refresh()
@@ -87,7 +116,7 @@ Item {
         function test_emptyStateMatchesSiblings() {
             const empty = node("downloadsVinylEmpty")
             verify(empty && empty.visible, "Vinyl section shows the honest empty state")
-            verify(textOf("downloadsVinylCount").indexOf("albums") > 0)
+            verify(textOf("downloadsVinylCount").indexOf("downloads") > 0)
             const lane = node("downloadsVinylLane")
             verify(lane && lane.visible)
             const opener = node("downloadsVinylOpenEmpty")
@@ -173,6 +202,57 @@ Item {
             node("downloadsVinylCancel_" + host.hashA).triggered()
             compare(fakeVinyl.calls, ["dismiss:" + host.hashA])
             compare(page.attentionCount, 0)
+        }
+
+        function test_trackAndAlbumJobsShareDownloadsAndKeepTheirOwners() {
+            fakeVinyl.active = [host.liveJob];
+            fakeVinyl.changed();
+            fakeMusic.active = [{id:"music-id",kind:"music",title:"Exact track",subtitle:"Artist",state:"failed"}];
+            fakeMusic.changed();
+            compare(page.liveJobCount,1);
+            compare(page.attentionCount,1);
+            const transfer = node("downloadsVinylPause_music-id");
+            verify(transfer && transfer.visible);
+            compare(transfer.accessibleName,"Retry");
+            transfer.triggered();
+            compare(fakeMusic.calls,["retry:music-id"]);
+            compare(page.liveJobCount,2);
+            compare(page.attentionCount,0);
+            node("downloadsVinylPause_music-id").triggered();
+            compare(fakeMusic.calls[1],"pause:music-id");
+            node("downloadsVinylPause_music-id").triggered();
+            compare(fakeMusic.calls[2],"resume:music-id");
+            node("downloadsVinylCancel_music-id").triggered();
+            verify(page.confirmationOpen);
+            page.confirmationCallback();
+            compare(fakeMusic.calls[3],"cancel:music-id");
+            compare(fakeVinyl.calls.length,0);
+            compare(page.liveJobCount,1);
+        }
+
+        function test_completedTrackUsesExactOpenAndProfileScopedDelete() {
+            fakeVinyl.done = [host.doneAlbum];
+            fakeVinyl.changed();
+            fakeMusic.done = [{id:"music-file",kind:"music",title:"Exact track",bytes:2048,
+                               music:{videoId:"ID000000000",trackIndex:2,album:{id:"exact-album"}}}];
+            fakeMusic.libraryChanged();
+            compare(page.totalsMap.vinyl,2);
+            const spy = createTemporaryObject(trackSpyComponent, host, {target:page});
+            node("downloadsVinylOpen_music-file").triggered();
+            compare(spy.count,1);
+            compare(spy.signalArguments[0][0].music.album.id,"exact-album");
+            compare(spy.signalArguments[0][0].music.trackIndex,2);
+            node("downloadsVinylDelete_music-file").triggered();
+            verify(page.confirmationOpen);
+            page.confirmationCallback();
+            compare(fakeMusic.calls,["delete:music-a:music-file"]);
+            compare(page.totalsMap.vinyl,1);
+            compare(page.vnDone[0].id,host.doneAlbum.id);
+            fakeMusic.active = [{id:"hidden-scope",kind:"music",title:"Hidden track",state:"queued"}];
+            fakeMusic.changed();
+            compare(page.liveJobCount,1);
+            page.musicProfileScope = "music-b";
+            compare(page.liveJobCount,0);
         }
 
         function test_finishedAlbumListedAndDeletable() {

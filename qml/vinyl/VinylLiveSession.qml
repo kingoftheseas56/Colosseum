@@ -135,6 +135,16 @@ Item {
     // Catalogue picks whose every resolver tier came back empty. Their cards show the existing
     // (non-gold) unavailable state; it lasts for the profile session.
     property var unavailableCatalogueIds: ({})
+    property var failedCatalogueOpenIds: ({})
+
+    function markCatalogueOpenFailed(id, failed) {
+        const key = String(id || "");
+        if (!key || (failedCatalogueOpenIds[key] === true) === failed) return;
+        const next = Object.assign({}, failedCatalogueOpenIds);
+        if (failed) next[key] = true;
+        else delete next[key];
+        failedCatalogueOpenIds = next;
+    }
     function markCatalogueUnavailable(id) {
         const key=String(id || "");
         if(!key || unavailableCatalogueIds[key]===true) return;
@@ -885,16 +895,23 @@ Item {
         });
     }
     function openAlbum(browseId) {
-        if(shuttingDown || !profileActive) return;
+        if (shuttingDown || !profileActive) return false;
         cancelBrowse();
-        playlistPageError="";
-        if (!source) {browseError="Local audio is unavailable.";return;}
-        refreshSource();browseError=""; browsing=true; browseOperation="album";browseValue=browseId;
-        browseRequest=source.request("browse","album",browseId);
-        if (browseRequest < 0) {
-            browsing = false;
+        playlistPageError = "";
+        browseError = "";
+        browseOperation = "album";
+        browseValue = String(browseId || "");
+        if (!source || !browseValue) {
             browseError = qsTr("This album could not be requested. Select it again to retry.");
+            return false;
         }
+        refreshSource();
+        browsing = true;
+        browseRequest = source.request("browse","album",browseValue);
+        if (browseRequest >= 0) return true;
+        browsing = false;
+        browseError = qsTr("This album could not be requested. Select it again to retry.");
+        return false;
     }
     // Local library albums reference their audio in place. Drop the albums whose every track lives
     // under `folder` (a deleted download); albums that also hold files elsewhere are kept.
@@ -990,6 +1007,7 @@ Item {
     }
     property var downloadStore: typeof Download!=="undefined" ? Download : null
     readonly property int downloadRevision: downloadStore ? Number(downloadStore.queueRevision) || 0 : 0
+    property var rejectedMusicDownloads: ({})
     function canDownloadSong(album,index) {
         var track=(album && album.tracks || [])[index];
         return profileActive && !shuttingDown && !!profileScope && !!downloadStore
@@ -1006,16 +1024,33 @@ Item {
         return canDownloadSong(album,index) && typeof downloadStore.musicResource==="function"
             && !!downloadStore.musicResource(profileScope,String(album.tracks[index].videoId)).url;
     }
+    function songDownloadState(album,index) {
+        const revision=downloadRevision;
+        if(!canDownloadSong(album,index))return "";
+        const videoId=String(album.tracks[index].videoId);
+        const state=typeof downloadStore.musicJobState==="function"
+            ? downloadStore.musicJobState(profileScope,videoId) : "";
+        return state || (rejectedMusicDownloads[videoId] ? "failed" : "");
+    }
     function downloadSong(album,index) {
         if(!canDownloadSong(album,index))return false;
-        var id=downloadStore.enqueueMusic(album,index,profileScope);
-        // Success is the Downloaded mark; a refused download leaves the button on Download.
+        const videoId=String(album.tracks[index].videoId);
+        const scope=profileScope;
+        const generation=profileGeneration;
+        const id=downloadStore.enqueueMusic(album,index,scope);
+        if(profileGeneration===generation && profileScope===scope) {
+            const failures=Object.assign({},rejectedMusicDownloads);
+            if(id) delete failures[videoId];
+            else failures[videoId]=true;
+            rejectedMusicDownloads=failures;
+        }
         return !!id;
     }
     readonly property var playingDownloadAlbum: playingEdition.sourceAlbum || ({})
     readonly property int playingDownloadIndex: (playingDownloadAlbum.tracks || []).findIndex(function(track){return track.id===playingTrack.id;})
     readonly property bool canDownloadPlayingSong: canDownloadSong(playingDownloadAlbum,playingDownloadIndex)
     readonly property bool downloadedPlayingSong: isSongDownloaded(playingDownloadAlbum,playingDownloadIndex)
+    readonly property string playingSongDownloadState: songDownloadState(playingDownloadAlbum,playingDownloadIndex)
     function downloadPlayingSong(){return downloadSong(playingDownloadAlbum,playingDownloadIndex);}
     function cancelQueueRequest() {queueRequest=-1;pendingCataloguePlay=null;pendingEnqueues=[];if(source) source.cancel("queue");}
     function playCatalogueAlbum(id,shuffleOrder,index,trackId) {
@@ -1248,20 +1283,24 @@ Item {
         } else continueCheckpointKey="";
         progressStore.recordSilent({kind:"music-session",id:"vinyl",resume:resume});
     }
-    function restore(entry) {
+    function restore(entry, outcome) {
         if(shuttingDown || !profileActive) return false;
-        function rejected() {
-            if(entry) browseError=qsTr("This listening session could not be restored. Open the song again to retry.");
+        function rejected(state) {
+            if (outcome) outcome.failure = state || "unavailable";
+            else if(entry) browseError=qsTr("This listening session could not be restored. Open the song again to retry.");
             return false;
         }
-        if (!progressStore) return rejected();
+        if (!progressStore) return rejected("retry");
         var stored=!entry && progressStore.get ? progressStore.get("music-session","vinyl") : null;
         var singleton=stored && stored.kind==="music-session" && stored.id==="vinyl";
         var recent=entry || (singleton ? stored : (progressStore.recent("music",1) || [])[0]);
         if(!recent)return rejected();
         var r=recent.resume;
         if(r && r.version===3) {
-            if(entry && !backend.checkpointSummary(r).row) return rejected();
+            if (entry) {
+                const row = backend.checkpointSummary(r).row;
+                if (!row || (outcome && (!row.edition || row.edition.id !== entry.id))) return rejected();
+            }
             // Finished video/audiobook resume restarts at zero. Also repair older v3
             // EOF checkpoints, which saved duration as position without a completed flag.
             var checkpoint=Object.assign({},r);
@@ -1273,7 +1312,7 @@ Item {
                 browseError="";
                 return true;
             }
-            return rejected();
+            return rejected("retry");
         }
         // Only legacy checkpoints are decoded and validated in JavaScript.
         r=plainData(r);
@@ -1297,6 +1336,7 @@ Item {
             rows=rows.map(i=>rowFor(r.edition,0,i));
         }
         if(rows.some(row=>!row || !row.edition || !row.edition.discs || !Number.isInteger(row.discIndex) || !Number.isInteger(row.trackIndex) || !(row.edition.discs[row.discIndex] || [])[row.trackIndex] || row.trackId!==row.edition.discs[row.discIndex][row.trackIndex].id) || (qi>=0 && rows[qi].trackId!==r.trackId)) return rejected();
+        if (outcome && (qi < 0 || rows[qi].edition.id !== entry.id)) return rejected();
         var remapped=Object.create(null);
         var migrated=rows.map(row=>{var copy=Object.assign({},row);copy.queueId="queue:"+(++queueSerial);remapped[row.queueId]=copy.queueId;return copy;});
         var order=Array.isArray(r.unshuffledIds) ? r.unshuffledIds.map(id=>remapped[id]).filter(id=>!!id) : migrated.map(row=>row.queueId);
@@ -1313,7 +1353,7 @@ Item {
 
     function clearProfile() {
         if(shuttingDown) return;
-        profileGeneration++;cancelImport();cancelImportIdentity();snapshot();activityEnd(false);
+        profileGeneration++;rejectedMusicDownloads=({});cancelImport();cancelImportIdentity();snapshot();activityEnd(false);
         resetting=true;profileActive=false;libraryDirty=true;collectionEntries=[];backend.clearProfile();cancelBrowse();cancelQueueRequest();clearDiscovery();clearCatalogue();
         shownDisc=0;manualNoteLine=-1;lyricsShown=false;autoNotes=false;
         shownEdition=emptyEdition;results=[];onlineArtists=[];onlineAlbums=[];searchingOnline=false;catalogueNotice="";library=[];saved=false;browsing=false;browseError="";personalError="";

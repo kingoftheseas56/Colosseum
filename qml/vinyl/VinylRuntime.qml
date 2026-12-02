@@ -16,6 +16,7 @@ Item {
     readonly property Item world: browseShell ? browseShell.board : null
     property string medium: "Vinyl"
     property bool lifecycleActive: true
+    property bool shellOwnsBack: false
     property bool homeLanding: false
     property bool deferInitialRestore: false
     property bool resumePresentationPending: false
@@ -84,6 +85,19 @@ Item {
         openAlbum(target.id);
         return true;
     }
+    function openDownloadedTrack(item) {
+        if (!canEnterVinyl || !item || item.kind !== "music" || !session.downloadStore) return false;
+        const music = item.music || {};
+        const album = music.album;
+        const index = Number(music.trackIndex);
+        const track = album && album.tracks && album.tracks[index];
+        if (!track || track.videoId !== music.videoId || !session.isSongDownloaded(album,index)) {
+            showLibrary();
+            return false;
+        }
+        showBrowseSong(album,index);
+        return true;
+    }
     function openAlbumSources(invoker) {
         if (!albumSourcesAllowed || !albumTorrentService) return;
         const release = session.shownEdition;
@@ -148,7 +162,7 @@ Item {
     property var namedCollectionPending: null
     property var namedCollectionReturn: null
     property int namedCollectionRequestId: -1
-    signal namedCollectionOpened(bool success, string message)
+    signal namedCollectionOpened(bool success, string state)
     signal namedCollectionBackRequested()
     property real shellDockRight: 0
     property real shellDockBottomExtent: 0
@@ -302,6 +316,7 @@ Item {
             worldState:world.captureRouteState(),
             edition:session.shownEdition,disc:session.shownDisc,
             artistName:artistData.name,artistId:artistData.artistId,artistCover:artistData.openingCover,artistTab:artistData.activeTab,artistCategory:artist.selectedCategory,artistFilter:artistData.filter,artistCategoryFilter:artistData.categoryFilter,artistNewest:artistData.newestFirst,artistAllSongs:artistData.allSongs,
+            artistCategoryReturnY:artist.sectionReturnY,artistCategoryReturnFocus:artist.sectionReturnFocus,
             browsingSong:browsingSong,songAlbum:browseSong.album,songIndex:browseSong.trackIndex,songEdition:browseSong.editionId};
     }
     function pushRoute() {root.cancelPendingVideoOpen(true);routeStack=routeStack.concat([captureRoute()]);}
@@ -325,7 +340,7 @@ Item {
             if(videoDisplayed) enterVideoFullscreen();
             else revealVideoHud();
         }
-        else {root.cancelPendingVideoOpen(true);exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
+        else {root.cancelAlbumOpen();root.cancelPendingVideoOpen(true);exitVideoFullscreen();videoHudVisible=true;videoHudTimer.stop();}
     }
     function cancelPendingVideoOpen(cancelLookup) {
         const pending=pendingVideoOpen;
@@ -474,9 +489,9 @@ Item {
     function activateSearchItem(item) {
         if(artistSearchOpen) {worldData.togglePickerArtist(item);return;}
         if(!root.canEnterVinyl){root.resetUnavailableSession();return;}
-        searchSnapshot=searchLayer.item.captureState();
+        searchSnapshot=searchLayer.item.captureState(item);
         if(item.kind==="songs" && item.record)
-            showBrowseSong(item.record,item.trackIndex);
+            openSelectedSong(item.record,item.trackIndex,item.editionId);
         else activateItem(item);
     }
     // A destination starts at a silent focus origin, as in Main's keyboard ignition.
@@ -524,71 +539,120 @@ Item {
             else root.parkFocus();
         });
     }
+    function cancelAlbumOpen() {
+        if (!pendingAlbumRoute) return;
+        pendingAlbumRoute = null;
+        session.cancelBrowse();
+    }
+
+    function failAlbumOpen() {
+        const origin = pendingAlbumRoute;
+        if (!origin) return;
+        pendingAlbumRoute = null;
+        session.markCatalogueOpenFailed(origin.openKey, true);
+        if (!origin.homeAction) root.restoreAlbumOrigin(origin);
+    }
+
     function openAlbum(id,action,item) {
-        if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
-        pendingAlbumRoute=Object.assign(captureRoute(),{homeAction:action || "",homeItem:item || {}});session.openAlbum(id);
+        if (!root.canEnterVinyl) { root.resetUnavailableSession(); return; }
+        const key = String((item ? (item.catalogueItem || item).id : "") || id || "");
+        if (pendingAlbumRoute && pendingAlbumRoute.openKey === key && pendingAlbumRoute.homeAction === (action || ""))
+            return;
+        pendingAlbumRoute = Object.assign(captureRoute(), {homeAction:action || "", homeItem:item || {}, openKey:key});
+        if (!session.openAlbum(id)) {
+            root.failAlbumOpen();
+            return;
+        }
         if (openingAlbum) Qt.callLater(root.parkFocus);
     }
     // A separate catalogue read lane keeps collection browsing independent of
     // the player, queue, Library, and the session's ordinary browse request.
     function cancelNamedCollectionOpen() {
         collectionOpenTimeout.stop()
-        if (session.source && typeof session.source.cancel === "function")
-            session.source.cancel("named-collections")
         namedCollectionPending = null
         namedCollectionRequestId = -1
+        if (session.source && typeof session.source.cancel === "function")
+            session.source.cancel("named-collections")
     }
-    function finishNamedCollectionOpen(success, message) {
+    function finishNamedCollectionOpen(success, state) {
         collectionOpenTimeout.stop()
         namedCollectionPending = null
         namedCollectionRequestId = -1
         if (success) namedCollectionReturn = {page:page, depth:routeStack.length}
-        namedCollectionOpened(success, message || "")
+        namedCollectionOpened(success, state)
     }
-    function openNamedCollectionReference(reference) {
-        if(!root.canEnterVinyl) {root.resetUnavailableSession();namedCollectionOpened(false,"");return;}
+    function openNamedCollectionReference(reference, retry) {
         cancelNamedCollectionOpen()
-        var p = reference.payload || {}
-        if (!session.profileActive || !session.source) {
-            namedCollectionOpened(false, "")
+        if (!root.canEnterVinyl || !session.source) {
+            namedCollectionOpened(false, "retry")
             return
         }
-        if (reference.route === "vinyl-artist-detail") {
-            if (reference.source === "vinyl-local") {
-                var found = (artistData.localAlbums || []).some(function(record) {
-                    if ((record.artistIds || []).indexOf(reference.sourceId) >= 0) return true
-                    return (record.tracks || []).some(function(track) {
-                        return (track.artistIds || []).indexOf(reference.sourceId) >= 0
-                    })
+        const artist = reference.route === "vinyl-artist-detail"
+        if (artist && reference.source === "vinyl-local") {
+            const found = (artistData.localAlbums || []).some(function(record) {
+                if ((record.artistIds || []).indexOf(reference.sourceId) >= 0) return true
+                return (record.tracks || []).some(function(track) {
+                    return (track.artistIds || []).indexOf(reference.sourceId) >= 0
                 })
-                if (!found) { namedCollectionOpened(false, ""); return }
+            })
+            if (!found) {
+                namedCollectionOpened(false, "unavailable")
+                return
             }
             showArtist({id:reference.sourceId, name:reference.title})
             finishNamedCollectionOpen(true, "")
             return
         }
+        const value = artist ? String(reference.sourceId || "").replace(/^ytm:artist:/, "")
+                             : String((reference.payload || {}).browseId || "")
+        if (!value || (artist && !/^UC[A-Za-z0-9_-]{22}$/.test(value))) {
+            namedCollectionOpened(false, "unavailable")
+            return
+        }
         namedCollectionPending = reference
-        namedCollectionRequestId = session.source.request("named-collections", "album", p.browseId)
+        const options = artist ? {overview: true} : {}
+        if (retry) options.refresh = true
+        namedCollectionRequestId = session.source.request("named-collections", artist ? "artist" : "album", value, options)
         if (namedCollectionRequestId < 0) {
-            finishNamedCollectionOpen(false, "")
+            finishNamedCollectionOpen(false, "retry")
             return
         }
         collectionOpenTimeout.restart()
     }
-    function acceptNamedCollectionAlbum(data, failure) {
-        if(!root.canEnterVinyl) {root.resetUnavailableSession();root.namedCollectionOpened(false,"");return;}
+    function acceptNamedCollectionResult(data, failure) {
         var reference = namedCollectionPending
         if (!reference) return
+        if (!root.canEnterVinyl || failure) {
+            finishNamedCollectionOpen(false, "retry")
+            return
+        }
         data = session.plainData(data)
+        if (reference.route === "vinyl-artist-detail") {
+            if (!data || !data.requestedChannelId || !data.name) {
+                finishNamedCollectionOpen(false, "retry")
+                return
+            }
+            if (data.requestedChannelId !== String(reference.sourceId).replace(/^ytm:artist:/, "")) {
+                finishNamedCollectionOpen(false, "unavailable")
+                return
+            }
+            showArtist({id:reference.sourceId, name:data.name, cover:reference.cover})
+            finishNamedCollectionOpen(true, "")
+            return
+        }
         var p = reference.payload || {}
-        if (failure || !session.validAlbum(data) || String(data.id) !== p.albumId) {
-            finishNamedCollectionOpen(false, "")
+        if (!session.validAlbum(data)) {
+            finishNamedCollectionOpen(false, "retry")
+            return
+        }
+        if (String(data.id) !== p.albumId) {
+            finishNamedCollectionOpen(false, "unavailable")
             return
         }
         var editions = session.normalizeEditions(data)
         var selected = editions.find(function(edition) { return edition.id === reference.editionId })
         if (!selected) {
-            finishNamedCollectionOpen(false, "")
+            finishNamedCollectionOpen(false, "unavailable")
             return
         }
         if (reference.route === "vinyl-song-detail") {
@@ -597,7 +661,7 @@ Item {
             var tracks = raw ? raw.tracks || [] : []
             var index = tracks.findIndex(function(track) { return String(track.id) === reference.sourceId })
             if (index < 0) {
-                finishNamedCollectionOpen(false, "")
+                finishNamedCollectionOpen(false, "unavailable")
                 return
             }
             showBrowseSong(data, index, reference.editionId)
@@ -619,19 +683,20 @@ Item {
         interval: 30000
         onTriggered: {
             root.cancelNamedCollectionOpen()
-            root.namedCollectionOpened(false, "")
+            root.namedCollectionOpened(false, "retry")
         }
     }
     Connections {
         target: session.source
         function onCompleted(lane, requestId, data, failure) {
             if (lane === "named-collections" && requestId === root.namedCollectionRequestId)
-                root.acceptNamedCollectionAlbum(data, failure)
+                root.acceptNamedCollectionResult(data, failure)
         }
     }
     function showSong() {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if(session.playingIndex<0) return;
+        pendingAlbumRoute = null;
         session.cancelBrowse();
         if(page!=="song" || browsingSong) pushRoute();
         searchOpen=false;artistSearchOpen=false;
@@ -640,12 +705,17 @@ Item {
     }
     function showBrowseSong(record,index,editionId) {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
-        session.cancelBrowse();pushRoute();searchOpen=false;artistSearchOpen=false;browseSong.album=record;browseSong.editionId=editionId || "";browseSong.trackIndex=index;
+        pendingAlbumRoute=null;session.cancelBrowse();pushRoute();searchOpen=false;artistSearchOpen=false;browseSong.album=record;browseSong.editionId=editionId || "";browseSong.trackIndex=index;
         browsingSong=true;page="song";Qt.callLater(root.parkFocus);
+    }
+    function openSelectedSong(record,index,editionId) {
+        if (!root.canEnterVinyl) return;
+        showBrowseSong(record,index,editionId);
+        if (browseSong.rawTrack.id && browseSong.playingTrack.available !== false) browseSong.play();
     }
     function showArtist(name) {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
-        session.cancelBrowse();pushRoute();searchOpen=false;artistSearchOpen=false;artistData.open(name);artist.contentY=0;artist.selectedCategory="";page="artist";
+        pendingAlbumRoute=null;session.cancelBrowse();pushRoute();searchOpen=false;artistSearchOpen=false;artistData.open(name);artist.contentY=0;artist.selectedCategory="";page="artist";
         Qt.callLater(root.parkFocus);
     }
     function showRecordArtist(name,record) {
@@ -689,9 +759,10 @@ Item {
         var source=session.source;
         session.browseError="";
         var id=source ? source.request("catalogue-item","resolveCatalogueItem",item.id,{item:item}) : -1;
-        // A lookup that cannot even start leaves everything exactly as it was: no pending item,
-        // the same route, the previous playback untouched. Nothing is reported in words.
-        if(id<0) return;
+        if (id < 0) {
+            session.markCatalogueOpenFailed(item.id, true);
+            return;
+        }
         pendingDiscoverItem={id:id,item:item,source:source,generation:session.profileGeneration,
             action:action || "open",fromHome:fromHome===true,fromExplore:fromExplore};
         if(explorePlay) hudOpen = true;
@@ -705,42 +776,49 @@ Item {
             && session.source===pending.source && session.profileGeneration===pending.generation;
         var valid=!error && data && data.version===1 && data.id===item.id && data.kind===item.kind
             && typeof data.matched==="boolean";
-        // Keep the pending song in the bar until album playback owns its busy state.
-        // Only an explicit Now Playing action should navigate there from Explore.
-        if(current && valid && data.matched && hudPendingSong && data.record && data.record.tracks && data.record.tracks.length) {
-            session.playAlbum(data.record,0);
-            if(pendingDiscoverItem === pending) pendingDiscoverItem=null;
+        const track = data && data.record && (data.record.tracks || [])[0];
+        const playable = track && track.id && track.available !== false;
+        // Keep the pending song in the bar until playback takes over its busy state.
+        if (current && valid && data.matched && hudPendingSong && playable) {
+            session.markCatalogueOpenFailed(item.id, false);
+            session.playAlbum(data.record, 0);
+            if (pendingDiscoverItem === pending) pendingDiscoverItem = null;
             return;
         }
-        pendingDiscoverItem=null;
-        if(!current) return;
-        // An invalid reply clears the pending lookup and changes nothing else.
-        if(!valid) return;
-        // Every resolver tier came back empty: the pick itself shows the existing (non-gold)
-        // unavailable state. It never entered the queue, so nothing needs skipping.
-        if(!data.matched) {
+        pendingDiscoverItem = null;
+        if (!current) return;
+        if (!valid) {
+            session.markCatalogueOpenFailed(item.id, true);
+            return;
+        }
+        if (!data.matched) {
+            session.markCatalogueOpenFailed(item.id, false);
             session.markCatalogueUnavailable(item.id);
             return;
         }
-        // Matched but not playable as a record: a failed open, which leaves the route and
-        // the previous playback as they were.
-        if(pending.fromExplore && pending.action === "play" && item.kind === "songs") return;
-        if(pending.fromHome && pending.action!=="open") {
-            if(item.kind==="albums" && pending.action==="save" && data.albumId)openAlbum(data.albumId,"save",{});
-            else if(item.kind==="artists" && pending.action==="radio" && data.artistId)
-                recommendations.startHomeRadio({provider:"youtube-music",providerId:String(data.artistId).replace(/^ytm:artist:/,""),name:item.title});
-            else if(data.record) performHomeRecordAction(data.record,{},pending.action);
+        if (item.kind === "albums" && data.albumId
+                && (pending.action === "open" || pending.action === "save")) {
+            root.openAlbum(data.albumId, pending.action === "save" ? "save" : "", item);
             return;
         }
-        if(item.kind==="songs" && data.record && data.record.tracks && data.record.tracks.length) {
-            session.playAlbum(data.record,0);
-            root.showSong();
-        } else if(item.kind==="artists" && data.artistId) {
-            showArtist({id:data.artistId,name:item.title,cover:data.cover || ""});
-        } else if(item.kind==="albums" && data.albumId) {
-            openAlbum(data.albumId);
+        if (item.kind === "artists" && data.artistId) {
+            session.markCatalogueOpenFailed(item.id, false);
+            if (pending.action === "radio")
+                recommendations.startHomeRadio({provider:"youtube-music",providerId:String(data.artistId).replace(/^ytm:artist:/,""),name:item.title});
+            else showArtist({id:data.artistId,name:item.title,cover:data.cover || ""});
+            return;
         }
-        // Anything else is a failed open: the page stays where it was.
+        if (playable && !(pending.fromExplore && pending.action === "play")) {
+            session.markCatalogueOpenFailed(item.id, false);
+            if (pending.action === "inspect") showBrowseSong(data.record,0);
+            else if (pending.fromHome && pending.action !== "open") performHomeRecordAction(data.record,{},pending.action);
+            else {
+                session.playAlbum(data.record,0);
+                root.showSong();
+            }
+            return;
+        }
+        session.markCatalogueOpenFailed(item.id, true);
     }
 
     Connections {
@@ -755,15 +833,20 @@ Item {
 
     Connections {
         target: session
-        function onProfileGenerationChanged() {root.cancelDiscoverItem();}
-        function onSourceChanged() {root.cancelDiscoverItem();}
+        function onProfileGenerationChanged() {root.cancelDiscoverItem();root.cancelAlbumOpen();}
+        function onSourceChanged() {root.cancelDiscoverItem();root.cancelAlbumOpen();}
     }
 
-    function activateItem(item) {
+    function activateItem(item, inspectSong) {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
+        if (item.libraryItem) { root.activateHomeItem(item,"activate"); return; }
         if(item.catalogueCard===true || (item.requiresResolution && item.catalogueItem)) {
             var catalogueItem = item.catalogueItem || item;
-            var action = exploreActivationAllowed && catalogueItem.kind === "songs" ? "play" : "open";
+            var action = "open";
+            if (catalogueItem.kind === "songs") {
+                if (inspectSong) action = "inspect";
+                else if (exploreActivationAllowed) action = "play";
+            }
             root.resolveDiscoverItem(catalogueItem,action,page!=="discover");
             return;
         }
@@ -795,7 +878,7 @@ Item {
             // accepts the provider browse ID before that record is registered.
             var destinationAlbumId=String(destination.provider==="youtube-music"
                 ? destination.providerId || "" : destination.id || destination.providerId || "");
-            if(destinationAlbumId) openAlbum(destinationAlbumId);
+            if(destinationAlbumId) openAlbum(destinationAlbumId,"",item);
             return;
         }
         if(destination.kind==="artist") {
@@ -813,7 +896,7 @@ Item {
             if(record && trackIndex>=0 && trackIndex<tracks.length) {
                 const editionId = String(item.editionId || "");
                 showBrowseSong(record, trackIndex, editionId);
-                if (item.playOnOpen === true && browseSong.playingTrack.available !== false) {
+                if (!inspectSong && browseSong.playingTrack.available !== false) {
                     if (item.startWithVideo === true) {
                         browsingSong = false;
                         session.playAlbum(record, trackIndex, editionId, true);
@@ -826,15 +909,17 @@ Item {
         if(item.kind==="playlists"){root.openHomeDestination("library","playlists",item.id);return;}
         if(item.kind==="saved-song") {
             var saved=personalData.homeCollections.songs.find(song=>song.id===item.id);
-            if(saved)personalData.openSong(saved);
+            if(saved)personalData.openSong(saved,!inspectSong);
             return;
         }
         if(item.kind==="artists") {showArtist({id:item.artistId || "",name:item.artist || item.title});return;}
         var albumId=item.albumId || item.id;
         var record=typeof worldData.findAlbum==="function" ? worldData.findAlbum(albumId)
             : worldData.catalogue.albums.find(function(a){return a.id===albumId});
-        if(item.kind==="songs" && record) showBrowseSong(record,item.trackIndex);
-        else openAlbum(albumId);
+        if(item.kind==="songs" && record) {
+            if (inspectSong) showBrowseSong(record,item.trackIndex,item.editionId);
+            else openSelectedSong(record,item.trackIndex,item.editionId);
+        } else openAlbum(albumId,"",item);
     }
     function performHomeRecordAction(record,item,action) {
         if(!record || !session.profileActive || session.shuttingDown)return;
@@ -850,19 +935,26 @@ Item {
     }
     function activateHomeItem(item,action) {
         if(!item || !homeActivationAllowed || item.available===false || item.unavailable===true)return;
-        if(["open","play","save","radio"].indexOf(action)<0)return;
+        if(["open","play","save","radio","activate"].indexOf(action)<0)return;
         if(action==="play" && Presentation.kind(item)==="artists")action="open";
-        if(item.libraryItem && action==="open") {
-            if(item.libraryAction==="openPlaylist")root.openHomeDestination("library","playlists",item.libraryItem.id);
-            else if(item.libraryAction==="openDownloadedSong")showBrowseSong(item.libraryItem.album,item.libraryItem.index);
-            else if(["activateAlbum","activateArtist","openSong"].indexOf(item.libraryAction)>=0)personalData[item.libraryAction](item.libraryItem);
+        if(item.libraryItem && (action==="open" || action==="activate")) {
+            const song = item.libraryItem;
+            if(item.libraryAction==="openPlaylist")root.openHomeDestination("library","playlists",song.id);
+            else if(item.libraryAction==="openDownloadedSong") {
+                if (action==="activate") openSelectedSong(song.album,song.index,song.editionId);
+                else showBrowseSong(song.album,song.index,song.editionId);
+            }
+            else if(item.libraryAction==="openSong") personalData.openSong(song,action==="activate");
+            else if(["activateAlbum","activateArtist"].includes(item.libraryAction)) personalData[item.libraryAction](song);
             return;
         }
         if(item.requiresResolution && item.catalogueItem || item.catalogueCard===true) {
-            resolveDiscoverItem(item.catalogueItem || item,action,true);return;
+            const card = item.catalogueItem || item;
+            resolveDiscoverItem(card,action==="open" && card.kind==="songs" ? "inspect" : action,true);
+            return;
         }
         var kind=String(item.kind || "");
-        if(action==="open"){activateItem(item);return;}
+        if(action==="open" || action==="activate"){activateItem(item,action==="open");return;}
         if(action==="play" && kind==="albums" && item.resumeEntry){session.resumeSavedCheckpoint(item.resumeEntry);return;}
         if(action==="play" && item.row && item.album){
             session.playSongs([{album:item.album,track:item.row.track,index:item.index,editionId:item.editionId}],false);return;
@@ -903,8 +995,20 @@ Item {
         if(session.queue.length-session.queueIndex<=3 && recommendations.homeRadioState==="ready")
             recommendations.refillHomeRadio(root.queuedAudioIds());
     }
-    function goBack() {
+    function requestOverlayBack() {
+        if (playlistPicker.visible) {
+            playlistPicker.close();
+            return true;
+        }
+        if (queuePanel.visible) {
+            queuePanel.close();
+            return true;
+        }
         if (albumSourcesOpen) return albumSources.item.requestEscape();
+        return bar.requestOverlayBack();
+    }
+    function goBack() {
+        if (root.requestOverlayBack()) return true;
         if(pendingDiscoverItem) {root.cancelDiscoverItem();return true;}
         root.cancelPendingVideoOpen(true);
         if (videoFullscreen && !(universeClipActive && externalDetailReturnOnBack)) {leaveVideo();return true;}
@@ -922,6 +1026,7 @@ Item {
             if (finishExternalDetailReturn()) return true
             root.resetUnavailableSession();return true;
         }
+        if (page === "artist" && artist.requestInnerBack()) return true;
         if (namedCollectionReturn && page === namedCollectionReturn.page
                 && routeStack.length === namedCollectionReturn.depth) {
             namedCollectionReturn = null
@@ -952,12 +1057,15 @@ Item {
             session.shownEdition=state.edition;session.shownDisc=state.disc;session.refreshLibrary();
             if(artistData.name!==state.artistName || artistData.artistId!==state.artistId) artistData.open({name:state.artistName,id:state.artistId,cover:state.artistCover});
             artistData.activeTab=state.artistTab;artist.selectedCategory=state.artistCategory;artistData.filter=state.artistFilter;artistData.categoryFilter=state.artistCategoryFilter;artistData.newestFirst=state.artistNewest;artistData.allSongs=state.artistAllSongs;
+            artist.sectionReturnY=state.artistCategoryReturnY;
+            artist.sectionReturnFocus=state.artistCategoryReturnFocus;
             browsingSong=state.browsingSong;browseSong.album=state.songAlbum;browseSong.editionId=state.songEdition;browseSong.trackIndex=state.songIndex;
             feedbackRequest=state.feedbackRequest || null;
             page=state.page;restoringRoute=false;
             if (finishExternalDetailReturn()) return true
+            const restoredStack = routeStack;
             Qt.callLater(function(){
-                if(!root) return;
+                if(!root || root.routeStack !== restoredStack || root.page !== state.page) return;
                 // Finish the now-visible browse layout before restoring its offset.
                 // Home's layout anchoring would otherwise rebase against positions
                 // left over from when the browse shell was hidden.
@@ -968,7 +1076,7 @@ Item {
                 // Page visibility and delegated list items settle after the route
                 // mutation; focus can only be restored once the destination is visible.
                 Qt.callLater(function(){
-                    if(!root) return;
+                    if(!root || root.routeStack !== restoredStack || root.page !== state.page || root.searchOpen) return;
                     if(state.focus && state.focus.visible && state.focus.enabled && state.focus.accessibleName!==undefined)
                         state.focus.forceActiveFocus(Qt.TabFocusReason);
                     else if(root.worldVisible && state.keyboardFocus) world.focusCurrent();
@@ -1009,7 +1117,6 @@ Item {
         showLibrary();
         try { session.importFilesAsync(paths); } catch (error) {}
     }
-    Keys.onEscapePressed: event => {event.accepted=root.goBack();}
     Keys.onTabPressed: event => {
         event.accepted = root.fullWindowDetail && root.detailView.activeFocus && root.detailTitleBar.visible;
         if (event.accepted) root.detailTitleBar.backItem.focusControl(Qt.TabFocusReason);
@@ -1055,6 +1162,10 @@ Item {
         return false;
     }
     Keys.onPressed: event => {
+        if (!root.shellOwnsBack && (event.key === Qt.Key_Escape || event.key === Qt.Key_Back)) {
+            event.accepted = event.isAutoRepeat || root.goBack();
+            return;
+        }
         if(root.videoDisplayed)root.revealVideoHud();
         if(root.handlePlayerKey(event)) {event.accepted=true;return;}
         if (!world || !(root.activeFocus || world.activeFocus || (root.fullWindowDetail && root.detailView.activeFocus))
@@ -1076,15 +1187,13 @@ Item {
         videoSurface: root.trailerSurface || song.videoSurface
         onImportFinished: outcome => root.finishImport(outcome)
         onBrowseErrorChanged: {
-            if (root.pendingAlbumRoute && browseError && browseOperation === "album") {
-                const origin = root.pendingAlbumRoute;
-                root.pendingAlbumRoute = null;
-                if (!origin.homeAction) root.restoreAlbumOrigin(origin);
-            }
+            if (root.pendingAlbumRoute && browseError && browseOperation === "album" && session.browseRequest < 0)
+                root.failAlbumOpen();
         }
         onAlbumOpened: {
             if(!root.canEnterVinyl){session.cancelBrowse();root.pendingAlbumRoute=null;root.resetUnavailableSession();return;}
             var pending=root.pendingAlbumRoute;
+            if (pending) session.markCatalogueOpenFailed(pending.openKey, false);
             if(pending && pending.homeAction) {
                 root.pendingAlbumRoute=null;
                 if(pending.homeAction==="save"){if(!session.saved)session.toggleSaved();}
@@ -1189,13 +1298,22 @@ Item {
         function onActiveTabChanged() {
             if(!root.canEnterVinyl && worldData.activeTab!=="home")root.resetUnavailableSession();
         }
+        function onDiscoverContextChanged() {
+            if (root.pendingDiscoverItem && !root.pendingDiscoverItem.fromHome)
+                root.cancelDiscoverItem();
+            if (root.pendingAlbumRoute && root.pendingAlbumRoute.page === "discover" && !root.pendingAlbumRoute.searchOpen)
+                root.cancelAlbumOpen();
+        }
     }
     VinylPersonalLibraryData {
         id:personalData;session:session
         query:worldData.browseStates.library.query;sortOrder:worldData.browseStates.library.sortOrder
         onAlbumRequested:id=>root.openAlbum(id)
         onArtistRequested:item=>root.activateItem(item)
-        onSongRequested:song=>root.showBrowseSong(song.album,song.index,song.editionId)
+        onSongRequested: value => {
+            if (value.play) root.openSelectedSong(value.album,value.index,value.editionId);
+            else root.showBrowseSong(value.album,value.index,value.editionId);
+        }
         onImportFolderRequested: if(root.canEnterVinyl)audioFolderDialog.open()
     }
     Connections {
@@ -1206,6 +1324,7 @@ Item {
         function onProfileGenerationChanged() {
             root.pendingAlbumImports = [];
             session.unavailableCatalogueIds = ({});
+            session.failedCatalogueOpenIds = ({});
             if (root.albumSourcesOpen) albumSources.item.hide();
             Qt.callLater(root.queuePendingAlbumImports);
         }
@@ -1272,7 +1391,17 @@ Item {
         function onCurrentTabChanged() {
             if (!root.componentReady || !root.world) return;
             if (!root.canEnterVinyl && root.world.currentTab !== "home") { root.resetUnavailableSession(); return; }
-            if (root.worldVisible) { root.page = root.world.currentTab; root.searchOpen = false; root.artistSearchOpen = false; }
+            if (root.worldVisible) {
+                root.cancelDiscoverItem();
+                root.cancelAlbumOpen();
+                root.page = root.world.currentTab;
+                root.searchOpen = false;
+                root.artistSearchOpen = false;
+            }
+        }
+        function onListKeyChanged() {
+            root.cancelDiscoverItem();
+            root.cancelAlbumOpen();
         }
     }
     Loader {
@@ -1312,10 +1441,7 @@ Item {
         visible: root.fullWindowDetail && !root.videoFullscreen && (!root.searchOpen || root.openingAlbum)
         backLabel: root.detailBackLabel
         world: "Vinyl"
-        onBackRequested: {
-            if (root.detailView === artist && artist.selectedCategory.length > 0) artist.closeCategory();
-            else root.goBack();
-        }
+        onBackRequested: root.goBack()
         onSearchRequested: {
             if (root.openingAlbum) root.goBack();
             root.enterDiscoverSearch(true, false);
@@ -1349,12 +1475,13 @@ Item {
     VinylArtistPage {
         id:artist;x:0;y:root.fullWindowDetails ? 0 : top.y+top.height+24;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
         standalone: false
+        shellOwnsBack: root.shellOwnsBack
         sharedTitleBar: root.fullWindowDetails ? artistTitle : null
         contentEndPadding:scrollInsets.endPadding
         visible:root.canEnterVinyl && root.detailView===artist;artistData:artistData;worldData:worldData;backdrop:root.chromeBackdrop
         onBackRequested:root.goBack();onArtistRequested:name=>root.showArtist(name)
         onAlbumRequested:record=>root.openAlbum(record.id)
-        onSongRequested:value=>root.showBrowseSong(value.album,value.index)
+        onSongRequested: value => root.openSelectedSong(value.album,value.index,value.editionId)
         onPlaySongRequested:value=>session.playSongs([value],false)
         onPlayVideoRequested: record => {
             root.cancelDiscoverItem();
@@ -1384,6 +1511,10 @@ Item {
         onVideoInteraction: if(root.videoDisplayed)root.revealVideoHud()
         backLabel: root.externalDetailReturnOnBack && (!root.videoFullscreen || root.universeClipActive)
             ? qsTr("Universe") : qsTr("Back")
+        albumOpenFailed: {
+            const key = albumRef.external ? albumRef.browseId : root.browsingSong ? browseSong.album.id : "";
+            return session.failedCatalogueOpenIds[key] === true;
+        }
         onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
         onPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
         onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(song.albumRef.external){if(song.albumRef.browseId.length)root.openAlbum(song.albumRef.browseId);return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
@@ -1532,6 +1663,7 @@ Item {
         shellControls: root.hudAtShell
         pendingSong: root.hudAtShell ? null : root.hudPendingSong
         videoFullscreen: !root.hudAtShell && root.videoFullscreen
+        shellOwnsBack: root.shellOwnsBack && !root.hudAtShell
         onMinimiseRequested: viaPointer => root.minimiseHud(viaPointer)
         onVideoRequested: {root.requestHudVideo();}
         onVideoFullscreenRequested: root.toggleVideoFullscreen()

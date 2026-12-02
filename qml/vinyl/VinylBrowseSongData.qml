@@ -50,6 +50,8 @@ Item {
     readonly property int downloadIndex: (downloadAlbum.tracks || []).findIndex(function(track){return track.id===rawTrack.id;})
     readonly property bool canDownloadPlayingSong: !!session && typeof session.canDownloadSong==="function" && session.canDownloadSong(downloadAlbum,downloadIndex)
     readonly property bool downloadedPlayingSong: !!session && typeof session.isSongDownloaded==="function" && session.isSongDownloaded(downloadAlbum,downloadIndex)
+    readonly property string playingSongDownloadState: !!session && typeof session.songDownloadState==="function"
+        ? session.songDownloadState(downloadAlbum,downloadIndex) : ""
     function downloadPlayingSong(){return canDownloadPlayingSong && session.downloadSong(downloadAlbum,downloadIndex);}
     function togglePlayingSongSaved(){if(personalEnabled && personalRow!==null && personalRow!==undefined && typeof session.toggleSongSaved==="function")return session.toggleSongSaved(personalRow);return false;}
     function addPlayingSongToPlaylist(){if(personalEnabled && personalRow!==null && personalRow!==undefined && typeof session.addRowsToPlaylist==="function")return session.addRowsToPlaylist([personalRow]);return false;}

@@ -377,6 +377,7 @@ Item {
                             { value: "theatre", label: "Theatre" },
                             { value: "tankoban", label: "Tankoban" },
                             { value: "biblio", label: "Biblio" },
+                            { value: "vinyl", label: qsTr("Vinyl") },
                             { value: "vault", label: "Vault" }
                         ]
                         currentIndex: Math.max(0, model.findIndex(function(row) { return row.value === root.historyWorld }))
@@ -846,6 +847,7 @@ Item {
                             { value: "theatre", label: "Theatre" },
                             { value: "tankoban", label: "Tankoban" },
                             { value: "biblio", label: "Biblio" },
+                            { value: "vinyl", label: qsTr("Vinyl") },
                             { value: "vault", label: "Vault" }
                         ]
                         currentIndex: Math.max(0, model.findIndex(function(row) { return row.value === root.statsWorld }))

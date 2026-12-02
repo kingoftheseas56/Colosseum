@@ -11,7 +11,7 @@ TestCase {
     height: 700
     property var library: null
     property var ownerData: null
-    readonly property var expected: ["playlists", "recently-played", "saved-albums", "liked-songs", "followed-artists"]
+    readonly property var expected: ["playlists", "recently-played", "saved-albums", "saved-songs", "liked-songs", "followed-artists"]
     Rectangle { id: wallpaper; anchors.fill: parent; color: "#11131a" }
     Flickable {
         id: hostScroll
@@ -56,6 +56,7 @@ TestCase {
             {key:"followed-artists",title:"Artists you follow",items:[item("artists","artist-1")]},
             {key:"liked-songs",title:"Liked songs",items:[item("songs","song-1")]},
             {key:"saved-albums",title:"Saved albums",items:[item("albums","album-1")]},
+            {key:"saved-songs",title:"Saved songs",items:[item("songs","saved-1")]},
             {key:"playlists",title:"Playlists",items:[item("playlists","playlist-1")]}
         ];
     }
@@ -91,11 +92,11 @@ TestCase {
             verify(hasVisibleText(row,row.row.title));
         }
     }
-    function test_nonemptyDownloadsKeepsAllSixRowsInApprovedOrder() {
+    function test_nonemptyDownloadsKeepsShelfOrder() {
         var source=rows();
         source[1]={key:"downloads",title:"Downloads",items:[item("songs","download-1")]};
         library.rows=source;
-        tryCompare(library,"rowKeys","playlists,recently-played,saved-albums,liked-songs,followed-artists,downloads");
+        tryCompare(library,"rowKeys","playlists,recently-played,saved-albums,saved-songs,liked-songs,followed-artists,downloads");
         var row=findChild(library,"vinylLibraryRow_downloads");
         verify(row !== null && row.visible);
         compare(row.itemCount,1);

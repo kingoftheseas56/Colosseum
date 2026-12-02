@@ -112,6 +112,8 @@ Item {
         textFilterEmpty: qsTr("No music matches this genre.")
         onItemOpenRequested: item => root.worldData.activate(item.raw)
         onFetchGenChanged: {
+            if (root.active && root.worldData && typeof root.worldData.discoverContextChanged === "function")
+                root.worldData.discoverContextChanged();
             music.cancelArt();
             Qt.callLater(music.resumeWeekArt);
         }

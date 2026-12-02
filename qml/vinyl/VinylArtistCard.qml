@@ -15,6 +15,8 @@ KeyboardAction {
     showFocusFrame: shape === "wide"
 
     readonly property bool songCard: !!record.song
+    readonly property var failedOpens: artistData.session ? artistData.session.failedCatalogueOpenIds : null
+    readonly property bool retryOpen: !!failedOpens && !!record.album && failedOpens[String(record.album.id || "")] === true
     readonly property real artHeight: shape === "wide" ? width * 9 / 16
         : presentation.status === Loader.Ready ? (presentation.item as Item).implicitHeight : width
     readonly property real artRadius: shape === "round" ? width / 2 : (shape === "wide" ? 9 : 10)
@@ -24,7 +26,8 @@ KeyboardAction {
     implicitHeight: artHeight + (hasCaption ? (shape === "wide" ? 0 : 14) + captionPlate.height : 0)
     focusRadius: artRadius
     spaceActivates: true
-    accessibleName: String(record.title || "") + (record.subtitle ? ", " + record.subtitle : "")
+    accessibleName: retryOpen ? qsTr("Retry %1").arg(record.title)
+        : String(record.title || "") + (record.subtitle ? ", " + record.subtitle : "")
 
     signal cardRequested(var record)
     onTriggered: cardRequested(card.record)
@@ -69,6 +72,22 @@ KeyboardAction {
             radius: card.artRadius
             border.width: 2
             border.color: card.activeFocus ? theme.gold : Qt.rgba(1, 1, 1, 0.5)
+        }
+    }
+
+    Loader {
+        active: card.retryOpen
+        x: card.width - width - 5
+        y: 5
+        width: 25
+        height: width
+        z: 2
+        sourceComponent: VinylFeedbackBadge {
+            revealed: true
+            symbol: "retry"
+            focusEnabled: false
+            pointerEnabled: false
+            Accessible.ignored: true
         }
     }
 

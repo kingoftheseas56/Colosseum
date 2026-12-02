@@ -31,7 +31,10 @@ TestCase {
             signal profileEntered()
             signal checkpointRequested()
             signal shuttingDown()
-            function request(lane, operation, value, options) { return ++serial; }
+            property bool rejectAlbumOpen: false
+            function request(lane, operation, value, options) {
+                return rejectAlbumOpen && operation==="album" ? -1 : ++serial;
+            }
             function cancel(lane) { cancellations = cancellations.concat([lane]); }
             function setAlbums(entries) {}
             property int pendingImport: -1
@@ -116,6 +119,62 @@ TestCase {
         compare(world.page, "library");
         verify(!world.goBack(), "Library with no pending work returns Back to the shell");
     }
+    function test_artistCategoryBackUsesOneStepAcrossVisibleButtonAndKeyboard() {
+        world.fullWindowDetails = true;
+        world.showArtist("Test Artist");
+        const artist = findChild(world,"vinylArtistPage");
+        verify(artist);
+        const depth = world.routeStack.length;
+        artist.selectedCategory = "albums";
+        const back = findChild(world,"vinylArtistHeaderBack");
+        verify(back);
+        back.triggered();
+        compare(artist.selectedCategory,"");
+        compare(world.page,"artist");
+        compare(world.routeStack.length,depth);
+
+        artist.selectedCategory = "albums";
+        artist.forceActiveFocus();
+        keyClick(Qt.Key_Escape);
+        compare(artist.selectedCategory,"");
+        compare(world.page,"artist");
+        compare(world.routeStack.length,depth);
+        keyClick(Qt.Key_Escape);
+        compare(world.page,"library");
+    }
+
+    function test_failedAlbumStartAndReplyLeaveRetryOnOriginalPick() {
+        const card = {kind:"albums", id:"source-card", albumId:"open-target"};
+        const record = album(card.albumId);
+        record.tracks = [{id:"retry-track",title:"Retry track",seconds:1}];
+        transport.rejectAlbumOpen = true;
+        world.activateItem(card);
+        compare(world.pendingAlbumRoute, null);
+        compare(world.session.failedCatalogueOpenIds[card.id], true);
+        compare(world.page,"library");
+
+        transport.rejectAlbumOpen = false;
+        world.activateItem(card);
+        const first = world.session.browseRequest;
+        verify(first >= 0);
+        world.activateItem(card);
+        compare(world.session.browseRequest, first, "Repeated request for the same open is ignored.");
+        verify(world.goBack());
+        transport.completed("browse", first, record, "");
+        compare(world.page,"library");
+        compare(world.session.failedCatalogueOpenIds[card.id],true);
+
+        world.activateItem(card);
+        const second = world.session.browseRequest;
+        transport.completed("browse", second, record, "Provider unavailable");
+        compare(world.pendingAlbumRoute,null);
+        compare(world.session.failedCatalogueOpenIds[card.id],true);
+        world.activateItem(card);
+        transport.completed("browse",world.session.browseRequest,record,"");
+        compare(world.page,"album");
+        verify(!world.session.failedCatalogueOpenIds[card.id]);
+    }
+
     function test_songNavigationCancelsPendingBrowseAndPreservesIdentity() {
         world.session.shownEdition = world.session.normalize(album("browsed"));
         var playing=album("playing");

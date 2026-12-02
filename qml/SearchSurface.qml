@@ -21,6 +21,8 @@ Item {
     property var searchProvider: null
     // Optional desktop result content. The delegate receives `entry`; this surface owns input.
     property Component resultPresentation: null
+    // Optional failure predicate for a result's original open action.
+    property var resultOpenFailure: null
     // Optional passive loading footprint per desktop result group.
     property Component resultLoadingPresentation: null
     readonly property real desktopResultCardWidth: Math.max(0, (scroll.width - 5 * 22) / 6)
@@ -89,6 +91,7 @@ Item {
         id: phoneRow
         property var entry: ({})
         property bool keyboardSelected: false
+        property bool retryOpen: false
         signal activated()
         height: Math.max(116, phoneDetails.implicitHeight + 24)
         radius: 12
@@ -102,6 +105,12 @@ Item {
                 Image { anchors.fill: parent; source: phoneRow.entry.cover || ""
                     fillMode: phoneRow.entry.squareCover ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                     asynchronous: true; cache: true }
+                Loader {
+                    anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 5
+                    width: 18; height: 18
+                    active: phoneRow.retryOpen
+                    sourceComponent: MediaControlIcon { symbol: "retry"; Accessible.ignored: true }
+                }
             }
             Column {
                 id: phoneDetails
@@ -225,6 +234,29 @@ Item {
     function fillAndSearch(q) { queryInput.text = q; debounce.stop(); runSearch(); commitCurrentQuery() }
     function restoreQuery(q) { queryInput.text = q; debounce.stop(); lastDispatchedQuery = q.length >= 2 ? q : "" }
     function focusQuery() { queryInput.forceActiveFocus() }
+    function resultRequiresRetry(entry) {
+        return !!entry && !!entry.data && !!surf.resultOpenFailure && surf.resultOpenFailure(entry.data);
+    }
+    function resultActionName(entry, retry) {
+        const title = String(entry && entry.title || "");
+        return retry ? qsTr("Retry %1").arg(title) : qsTr("Open %1").arg(title);
+    }
+    function focusResult(id, kind) {
+        if (!id) return false;
+        if (topCard.m.data && String(topCard.m.data.id) === id
+                && String(topCard.m.data.kind || "") === kind) {
+            const action = topCard.visible ? topResultAction : phoneTopResultAction;
+            if (action.visible && action.enabled) {
+                action.forceActiveFocus(Qt.TabFocusReason);
+                return true;
+            }
+        }
+        for (let i = 0; i < resultSections.count; ++i) {
+            const section = resultSections.itemAt(i);
+            if (section && section.focusResult(id, kind)) return true;
+        }
+        return false;
+    }
     function openItem(data) {
         debounce.stop()
         if (!surf.keepOpenOnActivation) surf.cancelAllRequests()
@@ -669,6 +701,7 @@ Item {
                     visible: !!surf.topResult && !surf.phoneNarrow
                     property var m: surf.topResult || ({})
                     readonly property real artworkAspect: m.squareCover ? 1 : surf.coverAspect
+                    readonly property bool retryOpen: surf.resultRequiresRetry(m)
                     width: parent.width; height: Math.max(210, topPresentation.active ? topPresentation.height + 56 : 0); radius: 18
                     color: theme.glassTint; border.width: 1; border.color: theme.edge
 
@@ -725,16 +758,28 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 116; height: 48; radius: 12; color: theme.gold
                         Row { anchors.centerIn: parent; spacing: 7
-                            Text { visible: !surf.primaryIcon.toString(); text: surf.primaryLabel; color: "#241a05"; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold }
-                            Text { visible: !surf.primaryIcon.toString(); text: "›"; color: "#241a05"; font.pixelSize: 16 }
-                            Image { visible: !!surf.primaryIcon.toString(); width: 22; height: 22; source: topCard.m.selected ? "../assets/icons/lucide/circle-check.svg" : surf.primaryIcon }
+                            Text { visible: !topCard.retryOpen && !surf.primaryIcon.toString(); text: surf.primaryLabel; color: "#241a05"; font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold }
+                            Text { visible: !topCard.retryOpen && !surf.primaryIcon.toString(); text: "›"; color: "#241a05"; font.pixelSize: 16 }
+                            Image { visible: !topCard.retryOpen && !!surf.primaryIcon.toString(); width: 22; height: 22; source: topCard.m.selected ? "../assets/icons/lucide/circle-check.svg" : surf.primaryIcon }
+                            Loader {
+                                objectName: "searchTopRetryIcon"
+                                width: 22; height: 22
+                                active: topCard.retryOpen
+                                visible: active
+                                sourceComponent: MediaControlIcon { symbol: "retry"; color: "#241a05"; Accessible.ignored: true }
+                            }
                         }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                             onClicked: if (topCard.m) surf.openItem(topCard.m.data) }
                     }
                     MouseArea { anchors.fill: parent; z: -1; onClicked: if (topCard.m) surf.openItem(topCard.m.data) }
-                    KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Open top match"; focusRadius: 18
-                        onTriggered: if (topCard.m) surf.openItem(topCard.m.data) }
+                    KeyboardAction {
+                        id: topResultAction
+                        objectName: "searchTopResultAction"
+                        anchors.fill: parent; pointerEnabled: false; focusRadius: 18
+                        accessibleName: topCard.retryOpen ? surf.resultActionName(topCard.m, true) : qsTr("Open top match")
+                        onTriggered: surf.openTop()
+                    }
                 }
                 Rectangle {
                     id: phoneTopCard
@@ -776,11 +821,27 @@ Item {
                         }
                         Rectangle {
                             width: parent.width; height: 48; radius: 12; color: theme.gold
-                            Text { visible: !surf.primaryIcon.toString(); anchors.centerIn: parent; text: surf.primaryLabel + "  ›"
+                            Text { visible: !topCard.retryOpen && !surf.primaryIcon.toString(); anchors.centerIn: parent; text: surf.primaryLabel + "  ›"
                                 color: "#241a05"; font.family: theme.ui; font.pixelSize: 15
                                 font.weight: Font.DemiBold }
                             MouseArea { anchors.fill: parent; onClicked: surf.openTop() }
-                            Image { visible: !!surf.primaryIcon.toString(); anchors.centerIn: parent; width: 22; height: 22; source: surf.primaryIcon }
+                            Image { visible: !topCard.retryOpen && !!surf.primaryIcon.toString(); anchors.centerIn: parent; width: 22; height: 22; source: surf.primaryIcon }
+                            Loader {
+                                objectName: "searchPhoneTopRetryIcon"
+                                anchors.centerIn: parent
+                                width: 22; height: 22
+                                active: phoneTopCard.visible && topCard.retryOpen
+                                visible: active
+                                sourceComponent: MediaControlIcon { symbol: "retry"; color: "#241a05"; Accessible.ignored: true }
+                            }
+                            KeyboardAction {
+                                id: phoneTopResultAction
+                                objectName: "searchPhoneTopResultAction"
+                                anchors.fill: parent; pointerEnabled: false; focusRadius: 12
+                                visible: !!surf.resultOpenFailure
+                                accessibleName: surf.resultActionName(topCard.m, topCard.retryOpen)
+                                onTriggered: surf.openTop()
+                            }
                         }
                     }
                 }
@@ -788,6 +849,7 @@ Item {
 
                 // grouped sections (Movies / Series / Manga) — capped at one row until "See more"
                 Repeater {
+                    id: resultSections
                     model: surf.groupedResults()
                     delegate: Column {
                         id: section
@@ -796,6 +858,15 @@ Item {
                         readonly property bool usingCustomLoading: !!surf.resultLoadingPresentation
                             && !surf.phoneNarrow && !!modelData.loading
                         readonly property bool showLoadingPresentation: usingCustomLoading && modelData.items.length === 0
+                        function focusResult(id, kind) {
+                            const index = secGrid.visibleItems.findIndex(entry =>
+                                entry.data && String(entry.data.id) === id && String(entry.data.kind || "") === kind);
+                            if (index < 0 || !secGrid.visible || !secGrid.enabled) return false;
+                            secGrid.currentIndex = index;
+                            secGrid.forceActiveFocus(Qt.TabFocusReason);
+                            surf.keepSearchDelegateVisible(resultRepeater.itemAt(index));
+                            return true;
+                        }
                         function toggleExpanded() {
                             var g = section.modelData.group
                             var open = surf.expandedGroups.slice()
@@ -835,6 +906,13 @@ Item {
                                     required property var modelData
                                     required property int index
                                     readonly property bool keyboardSelected: secGrid.activeFocus && secGrid.currentIndex === index
+                                    readonly property bool retryOpen: surf.resultRequiresRetry(modelData)
+                                    Accessible.role: surf.resultOpenFailure ? Accessible.Button : Accessible.NoRole
+                                    Accessible.name: surf.resultOpenFailure ? surf.resultActionName(modelData, retryOpen) : ""
+                                    Accessible.onPressAction: {
+                                        if (surf.resultOpenFailure && resultCard.visible && resultCard.enabled)
+                                            surf.openItem(resultCard.modelData.data)
+                                    }
                                     // Same keyed precedent as topCard above (DiscoverBrowser.qml:727): id-or-title, never index.
                                     objectName: modelData && modelData.title
                                                 ? ("searchResult_" + String(modelData.data && modelData.data.id ? modelData.data.id : modelData.title))
@@ -843,6 +921,7 @@ Item {
                                     PhoneSearchResult {
                                         visible: surf.phoneNarrow; width: parent.width
                                         entry: resultCard.modelData; keyboardSelected: resultCard.keyboardSelected
+                                        retryOpen: resultCard.retryOpen
                                         onActivated: surf.openItem(resultCard.modelData.data)
                                     }
                                     Loader {

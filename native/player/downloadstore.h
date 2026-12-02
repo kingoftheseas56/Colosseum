@@ -27,6 +27,7 @@ class DownloadStore : public QObject {
     Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
     Q_PROPERTY(QString defaultDownloadDir READ defaultDownloadDir NOTIFY changed)
     Q_PROPERTY(int queueRevision READ queueRevision NOTIFY changed)
+    Q_PROPERTY(int musicActiveCount READ musicActiveCount NOTIFY changed)
 
 public:
     enum class RecoveryPolicy { PlatformDefault, Legacy, AndroidPinnedTorrent };
@@ -49,6 +50,8 @@ public:
     Q_INVOKABLE void enqueueBatch(const QVariantList &requests);
     Q_INVOKABLE QString enqueueMusic(const QVariantMap &album, int trackIndex, const QString &profileScope);
     Q_INVOKABLE QVariantList musicJobs(const QString &profileScope) const;
+    Q_INVOKABLE QString musicJobState(const QString &profileScope, const QString &videoId) const;
+    int musicActiveCount() const;
     void setMusicProfileScope(const QString &profileScope);
     QVariantMap musicRequest(const QString &id) const;
     void feedMusicSource(const QString &id, const QVariantMap &resource);
@@ -77,6 +80,7 @@ public:
     void refreshDownloadPaths();
     void downloadLocationAvailable() { pump(); }
     Q_INVOKABLE QVariantMap removeVideo(const QString &id);
+    Q_INVOKABLE QVariantMap removeMusic(const QString &id, const QString &profileScope);
 
     // dev harness: COLOSSEUM_VIDEOQ_SELFTEST="exactrow" (later: "group"|"speed"|"pause")
     // logs [videoq-selftest] PASS/FAIL lines at startup; test jobs self-clean.
@@ -90,6 +94,9 @@ signals:
     void needResolve(const QString &id, const QString &streamId, const QString &mediaType);
 
 private:
+    QVariantMap removeEntry(const QString &id);
+    bool canControlJob(int index) const;
+
     struct Job {
         QVariantMap request;   // full identity payload (id/kind/title/…/art)
         QString id;

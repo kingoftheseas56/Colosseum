@@ -45,6 +45,9 @@ Item {
     signal titleRequested(string titleId)
     signal messageRequested(string message)
     signal navigationCanceled()
+    signal vinylOpenCancelRequested()
+    property var vinylOpenStates: ({})
+    property bool vinylOpenPending: false
     signal deleteRequested(var opener)
     Theme { id: theme }
 
@@ -115,6 +118,7 @@ Item {
         } else page.backRequested()
     }
     function requestBack() {
+        if (page.vinylOpenPending) { page.vinylOpenCancelRequested(); return }
         if (!page.editing) { page.backRequested(); return }
         page.reloading = false
         page.leaving = true
@@ -483,6 +487,7 @@ Item {
                         width: page.cardWidth
                         height: implicitHeight
                         media: page.store.media(modelData)
+                        openState: page.vinylOpenStates[JSON.stringify([page.collectionId, modelData])] || ""
                         noteText: (page.editing ? page.draftNotes : page.collection ? page.collection.notes : {})[modelData] || ""
                         editing: page.editing
                         position: memberRow.index * page.memberColumns + index

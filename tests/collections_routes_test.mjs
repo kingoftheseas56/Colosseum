@@ -57,7 +57,7 @@ assert(!/\buniverseHallLayer\b/.test(mainSource), 'The retired Hall has no owner
 const fullWindowBinding = mainSource.match(/readonly property bool fullWindowPageOpen:\s*([\s\S]*?)(?:\n\s*\n)/)?.[1];
 assert(fullWindowBinding, 'Missing full-window page binding');
 const pageOwners = {};
-for (const match of fullWindowBinding.matchAll(/\b([A-Za-z_]\w*)\.(active|showing)\b/g)) {
+for (const match of fullWindowBinding.matchAll(/\b([A-Za-z_]\w*)\.(active|showing|open)\b/g)) {
     assert(declaredMainIds.has(match[1]), `Full-window page owner ${match[1]} must exist in Main.qml`);
     pageOwners[match[1]] ??= {};
     pageOwners[match[1]][match[2]] = false;
@@ -74,6 +74,8 @@ function shell() {
     const context = {
         namedCollectionsNavigation:null, namedCollectionsRouteBypass:false, namedCollectionsReturn:null,
         namedCollectionsOpening:null, namedCollectionsVaultPending:null, bookReturnSnapshot:null,
+        namedCollectionsProfileGeneration:1, vinylCollectionOpenStates:{},
+        vinylCollectionOpenDeadline:{stop(){},restart(){}}, cancelPendingVinylContinueOpen(){},
         vinylWorld:null, vinylEnabled:true, vinylProfileActive:true, androidHost:false,
         CollectionsIdentity:{collectionReference:r => r.invalid ? {ok:false,error:'Unresolved source'} : {ok:true,reference:r}},
         CatalogDelivery:{available:catalog => catalog.available},
@@ -81,6 +83,7 @@ function shell() {
         Comics:{packVolumes:() => ({mains:[],extras:[]})},
         VaultLibrary:{browseDetail:() => ({found:false})},
         openModes:{count:0,get:() => null,append:item => calls.push(['appendWorld',plain(item)])},
+        worldRepeater:{itemAt:() => null},
         phoneShell:{closeProfilePage:() => calls.push(['closeProfile'])},
         audiobookFlow:{clear:() => calls.push(['clearAudiobookFlow'])},
         Qt:{BacktabFocusReason:1},
@@ -100,7 +103,9 @@ function shell() {
     context.win = context;
     vm.createContext(context);
     for (const name of ['guardNamedCollectionsNavigation','cancelNamedCollectionsOpen','clearBrowsingPages',
-        'acceptNamedCollectionsRoute','restoreNamedCollectionsReturn','openNamedCollectionReference'])
+        'acceptNamedCollectionsRoute','restoreNamedCollectionsReturn','openNamedCollectionReference',
+        'vinylCollectionOpenKey','setVinylCollectionOpenState','failNamedCollectionVinylOpen',
+        'ensureVinylOpenLoader','applyNamedCollectionVinylOpen','onNamedCollectionOpened','resetNamedCollectionVisit'])
         vm.runInContext(method(mainSource,name),context);
     context.collectionsPanel.requestClose = () => {
         if (context.collectionsPanel.pendingChanges) return false;
@@ -297,7 +302,7 @@ for (const {name:sourceName,source} of theatrePageSources) {
 {
     const {context:c,calls} = shell();
     let opened = null;
-    c.vinylWorld = {cancelNamedCollectionOpen:() => {},openNamedCollectionReference:r => { opened = r; }};
+    c.vinylWorld = {canEnterVinyl:true,cancelNamedCollectionOpen:() => {},openNamedCollectionReference:r => { opened = r; }};
     c.openNamedCollectionReference(reference('vinyl-song-detail','vault:track',{albumId:'vinyl:local-album:a',browseId:'vinyl:local-album:a'}));
     assert(opened);
     assert.equal(c.collectionsPanel.showing,true,'music read keeps the collection visible until exact source acceptance');
@@ -319,7 +324,8 @@ function vinyl() {
         canEnterVinyl:true, enforceTasteGate:() => {},
         namedCollectionPending:{route:'vinyl-song-detail',sourceId:'vault:track-2',editionId:'edition-b',payload:{albumId:'album-a'}},
         namedCollectionRequestId:5, namedCollectionReturn:null, page:'library', routeStack:[],
-        collectionOpenTimeout:{stop:() => {}}, namedCollectionOpened:(ok,message) => outcomes.push({ok,message}),
+        collectionOpenTimeout:{stop:() => {},restart:() => {}},
+        namedCollectionOpened:(ok,state) => outcomes.push({ok,state}),
         session:{plainData:plain,validAlbum:record => !!record && Array.isArray(record.editions),
             normalizeEditions:record => record.editions.map(edition => ({...edition,albumId:record.id})),
             cancelBrowse:() => {}, shownEdition:null,shownDisc:0},
@@ -329,14 +335,15 @@ function vinyl() {
     };
     c.root = c;
     vm.createContext(c);
-    for (const name of ['finishNamedCollectionOpen','acceptNamedCollectionAlbum']) vm.runInContext(method(vinylSource,name),c);
+    for (const name of ['finishNamedCollectionOpen','acceptNamedCollectionResult','cancelNamedCollectionOpen',
+        'openNamedCollectionReference']) vm.runInContext(method(vinylSource,name),c);
     return {context:c,outcomes,calls};
 }
 const album = {id:'album-a',editions:[{id:'edition-a',tracks:[{id:'vault:track-1'}]},
     {id:'edition-b',tracks:[{id:'vault:track-1'},{id:'vault:track-2'}]}]};
 {
     const {context:c,outcomes,calls} = vinyl();
-    c.acceptNamedCollectionAlbum(album,'');
+    c.acceptNamedCollectionResult(album,'');
     assert.equal(outcomes[0].ok,true);
     assert.equal(calls[0].edition,'edition-b');
     assert.equal(calls[0].index,1);
@@ -346,10 +353,94 @@ for (const change of [record => {record.id='different-album';},record => {record
     record => {record.editions[1].tracks.splice(1,1);}]) {
     const {context:c,outcomes,calls} = vinyl(), record = plain(album);
     change(record);
-    c.acceptNamedCollectionAlbum(record,'');
+    c.acceptNamedCollectionResult(record,'');
     assert.equal(outcomes[0].ok,false);
+    assert.equal(outcomes[0].state,'unavailable');
     assert.equal(calls.length,0,'wrong album, edition or track cannot substitute another item');
     assert.equal(c.page,'library');
+}
+{
+    const {context:c,outcomes,calls} = vinyl();
+    c.acceptNamedCollectionResult(null,'provider timeout');
+    assert.deepEqual(outcomes,[{ok:false,state:'retry'}]);
+    assert.equal(calls.length,0);
+    assert.equal(c.page,'library');
+}
+{
+    const {context:c,outcomes,calls} = vinyl();
+    c.session.source = {cancel:() => c.acceptNamedCollectionResult(album,'')};
+    c.cancelNamedCollectionOpen();
+    assert.deepEqual(outcomes,[],'a synchronous completion during cancel is stale');
+    assert.equal(calls.length,0);
+}
+{
+    const {context:c,outcomes} = vinyl();
+    const artist = {route:'vinyl-artist-detail',source:'youtube-music',
+        sourceId:'ytm:artist:UCabcdefghijklmnopqrstuv',title:'Requested artist'};
+    const requests = [];
+    c.session.source = {request:(...args) => { requests.push(plain(args)); return 21; },cancel(){}};
+    c.showArtist = actual => { c.page='artist'; assert.equal(actual.id,artist.sourceId); };
+    c.openNamedCollectionReference(artist);
+    assert.deepEqual(requests,[['named-collections','artist','UCabcdefghijklmnopqrstuv',{overview:true}]]);
+    assert.equal(c.page,'library','saved artist remains pending until its exact channel resolves');
+    c.acceptNamedCollectionResult({requestedChannelId:'UCanotherArtist',name:'Another artist'},'');
+    assert.deepEqual(outcomes,[{ok:false,state:'unavailable'}]);
+    c.openNamedCollectionReference(artist, true);
+    assert.deepEqual(requests.at(-1),['named-collections','artist','UCabcdefghijklmnopqrstuv',{overview:true,refresh:true}]);
+    c.acceptNamedCollectionResult({requestedChannelId:'UCabcdefghijklmnopqrstuv',name:'Requested artist'},'');
+    assert.equal(c.page,'artist');
+    assert.equal(outcomes.at(-1).ok,true);
+}
+{
+    const {context:c,calls,messages} = shell();
+    const saved = reference('vinyl-song-detail','vault:track',{albumId:'album',browseId:'album'});
+    const key = c.vinylCollectionOpenKey(c.collectionsPanel.collectionId,saved.key);
+    const opens = [];
+    c.vinylWorld = {canEnterVinyl:false,cancelNamedCollectionOpen(){},
+        openNamedCollectionReference:(value, retry) => opens.push([value, retry])};
+    c.openNamedCollectionReference(saved);
+    assert.equal(c.collectionsPanel.showing,true);
+    assert.equal(c.vinylCollectionOpenStates[key],'pending');
+    c.applyNamedCollectionVinylOpen();
+    assert.equal(opens.length,0);
+    c.vinylWorld.canEnterVinyl=true;
+    c.applyNamedCollectionVinylOpen();
+    c.applyNamedCollectionVinylOpen();
+    assert.equal(opens.length,1,'loader and readiness signals cannot dispatch the same action twice');
+    c.onNamedCollectionOpened(false,'retry');
+    assert.equal(c.vinylCollectionOpenStates[key],'retry');
+    assert.equal(c.collectionsPanel.showing,true);
+    assert.equal(messages.some(Boolean),false,'Vinyl failures have no message notification');
+    c.openNamedCollectionReference(saved);
+    assert.equal(opens.at(-1)[1],true,'an explicit retry bypasses a cached malformed response');
+    c.cancelNamedCollectionsOpen();
+    c.onNamedCollectionOpened(true,'');
+    assert.equal(c.collectionsPanel.showing,true);
+    assert.equal(c.vinylCollectionOpenStates[key],undefined);
+    assert.equal(calls.some(([name]) => name === 'openWorld'),false,'a stale success cannot leave Collections');
+    c.openNamedCollectionReference(saved);
+    c.onNamedCollectionOpened(true,'');
+    assert.equal(c.collectionsPanel.showing,false);
+    assert.equal(c.namedCollectionsReturn.collectionId,'saved-collection');
+    assert.equal(c.restoreNamedCollectionsReturn(),true);
+    assert.equal(c.collectionsPanel.showing,true);
+}
+{
+    const {context:c} = shell();
+    const saved = reference('vinyl-song-detail','vault:track',{albumId:'album',browseId:'album'});
+    const key = c.vinylCollectionOpenKey(c.collectionsPanel.collectionId,saved.key);
+    let attempts = 0;
+    c.vinylWorld = {canEnterVinyl:true,cancelNamedCollectionOpen(){},
+        openNamedCollectionReference(){attempts++;}};
+    c.openNamedCollectionReference(saved);
+    c.onNamedCollectionOpened(false,'unavailable');
+    c.openNamedCollectionReference(saved);
+    assert.equal(attempts,1,'a terminal mismatch is ineligible for retry on the same visit');
+    assert.equal(c.vinylCollectionOpenStates[key],'unavailable');
+    c.resetNamedCollectionVisit();
+    c.openNamedCollectionReference(saved);
+    assert.equal(attempts,2,'reopening the collection can check a newly available exact item');
+    assert.equal(c.vinylCollectionOpenStates[key],'pending');
 }
 console.log('collections_routes_test: adapters, exact routes, draft guard, Back precedence, and Vinyl availability cases passed');
 

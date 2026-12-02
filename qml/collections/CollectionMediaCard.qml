@@ -12,6 +12,10 @@ Item {
     property bool editing: false
     property int position: 0
     property int itemCount: 0
+    property string openState: ""
+    readonly property bool vinyl: card.media.world === "Vinyl"
+    readonly property string effectiveOpenState: card.vinyl && !card.media.available ? "unavailable" : card.openState
+    readonly property bool openAllowed: !card.editing && effectiveOpenState !== "pending" && effectiveOpenState !== "unavailable"
     signal titleRequested()
     signal noteEdited(string note)
     signal moveRequested(int direction)
@@ -24,6 +28,9 @@ Item {
         if (direction < 0 && earlier.enabled) earlier.forceActiveFocus(Qt.TabFocusReason)
         else if (later.enabled) later.forceActiveFocus(Qt.TabFocusReason)
         else remove.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function openMedia() {
+        if (card.openAllowed) card.titleRequested()
     }
 
     Column {
@@ -39,13 +46,16 @@ Item {
             enabled: !card.editing
             hoverEnabled: true
             focusPolicy: Qt.StrongFocus
-            Accessible.name: qsTr("Open %1 in %2").arg(card.media.title).arg(card.media.world)
-            onClicked: card.titleRequested()
-            Keys.onReturnPressed: card.titleRequested()
-            Keys.onEnterPressed: card.titleRequested()
+            Accessible.name: card.effectiveOpenState === "pending" ? qsTr("Opening %1").arg(card.media.title)
+                : card.effectiveOpenState === "retry" ? qsTr("Try opening %1 again").arg(card.media.title)
+                : card.effectiveOpenState === "unavailable" ? qsTr("%1 unavailable").arg(card.media.title)
+                : qsTr("Open %1 in %2").arg(card.media.title).arg(card.media.world)
+            onClicked: card.openMedia()
+            Keys.onReturnPressed: card.openMedia()
+            Keys.onEnterPressed: card.openMedia()
             Keys.onPressed: function(event) {
                 if (event.key === Qt.Key_Select) {
-                    if (openTitle.enabled) card.titleRequested()
+                    card.openMedia()
                     event.accepted = true
                 }
             }
@@ -75,7 +85,7 @@ Item {
                         border.color: openTitle.hovered ? theme.edge : "transparent"
                     }
                     Rectangle {
-                        visible: !card.media.available
+                        visible: !card.vinyl && !card.media.available
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
@@ -88,6 +98,24 @@ Item {
                             font.pixelSize: 11
                             color: theme.inkDim
                             textFormat: Text.PlainText
+                        }
+                    }
+                    Rectangle {
+                        id: openMark
+                        visible: card.effectiveOpenState.length > 0
+                        anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 8
+                        width: 28; height: 28; radius: 14
+                        color: "#e60c0f18"
+                        PlayerIcon {
+                            anchors.fill: parent
+                            kind: card.effectiveOpenState === "unavailable" ? "warning" : "retry"
+                            ink: card.effectiveOpenState === "retry" ? theme.gold : theme.inkDim
+                            iconSize: 15
+                            Accessible.ignored: true
+                            RotationAnimator on rotation {
+                                running: openMark.visible && card.effectiveOpenState === "pending"
+                                from: 0; to: 360; duration: 900; loops: Animation.Infinite
+                            }
                         }
                     }
                 }
@@ -116,7 +144,7 @@ Item {
                     }
                 }
             }
-            HoverHandler { cursorShape: card.editing ? Qt.ArrowCursor : Qt.PointingHandCursor }
+            HoverHandler { cursorShape: card.openAllowed ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         Text {
             visible: !card.editing && card.noteText.length > 0

@@ -19,6 +19,14 @@ SearchSurface {
     showSearchErrorSummary: false
     showGroupErrorText: false
     resultPresentation: artistPicker ? null : vinylResult
+    resultOpenFailure: artistPicker ? null : page.failedAlbumOpen
+
+    function failedAlbumOpen(item) {
+        if (!item.id || (item.kind !== "albums" && item.kind !== "catalogue-playlists"))
+            return false;
+        const failures = page.session.failedCatalogueOpenIds;
+        return !!failures && failures[String(item.id)] === true;
+    }
     resultLoadingPresentation: artistPicker ? null : vinylLoading
     Component {
         id: vinylLoading
@@ -89,6 +97,7 @@ SearchSurface {
             readonly property var entry: presentationHost ? presentationHost.entry : null
             item: entry && entry.data ? entry.data : ({id:"",title:"",kind:""})
             worldData: page.worldData
+            catalogueOpenFailed: page.resultRequiresRetry(entry)
             showArtistKindLabel: true
             pointerEnabled: false
             focusEnabled: false
@@ -144,9 +153,10 @@ SearchSurface {
         }
     }
 
-    function captureState() {
+    function captureState(item) {
         return {query: query, catalogue: session.captureCatalogue(),
-            expanded: expandedGroups.slice(), y: contentY};
+            expanded: expandedGroups.slice(), y: contentY,
+            resultId: String(item && item.id || ""), resultKind: String(item && item.kind || "")};
     }
 
     QtObject {
@@ -217,7 +227,12 @@ SearchSurface {
             restoreQuery(provider.currentQuery);
             searched = query.length >= 2;
             expandedGroups = initialState.expanded || [];
-            Qt.callLater(function() { page.contentY = initialState.y || 0; });
+            const state = initialState;
+            Qt.callLater(function() {
+                page.contentY = state.y || 0;
+                if (!page.focusResult(state.resultId, state.resultKind))
+                    page.focusQuery();
+            });
         } else if (artistPicker) {
             provider.currentQuery = worldData.artistSearchText;
             restoreQuery(provider.currentQuery);

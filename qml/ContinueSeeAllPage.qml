@@ -18,6 +18,7 @@ Item {
 
     // shell contract (mirrors the genre-page layers)
     property Item backdrop: null
+    property var musicOpenState: null
     property string scope: "home"        // "home" | "video" | "tankoban" | "book"
     signal backRequested()
     signal minimizeRequested()
@@ -176,12 +177,12 @@ Item {
                 spacing: 10
                 Repeater {
                     model: [
-                        { label: "Last Watched", key: "recent" },
+                        { label: root.mediumKey === "music" ? qsTr("Last listened") : "Last Watched", key: "recent" },
                         { label: "A–Z",          key: "az" },
                         { label: "Z–A",          key: "za" },
                         { label: "Watched",      key: "watched" },
                         { label: "Not Watched",  key: "unwatched" }
-                    ]
+                    ].filter(entry => root.mediumKey !== "music" || (entry.key !== "watched" && entry.key !== "unwatched"))
                     delegate: Chip {
                         required property var modelData
                         label: modelData.label
@@ -203,13 +204,19 @@ Item {
                         { label: "Video",  key: "video" },
                         { label: "Manga",  key: "manga" },
                         { label: "Comics", key: "comic" },
-                        { label: "Books",  key: "book" }
+                        { label: "Books",  key: "book" },
+                        { label: qsTr("Music"), key: "music" }
                     ]
                     delegate: Chip {
                         required property var modelData
+                        objectName: "continueMediumChip_" + (modelData.key || "all")
                         label: modelData.label
                         on: root.mediumKey === modelData.key
-                        onPicked: root.mediumKey = modelData.key
+                        onPicked: {
+                            if (modelData.key === "music" && (root.sortKey === "watched" || root.sortKey === "unwatched"))
+                                root.sortKey = "recent";
+                            root.mediumKey = modelData.key;
+                        }
                     }
                 }
             }
@@ -250,6 +257,8 @@ Item {
                         collectionSelected: grid.activeFocus && grid.currentIndex === index
                         variant: "world"
                         entry: modelData
+                        detailOpenState: root.musicOpenState ? root.musicOpenState(modelData, false) : ""
+                        resumeOpenState: root.musicOpenState ? root.musicOpenState(modelData, true) : ""
                         onResumeRequested: { grid.currentIndex=index; root.resumeRequested(modelData) }
                         onDetailRequested: { grid.currentIndex=index; root.detailRequested(modelData) }
                         onRemoveRequested: {

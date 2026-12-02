@@ -188,11 +188,15 @@ QString DownloadStore::enqueueMusic(const QVariantMap &album, int trackIndex, co
     const auto videoId = track.value("videoId").toString();
     const auto id = musicJobId(profileScope, videoId);
     QVariantMap request{{"id", id}, {"kind", "music"}, {"profileScope", profileScope},
-        {"title", track.value("title")}, {"subtitle", album.value("artists")}, {"art", album.value("cover")},
+        {"title", track.value("title")}, {"subtitle", track.value("artist", album.value("artists").toStringList().join(", "))},
+        {"art", album.value("cover")},
         {"music", QVariantMap{{"album", album}, {"trackIndex", trackIndex}, {"videoId", videoId}}}};
     if (profileScope != m_musicProfileScope || !validMusicRequest(request)) return {};
-    enqueue(request);
-    return id;
+    if (musicJobState(profileScope, videoId) == QStringLiteral("failed"))
+        retryJob(id);
+    else
+        enqueue(request);
+    return jobIndex(id) >= 0 || !musicResource(profileScope, videoId).isEmpty() ? id : QString();
 }
 
 void DownloadStore::setMusicProfileScope(const QString &profileScope) {
@@ -277,9 +281,16 @@ void DownloadStore::cancelDownload() {
         cancelJob(m_jobs.at(i).id);
 }
 
+bool DownloadStore::canControlJob(int index) const {
+    if (index < 0) return false;
+    const auto &request = m_jobs.at(index).request;
+    return request.value("kind") != "music"
+        || (!m_musicProfileScope.isEmpty() && request.value("profileScope").toString() == m_musicProfileScope);
+}
+
 void DownloadStore::cancelJob(const QString &id) {
     const int i = jobIndex(id);
-    if (i < 0)
+    if (!canControlJob(i))
         return;
     if (DownloadMediaPaths::moving() || DownloadMediaPaths::waitingForDrive(m_jobs.at(i).partPath))
         return;
@@ -304,7 +315,7 @@ void DownloadStore::cancelJob(const QString &id) {
 
 void DownloadStore::retryJob(const QString &id) {
     const int i = jobIndex(id);
-    if (i < 0 || m_jobs.at(i).state != QStringLiteral("failed"))
+    if (!canControlJob(i) || m_jobs.at(i).state != QStringLiteral("failed"))
         return;
     Job &j = m_jobs[i];
     j.state = QStringLiteral("queued");
@@ -323,7 +334,7 @@ void DownloadStore::retryJob(const QString &id) {
 
 void DownloadStore::pauseJob(const QString &id) {
     const int i = jobIndex(id);
-    if (i < 0)
+    if (!canControlJob(i))
         return;
     Job &j = m_jobs[i];
     if (j.state != QStringLiteral("queued") && j.state != QStringLiteral("resolving")
@@ -340,7 +351,7 @@ void DownloadStore::pauseJob(const QString &id) {
 
 void DownloadStore::resumeJob(const QString &id) {
     const int i = jobIndex(id);
-    if (i < 0 || m_jobs.at(i).state != QStringLiteral("paused"))
+    if (!canControlJob(i) || m_jobs.at(i).state != QStringLiteral("paused"))
         return;
     Job &j = m_jobs[i];
     // A fresh torrent route may serve the same immutable hash/file identity.
@@ -755,6 +766,26 @@ QVariantList DownloadStore::musicJobs(const QString &profileScope) const {
     return out;
 }
 
+QString DownloadStore::musicJobState(const QString &profileScope, const QString &videoId) const {
+    if (profileScope.isEmpty() || profileScope != m_musicProfileScope) return {};
+    const int index = jobIndex(musicJobId(profileScope, videoId));
+    if (index < 0) return {};
+    const auto &job = m_jobs.at(index);
+    return job.request.value("kind") == "music" && job.request.value("profileScope").toString() == profileScope
+        ? job.state : QString();
+}
+
+int DownloadStore::musicActiveCount() const {
+    if (m_musicProfileScope.isEmpty()) return 0;
+    int count = 0;
+    for (const auto &job : m_jobs) {
+        if (job.request.value("kind") == "music"
+            && job.request.value("profileScope").toString() == m_musicProfileScope
+            && job.state != QStringLiteral("failed")) ++count;
+    }
+    return count;
+}
+
 bool DownloadStore::hasVideo(const QString &id) const {
     return m_index.contains(id);
 }
@@ -1079,8 +1110,12 @@ QVariantList DownloadStore::downloadedMusic(const QString &profileScope) const {
         if (e.kind != QStringLiteral("music") || e.profileScope != profileScope
             || !validMusicRequest({{"id", e.id}, {"profileScope", e.profileScope}, {"music", e.music}})
             || !musicPathContained(e.path, profileScope) || !QFileInfo(e.path).isFile()) continue;
+        const auto album = e.music.value("album").toMap();
+        const auto track = album.value("tracks").toList().at(e.music.value("trackIndex").toInt()).toMap();
         out.append(QVariantMap{{QStringLiteral("id"), e.id}, {QStringLiteral("kind"), QStringLiteral("music")},
             {QStringLiteral("path"), e.path}, {QStringLiteral("bytes"), e.bytes},
+            {QStringLiteral("title"), e.title}, {QStringLiteral("artist"), track.value("artist", e.subtitle)},
+            {QStringLiteral("cover"), e.art},
             {QStringLiteral("addedAt"), e.addedAt}, {QStringLiteral("music"), e.music},
             {QStringLiteral("available"), true}});
     }
@@ -1124,6 +1159,28 @@ void DownloadStore::refreshDownloadPaths() {
 }
 
 QVariantMap DownloadStore::removeVideo(const QString &id) {
+    const auto it = m_index.constFind(id);
+    if (it != m_index.constEnd() && it.value().kind == QStringLiteral("music"))
+        return DownloadFileOps::toMap({false, tr("This is a music download.")});
+    return removeEntry(id);
+}
+
+QVariantMap DownloadStore::removeMusic(const QString &id, const QString &profileScope) {
+    if (profileScope.isEmpty() || profileScope != m_musicProfileScope)
+        return DownloadFileOps::toMap({false, tr("This music download is unavailable.")});
+    const auto it = m_index.constFind(id);
+    if (it == m_index.constEnd())
+        return DownloadFileOps::toMap({true, QString()});
+    const auto &entry = it.value();
+    if (entry.kind != QStringLiteral("music") || entry.profileScope != profileScope
+        || !musicPathContained(entry.path, profileScope))
+        return DownloadFileOps::toMap({false, tr("This music download is unavailable.")});
+    const auto result = removeEntry(id);
+    if (result.value(QStringLiteral("success")).toBool()) touch();
+    return result;
+}
+
+QVariantMap DownloadStore::removeEntry(const QString &id) {
     const auto it = m_index.constFind(id);
     if (it == m_index.constEnd())
         return DownloadFileOps::toMap({true, QString()});

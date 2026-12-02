@@ -34,7 +34,8 @@ Item {
     signal openRequested(var item)           // completed row → host routes by world/kind
     signal redownloadRequested(var item)     // file absent here → fetch the same logical item
     signal openWorldRequested(string world)  // empty-lane CTA → host opens that world
-    signal openVinylAlbumRequested(var album) // finished Vinyl album → host opens it in the Vinyl library
+    signal openVinylAlbumRequested(var album)
+    signal openVinylTrackRequested(var track)
     signal playArrivingRequested(var job)    // live theatre job → host streams the same url
     signal listenAudiobookRequested(var item)
     signal openAudiobookRequested(var item)
@@ -48,6 +49,9 @@ Item {
     property var audiobooksApi: (typeof Audiobooks !== "undefined") ? Audiobooks : null
     property var vaultApi: (typeof VaultLibrary !== "undefined") ? VaultLibrary : null
     property var vinylApi: (typeof VinylAlbumTorrents !== "undefined") ? VinylAlbumTorrents : null
+    property var vinylMusicApi: (typeof Download !== "undefined") ? Download : null
+    property string musicProfileScope: (typeof VinylProfileScope !== "undefined") ? VinylProfileScope : ""
+    onMusicProfileScopeChanged: vnRefresh()
     property var jobs: []
     property var jobGroups: []
     readonly property var jobCounts: {
@@ -88,6 +92,7 @@ Item {
     property double downloadCancellationDeadline: 0
     property var downloadDeletionQueue: []
     property var downloadDeletionErrors: []
+    property string deletionMusicProfileScope: ""
 
     function requestDeleteAllDownloads() {
         if (deletingAllDownloads || !downloadsApi) return;
@@ -101,6 +106,7 @@ Item {
         mutationMessage = "";
         downloadDeletionErrors = [];
         downloadDeletionQueue = [];
+        deletionMusicProfileScope = musicProfileScope;
         // Resolve current jobs at confirmation time; delegates and cached rows can change.
         var currentJobs = downloadsApi.activeJobs();
         for (var i = currentJobs.length - 1; i >= 0; i--) {
@@ -122,6 +128,11 @@ Item {
             if (vinylJobs[vj].state === "failed") vinylApi.dismissFailure(vinylJobs[vj].id);
             else vinylApi.cancelDownload(vinylJobs[vj].id);
         }
+        const musicJobs = musicJobSnapshots(deletionMusicProfileScope);
+        for (var m = musicJobs.length - 1; m >= 0; m--) {
+            const job = musicJobs[m];
+            if (job.state !== "done") vinylMusicApi.cancelJob(job.id);
+        }
         waitingForDownloadCancellation = true;
         downloadCancellationDeadline = Date.now() + 30000;
         deleteAllTimer.start();
@@ -138,7 +149,8 @@ Item {
     }
     function advanceDownloadDeletion() {
         if (waitingForDownloadCancellation) {
-            var remaining = downloadsApi.activeJobs().concat(audiobooksApi ? audiobooksApi.activeDownloads() : []);
+            var remaining = downloadsApi.activeJobs().concat(audiobooksApi ? audiobooksApi.activeDownloads() : [])
+                .concat(musicJobSnapshots(deletionMusicProfileScope));
             for (var j = 0; j < remaining.length; j++) {
                 if (!isLiveState(remaining[j].state)) continue;
                 if (Date.now() < downloadCancellationDeadline) return;
@@ -171,6 +183,9 @@ Item {
             var vinylFiles = vinylApi ? vinylApi.downloadedAlbums() : [];
             for (var va = 0; va < vinylFiles.length; va++)
                 queue.push({ world: "vinyl", id: vinylFiles[va].id });
+            const musicFiles = musicFileSnapshots(deletionMusicProfileScope);
+            for (var m = 0; m < musicFiles.length; m++)
+                queue.push({ world: "vinyl-music", id: musicFiles[m].id, profileScope: deletionMusicProfileScope });
             downloadDeletionQueue = queue;
             waitingForDownloadCancellation = false;
         }
@@ -192,11 +207,13 @@ Item {
         // Yield between entries to keep the page responsive during a large deletion.
         var entry = downloadDeletionQueue.shift();
         try {
-            var result = entry.world === "audiobook"
-                    ? audiobooksApi.deleteAudiobook(entry.id)
-                    : entry.world === "vinyl"
-                        ? vinylApi.deleteAlbum(entry.id)
-                        : downloadsApi.remove(entry.world, entry.id);
+            var result;
+            switch (entry.world) {
+            case "audiobook": result = audiobooksApi.deleteAudiobook(entry.id); break;
+            case "vinyl": result = vinylApi.deleteAlbum(entry.id); break;
+            case "vinyl-music": result = vinylMusicApi.removeMusic(entry.id, entry.profileScope); break;
+            default: result = downloadsApi.remove(entry.world, entry.id); break;
+            }
             if (!result || result.success !== true)
                 downloadDeletionErrors.push((result && result.message) || qsTr("A downloaded file could not be deleted."));
         } catch (error) {
@@ -336,12 +353,41 @@ Item {
         }
         abActive = m;
     }
-    // Vinyl album downloads ride VinylAlbumTorrents (shared torrent engine), like audiobooks ride theirs.
-    property var vnActive: []          // activeDownloads(): {id,title,artist,state,ratio,received,total,speed,etaSec,error,canPause,canResume,canDismiss}
-    property var vnDone: []            // downloadedAlbums(): {id,title,artist,bytes,addedAt,trackCount,missing}
+    property var vnActive: []
+    property var vnDone: []
+    function musicJobSnapshots(scope) {
+        return vinylMusicApi && scope && typeof vinylMusicApi.musicJobs === "function"
+            ? (vinylMusicApi.musicJobs(scope) || []) : [];
+    }
+    function musicFileSnapshots(scope) {
+        return vinylMusicApi && scope && typeof vinylMusicApi.downloadedMusic === "function"
+            ? (vinylMusicApi.downloadedMusic(scope) || []) : [];
+    }
+    function refreshVinylJobs() {
+        const albums = vinylApi && vinylApi.activeDownloads ? (vinylApi.activeDownloads() || []) : [];
+        const tracks = musicJobSnapshots(musicProfileScope).map(job => Object.assign({}, job, {
+            artist: job.subtitle || "",
+            canPause: job.state === "queued" || job.state === "resolving" || job.state === "downloading",
+            canResume: job.state === "paused",
+            canRetry: job.state === "failed"
+        }));
+        vnActive = albums.concat(tracks);
+    }
+    function controlVinylJob(job, action) {
+        if (job.kind === "music") {
+            const method = {pause: "pauseJob", resume: "resumeJob", retry: "retryJob",
+                            cancel: "cancelJob", dismiss: "cancelJob"}[action];
+            if (vinylMusicApi && method) vinylMusicApi[method](job.id);
+        } else {
+            const method = {pause: "pauseDownload", resume: "resumeDownload", cancel: "cancelDownload",
+                            dismiss: "dismissFailure"}[action];
+            if (vinylApi && method) vinylApi[method](job.id);
+        }
+    }
     function vnRefresh() {
-        vnActive = vinylApi && vinylApi.activeDownloads ? (vinylApi.activeDownloads() || []) : [];
-        vnDone = vinylApi && vinylApi.downloadedAlbums ? (vinylApi.downloadedAlbums() || []) : [];
+        refreshVinylJobs();
+        const albums = vinylApi && vinylApi.downloadedAlbums ? (vinylApi.downloadedAlbums() || []) : [];
+        vnDone = albums.concat(musicFileSnapshots(musicProfileScope));
         var bytes = 0;
         for (var i = 0; i < vnDone.length; i++) bytes += (vnDone[i].bytes || 0);
         var t = {};
@@ -355,7 +401,10 @@ Item {
     function vinylJobText(job) {
         if (job.state === "failed") return qsTr("Vinyl · failed");
         if (job.state === "paused") return qsTr("Vinyl · paused — holds its place");
-        if (!(job.total > 0)) return qsTr("Vinyl · resolving — reading the torrent");
+        if (job.kind === "music" && job.state === "queued") return qsTr("Vinyl · queued");
+        if (job.kind === "music" && job.state === "resolving") return qsTr("Vinyl · resolving");
+        if (!(job.total > 0))
+            return job.kind === "music" ? qsTr("Vinyl · downloading") : qsTr("Vinyl · resolving — reading the torrent");
         var parts = [qsTr("Vinyl · %1 of %2").arg(fmtBytes(job.received) || qsTr("0 bytes")).arg(fmtBytes(job.total))];
         var sp = fmtSpeed(job.speed || 0);
         if (sp) parts.push(sp);
@@ -367,6 +416,12 @@ Item {
         target: root.vinylApi
         ignoreUnknownSignals: true
         function onChanged() { root.vnRefresh() }
+    }
+    Connections {
+        target: root.vinylMusicApi
+        ignoreUnknownSignals: true
+        function onChanged() { root.refreshVinylJobs() }
+        function onLibraryChanged() { root.vnRefresh() }
     }
     function audiobookJobText(job) {
         const progress = job.total > 0
@@ -1487,7 +1542,7 @@ Item {
                                         textFormat: Text.PlainText
                                         text: managerVinylRow.modelData.artist
                                               ? managerVinylRow.modelData.title + " — " + managerVinylRow.modelData.artist
-                                              : managerVinylRow.modelData.title
+                                              : managerVinylRow.modelData.title || ""
                                         color: theme.ink
                                         font.family: theme.ui; font.pixelSize: 14; font.weight: Font.Medium
                                         elide: Text.ElideRight
@@ -1508,21 +1563,22 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 18
                                     Text {
-                                        visible: managerVinylRow.modelData.canPause === true || managerVinylRow.modelData.canResume === true
-                                        text: managerVinylRow.modelData.canResume === true ? qsTr("Resume") : qsTr("Pause")
+                                        visible: managerVinylRow.modelData.canPause === true
+                                                 || managerVinylRow.modelData.canResume === true
+                                                 || managerVinylRow.modelData.canRetry === true
+                                        text: managerVinylRow.modelData.canRetry === true ? qsTr("Retry")
+                                            : managerVinylRow.modelData.canResume === true ? qsTr("Resume") : qsTr("Pause")
                                         color: vinylPauseInput.interactionActive ? "#ffd968" : theme.gold
                                         font.family: theme.ui; font.pixelSize: 12
                                         KeyboardAction {
                                             id: vinylPauseInput
                                             objectName: "downloadsVinylPause_" + managerVinylRow.modelData.id
                                             anchors.fill: parent
-                                            accessibleName: managerVinylRow.modelData.canResume === true ? qsTr("Resume") : qsTr("Pause")
+                                            accessibleName: parent.text
                                             showFocusFrame: false
                                             onTriggered: {
-                                                if (managerVinylRow.modelData.canResume === true)
-                                                    root.vinylApi.resumeDownload(managerVinylRow.modelData.id);
-                                                else
-                                                    root.vinylApi.pauseDownload(managerVinylRow.modelData.id);
+                                                const job = managerVinylRow.modelData;
+                                                root.controlVinylJob(job, job.canRetry ? "retry" : job.canResume ? "resume" : "pause");
                                             }
                                         }
                                     }
@@ -1537,16 +1593,16 @@ Item {
                                             accessibleName: managerVinylRow.modelData.state === "failed" ? qsTr("Dismiss") : qsTr("Cancel")
                                             showFocusFrame: false
                                             onTriggered: {
-                                                var vnId = managerVinylRow.modelData.id;
-                                                if (managerVinylRow.modelData.state === "failed") {
-                                                    root.vinylApi.dismissFailure(vnId);
+                                                const job = managerVinylRow.modelData;
+                                                if (job.state === "failed") {
+                                                    root.controlVinylJob(job, "dismiss");
                                                     return;
                                                 }
                                                 root.confirmAction(
-                                                    "Cancel album download?",
-                                                    "The partial files will be deleted.",
-                                                    "Cancel download",
-                                                    function() { root.vinylApi.cancelDownload(vnId); });
+                                                    job.kind === "music" ? qsTr("Cancel track download?") : qsTr("Cancel album download?"),
+                                                    qsTr("The partial files will be deleted."),
+                                                    qsTr("Cancel download"),
+                                                    function() { root.controlVinylJob(job, "cancel"); });
                                             }
                                         }
                                     }
@@ -2118,7 +2174,7 @@ Item {
                         text: {
                             var bytes = 0;
                             for (var i = 0; i < root.vnDone.length; i++) bytes += (root.vnDone[i].bytes || 0);
-                            var s = "<b><font color='#f7f7f5'>" + root.vnDone.length + "</font></b> albums";
+                            var s = "<b><font color='#f7f7f5'>" + root.vnDone.length + "</font></b> " + qsTr("downloads");
                             if (bytes) s += " · " + root.fmtBytes(bytes);
                             return s;
                         }
@@ -2169,9 +2225,7 @@ Item {
                         Text {
                             visible: root.vnActive.length > 0 && root.vnDone.length === 0
                             width: parent.width
-                            text: root.vnActive.length === 1
-                                  ? qsTr("1 album is arriving - see Now arriving above.")
-                                  : qsTr("%1 albums are arriving - see Now arriving above.").arg(root.vnActive.length)
+                            text: qsTr("See Now arriving above.")
                             color: theme.inkDim
                             font.family: theme.ui; font.pixelSize: 13
                             bottomPadding: 4
@@ -2257,7 +2311,11 @@ Item {
                                             anchors.fill: parent
                                             accessibleName: qsTr("Open in Vinyl")
                                             showFocusFrame: false
-                                            onTriggered: root.openVinylAlbumRequested(vnDoneRow.modelData)
+                                            onTriggered: {
+                                                const item = vnDoneRow.modelData;
+                                                if (item.kind === "music") root.openVinylTrackRequested(item);
+                                                else root.openVinylAlbumRequested(item);
+                                            }
                                         }
                                     }
                                     Text {
@@ -2268,17 +2326,22 @@ Item {
                                             id: vnDeleteInput
                                             objectName: "downloadsVinylDelete_" + vnDoneRow.modelData.id
                                             anchors.fill: parent
-                                            accessibleName: "Delete local album copy"
+                                            accessibleName: vnDoneRow.modelData.kind === "music"
+                                                ? qsTr("Delete local track copy") : qsTr("Delete local album copy")
                                             showFocusFrame: false
                                             onTriggered: {
-                                                var vnDoneId = vnDoneRow.modelData.id;
+                                                const item = vnDoneRow.modelData;
+                                                const scope = root.musicProfileScope;
+                                                const track = item.kind === "music";
                                                 root.confirmAction(
-                                                    "Delete local album?",
-                                                    "The downloaded album files will be deleted.",
-                                                    "Delete local copy",
+                                                    track ? qsTr("Delete local track?") : qsTr("Delete local album?"),
+                                                    track ? qsTr("The downloaded track file will be deleted.")
+                                                          : qsTr("The downloaded album files will be deleted."),
+                                                    qsTr("Delete local copy"),
                                                     function() {
-                                                        var result = root.vinylApi.deleteAlbum(vnDoneId);
-                                                        root.finishMutation(result, "The album could not be deleted.");
+                                                        const result = track ? root.vinylMusicApi.removeMusic(item.id, scope)
+                                                                             : root.vinylApi.deleteAlbum(item.id);
+                                                        root.finishMutation(result, qsTr("The local copy could not be deleted."));
                                                     });
                                             }
                                         }

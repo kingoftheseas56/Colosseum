@@ -65,6 +65,12 @@ QtObject {
         if (ids(merged) !== "c1,v1,m1")
             throw new Error("tankoban merge order wrong: " + ids(merged))
 
+        var withMusic = items.concat([{id: "s", kind: "music", title: "Track", updatedAt: 760}])
+        if (ids(SeeAll.apply(withMusic, "recent", "music")) !== "s")
+            throw new Error("Music medium filter must isolate track progress")
+        if (ids(SeeAll.apply(withMusic, "recent", "")) !== "b,t,d,s,c,a,e")
+            throw new Error("All media must still include music")
+
         // --- empties: never throw, always return an array ---
         if (SeeAll.apply([], "recent", "").length !== 0) throw new Error("empty input must stay empty")
         if (SeeAll.apply(null, "az", "").length !== 0) throw new Error("null input must yield []")

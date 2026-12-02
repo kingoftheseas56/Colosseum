@@ -188,6 +188,7 @@ Item {
         if(method)session.downloadStore[method](id);
     }
     signal homeActionRequested(var item,string action)
+    signal discoverContextChanged()
     function playHomeItem(item){homeActionRequested(item,"play");}
     // The song route validates a JS track array. Materialize only the selected
     // source record, not the whole card (which may carry a saved queue).
@@ -844,9 +845,10 @@ Item {
         });
     }
     function row(key,home) {
-        // History stays live in See all, including after a privacy reset.
-        if(home && key==="recently-played")
-            return libraryRows.find(r=>r.key===key) || {key:key,title:qsTr("Recently played"),items:[]};
+        // History and saved membership stay live in See all.
+        if(home && (key==="recently-played" || key==="saved-songs"))
+            return libraryRows.find(r=>r.key===key)
+                || {key:key,title:key==="saved-songs" ? qsTr("Saved songs") : qsTr("Recently played"),items:[]};
         if(home) {
             if(homeListSnapshot && homeListSnapshot.key===key) return homeListSnapshot;
             return v1HomeRows.concat(homeRows).find(function(r){return r.key===key}) || {key:key,title:"Collection",items:[]};
@@ -955,8 +957,7 @@ Item {
         return beginTasteEdit();
     }
     function activate(item) {
-        if(item && item.recentlyPlayed)openHomeItem(item);
-        else itemRequested(openItemData(item));
+        itemRequested(openItemData(item));
     }
     function openList(key,home) {
         var sections={"saved-songs":"songs","saved-albums":"albums","saved-artists":"artists","playlists":"playlists"};

@@ -135,6 +135,7 @@ Window {
     property var pendingVinylResume: null
     property var pendingUniverseVinyl: null
     property int vinylResumeSerial: 0
+    property var vinylContinueOpenStates: ({})
     property bool audioHandoffBusy: false
     property string audioOwner: ""
     property bool vinylProfileActive: true
@@ -189,7 +190,9 @@ Window {
     function leaveVinylProfile() {
         win.vinylProfileActive = false
         win.vinylShellGeneration++
-        win.pendingVinylResume = null
+        win.cancelPendingVinylContinueOpen()
+        win.vinylContinueOpenStates = ({})
+        win.vinylCollectionOpenStates = ({})
         win.pendingUniverseVinyl = null
         win.pendingPlayerOpen = null
         win.audioOwner = ""
@@ -219,12 +222,54 @@ Window {
         console.info("[vinyl-opening] phase=" + phase + " serial=" + pending.serial
                      + " entryId=" + entryId + " track=" + track + " atMs=" + Date.now())
     }
+    function vinylContinueOpenState(entry, play) {
+        if (!entry || entry.kind !== "music") return ""
+        const result = vinylContinueOpenStates[JSON.stringify([entry.id, play])]
+        return result && result.updatedAt === entry.updatedAt ? result.state : ""
+    }
+    function setVinylContinueOpenState(request, state) {
+        const key = JSON.stringify([request.entry.id, request.play])
+        const states = Object.assign({}, vinylContinueOpenStates)
+        if (state) states[key] = {state: state, updatedAt: request.entry.updatedAt}
+        else delete states[key]
+        vinylContinueOpenStates = states
+    }
+    function finishVinylContinueOpen(state) {
+        if (!pendingVinylResume) return false
+        vinylContinueOpenDeadline.stop()
+        setVinylContinueOpenState(pendingVinylResume, state)
+        pendingVinylResume = null
+        return true
+    }
+    function cancelPendingVinylContinueOpen() {
+        return finishVinylContinueOpen("")
+    }
+    function ensureVinylOpenLoader() {
+        if (win.vinylWorld) return
+        for (let i = 0; i < openModes.count; ++i) {
+            if (openModes.get(i).mode !== "Vinyl") continue
+            const loader = worldRepeater.itemAt(i)
+            if (!loader || loader.status !== Loader.Error) return
+            openModes.remove(i)
+            break
+        }
+        openModes.append({mode: "Vinyl"})
+    }
     function openVinylResume(entry, play) {
-        if (!vinylEnabled || !vinylProfileActive) return
+        if (!entry || !vinylProfileActive) return
+        const state = vinylContinueOpenState(entry, play)
+        if (state === "pending" || state === "unavailable") return
+        cancelPendingVinylContinueOpen()
         pendingUniverseVinyl = null
-        pendingVinylResume = { entry: entry, play: play, generation: vinylShellGeneration, serial: ++vinylResumeSerial }
+        pendingVinylResume = {
+            entry: entry, play: play, generation: vinylShellGeneration, serial: ++vinylResumeSerial,
+            origin: catalogueRouteSnapshot(), seeAll: continueSeeAllLayer.active
+        }
+        if (!vinylEnabled) { finishVinylContinueOpen("unavailable"); return }
+        setVinylContinueOpenState(pendingVinylResume, "pending")
+        vinylContinueOpenDeadline.restart()
         win.traceVinylResume("pending", pendingVinylResume)
-        openWorld("Vinyl")
+        ensureVinylOpenLoader()
         applyVinylResume()
     }
     function hasPendingVinylResume() {
@@ -236,18 +281,22 @@ Window {
             && pendingUniverseVinyl.generation === vinylShellGeneration
     }
     function applyVinylResume() {
-        if (!vinylWorld || !pendingVinylResume) return
+        if (!pendingVinylResume) return
         var pending = pendingVinylResume
-        if (!vinylProfileActive || pending.generation !== vinylShellGeneration) {pendingVinylResume=null;return}
-        if (!vinylWorld.canEnterVinyl) return
+        if (!hasPendingVinylResume() || pending.origin !== catalogueRouteSnapshot()) {
+            cancelPendingVinylContinueOpen()
+            return
+        }
+        if (!vinylWorld || !vinylWorld.canEnterVinyl) return
         win.traceVinylResume("restore", pending)
-        var restored = !!pending.entry && vinylWorld.session.restore(pending.entry) === true
+        const session = vinylWorld.session
+        const outcome = {failure: "retry"}
+        const restored = session.restore(pending.entry, outcome) === true
         if (pending !== pendingVinylResume || !vinylProfileActive
                 || pending.generation !== vinylShellGeneration) return false
         if (!restored) {
             win.traceVinylResume("failure", pending)
-            vinylWorld.session.browseError = qsTr("This listening session could not be restored. Open the song again to retry.")
-            pendingVinylResume = null
+            finishVinylContinueOpen(outcome.failure)
             return false
         }
         vinylWorld.browsingSong = false
@@ -255,9 +304,16 @@ Window {
         vinylWorld.artistSearchOpen = false
         vinylWorld.page = pending.play ? "song" : "album"
         win.traceVinylResume("commit", pending)
-        pendingVinylResume = null
-        if (pending.play) vinylWorld.session.paused = false
+        finishVinylContinueOpen("")
+        if (pending.seeAll) closeContinueSeeAll()
+        openWorld("Vinyl")
+        if (pending.play) session.paused = false
         return true
+    }
+    Timer {
+        id: vinylContinueOpenDeadline
+        interval: 30000
+        onTriggered: win.finishVinylContinueOpen("retry")
     }
     Connections {
         target: win.vinylWorld
@@ -266,6 +322,7 @@ Window {
             if (win.vinylWorld && win.vinylWorld.canEnterVinyl) {
                 Qt.callLater(win.applyVinylResume)
                 Qt.callLater(win.applyUniverseVinyl)
+                Qt.callLater(win.applyNamedCollectionVinylOpen)
             }
         }
         function onHostReadyChanged() {
@@ -1015,6 +1072,7 @@ Window {
     property var namedCollectionsOpening: null
     property var namedCollectionsVaultPending: null
     property int namedCollectionsProfileGeneration: 0
+    property var vinylCollectionOpenStates: ({})
     function guardNamedCollectionsNavigation(continuation) {
         if (namedCollectionsRouteBypass) return false
         namedCollectionsReturn = null
@@ -1032,6 +1090,7 @@ Window {
         return collectionsPanel.openPicker(resolved.reference, opener)
     }
     function openNamedCollectionsPage() {
+        win.cancelPendingVinylContinueOpen()
         if (collectionsPanel.showing) { collectionsPanel.showOverview(); return }
         namedCollectionsReturn = null
         win.parkFeria(true)
@@ -1058,10 +1117,47 @@ Window {
         collectionsPanel.forceActiveFocus(Qt.BacktabFocusReason)
         return true
     }
+    function vinylCollectionOpenKey(collectionId, key) {
+        return JSON.stringify([collectionId, key])
+    }
+    function setVinylCollectionOpenState(key, state) {
+        const states = Object.assign({}, vinylCollectionOpenStates)
+        if (state) states[key] = state
+        else delete states[key]
+        vinylCollectionOpenStates = states
+    }
+    function failNamedCollectionVinylOpen(state) {
+        if (!namedCollectionsOpening) return
+        const key = namedCollectionsOpening.key
+        cancelNamedCollectionsOpen()
+        setVinylCollectionOpenState(key, state)
+    }
     function cancelNamedCollectionsOpen() {
+        vinylCollectionOpenDeadline.stop()
+        if (namedCollectionsOpening) setVinylCollectionOpenState(namedCollectionsOpening.key, "")
         namedCollectionsOpening = null
         namedCollectionsVaultPending = null
         if (win.vinylWorld) win.vinylWorld.cancelNamedCollectionOpen()
+    }
+    function resetNamedCollectionVisit() {
+        cancelNamedCollectionsOpen()
+        vinylCollectionOpenStates = ({})
+    }
+    function applyNamedCollectionVinylOpen() {
+        const pending = namedCollectionsOpening
+        if (!pending || pending.dispatched || !vinylWorld || !vinylWorld.canEnterVinyl) return
+        if (!collectionsPanel.showing || collectionsPanel.collectionId !== pending.collectionId
+                || pending.generation !== namedCollectionsProfileGeneration || !vinylProfileActive) {
+            cancelNamedCollectionsOpen()
+            return
+        }
+        pending.dispatched = true
+        vinylWorld.openNamedCollectionReference(pending.reference, pending.retry)
+    }
+    Timer {
+        id: vinylCollectionOpenDeadline
+        interval: 30000
+        onTriggered: win.failNamedCollectionVinylOpen("retry")
     }
     function finishNamedCollectionVaultOpen() {
         var pending = namedCollectionsVaultPending
@@ -1105,6 +1201,8 @@ Window {
     }
     function acceptNamedCollectionsRoute(continuation) {
         var target = {collectionId:collectionsPanel.collectionId}
+        vinylCollectionOpenDeadline.stop()
+        if (namedCollectionsOpening) setVinylCollectionOpenState(namedCollectionsOpening.key, "")
         namedCollectionsOpening = null
         namedCollectionsNavigation = function() {
             namedCollectionsRouteBypass = true
@@ -1121,30 +1219,40 @@ Window {
             collectionsPanel.showMessage("Save or cancel your collection changes before opening a title.")
             return
         }
+        const vinyl = saved && (saved.world === "vinyl" || String(saved.route || "").startsWith("vinyl-"))
+        const collectionId = collectionsPanel.collectionId
+        const key = vinyl ? vinylCollectionOpenKey(collectionId, saved.key) : ""
+        const state = vinyl ? vinylCollectionOpenStates[key] : ""
+        if (state === "pending" || state === "unavailable") return
+        cancelPendingVinylContinueOpen()
         cancelNamedCollectionsOpen()
         if (typeof CollectionsIdentity === "undefined") {
-            collectionsPanel.showMessage("Title identity is unavailable. The saved item has been kept.")
+            if (vinyl) setVinylCollectionOpenState(key, "retry")
+            else collectionsPanel.showMessage("Title identity is unavailable. The saved item has been kept.")
             return
         }
         var resolution = CollectionsIdentity.collectionReference(saved)
-        if (!resolution.ok) { collectionsPanel.showMessage(resolution.error); return }
+        if (!resolution.ok) {
+            if (vinyl) setVinylCollectionOpenState(key, "unavailable")
+            else collectionsPanel.showMessage(resolution.error)
+            return
+        }
         var ref = resolution.reference
         var p = ref.payload || {}
         collectionsPanel.showMessage("")
         if (ref.route.indexOf("vinyl-") === 0) {
             if (!win.vinylEnabled || !win.vinylProfileActive) {
-                // The saved item stays; Vinyl reports nothing in words.
+                setVinylCollectionOpenState(key, "unavailable")
                 return
             }
-            cancelNamedCollectionsOpen()
-            namedCollectionsOpening = ref
-            if (win.vinylWorld) win.vinylWorld.openNamedCollectionReference(ref)
-            else {
-                var found = false
-                for (var i = 0; i < openModes.count; ++i)
-                    if (openModes.get(i).mode === "Vinyl") found = true
-                if (!found) openModes.append({mode:"Vinyl"})
+            namedCollectionsOpening = {
+                reference: ref, key: key, collectionId: collectionId,
+                generation: namedCollectionsProfileGeneration, dispatched: false, retry: state === "retry"
             }
+            setVinylCollectionOpenState(key, "pending")
+            vinylCollectionOpenDeadline.restart()
+            ensureVinylOpenLoader()
+            applyNamedCollectionVinylOpen()
             return
         }
         if (ref.route === "vault-film-detail") {
@@ -1258,10 +1366,14 @@ Window {
         nativeStore: typeof NamedCollections !== "undefined" ? NamedCollections : null
         wallpaperItem: wall
         bottomInset: taskbar.visible ? taskbar.closedSize + taskbar.bottomGap + 16 : 24
+        vinylOpenStates: win.vinylCollectionOpenStates
+        vinylOpenPending: !!win.namedCollectionsOpening
         onOpenReferenceRequested: reference => win.openNamedCollectionReference(reference)
-        onCollectionIdChanged: win.cancelNamedCollectionsOpen()
+        onVinylOpenCancelRequested: win.cancelNamedCollectionsOpen()
+        onCollectionIdChanged: win.resetNamedCollectionVisit()
         onPickerActiveChanged: if (pickerActive) win.cancelNamedCollectionsOpen()
         onDeleteActiveChanged: if (deleteActive) win.cancelNamedCollectionsOpen()
+        onPendingChangesChanged: if (pendingChanges) win.cancelNamedCollectionsOpen()
         onNavigationCanceled: win.namedCollectionsNavigation = null
         onClosed: restoreDockFocus => {
             win.cancelNamedCollectionsOpen()
@@ -1281,7 +1393,7 @@ Window {
             win.audiobookReaderArrival = null
             win.namedCollectionsProfileGeneration++
             win.clearDockPickReturns()
-            win.cancelNamedCollectionsOpen()
+            win.resetNamedCollectionVisit()
             win.namedCollectionsNavigation = null
             win.namedCollectionsReturn = null
             collectionsPanel.profileChanged()
@@ -1289,12 +1401,10 @@ Window {
     }
     Connections {
         target: win.vinylWorld
-        function onNamedCollectionOpened(success, message) {
+        function onNamedCollectionOpened(success, state) {
             if (!win.namedCollectionsOpening) return
             if (!success) {
-                // Vinyl reports a failed open by state: the saved item stays, the pending open clears,
-                // and the Collections panel shows no message.
-                win.namedCollectionsOpening = null
+                win.failNamedCollectionVinylOpen(state)
                 return
             }
             win.acceptNamedCollectionsRoute(function() { win.openWorld("Vinyl") })
@@ -1448,6 +1558,8 @@ Window {
         }
         win.cancelCatalogueRoute();
         var action = ShellBackPolicy.actionFor(win.shellEscapeState())
+        if (["continueSeeAll", "world", "homeTop"].includes(action) && win.cancelPendingVinylContinueOpen())
+            return
         if (win.androidHost) {
             if (action === "consume" && !fullscreenTransition.transitioning && !boot.visible
                     && accountHost.requestNuvioSignInBack())
@@ -1467,7 +1579,9 @@ Window {
         case "openRecent": openRecentPanel.open = false; return
         case "collections": collectionsPanel.requestEscape(); return
         case "taskbar": taskbar.open = false; return
-        case "vinylHud": win.vinylWorld.minimiseHud(false); return
+        case "vinylHud":
+            if (!win.vinylWorld.requestOverlayBack()) win.vinylWorld.minimiseHud(false)
+            return
         case "stremioSync": win.closeStremioSyncPanel(); return
         case "player": win.requestPlayerEscape(); return
         case "bookReader": win.requestBookReaderEscape(); return
@@ -1512,7 +1626,11 @@ Window {
         case "onePieceAtlasTransient": win.requestOnePieceAtlasEscape(); return
         case "universe": win.requestUniverseEscape(); return
         case "search": win.closeSearch(); return
-        case "worldSearch": win.closeWorldSearch(); return
+        case "worldSearch":
+            if (worldStack.current === "Vinyl" && win.vinylWorld && win.vinylWorld.searchOpen)
+                win.vinylWorld.goBack()
+            else win.closeWorldSearch()
+            return
         case "comicSeries": win.closeComicSeries(); return
         case "locgPublisher": win.closeLocgPublisher(); return
         case "comicIndex": win.closeComicArchive(); return
@@ -1535,16 +1653,24 @@ Window {
     }
     Shortcut {
         sequences: escapeCommand.sequences
-        enabled: !win.vinylVideoFullscreen
-            && !(feriaLayer.open && feriaLayer.item && feriaLayer.item.hostFullScreenActive)
+        autoRepeat: worldStack.current !== "Vinyl"
+        enabled: !(feriaLayer.open && feriaLayer.item && feriaLayer.item.hostFullScreenActive)
         onActivated: escapeCommand.invoke("shortcut")
     }
     // Backspace is Back too (world-feel Slice 6). Text fields keep it (they claim it before any
     // shortcut), and the Vault keeps its own Backspace (folder up), so it is off while Vault is open.
     Shortcut {
         sequence: "Backspace"
+        autoRepeat: worldStack.current !== "Vinyl"
         enabled: !vaultLayer.open
         onActivated: escapeCommand.invoke("backspace")
+    }
+
+    Shortcut {
+        sequence: "Back"
+        autoRepeat: false
+        enabled: worldStack.current === "Vinyl"
+        onActivated: escapeCommand.invoke("back")
     }
 
     // The mouse's Back button is Back too (world-feel Slice 6). A full-window item that only
@@ -1743,13 +1869,13 @@ Window {
         return true
     }
     function openWorld(medium, biblioTab) {
+        win.cancelPendingVinylContinueOpen()
         if (win.guardNamedCollectionsNavigation(function() { win.openWorld(medium, biblioTab) })) return
  win.cancelCatalogueRoute();
         // These worlds are not available in this release, including through indirect callers.
         var requestedWorld = String(medium || "").trim().toLowerCase()
         if ((requestedWorld === "feria" && win.feriaComingSoon !== false) || (requestedWorld === "vinyl" && !win.vinylEnabled)) return
         if (medium !== "Vinyl") {
-            win.pendingVinylResume = null
             win.pendingUniverseVinyl = null
             universeLayer.parkedForVinyl = false
             if (win.vinylWorld) win.vinylWorld.externalDetailReturnDepth = -1
@@ -1843,7 +1969,7 @@ Window {
         if (win.guardNamedCollectionsNavigation(function() { win.closeWorld() })) return
 
         if (win.androidHost && !win.desktopPresentation) return
-        win.pendingVinylResume = null
+        win.cancelPendingVinylContinueOpen()
         win.pendingUniverseVinyl = null
         win.cancelCatalogueRoute();
         win.parkFeria(true)
@@ -1871,11 +1997,15 @@ Window {
     // ---- Continue see-all: the whole resume backlog, scoped per door (spec: haven
     //      docs/superpowers/specs/2026-07-11-colosseum-continue-see-all-design.md) ----
     function openContinueSeeAll(scope) {
+        win.cancelPendingVinylContinueOpen()
         continueSeeAllLayer.scope = scope
         if (continueSeeAllLayer.active && continueSeeAllLayer.item) continueSeeAllLayer.item.scope = scope
         else continueSeeAllLayer.active = true
     }
-    function closeContinueSeeAll() { continueSeeAllLayer.active = false }
+    function closeContinueSeeAll() {
+        if (win.cancelPendingVinylContinueOpen()) return
+        continueSeeAllLayer.active = false
+    }
 
     // Menu "Resume / Play": resume the series' current episode through the EXACT Continue path
     // when there's watch history; otherwise (fresh save / "Play") open the detail page to start.
@@ -3288,7 +3418,7 @@ Window {
     function openUniverseVinyl(target, title, keepUniverse) {
         if (!vinylEnabled || !vinylProfileActive) return
         if (guardNamedCollectionsNavigation(function() { win.openUniverseVinyl(target, title, keepUniverse) })) return
-        pendingVinylResume = null
+        win.cancelPendingVinylContinueOpen()
         const request = { target: target, title: title, generation: vinylShellGeneration,
                           keepUniverse: keepUniverse === true }
         if (keepUniverse) universeLayer.vinylOrigin = worldStack.current || "Universes"
@@ -3586,6 +3716,40 @@ Window {
                    : worldKey === "vinyl" ? "Vinyl" : "Theatre"
         win.openWorld(medium)
     }
+    readonly property string vinylDownloadProfileScope: (typeof VinylProfileScope !== "undefined") ? VinylProfileScope : ""
+    property var pendingVinylDownload: null
+    onVinylDownloadProfileScopeChanged: pendingVinylDownload = null
+    function routeDownloadVinylTrack(track) {
+        if (!track || !win.vinylEnabled || !win.vinylProfileActive || !win.vinylDownloadProfileScope) return
+        win.routeDownloadWorld("vinyl")
+        if (worldStack.current !== "Vinyl") return
+        pendingVinylDownload = { item: track, profileScope: win.vinylDownloadProfileScope }
+        Qt.callLater(win.applyVinylDownload)
+    }
+    function applyVinylDownload() {
+        const pending = pendingVinylDownload
+        if (!pending || !win.vinylProfileActive || worldStack.current !== "Vinyl"
+                || downloadsLayer.active || pending.profileScope !== win.vinylDownloadProfileScope) {
+            pendingVinylDownload = null
+            return
+        }
+        if (!win.vinylWorld || !win.vinylWorld.canEnterVinyl) return
+        pendingVinylDownload = null
+        win.vinylWorld.openDownloadedTrack(pending.item)
+    }
+    Connections {
+        target: win.vinylWorld
+        function onCanEnterVinylChanged() {
+            if (win.pendingVinylDownload) Qt.callLater(win.applyVinylDownload)
+        }
+    }
+    Connections {
+        target: worldStack
+        function onCurrentChanged() {
+            if (worldStack.current !== "Vinyl") win.pendingVinylDownload = null
+        }
+    }
+
     // "Open in Vinyl" on a finished album download: enter Vinyl, then open that album in the library
     // (falls back to the library shelf while its import has not landed yet).
     function routeDownloadVinylAlbum(album) {
@@ -4092,6 +4256,7 @@ Window {
 
     // ---- search: each world supplies its own catalogue to the shared search surface. ----
     function openSearch() {
+        win.cancelPendingVinylContinueOpen()
         if (win.guardNamedCollectionsNavigation(function() { win.openSearch() })) return
         developerToolsLayer.active = false
  win.cancelCatalogueRoute();
@@ -4145,6 +4310,7 @@ Window {
     function resumeContinue(entry) {
         if (!entry) return
         if (entry.kind === "music") { win.openVinylResume(entry, true); return }
+        win.cancelPendingVinylContinueOpen()
         var r = entry.resume || ({})
         // Continue never guesses a replacement chapter or drops saved progress.
         // A vanished download leads to the series/download surface, not an empty reader.
@@ -4237,6 +4403,7 @@ Window {
             return
         }
         if (entry.kind === "music") { win.openVinylResume(entry, false); return }
+        win.cancelPendingVinylContinueOpen()
         var presentation = VideoPresentation.forEntry(entry,
             typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null)
         var title = entry.title || entry.caption || presentation.title || ""
@@ -5201,6 +5368,7 @@ Window {
             WidgetHeader {
                 width: parent.width; title: "Continue"
                 moreLabel: "See all"
+                automationId: "homeContinueSeeAll"
                 onMoreClicked: win.openContinueSeeAll("home")
             }
             Flickable {
@@ -5238,6 +5406,8 @@ Window {
                             required property int index
                             variant: "home"
                             entry: modelData
+                            detailOpenState: win.vinylContinueOpenState(modelData, false)
+                            resumeOpenState: win.vinylContinueOpenState(modelData, true)
                             backdrop: wall
                             track: page.contentY + contFlick.contentX
                             focusManagedByCollection: true
@@ -5859,6 +6029,11 @@ Window {
                 // never freezes the app — the page fills in progressively, and warming
                 // (below) builds it hidden ahead of the first click.
                 asynchronous: true
+                onStatusChanged: {
+                    if (mode !== "Vinyl" || status !== Loader.Error) return
+                    win.finishVinylContinueOpen("retry")
+                    win.failNamedCollectionVinylOpen("retry")
+                }
                 Component.onCompleted: {
                     // showExplicitContent too: otherwise Tankoban Discover's first page is
                     // fetched with the WorldPage default and refetched when onLoaded binds it.
@@ -5934,11 +6109,11 @@ Window {
                             if (worldStack.current === "Vinyl") win.registerVinylSession()
                         })
                         item.homeLanding = true
+                        if (win.pendingVinylDownload) Qt.callLater(win.applyVinylDownload)
                         if (win.hasPendingUniverseVinyl()) Qt.callLater(win.applyUniverseVinyl)
                         else if (win.hasPendingVinylResume()) win.applyVinylResume()
                         else {item.showHome();win.applyVinylResume()}
-                        if (win.namedCollectionsOpening)
-                            item.openNamedCollectionReference(win.namedCollectionsOpening)
+                        win.applyNamedCollectionVinylOpen()
                         return
                     }
                     item.seriesRequested.connect(win.openSeries)
@@ -6432,6 +6607,7 @@ Window {
             if (win.androidHost) phoneShell.attachHostedItem(item)
             item.backdrop = wall
             item.scope = continueSeeAllLayer.scope
+            item.musicOpenState = function(entry, play) { return win.vinylContinueOpenState(entry, play) }
             item.backRequested.connect(win.closeContinueSeeAll)
             item.minimizeRequested.connect(win.minimizeShell)
             item.fullscreenRequested.connect(win.toggleFullscreenShell)
@@ -6976,6 +7152,7 @@ Window {
             })
             item.openWorldRequested.connect(win.routeDownloadWorld)
             item.openVinylAlbumRequested.connect(win.routeDownloadVinylAlbum)
+            item.openVinylTrackRequested.connect(win.routeDownloadVinylTrack)
             item.playArrivingRequested.connect(win.routeArrivingPlay)
             item.listenAudiobookRequested.connect(win.routeDownloadListen)
             item.openAudiobookRequested.connect(win.routeDownloadedAudiobook)
@@ -7656,6 +7833,7 @@ Window {
             ? (LocalDownloads.revision, Number(LocalDownloads.totals.active || 0)) : 0)
         + ((typeof Audiobooks !== "undefined") ? Audiobooks.activeCount : 0)
         + ((typeof VinylAlbumTorrents !== "undefined") ? VinylAlbumTorrents.activeCount : 0)
+        + ((typeof Download !== "undefined") ? Number(Download.musicActiveCount || 0) : 0)
     onImmersiveSurfaceOpenChanged: {
         ForegroundPriority.setImmersiveSurfaceOpen(win.immersiveSurfaceOpen)
         if (!immersiveSurfaceOpen && pendingDownloadReveal) {

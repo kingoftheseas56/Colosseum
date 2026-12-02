@@ -22,6 +22,8 @@ Item {
     property bool pendingCloseRestoresDockFocus: true
     property string message: ""
     property int profileGeneration: 0
+    property var vinylOpenStates: ({})
+    property bool vinylOpenPending: false
     property bool initialized: false
     readonly property bool pendingChanges: !!(detailPage() && detailPage().editing)
     signal closed(bool restoreDockFocus)
@@ -30,6 +32,7 @@ Item {
     signal quitRequested()
     signal navigationCanceled()
     signal openReferenceRequested(var reference)
+    signal vinylOpenCancelRequested()
     visible: showing || pickerActive || deleteActive || message.length > 0
     focus: showing
     Theme { id: theme }
@@ -256,6 +259,9 @@ Item {
         CollectionPage {
             store: adapter
             collectionId: panel.collectionId
+            vinylOpenStates: panel.vinylOpenStates
+            vinylOpenPending: panel.vinylOpenPending
+            onVinylOpenCancelRequested: panel.vinylOpenCancelRequested()
             onBackRequested: {
                 if (panel.pendingDestination === "close") panel.finishClose(panel.pendingCloseRestoresDockFocus)
                 else { panel.pendingDestination = ""; panel.collectionId = "" }

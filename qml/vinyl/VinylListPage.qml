@@ -82,7 +82,8 @@ Item {
         width: parent.width
         visible: root.itemCount === 0
             && !(root.onlineList && (root.rowLoading || root.rowError.length > 0))
-        text: root.listKey === "recently-played" ? qsTr("No recently played songs.")
+        text: root.listKey === "saved-songs" ? qsTr("No saved songs.")
+            : root.listKey === "recently-played" ? qsTr("No recently played songs.")
             : root.onlineList ? "No catalogue matches."
             : "No local music in this collection. Open audio files or change your filters."
         textFormat: Text.PlainText

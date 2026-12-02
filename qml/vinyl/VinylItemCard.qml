@@ -64,8 +64,10 @@ KeyboardAction {
     property var feedbackAction: quickFeedbackAvailable ? submitFeedback : null
     readonly property bool hasPlayControl: albumPlayAvailable || artistRadioAvailable
     readonly property bool engaged: hovered || keyboardFocused
-    // A catalogue pick whose resolve found nothing on any tier carries the unavailable state
-    // (session.unavailableCatalogueIds); it is the only way such a failure is shown.
+    property bool catalogueOpenFailed: !!item && !!worldData && !!worldData.session
+        && !!worldData.session.failedCatalogueOpenIds
+        && worldData.session.failedCatalogueOpenIds[String((item.catalogueItem || item).id || "")] === true
+    // A definitive no-match disables the pick. A failed request leaves it available for retry.
     readonly property bool markedUnavailable: !!item && !!worldData && !!worldData.session
         && !!worldData.session.unavailableCatalogueIds
         && worldData.session.unavailableCatalogueIds[String((item.catalogueItem || item).id || "")] === true
@@ -118,7 +120,8 @@ KeyboardAction {
     implicitHeight: songLine ? 56 : wide ? 124 : (homeSquare
         ? width + 10 + CatalogueMetrics.gallery.titleMinHeight + 1 + 16
         : width + (compactCaption ? 50 : 55)) + (progressVisible ? 5 : 0)
-    accessibleName: captionTitle + (captionDetail ? ". " + captionDetail : "")
+    accessibleName: catalogueOpenFailed && primaryAvailable ? qsTr("Retry %1").arg(captionTitle)
+        : captionTitle + (captionDetail ? ". " + captionDetail : "")
     accessibleDescription: secondaryText === captionDetail ? "" : secondaryText
     onTriggered: if(primaryAvailable && worldData) worldData.activate(item)
 
@@ -250,6 +253,20 @@ KeyboardAction {
                 color: "transparent"
                 border.width: 2
                 border.color: root.keyboardFocused ? theme.gold : Qt.rgba(1, 1, 1, 0.5)
+            }
+        }
+        Loader {
+            active: root.catalogueOpenFailed && root.primaryAvailable
+            x: art.x + Math.max(0, art.width - width - 5)
+            y: art.y + 5
+            width: 25
+            height: width
+            sourceComponent: VinylFeedbackBadge {
+                revealed: true
+                symbol: "retry"
+                focusEnabled: false
+                pointerEnabled: false
+                Accessible.ignored: true
             }
         }
         Rectangle {

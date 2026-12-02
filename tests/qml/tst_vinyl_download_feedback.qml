@@ -15,6 +15,7 @@ Item {
     QtObject { id: fakeLocal; property int revision: 0; property var totals: ({ active: 0 }) }
     QtObject { id: fakeAudio; property int activeCount: 0 }
     QtObject { id: fakeVinyl; property int activeCount: 0 }
+    QtObject { id: fakeMusic; property int musicActiveCount: 0 }
     QtObject {
         id: fakeTaskbar
         property int reveals: 0
@@ -45,6 +46,7 @@ Item {
             const swap = text => text.replace(/\bLocalDownloads\b/g, "fakeLocal")
                 .replace(/\bAudiobooks\b/g, "fakeAudio")
                 .replace(/\bVinylAlbumTorrents\b/g, "fakeVinyl")
+                .replace(/\bDownload\b/g, "fakeMusic")
                 .replace(/\btaskbar\b/g, "fakeTaskbar")
             const source = 'import QtQuick\nItem {\n'
                 + '  property bool immersiveSurfaceOpen: false\n  property int lastActiveDownloads: 0\n'
@@ -57,6 +59,7 @@ Item {
 
         function init() {
             fakeVinyl.activeCount = 0
+            fakeMusic.musicActiveCount = 0
             fakeAudio.activeCount = 0
             fakeTaskbar.reveals = 0
             gate.immersiveSurfaceOpen = false
@@ -69,6 +72,8 @@ Item {
             compare(gate.totalActiveDownloads, 2, "Vinyl album jobs feed the badge number")
             fakeAudio.activeCount = 1
             compare(gate.totalActiveDownloads, 3, "alongside audiobooks, like any other download")
+            fakeMusic.musicActiveCount = 1
+            compare(gate.totalActiveDownloads, 4, "one profile track job contributes exactly once")
         }
 
         function test_startingAVinylAlbumPopsTheDockAndFinishOrCancelDoNot() {

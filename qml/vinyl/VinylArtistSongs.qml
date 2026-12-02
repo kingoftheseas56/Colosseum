@@ -178,6 +178,8 @@ Column {
                         : String(row.modelData.album.cover || "")
                     readonly property var songPayload: isCompact ? row.modelData.song : row.modelData
                     readonly property var albumPayload: row.modelData.album
+                    readonly property bool releaseRow: isCompact && !!albumPayload && (albumPayload.origin === "youtube-music"
+                        || albumPayload.kind === "single" || albumPayload.type === "Single")
                     readonly property var session: root.inlinePopular ? root.artistData.session || null : null
                     readonly property var personalRow: session && typeof session.albumTrackRow === "function"
                         ? session.albumTrackRow(albumPayload, songPayload.index, songPayload.editionId) : null
@@ -209,14 +211,17 @@ Column {
                         focusRadius: 8
                         focusInset: -4
                         spaceActivates: true
-                        enabled: !root.artistData.liveMode || !row.isCompact || row.modelData.playable || (row.albumPayload && row.albumPayload.origin==="youtube-music")
+                        enabled: !root.artistData.liveMode || !row.isCompact || row.modelData.playable || row.releaseRow
                         accessibleName: row.isCompact
-                            ? (row.trackTitle + ", " + String(row.modelData.year || "") + (row.albumPayload && row.albumPayload.origin==="youtube-music" ? "; open catalogue release" : root.artistData.liveMode ? "; play local track" : "; queue demonstration track"))
+                            ? (row.trackTitle + ", " + String(row.modelData.year || "") + (row.releaseRow ? "; open release" : root.artistData.liveMode ? "; play local track" : "; queue demonstration track"))
                             : ("Play " + row.trackTitle)
                         onTriggered: {
-                            if(row.isCompact && row.albumPayload && row.albumPayload.origin==="youtube-music") {root.albumRequested(row.albumPayload);return;}
+                            if (row.releaseRow) {
+                                root.albumRequested(row.albumPayload);
+                                return;
+                            }
                             if (row.isCompact) {
-                                root.artistData.queueDemoSong(row.index);
+                                if (!root.artistData.liveMode) root.artistData.queueDemoSong(row.index);
                                 if (row.modelData.playable && row.songPayload)
                                     root.songRequested(row.songPayload);
                             } else {

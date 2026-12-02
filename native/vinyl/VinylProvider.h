@@ -252,7 +252,10 @@ public:
         if(lane.startsWith("home-listening-") && operation!="album" && operation!="artistCandidates")return -1;
         // Collections may read exact album metadata, never resolve playback or
         // take ownership of an existing browse/play/queue request.
-        if(lane=="named-collections" && operation!="album")return -1;
+        if(lane=="named-collections" && operation!="album"
+            && (operation!="artist" || (payload!=QVariantMap{{"overview",true}}
+                                       && payload!=QVariantMap{{"overview",true},{"refresh",true}})
+                || !QRegularExpression("^UC[A-Za-z0-9_-]{22}$").match(value).hasMatch()))return -1;
         // The corrected album of the playing song is one read-only lookup on its own lane.
         if((lane=="song-album")!=(operation=="songAlbum")||(operation=="songAlbum"&&!payload.isEmpty()))return -1;
         cancel(lane);const int id=++m_serial;const bool home=homeOperation(operation);

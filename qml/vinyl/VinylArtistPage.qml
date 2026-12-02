@@ -22,6 +22,8 @@ Flickable {
     readonly property real bodyWidth: width - 2 * gutter
     property string selectedCategory: ""
     property real sectionReturnY: 0
+    property Item sectionReturnFocus: null
+    property bool shellOwnsBack: false
 
     property Item dialogReturnItem: null
     property bool standalone: true
@@ -131,15 +133,44 @@ Flickable {
         if (!categoryAvailable(category)) return;
         releasePicker.closePopup(false);
         sectionReturnY = contentY;
+        sectionReturnFocus = Window.window ? Window.window.activeFocusItem : null;
         selectedCategory = category;
         contentY = 0;
+        root.forceActiveFocus(Qt.OtherFocusReason);
     }
 
     function closeCategory() {
+        const previousFocus = sectionReturnFocus;
+        sectionReturnFocus = null;
         selectedCategory = "";
         Qt.callLater(function() {
+            if (!root.visible || root.selectedCategory) return;
             root.contentY = Math.min(root.sectionReturnY, Math.max(0, root.contentHeight - root.height));
+            if (previousFocus && previousFocus.visible && previousFocus.enabled)
+                previousFocus.forceActiveFocus(Qt.TabFocusReason);
+            else root.forceActiveFocus(Qt.OtherFocusReason);
         });
+    }
+
+    function requestInnerBack() {
+        const dialog = [playlistDialog, savedPlaylistsDialog, createDialog, mediaDialog,
+            releaseDetailDialog, searchDialog, sysPopup].find(popup => popup.visible);
+        if (dialog) {
+            if (typeof dialog.reject === "function") dialog.reject();
+            else dialog.close();
+            return true;
+        }
+        if (releasePicker.open) {
+            releasePicker.closePopup(true);
+            return true;
+        }
+        if (!selectedCategory) return false;
+        closeCategory();
+        return true;
+    }
+
+    function requestBack() {
+        if (!requestInnerBack()) backRequested();
     }
 
     function reveal(item) {
@@ -183,13 +214,8 @@ Flickable {
     Keys.onDownPressed: contentY = Math.min(Math.max(0, contentHeight - height), contentY + 72)
     Keys.onUpPressed: contentY = Math.max(0, contentY - 72)
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) {
-            if (releasePicker.open) {
-                releasePicker.closePopup(true);
-                event.accepted = true;
-                return;
-            }
-            root.backRequested();
+        if (!root.shellOwnsBack && (event.key === Qt.Key_Escape || event.key === Qt.Key_Back)) {
+            if (!event.isAutoRepeat) root.requestBack();
             event.accepted = true;
             return;
         }
@@ -219,6 +245,7 @@ Flickable {
         function onNameChanged() {
             root.selectedCategory = "";
             root.sectionReturnY = 0;
+            root.sectionReturnFocus = null;
             root.contentY = 0;
             applyReleaseCategory.stop();
             releasePicker.closePopup(false);
@@ -784,7 +811,7 @@ Flickable {
         width: root.bodyWidth
         category: root.selectedCategory
         artistData: root.artistData
-        onBackRequested: root.closeCategory()
+        onBackRequested: root.requestBack()
         onAlbumRequested: album => root.albumRequested(album)
         onSongRequested: song => root.songRequested(song)
         onArtistRequested: name => root.artistRequested(name)
@@ -914,7 +941,7 @@ Flickable {
                         root.closeCategory();
                         return;
                     }
-                    root.backRequested();
+                    root.requestBack();
                 }
             }
 

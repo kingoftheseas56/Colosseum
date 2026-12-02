@@ -16,6 +16,7 @@ const downloader = { states: Object.create(null),
 const volumes = {states: Object.create(null),
     statusOf: id => volumes.states[String(id)] || {state: "none"} };
 const win = {
+    cancelPendingVinylContinueOpen() {},
     openComicSession(...args) { records.push({kind:"reader", args}) },
     detailContinue(entry) { details.push(entry) },
     openVaultComic(...args) { records.push({kind:"vault", args}) },
@@ -30,6 +31,7 @@ const win = {
     openMissingDownloadSources() { return false }
 };
 const ctx = {win, Downloads: downloader, TankobanVolumes: volumes,
+    BiblioApi: {bookForRoute: (book, entry) => book || {id: entry.id, title: entry.title}},
     VideoPresentation: {forEntry: () => ({title: "",cover:"",type:""})}};
 runInNewContext(source,ctx);
 let checked=0;
@@ -134,7 +136,9 @@ function makeExtensionsRouter({loaded = true, guard = () => false} = {}) {
         pendingExtensionConfiguration: "",
         pendingStreamExtensionSetup: false,
         pendingPlaySourcesBrowse: false,
+        pendingVinylResolver: false,
         extensionsLayer: {active: false, item},
+        developerToolsLayer: {active: true},
         downloadsLayer: {active: true},
         updateLayer: {active: true},
         historyStatsLayer: {active: true},
@@ -150,7 +154,8 @@ function makeExtensionsRouter({loaded = true, guard = () => false} = {}) {
         openExtensionsPage(...args) { return ctx.openExtensionsPage(...args); },
         openPendingExtensionConfiguration() { return ctx.openPendingExtensionConfiguration(); },
         openPendingStreamExtensionSetup() { return ctx.openPendingStreamExtensionSetup(); },
-        openPendingPlaySourcesBrowse() { return ctx.openPendingPlaySourcesBrowse(); }
+        openPendingPlaySourcesBrowse() { return ctx.openPendingPlaySourcesBrowse(); },
+        openPendingVinylResolver() { return ctx.openPendingVinylResolver(); }
     };
     ctx.win = win;
     runInNewContext(extensionsSource, ctx);

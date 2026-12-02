@@ -28,7 +28,7 @@ TestCase {
         var lib=library(), source=JSON.stringify(lib);
         var recent={ok:true,enabled:true,chronology:[history(lib.availableSongs[1],200)]};
         var rows=Projection.project(lib,feedback([positive("VID00000000")]),recent);
-        compare(rows.map(function(item){return item.key;}).join(","),"playlists,recently-played,saved-albums,liked-songs,followed-artists");
+        compare(rows.map(function(item){return item.key;}).join(","),"playlists,recently-played,saved-albums,saved-songs,liked-songs,followed-artists");
         compare(row(rows,"downloads"),undefined);
         for(var action of [["playlists","openPlaylist"],["saved-albums","activateAlbum"],["followed-artists","activateArtist"],["liked-songs","openSong"],["recently-played","openSong"]])
             compare(row(rows,action[0]).items[0].libraryAction,action[1]);
@@ -45,6 +45,22 @@ TestCase {
         var rows=Projection.project(lib,feedback(entities),{});
         compare(row(rows,"liked-songs").items.length,1);
         compare(row(rows,"liked-songs").items[0].id,"song-0");
+        const saved = row(rows,"saved-songs").items;
+        compare(saved.length,1);
+        compare(saved[0].id,"song-2");
+        compare(saved[0].libraryAction,"openSong");
+        verify(saved[0].libraryItem === lib.homeCollections.songs[0]);
+        const secondEdition = song(4,"VID00000002",false);
+        secondEdition.editionId = "alternate-edition";
+        secondEdition.row.editionId = secondEdition.editionId;
+        lib.homeCollections.songs.push(secondEdition);
+        rows = Projection.project(lib,feedback([positive("VID00000002")]),{});
+        compare(row(rows,"saved-songs").items.map(item => item.editionId), ["edition","alternate-edition"]);
+        compare(row(rows,"liked-songs").items.length,1);
+        lib.homeCollections.songs.shift();
+        rows = Projection.project(lib,feedback([positive("VID00000002")]),{});
+        compare(row(rows,"saved-songs").items[0].editionId,"alternate-edition");
+        compare(row(rows,"liked-songs").items.length,1);
         compare(row(Projection.project(lib,{ok:false,snapshot:feedback(entities).snapshot},{}),"liked-songs"),undefined);
         compare(row(Projection.project(lib,{ok:true,snapshot:"broken"},{}),"liked-songs"),undefined);
     }
@@ -113,7 +129,7 @@ TestCase {
         var recent={ok:true,enabled:true,chronology:[history(lib.availableSongs[0],400)]};
         var rows=Projection.project(lib,feedback([positive("VID00000000")]),recent,input);
         compare(rows.map(function(item){return item.key;}).join(","),
-            "playlists,recently-played,saved-albums,liked-songs,followed-artists,downloads");
+            "playlists,recently-played,saved-albums,saved-songs,liked-songs,followed-artists,downloads");
         var songs=row(rows,"downloads").items;
         compare(songs.map(function(item){return item.id;}).join(","),"original-track-1,original-track-2,original-track-0");
         var item=songs[0];

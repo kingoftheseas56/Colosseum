@@ -73,6 +73,7 @@ Item {
     signal albumRequested
     // The album under the song: the edition itself, or the real album when the
     // song was filed under a single or has none of its own.
+    property bool albumOpenFailed: false
     readonly property var albumRef: root.pageData.playingAlbum || ({
         name: root.pageData.playingEdition.title || root.pageData.playingEdition.name || "",
         browseId: "", external: false})
@@ -204,10 +205,25 @@ Item {
                 objectName: "vinylSongOpenAlbumFromCover"
                 focusOnPointer: false
                 anchors.fill: parent
-                accessibleName: "Open album"
+                accessibleName: root.albumOpenFailed ? qsTr("Retry opening album") : qsTr("Open album")
                 visible: !root.videoShown
                 enabled: !root.videoShown
                 onTriggered: root.albumRequested()
+                Loader {
+                    active: root.albumOpenFailed && parent.visible
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: 8
+                    width: 25
+                    height: width
+                    sourceComponent: VinylFeedbackBadge {
+                        revealed: true
+                        symbol: "retry"
+                        focusEnabled: false
+                        pointerEnabled: false
+                        Accessible.ignored: true
+                    }
+                }
             }
             Rectangle {
                 objectName: "vinylSongVideoLoading"
@@ -311,7 +327,8 @@ Item {
                             visible: width > 0
                             enabled: !root.albumRef.external || root.albumRef.browseId.length > 0
                             focusOnPointer: false
-                            accessibleName: qsTr("Open album %1").arg(albumLabel.text)
+                            accessibleName: root.albumOpenFailed ? qsTr("Retry opening album %1").arg(albumLabel.text)
+                                : qsTr("Open album %1").arg(albumLabel.text)
                             onTriggered: root.albumRequested()
                             Text {
                                 id: albumLabel

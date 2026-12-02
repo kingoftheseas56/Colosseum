@@ -111,5 +111,19 @@ eq(mod.worldName('vinyl'), 'Vinyl', 'music world remains Vinyl');
 const music = mod.highlightCards({highlights:[{role:'music',world:'vinyl',title:'Synthetic track',listenSeconds:90,watchSeconds:0}]});
 eq(music[0].label,'Most listened','music uses listened highlight');
 eq(music[0].value,'1m','music uses listen duration');
+const mixedActivity = [{recentActivity: [
+    august.recentActivity[0],
+    {localDate:'2026-08-20',lastAtMs:210,sessionId:'music1',world:'vinyl',kind:'music',
+     titleKey:'vinyl:track',itemKey:'music:track',title:'Synthetic track',listenSeconds:90}
+]}];
+eq(mod.historyRows(mixedActivity,'vinyl').map(row=>row.title),['Synthetic track'],
+   'Vinyl History selects listening without taking Biblio audiobook entries');
+eq(mod.aggregateStats(mixedActivity,'vinyl','listen').rows.map(row=>[row.title,row.value]),
+   [['Synthetic track','1m']], 'Vinyl Stats keeps only music listening duration');
+const page = fs.readFileSync(root + '/qml/HistoryHighlightsStatsPage.qml','utf8');
+for (const filter of ['historyWorldFilter','statsWorldFilter']) {
+    const model = page.split('id: ' + filter)[1].split('currentIndex:')[0];
+    if (!/value: "vinyl"/.test(model)) fail(filter + ' exposes the production Vinyl filter');
+}
 console.log('PASS history/highlights/stats model');
 process.exit(0);

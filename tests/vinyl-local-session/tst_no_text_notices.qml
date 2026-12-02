@@ -213,6 +213,7 @@ TestCase {
                          {version: 1, id: pick.id, kind: "songs", matched: false}, "");
         compare(runtime.pendingDiscoverItem, null);
         compare(runtime.session.unavailableCatalogueIds[pick.id], true, "the pick itself is marked unavailable");
+        verify(!runtime.session.failedCatalogueOpenIds[pick.id], "A terminal miss is distinct from a retryable failure.");
         compare(runtime.page, "library", "the route is unchanged");
         assertNoNotice("unmatched pick");
         // The existing (non-gold) unavailable state on the card, never a sentence.
@@ -229,7 +230,7 @@ TestCase {
         card.destroy(); other.destroy();
     }
 
-    function test_invalidLookupLeavesEverythingAsItWas() {
+    function test_invalidLookupMarksRetryWithoutChangingPlayback() {
         const source = prepare();
         const pick = {id: "invalid-fixture", kind: "songs", title: "Invalid", artist: "A", catalogueCard: true};
         for (const reply of [{data: {}, error: "Lookup failed."},
@@ -241,14 +242,41 @@ TestCase {
             compare(runtime.pendingDiscoverItem, null, "the pending lookup clears");
             compare(runtime.page, "library", "same route");
             verify(runtime.session.unavailableCatalogueIds[pick.id] !== true, "an invalid reply is not a miss");
+            compare(runtime.session.failedCatalogueOpenIds[pick.id],true);
             compare(runtime.session.queue.length, 0, "previous playback untouched");
             assertNoNotice("invalid lookup");
         }
         // A request that cannot even start.
+        runtime.session.markCatalogueOpenFailed(pick.id,false);
         source.refuse = true;
         runtime.resolveDiscoverItem(pick, "open", true);
         compare(runtime.pendingDiscoverItem, null);
+        compare(runtime.session.failedCatalogueOpenIds[pick.id],true);
+        const component = Qt.createComponent("../../qml/vinyl/VinylItemCard.qml");
+        compare(component.status, Component.Ready, component.errorString());
+        const card = component.createObject(runtime, {worldData:runtime.worldData,item:pick,width:196});
+        verify(card);
+        verify(card.catalogueOpenFailed);
+        verify(card.primaryAvailable, "The failed card remains actionable for retry.");
+        compare(card.accessibleName,"Retry Invalid");
         assertNoNotice("lookup that could not start");
+        card.destroy();
+    }
+
+    function test_resolutionFailureDuringAlbumOpenMarksOriginalCard() {
+        const source = prepare();
+        const pick = {id:"chart-album-id",kind:"albums",title:"Album from chart",catalogueCard:true};
+        runtime.resolveDiscoverItem(pick,"open",true);
+        source.completed("catalogue-item",runtime.pendingDiscoverItem.id,
+                         {version:1,id:pick.id,kind:pick.kind,matched:true,albumId:"provider-album-id"},"");
+        verify(runtime.pendingAlbumRoute);
+        compare(runtime.pendingAlbumRoute.openKey,pick.id);
+        source.completed("browse",runtime.session.browseRequest,{},"Could not load album");
+        compare(runtime.pendingAlbumRoute,null);
+        compare(runtime.session.failedCatalogueOpenIds[pick.id],true);
+        verify(!runtime.session.failedCatalogueOpenIds["provider-album-id"]);
+        compare(runtime.page,"library");
+        assertNoNotice("provider album failed after chart resolution");
     }
 
     function test_failedSongDownloadReturnsTheButtonToDownload() {

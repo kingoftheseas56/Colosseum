@@ -566,9 +566,9 @@ WorldPage {
                 visible: !root.listKey && root.currentTab === "library" && !playlistDetail.active
                 rows: root.worldData.libraryRows || []
                 worldData: root.worldData; backdrop: root.backdrop; pageFlick: root.pageFlickable
-                onItemActivated: item => root.worldData.openHomeItem(item)
+                onItemActivated: item => root.worldData.activate(item)
                 onListRequested: row => {
-                    if (row.key !== "recently-played") root.worldData.homeListSnapshot = row;
+                    if (row.key !== "recently-played" && row.key !== "saved-songs") root.worldData.homeListSnapshot = row;
                     root.showList(row.key, true);
                 }
             }

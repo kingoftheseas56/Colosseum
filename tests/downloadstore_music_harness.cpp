@@ -1,4 +1,5 @@
 #include "player/downloadstore.h"
+#include "engine/DownloadMediaPaths.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -204,6 +205,10 @@ bool profileFence(const QString &name, ByteServer &server) {
         "one resolving job must retain second queued music item")) return false;
     const int before = server.requests;
     store.setMusicProfileScope(scopeB);
+    store.cancelJob(first);
+    store.pauseJob(second);
+    if (!require(store.musicActiveCount() == 0 && store.musicJobState(scopeA, videoA).isEmpty(),
+        "inactive profile jobs must not be visible or count toward the badge")) return false;
     store.feedMusicSource(first, server.resource(videoA));
     settle();
     if (!require(server.requests == before && store.downloadedMusic(scopeA).isEmpty()
@@ -217,7 +222,48 @@ bool profileFence(const QString &name, ByteServer &server) {
     if (!require(requested.track == "ytm:track:" + videoB && requested.medium == "music",
         "second job resolution must retain its own exact track")) return false;
     store.feedMusicSource(second, server.resource(videoB));
-    return require(until([&] { return store.downloadedMusic(scopeA).size() == 2; }), "second music job did not complete");
+    if (!require(until([&] { return store.downloadedMusic(scopeA).size() == 2; }), "second music job did not complete")) return false;
+    const auto path = QUrl(store.musicResource(scopeA, videoB).value("url").toString()).toLocalFile();
+    store.setMusicProfileScope(scopeB);
+    if (!require(!store.removeMusic(second, scopeA).value("success").toBool() && QFileInfo::exists(path),
+        "stale deletion after profile change must leave the file intact")) return false;
+    store.setMusicProfileScope(scopeA);
+    return require(store.removeMusic(second, scopeA).value("success").toBool() && !QFileInfo::exists(path)
+        && store.musicResource(scopeA, videoB).isEmpty() && store.downloadedMusic(scopeA).size() == 1,
+        "shared deletion must remove only the requested track from disk and the local projection");
+}
+
+bool admissionAndRetry(const QString &name) {
+    OwnedRoot owned(name);
+    DownloadStore store;
+    store.setMusicProfileScope(scopeA);
+    owned.remember(store, scopeA, videoA);
+    Resolution requested;
+    requested.observe(store);
+    DownloadMediaPaths::setMoving(true);
+    const QString refused = store.enqueueMusic(album(videoA), 0, scopeA);
+    DownloadMediaPaths::setMoving(false);
+    if (!require(refused.isEmpty() && requested.count == 0 && store.musicActiveCount() == 0,
+        "blocked admission during a media move must not return a phantom job id")) return false;
+    const QString id = store.enqueueMusic(album(videoA), 0, scopeA);
+    if (!require(!id.isEmpty() && store.musicActiveCount() == 1 && store.jobs().isEmpty()
+        && store.musicJobState(scopeA, videoA) == "resolving",
+        "one admitted track must reach the scoped badge without entering the video rows")) return false;
+    if (!require(store.enqueueMusic(album(videoA), 0, scopeA) == id && requested.count == 1,
+        "a duplicate request must reuse the exact job without re-resolving")) return false;
+    store.failJob(id, QStringLiteral("fixture resolution failure"));
+    if (!require(store.musicJobState(scopeA, videoA) == "failed" && store.musicActiveCount() == 0,
+        "failed track stays recoverable but does not count as active")) return false;
+    if (!require(store.enqueueMusic(album(videoA), 0, scopeA) == id && requested.count == 2,
+        "retrying the same track must re-resolve the existing failed job exactly once")) return false;
+    store.pauseJob(id);
+    if (!require(store.musicJobState(scopeA, videoA) == "paused" && store.musicActiveCount() == 1,
+        "pausing retains the active track row and count")) return false;
+    store.resumeJob(id);
+    if (!require(store.musicJobState(scopeA, videoA) == "resolving", "resume must use the same row")) return false;
+    store.cancelJob(id);
+    return require(store.musicJobs(scopeA).isEmpty() && store.musicActiveCount() == 0,
+        "cancellation must remove the job and badge contribution");
 }
 
 bool rejectedResource(const QString &name, ByteServer &server, int variant) {
@@ -281,7 +327,7 @@ int main(int argc, char **argv) {
     if (!completionRestart(base + "-restart", server) || !profileFence(base + "-profiles", server)) return 1;
     for (int variant = 0; variant < 3; ++variant)
         if (!rejectedResource(base + "-reject-" + QString::number(variant), server, variant)) return 1;
-    if (!outsidePath(base + "-outside", server)) return 1;
-    std::printf("PASS: music bytes/headers/restart, profile fencing, malformed resources, contained output.\n");
+    if (!outsidePath(base + "-outside", server) || !admissionAndRetry(base + "-admission")) return 1;
+    std::printf("PASS: music transfer/restart, profile fences, admission, job controls, deletion, and contained output.\n");
     return 0;
 }

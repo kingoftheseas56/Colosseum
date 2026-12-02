@@ -466,7 +466,7 @@ Item {
         return true;
     }
 
-    function openSong(item) {
+    function openSong(item, play) {
         if (!item || item.unavailable || !item.row || !item.album) {
             personalError = "This song is no longer available.";
             return false;
@@ -477,7 +477,9 @@ Item {
             return false;
         }
         personalError = "";
-        songRequested({album:navigationAlbum, index:item.index, editionId:item.editionId});
+        const request = {album:navigationAlbum, index:item.index, editionId:item.editionId};
+        if (play === true) request.play = true;
+        songRequested(request);
         return true;
     }
 

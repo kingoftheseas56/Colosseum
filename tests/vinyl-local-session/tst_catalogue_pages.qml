@@ -216,8 +216,6 @@ TestCase {
         // Give route restoration a real queue to preserve, not an empty baseline.
         world.session.playAlbum(albumRecord("queue-before-search"), 0);
         compare(world.session.queue.length, 1);
-        var originalQueue = queueFingerprint();
-
         var topBar = findChild(world, "vinylTopBar");
         verify(topBar !== null);
         topBar.searchClicked();
@@ -283,8 +281,9 @@ TestCase {
         page.openItem(songItem);
         tryCompare(world, "page", "song", 2000);
         compare(world.browsingSong, true);
-        compare(queueFingerprint(), originalQueue,
-            "Opening a shared-page song must not replace the playback queue.");
+        compare(world.session.playingTrack.id, songItem.record.tracks[songItem.trackIndex].id,
+            "Selecting a song starts the chosen occurrence.");
+        const selectedQueue = queueFingerprint();
 
         world.goBack();
         tryVerify(function() { return world.searchOpen && world.searchPage !== null; }, 2000);
@@ -294,7 +293,10 @@ TestCase {
         }, 2000, "Back should restore the shared search query and appended songs.");
         compare(world.page, "discover");
         compare(world.worldView.currentTab, "discover");
-        compare(queueFingerprint(), originalQueue);
+        compare(queueFingerprint(), selectedQueue, "Back leaves the newly selected song in the queue.");
+        const resultGrid = findChild(world.searchPage,"searchGroup_songs");
+        tryCompare(resultGrid,"activeFocus",true);
+        compare(resultGrid.currentIndex,1);
         wait(300);
         compare(world.searchPage.expandedGroups.join(","), "Songs",
             "Restoring a query must not debounce into a new collapsed search.");

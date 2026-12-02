@@ -43,6 +43,10 @@ Item {
     property bool keyboardContextOpen: false
     property int keyboardContextIndex: 0
     property Item keyboardContextReturn: null
+    property string detailOpenState: ""
+    property string resumeOpenState: ""
+    readonly property bool detailOpenAllowed: detailOpenState !== "pending" && detailOpenState !== "unavailable"
+    readonly property bool resumeOpenAllowed: resumeOpenState !== "pending" && resumeOpenState !== "unavailable"
 
     signal resumeRequested()
     signal detailRequested()
@@ -82,11 +86,18 @@ Item {
         ContinueCovers.fetch(label, function(u) { tile.cover = u })
 
     function activatePrimary() {
-        tile.detailRequested()
+        if (detailOpenAllowed) tile.detailRequested()
     }
     function activateResumeControl() {
-        if (isMangaReading && !primaryMangaResumeEnabled) tile.detailRequested()
+        if (!resumeOpenAllowed) return
+        if (isMangaReading && !primaryMangaResumeEnabled) tile.activatePrimary()
         else tile.resumeRequested()
+    }
+    function openAccessibility(state, ordinary) {
+        if (state === "pending") return qsTr("Opening %1").arg(label)
+        if (state === "retry") return qsTr("Try again: %1").arg(ordinary)
+        if (state === "unavailable") return qsTr("%1 unavailable").arg(ordinary)
+        return ordinary
     }
 
     function badgeFor(k) {
@@ -110,7 +121,7 @@ Item {
         const target = tile.keyboardContextReturn
         tile.keyboardContextOpen = false
         tile.keyboardContextReturn = null
-        if (index === 0) tile.detailRequested()
+        if (index === 0) tile.activatePrimary()
         else if (index === 1) tile.activateResumeControl()
         else if (index === 2) tile.removeRequested()
         if (target) Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(Qt.PopupFocusReason) })
@@ -298,7 +309,7 @@ Item {
         id: rootMa
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: tile.detailOpenAllowed ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: tile.activatePrimary()
     }
     KeyboardAction {
@@ -309,10 +320,28 @@ Item {
         pointerEnabled: false
         focusEnabled: !tile.effectiveCollectionManaged
         contextEnabled: true
-        accessibleName: "Open details for " + tile.label
+        accessibleName: tile.openAccessibility(tile.detailOpenState, qsTr("Open details for %1").arg(tile.label))
         focusRadius: tile.isHome ? 14 : 12
         onTriggered: tile.activatePrimary()
         onContextRequested: tile.openKeyboardContext(detailKeyboardAction)
+    }
+    Rectangle {
+        id: detailOpenMark
+        visible: tile.detailOpenState.length > 0
+        anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 8
+        width: 28; height: 28; radius: 14
+        color: Qt.rgba(0, 0, 0, 0.72)
+        PlayerIcon {
+            anchors.fill: parent
+            kind: tile.detailOpenState === "unavailable" ? "warning" : "retry"
+            ink: tile.detailOpenState === "retry" ? theme.gold : theme.inkDim
+            iconSize: 15
+            Accessible.ignored: true
+            RotationAnimator on rotation {
+                running: detailOpenMark.visible && tile.detailOpenState === "pending"
+                from: 0; to: 360; duration: 900; loops: Animation.Infinite
+            }
+        }
     }
     Rectangle {
         anchors.fill: parent
@@ -351,13 +380,31 @@ Item {
         Image {
             anchors.centerIn: parent
             width: tile.kind === "video" ? 18 : 21; height: width
+            visible: tile.resumeOpenState.length === 0
             source: tile.kind === "video" || tile.kind === "music" ? "../assets/icons/play.svg"
                   : tile.kind === "book"  ? "../assets/icons/books.svg"
                   : "../assets/icons/manga.svg"
             fillMode: Image.PreserveAspectFit
         }
+        PlayerIcon {
+            id: resumeOpenMark
+            anchors.fill: parent
+            visible: tile.resumeOpenState.length > 0
+            kind: tile.resumeOpenState === "unavailable" ? "warning" : "retry"
+            ink: tile.resumeOpenState === "retry" ? theme.gold : theme.inkDim
+            iconSize: 21
+            Accessible.ignored: true
+            RotationAnimator on rotation {
+                running: resumeOpenMark.visible && tile.resumeOpenState === "pending"
+                from: 0; to: 360; duration: 900; loops: Animation.Infinite
+            }
+        }
         HoverHandler { id: rbHov }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: tile.activateResumeControl() }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: tile.resumeOpenAllowed ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: tile.activateResumeControl()
+        }
         KeyboardAction {
             id: resumeKeyboardAction
             objectName: tile.entry && tile.entry.id !== undefined
@@ -365,7 +412,7 @@ Item {
             anchors.fill: parent
             pointerEnabled: false
             focusEnabled: !tile.effectiveCollectionManaged
-            accessibleName: "Resume " + tile.label
+            accessibleName: tile.openAccessibility(tile.resumeOpenState, qsTr("Resume %1").arg(tile.label))
             focusRadius: resumeButton.radius
             onTriggered: tile.activateResumeControl()
         }

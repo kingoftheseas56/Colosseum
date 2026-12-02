@@ -87,6 +87,7 @@ Item {
         && root.songData.canDownloadPlayingSong === true && root.hasMethod("downloadPlayingSong")
         && root.playingTrackAvailable
     readonly property bool currentSongDownloaded: root.songData && root.songData.downloadedPlayingSong === true
+    readonly property string downloadState: root.songData ? String(root.songData.playingSongDownloadState || "") : ""
     readonly property bool videoShown: songData && songData.videoShown === true
     readonly property bool hasActions: root.showPlay || root.canToggleSaved || root.downloadSupported
                                                   || root.canAddToPlaylist
@@ -215,9 +216,17 @@ Item {
                 objectName: "vinylSongDownload"
                 visible: root.showTrackActions && (root.keepTrackActionSlots || root.downloadSupported || root.currentSongDownloaded)
                 enabled: root.downloadSupported && !root.currentSongDownloaded
+                         && (root.downloadState === "" || root.downloadState === "failed")
+                loading: root.downloadState !== "" && root.downloadState !== "failed"
+                         && root.downloadState !== "paused" && !root.currentSongDownloaded
                 iconSource: root.currentSongDownloaded ? "../../assets/icons/lucide/circle-check.svg"
-                                                       : "../../assets/icons/download.svg"
-                accessibleName: root.currentSongDownloaded ? qsTr("Downloaded") : qsTr("Download")
+                          : root.downloadState === "failed" ? "../../assets/icons/lucide/rotate-cw.svg"
+                          : root.downloadState === "paused" ? "../../assets/icons/lucide/pause.svg"
+                          : "../../assets/icons/download.svg"
+                accessibleName: root.currentSongDownloaded ? qsTr("Downloaded")
+                              : root.downloadState === "failed" ? qsTr("Retry download")
+                              : root.downloadState === "paused" ? qsTr("Download paused")
+                              : loading ? qsTr("Download in progress") : qsTr("Download")
                 onTriggered: root.invokeCurrentSong("downloadPlayingSong")
             }
             Action {

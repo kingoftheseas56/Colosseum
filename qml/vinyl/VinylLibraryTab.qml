@@ -12,7 +12,7 @@ Item {
     property real cardSize: 130
     readonly property var presentRows: {
         var source = root.rows && typeof root.rows.length === "number" ? root.rows : [];
-        var order = ["playlists", "recently-played", "saved-albums", "liked-songs", "followed-artists", "downloads"];
+        var order = ["playlists", "recently-played", "saved-albums", "saved-songs", "liked-songs", "followed-artists", "downloads"];
         var result = [];
         for (var key of order) {
             var row = null;

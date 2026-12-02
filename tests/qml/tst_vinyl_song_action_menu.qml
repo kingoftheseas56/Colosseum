@@ -65,6 +65,7 @@ Item {
 
         property bool canDownloadPlayingSong: false
         property bool downloadedPlayingSong: false
+        property string playingSongDownloadState: ""
         property int downloadCalls: 0
         function downloadPlayingSong() { downloadCalls += 1 }
 
@@ -156,6 +157,7 @@ Item {
             control.collectionHost=null;control.personalHost=null;control.playlistHost=null;control.videoFullscreen=false;
             viewedTrack.available=true;viewedSong.saved=false;viewedSong.toggles=0;viewedSong.playlists=0;
             viewedSong.canDownloadPlayingSong=false;viewedSong.downloadedPlayingSong=false;viewedSong.downloadCalls=0;
+            viewedSong.playingSongDownloadState="";
             viewedSong.personalEnabled=true;viewedSong.lyricsShown=false;viewedSong.autoNotes=false;viewedSong.manualNoteLine=-1;
             viewedSong.videoShown=false;otherSong.toggles=0;otherSong.playlists=0;
             playSpy.clear();fullscreenSpy.clear();
@@ -230,6 +232,20 @@ Item {
             playlistAction.activate();compare(viewedSong.playlists,1);
             control.collectionHost=null;control.personalHost=null;control.playlistHost=null;
             collection.destroy();personal.destroy();playlist.destroy();
+        }
+        function test_trackAdmissionFailurePresentsRetryOnThatSong() {
+            viewedSong.canDownloadPlayingSong = true;
+            const button = action("vinylSongDownload");
+            verify(button);
+            viewedSong.playingSongDownloadState = "failed";
+            compare(button.accessibleName, "Retry download");
+            verify(button.enabled && button.iconSource.toString().endsWith("rotate-cw.svg"));
+            button.activate();
+            compare(viewedSong.downloadCalls,1);
+            viewedSong.playingSongDownloadState = "queued";
+            verify(!button.enabled && button.loading);
+            button.activate();
+            compare(viewedSong.downloadCalls,1);
         }
         function test_downloadUsesCurrentSongAndExistingPersonalHost() {
             const button=action("vinylSongDownload");
