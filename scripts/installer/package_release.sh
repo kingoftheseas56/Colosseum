@@ -97,7 +97,7 @@ echo "[1/6] clean stage -> $STAGE"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 
 echo "[2/6] source tree at HEAD (tracked files)"
-archive_exclusions=(--exclude=assets/universes)
+archive_exclusions=()
 if [ -n "${COLOSSEUM_UNIVERSE_ART_MANIFEST:-}" ]; then
   # These same-named WebP overrides are build inputs for Android only.
   archive_exclusions+=(--exclude=packaging/android/asset-overrides)
