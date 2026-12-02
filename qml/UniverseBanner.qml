@@ -97,6 +97,8 @@ Item {
                 switch (bar.spine) {
                 case "avatar": return avatarSpine
                 case "dcau": return dcauSpine
+                case "studio-ghibli": return studioGhibliSpine
+                case "the-witcher": return witcherSpine
                 case "wizarding-world": return wizardingWorldSpine
                 case "dune": return duneSpine
                 case "dragon-ball": return dragonBallSpine
@@ -126,6 +128,28 @@ Item {
             assetKey: "assets/universes/hall/dcau/spine.png"
             sourcePixelWidth: 992
             color: "#8d1710"
+        }
+    }
+    Component {
+        id: studioGhibliSpine
+        PrintedHallSpine {
+            objectName: "studioGhibliHallArt"
+            compact: bar.compact
+            artworkUrls: bar.artworkUrls
+            assetKey: "assets/universes/hall/studio-ghibli/spine.webp"
+            sourcePixelWidth: 1680
+            color: "#e8d7ad"
+        }
+    }
+    Component {
+        id: witcherSpine
+        PrintedHallSpine {
+            objectName: "witcherHallArt"
+            compact: bar.compact
+            artworkUrls: bar.artworkUrls
+            assetKey: "assets/universes/hall/the-witcher/spine.webp"
+            sourcePixelWidth: 1680
+            color: "#391513"
         }
     }
     Component {

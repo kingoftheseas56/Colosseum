@@ -33,6 +33,8 @@ WorldPage {
     readonly property var hallSpines: ({
         "Avatar: The Last Airbender": { artwork: "avatar", title: "Avatar" },
         "DC Animated Universe": { artwork: "dcau", title: "DCAU" },
+        "Studio Ghibli": { artwork: "studio-ghibli", title: "Studio Ghibli" },
+        "The Witcher": { artwork: "the-witcher", title: "The Witcher" },
         "Harry Potter": { artwork: "wizarding-world", title: "Wizarding World" },
         "Dune": { artwork: "dune", title: "Dune" },
         "Dragon Ball": { artwork: "dragon-ball", title: "Dragon Ball" },

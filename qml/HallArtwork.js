@@ -13,6 +13,12 @@ const publishedAssets = {
     "dcau": {
         "spine.png": "1a216fe4002d3a5811065d2b413018eb2a4a847aae7113c792507d5672a230e4.png"
     },
+    "studio-ghibli": {
+        "spine.webp": "177f3315a159ecd9b2c9f1261e33772555ae80f155157bee43f0e22517a11e75.webp"
+    },
+    "the-witcher": {
+        "spine.webp": "bd09a5f4c3d9f50f21881f812ab9ccc82daa4b63bb3d64e62587cc0bfbba021b.webp"
+    },
     "wizarding-world": {
         "spine.webp": "54b16170eae425e9a28c62d9e8843e1c1d14bb126be302648fa1f8417e364d22.webp"
     },

@@ -104,6 +104,8 @@ Item {
             return [
                 { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
                 { tag: "DCAU", name: "DC Animated Universe", artName: "dcauHallArt", count: 1, page: "wizarding" },
+                { tag: "Studio Ghibli", name: "Studio Ghibli", artName: "studioGhibliHallArt", count: 1, page: "wizarding" },
+                { tag: "The Witcher", name: "The Witcher", artName: "witcherHallArt", count: 1, page: "wizarding" },
                 { tag: "Wizarding World", name: "Harry Potter", artName: "wizardingWorldHallArt", count: 1, page: "saga" },
                 { tag: "Dune", name: "Dune", artName: "duneHallArt", count: 1, page: "wizarding" },
                 { tag: "Dragon Ball", name: "Dragon Ball", artName: "dragonBallHallArt", count: 1, page: "animeUniverse" },
