@@ -216,84 +216,99 @@ WorldPage {
     }
 
     // ---- THE UNIVERSES — one large banner each, alphabetical ----
-    Column {
-        id: pile
-        objectName: "universesLedger"     // one keyboard focus region (the Hall's own law)
+    Rectangle {
+        id: ledgerSurface
+        objectName: "universesLedgerSurface"
         width: parent.width
-        spacing: 8
+        height: pile.implicitHeight + 2 * inset
+        readonly property int inset: 16
+        radius: 20
+        color: Qt.rgba(0.025, 0.028, 0.04, 0.42)
+        border.width: 1
+        border.color: theme.edgeSubtle
 
-        property int currentIndex: universes.shown.length > 0 ? 0 : -1
-        focusPolicy: universes.shown.length > 0 ? Qt.TabFocus : Qt.NoFocus
-        Keys.onPressed: (event) => ledgerNav.handle(event)
+        Column {
+            id: pile
+            objectName: "universesLedger"     // one keyboard focus region (the Hall's own law)
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: ledgerSurface.inset
+            spacing: 12
 
-        Repeater {
-            id: ledgerRepeater
-            model: universes.shown
-            delegate: UniverseBanner {
-                id: bar
-                required property var modelData
-                required property int index
-                entry: bar.modelData
-                spine: universes.hallSpines[bar.modelData.name]?.artwork || ""
-                baseColor: Universes.configFor(bar.modelData.name).c1 || "#14161d"
-                // Repeater creates the whole ledger; request art only around the page viewport.
-                property bool artLayoutReady: false
-                Component.onCompleted: Qt.callLater(function() {
-                    if (!bar || !pile) return
-                    pile.forceLayout()
-                    bar.artLayoutReady = true
-                })
-                readonly property real artTop: {
-                    const position = pile.y + bar.y
-                    return bar.mapToItem(universes.pageFlickable.contentItem, 0, 0).y
-                }
-                artActive: bar.artLayoutReady && universes.visible && universes.viewportHeight > 0
-                           && bar.artTop + bar.height >= universes.viewportContentY - bar.height - pile.spacing
-                           && bar.artTop <= universes.viewportContentY + universes.viewportHeight + bar.height + pile.spacing
-                keyboardSelected: pile.activeFocus && pile.currentIndex === bar.index
-                highlighted: universes.hovered >= 0 ? universes.hovered === bar.index : bar.keyboardSelected
-                onHoverEntered: if (!universes.walking && !ledgerNav.keyboardRecentlyMoved)
-                                    universes.hovered = bar.index
-                onHoverExited: if (universes.hovered === bar.index) universes.hovered = -1
-                onActivated: {
-                    pile.currentIndex = bar.index
-                    universes.universeRequested(bar.modelData)
+            property int currentIndex: universes.shown.length > 0 ? 0 : -1
+            focusPolicy: universes.shown.length > 0 ? Qt.TabFocus : Qt.NoFocus
+            Keys.onPressed: (event) => ledgerNav.handle(event)
+
+            Repeater {
+                id: ledgerRepeater
+                model: universes.shown
+                delegate: UniverseBanner {
+                    id: bar
+                    required property var modelData
+                    required property int index
+                    entry: bar.modelData
+                    spine: universes.hallSpines[bar.modelData.name]?.artwork || ""
+                    baseColor: Universes.configFor(bar.modelData.name).c1 || "#14161d"
+                    // Repeater creates the whole ledger; request art only around the page viewport.
+                    property bool artLayoutReady: false
+                    Component.onCompleted: Qt.callLater(function() {
+                        if (!bar || !pile) return
+                        pile.forceLayout()
+                        bar.artLayoutReady = true
+                    })
+                    readonly property real artTop: {
+                        const position = ledgerSurface.y + pile.y + bar.y
+                        return bar.mapToItem(universes.pageFlickable.contentItem, 0, 0).y
+                    }
+                    artActive: bar.artLayoutReady && universes.visible && universes.viewportHeight > 0
+                               && bar.artTop + bar.height >= universes.viewportContentY - bar.height - pile.spacing
+                               && bar.artTop <= universes.viewportContentY + universes.viewportHeight + bar.height + pile.spacing
+                    keyboardSelected: pile.activeFocus && pile.currentIndex === bar.index
+                    highlighted: universes.hovered >= 0 ? universes.hovered === bar.index : bar.keyboardSelected
+                    onHoverEntered: if (!universes.walking && !ledgerNav.keyboardRecentlyMoved)
+                                        universes.hovered = bar.index
+                    onHoverExited: if (universes.hovered === bar.index) universes.hovered = -1
+                    onActivated: {
+                        pile.currentIndex = bar.index
+                        universes.universeRequested(bar.modelData)
+                    }
                 }
             }
-        }
 
-        Text {
-            visible: universes.shown.length === 0
-            text: "No matching universes."
-            color: theme.inkDim
-            font.family: theme.ui; font.pixelSize: 14
-            topPadding: 24; bottomPadding: 24
-        }
-
-        // Up/Down walk the pile, Enter opens; an arrow at either end stays unaccepted so
-        // WorldPage's spatial router can move focus off the list (the Hall's own contract).
-        KeyboardCollectionController {
-            id: ledgerNav
-            view: pile
-            orientation: "vertical"
-            count: universes.shown.length
-            onKeyboardRecentlyMovedChanged: if (keyboardRecentlyMoved) universes.hovered = -1
-            // the pile scrolls with WorldPage's ONE page scroller — keep the landed bar
-            // inside it (the Hall's own reveal math, mapped into the page's contentItem)
-            positionIndexFn: function(index) {
-                const item = ledgerRepeater.itemAt(index)
-                if (!item) return
-                const flick = universes.pageFlickable
-                const top = item.mapToItem(flick.contentItem, 0, 0).y
-                const bottom = top + item.height
-                const maxY = Math.max(0, flick.contentHeight - flick.height)
-                if (top < flick.contentY) flick.contentY = Math.max(0, top)
-                else if (bottom > flick.contentY + flick.height)
-                    flick.contentY = Math.min(maxY, bottom - flick.height)
+            Text {
+                visible: universes.shown.length === 0
+                text: "No matching universes."
+                color: theme.inkDim
+                font.family: theme.ui; font.pixelSize: 14
+                topPadding: 24; bottomPadding: 24
             }
-            onActivated: (index) => {
-                if (index >= 0 && index < universes.shown.length)
-                    universes.universeRequested(universes.shown[index])
+
+            // Up/Down walk the pile, Enter opens; an arrow at either end stays unaccepted so
+            // WorldPage's spatial router can move focus off the list (the Hall's own contract).
+            KeyboardCollectionController {
+                id: ledgerNav
+                view: pile
+                orientation: "vertical"
+                count: universes.shown.length
+                onKeyboardRecentlyMovedChanged: if (keyboardRecentlyMoved) universes.hovered = -1
+                // the pile scrolls with WorldPage's ONE page scroller — keep the landed bar
+                // inside it (the Hall's own reveal math, mapped into the page's contentItem)
+                positionIndexFn: function(index) {
+                    const item = ledgerRepeater.itemAt(index)
+                    if (!item) return
+                    const flick = universes.pageFlickable
+                    const top = item.mapToItem(flick.contentItem, 0, 0).y
+                    const bottom = top + item.height
+                    const maxY = Math.max(0, flick.contentHeight - flick.height)
+                    if (top < flick.contentY) flick.contentY = Math.max(0, top)
+                    else if (bottom > flick.contentY + flick.height)
+                        flick.contentY = Math.min(maxY, bottom - flick.height)
+                }
+                onActivated: (index) => {
+                    if (index >= 0 && index < universes.shown.length)
+                        universes.universeRequested(universes.shown[index])
+                }
             }
         }
     }

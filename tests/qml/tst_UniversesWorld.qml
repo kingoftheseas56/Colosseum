@@ -50,8 +50,7 @@ Item {
             const heading = findChild(world, "universesHeadingLabel")
             compare(first.entry.name, "Attack on Titan")
             compare(first.height, 64)
-            compare(ledger.spacing, 8)
-            compare(first.width, ledger.width)
+            verifyLedgerGeometry(ledger, first, next)
             compare(heading.text, "Hall of Universes")
 
             revealRow(first)
@@ -75,11 +74,24 @@ Item {
             compare(opened.count, 1)
             compare(opened.signalArguments[0][0].name, first.entry.name)
         }
+        function verifyLedgerGeometry(ledger, first, next) {
+            const surface = findChild(world, "universesLedgerSurface")
+            compare(ledger.parent, surface)
+            compare(ledger.x, 16)
+            compare(ledger.y, 16)
+            compare(surface.width - ledger.x - ledger.width, 16)
+            compare(surface.height - ledger.y - ledger.height, 16)
+            compare(next.y - first.y - first.height, 12)
+            compare(first.width, ledger.width)
+            compare(first.height, 64)
+            compare(next.height, 64)
+        }
         function test_compactHallTapAndFlick() {
             host.width = 420
             const ledger = findChild(world, "universesLedger")
             const row = ledger.children[1]
             verify(waitForRendering(world))
+            verifyLedgerGeometry(ledger, ledger.children[0], row)
             revealRow(row, 208)
             const flick = world.pageFlickable
             const pos = row.mapToItem(flick, row.width * 0.5, row.height * 0.5)
