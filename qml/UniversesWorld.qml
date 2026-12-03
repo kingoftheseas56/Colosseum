@@ -221,9 +221,12 @@ WorldPage {
         objectName: "universesLedgerSurface"
         width: parent.width
         height: pile.implicitHeight + 2 * inset
-        readonly property int inset: 16
+        readonly property int inset: width < 550 ? 16 : 24
         radius: 20
-        color: Qt.rgba(0.025, 0.028, 0.04, 0.42)
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(0.08, 0.085, 0.10, 0.90) }
+            GradientStop { position: 1.0; color: Qt.rgba(0.025, 0.028, 0.04, 0.94) }
+        }
         border.width: 1
         border.color: theme.edgeSubtle
 
@@ -234,7 +237,7 @@ WorldPage {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: ledgerSurface.inset
-            spacing: 12
+            spacing: 24
 
             property int currentIndex: universes.shown.length > 0 ? 0 : -1
             focusPolicy: universes.shown.length > 0 ? Qt.TabFocus : Qt.NoFocus

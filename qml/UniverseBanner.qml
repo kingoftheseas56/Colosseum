@@ -34,6 +34,20 @@ Item {
     Theme { id: theme }
 
     Rectangle {
+        visible: bar.spineArtReady
+        anchors.top: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: 5
+        anchors.rightMargin: 5
+        height: 7
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.54) }
+            GradientStop { position: 1.0; color: "transparent" }
+        }
+    }
+
+    Rectangle {
         anchors.fill: parent
         radius: 14; clip: true
         color: bar.baseColor
