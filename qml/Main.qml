@@ -3265,7 +3265,7 @@ Window {
     property var pendingDockSong: null
     function playDockSong(item) {
         if (!item || !item.id || !vinylEnabled || !vinylProfileActive || typeof VinylProvider === "undefined") return
-        const id = VinylProvider.request("dock-song", "resolveCatalogueItem", item.id, { item: item })
+        const id = VinylProvider.requestPayload("dock-song", "resolveCatalogueItem", item.id, { item: item })
         win.pendingDockSong = id >= 0 ? { id: id, item: item } : null
     }
     Connections {
@@ -6065,6 +6065,7 @@ Window {
         wall: wall
         escapeCommand: escapeCommand
         fullWindowPageOpen: win.fullWindowPageOpen
+            || (worldStack.current === "Vinyl" && !!win.vinylWorld && win.vinylWorld.fullWindowSurface)
     }
 
     Loader {

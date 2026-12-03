@@ -206,7 +206,7 @@ public:
     }
     Q_INVOKABLE int requestPayload(const QString &lane,const QString &operation,const QString &value,const QVariantMap &payload){
         static const QStringList operations{"browseCategories","browseCatalogue","resolveCatalogueItem","resolveCatalogueArt","chartWeek","wikipediaList","mostStreamed","mediaWarmup","search","catalogueSearch","cataloguePage","playlistPage","discover","playlist","album","resolve","resolveVideo","relatedVideo","artist","artistReleases","artistVideos","artistIdentity","artistArtwork","artistCandidates","songCandidates","recommendationIdentity","recommendationDiscography","chartCandidates","similarArtists","artistTopTracks","recordingMatch","populationCandidates","lyrics","songAlbum"};
-        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics","song-album"};
+        static const QStringList lanes{"catalogue-categories","catalogue-songs","catalogue-albums","catalogue-artists","catalogue-item","catalogue-art","dock-songs","dock-song-art","dock-song","media-warmup","browse","queue","play","playFallback","prepare-next","video-match","video-stream","playlist-page","search-albums","search-artists","search-songs","search-playlists","taste-artists","discover-new-releases","discover-trending","discover-artists","discover-charts","artist","artist-albums","artist-singles","artist-videos","artist-identity","artist-artwork","home-seed-0","home-seed-1","home-identity","home-population","home-listening-0","home-listening-1","named-collections","lyrics","song-album"};
         static const QStringList chartKinds{"songs","albums","artists"};
         static const QStringList wikiLists{"hot100-2025","global-200-2025","year-end-100-2025",
                                          "mainstream-rock-2020s","hot100-1990s"};
@@ -216,8 +216,13 @@ public:
         const bool heroArt=operation=="resolveCatalogueArt"&&value=="hero";
         const bool exploreBrowse=operation=="browseCatalogue"&&value=="songs"
             &&payload.value("catalogueSource")=="lastfm"&&lane=="explore-tag-"+payload.value("list").toString();
+        const bool dockChart=lane=="dock-songs"&&operation=="browseCatalogue"&&value=="songs";
+        const bool dockSongArtwork=lane=="dock-song-art"&&operation=="resolveCatalogueArt";
+        const bool dockSong=lane=="dock-song"&&operation=="resolveCatalogueItem";
+        const bool dockLane=lane=="dock-songs"||lane=="dock-song-art"||lane=="dock-song";
         const bool exploreLane=lane.startsWith("explore-");
         if((editorial||exploreArt||exploreBrowse)!=exploreLane)return -1;
+        if(dockLane&&!dockChart&&!dockSongArtwork&&!dockSong)return -1;
         if(editorial){
             if(!payload.isEmpty())return -1;
             if(operation=="chartWeek"&&(!chartKinds.contains(value)||lane!="explore-week-"+value))return -1;
@@ -234,17 +239,47 @@ public:
         if(operation=="browseCategories"){
             if(lane!="catalogue-categories"||!value.isEmpty())return -1;
         }else if(operation=="browseCatalogue"){
-            if(!exploreBrowse&&(!QStringList{"songs","albums","artists"}.contains(value)||lane!="catalogue-"+value))return -1;
+            if(!exploreBrowse&&!dockChart&&(!QStringList{"songs","albums","artists"}.contains(value)||lane!="catalogue-"+value))return -1;
+            if(dockChart){
+                const auto cursor=payload.value("cursor"),pageSize=payload.value("pageSize");
+                const int pageSizeType=pageSize.metaType().id();
+                const bool exactPageSize=(pageSizeType==QMetaType::Int||pageSizeType==QMetaType::LongLong||pageSizeType==QMetaType::Double)
+                    &&pageSize.toDouble()==5.0;
+                if(payload.size()!=5||payload.value("catalogueSource")!="vinyl"||payload.value("list")!="chartWeek"
+                    ||payload.value("genre")!="all"||cursor.metaType().id()!=QMetaType::QVariantMap
+                    ||!cursor.toMap().isEmpty()||!exactPageSize)return -1;
+            }
         }else if(operation=="resolveCatalogueItem"){
             const auto item=payload.value("item");
-            if(lane!="catalogue-item"||value.isEmpty()||payload.size()!=1
+            const auto songCard=item.toMap();
+            const auto catalogueCard=songCard.value("catalogueCard");
+            const bool validDockCard=catalogueCard.metaType().id()==QMetaType::Bool&&catalogueCard.toBool()
+                &&songCard.value("kind").toString()=="songs";
+            if((lane!="catalogue-item"&&!dockSong)||value.isEmpty()||payload.size()!=1
                 ||item.metaType().id()!=QMetaType::QVariantMap||item.toMap().value("id").toString()!=value
-                ||!QStringList{"songs","albums","artists"}.contains(item.toMap().value("kind").toString()))return -1;
+                ||!QStringList{"songs","albums","artists"}.contains(item.toMap().value("kind").toString())
+                ||(dockSong&&!validDockCard))return -1;
         }else if(operation=="resolveCatalogueArt"){
             const auto items=payload.value("items");
             if((exploreArt ? lane!=(editorialArt ? "explore-art" : "explore-art-lastfm") : heroArt ? lane!="home-hero-art"
-                         : lane!="catalogue-art"||(value!="lastfm"&&value!="kworb"))
+                         : dockSongArtwork ? value!="kworb" : lane!="catalogue-art"||(value!="lastfm"&&value!="kworb"))
                 ||payload.size()!=1||items.metaType().id()!=QMetaType::QVariantList||items.toList().size()>12)return -1;
+            if(dockSongArtwork){
+                const auto cards=items.toList();
+                if(cards.isEmpty()||cards.size()>5)return -1;
+                QSet<QString> seen;
+                for(const auto &raw:cards){
+                    if(raw.metaType().id()!=QMetaType::QVariantMap)return -1;
+                    const auto card=raw.toMap();
+                    const auto id=card.value("id").toString().trimmed();
+                    const auto catalogueCard=card.value("catalogueCard"),cover=card.value("cover");
+                    if(id.isEmpty()||id.size()>300||seen.contains(id)||card.value("kind").toString()!="songs"
+                        ||catalogueCard.metaType().id()!=QMetaType::Bool||!catalogueCard.toBool()
+                        ||(cover.isValid()&&!cover.isNull()&&cover.metaType().id()!=QMetaType::QString)
+                        ||!cover.toString().isEmpty())return -1;
+                    seen.insert(id);
+                }
+            }
         }else if(lane.startsWith("catalogue-")||lane=="home-hero-art")return -1;
         const bool warming=operation=="mediaWarmup";
         if(warming!=(lane=="media-warmup")||(warming&&(!value.isEmpty()||!payload.isEmpty()||!reuseHelpers())))return -1;

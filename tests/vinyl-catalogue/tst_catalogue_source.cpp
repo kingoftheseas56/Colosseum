@@ -742,6 +742,59 @@ private slots:
         QCOMPARE(done.last()[2].toMap().value("trackId").toString(),QString("discover-track"));
         QCOMPARE(done.last()[2].toMap().value("videoId").toString(),QString("abcdefghijk"));
     }
+    void dockProviderRequestsStayIsolatedFromBrowse(){
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT),nullptr,128LL*1024*1024,{},dir.filePath("cache"));
+        QSignalSpy done(&provider,&VinylProvider::completed);
+
+        const QVariantMap chartPayload{{"catalogueSource","vinyl"},{"list","chartWeek"},{"genre","all"},
+            {"cursor",QVariantMap{}},{"pageSize",5.0}};
+        const int browseId=provider.requestPayload("browse","catalogueSearch","slow",{});
+        QVERIFY(browseId>0);
+        const int chartId=provider.requestPayload("dock-songs","browseCatalogue","songs",chartPayload);
+        QVERIFY(chartId>0);
+        auto oversizedChart=chartPayload;oversizedChart["pageSize"]=6.0;
+        QCOMPARE(provider.requestPayload("dock-songs","browseCatalogue","songs",oversizedChart),-1);
+        auto alteredChart=chartPayload;alteredChart["list"]="popular";
+        QCOMPARE(provider.requestPayload("dock-songs","browseCatalogue","songs",alteredChart),-1);
+        QCOMPARE(provider.requestPayload("browse","browseCatalogue","songs",chartPayload),-1);
+        QCOMPARE(provider.requestPayload("dock-songs","resolveCatalogueItem","song-1",{}),-1);
+
+        provider.cancel("browse");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(),1,10000);
+        QCOMPARE(done.last()[0].toString(),QString("dock-songs"));
+        QCOMPARE(done.last()[1].toInt(),chartId);
+        QVERIFY(done.last()[3].toString().isEmpty());
+
+        const QVariantMap chartCard{{"id","song-1"},{"kind","songs"},{"catalogueCard",true},
+            {"title","Track"},{"artist","Artist"}};
+        const QVariantList artItems{chartCard};
+        const int artId=provider.requestPayload("dock-song-art","resolveCatalogueArt","kworb",{{"items",artItems}});
+        QVERIFY(artId>0);
+        QCOMPARE(provider.requestPayload("dock-song-art","resolveCatalogueArt","lastfm",{{"items",artItems}}),-1);
+        auto coveredCard=chartCard;coveredCard["cover"]="already-has-art";
+        QCOMPARE(provider.requestPayload("dock-song-art","resolveCatalogueArt","kworb",{{"items",QVariantList{coveredCard}}}),-1);
+        auto albumCard=chartCard;albumCard["kind"]="albums";
+        QCOMPARE(provider.requestPayload("dock-song-art","resolveCatalogueArt","kworb",{{"items",QVariantList{albumCard}}}),-1);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(),2,10000);
+        QCOMPARE(done.last()[0].toString(),QString("dock-song-art"));
+        QCOMPARE(done.last()[1].toInt(),artId);
+        QVERIFY(done.last()[3].toString().isEmpty());
+
+        const QVariantMap resolvePayload{{"item",chartCard}};
+        QCOMPARE(provider.requestPayload("dock-song","resolveCatalogueItem","other-song",resolvePayload),-1);
+        auto albumSelection=chartCard;albumSelection["kind"]="albums";
+        QCOMPARE(provider.requestPayload("dock-song","resolveCatalogueItem","song-1",{{"item",albumSelection}}),-1);
+        const int selectedId=provider.requestPayload("dock-song","resolveCatalogueItem","song-1",resolvePayload);
+        QVERIFY(selectedId>0);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(),3,10000);
+        QCOMPARE(done.last()[0].toString(),QString("dock-song"));
+        QCOMPARE(done.last()[1].toInt(),selectedId);
+        QVERIFY(done.last()[3].toString().isEmpty());
+        const auto selected=done.last()[2].toMap();
+        QCOMPARE(selected.value("matched").toBool(),true);
+        QCOMPARE(selected.value("record").toMap().value("tracks").toList().size(),1);
+    }
     void searchPagesRegisterExactSourcesAndPlaylistContinuation(){
         QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
         VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT));VinylCatalogueSource source(&local,&provider,nullptr);

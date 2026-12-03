@@ -118,6 +118,10 @@ TestCase {
         tryCompare(runtime, "page", data.route);
         const bar = runtime.detailTitleBar;
         verify(bar && bar.visible);
+        compare(bar.height, 76);
+        compare(runtime.detailView.y, 0);
+        verify(runtime.fullWindowSurface);
+        compare(countVisible(runtime, ["vinylTopBar"]), 0);
         verify(waitForRendering(bar));
         const overflow = findChild(bar, "titleBarSystemMenu");
         verify(!overflow || !overflow.visible, "An overflow button must not replace the window controls");
@@ -153,6 +157,48 @@ TestCase {
             mouseClick(control);
             compare(windowActionSpy.count, 1, signal);
         }
+        runtime.width = host.width = 760;
+        runtime.height = host.height = 360;
+        compare(runtime.detailTitleBar, bar);
+        compare(bar.height, 56);
+        compare(runtime.detailView.y, 0);
+        compare(countVisible(runtime, ["titlePageBar"]), 1);
+        compare(countVisible(runtime, ["vinylTopBar"]), 0);
+        if (data.route === "song")
+            verifySearchReturnsToSongThenUniverse();
+    }
+    function verifySearchReturnsToSongThenUniverse() {
+        runtime.showLibrary();
+        const record = detailRecord();
+        const edition = runtime.session.normalize(record);
+        verify(runtime.session.appendRows(runtime.session.editionRows(edition), false));
+        runtime.externalDetailReturnDepth = runtime.routeStack.length;
+        runtime.showSong();
+        compare(runtime.detailBackLabel, "Universe");
+        windowActionSpy.target = runtime;
+        windowActionSpy.signalName = "externalDetailBackRequested";
+        windowActionSpy.clear();
+
+        runtime.enterDiscoverSearch(true, false);
+        tryVerify(() => runtime.searchPage !== null);
+        runtime.setQuery("Fixture song");
+        compare(countVisible(runtime, ["titlePageBar", "vinylTopBar"]), 0);
+        runtime.showSong();
+        compare(runtime.searchOpen, false);
+        compare(runtime.detailBackLabel, "Search");
+        verify(runtime.goBack());
+        tryCompare(runtime.searchPage, "query", "Fixture song");
+        runtime.searchPage.backRequested();
+        compare(runtime.searchOpen, false);
+        compare(runtime.page, "song");
+        compare(runtime.detailBackLabel, "Universe");
+        compare(windowActionSpy.count, 0);
+        mouseClick(runtime.detailTitleBar.backItem);
+        compare(windowActionSpy.count, 1);
+        compare(runtime.page, "library");
+        compare(runtime.externalDetailReturnDepth, -1);
+        compare(runtime.goBack(), false);
+        compare(windowActionSpy.count, 1);
     }
     function test_albumLoadsSilentlyAndFailureLeavesTheRouteAlone() {
         const source = prepareDetailRuntime();

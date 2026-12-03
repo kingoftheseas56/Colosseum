@@ -106,7 +106,10 @@ Item {
             provider: "Tankorent", text: artist + " " + title,
             fallback: base && base !== title ? artist + " " + base : ""
         });
-        albumSources.item.focusReturnItem = invoker;
+        // A touch or click returns to the album without drawing a keyboard ring.
+        // Keyboard activation still returns to the same action.
+        albumSources.item.focusReturnItem = invoker && invoker.activationFocusReason === Qt.MouseFocusReason
+            ? detailView : invoker;
     }
     function importNextDownloadedAlbum() {
         if (!canEnterVinyl || importing || session.pendingImportCeremony || !pendingAlbumImports.length) return;
@@ -164,7 +167,8 @@ Item {
     property var searchSnapshot: null
     property var searchOriginCatalogue: null
     readonly property var searchPage: searchLayer.item
-    readonly property real footerLeft: Math.max(theme.margin, shellDockRight > 0 ? shellDockRight + 12 : 0)
+    readonly property real footerMargin: compactPlayerLayout ? 12 : theme.margin
+    readonly property real footerLeft: Math.max(footerMargin, shellDockRight > 0 ? shellDockRight + 12 : 0)
     property bool hudOpen: false
     property string lastHudPlaybackOccurrence: ""
     readonly property var hudPendingSong: pendingDiscoverItem && pendingDiscoverItem.fromExplore
@@ -207,8 +211,8 @@ Item {
     // The song/video viewport and status row still reserve space above the player.
     readonly property bool statusRowShown: cancelImport.visible
         || retry.visible || catalogueRetry.visible || radioRetry.visible
-    readonly property real playerBottomMargin: 18
-    readonly property real playerContentGap: videoDisplayed || !statusRowShown ? 14 : 54
+    readonly property real playerBottomMargin: compactPlayerLayout ? 8 : 18
+    readonly property real playerContentGap: videoDisplayed || !statusRowShown ? (compactPlayerLayout ? 8 : 14) : 54
     readonly property real contentBottom: !hudAtShell && bar.visible
         ? bar.y - playerContentGap
         : height - Math.max(62, shellDockBottomExtent)
@@ -222,6 +226,10 @@ Item {
     readonly property Item detailView: openingAlbum || page === "album" ? album
         : page === "artist" ? artist : page === "song" ? song : page === "mix" ? homeMix : null
     readonly property bool fullWindowDetail: fullWindowDetails && canEnterVinyl && !!detailView
+    readonly property bool fullWindowSurface: fullWindowDetails && (fullWindowDetail || searchOpen || videoFullscreen)
+    readonly property bool shortLandscape: width > height && height <= 480
+    readonly property bool compactPlayerLayout: fullWindowDetail && page === "song" && shortLandscape
+        && !searchOpen && !videoFullscreen
     readonly property Item detailTitleBar: detailView === album ? albumTitle : detailView === artist ? artistTitle
         : detailView === song ? songTitle : detailView === homeMix ? mixTitle : null
     readonly property string detailBackLabel: {
@@ -453,12 +461,13 @@ Item {
     }
     function closeSearch() {
         if(!searchOpen) return;
+        root.cancelDiscoverItem();
         if(searchLayer.item) searchLayer.item.commitCurrentQuery();
         if(session.browsing && session.browseOperation==="album") {
             session.cancelBrowse();pendingAlbumRoute=null;
         }
         if(!artistSearchOpen && searchOriginCatalogue) session.restoreCatalogue(searchOriginCatalogue);
-        searchOpen=false;artistSearchOpen=false;searchSnapshot=null;
+        searchOpen=false;artistSearchOpen=false;searchSnapshot=null;searchOriginCatalogue=null;
         Qt.callLater(root.parkFocus);
     }
     function submitSearch() {
@@ -475,9 +484,13 @@ Item {
         if(artistSearchOpen) {worldData.togglePickerArtist(item);return;}
         if(!root.canEnterVinyl){root.resetUnavailableSession();return;}
         searchSnapshot=searchLayer.item.captureState();
-        if(item.kind==="songs" && item.record)
-            showBrowseSong(item.record,item.trackIndex);
-        else activateItem(item);
+        if (item.kind === "songs" && item.record) {
+            showBrowseSong(item.record, item.trackIndex, item.editionId);
+            if (!browseSong.isCurrent && browseSong.playingTrack.available !== false)
+                browseSong.play();
+        } else {
+            activateItem(item);
+        }
     }
     // A destination starts at a silent focus origin, as in Main's keyboard ignition.
     // Tab still enters the shared focus chain; opening a page never selects Back/Play.
@@ -632,8 +645,9 @@ Item {
     function showSong() {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         if(session.playingIndex<0) return;
+        if(searchOpen && searchPage) searchSnapshot=searchPage.captureState();
         session.cancelBrowse();
-        if(page!=="song" || browsingSong) pushRoute();
+        if(page!=="song" || browsingSong || searchOpen) pushRoute();
         searchOpen=false;artistSearchOpen=false;
         browsingSong=false;page="song";
         Qt.callLater(root.parkFocus);
@@ -905,7 +919,10 @@ Item {
     }
     function goBack() {
         if (albumSourcesOpen) return albumSources.item.requestEscape();
-        if(pendingDiscoverItem) {root.cancelDiscoverItem();return true;}
+        if (pendingDiscoverItem && !searchOpen) {
+            root.cancelDiscoverItem();
+            return true;
+        }
         root.cancelPendingVideoOpen(true);
         if (videoFullscreen && !(universeClipActive && externalDetailReturnOnBack)) {leaveVideo();return true;}
         if (openingAlbum) {
@@ -1226,7 +1243,7 @@ Item {
     VinylBackdrop {id:vinylBackdrop;anchors.fill:parent;visible:root.detailBackdrop || !root.browseBackdrop;source:root.openingAlbum ? "" : root.page==="song" ? song.pageData.playingEdition.cover : root.page==="album" ? session.shownEdition.cover : ""}
     TopBar {
         id:top;objectName:root.browsingShell ? "" : "vinylTopBar"
-        visible: !root.browsingShell && !root.fullWindowDetail && !root.videoFullscreen
+        visible: !root.browsingShell && !root.fullWindowDetail && !root.videoFullscreen && !root.searchOpen
         anchors {left:parent.left;right:parent.right;top:parent.top;margins:theme.margin}
         backdrop:root.chromeBackdrop;activeMedium:"Vinyl";lifecycleActive:root.lifecycleActive
         onAccountClicked:(anchorRight,anchorBottom)=>root.accountClicked(anchorRight,anchorBottom)
@@ -1240,7 +1257,7 @@ Item {
     // otherwise stack after the player and intercept its pointer controls.
     Item { id: browseLayer; anchors.fill: parent }
     Binding { target: root.browseShell; property: "parent"; value: browseLayer; when: root.browseShell !== null }
-    Binding { target: root.browseShell; property: "visible"; value: root.browsingShell; when: root.browseShell !== null }
+    Binding { target: root.browseShell; property: "visible"; value: root.browsingShell && !root.searchOpen; when: root.browseShell !== null }
     Binding { target: root.browseShell; property: "lifecycleActive"; value: root.lifecycleActive && root.browsingShell && !root.searchOpen; when: root.browseShell !== null }
     Binding { target: root.browseShell; property: "medium"; value: root.medium; when: root.browseShell !== null }
     Binding { target: root.browseShell; property: "backdrop"; value: root.chromeBackdrop; when: root.browseShell !== null }
@@ -1283,7 +1300,7 @@ Item {
         sourceComponent: VinylSearchPage {
             session:root.session;worldData:root.worldData;backdrop:root.browseBackdrop
             artistPicker:root.artistSearchOpen;initialState:root.searchSnapshot
-            onBackRequested:root.closeSearch()
+            onBackRequested:root.goBack()
             onItemRequested:item=>root.activateSearchItem(item)
             onMinimizeRequested:root.minimizeClicked()
             onFullscreenRequested:root.fullscreenClicked()
@@ -1307,6 +1324,7 @@ Item {
     component DetailBar: TitlePageBar {
         objectName: visible ? "titlePageBar" : ""
         width: root.width
+        height: root.shortLandscape ? 56 : 76
         z: 40
         inlineWindowControls: true
         visible: root.fullWindowDetail && !root.videoFullscreen && (!root.searchOpen || root.openingAlbum)
@@ -1484,7 +1502,7 @@ Item {
         parent: root.hudAtShell ? root.shellHudHost : root
         x: root.footerLeft
         y: parent.height - height - root.playerBottomMargin
-        width: Math.max(0, parent.width - x - theme.margin)
+        width: Math.max(0, parent.width - x - root.footerMargin)
         readonly property int transitionDuration: 140
         property real dockProgress: root.hudOpen ? 0 : 1
         property point dockTarget: Qt.point(0, 0)

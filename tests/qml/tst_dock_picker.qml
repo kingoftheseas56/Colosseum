@@ -26,6 +26,20 @@ Item {
     App.DockPickerCatalog { id: catalogue }
     Component { id: catalogueComponent; App.DockPickerCatalog {} }
     Component {
+        id: vinylSourceComponent
+        QtObject {
+            property int serial: 0
+            property var requests: []
+            signal completed(string lane, int requestId, var data, string error)
+            function requestPayload(lane, operation, value, payload) {
+                const requestId = ++serial
+                requests = requests.concat([{ lane: lane, operation: operation, value: value,
+                                              payload: payload, id: requestId }])
+                return requestId
+            }
+        }
+    }
+    Component {
         id: taskbarComponent
         App.Taskbar {
             pickerScene: scene
@@ -233,6 +247,62 @@ Item {
             state.active = true
             bar.open = true
             tryVerify(() => state.picks.universes && state.picks.universes.length > 1)
+        }
+
+        function test_songChartArtworkAndSelectionUseDedicatedLanes() {
+            const source = createTemporaryObject(vinylSourceComponent, root)
+            const state = createTemporaryObject(catalogueComponent, root, { vinylSourceOverride: source })
+            verify(source !== null && state !== null)
+            state.active = true
+            state.refreshStep = 7
+            state.updateSongs()
+
+            compare(source.requests.length, 1)
+            const chartRequest = source.requests[0]
+            compare(chartRequest.lane, "dock-songs")
+            compare(chartRequest.operation, "browseCatalogue")
+            compare(chartRequest.value, "songs")
+            compare(chartRequest.payload.catalogueSource, "vinyl")
+            compare(chartRequest.payload.list, "chartWeek")
+            compare(chartRequest.payload.genre, "all")
+            compare(chartRequest.payload.pageSize, 5)
+
+            source.completed("browse", chartRequest.id, { items: [{ id: "wrong-lane" }] }, "")
+            compare(state.songItems.length, 0)
+            const chartItems = [
+                { id: "album-card", kind: "albums", catalogueCard: true, title: "Album", artist: "Artist" },
+                { id: "song-1", kind: "songs", catalogueCard: true, title: "First", artist: "Artist",
+                  cover: Qt.resolvedUrl("../../assets/wallpaper/sagas/dune.jpg") },
+                { id: "song-2", kind: "songs", catalogueCard: true, title: "Second", artist: "Artist" },
+                { id: "song-3", kind: "songs", catalogueCard: true, title: "Third", artist: "Artist" },
+                { id: "song-4", kind: "songs", catalogueCard: true, title: "Fourth", artist: "Artist" },
+                { id: "song-5", kind: "songs", catalogueCard: true, title: "Fifth", artist: "Artist" },
+                { id: "song-6", kind: "songs", catalogueCard: true, title: "Sixth", artist: "Artist" }
+            ]
+            source.completed("dock-songs", chartRequest.id, { items: chartItems }, "")
+            compare(state.songItems.map(item => item.id), ["song-1", "song-2", "song-3", "song-4", "song-5"])
+            compare(state.picks.songs.length, 5)
+            compare(source.requests.length, 2)
+            const artRequest = source.requests[1]
+            compare(artRequest.lane, "dock-song-art")
+            compare(artRequest.operation, "resolveCatalogueArt")
+            compare(artRequest.value, "kworb")
+            compare(artRequest.payload.items.map(item => item.id), ["song-2", "song-3", "song-4", "song-5"])
+
+            source.completed("dock-song-art", artRequest.id,
+                             { covers: { "song-2": Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg") } }, "")
+            compare(state.picks.songs.map(item => item.id), ["song-1", "song-2", "song-3", "song-4", "song-5"])
+            compare(state.picks.songs[1].cover, Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg"))
+
+            bar.pickerPicks = state.picks
+            bar.pickerReducedMotion = true
+            bar.open = true
+            const picker = findChild(bar, "dockPicker")
+            verify(waitForRendering(picker))
+            picker.selectDeckPage(1)
+            mouseClick(findChild(picker, "dockPickCard_songs"))
+            compare(picks.signalArguments[0][0], "songs")
+            compare(picks.signalArguments[0][1].id, "song-1")
         }
 
         function test_universesPreferColourAndTributesUseInstalledRoster() {
