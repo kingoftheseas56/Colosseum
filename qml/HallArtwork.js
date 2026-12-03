@@ -37,7 +37,10 @@ const publishedAssets = {
         "spine.webp": "177f3315a159ecd9b2c9f1261e33772555ae80f155157bee43f0e22517a11e75.webp"
     },
     "the-witcher": {
-        "spine.webp": "bd09a5f4c3d9f50f21881f812ab9ccc82daa4b63bb3d64e62587cc0bfbba021b.webp"
+        "saga-board.webp": "f0c3b4e46645c489f82cab6dbea9569027071dd2a0c7e9b6047dff24d62c67cd.webp",
+        "saga-left.webp": "d60c49f8146fd45f299813cf3f7c29e457af4c1d2db9711416c2b5fe8abdc8fb.webp",
+        "saga-title.webp": "31dc636cbb2f94a3ef261aed1e4c615eba5d2ac125c64dcfcda19963fef68bd7.webp",
+        "saga-emblem.webp": "379d52e0550bc0dabc8527adee4a7ebd6f784a03b2a8f98035d4ed25bfac2888.webp"
     },
     "wizarding-world": {
         "field.webp": "5276632f3218daf78e199fbfd1dedf176dfd548c5a1de88f82f4823c1f3ddf7a.webp",

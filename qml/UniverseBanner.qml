@@ -157,17 +157,7 @@ Item {
             color: "#e8d7ad"
         }
     }
-    Component {
-        id: witcherSpine
-        PrintedHallSpine {
-            objectName: "witcherHallArt"
-            compact: bar.compact
-            artworkUrls: bar.artworkUrls
-            assetKey: "assets/universes/hall/the-witcher/spine.webp"
-            sourcePixelWidth: 1680
-            color: "#391513"
-        }
-    }
+    Component { id: witcherSpine; TheWitcherHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component {
         id: wizardingWorldSpine
         HallPrintLayout {
