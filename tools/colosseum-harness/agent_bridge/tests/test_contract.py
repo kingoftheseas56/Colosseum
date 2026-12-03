@@ -67,6 +67,7 @@ def test_lists_exact_tools_and_required_optional_arguments() -> None:
     tools = {tool.name: tool for tool in listed.tools}
     assert set(tools) == {
         "colosseum_status",
+        "colosseum_doctor",
         "colosseum_inspect",
         "colosseum_context_for_task",
         "colosseum_test",
@@ -352,7 +353,7 @@ def test_stdio_server_starts_calls_and_stops_cleanly() -> None:
             return listed, result
 
     listed, result = run(scenario())
-    assert len(listed.tools) == 7
+    assert len(listed.tools) == 8
     assert result.is_error is False
     assert result.structured_content is not None
     assert result.structured_content["command"] == "status"

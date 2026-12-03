@@ -5,6 +5,13 @@
       "args": [
         "native/tools/lanista-mcp/server.py"
       ]
+    },
+    "colosseum-harness": {
+      "command": "python",
+      "args": [
+        "-c",
+        "import os,runpy; from pathlib import Path; d=Path(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('GEMINI_PROJECT_DIR') or Path.cwd()).resolve(); p=next(p for p in (d,*d.parents) if (p/'tools/colosseum-harness/start_bridge.py').is_file()); runpy.run_path(str(p/'tools/colosseum-harness/start_bridge.py'),run_name='__main__')"
+      ]
     }
   }
 }

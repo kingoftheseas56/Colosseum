@@ -1,0 +1,60 @@
+name: Colosseum Harness
+on:
+  pull_request:
+    paths:
+      - 'tools/colosseum-harness/**'
+      - '.github/workflows/colosseum-harness.yml'
+      - '.mcp.json'
+      - '.codex/**'
+      - '.cursor/**'
+      - '.claude/settings.json'
+      - '.gemini/**'
+      - 'harness'
+      - 'harness.py'
+      - 'harness.cmd'
+  push:
+    paths:
+      - 'tools/colosseum-harness/**'
+      - '.github/workflows/colosseum-harness.yml'
+      - '.mcp.json'
+      - '.codex/**'
+      - '.cursor/**'
+      - '.claude/settings.json'
+      - '.gemini/**'
+      - 'harness'
+      - 'harness.py'
+      - 'harness.cmd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  map-freshness:
+    name: Harness map freshness
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: python tools/colosseum-harness/check_freshness.py
+  agent-contracts:
+    name: Harness agent contracts
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: python -B tools/colosseum-harness/tests/test_session_edit_gate.py
+      - run: python -B tools/colosseum-harness/tests/test_clients.py
+      - run: python -B tools/colosseum-harness/tests/test_verification_evidence.py

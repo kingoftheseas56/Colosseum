@@ -1,0 +1,7 @@
+---
+description: Colosseum source routing, consultation and evidence
+alwaysApply: true
+---
+Read and follow the repository root AGENTS.md before engineering work.
+Use the Colosseum Harness for task context before editing. The startup hook
+supplies the client-specific session ID and exact consultation command.

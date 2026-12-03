@@ -3,7 +3,7 @@
   "source": "generated from MCPServer registration",
   "tools": [
     {
-      "description": "Return bounded fresh Colosseum context for one engineering task.",
+      "description": "Return bounded context; an optional local session records consultation.",
       "inputSchema": {
         "properties": {
           "domain": {
@@ -33,6 +33,18 @@
             "default": null,
             "title": "Paths"
           },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Session"
+          },
           "task": {
             "title": "Task",
             "type": "string"
@@ -48,6 +60,20 @@
       "outputSchema": {
         "additionalProperties": true,
         "title": "colosseum_context_for_taskDictOutput",
+        "type": "object"
+      }
+    },
+    {
+      "description": "Report portable capability tiers and actionable setup or freshness gaps.",
+      "inputSchema": {
+        "properties": {},
+        "title": "colosseum_doctorArguments",
+        "type": "object"
+      },
+      "name": "colosseum_doctor",
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "colosseum_doctorDictOutput",
         "type": "object"
       }
     },
@@ -74,7 +100,7 @@
       }
     },
     {
-      "description": "Resolve or run one existing Colosseum journey.",
+      "description": "Resolve or run a journey. HTTP always forces dry-run.",
       "inputSchema": {
         "properties": {
           "dry_run": {
@@ -129,7 +155,7 @@
       }
     },
     {
-      "description": "Resolve or run an existing Colosseum test surface.",
+      "description": "Resolve or run a test surface. HTTP always forces dry-run.",
       "inputSchema": {
         "properties": {
           "dry_run": {
@@ -156,7 +182,7 @@
       }
     },
     {
-      "description": "Propose or run the Colosseum verification surface chosen by the harness.",
+      "description": "Plan or run scoped verification. HTTP always forces dry-run.",
       "inputSchema": {
         "properties": {
           "dry_run": {

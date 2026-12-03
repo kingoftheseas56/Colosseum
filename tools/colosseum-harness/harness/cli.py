@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("status", parents=[common], add_help=True)
+    sub.add_parser("doctor", parents=[common], add_help=True)
+    guard = sub.add_parser("edit-check", parents=[common], add_help=True)
+    guard.add_argument("--session", required=True)
+    guard.add_argument("--files", nargs="*", default=[])
+    complete = sub.add_parser("completion", parents=[common], add_help=True)
+    complete.add_argument("--run-id", required=True)
     inspect_p = sub.add_parser("inspect", parents=[common], add_help=True)
     inspect_p.add_argument("target")
 
@@ -40,6 +46,9 @@ def build_parser() -> argparse.ArgumentParser:
     context_p.add_argument("--path", dest="paths", action="append")
     context_p.add_argument("--domain")
     context_p.add_argument("--record-run", action="store_true")
+    context_p.add_argument("--session")
+    context_p.add_argument("--read-only", action="store_true")
+    context_p.add_argument("--evidence-level", choices=("static", "runtime"), default="runtime")
     context_p.add_argument(
         "--journey",
         dest="journey",
@@ -121,12 +130,25 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
         return
 
     print(f"{command}: OK")
-    if command == "status":
+    if command == "edit-check":
+        print(f"{data.get('status')}: {data.get('reason')}")
+        print(f"allowed: {data.get('allowed')} (fail-open: {data.get('failOpen')})")
+    elif command == "doctor":
+        print(f"map: {data.get('map', {}).get('state')}")
+        print(f"configured tests: {data.get('tests', {}).get('configuredCount', 0)}")
+        for action in data.get("nextActions", []):
+            print(f"next: {action}")
+    elif command == "completion":
+        print(f"completionReady: {data.get('completionReady')}")
+        print(f"level: {data.get('completionLevel')}")
+        for blocker in data.get("completionBlockers", []):
+            print(f"blocker: {blocker.get('code')}")
+    elif command == "status":
         print(f"repo: {repo.get('root')}")
         print(f"branch: {repo.get('branch')}")
         print(f"head: {repo.get('head')}")
         dirty = repo.get("dirty", [])
-        print(f"dirty: {len(dirty)}")
+        print(f"dirty: {len(dirty)}" if repo.get("dirtyKnown", True) else "dirty: unknown (source archive; use explicit paths)")
         for row in dirty:
             print(f"  {row}")
     elif command == "inspect":

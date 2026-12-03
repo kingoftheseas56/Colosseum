@@ -3249,7 +3249,8 @@
         "qml/OnePieceUniversePage.qml",
         "qml/CosmereUniversePage.qml",
         "qml/ShelvesUniversePage.qml",
-        "qml/SagaUniversePage.qml"
+        "qml/SagaUniversePage.qml",
+        "qml/UniversesSection.qml"
       ],
       "entry_points": [
         "qml/Main.qml",
@@ -3264,18 +3265,18 @@
           "provenance": [
             {
               "path": "qml/Main.qml",
-              "contains": "function openRosterUniverse(entry, pickerIntent)"
+              "contains": "function openRosterUniverse(entry, pickerIntent"
             }
           ]
         },
         {
-          "name": "UniversesWorld",
-          "path": "qml/UniversesWorld.qml",
+          "name": "UniversesSection (Hall of Universes)",
+          "path": "qml/UniversesSection.qml",
           "confidence": "observed",
           "responsibility": "WorldPage with Tribute carousel and searchable Hall spine ledger; title aliases, hover/focus and click routing, shelves poster warming.",
           "provenance": [
             {
-              "path": "qml/UniversesWorld.qml",
+              "path": "qml/UniversesSection.qml",
               "contains": "readonly property var hallSpines:"
             }
           ]
@@ -4762,7 +4763,8 @@
         "qml/WorldPage.qml",
         "qml/HomeFeedbackActions.qml",
         "qml/ContinueRow.qml",
-        "qml/ContinueTile.qml"
+        "qml/ContinueTile.qml",
+        "qml/HomeWidgetCarousel.qml"
       ],
       "entry_points": [
         "qml/Main.qml",
@@ -4777,7 +4779,7 @@
           "provenance": [
             {
               "path": "qml/Main.qml",
-              "contains": "function homeIntroWidgetEntries()"
+              "contains": "HomeWidgetCarousel {"
             }
           ]
         },
@@ -4851,7 +4853,8 @@
         "qml/Bookshelf.qml",
         "qml/TheatreStrip.qml",
         "qml/ReadingDesk.qml",
-        "qml/vinyl/VinylHomeWidget.qml"
+        "qml/vinyl/VinylHomeWidget.qml",
+        "qml/HomeWidgetCarousel.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
@@ -7936,9 +7939,9 @@
       ],
       "host": {
         "path": "qml/Main.qml",
-        "anchor": "\"Bookshelf.qml\"",
+        "anchor": "HomeWidgetCarousel {",
         "route": "direct",
-        "note": "Main homeBookshelfLoader supplies Catalog.topManga/topComics and opens Tankoban on title or cover click; not a standalone Biblio route."
+        "note": "Bookshelf is one of the Home widget carousel slides (qml/HomeWidgetCarousel.qml); opens Tankoban on title or cover click."
       },
       "related_files": [
         "qml/CatalogueVisualMetrics.js",
@@ -12112,14 +12115,14 @@
           ]
         },
         {
-          "name": "Main.qml",
-          "path": "qml/Main.qml",
+          "name": "Home widget carousel",
+          "path": "qml/HomeWidgetCarousel.qml",
           "confidence": "observed",
           "responsibility": "Loads the Home intro widget through the deferred home Theatre strip loader.",
           "provenance": [
             {
-              "path": "qml/Main.qml",
-              "contains": "{ loader: homeTheatreStripLoader, source: \"TheatreStrip.qml\" }"
+              "path": "qml/HomeWidgetCarousel.qml",
+              "contains": "TheatreStrip {"
             }
           ]
         }

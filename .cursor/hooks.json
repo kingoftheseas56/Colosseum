@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "python tools/colosseum-harness/agent-hook.py --client cursor",
+        "timeout": 15
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "python tools/colosseum-harness/agent-hook.py --client cursor",
+        "matcher": ".*",
+        "timeout": 15,
+        "failClosed": false
+      }
+    ]
+  }
+}

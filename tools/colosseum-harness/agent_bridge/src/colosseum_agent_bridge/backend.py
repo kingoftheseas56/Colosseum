@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
@@ -9,7 +10,7 @@ from typing import Any, Mapping, Protocol, Sequence
 JsonObject = dict[str, Any]
 
 ALLOWED_OPERATIONS = frozenset(
-    {"status", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
+    {"status", "doctor", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
 )
 
 
@@ -30,6 +31,7 @@ class JsonCliBackend:
 
     command_prefix: tuple[str, ...]
     timeout_seconds: float = 120.0
+    read_only: bool = False
 
     async def call(
         self, operation: str, arguments: Sequence[str] = ()
@@ -38,12 +40,20 @@ class JsonCliBackend:
             raise BackendError(f"unsupported Colosseum operation: {operation}")
         if not self.command_prefix:
             raise BackendError("Colosseum harness command is not configured")
-        if self.timeout_seconds <= 0:
+        if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
             raise BackendError("backend timeout must be greater than zero")
 
+        if self.read_only:
+            arguments = read_only_arguments(operation, arguments)
         argv = (*self.command_prefix, operation, *arguments, "--json")
+        child_env = os.environ.copy()
+        if self.read_only:
+            child_env["PYTHONDONTWRITEBYTECODE"] = "1"
+            child_env["COLOSSEUM_HARNESS_READ_ONLY"] = "1"
+            child_env["GIT_OPTIONAL_LOCKS"] = "0"
         process = await asyncio.create_subprocess_exec(
             *argv,
+            env=child_env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -58,6 +68,12 @@ class JsonCliBackend:
             raise BackendError(
                 f"Colosseum harness timed out after {self.timeout_seconds:g}s"
             ) from exc
+
+        except asyncio.CancelledError:
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+            raise
 
         stdout_text = stdout.decode("utf-8", errors="replace").strip()
         stderr_text = stderr.decode("utf-8", errors="replace").strip()
@@ -120,7 +136,7 @@ def timeout_from_env(
         raise BackendError(
             "COLOSSEUM_HARNESS_TIMEOUT_SECONDS must be numeric"
         ) from exc
-    if timeout <= 0:
+    if not math.isfinite(timeout) or timeout <= 0:
         raise BackendError(
             "COLOSSEUM_HARNESS_TIMEOUT_SECONDS must be greater than zero"
         )
@@ -145,3 +161,71 @@ def _failure_detail(
     if payload is not None:
         return json.dumps(payload, ensure_ascii=False, sort_keys=True)
     return stderr_text or stdout_text or "<no output>"
+
+
+def require_value(value: str, label: str) -> str:
+    """Prevent caller-provided values from becoming CLI options."""
+    if not isinstance(value, str) or not value.strip():
+        raise BackendError(f"{label} must not be empty")
+    if len(value) > 16384 or "\x00" in value:
+        raise BackendError(f"{label} is too long or contains a NUL character")
+    if value.lstrip().startswith("-"):
+        raise BackendError(f"{label} must be a value, not a CLI option")
+    return value
+
+
+def read_only_arguments(operation: str, arguments: Sequence[str]) -> tuple[str, ...]:
+    """Enforce an allowlist independently of MCP annotations."""
+    args = list(arguments)
+    if len(args) > 130 or not all(isinstance(item, str) for item in args):
+        raise BackendError("invalid read-only argument list")
+    if operation in ("status", "doctor", "journeys"):
+        if args:
+            raise BackendError(f"{operation} takes no arguments")
+        return ()
+    if operation == "inspect":
+        if len(args) != 1:
+            raise BackendError("inspect requires exactly one target")
+        return (require_value(args[0], "target"),)
+    if operation in ("test", "journey"):
+        if not args or any(flag not in ("--dry-run", "--run") for flag in args[1:]):
+            raise BackendError(f"invalid read-only {operation} arguments")
+        return (require_value(args[0], "selector"), "--dry-run")
+    if operation not in ("context-for-task", "verify"):
+        raise BackendError(f"operation is unavailable in read-only mode: {operation}")
+    output: list[str] = []
+    if operation == "context-for-task":
+        if not args:
+            raise BackendError("context-for-task requires a task")
+        output.append(require_value(args.pop(0), "task"))
+    index = 0
+    allowed_pairs = {"--path", "--domain"} if operation == "context-for-task" else {"--path"}
+    while index < len(args):
+        flag = args[index]
+        if flag in allowed_pairs and index + 1 < len(args):
+            output.extend((flag, require_value(args[index + 1], flag)))
+            index += 2
+        elif operation == "verify" and flag in ("--run", "--dry-run"):
+            index += 1
+        elif operation == "context-for-task" and flag == "--read-only":
+            index += 1
+        else:
+            raise BackendError(f"argument unavailable in read-only mode: {flag}")
+    output.append("--read-only" if operation == "context-for-task" else "--dry-run")
+    return tuple(output)
+
+
+@dataclass(frozen=True, slots=True)
+class ReadOnlyBackend:
+    backend: HarnessBackend
+
+    async def call(self, operation: str, arguments: Sequence[str] = ()) -> JsonObject:
+        return await self.backend.call(operation, read_only_arguments(operation, arguments))
+
+
+def require_session(value: str) -> str:
+    """A short opaque client session identifier, safe in hooks and receipts."""
+    require_value(value, "session")
+    if len(value) > 256 or any(ord(character) < 32 or ord(character) == 127 for character in value):
+        raise BackendError("session must be at most 256 characters and contain no control characters")
+    return value

@@ -1,0 +1,88 @@
+# Harness clients
+
+The standard-library CLI works immediately with Python 3.11+. MCP is optional: it needs the
+pinned bridge dependencies, installed once into this checkout with:
+
+```sh
+python tools/colosseum-harness/start_bridge.py --install
+python tools/colosseum-harness/start_bridge.py --check
+```
+
+This creates `agent_bridge/.venv`, never a global Python installation. No `uv` is required.
+The default launcher does not install packages. Package installation is an explicit networked
+setup step. Use `python3` instead of `python` if that is your interpreter's name; update the
+`command` values in your client's project configuration to match. A portable Python program
+cannot supply a missing operating-system command alias.
+
+## Discovery and actual client formats
+
+| Client | Shared project files | Load and trust boundary |
+| --- | --- | --- |
+| Claude Code | `.mcp.json`, `.claude/settings.json`, `CLAUDE.md` | Project MCP discovery and hook loading; follow workspace/server approval prompts. |
+| Codex local | `.codex/config.toml`, `.codex/hooks.json`, `AGENTS.md` | Project config must be trusted; inspect and trust exact hook definitions in `/hooks`. |
+| Cursor Agent | `.cursor/mcp.json`, `.cursor/hooks.json`, `.cursor/rules/harness.mdc` | Workspace MCP/hook discovery; tool approval remains the client's normal policy. |
+| Gemini CLI | `.gemini/settings.json`, `GEMINI.md` | Project settings and fingerprinted project hooks; review trust prompts. |
+| ChatGPT | Optional loopback Streamable HTTP through Secure MCP Tunnel | A connector is user-created; repository files cannot auto-install a ChatGPT connector. |
+
+The root MCP configuration preserves Lanista. Only the Harness is added in the new client
+configs. MCP setup does not enable broad tool approval, bypass permissions, store credentials,
+change user/global config, or start Colosseum.
+
+The JSON clients use `mcpServers`; Codex uses `[mcp_servers.colosseum-harness]` in TOML.
+Cursor expands `${workspaceFolder}` in the server path. The other registrations resolve the
+launcher from the client project directory or an ancestor of the client's working directory.
+Hooks do the same, so starting in a nested source folder does not depend on a hardcoded checkout path.
+The Python launcher resolves root and map paths explicitly and runs with that root as its cwd.
+
+## Consultation gate
+
+A startup hook explains the first command and supplies a session such as `codex:<session-id>`.
+Before edits, `agent-hook.py` calls local `edit-check` with that identity and any file paths it
+can extract. Claude/Codex use `PreToolUse`, Cursor `preToolUse`, Gemini `BeforeTool`.
+Each response uses the client's documented decision schema. An allow does not skip the
+client's ordinary approval system.
+
+Known read/search tools remain available for discovery. Edit, patch, notebook, shell, and
+unknown tools require consultation. Shell handling is deliberately conservative: before a
+consultation, it permits a single direct Harness query, with no shell operators, substitutions,
+redirections, or global path overrides. It does not attempt to prove arbitrary shell code safe.
+The denied call includes an exact recovery command, including the current session and known files.
+
+Errors, malformed payloads, missing session identity, invalid gate output, and gate timeouts
+warn and fail open. The application is unaffected. Healthy routing plus a missing/out-of-scope
+consultation denies the supported tool call. Session-start advice is not itself consultation.
+
+### Enforcement limits
+
+This is a cooperative client guardrail, not filesystem access control. A user can disable a
+project hook, an old client can ignore it, and external programs can write files. Codex explicitly
+documents that continued input to an already-open `write_stdin` session is not re-hooked and some
+hosted/specialized paths bypass local hooks. Cursor Tab edits have no pre-edit hook; this
+configuration targets Agent operations. Unknown or legacy clients must follow `AGENTS.md`
+and use the CLI. ChatGPT's read-only connector cannot unlock a local editor session.
+
+## Verification boundary
+
+`tests/test_clients.py` exercises the adapters, denial, read access, shell escape rejection,
+patch paths, fail-open behavior, config parsing, and launcher environment without making network
+calls. These are process/format contracts, not a claim that every client was launched or that
+a remote connector was installed. Check native clients after their workspace trust is granted.
+
+## Primary references
+
+Formats checked 2026-12-03. Client versions can change the available hook surface.
+
+- Claude hooks: https://code.claude.com/docs/en/hooks
+- Claude MCP: https://code.claude.com/docs/en/mcp
+- Codex configuration: https://developers.openai.com/codex/config-reference/
+- Codex hooks and documented coverage limits: https://developers.openai.com/codex/hooks/
+- Cursor project hooks: https://cursor.com/docs/agent/hooks
+- Cursor MCP interpolation: https://cursor.com/docs/context/mcp
+- Gemini hooks: https://geminicli.com/docs/hooks/reference/
+- Gemini MCP: https://geminicli.com/docs/tools/mcp-server/
+
+At verification time the Cursor URLs redirected to the vendor's `docs.grok.com` Agents Window
+documentation, which still specifies the `.cursor/` files. The OpenAI URLs redirected to
+`learn.chatgpt.com`. The links above preserve the client-specific entry points.
+
+For the dedicated read-only ChatGPT connection, follow [agent_bridge/HTTP.md](agent_bridge/HTTP.md).

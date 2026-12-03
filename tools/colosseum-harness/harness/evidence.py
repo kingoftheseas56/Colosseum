@@ -80,7 +80,9 @@ def _persisted_execution_result(result: dict[str, Any]) -> dict[str, Any]:
             "mode",
             "selectedTests",
             "argv",
-            "exitCode",
+            "exitCode", "dryRun", "executed", "status", "sourceStable",
+            "runId", "snapshotId", "startedAt", "durationSeconds",
+            "inputSource", "evidenceFiles", "testCounts", "error", "executionArgv",
         )
         if key in result
     }
@@ -99,6 +101,128 @@ def _completion_blocker(code: str, message: str, **details: Any) -> dict[str, An
     if details:
         blocker["details"] = details
     return blocker
+
+
+
+def _snapshot_blockers(receipt: dict[str, Any]) -> list[dict[str, Any]]:
+    snapshot = receipt.get("verificationSnapshot")
+    if not isinstance(snapshot, dict):
+        return [_completion_blocker("RUN_SOURCE_NOT_VERIFIED",
+                                   "No post-edit verification source snapshot has been frozen.")]
+    blockers: list[dict[str, Any]] = []
+    root_text = receipt.get("repo", {}).get("root")
+    if not isinstance(root_text, str) or not Path(root_text).is_dir():
+        return [_completion_blocker("RUN_SOURCE_UNAVAILABLE", "The recorded source root is unavailable.")]
+    root = Path(root_text).resolve()
+    source = snapshot.get("source")
+    checks = snapshot.get("checkSource")
+    if (not isinstance(source, list) or [v.get("path") for v in source if isinstance(v, dict)] != receipt.get("paths")
+            or not isinstance(checks, list)):
+        return [_completion_blocker("RUN_SOURCE_SNAPSHOT_INVALID", "Verification source identities are incomplete.")]
+    for item in source + checks:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            blockers.append(_completion_blocker("RUN_SOURCE_SNAPSHOT_INVALID", "Invalid source identity."))
+            continue
+        path = (root / item["path"]).resolve()
+        if root not in path.parents:
+            blockers.append(_completion_blocker("RUN_SOURCE_SNAPSHOT_INVALID", "Source identity escapes repository."))
+            continue
+        try:
+            exists = path.is_file()
+            raw = path.read_bytes() if exists else b""
+            same = (exists == item.get("exists") and
+                    (not exists or (hashlib.sha256(raw).hexdigest() == item.get("sha256")
+                                    and len(raw) == item.get("sizeBytes"))))
+        except OSError:
+            same = False
+        if not same:
+            blockers.append(_completion_blocker("RUN_SOURCE_CHANGED",
+                "Source changed after the verification snapshot; rerun verification.", path=item["path"]))
+    try:
+        current_map_sha = hashlib.sha256(Path(receipt["map"]["path"]).read_bytes()).hexdigest()
+    except (KeyError, TypeError, OSError):
+        current_map_sha = None
+    if current_map_sha is None or current_map_sha != snapshot.get("mapSha256"):
+        blockers.append(_completion_blocker("RUN_MAP_CHANGED", "The verification map is missing or changed."))
+    frozen = receipt.get("verification", {}).get("selectedChecks", [])
+    plan_sha = hashlib.sha256(json.dumps(frozen, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if plan_sha != snapshot.get("planSha256"):
+        blockers.append(_completion_blocker("RUN_VERIFY_PLAN_CHANGED", "Frozen check selection changed after the snapshot."))
+    return blockers
+
+
+def _execution_artifacts_valid(execution: dict[str, Any]) -> bool:
+    artifacts = execution.get("evidenceFiles")
+    if not isinstance(artifacts, list) or len(artifacts) < 2:
+        return False
+    if not {"stdout", "stderr"}.issubset({a.get("kind") for a in artifacts if isinstance(a, dict)}):
+        return False
+    for item in artifacts:
+        try:
+            raw = Path(item["path"]).read_bytes()
+            if len(raw) != item["bytes"] or hashlib.sha256(raw).hexdigest() != item["sha256"]:
+                return False
+        except (KeyError, TypeError, OSError):
+            return False
+    return True
+
+
+def _execution_inputs_current(execution: dict[str, Any], receipt: dict[str, Any]) -> bool:
+    sources = execution.get("inputSource")
+    root = Path(receipt.get("repo", {}).get("root", ""))
+    if not isinstance(sources, list) or not sources:
+        return False
+    for item in sources:
+        try:
+            path = Path(item["path"])
+            path = path if path.is_absolute() else root / path
+            exists = path.is_file()
+            if exists != item["exists"] or path.is_dir():
+                return False
+            if exists and hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+                return False
+        except (KeyError, TypeError, OSError):
+            return False
+    return True
+
+
+def _execution_passed(execution: Any, receipt: dict[str, Any]) -> bool:
+    snapshot = receipt.get("verificationSnapshot") or {}
+    return (isinstance(execution, dict)
+            and execution.get("runId") == receipt.get("runId")
+            and execution.get("snapshotId") == snapshot.get("snapshotId")
+            and execution.get("executed") is True
+            and execution.get("dryRun") is False
+            and execution.get("status") == "PASSED"
+            and execution.get("sourceStable") is True
+            and type(execution.get("exitCode")) is int
+            and execution["exitCode"] == 0
+            and _execution_artifacts_valid(execution)
+            and _execution_inputs_current(execution, receipt))
+
+
+def _capture_bound(artifact: Any, receipt: dict[str, Any]) -> bool:
+    if not isinstance(artifact, dict):
+        return False
+    binding = artifact.get("binding")
+    runtime = receipt.get("runtime") or {}
+    snapshot = receipt.get("verificationSnapshot") or {}
+    return (isinstance(binding, dict)
+            and binding.get("runId") == receipt.get("runId")
+            and binding.get("snapshotId") == snapshot.get("snapshotId")
+            and binding.get("sessionId") == runtime.get("sessionId")
+            and binding.get("pid") == runtime.get("pid")
+            and binding.get("exeSha256") == runtime.get("exeSha256"))
+
+
+def _capture_file_valid(capture: Any) -> bool:
+    try:
+        raw = Path(capture["screenshotPath"]).read_bytes()
+        return (raw.startswith(b"\x89PNG\r\n\x1a\n")
+                and len(raw) == capture["screenshotBytes"]
+                and hashlib.sha256(raw).hexdigest() == capture["screenshotSha256"])
+    except (TypeError, KeyError, OSError):
+        return False
 
 def run_completion_blockers(receipt: dict[str, Any]) -> list[dict[str, Any]]:
     blockers: list[dict[str, Any]] = []
@@ -145,208 +269,234 @@ def run_completion_blockers(receipt: dict[str, Any]) -> list[dict[str, Any]]:
             "Run task/source identity is incomplete or invalid.",
         ))
 
-    runtime = receipt.get("runtime")
-    runtime_valid = isinstance(runtime, dict)
-    session_id = runtime.get("sessionId") if runtime_valid else None
-    pipe = runtime.get("pipe") if runtime_valid else None
-    if runtime_valid:
-        required_strings = (
-            "manifestPath", "sessionId", "tag", "exe", "exeSha256",
-            "pipe", "appDataRoot", "cacheRoot",
-        )
-        runtime_valid = (
-            runtime.get("source") == "lanista-session-manifest"
-            and all(isinstance(runtime.get(key), str) and bool(runtime[key].strip()) for key in required_strings)
-            and isinstance(runtime.get("pid"), int)
-            and not isinstance(runtime.get("pid"), bool)
-            and runtime["pid"] > 0
-            and re.fullmatch(r"[0-9a-f]{64}", runtime["exeSha256"]) is not None
-            and pipe == f"ColosseumLanista-{session_id}"
-        )
-    if not runtime_valid:
-        blockers.append(_completion_blocker(
-            "RUN_RUNTIME_NOT_BOUND",
-            "Run has no complete bound Lanista runtime.",
-        ))
+    evidence_level = receipt.get("evidenceLevel", "runtime")
+    if evidence_level not in {"static", "runtime"}:
+        blockers.append(_completion_blocker("EVIDENCE_LEVEL_INVALID", "Unknown evidence claim level."))
+    blockers.extend(_snapshot_blockers(receipt))
+    runtime_valid = False
+    session_id = pipe = None
+    if evidence_level == "runtime":
+        runtime = receipt.get("runtime")
+        runtime_valid = isinstance(runtime, dict)
+        session_id = runtime.get("sessionId") if runtime_valid else None
+        pipe = runtime.get("pipe") if runtime_valid else None
+        if runtime_valid:
+            required_strings = (
+                "manifestPath", "sessionId", "tag", "exe", "exeSha256",
+                "pipe", "appDataRoot", "cacheRoot",
+            )
+            runtime_valid = (
+                runtime.get("source") == "lanista-session-manifest"
+                and all(isinstance(runtime.get(key), str) and bool(runtime[key].strip()) for key in required_strings)
+                and isinstance(runtime.get("pid"), int)
+                and not isinstance(runtime.get("pid"), bool)
+                and runtime["pid"] > 0
+                and re.fullmatch(r"[0-9a-f]{64}", runtime["exeSha256"]) is not None
+                and pipe == f"ColosseumLanista-{session_id}"
+            )
+        if not runtime_valid:
+            blockers.append(_completion_blocker(
+                "RUN_RUNTIME_NOT_BOUND",
+                "Run has no complete bound Lanista runtime.",
+            ))
 
-    desktop_evidence = receipt.get("desktopEvidence")
-    if not isinstance(desktop_evidence, list) or not desktop_evidence:
-        blockers.append(_completion_blocker(
-            "RUN_DESKTOP_EVIDENCE_MISSING",
-            "Run has no desktop evidence.",
-        ))
-    else:
-        for raw_path in desktop_evidence:
-            if not isinstance(raw_path, str) or not raw_path.strip():
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_EVIDENCE_INVALID",
-                    "Run contains an invalid desktop evidence path.",
-                ))
-                continue
-            evidence_path = Path(raw_path)
-            if not evidence_path.is_file():
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_EVIDENCE_INVALID",
-                    "Desktop evidence file is missing.",
-                    path=raw_path,
-                ))
-                continue
-            if evidence_path.suffix.casefold() == ".png":
-                continue
-            if evidence_path.suffix.casefold() != ".json":
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_EVIDENCE_INVALID",
-                    "Desktop evidence must be a screenshot PNG or action JSON.",
-                    path=raw_path,
-                ))
-                continue
-            try:
-                action = json.loads(evidence_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                action = None
-            if not isinstance(action, dict):
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_EVIDENCE_INVALID",
-                    "Desktop action evidence cannot be read.",
-                    path=raw_path,
-                ))
-                continue
-            state = action.get("verificationState")
-            if state == "PENDING_VISUAL_REVIEW":
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_ACTION_PENDING",
-                    "Desktop action still awaits visual review.",
-                    path=raw_path,
-                ))
-            elif state == "VISUAL_OUTCOME_UNCERTAIN":
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_ACTION_UNCERTAIN",
-                    "Desktop action outcome is uncertain.",
-                    path=raw_path,
-                ))
-            elif state == "VISUALLY_REJECTED":
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_ACTION_REJECTED",
-                    "Desktop action was visually rejected.",
-                    path=raw_path,
-                ))
-            elif state != "VISUALLY_CONFIRMED" or action.get("visualVerdict") != "pass":
-                blockers.append(_completion_blocker(
-                    "RUN_DESKTOP_EVIDENCE_INVALID",
-                    "Desktop action evidence is not visually confirmed.",
-                    path=raw_path,
-                ))
-            else:
-                if action.get("toolError") is not None:
+        desktop_evidence = receipt.get("desktopEvidence")
+        if not isinstance(desktop_evidence, list) or not desktop_evidence:
+            blockers.append(_completion_blocker(
+                "RUN_DESKTOP_EVIDENCE_MISSING",
+                "Run has no desktop evidence.",
+            ))
+        else:
+            for raw_path in desktop_evidence:
+                if not isinstance(raw_path, str) or not raw_path.strip():
                     blockers.append(_completion_blocker(
-                        "RUN_DESKTOP_ACTION_FAILED",
-                        "Desktop action recorded a tool failure.",
+                        "RUN_DESKTOP_EVIDENCE_INVALID",
+                        "Run contains an invalid desktop evidence path.",
+                    ))
+                    continue
+                evidence_path = Path(raw_path)
+                if not evidence_path.is_file():
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_EVIDENCE_INVALID",
+                        "Desktop evidence file is missing.",
                         path=raw_path,
                     ))
-                for capture_name in ("before", "after"):
-                    capture = action.get(capture_name)
-                    capture_valid = isinstance(capture, dict)
-                    screenshot_path = capture.get("screenshotPath") if capture_valid else None
-                    screenshot_sha = capture.get("screenshotSha256") if capture_valid else None
-                    screenshot_bytes = capture.get("screenshotBytes") if capture_valid else None
-                    if (
-                        not isinstance(screenshot_path, str)
-                        or not screenshot_path.strip()
-                        or not isinstance(screenshot_sha, str)
-                        or re.fullmatch(r"[0-9a-fA-F]{64}", screenshot_sha) is None
-                        or isinstance(screenshot_bytes, bool)
-                        or not isinstance(screenshot_bytes, int)
-                        or screenshot_bytes < 0
-                    ):
-                        capture_valid = False
-                    raw_capture = b""
-                    if capture_valid:
-                        try:
-                            raw_capture = Path(screenshot_path).read_bytes()
-                        except OSError:
-                            capture_valid = False
-                    if capture_valid:
-                        capture_valid = (
-                            len(raw_capture) == screenshot_bytes
-                            and hashlib.sha256(raw_capture).hexdigest().casefold() == screenshot_sha.casefold()
-                        )
-                    if not capture_valid:
+                    continue
+                if evidence_path.suffix.casefold() == ".png":
+                    try:
+                        capture = json.loads(evidence_path.with_suffix(".json").read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        capture = None
+                    if not _capture_bound(capture, receipt) or not _capture_file_valid(capture):
                         blockers.append(_completion_blocker(
-                            "RUN_DESKTOP_EVIDENCE_INVALID",
-                            f"Desktop action {capture_name} screenshot evidence is missing or changed.",
+                            "RUN_DESKTOP_EVIDENCE_UNBOUND",
+                            "Screenshot needs a valid sidecar bound to this run, source snapshot, PID and session.",
                             path=raw_path,
                         ))
-                        break
+                    continue
+                if evidence_path.suffix.casefold() != ".json":
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_EVIDENCE_INVALID",
+                        "Desktop evidence must be a screenshot PNG or action JSON.",
+                        path=raw_path,
+                    ))
+                    continue
+                try:
+                    action = json.loads(evidence_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    action = None
+                if not isinstance(action, dict):
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_EVIDENCE_INVALID",
+                        "Desktop action evidence cannot be read.",
+                        path=raw_path,
+                    ))
+                    continue
+                if not _capture_bound(action, receipt):
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_EVIDENCE_UNBOUND",
+                        "Action evidence belongs to no matching run/source/PID/session binding.", path=raw_path))
+                state = action.get("verificationState")
+                if state == "PENDING_VISUAL_REVIEW":
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_ACTION_PENDING",
+                        "Desktop action still awaits visual review.",
+                        path=raw_path,
+                    ))
+                elif state == "VISUAL_OUTCOME_UNCERTAIN":
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_ACTION_UNCERTAIN",
+                        "Desktop action outcome is uncertain.",
+                        path=raw_path,
+                    ))
+                elif state == "VISUALLY_REJECTED":
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_ACTION_REJECTED",
+                        "Desktop action was visually rejected.",
+                        path=raw_path,
+                    ))
+                elif state != "VISUALLY_CONFIRMED" or action.get("visualVerdict") != "pass":
+                    blockers.append(_completion_blocker(
+                        "RUN_DESKTOP_EVIDENCE_INVALID",
+                        "Desktop action evidence is not visually confirmed.",
+                        path=raw_path,
+                    ))
+                else:
+                    if action.get("toolError") is not None:
+                        blockers.append(_completion_blocker(
+                            "RUN_DESKTOP_ACTION_FAILED",
+                            "Desktop action recorded a tool failure.",
+                            path=raw_path,
+                        ))
+                    for capture_name in ("before", "after"):
+                        capture = action.get(capture_name)
+                        capture_valid = isinstance(capture, dict)
+                        screenshot_path = capture.get("screenshotPath") if capture_valid else None
+                        screenshot_sha = capture.get("screenshotSha256") if capture_valid else None
+                        screenshot_bytes = capture.get("screenshotBytes") if capture_valid else None
+                        if (
+                            not isinstance(screenshot_path, str)
+                            or not screenshot_path.strip()
+                            or not isinstance(screenshot_sha, str)
+                            or re.fullmatch(r"[0-9a-fA-F]{64}", screenshot_sha) is None
+                            or isinstance(screenshot_bytes, bool)
+                            or not isinstance(screenshot_bytes, int)
+                            or screenshot_bytes < 0
+                        ):
+                            capture_valid = False
+                        raw_capture = b""
+                        if capture_valid:
+                            try:
+                                raw_capture = Path(screenshot_path).read_bytes()
+                            except OSError:
+                                capture_valid = False
+                        if capture_valid:
+                            capture_valid = (
+                                len(raw_capture) == screenshot_bytes
+                                and hashlib.sha256(raw_capture).hexdigest().casefold() == screenshot_sha.casefold()
+                            )
+                        if not capture_valid:
+                            blockers.append(_completion_blocker(
+                                "RUN_DESKTOP_EVIDENCE_INVALID",
+                                f"Desktop action {capture_name} screenshot evidence is missing or changed.",
+                                path=raw_path,
+                            ))
+                            break
+
+
+        build = receipt.get("build")
+        snapshot_id = (receipt.get("verificationSnapshot") or {}).get("snapshotId")
+        if (not isinstance(build, dict) or build.get("snapshotId") != snapshot_id
+                or not runtime_valid or build.get("exeSha256") != runtime.get("exeSha256")):
+            blockers.append(_completion_blocker("RUN_BUILD_UNBOUND",
+                "Runtime build has not been bound to the verified source snapshot and executable hash."))
 
     verification = receipt.get("verification")
     frozen_checks = verification.get("selectedChecks") if isinstance(verification, dict) else None
     result = receipt.get("result")
     verification_result = result.get("verification") if isinstance(result, dict) else None
     verification_complete = (
-        isinstance(frozen_checks, list)
-        and bool(frozen_checks)
+        isinstance(frozen_checks, list) and bool(frozen_checks)
         and isinstance(verification_result, dict)
+        and verification_result.get("ok") is True
+        and verification_result.get("selectedChecks") == frozen_checks
+        and verification_result.get("snapshotId") == (receipt.get("verificationSnapshot") or {}).get("snapshotId")
     )
     if verification_complete:
-        recorded_checks = verification_result.get("checks")
-        recorded_selected = verification_result.get("selectedChecks")
-        verification_complete = (
-            verification_result.get("ok") is True
-            and recorded_selected == frozen_checks
-            and isinstance(recorded_checks, list)
-            and len(recorded_checks) == len(frozen_checks)
-            and all(
-                isinstance(item, dict) and item.get("exitCode") == 0
-                for item in recorded_checks
-            )
-        )
+        recorded = verification_result.get("checks")
+        verification_complete = isinstance(recorded, list) and len(recorded) == len(frozen_checks)
+        if verification_complete:
+            for expected, actual in zip(frozen_checks, recorded):
+                if (not isinstance(expected, dict) or expected.get("kind") == "blocked"
+                        or expected.get("canRun") is False or not _execution_passed(actual, receipt)
+                        or any(key in expected and actual.get(key) != expected[key]
+                               for key in ("selector", "kind", "name", "path", "selectedTests"))):
+                    verification_complete = False
+                    break
     if not verification_complete:
-        code = (
-            "RUN_VERIFICATION_FAILED"
-            if isinstance(verification_result, dict) and verification_result.get("ok") is False
-            else "RUN_VERIFICATION_INCOMPLETE"
-        )
-        blockers.append(_completion_blocker(
-            code,
-            "Frozen verification checks have not all passed.",
-        ))
+        code = ("RUN_VERIFICATION_FAILED" if isinstance(verification_result, dict)
+                and verification_result.get("ok") is False else "RUN_VERIFICATION_INCOMPLETE")
+        blockers.append(_completion_blocker(code,
+            "All frozen checks must have matching executed, stable-source, preserved evidence; plans and skips do not pass."))
 
-    frozen_journeys = verification.get("selectedJourneys") if isinstance(verification, dict) else None
-    journey_result = result.get("journey") if isinstance(result, dict) else None
-    journey_complete = (
-        isinstance(frozen_journeys, list)
-        and len(frozen_journeys) == 1
-        and isinstance(frozen_journeys[0], dict)
-        and isinstance(journey_result, dict)
-    )
-    if journey_complete:
-        frozen_journey = frozen_journeys[0]
-        execution = journey_result.get("execution")
+    if evidence_level == "runtime":
+        frozen_journeys = verification.get("selectedJourneys") if isinstance(verification, dict) else None
+        journey_result = result.get("journey") if isinstance(result, dict) else None
         journey_complete = (
-            journey_result.get("ok") is True
-            and journey_result.get("selector") == frozen_journey.get("selector")
-            and journey_result.get("path") == frozen_journey.get("path")
-            and isinstance(execution, dict)
-            and execution.get("exitCode") == 0
-            and runtime_valid
-            and journey_result.get("sessionId") == session_id
-            and journey_result.get("pipe") == pipe
+            isinstance(frozen_journeys, list)
+            and len(frozen_journeys) == 1
+            and isinstance(frozen_journeys[0], dict)
+            and isinstance(journey_result, dict)
         )
-    if not journey_complete:
-        code = (
-            "RUN_JOURNEY_FAILED"
-            if isinstance(journey_result, dict) and journey_result.get("ok") is False
-            else "RUN_JOURNEY_INCOMPLETE"
-        )
-        blockers.append(_completion_blocker(
-            code,
-            "Frozen Lanista journey has not passed against the bound runtime.",
-        ))
+        if journey_complete:
+            frozen_journey = frozen_journeys[0]
+            execution = journey_result.get("execution")
+            journey_complete = (
+                journey_result.get("ok") is True
+                and journey_result.get("selector") == frozen_journey.get("selector")
+                and journey_result.get("path") == frozen_journey.get("path")
+                and isinstance(execution, dict)
+                and _execution_passed(execution, receipt)
+                and runtime_valid
+                and journey_result.get("sessionId") == session_id
+                and journey_result.get("pipe") == pipe
+            )
+        if not journey_complete:
+            code = (
+                "RUN_JOURNEY_FAILED"
+                if isinstance(journey_result, dict) and journey_result.get("ok") is False
+                else "RUN_JOURNEY_INCOMPLETE"
+            )
+            blockers.append(_completion_blocker(
+                code,
+                "Frozen Lanista journey has not passed against the bound runtime.",
+            ))
 
     return blockers
 
 def apply_run_completion_gate(receipt: dict[str, Any]) -> list[dict[str, Any]]:
     blockers = run_completion_blockers(receipt)
     receipt["completionReady"] = not blockers
+    receipt["completionLevel"] = receipt.get("evidenceLevel", "runtime") if not blockers else None
     receipt["completionBlockers"] = blockers
     return blockers

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "colosseum-harness": {
+      "command": "python",
+      "args": [
+        "${workspaceFolder}/tools/colosseum-harness/start_bridge.py"
+      ]
+    }
+  }
+}

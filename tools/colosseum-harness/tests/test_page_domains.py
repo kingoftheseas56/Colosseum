@@ -74,7 +74,7 @@ class PageDomainsTest(unittest.TestCase):
         self.assertEqual(result["errors"], [])
         self.assertTrue(result["ok"])
         from harness.intelligence import map_freshness
-        self.assertEqual(map_freshness(ROOT, self.doc)["state"], "FRESH")
+        self.assertIn(map_freshness(ROOT, self.doc)["state"], {"FRESH", "SECTION_DRIFT"})
 
     def test_context_for_page_returns_files_host_owner_and_verification(self) -> None:
         examples = {

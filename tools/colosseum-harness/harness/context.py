@@ -13,8 +13,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .repo import HarnessError, normalize_repo_paths, repo_snapshot
-from .intelligence import entry_aliases, inspect_map, load_map, map_entries, map_freshness
+from .repo import HarnessError, normalize_repo_paths, repo_identity
+from .intelligence import USABLE_FRESHNESS, sections_touched, entry_aliases, inspect_map, load_map, map_entries, map_freshness
 
 AUTHORITY_EXCERPT_MAX_BYTES = 8192
 AUTHORITY_EXCERPT_MAX_LINES = 80
@@ -24,9 +24,10 @@ def _task_mentions_selector(task: str, selector: str) -> bool:
     if not needle:
         return False
     haystack = task.casefold()
-    if re.fullmatch(r"[a-z0-9]+", needle):
-        return re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", haystack) is not None
-    return needle in haystack
+    # Ordinary prose hyphenation must not hide an otherwise exact known alias.
+    needle = " ".join(re.sub(r"[-_\u2010-\u2015]+", " ", needle).split())
+    haystack = " ".join(re.sub(r"[-_\u2010-\u2015]+", " ", haystack).split())
+    return re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", haystack) is not None
 
 def resolve_preflight_root(explicit: Path | str | None = None) -> Path | None:
     raw = explicit or os.environ.get("COLOSSEUM_PREFLIGHT_ROOT")
@@ -132,7 +133,7 @@ def context_for_task(
 
     resolved_map_path, doc = load_map(map_path)
     freshness = map_freshness(root, doc)
-    if freshness.get("state") != "FRESH":
+    if freshness.get("state") not in USABLE_FRESHNESS:
         raise HarnessError(
             "MAP_STALE",
             "The intelligence map is not fresh enough for authoritative task context.",
@@ -163,7 +164,7 @@ def context_for_task(
         resolved = inspect_map(
             doc,
             domain,
-            current_head=repo_snapshot(root)["head"],
+            current_head=repo_identity(root)["head"],
             freshness_state=str(freshness.get("state")),
         )
         entry = resolved.get("domain")
@@ -181,7 +182,7 @@ def context_for_task(
             resolved = inspect_map(
                 doc,
                 path,
-                current_head=repo_snapshot(root)["head"],
+                current_head=repo_identity(root)["head"],
                 freshness_state=str(freshness.get("state")),
             )
         except HarnessError:
@@ -308,7 +309,15 @@ def context_for_task(
             "owners": entry.get("owners", []),
             "context": contexts,
             "verification": domain_verification,
+            "changedSinceMap": sections_touched(entry, freshness.get("changedSinceBasis") or []),
         })
+        if domains[-1]["changedSinceMap"]:
+            degradations.append({
+                "code": "SECTION_CHANGED_SINCE_MAP",
+                "domain": domain_id,
+                "paths": domains[-1]["changedSinceMap"][:20],
+                "note": "Files in this section changed after the map was made; trust the source over the map here.",
+            })
 
     return {
         "task": task,

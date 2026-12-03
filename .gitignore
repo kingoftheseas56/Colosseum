@@ -108,3 +108,9 @@ tests/_reality_shelves.txt
 # Brotherhood process evidence stays local to each checkout.
 .superpowers/
 worlds/node_modules/
+
+# Harness-local provenance, dependencies and credentials.
+/.colosseum-harness-source.json
+.env
+.env.*
+!.env.example

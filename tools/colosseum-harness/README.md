@@ -1,245 +1,139 @@
-# Colosseum Workbench foundation
+# Colosseum Harness
 
-This directory is a thin, CLI-first Colosseum engineering harness.
+The Harness is the agent entry point for developing Colosseum. It identifies source owners,
+selects existing checks, records what actually ran, and checks whether evidence still belongs
+to the delivered source. Colosseum itself has no runtime dependency on it.
 
-Its job is to answer four practical questions from live repository evidence:
+## First minute
 
-- what checkout/state am I working against?
-- what domain or owner is relevant to this change?
-- which existing tests actually exist and are registered?
-- what verification can be inferred safely from the changed files?
+From the repository root, with Python 3.11 or newer:
 
-It does not replace Git, CMake, CTest, Lanista, Preflight, a coding agent, or Colosseum's own repository instructions.
-
-It deliberately does not provide an editor, debugger, terminal emulator, Git client, GUI, AI agent, generic plugin system, daemon, telemetry, database, or network service.
-
-The local CLI remains the authority. The MCP bridge stays bounded to the seven semantic operations; run-receipt binding remains host-local CLI work and is not exposed as another MCP tool.
-
-## Internal layout
-
-`colosseum_cli.py` is the compatibility facade and command dispatcher. The implementation is split under `harness/` without changing the CLI or MCP contract:
-
-- `repo.py` — repository/root/process primitives and response envelopes.
-- `intelligence.py` — map loading, routing, semantic freshness, and inspection.
-- `verification.py` — test discovery, execution, and verification planning.
-- `journeys.py` — Lanista scenario discovery and argv construction.
-- `receipts.py` — run-receipt creation, persistence, and session binding.
-- `evidence.py` — bounded execution evidence and completion gating.
-- `context.py` — task-context and Preflight authority collection.
-- `cli.py` — parser and output-format helpers.
-
-The split is intentionally internal. Existing callers may continue importing `colosseum_cli`; the facade re-exports the established helper surface used by current tests and integrations.
-
-## Commands
-
-The CLI exposes:
-
-- `status`
-- `inspect <domain-or-path>`
-- `context-for-task <task>`
-- `test <selector>`
-- `journeys`
-- `journey <name>`
-- `verify`
-
-Host-local receipt maintenance additionally exposes:
-
-- `bind-session --run-id <runId> --session <session.json>`
-
-Machine-readable output is available with `--json`. JSON output is deterministic and ASCII-safe.
-
-Tests, journeys, and verification are dry-run by default. Explicit execution requires `--run`.
-
-The intelligence map lives at:
-
-`intelligence\colosseum-map.json`
-
-It is a high-signal routing index, not a complete compiler or QML AST.
-
-The map reflects the current 2026-09-28 QML application surface on `master`,
-plus native/backend domains and the player/reader groups. Page context includes
-QML files, the `Main.qml` host anchor, an observed QML owner, and only registered
-CTest or existing Lanista journeys. Empty verification lists mean no page-specific
-check is mapped. Retired Feria/Portico and the abandoned Developer WebUI direction
-are not current domains; the Ratings & Reviews full page is also retired while its
-native storage, delivery, and sync domain remains.
-
-Freshness now watches the mapped QML, native, server, extension, and test trees so
-new architecture-bearing files cannot slip past the semantic fingerprint.
-
-## Examples
-
-From `tools\colosseum-harness`:
-
-```powershell
-$root = (Resolve-Path "..\..").Path
-$map = ".\intelligence\colosseum-map.json"
+```sh
+python harness.py doctor
+python harness.py context-for-task "Fix comic reader resume" --session "manual:reader-task"
 ```
 
-Repository truth:
+Use the session identity supplied by your client hook. With no hook, choose a unique
+`manual:<task-id>`. Add repeated `--path <repo-relative-file>` options when you know the files.
+Read the returned entry points, owners, constraints and checks before editing.
 
-```powershell
-python run.py --root $root status
-python run.py --root $root status --json
+`doctor` reports map freshness, configured test availability and client configuration syntax.
+It never claims the app is running, a client loaded its configuration, or a native build is
+current merely because files exist.
+
+The CLI has no external Python dependencies. MCP installation and client project configuration
+are in [CLIENTS.md](CLIENTS.md). ChatGPT's read-only connection is documented in
+[agent_bridge/HTTP.md](agent_bridge/HTTP.md).
+
+## Task, edit, verify, prove
+
+For a known file, create a scoped run at consultation time:
+
+```sh
+python harness.py context-for-task "Fix the reader" --session "manual:reader-task" --path qml/MangaReader.qml --record-run
 ```
 
-Domain and path discovery:
+For a source-only task whose acceptance does not require application behavior, explicitly add
+`--evidence-level static`. The default evidence level is `runtime`.
 
-```powershell
-python run.py --root $root --map $map inspect ratings
-python run.py --root $root --map $map inspect qml/Main.qml
-python run.py --root $root --map $map inspect native/account/SyncEngine.cpp
-```
-Shared files such as `qml/Main.qml` return ranked candidate domains with routing evidence instead of being assigned to one unexplained owner.
+Edit the consulted files. The initial receipt records the starting source; actual verification
+freezes the edited source immediately before executing its checks.
 
-Task context requires a fresh semantic working-tree fingerprint:
-
-```powershell
-python run.py --root $root --map $map context-for-task "Fix ratings opening" --path native/account/RatingsReviewsController.cpp
-python run.py --root $root --map $map context-for-task "Fix ratings opening" --path native/account/RatingsReviewsController.cpp --record-run
+```sh
+python harness.py verify --run-id RUN_ID --dry-run
+python harness.py verify --run-id RUN_ID --run
+python harness.py completion --run-id RUN_ID --json
 ```
 
-A legacy map without semantic freshness metadata remains usable for the original inspection surfaces, but `context-for-task` fails closed with `MAP_STALE` / freshness `UNKNOWN` rather than presenting old architecture as current truth. Semantic freshness is watch-scope based: moving Git HEAD by itself does not stale a semantic map, while a watched file add/change/delete/rename still does. Existing semantic-v1 maps replay their recorded basis HEAD inside the fingerprint so they gain the head-neutral behavior without a map rewrite; semantic-v2 is content-only and remains available for future map refreshes.
+An ordinary `verify --path FILE` previews or runs selected checks, but does not establish task
+completion without a run receipt. An empty, unresolved, unavailable, skipped or dry-run check
+is never executed proof. Runtime work also needs the bound Lanista session, matching build,
+journey and capture evidence described in [VERIFICATION-EVIDENCE.md](docs/VERIFICATION-EVIDENCE.md).
 
-`--record-run` requires at least one explicit file `--path`. It writes one small
-`artifacts\harness-runs\<runId>\run.json` receipt containing the task, exact
-repo/file state and selected existing checks. `bind-session` fills the existing
-runtime slot from Lanista. A desktop claim made with that `run_id` appends the
-existing observation PNG paths and action-receipt JSON paths to `desktopEvidence`;
-it does not copy or redesign those evidence files. `artifacts/` remains ignored by Git.
+`completion` reevaluates the saved evidence without running checks or modifying the receipt.
+Changed source, map, check definition, CTest registry, logs or capture bindings can invalidate
+previously successful proof. Static completion is not an application build/runtime claim.
 
-Run the journey frozen into a recorded run against its already-bound Lanista session:
+## Edit consultation guard
 
-```powershell
-python run.py --root $root journey --run-id RUN_ID --dry-run
-python run.py --root $root journey --run-id RUN_ID --run
-```
+Supported client pre-tool hooks ask `edit-check` before mutation. A healthy fresh Harness
+denies an unconsulted session and prints the exact recovery command. Consultation is bound to:
 
-`journey --run-id` uses only the journey frozen when the run receipt was created and the receipt's bound Lanista pipe. It forces attached mode, rejects fresh selector or session overrides, and stores bounded output under `run.json.result.journey` without replacing `result.verification`. Dry-run does not mutate the receipt. Real execution re-evaluates the existing completion gate from receipt evidence.
+- the client-prefixed session identity;
+- repository identity and map digest;
+- the requested file scope (or mapped source roots when no paths were supplied);
+- a twelve-hour expiry.
 
-CTest resolution:
+Expanding scope requires another consultation. A legitimate source edit does not cancel an
+existing scoped consultation. Read-only context cannot create or renew consultation receipts.
 
-```powershell
-python run.py --root $root test colosseum.qttest.sync_engine --dry-run
-python run.py --root $root test colosseum.qml --dry-run
-```
+If the Harness or map is unavailable, the hook warns and allows progress, as the approved
+fail-open policy requires. This is a cooperative agent guardrail, not an operating-system
+write sandbox. Client trust, tool interception coverage and documented shell/continuation
+limits still matter. Native client approvals remain in force.
 
-A CTest dry-run is only successful when the selector exists in source CMake and in the generated `CTestTestfile.cmake` registry. Every generated CTest command includes `--no-tests=error`.
+Local state lives under ignored `artifacts/harness-consultations/` and
+`artifacts/harness-runs/`. Credentials and personal agent instructions do not belong there.
 
-The response shows the selected test, exact argv, registration evidence, and why it was selected.
+## Tool surface
 
-Verification inference:
+The MCP bridge preserves the original operations and adds capability discovery:
 
-```powershell
-python run.py --root $root --map $map verify --dry-run
-python run.py --root $root --map $map verify --path native/account/RatingsReviewsController.cpp --dry-run
-python run.py --root $root verify --run-id <runId> --dry-run
-python run.py --root $root verify --run-id <runId> --run
-```
+| Tool | Purpose |
+| --- | --- |
+| `colosseum_doctor` | Current static, test, client and runtime prerequisites |
+| `colosseum_status` | Source identity and map status |
+| `colosseum_inspect` | Resolve a domain or path |
+| `colosseum_context_for_task` | Scoped source owners and checks; local session consultation |
+| `colosseum_test` | Resolve or explicitly execute a selected check locally |
+| `colosseum_journeys` | Enumerate available Lanista scenarios |
+| `colosseum_journey` | Plan or explicitly execute a journey locally |
+| `colosseum_verify` | Select checks for explicit paths or local changes |
 
-Without `--path`, verification keeps the original broad dirty-tree behavior for compatibility. Repeated `--path` arguments create a task-scoped verification boundary so unrelated concurrent dirt is excluded. Scoped map routing requires freshness `FRESH`; stale or legacy map intelligence is ignored instead of borrowed.
+Stdio supports explicitly requested local execution. Streamable HTTP binds only to loopback,
+forces read-only context and dry-run tests/journeys/verification, and rejects remote session
+consultation. Only the dedicated OpenAI Secure MCP Tunnel should expose that local HTTP
+endpoint to ChatGPT. No API key is accepted by the Harness tools.
 
-When checks are inferred, the result lists each selected check and the changed path/domain reason that selected it. Machine output also exposes `completionReady`; dry-run planning never sets it true.
+## Portability and honest capability boundaries
 
-`verify --run-id` does not infer a new scope. It executes only the selectors frozen
-when that run receipt was created, and rejects an additional `--path`. A dry-run
-previews those checks without mutating the receipt. `--run` stores the verification
-result under `run.json.result.verification` and evaluates the same small completion
-gate used by run-bound journey results.
+Routing freshness follows watched source content, not a branch named `master`.
+Feature branches, forks, renamed default branches and detached CI checkouts use the same
+semantic freshness rule. A semantic match does not prove the map's editorial assertions.
 
-`completionReady=true` requires a valid task/source receipt, a complete bound Lanista
-runtime, at least one existing desktop evidence item with no pending, uncertain,
-rejected, failed, missing, or changed action evidence, every frozen verification check
-passing, and exactly one frozen Lanista journey passing against that bound session/pipe.
-Otherwise the receipt remains
-false and `completionBlockers` records explicit `RUN_*` blocker codes. Attaching new
-desktop evidence invalidates a previously-ready receipt until the existing run-bound
-gate is evaluated again. No `--finish`, teardown lifecycle, second verifier, or new MCP
-tool is involved. The live response keeps full stdout/stderr; persisted execution output
-remains bounded to exit codes, byte counts, SHA-256s, and 4,000-character tails.
+For configured CTest trees, set `COLOSSEUM_BUILD_DIR` if discovery is ambiguous; use
+`COLOSSEUM_BUILD_CONFIG` for multi-configuration builds and `CTEST_COMMAND` when CTest is not
+on PATH. The source-declared test inventory and the generated build registry are distinct.
+Running a registered binary does not establish that it was rebuilt from your current edits.
 
-## Honest failure states
+Source archives can be inspected without inventing a Git repository. An optional
+`.colosseum-harness-source.json` records archive provenance. Archive dirty state is unknown
+unless separately compared; pass explicit paths for verification. No Git operation is used
+to manufacture a branch or commit for an archive.
 
-Unknown or moved path:
+The portable layer is Python routing, consultation, verification and evidence. Lanista and
+desktop capture capabilities remain separately qualified per platform. The Electron shell is
+still optional and is not the agent entry point.
 
-```text
-inspect: INSPECT_NOT_FOUND
-```
+## Freshness CI
 
-The error includes nearby mapped suggestions. For example, the current checkout has:
+`python tools/colosseum-harness/check_freshness.py` checks map structure, source freshness
+and private-context leakage without rewriting the map. The proposed GitHub workflow runs it
+as **Harness map freshness** and exercises agent contracts on Windows, Linux and macOS.
+Repository maintainers must make the freshness job a required check in their branch rules.
+A checked-in workflow does not itself change GitHub branch protection.
 
-`native/account/ProfilePreferencesStore.cpp`
+Integrate the refreshed map before enabling the edit gate for normal development. The
+generator and mechanical-map update belong to the map authority; this layer consumes that
+map and refuses to label stale routing authoritative.
 
-not:
+## Implementation layout
 
-`native/profile/ProfilePreferencesStore.cpp`
+`colosseum_cli.py` retains the compatibility facade. Under `harness/`, `context.py` and
+`intelligence.py` own routing; `consultations.py` owns the scoped edit receipt;
+`verification.py`, `receipts.py` and `evidence.py` own execution and proof.
+`doctor.py` reports prerequisites, and `repo.py` supports Git checkouts and source archives.
 
-Future/unimplemented test:
-
-```text
-test: TEST_NOT_FOUND
-```
-
-For example, `colosseum.qttest.ratings_reviews_delivery` is not reported as runnable until it is actually registered.
-No safe verification surface:
-
-```text
-verify: NO_VERIFICATION_SURFACE
-```
-
-An empty inferred plan is a failure, not a successful-looking green result. The error includes next actions.
-
-Generated registry missing/stale:
-
-- `TEST_REGISTRY_UNAVAILABLE`: source CMake names the test but no generated registry exists.
-- `TEST_NOT_REGISTERED_IN_BUILD`: source CMake names the test but the current build does not register it.
-- `RUNNER_MISSING`: the selector is registered, but the CTest executable cannot be resolved for real execution.
-
-A stale intelligence-map basis is surfaced explicitly. `context-for-task` and scoped verification fail closed unless the map is `FRESH`; a v0 map with no semantic fingerprint is `UNKNOWN`, not authoritative. Current source remains the authority.
-## Current 1.1.7 routing additions
-
-- Extensions routes through `ExtensionsStorePage.qml` and its House, store rail/card,
-  See All/search, setup, and Store API surfaces.
-- Connections maps the `trakt_via_stremio_connections.json` Lanista journey and
-  `account-sync` now includes the registered `colosseum.qttest.stremio_sync` test.
-- `smoothness-probes` owns the opt-in `FrameTimingProbe` and `PosterTimingProbe`
-  instrumentation plus `colosseum.qttest.qml_smoothness_probes`.
-
-## Ratings & Reviews discovery
-
-`inspect ratings` reflects the current native-only domain. The full Ratings &
-Reviews page and its page-level Lanista journeys were retired on 2026-09-28.
-
-The domain keeps the live native owners:
-
-- `native/engine/ColosseumTitleIdentityRegistry.cpp`
-- `native/account/RatingsReviewsController.cpp`
-- `native/account/RatingsReviewsStore.cpp`
-- `native/account/SyncEngine.cpp`
-- `native/account/FirstAccountProfileCoordinator.cpp`
-- `native/account/ProfilePreferencesStore.cpp`
-
-The registered native CTests remain mapped, including store, delivery, sync,
-conversion, and native journey coverage. There is no current Ratings page journey.
-The planned title-page rating integration, public community service, and
-RatingsWrapper remain unmapped until they exist in current Colosseum source.
-
-## MCP bridge
-
-Run:
-
-```powershell
-.\start_bridge.ps1
-```
-
-The bridge exposes the same seven semantic operations through the official Python MCP SDK.
-
-It does not expose arbitrary shell access, filesystem mutation, model execution, or a second copy of Colosseum intelligence.
-
-## Runtime boundary
-
-SWE-smith remains a donor, not a runtime dependency.
-
-Windows/Lanista remains the authoritative runtime proof surface for assembled Colosseum UI behavior.
-
-The harness itself must remain fast, deterministic, local, and bounded.
+For a fresh but unmapped explicit file, local consultation records `CONSULTED_WITH_GAPS` and
+permits only that requested scope. It returns no invented owner or check. Verification gaps
+still block completion; read-only remote queries cannot issue this authorization.

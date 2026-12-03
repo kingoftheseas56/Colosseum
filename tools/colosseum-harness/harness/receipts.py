@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +58,11 @@ def create_run_receipt(
     selected_checks: list[dict[str, Any]],
     warnings: list[str],
     selected_journeys: list[dict[str, Any]] | None = None,
+    *,
+    evidence_level: str = "runtime",
 ) -> tuple[dict[str, Any], Path]:
+    if evidence_level not in {"static", "runtime"}:
+        raise HarnessError("EVIDENCE_LEVEL_INVALID", "Evidence level must be static or runtime.")
     normalized_paths = normalize_repo_paths(paths, "run path")
     if not normalized_paths:
         raise HarnessError(
@@ -73,6 +78,10 @@ def create_run_receipt(
     receipt = {
         "schema": "colosseum.harness.run.v1",
         "runId": run_id,
+        "evidenceLevel": evidence_level,
+        "evidencePolicyVersion": 2,
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+        "verificationSnapshot": None,
         "task": task.strip(),
         "repo": {
             "root": snapshot["root"],
@@ -158,3 +167,56 @@ def bind_run_session(root: Path, run_id: str, session_path: Path | str) -> tuple
     apply_run_completion_gate(receipt)
     _write_run_receipt(receipt_path, receipt)
     return receipt, receipt_path
+
+
+def prepare_run_verification(
+    root: Path,
+    receipt: dict[str, Any],
+    plan: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Freeze the edited source immediately before checks, never at consultation."""
+    root = root.resolve()
+    if receipt.get("repo", {}).get("root") != str(root):
+        raise HarnessError("RUN_RECEIPT_INVALID", "Receipt belongs to another repository.")
+    paths = normalize_repo_paths(receipt.get("paths"), "run path")
+    if not paths:
+        raise HarnessError("RUN_SCOPE_REQUIRED", "A verification snapshot needs explicit file scope.")
+    map_info = receipt.get("map", {})
+    map_path = Path(str(map_info.get("path", "")))
+    if not map_path.is_file():
+        raise HarnessError("MAP_NOT_FOUND", "The receipt map is unavailable.")
+    map_sha = hashlib.sha256(map_path.read_bytes()).hexdigest()
+    if map_sha != map_info.get("sha256"):
+        raise HarnessError("RUN_MAP_CHANGED", "Map changed since consultation; consult again before verifying.")
+    check_paths: set[str] = set()
+    for item in plan:
+        if item.get("kind") in {"script", "python-unittest", "python-pytest"}:
+            for path in item.get("selectedTests", []):
+                if isinstance(path, str):
+                    check_paths.add(path)
+        path = item.get("path")
+        if isinstance(path, str) and path and (root / path).is_file():
+            check_paths.add(path)
+    if receipt.get("evidenceLevel", "runtime") == "runtime":
+        for journey in receipt.get("verification", {}).get("selectedJourneys", []):
+            if isinstance(journey, dict) and isinstance(journey.get("path"), str):
+                check_paths.add(journey["path"])
+    frozen = receipt.get("verification", {}).get("selectedChecks", [])
+    plan_sha = hashlib.sha256(json.dumps(frozen, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    snapshot = {
+        "snapshotId": f"snapshot_{uuid.uuid4().hex}",
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+        "source": [_run_source_identity(root, path) for path in paths],
+        "checkSource": [_run_source_identity(root, path) for path in sorted(check_paths)],
+        "mapSha256": map_sha,
+        "planSha256": plan_sha,
+    }
+    snapshot["sourceSha256"] = hashlib.sha256(
+        json.dumps(snapshot["source"], sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    receipt["verificationSnapshot"] = snapshot
+    # A repeat verification invalidates earlier journey/build/capture proof. Each
+    # result must name this snapshot before it can contribute to completion.
+    receipt["result"] = None
+    receipt["completionReady"] = False
+    return snapshot

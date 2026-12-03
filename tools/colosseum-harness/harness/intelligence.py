@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .repo import HarnessError, git, norm, normalize_repo_paths, repo_snapshot
+from .repo import HarnessError, git, norm, normalize_repo_paths, repo_identity, source_files
 
 def load_map(path: str | None) -> tuple[Path, dict[str, Any]]:
     raw = path or os.environ.get("COLOSSEUM_MAP")
@@ -182,7 +182,7 @@ def inspect_map(
     entries = list(map_entries(doc))
     basis_head, basis_branch = map_basis(doc)
     stale = (
-        freshness_state != "FRESH"
+        freshness_state not in ("FRESH", "SECTION_DRIFT")
         if freshness_state is not None
         else None if current_head is None or basis_head is None
         else current_head != basis_head
@@ -289,29 +289,32 @@ def semantic_worktree_fingerprint(
         raise HarnessError("MAP_INVALID", "semantic_worktree.watch_scopes must not be empty.")
 
     if algorithm == "sha256-git-semantic-v2":
-        proc = subprocess.run(
-            [
-                "git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z",
-                "--", *scopes,
-            ],
-            capture_output=True,
-            check=False,
-        )
-        if proc.returncode:
-            raise HarnessError(
-                "GIT_ERROR",
-                "Cannot compute semantic working-tree fingerprint.",
-                proc.stderr.decode("utf-8", errors="replace").strip(),
+        if not (root / ".git").exists():
+            paths = source_files(root, scopes)
+        else:
+            proc = subprocess.run(
+                [
+                    "git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z",
+                    "--", *scopes,
+                ],
+                capture_output=True,
+                check=False,
             )
-
-        paths = sorted(
-            {
-                part.decode("utf-8", errors="surrogateescape").replace("\\", "/").strip("/")
-                for part in proc.stdout.split(b"\0")
-                if part
-            },
-            key=str.casefold,
-        )
+            if proc.returncode:
+                raise HarnessError(
+                    "GIT_ERROR",
+                    "Cannot compute semantic working-tree fingerprint.",
+                    proc.stderr.decode("utf-8", errors="replace").strip(),
+                )
+    
+            paths = sorted(
+                {
+                    part.decode("utf-8", errors="surrogateescape").replace("\\", "/").strip("/")
+                    for part in proc.stdout.split(b"\0")
+                    if part
+                },
+                key=str.casefold,
+            )
         content: dict[str, str | None] = {}
         for normalized in paths:
             candidate = root / Path(normalized)
@@ -383,8 +386,48 @@ def semantic_worktree_fingerprint(
     encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
-def map_freshness(root: Path, doc: dict[str, Any]) -> dict[str, Any]:
-    snapshot = repo_snapshot(root)
+USABLE_FRESHNESS = {"FRESH", "SECTION_DRIFT"}
+
+
+def changed_since_basis(root: Path, basis_head: str, scopes: list[str]) -> list[str] | None:
+    """Watched files that differ from the map's basis commit (committed, staged, unsaved or new).
+
+    None when the basis commit is not available (shallow clone, archive): the caller then keeps
+    the strict whole-map answer.
+    """
+    def run(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+
+    if run("cat-file", "-e", basis_head + "^{commit}").returncode:
+        return None
+    diff = run("-c", "core.quotepath=false", "diff", "--name-only", "-z", basis_head, "--", *scopes)
+    new = run("-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard", "-z",
+              "--", *scopes)
+    if diff.returncode or new.returncode:
+        return None
+    names = {
+        part.decode("utf-8", errors="surrogateescape").replace("\\", "/")
+        for part in (diff.stdout + b"\0" + new.stdout).split(b"\0")
+        if part
+    }
+    return sorted(names, key=str.casefold)
+
+
+def sections_touched(entry: dict[str, Any], changed: list[str]) -> list[str]:
+    """Changed files that fall under one section's mapped paths."""
+    roots = [path.rstrip("/") for path in entry_paths(entry)]
+    for key in ("qml_files", "checks", "lanista_scenarios"):
+        values = entry.get(key, [])
+        if isinstance(values, list):
+            roots.extend(value.rstrip("/") for value in values if isinstance(value, str))
+    return [
+        name for name in changed
+        if any(name == root or name.startswith(root + "/") for root in roots if root)
+    ]
+
+
+def map_freshness(root: Path, doc: dict[str, Any], strict: bool = False) -> dict[str, Any]:
+    snapshot = repo_identity(root)
     basis = doc.get("repo_basis")
     if not isinstance(basis, dict):
         return {"state": "INVALID", "authoritative": False, "reason": "repo_basis is missing or invalid."}
@@ -413,16 +456,6 @@ def map_freshness(root: Path, doc: dict[str, Any]) -> dict[str, Any]:
         }
 
     algorithm = semantic.get("algorithm")
-    if isinstance(basis_branch, str) and basis_branch and basis_branch != snapshot["branch"]:
-        return {
-            "state": "BRANCH_DRIFT",
-            "authoritative": False,
-            "basisHead": basis_head,
-            "currentHead": snapshot["head"],
-            "basisBranch": basis_branch,
-            "currentBranch": snapshot["branch"],
-        }
-
     scopes = semantic.get("watch_scopes")
     expected = semantic.get("fingerprint")
     if (
@@ -438,20 +471,36 @@ def map_freshness(root: Path, doc: dict[str, Any]) -> dict[str, Any]:
             "reason": "semantic_worktree configuration is invalid.",
         }
 
-    actual = semantic_worktree_fingerprint(
-        root,
-        scopes,
-        algorithm,
-        head_override=(
-            basis_head
-            if algorithm == "sha256-git-semantic-v1" and isinstance(basis_head, str)
-            else None
-        ),
-    )
-    state = "FRESH" if actual.casefold() == expected.casefold() else "WORKTREE_DRIFT"
+    changed: list[str] | None = None
+    actual: str | None = None
+    if (not strict and algorithm == "sha256-git-semantic-v2" and isinstance(basis_head, str)
+            and snapshot.get("kind") == "git-checkout"):
+        # Fast path: git already knows which watched files differ from the map's basis commit.
+        # Hashing every watched file costs minutes on slow disks and would time out the edit gate.
+        # CI runs strict=True, which also proves the stamped fingerprint matches the basis.
+        changed = changed_since_basis(root, basis_head, normalize_repo_paths(scopes, "watch scope"))
+    if changed is not None:
+        state = "SECTION_DRIFT" if changed else "FRESH"
+    else:
+        actual = semantic_worktree_fingerprint(
+            root,
+            scopes,
+            algorithm,
+            head_override=(
+                basis_head
+                if algorithm == "sha256-git-semantic-v1" and isinstance(basis_head, str)
+                else None
+            ),
+        )
+        state = "FRESH" if actual.casefold() == expected.casefold() else "WORKTREE_DRIFT"
+    if state == "WORKTREE_DRIFT" and isinstance(basis_head, str):
+        changed = changed_since_basis(root, basis_head, normalize_repo_paths(scopes, "watch scope"))
+        if changed is not None:
+            state = "SECTION_DRIFT"
     return {
         "state": state,
-        "authoritative": state == "FRESH",
+        "authoritative": state in USABLE_FRESHNESS,
+        "changedSinceBasis": changed,
         "algorithm": algorithm,
         "watchScopes": normalize_repo_paths(scopes, "watch scope"),
         "expectedFingerprint": expected,

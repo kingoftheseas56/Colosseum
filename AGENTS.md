@@ -4,6 +4,18 @@ This file guides contributors and coding agents working in Colosseum. The instru
 
 > **UI work on every platform:** **The first rule is to reuse, repurpose, or extend existing Colosseum QML wherever it fits.** Every agent and contributor must read the [Colosseum UI Manifesto](docs/ui-manifesto.md) in full before working on UI.
 
+## Start with the Harness
+For engineering tasks, ask the Colosseum Harness for task context before broad exploration or the first edit. It names the owning source, relevant checks, and known gaps.
+
+```sh
+python harness.py context-for-task "describe the change" --path qml/Main.qml --session "<client session ID>"
+```
+
+- Repeat `--path` for each known file; omit it when none is known. Without a hooked client, use a unique `manual:<task-id>` session. MCP clients call `colosseum_context_for_task` with the same task, paths and session.
+- Read the returned source: routing is a guide, not proof. Sections flagged `changedSinceMap` changed after the map was made; trust the source there.
+- Supported agent clients block the first edit until the task has been consulted. A broken or unavailable Harness warns and lets work continue; Colosseum itself never depends on it.
+- `python harness.py doctor` diagnoses setup. Client setup and trust: `tools/colosseum-harness/CLIENTS.md`.
+
 ## Authority
 - Follow the current task and repository contribution requirements first.
 - Use repository files, current source, and documented decisions as shared evidence. Consult relevant documentation, issues, pull requests, or Git history when earlier decisions materially affect the task; do not require private memory integrations.

@@ -196,7 +196,7 @@ def validate_map(
                 else:
                     err(f"repo basis HEAD mismatch: map={basis.get('head')} current={actual_head}")
             if actual_branch and actual_branch != basis.get("branch"):
-                err(f"repo basis branch mismatch: map={basis.get('branch')} current={actual_branch}")
+                warnings.append(f"branch name differs; semantic freshness decides authority: map={basis.get('branch')} current={actual_branch}")
 
     try:
         ctest_names, ctest_labels = cmake_inventory(repo_root)

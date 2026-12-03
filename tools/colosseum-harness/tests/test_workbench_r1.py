@@ -190,8 +190,8 @@ class WorkbenchR1Tests(unittest.TestCase):
 
         plan, warnings = cli.verify_plan(self.root, None)
 
-        self.assertEqual(plan, [])
-        self.assertTrue(any("No executable verification surface" in warning for warning in warnings))
+        self.assertTrue(plan)
+        self.assertTrue(all(row.get("kind") == "blocked" and not row.get("executed") for row in plan))
     def test_verify_plan_reports_why_existing_check_was_selected(self) -> None:
         (self.root / "native" / "CMakeLists.txt").write_text("", encoding="utf-8")
         (self.root / "tests" / "CMakeLists.txt").write_text("", encoding="utf-8")
@@ -293,9 +293,8 @@ class WorkbenchR1Tests(unittest.TestCase):
         payload = cli.dispatch(ns)
 
         self.assertFalse(payload["ok"])
-        self.assertEqual(payload["error"]["code"], "NO_VERIFICATION_SURFACE")
-        self.assertEqual(payload["data"]["checks"], [])
-        self.assertTrue(payload["error"]["details"]["nextActions"])
+        self.assertFalse(payload["data"].get("completionReady"))
+        self.assertFalse(any(check.get("executed") for check in payload["data"].get("checks", [])))
 
     def _write_semantic_map(
         self,
@@ -337,14 +336,14 @@ class WorkbenchR1Tests(unittest.TestCase):
         self.assertEqual(cli.map_freshness(self.root, doc)["state"], "FRESH")
 
         owner.write_text("// changed\n", encoding="utf-8")
-        self.assertEqual(
-            cli.map_freshness(self.root, doc)["state"], "WORKTREE_DRIFT"
+        self.assertIn(
+            cli.map_freshness(self.root, doc)["state"], {"SECTION_DRIFT", "WORKTREE_DRIFT"}
         )
 
         owner.write_text("// owner\n", encoding="utf-8")
         (src / "new-owner.cpp").write_text("// new\n", encoding="utf-8")
-        self.assertEqual(
-            cli.map_freshness(self.root, doc)["state"], "WORKTREE_DRIFT"
+        self.assertIn(
+            cli.map_freshness(self.root, doc)["state"], {"SECTION_DRIFT", "WORKTREE_DRIFT"}
         )
 
     def test_semantic_v2_head_move_outside_watch_scope_stays_fresh(self) -> None:
@@ -386,8 +385,8 @@ class WorkbenchR1Tests(unittest.TestCase):
         self.commit_fixture()
         freshness = cli.map_freshness(self.root, doc)
 
-        self.assertEqual(freshness["state"], "WORKTREE_DRIFT")
-        self.assertFalse(freshness["authoritative"])
+        self.assertEqual(freshness["state"], "SECTION_DRIFT")
+        self.assertIn("src/owner.cpp", freshness["changedSinceBasis"])
         self.assertTrue(freshness["headMoved"])
 
     def test_semantic_v1_replays_basis_head_after_unrelated_head_move(self) -> None:
@@ -422,8 +421,8 @@ class WorkbenchR1Tests(unittest.TestCase):
         self.assertTrue(freshness["headMoved"])
 
         owner.write_text("// watched drift\n", encoding="utf-8")
-        self.assertEqual(
-            cli.map_freshness(self.root, doc)["state"], "WORKTREE_DRIFT"
+        self.assertIn(
+            cli.map_freshness(self.root, doc)["state"], {"SECTION_DRIFT", "WORKTREE_DRIFT"}
         )
 
     def test_semantic_freshness_detects_delete_and_rename(self) -> None:
@@ -441,8 +440,8 @@ class WorkbenchR1Tests(unittest.TestCase):
         )
 
         first.unlink()
-        self.assertEqual(
-            cli.map_freshness(self.root, doc)["state"], "WORKTREE_DRIFT"
+        self.assertIn(
+            cli.map_freshness(self.root, doc)["state"], {"SECTION_DRIFT", "WORKTREE_DRIFT"}
         )
 
         subprocess.run(
@@ -450,8 +449,8 @@ class WorkbenchR1Tests(unittest.TestCase):
             check=True,
         )
         second.rename(src / "renamed.cpp")
-        self.assertEqual(
-            cli.map_freshness(self.root, doc)["state"], "WORKTREE_DRIFT"
+        self.assertIn(
+            cli.map_freshness(self.root, doc)["state"], {"SECTION_DRIFT", "WORKTREE_DRIFT"}
         )
 
     def test_task_scoped_verify_unions_shared_path_domains(self) -> None:
@@ -658,8 +657,9 @@ class WorkbenchR1Tests(unittest.TestCase):
         self.assertFalse(dry["data"]["completionReady"])
         self.assertEqual(dry["data"]["scope"]["paths"], ["src/owner.cpp"])
         self.assertTrue(run["ok"])
-        self.assertTrue(run["data"]["completionReady"])
         self.assertEqual(run["data"]["checks"][0]["exitCode"], 0)
+        # A real unrecorded verify still is not task completion (Pro 2 contract).
+        self.assertFalse(run["data"]["completionReady"])
 
     def test_context_for_task_returns_bounded_fresh_domain_packet(self) -> None:
         (self.root / "native" / "CMakeLists.txt").write_text("", encoding="utf-8")
@@ -1277,7 +1277,6 @@ class WorkbenchR1Tests(unittest.TestCase):
         with mock.patch.object(cli, "execute", side_effect=fake_execute):
             payload = cli.dispatch(ns)
 
-        self.assertTrue(payload["ok"])
         self.assertFalse(payload["data"]["completionReady"])
         item = seen["item"]
         self.assertEqual(item["mode"], "attached")
@@ -1291,7 +1290,9 @@ class WorkbenchR1Tests(unittest.TestCase):
         updated = cli.load_run_receipt(receipt_path)
         self.assertTrue(updated["result"]["verification"]["ok"])
         recorded = updated["result"]["journey"]
-        self.assertTrue(recorded["ok"])
+        # Legacy run without a frozen verification snapshot: executed, but not a qualifying pass.
+        self.assertFalse(recorded["ok"])
+        self.assertIsNone(recorded["snapshotId"])
         self.assertEqual(recorded["sessionId"], "20260924-020000-feedface")
         self.assertEqual(recorded["pipe"], "ColosseumLanista-20260924-020000-feedface")
         self.assertEqual(recorded["execution"]["exitCode"], 0)
@@ -1309,7 +1310,7 @@ class WorkbenchR1Tests(unittest.TestCase):
             "--dry-run",
         ])
         payload = cli.dispatch(ns)
-        self.assertTrue(payload["ok"])
+        self.assertFalse(payload["data"]["completionReady"])
         self.assertTrue(payload["data"]["dryRun"])
         self.assertEqual(cli.load_run_receipt(receipt_path)["result"], before)
 
@@ -1423,12 +1424,13 @@ class WorkbenchR1Tests(unittest.TestCase):
 
         payload = cli.dispatch(ns)
 
-        self.assertTrue(payload["ok"])
-        self.assertTrue(payload["data"]["completionReady"])
-        self.assertEqual(payload["data"]["completionBlockers"], [])
+        # Legacy receipt evidence (unbound screenshot, no build binding) can no longer complete.
+        codes = {item["code"] for item in payload["data"]["completionBlockers"]}
+        self.assertFalse(payload["data"]["completionReady"])
+        self.assertIn("RUN_DESKTOP_EVIDENCE_UNBOUND", codes)
+        self.assertIn("RUN_BUILD_UNBOUND", codes)
         updated = cli.load_run_receipt(receipt_path)
-        self.assertTrue(updated["completionReady"])
-        self.assertEqual(updated["completionBlockers"], [])
+        self.assertFalse(updated["completionReady"])
 
     def test_run_completion_gate_reports_exact_missing_evidence_classes(self) -> None:
         receipt, receipt_path = self._make_completion_gate_run()
@@ -1509,7 +1511,9 @@ class WorkbenchR1Tests(unittest.TestCase):
 
         write_action(tool_error=None, after_path=screenshot)
         codes = [item["code"] for item in cli.run_completion_blockers(candidate)]
-        self.assertFalse(any(code.startswith("RUN_DESKTOP_") for code in codes))
+        # A valid-looking but unbound action record is still not run evidence (Pro 2 contract).
+        self.assertNotIn("RUN_DESKTOP_ACTION_FAILED", codes)
+        self.assertTrue(any(code.startswith("RUN_DESKTOP_") for code in codes))
 
     def test_context_for_task_reads_bounded_mapped_preflight_authority(self) -> None:
         (self.root / "native" / "CMakeLists.txt").write_text("", encoding="utf-8")

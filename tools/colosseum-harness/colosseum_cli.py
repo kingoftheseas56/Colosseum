@@ -15,7 +15,7 @@ from typing import Any
 
 from harness.repo import (
     HarnessError, dirty_paths, envelope, git, looks_like_colosseum, norm,
-    normalize_repo_paths, repo_snapshot, resolve_root, run,
+    normalize_repo_paths, repo_snapshot, repo_identity, resolve_root, run,
 )
 from harness.evidence import (
     _completion_blocker, _persisted_execution_result, apply_run_completion_gate,
@@ -23,7 +23,7 @@ from harness.evidence import (
 )
 from harness.receipts import (
     _run_receipt_path, _run_source_identity, _write_run_receipt, bind_run_session,
-    create_run_receipt, load_run_receipt,
+    create_run_receipt, load_run_receipt, prepare_run_verification,
 )
 from harness.intelligence import (
     entry_aliases, entry_path_records, entry_paths, inspect_map, inspect_suggestions,
@@ -46,6 +46,18 @@ from harness.cli import (
     add_common, add_execution_mode, build_parser, command_text, emit, option_value,
     runner_summary_line,
 )
+
+from harness.consultations import edit_check, record_consultation
+from harness.doctor import doctor
+
+
+def execution_ok(data: dict[str, Any], dry_run: bool) -> bool:
+    if dry_run:
+        return data.get("canRun", True) is not False and data.get("status") != "BLOCKED"
+    return (data.get("status") == "PASSED" and data.get("executed") is True
+            and data.get("sourceStable") is True and type(data.get("exitCode")) is int
+            and data["exitCode"] == 0)
+
 
 def verify_run_receipt(
     root: Path,
@@ -114,15 +126,23 @@ def verify_run_receipt(
         plan.append(item)
         selected.append(dict(spec))
 
+    snapshot = None
+    if not dry_run:
+        snapshot = prepare_run_verification(root, receipt, plan)
+        for item in plan:
+            item["runId"] = run_id
+            item["snapshotId"] = snapshot["snapshotId"]
+            item["scopePaths"] = scope["paths"]
     results: list[dict[str, Any]] = []
     ok = True
     for item in plan:
         data = execute(root, item, dry_run)
         results.append(data)
-        ok = ok and data.get("exitCode", 0) == 0
+        ok = ok and execution_ok(data, dry_run)
 
     verification_result = {
         "ok": ok,
+        "snapshotId": snapshot["snapshotId"] if snapshot else None,
         "scope": scope,
         "selectedChecks": selected,
         "checks": [_persisted_execution_result(item) for item in results],
@@ -239,8 +259,12 @@ def journey_run_receipt(
         "mode": "attached",
         "argv": argv,
     }
+    snapshot = receipt.get("verificationSnapshot") or {}
+    item["runId"] = run_id
+    item["snapshotId"] = snapshot.get("snapshotId")
+    item["scopePaths"] = receipt.get("paths", [])
     data = execute(root, item, dry_run)
-    ok = data.get("exitCode", 0) == 0
+    ok = execution_ok(data, dry_run)
     blockers = run_completion_blockers(receipt)
     completion_ready = False
     if not dry_run:
@@ -251,6 +275,7 @@ def journey_run_receipt(
             raise HarnessError("RUN_RECEIPT_INVALID", f"Run result slot is invalid: {receipt_path}")
         result["journey"] = {
             "ok": ok,
+            "snapshotId": snapshot.get("snapshotId"),
             "sessionId": session_id,
             "pipe": pipe,
             "selector": selector,
@@ -279,6 +304,23 @@ def journey_run_receipt(
 def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
     root = resolve_root(getattr(ns, "root", None))
     command = ns.command
+    if not getattr(ns, "map", None) and not os.environ.get("COLOSSEUM_MAP"):
+        ns.map = str(root / "tools" / "colosseum-harness" / "intelligence" / "colosseum-map.json")
+    if command == "doctor":
+        return envelope(command, root, data=doctor(root, getattr(ns, "map", None)))
+    if command == "edit-check":
+        data = edit_check(root, getattr(ns, "map", None), ns.session, ns.files)
+        return envelope(command, root, ok=True, data=data,
+                        warnings=[data["reason"]] if data["failOpen"] else [], snapshot=repo_identity(root))
+    if command == "completion":
+        receipt = load_run_receipt(_run_receipt_path(root, ns.run_id))
+        if receipt.get("runId") != ns.run_id or receipt.get("repo", {}).get("root") != str(root.resolve()):
+            raise HarnessError("RUN_RECEIPT_INVALID", "Run identity mismatch.")
+        blockers = run_completion_blockers(receipt)
+        return envelope(command, root, data={"runId": ns.run_id,
+                        "completionReady": not blockers, "completionBlockers": blockers,
+                        "completionLevel": receipt.get("evidenceLevel", "runtime") if not blockers else None},
+                        ok=not blockers)
     if command == "status":
         snapshot = repo_snapshot(root)
         tracked = [row for row in snapshot["dirty"] if not row.startswith("??")]
@@ -294,7 +336,7 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 "path": str(map_path),
                 "freshness": freshness,
             })
-            if freshness.get("state") != "FRESH":
+            if freshness.get("state") not in ("FRESH", "SECTION_DRIFT"):
                 warnings.append(
                     "Intelligence map is non-authoritative: "
                     f"freshness={freshness.get('state')}."
@@ -303,9 +345,10 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
             command, root,
             data={
                 "state": "observed",
-                "dirtyCount": len(snapshot["dirty"]),
-                "trackedChangeCount": len(tracked),
-                "untrackedChangeCount": len(untracked),
+                "dirtyKnown": snapshot.get("dirtyKnown", True),
+                "dirtyCount": len(snapshot["dirty"]) if snapshot.get("dirtyKnown", True) else None,
+                "trackedChangeCount": len(tracked) if snapshot.get("dirtyKnown", True) else None,
+                "untrackedChangeCount": len(untracked) if snapshot.get("dirtyKnown", True) else None,
                 "mapFreshness": freshness,
             },
             warnings=warnings,
@@ -322,7 +365,7 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
             freshness_state=str(freshness.get("state")),
         )
         warnings = []
-        if freshness.get("state") != "FRESH":
+        if freshness.get("state") not in ("FRESH", "SECTION_DRIFT"):
             warnings.append(
                 "Intelligence map is non-authoritative: "
                 f"freshness={freshness.get('state')}; returned mappings are historical context."
@@ -345,14 +388,31 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
             }],
         )
     if command == "context-for-task":
-        data = context_for_task(
-            root,
-            getattr(ns, "map", None),
-            ns.task,
-            paths=getattr(ns, "paths", None),
-            domain=getattr(ns, "domain", None),
-            preflight_root=getattr(ns, "preflight_root", None),
-        )
+        read_only = getattr(ns, "read_only", False)
+        if read_only and getattr(ns, "record_run", False):
+            raise HarnessError("READ_ONLY_OPERATION", "--read-only cannot create a run receipt.")
+        try:
+            data = context_for_task(
+                root, getattr(ns, "map", None), ns.task,
+                paths=getattr(ns, "paths", None), domain=getattr(ns, "domain", None),
+                preflight_root=getattr(ns, "preflight_root", None),
+            )
+            data["routingResolved"] = True
+        except HarnessError as exc:
+            # Asking about a new, explicit file satisfies consultation, without
+            # pretending the map knows its owner or its required verification.
+            if (exc.code != "DOMAIN_UNRESOLVED" or read_only
+                    or not getattr(ns, "session", None) or not getattr(ns, "paths", None)):
+                raise
+            selected_map, document = load_map(getattr(ns, "map", None))
+            data = {
+                "task": ns.task, "map": str(selected_map),
+                "freshness": map_freshness(root, document), "domains": [],
+                "routingResolved": False, "authoritative": False, "verification": [],
+                "unresolvedPaths": list(ns.paths), "activeArcs": [],
+                "knownConstraints": ["Unmapped explicit scope: inspect source directly and add appropriate checks."],
+                "degradations": [{"code": exc.code, "message": exc.message}],
+            }
         if getattr(ns, "record_run", False):
             requested_paths = getattr(ns, "paths", None)
             if not requested_paths:
@@ -376,7 +436,7 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
             ]
             selected_journeys: list[dict[str, Any]] = []
             seen_journeys: set[str] = set()
-            for verification_item in data.get("verification", []):
+            for verification_item in (data.get("verification", []) if getattr(ns, "evidence_level", "runtime") == "runtime" else []):
                 if not isinstance(verification_item, dict) or verification_item.get("kind") != "journey":
                     continue
                 selector = verification_item.get("selector")
@@ -438,10 +498,14 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 selected_checks,
                 run_warnings,
                 selected_journeys=selected_journeys,
+                evidence_level=getattr(ns, "evidence_level", "runtime"),
             )
             data["runId"] = receipt["runId"]
             data["receiptPath"] = str(receipt_path)
             data["frozenJourneys"] = selected_journeys
+        data["readOnly"] = read_only
+        if getattr(ns, "session", None) and not read_only:
+            data["consultation"] = record_consultation(root, data, ns.session, getattr(ns, "paths", None))
         return envelope(
             command,
             root,
@@ -472,7 +536,7 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
     if command == "test":
         item = resolve_test(root, ns.selector)
         data = execute(root, item, ns.dry_run)
-        ok = data.get("exitCode", 0) == 0
+        ok = execution_ok(data, ns.dry_run)
         return envelope(
             command, root, ok=ok, data=data,
             evidence=[{
@@ -536,7 +600,7 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 "Scenario contains Drive-gated commands; --drive may be "
                 "required or deliberately omitted by the scenario."
             )
-        ok = data.get("exitCode", 0) == 0
+        ok = execution_ok(data, ns.dry_run)
         return envelope(
             command, root, ok=ok, data=data, warnings=warnings,
             evidence=[{"kind": "lanista-scenario", "path": journey["path"]}],
@@ -551,6 +615,8 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                     "--run-id uses the verification scope frozen in run.json; do not pass --path.",
                 )
             return verify_run_receipt(root, run_id, dry_run=ns.dry_run)
+        if requested_paths is None and repo_snapshot(root).get("dirtyKnown") is False:
+            raise HarnessError("SOURCE_DIFF_UNAVAILABLE", "Source archives require explicit --path values for verification.")
         plan, warnings = verify_plan(
             root,
             getattr(ns, "map", None),
@@ -614,9 +680,10 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
         results = []
         ok = True
         for item in plan:
+            item["scopePaths"] = changed_paths
             data = execute(root, item, ns.dry_run)
             results.append(data)
-            ok = ok and data.get("exitCode", 0) == 0
+            ok = ok and execution_ok(data, ns.dry_run)
 
         warning_blocks_completion = any(
             warning.startswith(
@@ -629,15 +696,8 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
             or ("no checks were guessed" in warning)
             for warning in warnings
         )
-        completion_ready = (
-            requested_paths is not None
-            and map_freshness_data is not None
-            and map_freshness_data.get("state") == "FRESH"
-            and not ns.dry_run
-            and ok
-            and bool(plan)
-            and not warning_blocks_completion
-        )
+        # Only a run receipt binds the whole verification batch to one source snapshot.
+        completion_ready = False
         return envelope(
             command, root, ok=ok,
             data={
@@ -645,6 +705,8 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 "scope": scope,
                 "mapFreshness": map_freshness_data,
                 "completionReady": completion_ready,
+                "completionLevel": None,
+                "completionBlockers": [{"code": "RUN_RECEIPT_REQUIRED", "message": "Record and verify a scoped run before claiming completion."}],
                 "selectedChecks": selected,
                 "checks": results,
             },
@@ -657,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     json_requested = "--json" in argv
     root_hint = option_value(argv, "--root")
-    commands = {"status", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
+    commands = {"status", "doctor", "edit-check", "completion", "bind-session", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
     command = next((arg for arg in argv if arg in commands), "unknown")
     try:
         ns = build_parser().parse_args(argv)

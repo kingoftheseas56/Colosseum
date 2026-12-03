@@ -1,27 +1,48 @@
 from __future__ import annotations
 
-import argparse
-import difflib
 import hashlib
+import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+import xml.etree.ElementTree as ET
 
 from .repo import HarnessError, dirty_paths, norm, normalize_repo_paths, repo_snapshot, run
 from .intelligence import inspect_map, load_map, map_basis, map_freshness
 
 SCRIPT_SUFFIXES = {".ps1", ".py", ".mjs", ".js"}
 
+
+def build_directory(root: Path) -> Path:
+    """Select one configured tree; a source declaration is not a built registry."""
+    explicit = os.environ.get("COLOSSEUM_BUILD_DIR")
+    if explicit:
+        candidate = Path(explicit).expanduser()
+        return (candidate if candidate.is_absolute() else root / candidate).resolve()
+    candidates = [root / "native" / "build-msvc", root / "native" / "build", root / "build"]
+    configured = [p for p in candidates if (p / "CTestTestfile.cmake").is_file()]
+    if len(configured) > 1:
+        raise HarnessError("BUILD_DIRECTORY_AMBIGUOUS",
+                           "Several configured builds exist; set COLOSSEUM_BUILD_DIR.",
+                           {"candidates": [str(p) for p in configured]})
+    if configured:
+        return configured[0].resolve()
+    return candidates[0 if os.name == "nt" else 2].resolve()
+
+
 def script_runner(path: Path) -> list[str]:
     suffix = path.suffix.lower()
     if suffix == ".ps1":
-        runner = shutil.which("powershell.exe") or shutil.which("powershell") or "powershell.exe"
+        runner = (shutil.which("pwsh") or shutil.which("powershell.exe")
+                  or shutil.which("powershell") or ("powershell.exe" if os.name == "nt" else "pwsh"))
         return [runner, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path)]
     if suffix == ".py":
         return [sys.executable, str(path)]
@@ -29,222 +50,294 @@ def script_runner(path: Path) -> list[str]:
         return [shutil.which("node") or "node", str(path)]
     raise HarnessError("UNSUPPORTED_TEST", f"Unsupported test script: {path}")
 
+
+def _runner_available(command: str) -> bool:
+    return Path(command).is_file() or shutil.which(command) is not None
+
+
 def discover_scripts(root: Path) -> list[Path]:
-    tests = root / "tests"
-    if not tests.is_dir():
-        return []
-    return sorted(
-        p for p in tests.rglob("test_*")
-        if p.is_file() and p.suffix.lower() in SCRIPT_SUFFIXES
-    )
+    areas = [root / "tests", root / "tools" / "colosseum-harness" / "tests",
+             root / "tools" / "colosseum-harness" / "intelligence"]
+    return sorted({p for area in areas if area.is_dir() for p in area.rglob("test_*")
+                   if p.is_file() and p.suffix.lower() in SCRIPT_SUFFIXES})
+
 
 def discover_ctest_names(root: Path) -> list[str]:
+    """Best-effort source inventory only; foreach and helper expansion need CMake."""
     names: set[str] = set()
-    pattern = re.compile(r"add_test\s*\(\s*NAME\s+([A-Za-z0-9_.:+-]+)", re.I)
-    candidates = [
-        path
-        for top in ("tests", "native", "server")
-        for path in sorted((root / top).rglob("CMakeLists.txt"))
-        if not any(
-            part.startswith("build") or part == "node_modules"
-            for part in path.relative_to(root).parts
-        )
-    ]
+    pattern = re.compile(r'add_test\s*\(\s*NAME\s+(?:"([^"]+)"|([A-Za-z0-9_.:+-]+))', re.I)
+    candidates = [path for top in ("tests", "native", "server")
+                  for path in sorted((root / top).rglob("CMakeLists.txt"))
+                  if not any(part.startswith("build") or part in {"node_modules", ".git"}
+                             for part in path.relative_to(root).parts)]
     for path in candidates:
         try:
-            names.update(pattern.findall(path.read_text(encoding="utf-8", errors="replace")))
+            for match in pattern.finditer(path.read_text(encoding="utf-8", errors="replace")):
+                name = next(value for value in match.groups() if value)
+                if "$" not in name:
+                    names.add(name)
         except OSError:
             pass
     return sorted(names)
 
+
 def discover_built_ctest_registry(root: Path) -> tuple[list[str], list[str]]:
-    build = root / "native" / "build-msvc"
+    build = build_directory(root)
     registry_files = sorted(build.rglob("CTestTestfile.cmake")) if build.is_dir() else []
     pattern = re.compile(
-        r'add_test\s*\(\s*(?:NAME\s+)?(?:"([^"]+)"|\[=*\[([^\]]+)\]=*\]|([^\s\)]+))',
-        re.I,
-    )
+        r'add_test\s*\(\s*(?:NAME\s+)?(?:"([^"]+)"|\[=*\[([^\]]+)\]=*\]|([^\s\)]+))', re.I)
     names: set[str] = set()
     for path in registry_files:
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            for match in pattern.finditer(path.read_text(encoding="utf-8", errors="replace")):
+                name = next((value for value in match.groups() if value), "")
+                if name and "$" not in name:
+                    names.add(name)
         except OSError:
-            continue
-        for match in pattern.finditer(text):
-            name = next((value for value in match.groups() if value), "")
-            if name:
-                names.add(name)
-    return (
-        sorted(names),
-        [path.relative_to(root).as_posix() for path in registry_files],
-    )
+            pass
+    def display(path: Path) -> str:
+        try:
+            return path.relative_to(root).as_posix()
+        except ValueError:
+            return str(path)
+    return sorted(names), [display(path) for path in registry_files]
+
 
 def find_ctest_runner(root: Path) -> str | None:
     explicit = os.environ.get("CTEST_COMMAND")
-    if explicit and Path(explicit).is_file():
-        return str(Path(explicit).resolve())
+    if explicit:
+        found = str(Path(explicit).resolve()) if Path(explicit).is_file() else shutil.which(explicit)
+        return found
     on_path = shutil.which("ctest")
     if on_path:
         return on_path
-
-    cache = root / "native" / "build-msvc" / "CMakeCache.txt"
+    cache = build_directory(root) / "CMakeCache.txt"
     if cache.is_file():
         try:
             text = cache.read_text(encoding="utf-8", errors="replace")
         except OSError:
             text = ""
         match = re.search(r"^CMAKE_CTEST_COMMAND:INTERNAL=(.+)$", text, re.M)
-        if match:
-            candidate = Path(match.group(1).strip())
-            if candidate.is_file():
-                return str(candidate.resolve())
+        if match and Path(match.group(1).strip()).is_file():
+            return str(Path(match.group(1).strip()).resolve())
     return None
 
-def resolve_test(
-    root: Path,
-    selector: str,
-    selection_reasons: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    query = norm(selector)
-    matches: list[dict[str, Any]] = []
-    reasons = list(selection_reasons or [])
 
+def resolve_test(root: Path, selector: str,
+                 selection_reasons: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    root = root.resolve()
+    query = norm(selector)
+    reasons = list(selection_reasons or [])
+    matches: list[dict[str, Any]] = []
+    if query == "harness-unit-suite":
+        tests = root / "tools" / "colosseum-harness" / "tests"
+        members = sorted(p.relative_to(root).as_posix() for p in tests.glob("test_*.py"))
+        if members:
+            return {
+                "kind": "python-unittest", "name": "harness-unit-suite",
+                "path": tests.relative_to(root).as_posix(),
+                "argv": [sys.executable, "-m", "unittest", "discover", "-s", str(tests), "-p", "test_*.py"],
+                "selectedTests": members, "registration": {"kind": "unittest-discovery", "exists": True},
+                "runnerAvailable": True, "canRun": True,
+                "selectionReasons": reasons or [{"kind": "direct-selector", "selector": selector}],
+            }
+    if query == "bridge-unit-suite":
+        bridge = root / "tools" / "colosseum-harness" / "agent_bridge"
+        tests = bridge / "tests"
+        members = sorted(p.relative_to(root).as_posix() for p in tests.glob("test_*.py"))
+        candidates = [bridge / ".venv" / "Scripts" / "python.exe", bridge / ".venv" / "bin" / "python"]
+        explicit = os.environ.get("COLOSSEUM_BRIDGE_PYTHON")
+        interpreter = Path(explicit).expanduser() if explicit else next((p for p in candidates if p.is_file()), None)
+        if interpreter is None and all(importlib.util.find_spec(name) is not None for name in ("mcp", "pytest")):
+            interpreter = Path(sys.executable)
+        available = interpreter is not None and interpreter.is_file() and bool(members)
+        return {
+            "kind": "python-pytest", "name": "bridge-unit-suite", "path": tests.relative_to(root).as_posix(),
+            "argv": [str(interpreter or candidates[0 if os.name == "nt" else 1]), "-m", "pytest", str(tests), "-q"],
+            "environment": {"PYTHONPATH": str(bridge / "src")},
+            "selectedTests": members, "registration": {"kind": "pytest-discovery",
+                "exists": bool(members), "dependencies": ["mcp==2.2.0", "pytest"],
+                "dependencyVerification": "execution-required"},
+            "runnerAvailable": available, "canRun": available,
+            "selectionReasons": reasons or [{"kind": "direct-selector", "selector": selector}],
+        }
     for path in discover_scripts(root):
         rel = path.relative_to(root).as_posix()
-        keys = {norm(rel), path.name.lower(), path.stem.lower()}
-        if query in keys:
-            matches.append({
-                "kind": "script",
-                "name": path.stem,
-                "path": rel,
-                "argv": script_runner(path),
-                "selectedTests": [rel],
-                "registration": {
-                    "kind": "script-file",
-                    "exists": True,
-                },
-                "runnerAvailable": True,
-                "canRun": True,
-                "selectionReasons": reasons or [{
-                    "kind": "direct-selector",
-                    "selector": selector,
-                    "because": "Exact existing test script selector matched.",
-                }],
-            })
-
-    source_names = discover_ctest_names(root)
-    source_match = next(
-        (name for name in source_names if selector.strip().casefold() == name.casefold()),
-        None,
-    )
-    if source_match:
-        built_names, registry_files = discover_built_ctest_registry(root)
-        built_match = next(
-            (name for name in built_names if source_match.casefold() == name.casefold()),
-            None,
-        )
-        if not registry_files:
-            raise HarnessError(
-                "TEST_REGISTRY_UNAVAILABLE",
-                f"CTest source registration exists, but no generated CTest registry is available for: {selector}",
-                {
-                    "selector": selector,
-                    "sourceRegistered": True,
-                    "nextActions": [
-                        "Configure/build the current Colosseum checkout so CTestTestfile.cmake exists.",
-                        "Retry the same exact selector after the build registry is generated.",
-                    ],
-                },
-            )
-        if not built_match:
-            raise HarnessError(
-                "TEST_NOT_REGISTERED_IN_BUILD",
-                f"CTest selector exists in source CMake but is not registered in the current build: {selector}",
-                {
-                    "selector": selector,
-                    "sourceRegistered": True,
-                    "generatedRegistryFiles": registry_files,
-                    "nextActions": [
-                        "Reconfigure the current build.",
-                        "Do not claim this test can run until it appears in the generated CTest registry.",
-                    ],
-                },
-            )
-
-        build = root / "native" / "build-msvc"
-        runner = find_ctest_runner(root)
-        argv = [
-            runner or "ctest",
-            "--test-dir", str(build),
-            "--no-tests=error",
-            "-R", f"^{re.escape(built_match)}$",
-            "--output-on-failure",
-        ]
+        if query not in {norm(rel), path.name.lower(), path.stem.lower()}:
+            continue
+        resolved = path.resolve()
+        if root not in resolved.parents:
+            raise HarnessError("TEST_OUTSIDE_REPO", f"Test resolves outside the repository: {rel}")
+        argv = script_runner(resolved)
+        available = _runner_available(argv[0])
         matches.append({
-            "kind": "ctest",
-            "name": built_match,
-            "path": "tests/CMakeLists.txt",
-            "argv": argv,
-            "selectedTests": [built_match],
-            "registration": {
-                "kind": "ctest",
-                "sourceCMake": True,
-                "generatedBuildRegistry": True,
-                "registryFiles": registry_files,
-            },
-            "runnerAvailable": runner is not None,
-            "canRun": runner is not None,
+            "kind": "script", "name": path.stem, "path": rel, "argv": argv,
+            "selectedTests": [rel], "registration": {"kind": "script-file", "exists": True},
+            "runnerAvailable": available, "canRun": available,
             "selectionReasons": reasons or [{
-                "kind": "direct-selector",
-                "selector": selector,
-                "because": "Exact selector matched both source CMake and the generated CTest registry.",
+                "kind": "direct-selector", "selector": selector,
+                "because": "Exact existing test script selector matched.",
             }],
         })
-
-    unique = {(x["kind"], x["name"], x["path"]): x for x in matches}
-    matches = list(unique.values())
+    if matches:
+        if len(matches) != 1:
+            raise HarnessError("TEST_AMBIGUOUS", f"Multiple exact scripts match: {selector}", matches)
+        return matches[0]
+    # Static source expansion is incomplete. A configured generated registry can
+    # prove a selector exists even if its CMake spelling came from a loop/helper.
+    source_names = discover_ctest_names(root)
+    source_match = next((n for n in source_names if selector.strip().casefold() == n.casefold()), None)
+    built_names, registry_files = discover_built_ctest_registry(root)
+    built_match = next((n for n in built_names if selector.strip().casefold() == n.casefold()), None)
+    if source_match and not registry_files:
+        raise HarnessError("TEST_REGISTRY_UNAVAILABLE",
+            f"CTest source declaration exists, but no configured registry is available for: {selector}",
+            {"selector": selector, "sourceRegistered": True, "buildDirectory": str(build_directory(root)),
+             "nextActions": ["Configure the intended build or set COLOSSEUM_BUILD_DIR; source inventory is not execution proof."]})
+    if source_match and not built_match:
+        raise HarnessError("TEST_NOT_REGISTERED_IN_BUILD",
+            f"CTest selector is declared in source but absent from this build: {selector}",
+            {"selector": selector, "sourceRegistered": True, "generatedRegistryFiles": registry_files})
+    if built_match:
+        runner = find_ctest_runner(root)
+        argv = [runner or "ctest", "--test-dir", str(build_directory(root)),
+                "--no-tests=error", "-R", f"^{re.escape(built_match)}$", "--output-on-failure"]
+        configuration = os.environ.get("COLOSSEUM_BUILD_CONFIG")
+        if configuration:
+            argv.extend(["-C", configuration])
+        matches.append({
+            "kind": "ctest", "name": built_match, "path": "tests/CMakeLists.txt", "argv": argv,
+            "selectedTests": [built_match],
+            "registration": {"kind": "ctest", "sourceCMake": bool(source_match),
+                             "generatedBuildRegistry": True, "registryFiles": registry_files,
+                             "buildDirectory": str(build_directory(root)), "inventoryOnly": True},
+            "runnerAvailable": runner is not None, "canRun": runner is not None,
+            "selectionReasons": reasons or [{
+                "kind": "direct-selector", "selector": selector,
+                "because": "Exact selector found in generated CTest metadata; execution must still prove it ran.",
+            }],
+        })
+    matches = list({(x["kind"], x["name"], x["path"]): x for x in matches}.values())
     if not matches:
-        raise HarnessError(
-            "TEST_NOT_FOUND",
-            f"No exact registered test selector match for: {selector}",
-            {
-                "selector": selector,
-                "nextActions": [
-                    "Inspect the relevant domain to see existing verification surfaces.",
-                    "Implement/register the test first if this is a future test name.",
-                ],
-            },
-        )
+        raise HarnessError("TEST_NOT_FOUND", f"No exact test selector match for: {selector}",
+                           {"selector": selector, "nextActions": ["Register an actual check; do not count an unknown selector as passed."]})
     if len(matches) != 1:
         raise HarnessError("TEST_AMBIGUOUS", f"Multiple exact tests match: {selector}", matches)
     return matches[0]
 
+
+def _execution_sources(root: Path, item: dict[str, Any]) -> list[dict[str, Any]]:
+    paths = {str(r["path"]) for r in item.get("selectionReasons", []) if isinstance(r, dict) and r.get("path")}
+    paths.update(path for path in item.get("scopePaths", []) if isinstance(path, str))
+    if item.get("kind") in {"script", "python-unittest", "python-pytest"}:
+        paths.update(item.get("selectedTests", []))
+    if item.get("kind") == "journey" and isinstance(item.get("path"), str):
+        paths.add(item["path"])
+    if item.get("kind") == "ctest":
+        paths.update(item.get("registration", {}).get("registryFiles", []))
+    result = []
+    for raw in sorted(paths):
+        path = Path(raw)
+        path = path if path.is_absolute() else root / path
+        exists = path.is_file()
+        result.append({"path": raw, "exists": exists,
+                       "sha256": hashlib.sha256(path.read_bytes()).hexdigest() if exists else None})
+    return result
+
+
 def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
     data = dict(item)
-    data["dryRun"] = dry_run
+    data.update({"dryRun": dry_run, "executed": False, "status": "PLANNED" if dry_run else "BLOCKED"})
     if dry_run:
+        argv = item.get("argv", [])
+        available = item.get("canRun", bool(argv) and _runner_available(argv[0]))
+        data["canRun"] = available
+        data["runnerAvailable"] = item.get("runnerAvailable", bool(argv) and _runner_available(argv[0]))
+        if not available or item.get("kind") == "blocked":
+            data["status"] = "BLOCKED"
         return data
-    argv = item["argv"]
-    if item.get("kind") == "ctest" and not item.get("runnerAvailable", False):
-        raise HarnessError(
-            "RUNNER_MISSING",
-            "CTest selector is registered, but the CTest runner could not be resolved.",
-            {
-                "argv": argv,
-                "nextActions": [
-                    "Set CTEST_COMMAND or configure the build so CMAKE_CTEST_COMMAND is available.",
-                    "Do not claim runtime execution from a dry-run alone.",
-                ],
-            },
-        )
-    if item.get("kind") == "journey" and not Path(argv[0]).is_file():
-        raise HarnessError("RUNNER_MISSING", f"Lanista executable is missing: {argv[0]}", argv)
-    proc = run(argv, root, 1800)
-    data.update({
-        "exitCode": proc.returncode,
-        "stdout": proc.stdout,
-        "stderr": proc.stderr,
-    })
+    if item.get("kind") == "blocked" or item.get("canRun") is False:
+        data.update({"exitCode": None, "error": item.get("error") or {
+            "code": "RUNNER_MISSING", "message": "The selected check cannot execute in this environment."}})
+        return data
+    argv = list(item["argv"])
+    if not argv or not _runner_available(argv[0]):
+        data.update({"exitCode": None, "error": {"code": "RUNNER_MISSING", "message": f"Runner unavailable: {argv[0] if argv else ''}"}})
+        return data
+    evidence_dir = root / "artifacts" / "harness-checks" / f"check_{uuid.uuid4().hex}"
+    evidence_dir.mkdir(parents=True, exist_ok=False)
+    junit = evidence_dir / "junit.xml"
+    if item.get("kind") == "ctest":
+        argv.extend(["--output-junit", str(junit)])
+    elif item.get("kind") == "python-pytest":
+        argv.extend(["--junitxml", str(junit)])
+    before = _execution_sources(root, item)
+    started = time.monotonic()
+    data.update({"startedAt": datetime.now(timezone.utc).isoformat(), "inputSource": before,
+                 "executed": True, "executionArgv": argv})
+    try:
+        if item.get("environment"):
+            env = os.environ.copy()
+            env.update(item["environment"])
+            proc = subprocess.run(argv, cwd=root, env=env, text=True, encoding="utf-8",
+                                  errors="replace", capture_output=True, timeout=1800)
+        else:
+            proc = run(argv, root, 1800)
+        data.update({"exitCode": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr,
+                     "status": "PASSED" if proc.returncode == 0 else "FAILED"})
+    except (HarnessError, OSError, subprocess.TimeoutExpired) as exc:
+        data.update({"exitCode": None, "status": "ERROR", "error": {
+            "code": getattr(exc, "code", "CHECK_EXECUTION_ERROR"), "message": str(exc)},
+            "stdout": "", "stderr": ""})
+    data["durationSeconds"] = round(time.monotonic() - started, 6)
+    data["sourceStable"] = before == _execution_sources(root, item)
+    if not data["sourceStable"]:
+        data.update({"status": "INVALIDATED", "error": {"code": "SOURCE_CHANGED_DURING_CHECK",
+                    "message": "A selected source or check file changed while verification ran."}})
+    if item.get("kind") == "ctest" and data.get("exitCode") == 0:
+        try:
+            cases = ET.parse(junit).getroot().findall(".//testcase")
+            chosen = [case for case in cases if case.get("name") == item["name"]]
+            passed = bool(chosen) and all(case.find("skipped") is None and case.find("failure") is None
+                                          and case.find("error") is None for case in chosen)
+            data["testCounts"] = {"recorded": len(cases), "selected": len(chosen),
+                                  "skipped": sum(case.find("skipped") is not None for case in cases)}
+        except (OSError, ET.ParseError):
+            passed = False
+        if not passed:
+            data.update({"status": "INCOMPLETE", "error": {"code": "TEST_EXECUTION_UNPROVEN",
+                        "message": "CTest exited zero but JUnit does not prove the selected test executed and passed."}})
+    if item.get("kind") == "python-pytest" and data.get("exitCode") == 0:
+        try:
+            cases = ET.parse(junit).getroot().findall(".//testcase")
+            skipped = sum(case.find("skipped") is not None for case in cases)
+            failed = sum(case.find("failure") is not None or case.find("error") is not None for case in cases)
+            data["testCounts"] = {"recorded": len(cases), "skipped": skipped, "failed": failed}
+            passed = bool(cases) and skipped == 0 and failed == 0
+        except (OSError, ET.ParseError):
+            passed = False
+        if not passed:
+            data.update({"status": "INCOMPLETE", "error": {"code": "TEST_EXECUTION_UNPROVEN",
+                        "message": "Pytest JUnit does not prove every selected test executed and passed."}})
+    if item.get("kind") == "python-unittest" and data.get("exitCode") == 0:
+        output = data.get("stdout", "") + data.get("stderr", "")
+        match = re.search(r"Ran (\d+) tests?", output)
+        skipped = re.search(r"OK \(skipped=(\d+)\)", output)
+        if not match or int(match.group(1)) == 0 or (skipped and int(skipped.group(1)) > 0):
+            data.update({"status": "INCOMPLETE", "error": {"code": "NO_TESTS_EXECUTED",
+                        "message": "unittest reported no executed cases or one or more skipped cases."}})
+    artifacts = []
+    for stream in ("stdout", "stderr"):
+        path = evidence_dir / f"{stream}.txt"
+        raw = str(data.get(stream, "")).encode("utf-8")
+        path.write_bytes(raw)
+        artifacts.append({"kind": stream, "path": str(path.resolve()), "bytes": len(raw),
+                          "sha256": hashlib.sha256(raw).hexdigest()})
+    if junit.is_file():
+        raw = junit.read_bytes()
+        artifacts.append({"kind": "pytest-junit" if item.get("kind") == "python-pytest" else "ctest-junit", "path": str(junit.resolve()), "bytes": len(raw),
+                          "sha256": hashlib.sha256(raw).hexdigest()})
+    data["evidenceFiles"] = artifacts
     return data
 
 def verify_plan(
@@ -268,6 +361,19 @@ def verify_plan(
 
     for path in paths:
         p = Path(path)
+        if path.startswith("tools/colosseum-harness/agent_bridge/"):
+            choose("bridge-unit-suite", {
+                "kind": "bridge-contract", "path": path,
+                "because": "Bridge changes require the MCP/HTTP/contract pytest suite.",
+            })
+        elif (path.startswith("tools/colosseum-harness/")
+                and not path.startswith("tools/colosseum-harness/desktop/")
+                or path in {"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".mcp.json", "harness", "harness.cmd", "harness.py"}
+                or path.startswith((".claude/", ".codex/", ".cursor/", ".gemini/"))):
+            choose("harness-unit-suite", {
+                "kind": "harness-contract", "path": path,
+                "because": "Harness and agent-front-door changes run the Harness unit suite.",
+            })
         if p.name.startswith("test_") and p.suffix.lower() in SCRIPT_SUFFIXES:
             choose(
                 p.stem,
@@ -298,7 +404,7 @@ def verify_plan(
                 if explicit_scope or isinstance(semantic, dict)
                 else None
             )
-            if freshness is not None and freshness.get("state") != "FRESH":
+            if freshness is not None and freshness.get("state") not in ("FRESH", "SECTION_DRIFT"):
                 scope_label = "scoped " if explicit_scope else ""
                 warnings.append(
                     f"Map ignored for {scope_label}verify: freshness is "
@@ -495,6 +601,24 @@ def verify_plan(
             plan.append(item)
         except HarnessError as exc:
             warnings.append(f"Unresolved selector {selector!r}: {exc.message}")
+            plan.append({
+                "kind": "blocked", "name": selector, "selector": selector,
+                "path": "", "argv": [], "selectedTests": [selector],
+                "runnerAvailable": False, "canRun": False,
+                "selectionReasons": reasons_by_selector.get(selector.casefold(), []),
+                "error": {"code": exc.code, "message": exc.message, "details": exc.details},
+            })
+    covered = {reason.get("path") for item in plan for reason in item.get("selectionReasons", [])
+               if isinstance(reason, dict)}
+    for path in paths:
+        if path not in covered:
+            plan.append({
+                "kind": "blocked", "name": path, "selector": f"unmapped:{path}", "path": path,
+                "argv": [], "selectedTests": [], "canRun": False, "runnerAvailable": False,
+                "selectionReasons": [{"kind": "unmapped-path", "path": path}],
+                "error": {"code": "NO_VERIFICATION_FOR_PATH",
+                          "message": f"No verification check covers changed path: {path}"},
+            })
     if not plan:
         warnings.append("No executable verification surface was inferred; nothing was guessed.")
     return plan, warnings
