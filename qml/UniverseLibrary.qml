@@ -13,6 +13,7 @@ FocusScope {
     property var categories: []
     property Flickable viewport: null
     property bool reducedMotion: false
+    property string visitKey: ""
     // A positive override is useful for the reference fixture and property tests.
     property real innerWidthOverride: 0
     property real standaloneOffset: 0
@@ -168,17 +169,23 @@ FocusScope {
     }
     readonly property bool materialsPending: diffuseArtwork.pending || roughnessArtwork.pending || normalArtwork.pending
     readonly property bool artworkPending: scene.visible && (materialsPending || pendingCovers.length > 0)
-    readonly property bool presentationReady: !artworkPending && settledFrames >= 2
+    // Only entrance has a readiness barrier. Later rows keep the physical
+    // books and their hit targets while adjacent cover requests resolve.
+    readonly property bool presentationReady: settledFrames >= 2
 
     onArtworkPendingChanged: {
+        if (presentationReady) return
         if (artworkPending)
             settledFrames = 0
         else
             requestPresentationFrame()
     }
-    onCategoriesChanged: {
+    onVisitKeyChanged: {
         failedCovers = ({})
         fallbackCovers = ({})
+        diffuseArtwork.useFallback = false
+        roughnessArtwork.useFallback = false
+        normalArtwork.useFallback = false
         settledFrames = 0
         requestPresentationFrame()
     }
@@ -243,7 +250,7 @@ FocusScope {
     }
     Timer {
         interval: 4000
-        running: library.artworkPending
+        running: library.artworkPending && !library.presentationReady
         onTriggered: {
             const fallback = Object.assign({}, library.fallbackCovers)
             for (const key of library.pendingCovers) fallback[key] = true

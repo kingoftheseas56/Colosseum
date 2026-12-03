@@ -928,6 +928,7 @@ FocusScope {
                         width: novelsSection.width
                         // Resolve dynamically so Android never loads the desktop 3D shelf.
                         source: active ? Qt.resolvedUrl("UniverseLibrary.qml") : ""
+                        Binding { target: libraryLoader.item; property: "visitKey"; value: root.universeName; when: !!libraryLoader.item }
                         Binding { target: libraryLoader.item; property: "categories"; value: root.libraryCategories; when: !!libraryLoader.item }
                         Binding { target: libraryLoader.item; property: "viewport"; value: page; when: !!libraryLoader.item }
                         Binding { target: libraryLoader.item; property: "reducedMotion"; value: root.reducedMotion; when: !!libraryLoader.item }

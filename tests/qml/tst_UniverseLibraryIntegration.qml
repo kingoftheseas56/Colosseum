@@ -16,6 +16,8 @@ Item {
     SignalSpy { id: back; target: world; signalName: "backRequested" }
 
     TestCase {
+        id: testCase
+        property int lateMaskShows: 0
         name: "UniverseLibraryIntegration"
         when: windowShown
 
@@ -52,6 +54,7 @@ Item {
             artwork.source = ""
             library.setCoverFile(book.src, "")
             wood.source = ""
+            library.visitKey = "held opening"
             tryCompare(library, "artworkPending", true)
             verify(placeholder.visible && progress.visible)
 
@@ -78,6 +81,7 @@ Item {
             tryCompare(artwork, "status", Image.Error)
             tryCompare(library, "presentationReady", true, 10000)
             artwork.source = ""
+            library.visitKey = "stalled opening"
             tryVerify(() => placeholder.visible)
             const viewBeforeWheel = scroll.contentY
             mouseWheel(scroll, scroll.width - 30, scroll.height / 2, 0, -120)
@@ -94,6 +98,55 @@ Item {
             tryCompare(artwork, "status", Image.Ready)
             verify(!placeholder.visible)
             verify(library.fallbackCovers[String(book.src)])
+        }
+
+        function test_duneLaterRowsKeepTheShelfAndItsInput() {
+            world.universeName = "Dune"
+            const section = findChild(world, "wizardingNovelsSection")
+            const scroll = findChild(world, "wizardingScroll")
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const library = findChild(section, "universeLibrary")
+            const mask = findChild(section, "wizardingBooksLoading")
+            tryCompare(library, "presentationReady", true, 15000)
+            verify(library.height > scroll.height * 3)
+            compare(mask.visible, false)
+
+            const later = library.plan.flatBooks.find(book =>
+                book.src && book.band >= library.bandCount - 2)
+            verify(later)
+            const artwork = findChild(library, "wizardingWork_" + later.id + "_art")
+            const returnY = scroll.contentY
+            const targetY = library.startInContent
+                + (library.topY + 13 - later.floorY - library.bookH) * library.scalePx - scroll.height / 3
+            const original = Qt.resolvedUrl(later.src)
+            artwork.source = ""
+            library.setCoverFile(later.src, "")
+            const watchMask = () => { if (mask.visible) testCase.lateMaskShows++ }
+            testCase.lateMaskShows = 0
+            mask.visibleChanged.connect(watchMask)
+            try {
+                scroll.contentY = targetY
+                tryVerify(() => library.pendingCovers.includes(String(later.src)))
+                const initialY = scroll.contentY
+                mouseWheel(scroll, scroll.width - 34, scroll.height / 2, 0, -120)
+                mouseWheel(scroll, scroll.width - 34, scroll.height / 2, 0, 120)
+                library.forceActiveFocus()
+                library.focusBook(later.index)
+                tryCompare(library, "activeFocus", true)
+                compare(library.focusedBookIndex, later.index)
+                compare(library.presentationReady, true)
+                const anchor = scroll.contentY
+                artwork.source = original
+                tryCompare(artwork, "status", Image.Ready)
+                fuzzyCompare(scroll.contentY, anchor, 2)
+                verify(Math.abs(initialY - returnY) > scroll.height)
+                scroll.contentY = returnY
+                compare(testCase.lateMaskShows, 0)
+                compare(mask.visible, false)
+            } finally {
+                mask.visibleChanged.disconnect(watchMask)
+            }
         }
 
         function test_inventory_data() {
