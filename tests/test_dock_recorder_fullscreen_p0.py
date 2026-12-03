@@ -57,6 +57,9 @@ def main() -> int:
         "COLOSSEUM_APPDATA_TAG": f"p0-recorder-fullscreen-{stamp}",
         "COLOSSEUM_LANISTA_DRIVE": "1",
         "COLOSSEUM_LANISTA_PIPE": pipe_name,
+        # Drive mode also turns on keyboard focus seams that re-walk the whole item tree on every
+        # change; with them, boot can stall before Lanista opens (runner review F1, 2026-12-03).
+        "COLOSSEUM_AUTOMATION_FOCUS_SEAMS": "0",
     })
     proc = subprocess.Popen([str(exe), str(ROOT / "qml" / "Main.qml")], cwd=str(ROOT), env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -77,12 +80,12 @@ def main() -> int:
 
     clip: Path | None = None
     try:
-        deadline = time.time() + 90
+        deadline = time.time() + 150
         while True:
             try:
                 ask("ping")
                 break
-            except OSError:
+            except (OSError, ValueError):  # not listening yet, or busy right after load
                 if time.time() > deadline or proc.poll() is not None:
                     print("DOCK_RECORDER_FULLSCREEN_P0_FAIL: app never answered on its Lanista pipe")
                     return 1
