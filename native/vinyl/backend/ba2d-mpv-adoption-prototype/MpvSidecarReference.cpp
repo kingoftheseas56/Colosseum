@@ -1,10 +1,13 @@
 #include "MpvSidecarReference.h"
 
+#ifndef Q_OS_ANDROID
 #include <mpv/client.h>
+#endif
 #include <limits>
 
 namespace vinyl {
 
+#ifndef Q_OS_ANDROID
 std::optional<qint64> currentMpvPlaylistEntryId(mpv_handle *client)
 {
     if (!client)
@@ -54,6 +57,8 @@ std::optional<qint64> currentMpvPlaylistEntryId(mpv_handle *client)
     mpv_free_node_contents(&node);
     return seen == 1 ? onlyId : std::nullopt;
 }
+
+#endif
 
 bool MpvPlaylistEntryWorkLedger::bind(
     qint64 playlistEntryId,

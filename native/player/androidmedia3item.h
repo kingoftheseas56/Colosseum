@@ -126,6 +126,7 @@ public:
                                        const QString &subtitle = QString());
     Q_INVOKABLE void abortGifRecording();
 
+    void loadVinylSource(const QString &url, const QString &audio, const QVariantMap &headers, bool autoplay);
     void handlePlaybackSnapshot(quint64 generation, qint64 positionMs, qint64 durationMs,
                                 qint64 bufferedPositionMs, double bufferedPercentage,
                                 bool paused, double requestedVolume, bool muted, double speed);
@@ -166,6 +167,7 @@ Q_SIGNALS:
     void gifEncodingChanged();
     void gifSaved(QString path);
     void gifFailed();
+    void seekAcknowledged(double position);
     void fileStarted();
     void fileLoaded();
     // A naturally ended source re-armed by seek/play is playable again. Unlike
@@ -180,7 +182,7 @@ protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
 
 private:
-    void openSource(const QString &url, const QVariantMap &headers, qint64 positionMs, bool autoplay);
+    void openSource(const QString &url, const QVariantMap &headers, qint64 positionMs, bool autoplay, const QString &audio = {});
     void publishSnapshotChanges(const Colosseum::Player::AndroidMedia3Snapshot &before);
     void callHost(const char *method);
     void callHostSeek(qint64 positionMs);

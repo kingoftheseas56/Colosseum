@@ -392,8 +392,14 @@ void AndroidMedia3Item::reloadSourceForRecovery(const QString &url, const QVaria
     openSource(url, headers, positionMs, false);
 }
 
+void AndroidMedia3Item::loadVinylSource(const QString &url, const QString &audio,
+                                         const QVariantMap &headers, bool autoplay)
+{
+    openSource(url, headers, 0, autoplay, audio);
+}
+
 void AndroidMedia3Item::openSource(const QString &url, const QVariantMap &headers,
-                                   qint64 positionMs, bool autoplay)
+                                   qint64 positionMs, bool autoplay, const QString &audio)
 {
     const auto before = m_state.snapshot();
     const bool hadTracks = !m_state.audioTracks().isEmpty() || !m_state.subtitleTracks().isEmpty()
@@ -436,9 +442,9 @@ void AndroidMedia3Item::openSource(const QString &url, const QVariantMap &header
 
     const QJniObject javaUrl = QJniObject::fromString(m_state.snapshot().currentUrl);
     const QJniObject headerMap = javaHeaders(headers);
-    m_host.callMethod<void>("load", "(JLjava/lang/String;Ljava/util/Map;JZ)V",
+    m_host.callMethod<void>("load", "(JLjava/lang/String;Ljava/util/Map;JZLjava/lang/String;)V",
                            jlong(generation), javaUrl.object<jstring>(), headerMap.object<jobject>(),
-                           jlong(positionMs), jboolean(autoplay));
+                           jlong(positionMs), jboolean(autoplay), QJniObject::fromString(audio).object<jstring>());
 }
 
 void AndroidMedia3Item::stopPlayback()
@@ -931,6 +937,7 @@ void AndroidMedia3Item::handleSeekDiscontinuity(quint64 generation,
         return;
     const auto before = m_state.snapshot();
     m_state.noteSeekDiscontinuity(generation, newPositionMs);
+    emit seekAcknowledged(newPositionMs / 1000.0);
     publishSnapshotChanges(before);
     updateSidecarCues();
 }

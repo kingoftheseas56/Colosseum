@@ -28,7 +28,34 @@ import org.json.JSONObject;
 
 public final class TrackProvider extends ContentProvider {
     private boolean initialized;
-    @Override public boolean onCreate() { return true; }
+    private CatalogueWorker catalogue;
+    @Override public boolean onCreate() {
+        catalogue = new CatalogueWorker(getContext());
+        return true;
+    }
+
+    @Override public android.os.ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
+        if (getContext().getPackageManager().checkSignatures(Process.myUid(), Binder.getCallingUid())
+                != PackageManager.SIGNATURE_MATCH) throw new SecurityException("Untrusted catalogue client");
+        if (!"/catalogue".equals(uri.getPath()) || !"rw".equals(mode))
+            throw new java.io.FileNotFoundException("Unknown catalogue route");
+        try {
+            return catalogue.open(() -> {
+                try { initialize(YoutubeDL.getInstance()); }
+                catch (Exception e) { throw new IllegalStateException(e); }
+            });
+        } catch (IOException e) { throw new java.io.FileNotFoundException("Catalogue worker unavailable"); }
+    }
+    private static long checkedAt;
+    private static boolean ipv4;
+    static synchronized boolean preferIpv4() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (checkedAt == 0 || now - checkedAt > 60000) {
+            ipv4 = needsIpv4Fallback();
+            checkedAt = now;
+        }
+        return ipv4;
+    }
 
     private static boolean reachable(InetAddress address) {
         try (Socket socket = new Socket()) {

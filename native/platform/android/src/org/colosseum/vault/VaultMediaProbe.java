@@ -112,6 +112,26 @@ public final class VaultMediaProbe {
         }
     }
 
+    public static String musicTags(Context context, String source) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        JSONObject tags = new JSONObject();
+        try {
+            setDataSource(retriever, context, source);
+            String[] names = {"title","artist","album artist","album","track","disc","year","genre","duration"};
+            int[] keys = {MediaMetadataRetriever.METADATA_KEY_TITLE, MediaMetadataRetriever.METADATA_KEY_ARTIST,
+                    MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST, MediaMetadataRetriever.METADATA_KEY_ALBUM,
+                    MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER, MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER,
+                    MediaMetadataRetriever.METADATA_KEY_YEAR, MediaMetadataRetriever.METADATA_KEY_GENRE,
+                    MediaMetadataRetriever.METADATA_KEY_DURATION};
+            for (int i = 0; i < keys.length; ++i) tags.put(names[i],retriever.extractMetadata(keys[i]));
+        } catch (Exception unreadable) {
+            return "{}";
+        } finally {
+            try { retriever.release(); } catch (Exception ignored) {}
+        }
+        return tags.toString();
+    }
+
     private static void setDataSource(MediaMetadataRetriever retriever,
                                       Context context, String source) {
         String value = source == null ? "" : source.trim();

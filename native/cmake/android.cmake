@@ -105,7 +105,10 @@ list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^player2/")
 list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^player2host/")
 # Desktop browser/player and local-library worlds are not APK runtime code.
 list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^feria/")
-list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^vinyl/")
+list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^vinyl/(ArtistPreview|VinylArtistData|VinylPagesPrototype)[.]qml$")
+if(NOT COLOSSEUM_VINYL_IN_APP)
+    list(FILTER COLOSSEUM_ANDROID_QML_FILES EXCLUDE REGEX "^vinyl/")
+endif()
 # The Vault world ships whole (desktop code, real folder paths via All files access).
 # VaultPage.qml is the retired pre-library page: nothing instantiates it (VaultLibraryPage
 # is the Vault), so it stays out of the APK.

@@ -1,8 +1,10 @@
 # Adopted Arc 62 domain implementations. This target is deliberately not linked
 # into the live app until M0F establishes host ownership and adapters.
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core)
+if(NOT ANDROID)
 find_path(VINYL_MPV_INCLUDE_DIR mpv/client.h HINTS "${LIBMPV_PREFIX}/include" REQUIRED)
 find_library(VINYL_MPV_LIBRARY NAMES mpv libmpv HINTS "${LIBMPV_PREFIX}/lib" REQUIRED)
+endif()
 set(BACKEND_DIR "${CMAKE_CURRENT_LIST_DIR}")
 set(BA0_DIR "${BACKEND_DIR}/ba0-domain-prototype")
 set(BA1_DIR "${BACKEND_DIR}/ba1-queue-core-prototype")

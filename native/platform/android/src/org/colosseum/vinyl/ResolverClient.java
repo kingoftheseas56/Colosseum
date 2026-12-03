@@ -1,6 +1,8 @@
 package org.colosseum.vinyl;
 
 import android.content.Context;
+import android.content.ContentProviderClient;
+import android.os.ParcelFileDescriptor;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -8,6 +10,21 @@ import org.json.JSONObject;
 
 public final class ResolverClient {
     private static final String AUTHORITY = "world.getcolosseum.vinyl.resolver";
+
+    // The native client owns this reference for the full socket exchange. A file
+    // descriptor alone does not keep Android's foreground provider binding alive.
+    public static ContentProviderClient acquireCatalogue(Context context) {
+        if (context.getPackageManager().checkSignatures(context.getPackageName(), AUTHORITY)
+                != PackageManager.SIGNATURE_MATCH) return null;
+        return context.getContentResolver().acquireContentProviderClient(AUTHORITY);
+    }
+
+    public static int openCatalogue(ContentProviderClient provider) {
+        Uri uri = Uri.parse("content://" + AUTHORITY + "/catalogue");
+        try (ParcelFileDescriptor channel = provider.openFile(uri, "rw")) {
+            return channel == null ? -1 : channel.detachFd();
+        } catch (Exception unavailable) { return -1; }
+    }
 
     public static String resolve(Context context, String videoId) {
         PackageManager packages = context.getPackageManager();

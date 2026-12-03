@@ -10,7 +10,13 @@
 #include <memory>
 #include <optional>
 #include <QVector>
+#ifdef Q_OS_ANDROID
+class AndroidMedia3Item;
+using VinylPlayerItem = AndroidMedia3Item;
+#else
 class MpvItem;
+using VinylPlayerItem = MpvItem;
+#endif
 namespace vinyl {
 class QueueOccurrence;
 class PlaybackWorkToken;
@@ -249,9 +255,9 @@ private:
     bool m_playerMute=false;
     double m_playerSpeed=1;
     QPointer<QObject> m_collection,m_preferences;
-    QPointer<MpvItem> m_player;
+    QPointer<VinylPlayerItem> m_player;
     // An audio-only core kept between tracks so a track change does not rebuild mpv.
-    QPointer<MpvItem> m_parkedPlayer;
+    QPointer<VinylPlayerItem> m_parkedPlayer;
     bool m_playerVideo=false;
     quint64 m_loadSerial=0,m_parkSerial=0;
     QString m_profile,m_repeat="off",m_state="idle",m_error,m_quality="Local audio";

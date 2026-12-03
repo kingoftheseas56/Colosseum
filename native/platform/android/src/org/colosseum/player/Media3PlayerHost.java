@@ -139,10 +139,11 @@ public final class Media3PlayerHost {
     }
 
     public void load(long generation, String sourceUrl, Map<String, String> headers,
-                     long positionMs, boolean autoplay) {
+                     long positionMs, boolean autoplay, String audioUrl) {
         final String url = sourceUrl == null ? "" : sourceUrl.trim();
         final Map<String, String> safeHeaders = copySafeHeaders(headers);
-        final boolean sourceAllowed = isAllowedSource(url);
+        final boolean separateAudio = audioUrl != null && !audioUrl.isEmpty();
+        final boolean sourceAllowed = isAllowedSource(url) && (!separateAudio || isAllowedSource(audioUrl));
 
         runOnMain(() -> {
             if (released)
@@ -168,6 +169,10 @@ public final class Media3PlayerHost {
                 new DefaultMediaSourceFactory(dataSourceFactory);
             MediaItem mediaItem = MediaItem.fromUri(url);
             MediaSource mediaSource = mediaSourceFactory.createMediaSource(mediaItem);
+            if (separateAudio) {
+                MediaSource audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(audioUrl));
+                mediaSource = new androidx.media3.exoplayer.source.MergingMediaSource(mediaSource, audioSource);
+            }
             player.setPlayWhenReady(false);
             player.setMediaSource(new SubtitlePrerollMediaSource(mediaSource, embeddedSubtitles),
                     Math.max(0L, positionMs));

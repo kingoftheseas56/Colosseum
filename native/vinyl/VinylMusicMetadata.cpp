@@ -9,7 +9,14 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+#ifdef Q_OS_ANDROID
+#include <QCoreApplication>
+#include <QJniObject>
+#include <QJsonDocument>
+#include <QJsonObject>
+#else
 #include <mpv/client.h>
+#endif
 #include <cmath>
 #include <memory>
 
@@ -76,6 +83,16 @@ QVariantMap VinylMusicMetadata::read(const QString &path, const std::atomic_bool
     QVariantMap result,tags;
     auto cancelled=[&]{return cancel&&cancel->load();};
     if(cancelled())return {};
+#ifdef Q_OS_ANDROID
+    const auto context = QNativeInterface::QAndroidApplication::context();
+    const auto source = QJniObject::fromString(path);
+    const auto raw = QJniObject::callStaticObjectMethod("org/colosseum/vault/VaultMediaProbe", "musicTags",
+        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;", context.object(), source.object());
+    tags = QJsonDocument::fromJson(raw.toString().toUtf8()).object().toVariantMap();
+    if (!tags.isEmpty()) result.insert("metadataRead",true);
+    const auto milliseconds = tags.value("duration").toLongLong();
+    if (milliseconds > 0) result.insert("seconds",milliseconds / 1000.0);
+#else
     std::unique_ptr<mpv_handle,decltype(&mpv_terminate_destroy)> handle(mpv_create(),mpv_terminate_destroy);
     if(handle){
         for(const auto &option:QList<QPair<QByteArray,QByteArray>>{
@@ -110,6 +127,7 @@ QVariantMap VinylMusicMetadata::read(const QString &path, const std::atomic_bool
             }
         }
     }
+#endif
     if(cancelled())return {};
     const auto title=tag(tags,{"title"}),artist=tag(tags,{"artist"}),albumArtist=tag(tags,{"album artist","albumartist"}),rawAlbum=tag(tags,{"album"});
     const auto discText=tag(tags,{"disc","discnumber","disc number"});

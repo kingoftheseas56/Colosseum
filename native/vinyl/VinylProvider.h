@@ -39,6 +39,8 @@ class VinylProvider : public QObject {
     Q_PROPERTY(QString recommendationCacheRoot READ recommendationCacheRoot CONSTANT)
     Q_PROPERTY(qint64 recommendationCacheNow READ recommendationCacheNow)
 public:
+    using CatalogueTransport = std::function<void(QObject *,const QByteArray &,std::function<void(QByteArray)>)>;
+    void setCatalogueTransport(CatalogueTransport transport) { m_transport = std::move(transport); }
     QString recommendationCacheRoot() const {return m_cacheRoot;}
     qint64 recommendationCacheNow() const {return m_clock();}
     int annotationsVersion() const { return 1; }
@@ -555,7 +557,7 @@ public:
 #endif
         const auto python=qEnvironmentVariable("COLOSSEUM_VINYL_PYTHON",bundled);
         const bool musicBrainz=QStringList{"artistIdentity","recommendationIdentity","recommendationDiscography"}.contains(operation);
-        auto launch=[guard=QPointer<VinylProvider>(this),this,process,deadline,lane,python,requestBytes,operation,value,payload,home,lineProtocol,transientTagger,trace,finish,timing,reused]{
+        auto launch=[guard=QPointer<VinylProvider>(this),this,process,deadline,lane,python,requestBytes,operation,value,payload,home,lineProtocol,transientTagger,trace,finish,timing,reused,parseReply]{
             if(!guard||m_active.value(lane)!=process)return;
             // A source may enter backoff while this accepted request waits for
             // a worker slot. Recheck at the point of actual dispatch as well.
@@ -568,6 +570,10 @@ public:
             if(home)deadline->start(operation=="artistCandidates"?8000:operation=="recommendationDiscography"?30000
                 :operation=="recommendationIdentity"||operation=="songCandidates"?20000:12000);
             else deadline->start(operation=="lyrics"?12000:operation=="discover"?18000:operation=="artistIdentity"?180000:90000);
+            if(m_transport) {
+                m_transport(process,requestBytes,parseReply);
+                return;
+            }
             if(lineProtocol){
                 if(process->state()!=QProcess::Running)process->start(python,{"-I",m_helper,"--serve"});
                 if(guard&&m_active.value(lane)==process){
@@ -627,10 +633,11 @@ signals:
     void completed(const QString &lane,int requestId,const QVariant &data,const QString &error);
     void profileLeaving();void profileEntered();void checkpointRequested();void shuttingDown();
 private:
+    CatalogueTransport m_transport;
     QHash<QString,QProcess*> m_tagging;
     bool m_catalogueKeyMissingLogged=false;
     bool reuseHelpers() const {
-        return qEnvironmentVariable("COLOSSEUM_VINYL_REUSE_HELPERS")!="0"&&QFileInfo(m_helper).fileName()=="provider.py";
+        return !m_transport && qEnvironmentVariable("COLOSSEUM_VINYL_REUSE_HELPERS")!="0"&&QFileInfo(m_helper).fileName()=="provider.py";
     }
     // Detach before asynchronous kill so provider destruction never waits for
     // Python. Disconnect and lane removal fence all obsolete request callbacks.

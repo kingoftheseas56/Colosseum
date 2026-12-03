@@ -26,3 +26,55 @@ int AndroidVinylResolver::resolve(const QString &videoId)
     }));
     return request;
 }
+
+#include <QLocalSocket>
+#include <QtEndian>
+#include <unistd.h>
+#include "vinyl/VinylBackgroundRead.h"
+
+void AndroidVinylResolver::catalogueRequest(QObject *owner, const QByteArray &request,
+                                           std::function<void(QByteArray)> done)
+{
+    struct Channel {
+        int fd = -1;
+        QJniObject provider;
+        ~Channel() {
+            if (fd >= 0) ::close(fd);
+            if (provider.isValid()) provider.callMethod<void>("close");
+        }
+    };
+    vinyl::backgroundRead(owner, [] {
+        auto channel = std::make_shared<Channel>();
+        auto context = QNativeInterface::QAndroidApplication::context();
+        channel->provider = QJniObject::callStaticObjectMethod(
+            "org/colosseum/vinyl/ResolverClient", "acquireCatalogue",
+            "(Landroid/content/Context;)Landroid/content/ContentProviderClient;", context.object());
+        if (!channel->provider.isValid()) return channel;
+        channel->fd = QJniObject::callStaticMethod<jint>("org/colosseum/vinyl/ResolverClient",
+            "openCatalogue","(Landroid/content/ContentProviderClient;)I",channel->provider.object());
+        return channel;
+    }, [owner,request,done=std::move(done)](const std::shared_ptr<Channel> &channel) {
+        auto *socket = new QLocalSocket(owner);
+        if (channel->fd < 0 || !socket->setSocketDescriptor(channel->fd)) {
+            socket->deleteLater();
+            done(R"({"ok":false,"error":"Install or update the Vinyl extension to use the online catalogue."})");
+            return;
+        }
+        channel->fd = -1;
+        auto response = std::make_shared<QByteArray>();
+        constexpr int limit = 4 * 1024 * 1024;
+        socket->setReadBufferSize(limit + 1);
+        QObject::connect(socket,&QLocalSocket::readyRead,socket,[socket,response] {
+            response->append(socket->readAll());
+            if (response->size() > limit) socket->abort();
+        });
+        QObject::connect(socket,&QLocalSocket::disconnected,socket,[socket,response,done,channel] {
+            response->append(socket->readAll());
+            socket->deleteLater();
+            done(response->size() <= limit ? *response : QByteArray());
+        });
+        const quint32 size = qToBigEndian(quint32(request.size()));
+        socket->write(reinterpret_cast<const char *>(&size), sizeof(size));
+        socket->write(request);
+    });
+}
