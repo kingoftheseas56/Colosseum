@@ -89,10 +89,11 @@ const publishedAssets = {
         "spiral.webp": "8653a2530455362fd2d22d7ddc7422a86570b64ee71070e66c5a9cda53c7404a.webp"
     },
     "star-trek": {
-        "delta.webp": "1fcb5ee4e76fb3fa388786d035161d1560cd11cc44b231be7ab0e01bc2bd0f10.webp",
-        "enterprise.webp": "62d12f4bccb17f275f9a2ee73824830aba24e7eee6b01a059db755da84fcdf21.webp",
-        "silver.webp": "5ffc1df29b5450dbeda3e9d02d404e4e890b9abce919513f9f7b27efa1eef191.webp",
-        "wordmark.webp": "6b4f0793e0263afcd37dac14f154c2645bb985c7e860b2b680a805a8272b1bde.webp"
+        "cbs-dvd.webp": "87c01afee3858d69d1255fac9b4693f7cc9b2de7db35dcc45f23a29d47c39077.webp",
+        "cosmic-title.webp": "51174fed469572cc5b37ea2b6e911da28c94463b67733d2ae0f4ca99a5af219e.webp",
+        "dvd-paramount.webp": "753cb1c4c9b1c66c0c21ba2f30e03c1c97424d35ce68da9a629b8ecb5555cf66.webp",
+        "field.webp": "8b94e0763ff414e4c0fa3e383daf098a6958bb1e57e616daeedc57f6e0a1a2b6.webp",
+        "field-compact.webp": "0b853d7e02d91bc57bad9f37d1fb943113c049effe760bc0e74889f5dd991fe4.webp"
     },
     "slough-house": {
         "author.webp": "d7c3a7c0e96632b8c15ea36d6082221c8e575423b7a82f027227ae7639b0eca9.webp",
