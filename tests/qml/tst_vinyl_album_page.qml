@@ -151,6 +151,14 @@ TestCase {
         compare(findChild(menu, "vinylAlbumQueue").visible, data.queue);
         keyClick(Qt.Key_Escape);
         tryCompare(menu, "opened", false);
+        play.forceActiveFocus(Qt.TabFocusReason);
+        tryCompare(play, "activeFocus", true);
+        verify(more.activate(Qt.MouseFocusReason));
+        tryCompare(menu, "opened", true);
+        menu.close();
+        tryCompare(menu, "opened", false);
+        tryCompare(page, "activeFocus", true);
+        verify(!play.activeFocus);
     }
     function test_tankorentHeaderActionShowsLogoAndRequestsSources() {
         const page = createTemporaryObject(albumWithActions, host.contentItem);

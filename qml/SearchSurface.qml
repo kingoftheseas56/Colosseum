@@ -57,6 +57,7 @@ Item {
     readonly property bool showingProviderError: searchError.length > 0 && !searching
     readonly property bool showingNoResults: searched && results.length === 0
         && !searching && searchError.length === 0
+        && !(searchProvider && (searchProvider.groups || []).some(group => !!group.error))
     property var _searchCancel: null
     property var _browseCancel: null
     property var _surpriseCancel: null
@@ -971,7 +972,7 @@ Item {
                     font.pixelSize: 18; topPadding: 30
                 }
                 Text {
-                    visible: surf.searched && surf.results.length === 0 && !surf.searching && surf.searchError.length === 0
+                    visible: surf.showingNoResults
                     text: "No results"; color: theme.inkDimmer; font.family: theme.display
                     font.pixelSize: 20; topPadding: 30
                 }

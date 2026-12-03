@@ -95,6 +95,13 @@ TestCase {
         var retry=findChild(vinyl,"searchMore_albums");verify(retry!==null && retry.enabled);
         verify(retry.activate(Qt.MouseFocusReason));compare(sessionStub.requestCalls[0].kind,"albums");
         compare(sessionStub.requestCalls[0].more,false);
+        sessionStub.catalogueRequests = ({});
+        sessionStub.cataloguePages = ({artists: {items: []}, songs: {items: [], error: "Song search failed"},
+                                       albums: {items: []}, playlists: {items: []}});
+        tryCompare(vinyl, "resultCount", 0);
+        verify(!vinyl.showingNoResults, "A failed songs request is not an empty search");
+        verify(findChild(vinyl, "searchMore_songs").enabled);
+
         sessionStub.catalogueRequests=({});sessionStub.cataloguePages=({artists:{items:[]},songs:{items:[]},albums:{items:[]},playlists:{items:[]}});
         wait(20);verify(vinyl.showingNoResults);
         verify(findChild(vinyl,"searchLoading_songs_0")===null);

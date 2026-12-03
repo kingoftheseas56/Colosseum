@@ -90,7 +90,7 @@ Flickable {
     component AlbumButton: KeyboardAction {
         property bool primary: false
         height: 42
-        focusOnPointer: false
+        pointerFocusTarget: root
         focusPrimary: primary
         opacity: enabled ? 1 : 0.35
         Rectangle {
@@ -253,7 +253,7 @@ Flickable {
                 objectName: "vinylAlbumTankorent"
                 visible: root.tankorentAvailable
                 accessibleName: root.tankorentLabel
-                focusOnPointer: false
+                pointerFocusTarget: root
                 focusEnabled: visible && !root.albumDownloaded
                 width: Math.min(parent.width, 28 + sourceLabel.implicitWidth)
                 height: Math.max(36, sourceLabel.implicitHeight + 8)
@@ -342,6 +342,7 @@ Flickable {
                     iconOnly: albumActionsRow.width < 42 + collectionsAction.labeledWidth
                         + moreActions.width + 2 * albumActionsRow.spacing
                     reference: CollectionsReferences.album(root.pageData)
+                    pointerFocusReturnItem: root
                 }
                 AlbumButton {
                     id: moreActions
@@ -423,7 +424,7 @@ Flickable {
                 Repeater {
                     model: root.pageData.shownEdition.discs.length
                     delegate: KeyboardAction {
-                        focusOnPointer: false
+                        pointerFocusTarget: root
                         required property int index
                         objectName: "vinylDisc_" + index
                         width: 75
@@ -447,7 +448,7 @@ Flickable {
                     width: trackList.width
                     KeyboardAction {
                         id: saveTrackAction
-                        focusOnPointer: false
+                        pointerFocusTarget: root
                         objectName: "vinylTrackSave_" + parent.index
                         property var personalRow: root.personalRowForTrack(parent.index)
                         x: (parent.compactTrackActions ? parent.width - parent.trackActionWidth : trackVisual.width) + 8
@@ -472,7 +473,7 @@ Flickable {
                     }
                     KeyboardAction {
                         id: playlistTrackAction
-                        focusOnPointer: false
+                        pointerFocusTarget: root
                         objectName: "vinylTrackPlaylist_" + parent.index
                         property var personalRow: root.personalRowForTrack(parent.index)
                         x: (parent.compactTrackActions ? parent.width - parent.trackActionWidth : trackVisual.width) + 48
@@ -518,7 +519,7 @@ Flickable {
                 spacing: 10
                 KeyboardAction {
                     id: playlistMoreAction
-                    focusOnPointer: false
+                    pointerFocusTarget: root
                     objectName: "vinylPlaylistMore"
                     width: 36
                     height: 36
