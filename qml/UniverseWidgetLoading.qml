@@ -6,6 +6,7 @@ Rectangle {
     required property string message
     property real viewportTop: 0
     property bool failed: false
+    property bool reducedMotion: false
     color: "#16120f"
 
     Theme { id: theme }
@@ -29,7 +30,7 @@ Rectangle {
         VaultScanProgress {
             objectName: "universeWidgetLoadingBar"
             width: parent.width
-            visible: !surface.failed
+            visible: !surface.failed && !surface.reducedMotion
             Accessible.name: surface.message
         }
     }

@@ -13,6 +13,10 @@ Item {
     property string dividerTitle: ""
     property int dividerAfter: 8
     property string selectedId: ""
+    property bool deferArtwork: false
+    property real viewportTop: 0
+    property real viewportHeight: 0
+    property int mountedSlots: 0
     signal itemRequested(var entry)
 
     // wider walls take more covers per row at about the same size, not bigger covers
@@ -30,6 +34,20 @@ Item {
                                         : Math.ceil(slots / columns)
     readonly property int dividerHeight: divided ? 30 : 0
     height: railGap + rows * (tile + railGap) + dividerHeight
+
+    readonly property bool presentationRowReady: {
+        if (slots === 0) return true
+        const rowStride = Math.max(1, tile + railGap)
+        const dividerOffset = divided && viewportTop >= rowTop(dividerRow) ? dividerHeight : 0
+        const row = Math.max(0, Math.min(rows - 1, Math.floor((viewportTop - dividerOffset) / rowStride)))
+        const start = row < dividerRow ? row * columns : dividerAfter + (row - dividerRow) * columns
+        const limit = divided && row < dividerRow ? dividerAfter : slots
+        const end = Math.min(start + columns, limit)
+        if (mountedSlots < end) return false
+        for (let index = start; index < end; ++index)
+            if (!works.itemAt(index)?.artworkSettled) return false
+        return true
+    }
 
     function rowTop(row) {
         return railGap + row * (tile + railGap) + (row >= dividerRow ? dividerHeight : 0)
@@ -58,7 +76,10 @@ Item {
     }
 
     Repeater {
+        id: works
         model: root.slots
+        onItemAdded: root.mountedSlots++
+        onItemRemoved: root.mountedSlots--
         delegate: Item {
             id: slot
             required property int index
@@ -71,8 +92,18 @@ Item {
             x: root.side + (place % root.columns) * (width + root.gap)
             y: root.rowTop(Math.floor(place / root.columns))
             z: work.highlighted ? 2 : 1
+            readonly property bool nearViewport: root.deferArtwork && root.viewportHeight > 0
+                && y + height + root.tile > root.viewportTop
+                && y - root.tile < root.viewportTop + root.viewportHeight
+            property bool artworkRequested: false
+            onNearViewportChanged: if (nearViewport) artworkRequested = true
+            Component.onCompleted: if (nearViewport) artworkRequested = true
+            readonly property bool artworkSettled: slot.voice ? voiceTile.status === Loader.Ready
+                && voiceTile.item.artworkSettled !== false
+                : (!root.deferArtwork || artworkRequested) && work.artworkSettled
 
             Loader {
+                id: voiceTile
                 anchors.fill: parent
                 active: slot.voice
                 sourceComponent: root.firstTile
@@ -83,7 +114,9 @@ Item {
                 visible: !slot.voice
                 objectName: slot.entry ? "wizardingWork_" + slot.entry.id : ""
                 title: slot.entry?.title || ""
-                artwork: slot.entry ? (slot.entry.shelfCover || slot.entry.cover) : ""
+                artwork: slot.entry && (!root.deferArtwork || slot.artworkRequested)
+                    ? (slot.entry.shelfCover || slot.entry.cover || "") : ""
+                decodeAsynchronously: root.deferArtwork
                 treatment: root.recordingStyle ? "recording" : "album"
                 available: root.available
                 selected: root.selectedId.length > 0 && slot.entry?.id === root.selectedId

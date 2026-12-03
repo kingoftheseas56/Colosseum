@@ -15,6 +15,9 @@ Item {
     property bool available: true
     property bool fitArtwork: false
     property int artworkDecodeWidth: 720
+    property bool decodeAsynchronously: false
+    readonly property bool artworkSettled: picture.status === Image.Ready
+        || picture.status === Image.Error || root.artwork.toString() === ""
     property bool selected: false
     property bool tabStop: true
     readonly property bool hovered: action.hovered
@@ -146,6 +149,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: root.framed ? root.frameWidth : 0
                 source: root.artwork
+                asynchronous: root.decodeAsynchronously
                 fillMode: root.framed || root.fitArtwork ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                 sourceSize.width: root.artworkDecodeWidth
                 mipmap: true
@@ -176,6 +180,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 visible: picture.status === Image.Error || picture.status === Image.Null
+                    || (root.decodeAsynchronously && picture.status === Image.Loading)
                 text: root.title
                 textFormat: Text.PlainText
                 font.family: theme.display

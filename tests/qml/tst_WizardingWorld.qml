@@ -1045,6 +1045,7 @@ Item {
             compare(world.narrated.length, 7)
             const recording = findChild(shelf, "wizardingWork_audiosilo:harry-potter-and-the-philosophers-stone:stephen-fry-2015")
             verify(recording !== null)
+            tryCompare(shelf, "presented", true, 15000)
             mouseClick(recording, recording.width / 2, recording.height / 2)
             compare(audio.signalArguments[0][0].workId, "harry-potter-and-the-philosophers-stone")
             compare(audio.signalArguments[0][0].recordingId, "stephen-fry-2015")
@@ -1068,7 +1069,7 @@ Item {
             const records = findChild(world, "wizardingSoundtracksSection")
             const album = findChild(records, "wizardingWork_MPREb_IiJAQ82NVju")
             verify(album !== null)
-            world.revealSection(album)
+            tryCompare(records, "presented", true, 15000)
             mouseClick(album, album.width / 2, album.height / 2)
             compare(audio.signalArguments[1][0].browseId, "MPREb_IiJAQ82NVju")
         }

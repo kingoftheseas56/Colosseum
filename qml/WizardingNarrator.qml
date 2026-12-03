@@ -8,6 +8,8 @@ Rectangle {
     required property var edition
     required property url portrait
     property bool canStep: true
+    readonly property bool artworkSettled: picture.status === Image.Ready
+        || picture.status === Image.Error || root.portrait.toString() === ""
     signal stepRequested(int direction)
 
     color: "#292119"
@@ -16,6 +18,7 @@ Rectangle {
     Theme { id: theme }
 
     Image {
+        id: picture
         anchors.fill: parent
         source: root.portrait
         asynchronous: true

@@ -469,8 +469,8 @@ FocusScope {
         if (target.ready) {
             sections.finishJump()
         } else {
-            if (target === novelsSection && root.desktopLibrary)
-                page.contentY = sections.destination(target, false)
+            if (target.revealWhileLoading)
+                page.contentY = sections.destination(target, sections.jumpToEnd)
             sections.loadNearby()
         }
     }
@@ -872,6 +872,7 @@ FocusScope {
                 id: novelsSection
                 key: "novels"
                 objectName: "wizardingNovelsSection"
+                revealWhileLoading: root.desktopLibrary
                 available: root.desktopLibrary ? root.libraryBookCount > 0
                     : root.novels.length > 0 || root.bookShelves.length > 0
 
@@ -1344,12 +1345,16 @@ FocusScope {
                     }
                 }
             }
-            SectionSlot {
+            CoverRackSection {
                 id: audioSection
+                loadingMessage: qsTr("Loading audiobooks…")
+                failureMessage: qsTr("Audiobooks are unavailable")
                 key: "audiobooks"
                 objectName: "wizardingAudiobooksSection"
                 available: root.recordings.length > 0
                 body: Column {
+                    readonly property alias rack: audiobookRack
+                    readonly property real rackTop: audiobookRack.y
                     spacing: 20
                     SectionHeading { text: qsTr("Audiobooks") }
                     WizardingGroupTabs {
@@ -1368,7 +1373,13 @@ FocusScope {
                         onGroupRequested: index => root.pickAudioGroup(index)
                     }
                     WizardingShelves {
+                        id: audiobookRack
                         objectName: "wizardingAudiobookRack"
+                        deferArtwork: true
+                        viewportTop: audioSection.rackViewportTop
+                        viewportHeight: audioSection.rackViewportHeight
+                        opacity: audioSection.presented ? 1 : 0
+                        enabled: audioSection.presented
                         width: parent.width
                         textFamily: root.textFamily
                         entries: root.displayedRecordings
@@ -1413,15 +1424,20 @@ FocusScope {
                     }
                 }
             }
-            SectionSlot {
+            CoverRackSection {
                 id: albumsSection
+                loadingMessage: qsTr("Loading soundtracks…")
+                failureMessage: qsTr("Soundtracks are unavailable")
                 key: "soundtracks"
                 objectName: "wizardingSoundtracksSection"
                 available: root.albums.length > 0 || root.additionalScores.length > 0 || root.scoreShelves.length > 0
                 body: Column {
+                    readonly property alias rack: soundtrackRack
+                    readonly property real rackTop: albumColumn.y + soundtrackRack.y
                     spacing: 15
                     SectionHeading { text: qsTr("Soundtracks") }
                     Column {
+                        id: albumColumn
                         width: parent.width
                         Text {
                             visible: !root.wizardingEditorial && (!root.profile || (!!root.profile.albumHeading && !root.soundtrackGroups.length))
@@ -1440,9 +1456,15 @@ FocusScope {
                             onGroupRequested: index => root.albumGroupIndex = index
                         }
                         WizardingShelves {
+                            id: soundtrackRack
                             objectName: "wizardingSoundtrackRack"
                             width: parent.width
-                                textFamily: root.textFamily
+                            textFamily: root.textFamily
+                            deferArtwork: true
+                            viewportTop: albumsSection.rackViewportTop
+                            viewportHeight: albumsSection.rackViewportHeight
+                            opacity: albumsSection.presented ? 1 : 0
+                            enabled: albumsSection.presented
                             entries: root.soundtrackGroups.length
                                 ? root.soundtrackGroups[root.albumGroupIndex]?.items || []
                                 : root.albums
@@ -1665,11 +1687,54 @@ FocusScope {
         }
     }
 
+    component CoverRackSection: SectionSlot {
+        id: coverSection
+        required property string loadingMessage
+        required property string failureMessage
+        revealWhileLoading: true
+        readonly property WizardingShelves rack: loadedBody?.rack ?? null
+        readonly property real rackTop: loadedBody?.rackTop ?? 0
+        readonly property real rackHeight: rack ? (rack.slots > 0 ? rack.height : 0) : height
+        readonly property real rackViewportTop: page.contentY + root.sectionOffset - sections.y - y - rackTop
+        readonly property real rackViewportHeight: Math.max(0, page.height - root.sectionOffset)
+        readonly property bool rackInView: visible && rackHeight > 0 && rackViewportHeight > 0
+            && rackViewportTop < rackHeight && rackViewportTop + rackViewportHeight > 0
+        property int presentedVisit: -1
+        readonly property bool presented: presentedVisit === sections.visit
+        readonly property int presentableVisit: rackInView && rack?.presentationRowReady ? sections.visit : -1
+        onPresentableVisitChanged: if (presentableVisit >= 0) presentedVisit = presentableVisit
+        readonly property bool waiting: rackInView && !presented && !failed
+        onWaitingChanged: if (!waiting) grace.elapsed = false
+
+        Timer {
+            id: grace
+            property bool elapsed: false
+            interval: 300
+            running: coverSection.waiting && !elapsed
+            onTriggered: elapsed = true
+        }
+
+        UniverseWidgetLoading {
+            objectName: coverSection.objectName + "Loading"
+            y: coverSection.rackTop
+            width: coverSection.width
+            height: coverSection.rackHeight
+            z: 1
+            visible: coverSection.rackInView
+                && (coverSection.failed || (coverSection.waiting && grace.elapsed))
+            failed: coverSection.failed
+            reducedMotion: root.reducedMotion
+            message: failed ? coverSection.failureMessage : coverSection.loadingMessage
+            viewportTop: Math.max(0, coverSection.rackViewportTop)
+        }
+    }
+
     component SectionSlot: Item {
         id: slot
         required property string key
         required property bool available
         required property Component body
+        property bool revealWhileLoading: false
         property real estimatedHeight: sections.sectionEstimate
         property real minimumHeight: 0
         property real measuredHeight: -1
