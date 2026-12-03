@@ -12,7 +12,9 @@ Item {
     property string spine: ""
     property bool artActive: true
     property bool inOpeningViewport: false
+    property bool hasOpeningCaptionSpace: false
     property bool opening: false
+    property bool subduedForOpening: false
     property bool openingFailed: false
     property bool artRequested: false
     onArtActiveChanged: if (artActive) artRequested = true
@@ -236,6 +238,13 @@ Item {
         onClicked: bar.activated()
     }
 
+    Rectangle {
+        anchors.fill: parent
+        radius: 14
+        visible: bar.subduedForOpening
+        color: "#a20b0c0e"
+    }
+
     UniverseOpeningIndicator {
         objectName: "universeOpeningSpineIndicator"
         anchors.fill: parent
@@ -244,6 +253,7 @@ Item {
         failed: bar.openingFailed
         reducedMotion: bar.reducedMotion
         onSpine: true
+        captionBelowSpine: bar.hasOpeningCaptionSpace
     }
 
     FocusRing {

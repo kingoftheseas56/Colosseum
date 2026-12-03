@@ -3297,7 +3297,9 @@ Window {
         const pick = pickerIntent ? { intent: pickerIntent, previous: win.snapshotDockPickDetail(universeLayer) } : null
         if (universeLayer.openingTicket && universeOpening.routeKey !== key)
             universeLayer.active = false
-        universeOpening.begin(entry.name, key, spine || null, returnFocus, ticket => {
+        const visibleSpine = spine || (page.visible && !universeLayer.visible && !taskbar.pickerShown
+            ? homeUniverses.openingRow(entry.name) : null)
+        universeOpening.begin(entry.name, key, visibleSpine, returnFocus, ticket => {
             universeLayer.active = false
             universeLayer.openingTicket = ticket
             if (entry.page)
@@ -7007,6 +7009,7 @@ Window {
         width: Math.min(parent.width - 36, 320)
         height: 36
         universeName: universeOpening.universeName
+        bindingTint: UniverseCanon.configFor(universeOpening.universeName)?.c1 || "#45404b"
         failed: universeOpening.failed
         reducedMotion: win.reducedMotion
     }

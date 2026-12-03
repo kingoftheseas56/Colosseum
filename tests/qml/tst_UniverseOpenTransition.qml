@@ -149,6 +149,8 @@ Item {
             host.request("Unavailable Universe", null, null)
             verify(fallback.visible)
             const label = findChild(fallback, "universeOpeningStatus")
+            const highlight = findChild(fallback, "universeOpeningHighlight")
+            compare(highlight.moving, false)
             compare(label.text, "Opening Unavailable Universe…")
             tryCompare(transition, "failed", true)
             compare(label.text, "Couldn’t open Unavailable Universe")

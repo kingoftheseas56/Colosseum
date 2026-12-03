@@ -41,6 +41,13 @@ Column {
         tabs.forceActiveFocus(Qt.TabFocusReason)
     }
 
+    function openingRow(name) {
+        if (!visible || !hallVisible) return null
+        const index = shown.findIndex(entry => entry.name === name)
+        const row = index >= 0 ? ledgerRepeater.itemAt(index) : null
+        return row?.openingArtworkInView ? row : null
+    }
+
     function restoreFocus(origin) {
         if (!visible || !enabled)
             return
@@ -365,7 +372,11 @@ Column {
                     inOpeningViewport: ledgerSurface.visible && universes.viewportHeight > 0
                         && bar.artTop + bar.height - 24 >= universes.viewportContentY
                         && bar.artTop + bar.height <= universes.viewportContentY + universes.viewportHeight
+                    hasOpeningCaptionSpace: bar.artTop + bar.height + 23
+                        <= universes.viewportContentY + universes.viewportHeight
                     opening: universes.openingSpine === bar
+                    subduedForOpening: !!universes.openingSpine && !universes.openingFailed
+                        && universes.openingSpine.openingArtworkInView && !opening
                     openingFailed: universes.openingFailed
                     keyboardSelected: pile.activeFocus && pile.currentIndex === bar.index
                     highlighted: universes.hovered >= 0 ? universes.hovered === bar.index : bar.keyboardSelected

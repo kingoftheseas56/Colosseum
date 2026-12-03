@@ -7,6 +7,8 @@ Item {
     property bool failed: false
     property bool reducedMotion: false
     property bool onSpine: false
+    property bool captionBelowSpine: false
+    property color bindingTint: "#45404b"
 
     Theme { id: theme }
 
@@ -15,11 +17,24 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: indicator.onSpine ? 10 : 0
-        anchors.bottomMargin: indicator.onSpine ? 5 : 0
+        anchors.bottomMargin: !indicator.onSpine ? 0
+            : indicator.captionBelowSpine ? -21 : 5
         width: indicator.onSpine ? Math.min(parent.width - 20, statusText.implicitWidth + 18) : parent.width
         height: indicator.onSpine ? 20 : parent.height
         radius: indicator.onSpine ? 5 : 8
-        color: "#ed16151a"
+        color: indicator.onSpine ? "#ed16151a"
+            : Qt.tint("#ed16151a", Qt.rgba(indicator.bindingTint.r, indicator.bindingTint.g, indicator.bindingTint.b, 0.2))
+
+        Rectangle {
+            visible: !indicator.onSpine
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.margins: 4
+            width: 4
+            radius: 2
+            color: indicator.bindingTint
+        }
 
         Text {
             id: statusText
@@ -55,6 +70,7 @@ Item {
 
         Rectangle {
             id: highlight
+            objectName: "universeOpeningHighlight"
             readonly property bool moving: indicator.visible && !indicator.reducedMotion && !indicator.failed
             visible: !indicator.failed
             x: moving ? 0 : (edge.width - width) / 2
