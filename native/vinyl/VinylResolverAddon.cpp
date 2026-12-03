@@ -44,7 +44,9 @@ QByteArray VinylResolverAddon::publicKey()
 
 bool VinylResolverAddon::supported()
 {
-#if defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
+#if defined(Q_OS_ANDROID) && (defined(Q_PROCESSOR_ARM_64) || defined(Q_PROCESSOR_X86_64))
+    return true;
+#elif defined(Q_OS_WIN) && defined(Q_PROCESSOR_X86_64)
     return true;
 #elif (defined(Q_OS_MACOS) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))) \
       && (defined(Q_PROCESSOR_X86_64) || defined(Q_PROCESSOR_ARM_64))

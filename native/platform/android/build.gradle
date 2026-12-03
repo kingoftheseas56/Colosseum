@@ -94,7 +94,7 @@ android {
 
     packagingOptions {
         jniLibs {
-            useLegacyPackaging = legacyPackaging
+            useLegacyPackaging = legacyPackaging.toBoolean() || file('assets/vinyl/catalogue.zip').isFile()
             // Keep the verified private engine artifact unchanged through packaging.
             keepDebugSymbols.add('**/libnuvio_engine.so')
         }
@@ -106,4 +106,26 @@ android {
         targetSdkVersion qtTargetSdkVersion
         ndk.abiFilters = qtTargetAbiList.split(",")
     }
+}
+
+// Consume only the pinned Python/QuickJS runtime from the upstream AAR. Its
+// Java updater and res/raw/ytdlp never enter the Colosseum dependency graph.
+if (file('assets/vinyl/catalogue.zip').isFile()) {
+    configurations { vinylRuntime }
+    dependencies {
+        vinylRuntime('io.github.junkfood02.youtubedl-android:library:0.18.1@aar') { transitive = false }
+    }
+    def runtimeRoot = layout.buildDirectory.dir('generated/vinyl-runtime')
+    def buildProperties = new Properties()
+    file('vinyl-runtime.properties').withInputStream { buildProperties.load(it) }
+    def prepareVinylRuntime = tasks.register('prepareVinylRuntime', Exec) {
+        inputs.files(configurations.vinylRuntime, file('prepare_vinyl_runtime.py'))
+        inputs.property('abis', qtTargetAbiList)
+        outputs.dir(runtimeRoot)
+        commandLine buildProperties.getProperty('pythonExecutable'), file('prepare_vinyl_runtime.py'),
+            configurations.vinylRuntime.singleFile, runtimeRoot.get().asFile, qtTargetAbiList
+    }
+    android.sourceSets.main.jniLibs.srcDir(runtimeRoot.map { it.dir('libs') })
+    android.sourceSets.main.assets.srcDir(runtimeRoot.map { it.dir('assets') })
+    tasks.named('preBuild') { dependsOn prepareVinylRuntime }
 }

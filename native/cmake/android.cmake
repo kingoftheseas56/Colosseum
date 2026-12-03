@@ -186,6 +186,26 @@ if(COLOSSEUM_UNIVERSE_ART_MANIFEST)
     endif()
 endif()
 
+# Ship the shared metadata provider independently of the optional signed resolver.
+if(COLOSSEUM_VINYL_IN_APP)
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    set(_vinyl_source "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/vinyl")
+    configure_file("${_vinyl_source}/package_android_runtime.py"
+        "${COLOSSEUM_ANDROID_PACKAGE_DIR}/prepare_vinyl_runtime.py" COPYONLY)
+    file(WRITE "${COLOSSEUM_ANDROID_PACKAGE_DIR}/vinyl-runtime.properties"
+        "pythonExecutable=${Python3_EXECUTABLE}\n")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_vinyl_source}/provider.py" "${_vinyl_source}/runtime-requirements.lock")
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../extensions/android/vinyl/resolver/package_catalogue.py"
+            "${_vinyl_source}" "${COLOSSEUM_ANDROID_PACKAGE_DIR}/assets/vinyl/catalogue.zip"
+        RESULT_VARIABLE _vinyl_catalogue_result)
+    if(NOT _vinyl_catalogue_result EQUAL 0)
+        message(FATAL_ERROR "Failed to package Android Vinyl catalogue")
+    endif()
+endif()
+
 # The WebView serves the common Foliate sources directly through AssetManager.
 # Stage one source-of-truth graph; desktop boot and non-EPUB engines stay out.
 set(_reader_root "${CMAKE_CURRENT_SOURCE_DIR}/../resources/reader2")

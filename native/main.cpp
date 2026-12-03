@@ -2146,9 +2146,6 @@ int main(int argc, char *argv[]) {
     QObject::connect(&app, &QCoreApplication::aboutToQuit,
                      vinylProvider, &VinylProvider::shuttingDown);
     VinylResolverAddon *vinylResolver = nullptr;
-#ifdef Q_OS_ANDROID
-    vinylProvider->setCatalogueTransport(AndroidVinylResolver::catalogueRequest);
-#else
     if (Colosseum::vinylLiveEnabled() && VinylResolverAddon::supported()) {
         vinylResolver = new VinylResolverAddon(
             dlNam, QDir(instanceAppData).filePath(QStringLiteral("extensions/yt-dlp")),
@@ -2168,6 +2165,12 @@ int main(int argc, char *argv[]) {
             return vinylResolver ? vinylResolver->archivePath() : QString();
         });
     }
+#ifdef Q_OS_ANDROID
+    vinylProvider->setCatalogueTransport([vinylResolver](QObject *owner, const QByteArray &request,
+                                                       std::function<void(QByteArray)> done) {
+        AndroidVinylResolver::catalogueRequest(owner, request, std::move(done),
+            vinylResolver ? vinylResolver->archivePath() : QString());
+    });
 #endif
     auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
     auto *accountRuntime = new AccountRuntime(&backendServices);
