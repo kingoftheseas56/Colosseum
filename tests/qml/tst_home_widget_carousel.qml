@@ -44,6 +44,7 @@ Item {
 
         property var carousel
         property var scene
+        property var rotation
         property var originalBookDispatcher
         property var originalAudioDispatcher
         property int theatreRequests: 0
@@ -73,6 +74,7 @@ Item {
             carousel = createTemporaryObject(carouselComponent, viewport.contentItem)
             verify(carousel !== null)
             scene = findChild(carousel, "homeWidgetScene")
+            rotation = findChild(carousel, "homeWidgetAutoAdvance")
             worldSpy.target = carousel
             audiobookSpy.target = carousel
             genreSpy.target = carousel
@@ -97,6 +99,104 @@ Item {
 
         function pageControl(index) {
             return findChild(carousel, "homeWidgetPage_" + index)
+        }
+
+        function test_auto_advance_cycles_without_taking_pager_focus() {
+            carousel.vinylEnabled = true
+            carousel.active = true
+            widget(0, "homeWidgetTankoban")
+            mouseMove(viewport, 10, 750)
+            const initialPager = pageControl(0)
+            initialPager.forceActiveFocus(Qt.TabFocusReason)
+            verify(initialPager.activeFocus)
+            rotation.interval = 240
+            carousel.inViewport = true
+            carousel.reducedMotion = false
+
+            widget(1, "homeWidgetTheatre")
+            widget(2, "biblioHomeReadingDesk")
+            widget(3, "vinylHomeWidget")
+            widget(0, "homeWidgetTankoban")
+            verify(initialPager.activeFocus)
+        }
+
+        function test_auto_advance_respects_visibility_and_motion_settings() {
+            mouseMove(viewport, 10, 750)
+            rotation.interval = 180
+            carousel.inViewport = true
+            carousel.reducedMotion = false
+            compare(rotation.running, false)
+            carousel.active = true
+            widget(0, "homeWidgetTankoban")
+            tryCompare(rotation, "running", true)
+
+            carousel.reducedMotion = true
+            compare(rotation.running, false)
+            carousel.inViewport = false
+            carousel.reducedMotion = false
+            compare(rotation.running, false)
+            wait(240)
+            compare(carousel.currentIndex, 0)
+
+            carousel.visible = false
+            carousel.inViewport = true
+            compare(rotation.running, false)
+            carousel.visible = true
+            widget(1, "homeWidgetTheatre")
+            carousel.active = false
+            compare(rotation.running, false)
+            tryCompare(scene, "item", null)
+        }
+
+        function test_auto_advance_pauses_for_focused_widget_and_hover() {
+            carousel.active = true
+            carousel.currentIndex = 2
+            const desk = widget(2, "biblioHomeReadingDesk")
+            const action = findChild(desk, "biblioHomeBrowseAudiobooks")
+            mouseMove(viewport, 10, 750)
+            action.forceActiveFocus(Qt.TabFocusReason)
+            verify(action.activeFocus)
+            rotation.interval = 220
+            carousel.inViewport = true
+            carousel.reducedMotion = false
+            compare(rotation.running, false)
+            wait(270)
+            compare(scene.item, desk)
+
+            mouseMove(scene, 8, 150)
+            viewport.forceActiveFocus(Qt.TabFocusReason)
+            compare(rotation.running, false)
+            wait(270)
+            compare(scene.item, desk)
+            mouseMove(viewport, 10, 750)
+            widget(0, "homeWidgetTankoban")
+            verify(viewport.activeFocus)
+        }
+
+        function test_auto_advance_waits_for_touch_and_restarts_after_manual_selection() {
+            carousel.active = true
+            widget(0, "homeWidgetTankoban")
+            mouseMove(viewport, 10, 750)
+            rotation.interval = 420
+            carousel.inViewport = true
+            carousel.reducedMotion = false
+            tryCompare(rotation, "running", true)
+
+            const finger = touchEvent(scene)
+            finger.press(0, scene, 8, 150).commit()
+            tryCompare(rotation, "running", false)
+            wait(480)
+            compare(carousel.currentIndex, 0)
+            finger.release(0, scene, 8, 150).commit()
+            tryCompare(rotation, "running", true)
+
+            pageControl(0).forceActiveFocus()
+            wait(260)
+            keyClick(Qt.Key_Right)
+            widget(1, "homeWidgetTheatre")
+            wait(260)
+            compare(carousel.currentIndex, 1)
+            widget(2, "biblioHomeReadingDesk")
         }
 
         function test_only_selected_widget_loads() {

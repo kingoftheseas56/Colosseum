@@ -35,7 +35,13 @@ Item {
     onWidgetCountChanged: if (currentIndex >= widgetCount) currentIndex = 0
 
     function selectAdjacent(step: int, moveFocus: bool): void {
-        currentIndex = (currentIndex + step + widgetCount) % widgetCount
+        selectPage((currentIndex + step + widgetCount) % widgetCount, moveFocus)
+    }
+
+    function selectPage(index: int, moveFocus: bool): void {
+        currentIndex = index
+        if (autoAdvance.running)
+            autoAdvance.restart()
         if (moveFocus) {
             const control = dots.itemAt(currentIndex)
             if (control)
@@ -44,6 +50,26 @@ Item {
     }
 
     Theme { id: theme }
+
+    HoverHandler { id: carouselHover }
+    TapHandler {
+        id: carouselPress
+        gesturePolicy: TapHandler.DragThreshold
+    }
+
+    Timer {
+        id: autoAdvance
+        objectName: "homeWidgetAutoAdvance"
+        interval: 6500
+        repeat: true
+        // The pager can receive initial keyboard focus. Its buttons survive scene changes.
+        // Keep the live scene in place while one of its controls has focus.
+        running: carousel.active && carousel.visible && carousel.enabled && carousel.inViewport
+            && !carousel.reducedMotion && carousel.widgetCount > 1
+            && (scene.status === Loader.Ready || scene.status === Loader.Error)
+            && !scene.activeFocus && !carouselHover.hovered && !carouselPress.pressed && !swipe.active
+        onTriggered: carousel.selectAdjacent(1, false)
+    }
 
     WidgetCarouselScene {
         id: scene
@@ -102,7 +128,7 @@ Item {
                 Accessible.checkable: true
                 Accessible.checked: current
                 onTriggered: {
-                    carousel.currentIndex = index
+                    carousel.selectPage(index, false)
                     if (activationFocusReason === Qt.MouseFocusReason)
                         forceActiveFocus(Qt.MouseFocusReason)
                 }
