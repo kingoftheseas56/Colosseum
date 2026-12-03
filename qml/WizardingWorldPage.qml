@@ -15,6 +15,7 @@ FocusScope {
     required property string universeName
     property bool musicAvailable: true
     property bool reducedMotion: false
+    property real sectionRailBottomInset: 0
     property int narrator: 0
     property int audioGroupIndex: 0
     readonly property bool wizardingEditorial: universeName === "Harry Potter"
@@ -49,6 +50,8 @@ FocusScope {
 
     readonly property var profile: Literary.profiles[universeName] || null
     readonly property bool filmCredits: profile?.informationStyle === "filmCredits"
+    readonly property bool endCreditsVisible: filmCredits && infoSection.available && page.enabled
+        && indexRail.visibleRows[indexRail.currentIndex]?.target === infoSection
     readonly property var informationData: Information.worlds[root.universeName] || null
     // a franchise may name its closing section (Dexter: "Written in Blood",
     // Sherlock Holmes: "The Final Deduction")
@@ -94,11 +97,18 @@ FocusScope {
     readonly property var bookGroups: profile ? sagaGroups(profile.bookGroups) : []
     readonly property var episodeGroups: profile?.episodeGroups ? sagaGroups(profile.episodeGroups) : []
     readonly property var seriesSlides: sagaEntries(profile?.seriesCarousel || []).map(reelEntry)
-    readonly property var seriesReels: wizardingEditorial ? [
+    readonly property var seriesReelGroups: wizardingEditorial ? [
         { key: "specials", title: "", items: screens.filter(entry => entry.id !== feature.seriesId) }
     ] : sagaGroups(profile?.seriesReels || []).concat(companionScreenReels)
+    readonly property var seriesReels: profile?.searchAllSeries ? nonEmptyRows(seriesReelGroups.map(group =>
+        Object.assign({}, group, { items: group.items.filter(entry => !entry.seriesLibraryOnly) })))
+        : seriesReelGroups
     readonly property var mangaShelves: sagaGroups(profile?.mangaShelves || []).concat(shelfRowsForMedium("manga"))
     readonly property var episodes: episodeGroups.reduce((works, group) => works.concat(group.items), [])
+    readonly property var seriesLibrary: profile?.searchAllSeries
+        ? seriesReelGroups.reduce((works, group) => works.concat(group.items), seriesSlides.concat(episodes))
+            .filter(entry => entry.type === "series")
+        : seriesSlides
     readonly property var screenGroups: profile ? sagaGroups(profile.screenGroups) : []
     readonly property bool screenTabsEnabled: profile?.screenTabs === true && screenGroups.length > 1
     readonly property var liveActionGroups: sagaGroups(profile?.liveActionGroups || [])
@@ -588,7 +598,8 @@ FocusScope {
         id: indexRail
         x: root.compact ? 0 : root.leftGutter
         y: root.compact ? 0 : 96
-        height: parent.height - y - (root.compact ? 0 : 12)
+        height: Math.max(0, parent.height - y - Math.max(root.compact ? 0 : 12, root.sectionRailBottomInset))
+        scrollToFocusedRow: true
         openWidth: root.compact ? Math.min(272, root.width * 0.86)
                                 : Math.min(210, Math.max(150, root.width * 0.15))
         z: 6
@@ -1084,8 +1095,12 @@ FocusScope {
                         kicker: root.carouselLabel
                         primaryLabel: qsTr("Watch")
                         secondaryLabel: ""
+                        searchLabel: qsTr("Search %1").arg(root.carouselLabel)
                         slides: root.seriesSlides
                         onPrimaryClicked: index => root.activate(root.seriesSlides[index])
+                        onSearchClicked: invoker => root.showShelf({
+                            title: root.carouselLabel, items: root.seriesLibrary, focusSearch: true
+                        }, invoker)
                     }
                 }
             }
@@ -1588,6 +1603,7 @@ FocusScope {
                 typeof Content !== "undefined" ? Content : null)
             pin: root.openShelf
             titleFamily: root.textFamily
+            focusSearch: pin?.focusSearch === true
             squareArtwork: pin?.square === true
             fitArtwork: squareArtwork
             onBackRequested: root.closeOverlay()

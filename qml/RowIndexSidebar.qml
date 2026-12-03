@@ -28,6 +28,7 @@ Item {
     property real currentOffset: 78
     property real currentEpsilon: 4
     property real fixedTopInset: 0
+    property bool scrollToFocusedRow: false
     property var _rowActions: []
     readonly property var visibleRows: {
         var out = []
@@ -314,6 +315,13 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: HouseScrollBar { flick: list; visible: list.interactive && !rail.collapsed }
 
+        function revealRow(rowTop, rowHeight) {
+            if (rowTop < contentY)
+                contentY = rowTop
+            else if (rowTop + rowHeight > contentY + height)
+                contentY = Math.min(rowTop, rowTop + rowHeight - height)
+        }
+
         Column {
             id: rowColumn
             width: list.width - rail._listPadRight
@@ -431,6 +439,10 @@ Item {
                         accessibleName: "Row " + String(rowItem.modelData.title || "row")
                         focusRadius: 12
                         focusOnPointer: false
+                        onActiveFocusChanged: {
+                            if (activeFocus && rail.scrollToFocusedRow)
+                                list.revealRow(rowItem.y, rowItem.height)
+                        }
                         onTriggered: rail._requestRow(rowItem.modelData.target)
                     }
                     Component.onCompleted: rail._rowActions[rowItem.index] = rowAction

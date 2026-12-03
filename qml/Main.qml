@@ -7282,6 +7282,12 @@ Window {
         // Native pages take their Universe name at construction, so they show only once ready.
         readonly property bool nativePage: templatePage === "wizarding" || templatePage === "animeUniverse"
         visible: active && !parkedForVinyl && (!nativePage || status === Loader.Ready)
+        readonly property bool endCreditsVisible: visible && status === Loader.Ready && !!item
+            && item["endCreditsVisible"] === true
+            && !collectionsPanel.showing && !theatreSeriesLayer.visible && !bookLayer.visible
+            && !audiobookFlow.visible && !downloadsLayer.visible && !vaultLayer.visible && !feriaLayer.visible
+            && !extensionsLayer.visible && !syncCenterLayer.visible && !historyStatsLayer.visible
+            && !yourFeriaLayer.visible && !updateLayer.visible && !developerToolsLayer.visible
         property var dockPickReturn: null
         readonly property string dockPickAction: "universe"
         readonly property var dockPickFields: ["extensionId", "universeName", "templatePage", "plain"]
@@ -7357,6 +7363,11 @@ Window {
                 if (universeLayer.nativePage) {
                     item.trailerRequested.connect(win.openUniverseTrailer)
                     item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
+                    if (item.sectionRailBottomInset !== undefined) {
+                        item.sectionRailBottomInset = Qt.binding(function() {
+                            return taskbar.visible ? taskbar.closedSize + taskbar.bottomGap : 0
+                        })
+                    }
                     if (!accountHost.visible && !taskbar.pickerShown)
                         Qt.callLater(item.takeKeyboardFocus)
                 }
@@ -7963,6 +7974,7 @@ Window {
         visible: !win.immersiveSurfaceOpen
             && !win.vinylSongPageOpen
             && !win.vinylVideoFullscreen
+            && !universeLayer.endCreditsVisible
             && (!win.androidHost || win.desktopPresentation)
             && !(feriaLayer.open && feriaLayer.item && feriaLayer.item.hostFullScreenActive)
             && !(universeLayer.active

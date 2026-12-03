@@ -30,10 +30,10 @@ var worlds = {
         creditsPeopleHeading: "Special Thanks",
         creditsOnly: true,
         filmPeople: [
-            { name: "George Lucas", thanks: "For a galaxy we wanted to see beyond the edge of the screen." },
-            { name: "Ralph McQuarrie", thanks: "For giving us our first look at that galaxy." },
-            { name: "John Williams", thanks: "For the music that made a desert sunset feel like a promise." },
-            { name: "Ben Burtt", thanks: "For making even the droids sound like someone we knew." }
+            { name: "George Lucas" },
+            { name: "Ralph McQuarrie" },
+            { name: "John Williams" },
+            { name: "Ben Burtt" }
         ],
         catalogueMarks: {
             "Grand Comics Database (GCD)": "../assets/universes/literary/sherlock-holmes/gcd-mark.png"

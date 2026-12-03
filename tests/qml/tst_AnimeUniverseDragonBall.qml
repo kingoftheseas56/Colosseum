@@ -107,6 +107,25 @@ Item {
             compare(audio.signalArguments[0][0].videoId, "YUDbl9qBihk")
             verify(world.information.quote.endsWith("Until we meet again—so long!"))
         }
+        function test_carouselSearchOpensAnimeOnly() {
+            const carousel = findChild(world, "animeUniverseCarousel")
+            const button = findChild(carousel, "animeUniverseCarouselSearch")
+            verify(!!button)
+            compare(button.accessibleName, "Search Anime")
+            world.revealSection(section("Anime"), false)
+            mouseClick(button, button.width / 2, button.height / 2)
+            const shelf = findChild(world, "animeUniverseSeeAll")
+            verify(!!shelf)
+            const search = findChild(shelf, "universeSeeAllSearch")
+            tryCompare(search, "activeFocus", true)
+            compare(shelf.pin.title, "Anime")
+            compare(shelf.items.map(item => item.id), world.animeSlides.map(item => item.id))
+            compare(shelf.items.length, 7)
+            search.text = "the history of trunks"
+            tryCompare(findChild(shelf, "universeSeeAllPosterWall"), "count", 0)
+            findChild(shelf, "universeSeeAllBack").triggered()
+            tryCompare(button, "activeFocus", true)
+        }
         function test_wheelAndKeyboardAndCompact() {
             const scroll = findChild(world, "animeUniverseScroll")
             scroll.contentY = 0

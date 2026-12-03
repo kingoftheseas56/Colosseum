@@ -8,6 +8,7 @@ FocusScope {
     property string titleFamily: ""
     property bool squareArtwork: false
     property bool fitArtwork: false
+    property bool focusSearch: false
     property var artworkResolver: null
     signal backRequested()
     signal itemRequested(var item)
@@ -41,7 +42,12 @@ FocusScope {
         })
     }
 
-    Component.onCompleted: wall.forceActiveFocus()
+    Component.onCompleted: {
+        if (page.focusSearch)
+            Qt.callLater(search.forceActiveFocus, Qt.PopupFocusReason)
+        else
+            wall.forceActiveFocus()
+    }
     Keys.onEscapePressed: page.backRequested()
 
     Rectangle {

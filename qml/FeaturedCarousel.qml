@@ -21,6 +21,7 @@ Item {
     readonly property bool swiping: view.contentItem && view.contentItem.moving === true
     property string primaryLabel: "Read"
     property string secondaryLabel: "Details"
+    property string searchLabel: ""
     property string automationId: ""
     property Component slideDelegate: null
     property string dotAutomationPrefix: ""
@@ -29,6 +30,7 @@ Item {
     property real dotsLeftMargin: -1   // >= 0 pins the dots to the left edge instead of the right
     signal primaryClicked(int index)
     signal secondaryClicked(int index)
+    signal searchClicked(Item invoker)
     function _findKeyboardSectionCoordinator() {
         for (var node = car.parent; node; node = node.parent) {
             if (node.keyboardSectionCoordinator !== undefined && node.keyboardSectionCoordinator)
@@ -180,6 +182,37 @@ Item {
         running: car.autoAdvance && car.visible && car.slides.length > 1
                  && !car.activeFocus && !car.swiping && !artworkHover.hovered
         onTriggered: view.setCurrentIndex((view.currentIndex + 1) % view.count)
+    }
+
+    Loader {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: adaptive.phone ? 16 : 26
+        active: car.searchLabel.length > 0 && car.slides.length > 0
+        sourceComponent: KeyboardAction {
+            id: searchAction
+            objectName: car.objectName + "Search"
+            width: 44
+            height: 44
+            focusRadius: width / 2
+            accessibleName: car.searchLabel
+            onTriggered: car.searchClicked(searchAction)
+
+            Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                color: Qt.rgba(0, 0, 0, searchAction.interactionActive ? 0.8 : 0.6)
+            }
+
+            Image {
+                anchors.centerIn: parent
+                width: 22
+                height: 22
+                sourceSize.width: 44
+                sourceSize.height: 44
+                source: "../assets/icons/search.svg"
+            }
+        }
     }
 
     // color-agnostic dots: GOLD active on a dark backing strip → reads over any cover

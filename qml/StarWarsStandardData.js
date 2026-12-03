@@ -8,6 +8,7 @@ var profile = {
   "informationStyle": "filmCredits",
   "screenLabel": "Films",
   "televisionLabel": "TV Shows",
+  "searchAllSeries": true,
   "seriesReelLabel": "Animated Series & Specials",
   "order": [
     "films",
@@ -378,11 +379,12 @@ var profile = {
   "seriesReels": [
     {
       "key": "young-jedi-animated-shorts",
-      "title": "Animated Series & Shorts",
+      "title": "Animated Shorts",
       "items": [
         {
           "id": "tt20674124",
           "type": "series",
+          "seriesLibraryOnly": true,
           "title": "Star Wars: Young Jedi Adventures",
           "year": "2023–2025",
           "medium": "screen",
@@ -416,6 +418,7 @@ var profile = {
         {
           "id": "tt8336340",
           "type": "series",
+          "seriesLibraryOnly": true,
           "title": "Star Wars: Resistance",
           "year": "2018–2020",
           "medium": "screen",

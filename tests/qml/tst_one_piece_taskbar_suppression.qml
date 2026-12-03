@@ -91,6 +91,7 @@ Item {
                 "    property alias dock: taskbar",
                 "    Item { id: universeLayer",
                 "        property bool active: false",
+                "        property bool endCreditsVisible: false",
                 "        property bool plain: false",
                 "        property string extensionId: \"\"",
                 "        property string templatePage: \"\"",

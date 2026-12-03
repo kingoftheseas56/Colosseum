@@ -170,6 +170,11 @@ FocusScope {
         if (root.visible) backAction.takeKeyboardFocus()
     }
 
+    function showShelf(pin, invoker) {
+        overlayInvoker = invoker || root.Window.window?.activeFocusItem || null
+        openShelf = pin
+    }
+
     function closeOverlay() {
         compactIndexOpen = false
         openShelf = null
@@ -590,9 +595,13 @@ FocusScope {
                     kicker: qsTr("Anime")
                     primaryLabel: qsTr("Watch")
                     secondaryLabel: qsTr("Details")
+                    searchLabel: qsTr("Search Anime")
                     slides: root.animeSlides
                     onPrimaryClicked: index => root.activate(root.animeSlides[index])
                     onSecondaryClicked: index => root.activate(root.animeSlides[index])
+                    onSearchClicked: invoker => root.showShelf({
+                        title: qsTr("Anime"), items: root.animeSlides, focusSearch: true
+                    }, invoker)
                 }
             }
             Column {
@@ -788,10 +797,7 @@ FocusScope {
                 seeAllAutomationId: row.objectName + "SeeAll"
                 seeAllPin: row.items.length > 0 ? row.shelfModel : null
                 onItemRequested: item => root.activate(item)
-                onSeeAllRequested: pin => {
-                    root.overlayInvoker = root.Window.window?.activeFocusItem || null
-                    root.openShelf = pin
-                }
+                onSeeAllRequested: pin => root.showShelf(pin, null)
             }
             // Opt-in extras use the existing Theatre home filmstrip in finite catalogue mode.
             component UniverseReel: TheatreStrip {
@@ -910,6 +916,7 @@ FocusScope {
                 typeof Content !== "undefined" ? Content : null)
             pin: root.openShelf
             titleFamily: root.textFamily
+            focusSearch: pin?.focusSearch === true
             squareArtwork: pin?.square === true
             fitArtwork: squareArtwork
             onBackRequested: root.closeOverlay()

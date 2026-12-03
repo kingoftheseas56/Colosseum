@@ -54,6 +54,19 @@ Item {
             reelWidget.frameRequested(reelWidget.stills[0])
             compare(screen.signalArguments[2][0].id, reelWidget.stills[0].id)
         }
+        function test_carouselSearchKeepsItsOwnSection() {
+            const button = findChild(world, "wizardingSeriesCarouselSearch")
+            verify(!!button)
+            button.activate(Qt.ShortcutFocusReason)
+            const shelf = findChild(world, "wizardingSeeAll")
+            verify(!!shelf)
+            tryCompare(findChild(shelf, "universeSeeAllSearch"), "activeFocus", true)
+            compare(shelf.pin.title, "Television Series")
+            compare(shelf.items.map(item => item.id), world.seriesSlides.map(item => item.id))
+            verify(!shelf.items.some(item => item.id === world.episodes[0].id))
+            verify(world.requestEscape())
+            tryCompare(button, "activeFocus", true)
+        }
         function test_oneLibraryAndExactAppleBooks() {
             const library = findChild(world, "universeLibrary")
             verify(!!library)
