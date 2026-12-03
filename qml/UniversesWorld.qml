@@ -31,6 +31,7 @@ WorldPage {
 
     readonly property var roster: (universes.universeContentGeneration, Universes.worldRoster)(universes.installed)
     readonly property var hallSpines: ({
+        "Attack on Titan": { artwork: "attack-on-titan", title: "Attack on Titan" },
         "Avatar: The Last Airbender": { artwork: "avatar", title: "Avatar" },
         "DC Animated Universe": { artwork: "dcau", title: "DCAU" },
         "Studio Ghibli": { artwork: "studio-ghibli", title: "Studio Ghibli" },

@@ -59,6 +59,9 @@ Item {
             const art = findChild(first, "universeLedgerArt")
             compare(title.text, first.entry.name)
             compare(title.rotation, 0)
+            const printed = findChild(first, "attackOnTitanHallArt")
+            verify(printed !== null)
+            printed.artworkUrls = ({})
             const artUrl = first.entry.banner.indexOf("://") >= 0 ? first.entry.banner
                 : String(Qt.resolvedUrl("../../qml/" + first.entry.banner))
             tryVerify(() => String(art.source) === artUrl)
@@ -102,6 +105,7 @@ Item {
         }
         function test_spineArtworkResizesWithinTheTile_data() {
             return [
+                { tag: "Attack on Titan", name: "Attack on Titan", artName: "attackOnTitanHallArt", count: 5, page: "animeUniverse" },
                 { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
                 { tag: "Dexter", name: "Dexter", artName: "dexterHallArt", fullSpan: true, count: 6, page: "wizarding" },
                 { tag: "DCAU", name: "DC Animated Universe", artName: "dcauHallArt", fullSpan: true, count: 6, page: "wizarding" },
@@ -116,7 +120,7 @@ Item {
                 { tag: "One Piece", name: "One Piece", artName: "onePieceHallArt", count: 7, page: "animeUniverse" },
                 { tag: "Naruto", name: "Naruto", artName: "narutoHallArt", count: 7, page: "animeUniverse" },
                 { tag: "Percy Jackson", name: "Percy Jackson", artName: "percyJacksonHallArt", count: 6, page: "wizarding" },
-                { tag: "James Bond", name: "James Bond", artName: "jamesBondHallArt", count: 3, page: "wizarding" },
+                { tag: "James Bond", name: "James Bond", artName: "jamesBondHallArt", fullSpan: true, count: 5, page: "wizarding" },
                 { tag: "Star Trek", name: "Star Trek", artName: "starTrekHallArt", fullSpan: true, count: 5, page: "wizarding" },
                 { tag: "Slough House", name: "Slow Horses", artName: "sloughHouseHallArt", count: 4, page: "wizarding" },
                 { tag: "Sherlock Holmes", name: "Sherlock Holmes", artName: "sherlockHolmesHallArt", count: 4, page: "wizarding" }

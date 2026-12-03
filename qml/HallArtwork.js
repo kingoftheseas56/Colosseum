@@ -3,6 +3,13 @@
 const origin = "https://colosseum-universe-art.colosseum-watchparty-relay.workers.dev"
 // Worker assets are immutable. Keep these filenames paired with the publisher's manifest keys.
 const publishedAssets = {
+    "attack-on-titan": {
+        "author.webp": "0778801ea7074b5256459736c3db0f3a41a925d10ebf22e454f25d1f7655365e.webp",
+        "board.webp": "4e9f5d674097e04acc7dc2196e087736011fac3c53cbd0239a92a8f630c42596.webp",
+        "kc.webp": "05d9afec6bce259dd463549bdb5eaa721a345d7b3628234539bfe2e5b548acc5.webp",
+        "title.webp": "ea7344d466f62cd7e86fa463ab60c30920d288d5ab0d13fd06b918381aa1bc94.webp",
+        "wings.webp": "70dad0e5ad52dba0e7e168d59360c766dd80932d6eadeff5991ff5d380c43f2e.webp"
+    },
     "avatar": {
         "case-compact.webp": "d9dfa285bb969dd0160a0324c9afb6a89cabeac6cfac94995b8c5506c4afd6d2.webp",
         "case.webp": "c6d29aa7da060490634502e0b0bb213afbe7ce9e0910f4b288ad84a29a72bcb0.webp",
@@ -84,9 +91,11 @@ const publishedAssets = {
         "wordmark.webp": "7c0bd39844dee57777b6d87663cc2c751d0ff60042d80b1e0febb422c96b4ffc.webp"
     },
     "james-bond": {
-        "007.webp": "8a80ebb60c8710f3965ee6267d077e5d689b9f43d9c8eb3581ccc08c7631fe1b.webp",
-        "case.webp": "1908cdd4bbf6b721d5adda3ca0b8a42da8fcc0a776a417eaa0d7dabb021c5306.webp",
-        "spiral.webp": "8653a2530455362fd2d22d7ddc7422a86570b64ee71070e66c5a9cda53c7404a.webp"
+        "field-compact.webp": "5c9a0a8d1e0c177353ea35fdbda9eb943f0f8cf1a2895e9b546d661d39cf24d4.webp",
+        "field.webp": "cc9eb38572341b6e8a074c0520d4426b56f89bd8d1cf100faa31a22b47e77d73.webp",
+        "fleming-quote.webp": "c02588a19f15269ea87fac9799d4f8bd32b3c83080f96e128d5cdde545f3c74e.webp",
+        "gold-mgm.webp": "4a41530779bf9766507246ee401b279575d3bd6cad4275f036948482782d43df.webp",
+        "silver-007.webp": "efdf621267434c5f4bc76d6f744d9acc662f06ac7cb665eed4cc41cda2e93556.webp"
     },
     "star-trek": {
         "cbs-dvd.webp": "87c01afee3858d69d1255fac9b4693f7cc9b2de7db35dcc45f23a29d47c39077.webp",

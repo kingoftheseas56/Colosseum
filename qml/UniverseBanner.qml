@@ -95,6 +95,7 @@ Item {
             visible: bar.spineArtReady
             sourceComponent: {
                 switch (bar.spine) {
+                case "attack-on-titan": return attackOnTitanSpine
                 case "avatar": return avatarSpine
                 case "dexter": return dexterSpine
                 case "dcau": return dcauSpine
@@ -127,6 +128,7 @@ Item {
             motionEnabled: bar.artActive && !bar.reducedMotion
         }
     }
+    Component { id: attackOnTitanSpine; AttackOnTitanHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: avatarSpine; AvatarHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component {
         id: dcauSpine
