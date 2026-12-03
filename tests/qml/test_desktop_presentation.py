@@ -56,7 +56,7 @@ Item {
     ListModel { id: openModes }
     QtObject { id: essentialInstallDialog; property bool visible: false }
     QtObject { id: developerToolsLayer; property bool active: false }
-    QtObject { id: universeLayer; property bool parkedForVinyl: false }
+    QtObject { id: universeLayer; property bool parkedForVinyl: false; property bool active: false }
     QtObject {
         id: homeUniverses
         property int reveals: 0
@@ -177,7 +177,9 @@ Item {
         }
         function test_universes_route_reveals_home_section() {
             win.openWorld("Theatre")
+            universeLayer.active = true
             win.openWorld("Universes")
+            compare(universeLayer.active, false)
             compare(worldStack.current, "")
             compare(currentSurface, "Home")
             tryCompare(homeUniverses, "reveals", 1)

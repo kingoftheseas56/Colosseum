@@ -1832,6 +1832,7 @@ Window {
         // These worlds are not available in this release, including through indirect callers.
         var requestedWorld = String(medium || "").trim().toLowerCase()
         if (requestedWorld === "home" || requestedWorld === "universes") {
+            universeLayer.active = false
             win.showHome()
             if (requestedWorld === "universes")
                 Qt.callLater(function() {
