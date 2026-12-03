@@ -36,12 +36,16 @@ Item {
             world.universeName = data.name
             const ids = expected(data.name)
             tryCompare(world, "libraryBookCount", ids.size)
-            const library = findChild(world, "universeLibrary")
             if (!ids.size) {
                 verify(!findChild(world, "wizardingNovelsSection").available)
                 tryVerify(() => !findChild(world, "universeLibrary"))
                 return
             }
+            const region = findChild(world, "wizardingNovelsSection")
+            verify(region && region.available)
+            world.revealSection(region)
+            tryCompare(region, "ready", true, 15000)
+            const library = findChild(world, "universeLibrary")
             verify(library)
             compare(library.bookCount, ids.size)
             const rendered = library.plan.flatBooks.map(book => book.id)
@@ -49,8 +53,6 @@ Item {
             for (const id of rendered) verify(ids.has(id), "Unexpected or incorrect identity " + id)
             for (const shelf of world.beyondRows.concat(world.behindRows, world.continuationRows))
                 verify(shelf.items.every(item => item.medium !== "book"))
-            const region = findChild(world, "wizardingNovelsSection")
-            verify(region && region.visible)
             const scroll = findChild(world, "wizardingScroll")
             scroll.contentY = 0
             world.revealSection(region)

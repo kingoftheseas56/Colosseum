@@ -18,8 +18,8 @@ Item {
 
         function test_landscapeRailAndDock_data() {
             return [
-                { tag: "Avatar", universe: "Avatar: The Last Airbender", key: "television", keyboard: false },
-                { tag: "StarWars", universe: "Star Wars", key: "television", keyboard: true }
+                { tag: "Avatar", universe: "Avatar: The Last Airbender", key: "television", keyboard: false, first: "Television" },
+                { tag: "StarWars", universe: "Star Wars", key: "television", keyboard: true, first: "Films" }
             ]
         }
 
@@ -61,6 +61,13 @@ Item {
                                   { universeName: data.universe, reducedMotion: true })
             const world = shell.route.item
             verify(world)
+            const first = findChild(world, "wizarding" + data.first + "Section")
+            const creditsSection = findChild(world, "wizardingInformationSection")
+            const distant = findChild(world, "wizardingAudiobooksSection")
+            verify(first.ready)
+            verify(findChild(first, "wizardingCinemaStage"))
+            verify(creditsSection.available && !creditsSection.ready)
+            verify(distant.available && !distant.ready)
             const taskbar = shell.taskbar
             if (world["sectionRailBottomInset"] !== undefined)
                 world.sectionRailBottomInset = Qt.binding(() => taskbar.contentBottomInset)
@@ -91,6 +98,17 @@ Item {
             tryCompare(rail, "automationCurrentRow", world.informationTitle)
             tryCompare(shell.taskbar, "visible", false)
 
+            verify(creditsSection.ready)
+            verify(findChild(creditsSection, "universeFilmCredits"))
+            verify(!distant.ready, "A direct jump bypasses the audiobook construction")
+            if (data.keyboard) verify(credits.activeFocus)
+            const anchor = creditsSection.mapToItem(world, 0, 0).y
+            verify(Math.abs(anchor - world.sectionOffset) < 2)
+            const artwork = findChild(creditsSection, data.keyboard ? "filmCreditBackdrop" : "scenicCreditArtwork")
+            verify(artwork)
+            tryCompare(artwork, "status", Image.Ready)
+            verify(Math.abs(creditsSection.mapToItem(world, 0, 0).y - anchor) < 2)
+
             if (data.keyboard) {
                 keyClick(Qt.Key_Up)
                 keyClick(Qt.Key_Return)
@@ -109,6 +127,26 @@ Item {
             const back = findChild(world, "wizardingBack")
             mouseClick(back, back.width / 2, back.height / 2)
             tryCompare(shell.taskbar, "visible", true)
+            tryCompare(shell.route, "status", Loader.Null)
+
+            // Re-enter through the same loader. Credits should be cold again.
+            shell.route.active = true
+            tryCompare(shell.route, "status", Loader.Ready)
+            const reopened = shell.route.item
+            verify(findChild(reopened, "wizarding" + data.first + "Section").ready)
+            verify(!findChild(reopened, "wizardingInformationSection").ready)
+            const scroll = findChild(reopened, "wizardingScroll")
+            compare(scroll.contentY, 0)
+
+            // One large wheel move should prepare a usable next section without losing its anchor.
+            const next = findChild(reopened, "wizardingIndexSidebar").visibleRows[1].target
+            const distance = next.mapToItem(scroll, 0, 0).y - reopened.sectionOffset + 24
+            mouseWheel(scroll, scroll.width - 30, scroll.height / 2, 0, -Math.ceil(distance / 1.4))
+            tryCompare(next, "ready", true, 15000)
+            tryVerify(() => !scroll.moving && scroll.contentY > distance - 9)
+            const viewportY = next.mapToItem(scroll, 0, 0).y
+            verify(viewportY > 0 && viewportY < scroll.height)
+            verify(!findChild(reopened, "wizardingInformationSection").ready)
         }
     }
 }

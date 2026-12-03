@@ -50,7 +50,7 @@ FocusScope {
 
     readonly property var profile: Literary.profiles[universeName] || null
     readonly property bool filmCredits: profile?.informationStyle === "filmCredits"
-    readonly property bool endCreditsVisible: filmCredits && infoSection.available && page.enabled
+    readonly property bool endCreditsVisible: filmCredits && infoSection.ready && page.enabled
         && indexRail.visibleRows[indexRail.currentIndex]?.target === infoSection
     readonly property var informationData: Information.worlds[root.universeName] || null
     // a franchise may name its closing section (Dexter: "Written in Blood",
@@ -78,7 +78,14 @@ FocusScope {
     readonly property string beyondLabel: profile?.remainingShelfLabel || qsTr("More Books")
     readonly property string screenLabel: profile?.screenLabel || qsTr("Films")
     readonly property var feature: profile ? profile.feature : Data.feature
-    onUniverseNameChanged: audioGroupIndex = 0
+    onUniverseNameChanged: {
+        audioGroupIndex = 0
+        if (sections) {
+            sections.cancelJump()
+            sections.loadingSection = null
+            sections.visit += 1
+        }
+    }
     onProfileChanged: {
         albumGroupIndex = 0
         screenGroupIndex = 0
@@ -452,17 +459,17 @@ FocusScope {
         return false
     }
 
-    function revealSection(target, smooth) {
+    function revealSection(target, smooth, atEnd) {
+        if (!target || !target.available) return
         page.cancelFlick()
-        navigation.stop()
-        const end = Math.max(0, Math.min(target.mapToItem(page.contentItem, 0, 0).y - root.sectionOffset,
-                                         page.contentHeight - page.height))
-        if (smooth && !root.reducedMotion) {
-            navigation.to = end
-            navigation.start()
-        } else {
-            page.contentY = end
-        }
+        pageGlide.cancelGlide("section")
+        sections.jumpSection = target
+        sections.jumpSmoothly = smooth === true
+        sections.jumpToEnd = atEnd === true
+        if (target.ready)
+            sections.finishJump()
+        else
+            sections.loadNearby()
     }
 
     Theme { id: theme }
@@ -666,13 +673,26 @@ FocusScope {
 
     // the main worlds' wheel glide (WorldPage's ScrollGlide): notches pile up and glide out,
     // instead of Qt's raw wheel nudges (Hemanth 2026-11-30: "absolutely tuff to scroll")
-    ScrollGlide { id: pageGlide; flick: page }
+    ScrollGlide {
+        id: pageGlide
+        flick: page
+        onWheelInput: sections.cancelJump()
+    }
     // ...and their keyboard face: Up/Down walk the page's items (or step the page),
     // PageUp/PageDown/Home/End glide. Keys a focused piece leaves unhandled bubble here;
     // an open overlay (shelf, gallery, compact index) keeps the page still underneath.
     KeyboardScrollController { id: pageKeys; flick: page; glide: pageGlide }
     Keys.onPressed: event => {
-        if (!page.enabled || pageKeys.handle(event)) return
+        if (!page.enabled) return
+        if (event.key === Qt.Key_End && event.modifiers === Qt.NoModifier && sections.order.length) {
+            root.revealSection(sections.targets[sections.order[sections.order.length - 1]], true, true)
+            event.accepted = true
+            return
+        }
+        if (pageKeys.handle(event)) {
+            sections.cancelJump()
+            return
+        }
         // from the header (Back, the index rail) there is no card to walk from: step the page
         if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
             event.accepted = pageKeys.scrollBy(event.key === Qt.Key_Down ? pageKeys.lineStep : -pageKeys.lineStep)
@@ -690,21 +710,27 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         enabled: !root.openShelf && root.picture < 0 && !root.compactIndexOpen
-        onMovementStarted: navigation.stop()
-        NumberAnimation {
-            id: navigation
-            target: page
-            property: "contentY"
-            duration: 260
-            easing.type: Easing.InOutCubic
+        onMovementStarted: sections.cancelJump()
+        onContentYChanged: sections.scheduleLoad()
+        onHeightChanged: sections.scheduleLoad()
+        onEnabledChanged: sections.scheduleLoad()
+        ScrollBar.vertical: HouseScrollBar {
+            flick: page
+            onPressedChanged: if (pressed) sections.cancelJump()
         }
-        ScrollBar.vertical: HouseScrollBar { flick: page }
 
         Item {
             id: sections
             y: root.compact ? 83 : 104
             width: Math.max(0, page.width - root.rightGutter)
             readonly property real spacing: root.compact ? 48 : 62
+            readonly property real sectionEstimate: Math.max(360, page.height * 0.7)
+            property int visit: 0
+            property Item loadingSection: null
+            property Item jumpSection: null
+            property bool jumpSmoothly: false
+            property bool jumpToEnd: false
+            property bool prefetchReady: false
             readonly property var targets: ({
                 novels: novelsSection, continuations: continuationsSection, audioDramas: audioDramasSection, comics: comicsSection, films: filmsSection, audiobooks: audioSection,
                 soundtracks: albumsSection, doubleBill: doubleBillSection, beyond: beyondSection, behindTheScenes: behindTheScenesSection,
@@ -726,6 +752,69 @@ FocusScope {
                 return keys.filter(key => targets[key]?.available)
             }
             implicitHeight: offsetFor("") - (order.length ? spacing : 0)
+            onOrderChanged: scheduleLoad()
+
+            // Give the first section a frame before starting background incubation.
+            FrameAnimation {
+                running: root.visible && page.height > 0 && !sections.prefetchReady
+                onTriggered: if (currentFrame >= 2) {
+                    sections.prefetchReady = true
+                    sections.scheduleLoad()
+                }
+            }
+
+            function scheduleLoad() {
+                Qt.callLater(sections.loadNearby)
+            }
+
+            function loadNearby() {
+                if (jumpSection) {
+                    if (jumpSection.ready)
+                        finishJump()
+                    else if (jumpSection.available)
+                        loadingSection = jumpSection
+                    return
+                }
+                if (!root.visible || !page.enabled || !prefetchReady) return
+
+                const readingY = page.contentY + root.sectionOffset
+                let next = null
+                let nearest = page.height * 1.2
+                for (const key of order) {
+                    const slot = targets[key]
+                    if (slot.ready || slot.failed || slot.first) continue
+                    const top = y + slot.y
+                    const bottom = top + slot.height
+                    // Prepare the next section before its heading enters the viewport.
+                    const distance = top > readingY ? top - readingY
+                        : bottom >= readingY ? 0 : readingY - bottom + page.height / 3
+                    if (distance < nearest) {
+                        nearest = distance
+                        next = slot
+                    }
+                }
+                if (next)
+                    loadingSection = next
+            }
+
+            function cancelJump() {
+                jumpSection = null
+                scheduleLoad()
+            }
+
+            function finishJump() {
+                const target = jumpSection
+                if (!target || !target.ready || !page.enabled) return
+                const limit = Math.max(0, page.contentHeight - page.height)
+                const end = jumpToEnd ? limit : Math.max(0, Math.min(limit, y + target.y - root.sectionOffset))
+                const animate = jumpSmoothly && !root.reducedMotion && Math.abs(end - page.contentY) <= page.height
+                jumpSection = null
+                if (animate)
+                    pageGlide.glideTo(end)
+                else
+                    page.contentY = end
+                scheduleLoad()
+            }
             function offsetFor(key) {
                 let offset = root.profile ? franchiseHeading.height + 30 : 0
                 for (const preceding of order) {
@@ -739,7 +828,9 @@ FocusScope {
                 id: franchiseHeading
                 visible: !!root.profile
                 width: parent.width
-                height: franchiseImage.visible ? franchiseImage.height : headingText.implicitHeight
+                // Keep the heading's footprint while the wordmark decodes.
+                height: root.franchiseMark.toString().length
+                    ? Math.max(franchiseImage.height, headingText.implicitHeight) : headingText.implicitHeight
                 Image {
                     id: franchiseImage
                     objectName: "wizardingFranchiseWordmark"
@@ -765,616 +856,621 @@ FocusScope {
                 }
             }
 
-            Column {
+            SectionSlot {
                 id: novelsSection
-                readonly property bool available: root.desktopLibrary ? root.libraryBookCount > 0
-                    : root.novels.length > 0 || root.bookShelves.length > 0
-                visible: available
-                y: sections.offsetFor("novels")
+                key: "novels"
                 objectName: "wizardingNovelsSection"
-                width: parent.width
-                Item {
-                    visible: !root.profile
-                    width: parent.width
-                    height: root.titleSize * 1.02 * (wordmark.stacked ? 2 : 1)
-                    Accessible.role: Accessible.Heading
-                    Accessible.name: qsTr("The Wizarding World")
+                available: root.desktopLibrary ? root.libraryBookCount > 0
+                    : root.novels.length > 0 || root.bookShelves.length > 0
+                body: Column {
+                    Item {
+                        visible: !root.profile
+                        width: parent.width
+                        height: root.titleSize * 1.02 * (wordmark.stacked ? 2 : 1)
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: qsTr("The Wizarding World")
 
-                    Image {
-                        id: wordmark
-                        readonly property bool stacked: 722 * root.titleSize / 75 > parent.width
-                        width: (stacked ? 498 : 722) * root.titleSize / 75
-                        height: parent.height
-                        source: root.asset(stacked ? "wizarding-title-stacked.png" : "wizarding-title-regular.png")
-                        fillMode: Image.PreserveAspectFit
-                        mipmap: true
+                        Image {
+                            id: wordmark
+                            readonly property bool stacked: 722 * root.titleSize / 75 > parent.width
+                            width: (stacked ? 498 : 722) * root.titleSize / 75
+                            height: parent.height
+                            source: root.asset(stacked ? "wizarding-title-stacked.png" : "wizarding-title-regular.png")
+                            fillMode: Image.PreserveAspectFit
+                            mipmap: true
+                        }
                     }
-                }
-                Item { visible: !root.profile; width: 1; height: Math.min(34, Math.max(18, root.width * 0.0235)) }
-                SectionHeading {
-                    objectName: "wizardingBooksHeading"
-                    text: root.profile || root.desktopLibrary ? qsTr("Books") : qsTr("The novels")
-                }
-                Item { width: 1; height: 20 }
-                Loader {
-                    id: libraryLoader
-                    active: root.desktopLibrary && novelsSection.available
-                    visible: active
-                    width: novelsSection.width
-                    // Resolve dynamically so Android never loads the desktop 3D shelf.
-                    source: active ? Qt.resolvedUrl("UniverseLibrary.qml") : ""
-                    Binding { target: libraryLoader.item; property: "categories"; value: root.libraryCategories; when: !!libraryLoader.item }
-                    Binding { target: libraryLoader.item; property: "viewport"; value: page; when: !!libraryLoader.item }
-                    Binding { target: libraryLoader.item; property: "reducedMotion"; value: root.reducedMotion; when: !!libraryLoader.item }
-                    Connections {
-                        target: libraryLoader.item
-                        function onBookRequested(entry) { root.activate(entry) }
+                    Item { visible: !root.profile; width: 1; height: Math.min(34, Math.max(18, root.width * 0.0235)) }
+                    SectionHeading {
+                        objectName: "wizardingBooksHeading"
+                        text: root.profile || root.desktopLibrary ? qsTr("Books") : qsTr("The novels")
                     }
-                }
-                Loader {
-                    active: !root.desktopLibrary && root.profile?.androidContinuousLibrary === true
-                    visible: active
-                    width: novelsSection.width
-                    sourceComponent: WizardingBookcase {
-                        objectName: "wizardingContinuousLibrary"
-                        groups: root.bookGroups.concat(root.companionBookGroups)
-                        books: []
-                        columns: width < 788 ? 4 : Math.max(4, Math.floor((width - 70) / 170))
-                        textFamily: root.textFamily
-                        desktopCase: root.asset("bookcase-desktop.png")
-                        compactCase: root.asset("bookcase-compact.png")
-                        singleTierCase: root.asset("bookcase-single-tier.png")
-                        preserveCovers: true
-                        useWorkAuthor: root.profile?.useWorkAuthor === true
-                        reducedMotion: root.reducedMotion
-                        onBookRequested: entry => root.activate(entry)
+                    Item { width: 1; height: 20 }
+                    Loader {
+                        id: libraryLoader
+                        active: root.desktopLibrary && novelsSection.available
+                        visible: active
+                        width: novelsSection.width
+                        // Resolve dynamically so Android never loads the desktop 3D shelf.
+                        source: active ? Qt.resolvedUrl("UniverseLibrary.qml") : ""
+                        Binding { target: libraryLoader.item; property: "categories"; value: root.libraryCategories; when: !!libraryLoader.item }
+                        Binding { target: libraryLoader.item; property: "viewport"; value: page; when: !!libraryLoader.item }
+                        Binding { target: libraryLoader.item; property: "reducedMotion"; value: root.reducedMotion; when: !!libraryLoader.item }
+                        Connections {
+                            target: libraryLoader.item
+                            function onBookRequested(entry) { root.activate(entry) }
+                        }
                     }
-                }
-                Repeater {
-                    model: root.desktopLibrary || root.profile?.androidContinuousLibrary ? []
-                        : root.profile ? root.bookGroups.concat(root.companionBookGroups)
-                                       : [{ title: "", items: root.novels }]
-                    delegate: BookcaseGroup {}
-                }
-                Column {
-                    visible: !root.desktopLibrary && root.bookShelves.length > 0
-                    width: parent.width
-                    spacing: 28
+                    Loader {
+                        active: !root.desktopLibrary && root.profile?.androidContinuousLibrary === true
+                        visible: active
+                        width: novelsSection.width
+                        sourceComponent: WizardingBookcase {
+                            objectName: "wizardingContinuousLibrary"
+                            groups: root.bookGroups.concat(root.companionBookGroups)
+                            books: []
+                            columns: width < 788 ? 4 : Math.max(4, Math.floor((width - 70) / 170))
+                            textFamily: root.textFamily
+                            desktopCase: root.asset("bookcase-desktop.png")
+                            compactCase: root.asset("bookcase-compact.png")
+                            singleTierCase: root.asset("bookcase-single-tier.png")
+                            preserveCovers: true
+                            useWorkAuthor: root.profile?.useWorkAuthor === true
+                            reducedMotion: root.reducedMotion
+                            onBookRequested: entry => root.activate(entry)
+                        }
+                    }
                     Repeater {
-                        model: root.desktopLibrary ? [] : root.bookShelves
+                        model: root.desktopLibrary || root.profile?.androidContinuousLibrary ? []
+                            : root.profile ? root.bookGroups.concat(root.companionBookGroups)
+                                           : [{ title: "", items: root.novels }]
+                        delegate: BookcaseGroup {}
+                    }
+                    Column {
+                        visible: !root.desktopLibrary && root.bookShelves.length > 0
+                        width: parent.width
+                        spacing: 28
+                        Repeater {
+                            model: root.desktopLibrary ? [] : root.bookShelves
+                            delegate: CatalogueRow {}
+                        }
+                    }
+                }
+            }
+            SectionSlot {
+                id: continuationsSection
+                key: "continuations"
+                objectName: "wizardingContinuationsSection"
+                available: root.continuationRows.length > 0
+                estimatedHeight: sections.sectionEstimate * root.continuationRows.length
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: qsTr("Continuations") }
+                    Repeater {
+                        model: root.continuationRows
+                        delegate: BookcaseGroup {}
+                    }
+                }
+            }
+            SectionSlot {
+                id: comicsSection
+                key: "comics"
+                objectName: "wizardingComicsSection"
+                available: root.comicWorks.length > 0
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: qsTr("Comics"); visible: !root.comicBill.length }
+                    WizardingGroupTabs {
+                        width: parent.width
+                        titles: root.comicChronologyGroups.map(group => group.title)
+                        textFamily: root.textFamily
+                        currentIndex: root.comicGroupIndex
+                        automationPrefix: "wizardingComicSeriesTab_"
+                        onGroupRequested: index => root.comicGroupIndex = index
+                    }
+                    Loader {
+                        width: parent.width
+                        active: root.comicChronology.length > 0
+                        visible: active
+                        sourceComponent: MangaUniverseCoverFlow {
+                            objectName: "wizardingChronologicalComics"
+                            width: comicsSection.width
+                            height: Math.min(implicitHeight, 480)
+                            volumes: root.comicChronology
+                            seriesTitle: root.comicChronologyGroups[root.comicGroupIndex]?.title || ""
+                            tokenFor: entry => String(root.comicChronology.indexOf(entry) + 1)
+                            reducedMotion: root.reducedMotion
+                            onVolumeRequested: entry => root.activate(entry)
+                        }
+                    }
+                    Loader {
+                        width: parent.width
+                        active: root.comicBill.length === 2
+                        visible: active
+                        sourceComponent: EditorialDoubleFeature {
+                            objectName: "wizardingComicDoubleFeature"
+                            width: comicsSection.width
+                            films: root.comicBill
+                            billTitle: root.universeName === "Dexter" ? qsTr("Comics") : qsTr("COMICS DOUBLE FEATURE")
+                        }
+                    }
+                    Rectangle {
+                        id: comicsPanel
+                        visible: !!root.comics?.series && !root.profile?.chronologicalComics
+                        readonly property bool compactLayout: width < 600
+                        width: parent.width
+                        height: compactLayout ? 384 : 400
+                        radius: 18
+                        border.color: "#39ffffff"
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#451e2128" }
+                            GradientStop { position: 1; color: "#5211141c" }
+                        }
+                        KeyboardAction {
+                            objectName: "wizardingComicSeries"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 18
+                            width: comicTitle.width + 24
+                            height: comicTitle.height + 14
+                            focusRadius: 8
+                            accessibleName: qsTr("Open %1").arg(root.comics?.title || "")
+                            onTriggered: if (root.comics) root.activate(root.comics.series)
+                            Text {
+                                id: comicTitle
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, comicsPanel.width - 56)
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: root.comics?.title || ""
+                                color: theme.ink
+                                font.family: root.textFamily
+                                font.pixelSize: comicsPanel.compactLayout ? 19 : 28
+                            }
+                        }
+                        CoverFan {
+                            objectName: "wizardingComicFan"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: comicsPanel.compactLayout ? 86 : Math.round((comicsPanel.height - height) / 2 + 30)
+                            width: Math.min(comicsPanel.width - 24, 560)
+                            compactLayout: comicsPanel.compactLayout
+                            reducedMotion: root.reducedMotion
+                            books: (root.comics?.volumes || []).map(volume => ({
+                                cover: volume.cover, title: volume.title, c1: "#532f49", c2: "#1d121b" }))
+                            onActivated: index => root.activate(root.comics.volumes[index])
+                        }
+                    }
+                    Grid {
+                        id: comicFans
+                        width: parent.width
+                        visible: root.comicFanGroups.length > 0
+                        columns: width >= 780 && root.comicFanGroups.length > 1 ? 2 : 1
+                        columnSpacing: 24
+                        rowSpacing: 28
+                        Repeater {
+                            model: root.comicFanGroups
+                            delegate: KeyboardAction {
+                                id: fanAction
+                                required property var modelData
+                                objectName: "wizardingComicGroup_" + modelData.key
+                                width: (comicFans.width - (comicFans.columns - 1) * comicFans.columnSpacing)
+                                       / comicFans.columns
+                                height: fanLabel.height + groupFan.height
+                                accessibleName: qsTr("See all %1 comics").arg(modelData.title)
+                                focusRadius: 12
+                                onTriggered: root.showShelf(modelData, fanAction)
+
+                                SectionHeading {
+                                    id: fanLabel
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: fanAction.modelData.title
+                                }
+                                CoverFan {
+                                    id: groupFan
+                                    objectName: "wizardingComicGroupArt"
+                                    y: fanLabel.height
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Math.min(parent.width, 560)
+                                    compactLayout: width < 460
+                                    reducedMotion: root.reducedMotion
+                                    decorative: true
+                                    boundSpread: true
+                                    books: fanAction.modelData.previewIds.map(id =>
+                                        fanAction.modelData.items.find(entry => entry.id === id))
+                                        .filter(Boolean)
+                                        .map(entry => ({ cover: entry.cover || root.sagaAsset(fanAction.modelData.previewCovers?.[entry.id]), title: entry.title,
+                                            c1: "#532f49", c2: "#1d121b" }))
+                                }
+                            }
+                        }
+                    }
+                    Repeater {
+                        model: root.comicPosterRows
                         delegate: CatalogueRow {}
                     }
                 }
             }
-            Column {
-                id: continuationsSection
-                readonly property bool available: root.continuationRows.length > 0
-                visible: available
-                y: available ? sections.offsetFor("continuations") : 0
-                objectName: "wizardingContinuationsSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: qsTr("Continuations") }
-                Repeater {
-                    model: root.continuationRows
-                    delegate: BookcaseGroup {}
-                }
-            }
-            Column {
-                id: comicsSection
-                readonly property bool available: root.comicWorks.length > 0
-                visible: available
-                y: sections.offsetFor("comics")
-                objectName: "wizardingComicsSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: qsTr("Comics"); visible: !root.comicBill.length }
-                WizardingGroupTabs {
-                    width: parent.width
-                    titles: root.comicChronologyGroups.map(group => group.title)
-                    textFamily: root.textFamily
-                    currentIndex: root.comicGroupIndex
-                    automationPrefix: "wizardingComicSeriesTab_"
-                    onGroupRequested: index => root.comicGroupIndex = index
-                }
-                Loader {
-                    width: parent.width
-                    active: root.comicChronology.length > 0
-                    visible: active
-                    sourceComponent: MangaUniverseCoverFlow {
-                        objectName: "wizardingChronologicalComics"
-                        width: comicsSection.width
-                        height: Math.min(implicitHeight, 480)
-                        volumes: root.comicChronology
-                        seriesTitle: root.comicChronologyGroups[root.comicGroupIndex]?.title || ""
-                        tokenFor: entry => String(root.comicChronology.indexOf(entry) + 1)
-                        reducedMotion: root.reducedMotion
-                        onVolumeRequested: entry => root.activate(entry)
-                    }
-                }
-                Loader {
-                    width: parent.width
-                    active: root.comicBill.length === 2
-                    visible: active
-                    sourceComponent: EditorialDoubleFeature {
-                        objectName: "wizardingComicDoubleFeature"
-                        width: comicsSection.width
-                        films: root.comicBill
-                        billTitle: root.universeName === "Dexter" ? qsTr("Comics") : qsTr("COMICS DOUBLE FEATURE")
-                    }
-                }
-                Rectangle {
-                    id: comicsPanel
-                    visible: !!root.comics?.series && !root.profile?.chronologicalComics
-                    readonly property bool compactLayout: width < 600
-                    width: parent.width
-                    height: compactLayout ? 384 : 400
-                    radius: 18
-                    border.color: "#39ffffff"
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: "#451e2128" }
-                        GradientStop { position: 1; color: "#5211141c" }
-                    }
-                    KeyboardAction {
-                        objectName: "wizardingComicSeries"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 18
-                        width: comicTitle.width + 24
-                        height: comicTitle.height + 14
-                        focusRadius: 8
-                        accessibleName: qsTr("Open %1").arg(root.comics?.title || "")
-                        onTriggered: if (root.comics) root.activate(root.comics.series)
-                        Text {
-                            id: comicTitle
-                            anchors.centerIn: parent
-                            width: Math.min(implicitWidth, comicsPanel.width - 56)
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            text: root.comics?.title || ""
-                            color: theme.ink
-                            font.family: root.textFamily
-                            font.pixelSize: comicsPanel.compactLayout ? 19 : 28
-                        }
-                    }
-                    CoverFan {
-                        objectName: "wizardingComicFan"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: comicsPanel.compactLayout ? 86 : Math.round((comicsPanel.height - height) / 2 + 30)
-                        width: Math.min(comicsPanel.width - 24, 560)
-                        compactLayout: comicsPanel.compactLayout
-                        reducedMotion: root.reducedMotion
-                        books: (root.comics?.volumes || []).map(volume => ({
-                            cover: volume.cover, title: volume.title, c1: "#532f49", c2: "#1d121b" }))
-                        onActivated: index => root.activate(root.comics.volumes[index])
-                    }
-                }
-                Grid {
-                    id: comicFans
-                    width: parent.width
-                    visible: root.comicFanGroups.length > 0
-                    columns: width >= 780 && root.comicFanGroups.length > 1 ? 2 : 1
-                    columnSpacing: 24
-                    rowSpacing: 28
-                    Repeater {
-                        model: root.comicFanGroups
-                        delegate: KeyboardAction {
-                            id: fanAction
-                            required property var modelData
-                            objectName: "wizardingComicGroup_" + modelData.key
-                            width: (comicFans.width - (comicFans.columns - 1) * comicFans.columnSpacing)
-                                   / comicFans.columns
-                            height: fanLabel.height + groupFan.height
-                            accessibleName: qsTr("See all %1 comics").arg(modelData.title)
-                            focusRadius: 12
-                            onTriggered: root.showShelf(modelData, fanAction)
-
-                            SectionHeading {
-                                id: fanLabel
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                text: fanAction.modelData.title
-                            }
-                            CoverFan {
-                                id: groupFan
-                                objectName: "wizardingComicGroupArt"
-                                y: fanLabel.height
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: Math.min(parent.width, 560)
-                                compactLayout: width < 460
-                                reducedMotion: root.reducedMotion
-                                decorative: true
-                                boundSpread: true
-                                books: fanAction.modelData.previewIds.map(id =>
-                                    fanAction.modelData.items.find(entry => entry.id === id))
-                                    .filter(Boolean)
-                                    .map(entry => ({ cover: entry.cover || root.sagaAsset(fanAction.modelData.previewCovers?.[entry.id]), title: entry.title,
-                                        c1: "#532f49", c2: "#1d121b" }))
-                            }
-                        }
-                    }
-                }
-                Repeater {
-                    model: root.comicPosterRows
-                    delegate: CatalogueRow {}
-                }
-            }
-            Column {
+            SectionSlot {
                 id: filmsSection
-                readonly property bool available: root.films.length > 0
-                visible: available
-                y: sections.offsetFor("films")
+                key: "films"
                 objectName: "wizardingFilmsSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: root.screenLabel }
-                // Opt-in: keep the house cinema wall, but give the screen groups
-                // explicit page-level tab navigation. Legacy profiles use the
-                // cinema's existing grouping/navigation unchanged.
-                WizardingGroupTabs {
-                    id: screenTabs
-                    objectName: "wizardingScreenTabs"
-                    width: parent.width
-                    titles: root.screenTabsEnabled ? root.screenGroups.map(group => group.title) : []
-                    textFamily: root.textFamily
-                    currentIndex: root.screenGroupIndex
-                    automationPrefix: "wizardingScreenSeries_"
-                    onGroupRequested: index => root.screenGroupIndex = index
+                available: root.films.length > 0
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: root.screenLabel }
+                    // Opt-in: keep the house cinema wall, but give the screen groups
+                    // explicit page-level tab navigation. Legacy profiles use the
+                    // cinema's existing grouping/navigation unchanged.
+                    WizardingGroupTabs {
+                        id: screenTabs
+                        objectName: "wizardingScreenTabs"
+                        width: parent.width
+                        titles: root.screenTabsEnabled ? root.screenGroups.map(group => group.title) : []
+                        textFamily: root.textFamily
+                        currentIndex: root.screenGroupIndex
+                        automationPrefix: "wizardingScreenSeries_"
+                        onGroupRequested: index => root.screenGroupIndex = index
 
-                    Keys.onDownPressed: event => {
-                        if (screenTabs.needsPicker) return
-                        for (const child of screenCinema.children) {
-                            if (child.objectName === "wizardingCinemaStage") {
-                                child.forceActiveFocus(Qt.TabFocusReason)
-                                event.accepted = true
-                                break
+                        Keys.onDownPressed: event => {
+                            if (screenTabs.needsPicker) return
+                            for (const child of screenCinema.children) {
+                                if (child.objectName === "wizardingCinemaStage") {
+                                    child.forceActiveFocus(Qt.TabFocusReason)
+                                    event.accepted = true
+                                    break
+                                }
                             }
                         }
                     }
-                }
-                WizardingCinema {
-                    id: screenCinema
-                    objectName: "wizardingScreenCinema"
-                    width: parent.width
-                    textFamily: root.textFamily
-                    films: root.films
-                    numberedScreens: root.profile?.numberedScreens === true
-                    filmGroups: root.screenTabsEnabled ? [root.screenGroups[root.screenGroupIndex] || root.screenGroups[0]]
-                        : root.profile ? root.screenGroups : [{ title: qsTr("Harry Potter"), items: root.films.slice(0, 8) },
-                           { title: qsTr("Fantastic Beasts"), items: root.films.slice(8) }]
-                    wall: root.asset("cinema-wall.png")
-                    compactWall: root.asset("cinema-wall-compact.png")
-                    viewportHeight: root.height
-                    expandedWall: !root.compact && indexRail.collapsed
-                    reducedMotion: root.reducedMotion
-                    onFilmRequested: film => root.activate(film)
-                }
-            }
-            Column {
-                id: televisionSection
-                readonly property bool available: root.episodeGroups.length > 0
-                visible: available
-                y: available ? sections.offsetFor("television") : 0
-                objectName: "wizardingTelevisionSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: root.televisionLabel }
-                Loader {
-                    width: parent.width
-                    active: televisionSection.available
-                    sourceComponent: WizardingCinema {
-                        width: televisionSection.width
+                    WizardingCinema {
+                        id: screenCinema
+                        objectName: "wizardingScreenCinema"
+                        width: parent.width
                         textFamily: root.textFamily
-                        films: root.episodes
+                        films: root.films
                         numberedScreens: root.profile?.numberedScreens === true
-                        filmGroups: root.episodeGroups
+                        filmGroups: root.screenTabsEnabled ? [root.screenGroups[root.screenGroupIndex] || root.screenGroups[0]]
+                            : root.profile ? root.screenGroups : [{ title: qsTr("Harry Potter"), items: root.films.slice(0, 8) },
+                               { title: qsTr("Fantastic Beasts"), items: root.films.slice(8) }]
                         wall: root.asset("cinema-wall.png")
                         compactWall: root.asset("cinema-wall-compact.png")
                         viewportHeight: root.height
                         expandedWall: !root.compact && indexRail.collapsed
-                        reelWear: true
                         reducedMotion: root.reducedMotion
-                        onFilmRequested: season => root.activate(season)
+                        onFilmRequested: film => root.activate(film)
                     }
                 }
             }
-            Column {
-                id: seriesCarouselSection
-                objectName: "wizardingSeriesCarouselSection"
-                readonly property bool available: root.seriesSlides.length > 0
-                visible: available
-                y: available ? sections.offsetFor("seriesCarousel") : 0
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: root.carouselLabel }
-                Loader {
-                    width: parent.width
-                    active: seriesCarouselSection.available
-                    sourceComponent: FeaturedCarousel {
-                        objectName: "wizardingSeriesCarousel"
-                        width: seriesCarouselSection.width
-                        kicker: root.carouselLabel
-                        primaryLabel: qsTr("Watch")
-                        secondaryLabel: ""
-                        searchLabel: qsTr("Search %1").arg(root.carouselLabel)
-                        slides: root.seriesSlides
-                        onPrimaryClicked: index => root.activate(root.seriesSlides[index])
-                        onSearchClicked: invoker => root.showShelf({
-                            title: root.carouselLabel, items: root.seriesLibrary, focusSearch: true
-                        }, invoker)
-                    }
-                }
-            }
-            Column {
-                id: seriesReelsSection
-                objectName: "wizardingSeriesReelsSection"
-                readonly property bool available: root.seriesReels.length > 0
-                visible: available
-                y: available ? sections.offsetFor("seriesReels") : 0
-                width: parent.width
-                spacing: 24
-                SectionHeading { text: root.seriesReelLabel }
-                WizardingGroupTabs {
-                    width: parent.width
-                    titles: root.seriesReels.map(group => group.title)
-                    textFamily: root.textFamily
-                    currentIndex: root.seriesReelIndex
-                    automationPrefix: "wizardingReelTab_"
-                    onGroupRequested: index => root.seriesReelIndex = index
-                }
-                Loader {
-                    width: parent.width
-                    active: seriesReelsSection.available
-                    sourceComponent: TheatreStrip {
-                        readonly property var group: root.seriesReels[root.seriesReelIndex]
-                        objectName: "wizardingSeriesReel_" + (group?.key || "")
-                        catalogueMode: true
-                        heading: group?.title || ""
-                        stills: (group?.items || []).map(root.reelEntry)
-                        onFrameRequested: entry => root.activate(entry)
-                    }
-                }
-            }
-            Column {
-                id: mangaSection
-                objectName: "wizardingMangaSection"
-                readonly property bool available: root.mangaShelves.length > 0
-                visible: available
-                y: available ? sections.offsetFor("manga") : 0
-                width: parent.width
-                Repeater {
-                    model: root.mangaShelves
-                    delegate: Loader {
-                        id: mangaShelf
-                        required property var modelData
-                        width: mangaSection.width
-                        readonly property var work: modelData.items.length === 1 ? modelData.items[0] : null
-                        sourceComponent: work && (modelData.volumeShowcase || work.volumeCount > 0)
-                                         ? volumeShowcase : standardMangaRow
-
-                        Component {
-                            id: standardMangaRow
-                            CatalogueRow { modelData: mangaShelf.modelData }
+            SectionSlot {
+                id: televisionSection
+                key: "television"
+                objectName: "wizardingTelevisionSection"
+                available: root.episodeGroups.length > 0
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: root.televisionLabel }
+                    Loader {
+                        width: parent.width
+                        active: televisionSection.available
+                        sourceComponent: WizardingCinema {
+                            width: televisionSection.width
+                            textFamily: root.textFamily
+                            films: root.episodes
+                            numberedScreens: root.profile?.numberedScreens === true
+                            filmGroups: root.episodeGroups
+                            wall: root.asset("cinema-wall.png")
+                            compactWall: root.asset("cinema-wall-compact.png")
+                            viewportHeight: root.height
+                            expandedWall: !root.compact && indexRail.collapsed
+                            reelWear: true
+                            reducedMotion: root.reducedMotion
+                            onFilmRequested: season => root.activate(season)
                         }
-                        Component {
-                            id: volumeShowcase
-                            Column {
-                                id: volumeShelf
-                                readonly property var work: mangaShelf.work
-                                readonly property bool numbered: work.volumeCount > 0
-                                width: mangaShelf.width
-                                spacing: 12
-                                SectionHeading { text: mangaShelf.modelData.title }
-                                MangaUniverseCoverFlow {
-                                    id: volumeFlow
-                                    objectName: "wizardingMangaFlow_" + mangaShelf.modelData.key
-                                    width: parent.width
-                                    forceGlassTable: volumeShelf.numbered
-                                    height: Math.min(implicitHeight, 440)
-                                    volumes: volumeShelf.numbered
-                                        ? Array.from({ length: volumeShelf.work.volumeCount }, (_, index) => ({
-                                            number: index + 1, cover: index === 0 ? volumeShelf.work.cover : "", binding: "right"
-                                        }))
-                                        : mangaShelf.modelData.items
-                                    seriesTitle: volumeShelf.work.title
-                                    coverFor: volume => volumeShelf.numbered
-                                        ? root.seriesVolumeCover(volumeShelf.work, volume) : (volume.cover || "")
-                                    tokenFor: volume => String(volume.number || 1)
-                                    reducedMotion: root.reducedMotion
-                                    pressHandler: volumeShelf.numbered ? index => volumeFlow.opened(index) : null
-                                    onVolumeRequested: volume => root.activate(volumeShelf.numbered
-                                        ? Object.assign({}, volumeShelf.work, { requestedVolumeNumber: volume.number }) : volume)
+                    }
+                }
+            }
+            SectionSlot {
+                id: seriesCarouselSection
+                key: "seriesCarousel"
+                objectName: "wizardingSeriesCarouselSection"
+                available: root.seriesSlides.length > 0
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: root.carouselLabel }
+                    Loader {
+                        width: parent.width
+                        active: seriesCarouselSection.available
+                        sourceComponent: FeaturedCarousel {
+                            objectName: "wizardingSeriesCarousel"
+                            width: seriesCarouselSection.width
+                            kicker: root.carouselLabel
+                            primaryLabel: qsTr("Watch")
+                            secondaryLabel: ""
+                            searchLabel: qsTr("Search %1").arg(root.carouselLabel)
+                            slides: root.seriesSlides
+                            onPrimaryClicked: index => root.activate(root.seriesSlides[index])
+                            onSearchClicked: invoker => root.showShelf({
+                                title: root.carouselLabel, items: root.seriesLibrary, focusSearch: true
+                            }, invoker)
+                        }
+                    }
+                }
+            }
+            SectionSlot {
+                id: seriesReelsSection
+                key: "seriesReels"
+                objectName: "wizardingSeriesReelsSection"
+                available: root.seriesReels.length > 0
+                body: Column {
+                    spacing: 24
+                    SectionHeading { text: root.seriesReelLabel }
+                    WizardingGroupTabs {
+                        width: parent.width
+                        titles: root.seriesReels.map(group => group.title)
+                        textFamily: root.textFamily
+                        currentIndex: root.seriesReelIndex
+                        automationPrefix: "wizardingReelTab_"
+                        onGroupRequested: index => root.seriesReelIndex = index
+                    }
+                    Loader {
+                        width: parent.width
+                        active: seriesReelsSection.available
+                        sourceComponent: TheatreStrip {
+                            readonly property var group: root.seriesReels[root.seriesReelIndex]
+                            objectName: "wizardingSeriesReel_" + (group?.key || "")
+                            catalogueMode: true
+                            heading: group?.title || ""
+                            stills: (group?.items || []).map(root.reelEntry)
+                            onFrameRequested: entry => root.activate(entry)
+                        }
+                    }
+                }
+            }
+            SectionSlot {
+                id: mangaSection
+                key: "manga"
+                objectName: "wizardingMangaSection"
+                available: root.mangaShelves.length > 0
+                estimatedHeight: sections.sectionEstimate * root.mangaShelves.length
+                body: Column {
+                    Repeater {
+                        model: root.mangaShelves
+                        delegate: Loader {
+                            id: mangaShelf
+                            required property var modelData
+                            width: mangaSection.width
+                            readonly property var work: modelData.items.length === 1 ? modelData.items[0] : null
+                            sourceComponent: work && (modelData.volumeShowcase || work.volumeCount > 0)
+                                             ? volumeShowcase : standardMangaRow
+
+                            Component {
+                                id: standardMangaRow
+                                CatalogueRow { modelData: mangaShelf.modelData }
+                            }
+                            Component {
+                                id: volumeShowcase
+                                Column {
+                                    id: volumeShelf
+                                    readonly property var work: mangaShelf.work
+                                    readonly property bool numbered: work.volumeCount > 0
+                                    width: mangaShelf.width
+                                    spacing: 12
+                                    SectionHeading { text: mangaShelf.modelData.title }
+                                    MangaUniverseCoverFlow {
+                                        id: volumeFlow
+                                        objectName: "wizardingMangaFlow_" + mangaShelf.modelData.key
+                                        width: parent.width
+                                        forceGlassTable: volumeShelf.numbered
+                                        height: Math.min(implicitHeight, 440)
+                                        volumes: volumeShelf.numbered
+                                            ? Array.from({ length: volumeShelf.work.volumeCount }, (_, index) => ({
+                                                number: index + 1, cover: index === 0 ? volumeShelf.work.cover : "", binding: "right"
+                                            }))
+                                            : mangaShelf.modelData.items
+                                        seriesTitle: volumeShelf.work.title
+                                        coverFor: volume => volumeShelf.numbered
+                                            ? root.seriesVolumeCover(volumeShelf.work, volume) : (volume.cover || "")
+                                        tokenFor: volume => String(volume.number || 1)
+                                        reducedMotion: root.reducedMotion
+                                        pressHandler: volumeShelf.numbered ? index => volumeFlow.opened(index) : null
+                                        onVolumeRequested: volume => root.activate(volumeShelf.numbered
+                                            ? Object.assign({}, volumeShelf.work, { requestedVolumeNumber: volume.number }) : volume)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            Column {
+            SectionSlot {
                 id: liveActionSection
-                readonly property bool available: root.liveAction.length > 0
-                visible: available
-                y: available ? sections.offsetFor("liveAction") : 0
+                key: "liveAction"
                 objectName: "wizardingLiveActionSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: qsTr("Live Action") }
-                Loader {
-                    width: parent.width
-                    active: liveActionSection.available
-                    sourceComponent: WizardingCinema {
-                        width: liveActionSection.width
-                        textFamily: root.textFamily
-                        films: root.liveAction
-                        filmGroups: root.liveActionGroups
-                        wall: root.asset("cinema-wall.png")
-                        compactWall: root.asset("cinema-wall-compact.png")
-                        viewportHeight: root.height
-                        expandedWall: !root.compact && indexRail.collapsed
-                        reducedMotion: root.reducedMotion
-                        onFilmRequested: work => root.activate(work)
-                    }
-                }
-            }
-            Column {
-                id: audioSection
-                readonly property bool available: root.recordings.length > 0
-                visible: available
-                y: sections.offsetFor("audiobooks")
-                objectName: "wizardingAudiobooksSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: qsTr("Audiobooks") }
-                WizardingGroupTabs {
-                    width: parent.width
-                    titles: root.audioEditionTabs
-                        ? root.editions.map(edition => edition.label ? qsTr("%1 (%2)").arg(edition.name).arg(edition.label) : edition.name)
-                            .concat(root.companionRecordings.length ? [qsTr("Companion")] : [])
-                            .concat(root.rackDramaRecordings.length ? [qsTr("Radio & Full-Cast Adaptations")] : [])
-                        : []
-                    textFamily: root.textFamily
-                    currentIndex: root.audioGroupIndex
-                    automationPrefix: "wizardingAudioTab_"
-                    pickerName: "wizardingAudioPicker"
-                    pickerLabel: qsTr("Narrator")
-                    pickerDescription: qsTr("Choose an audiobook narrator or edition")
-                    onGroupRequested: index => root.pickAudioGroup(index)
-                }
-                WizardingShelves {
-                    objectName: "wizardingAudiobookRack"
-                    width: parent.width
-                    textFamily: root.textFamily
-                    entries: root.displayedRecordings
-                    selectedId: root.selectedRecording || root.displayedRecordings[0]?.id || ""
-                    reducedMotion: root.reducedMotion
-                    firstTile: root.audioEditionTabs ? null : narratorTile
-                    recordingStyle: true
-                    Component {
-                        id: narratorTile
-                        WizardingNarrator {
+                available: root.liveAction.length > 0
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: qsTr("Live Action") }
+                    Loader {
+                        width: parent.width
+                        active: liveActionSection.available
+                        sourceComponent: WizardingCinema {
+                            width: liveActionSection.width
                             textFamily: root.textFamily
-                            edition: root.narration
-                            portrait: root.profile ? root.sagaAsset(root.narration.portrait)
-                                                   : (root.asset(Data.voices[root.narration.key]) || "")
-                            canStep: root.editions.length > 1
-                            onStepRequested: direction => root.stepNarrator(direction)
+                            films: root.liveAction
+                            filmGroups: root.liveActionGroups
+                            wall: root.asset("cinema-wall.png")
+                            compactWall: root.asset("cinema-wall-compact.png")
+                            viewportHeight: root.height
+                            expandedWall: !root.compact && indexRail.collapsed
+                            reducedMotion: root.reducedMotion
+                            onFilmRequested: work => root.activate(work)
                         }
                     }
-                    onItemRequested: entry => {
-                        root.selectedRecording = entry.id
-                        root.activate(entry)
-                    }
-                }
-                Repeater {
-                    model: root.audioEditionTabs ? [] : root.audioCompanionShelves
-                    delegate: CatalogueRow {}
                 }
             }
-            Column {
-                id: audioDramasSection
-                readonly property bool available: root.audioDramaShelves.length > 0 && !root.profile?.audioDramasInRack
-                visible: available
-                y: available ? sections.offsetFor("audioDramas") : 0
-                objectName: "wizardingAudioDramasSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: qsTr("Audio Dramas") }
-                Repeater {
-                    model: root.profile?.audioDramasInRack ? [] : root.audioDramaShelves
-                    delegate: CatalogueRow {}
-                }
-            }
-            Column {
-                id: albumsSection
-                readonly property bool available: root.albums.length > 0 || root.additionalScores.length > 0 || root.scoreShelves.length > 0
-                visible: available
-                y: sections.offsetFor("soundtracks")
-                objectName: "wizardingSoundtracksSection"
-                width: parent.width
-                spacing: 15
-                SectionHeading { text: qsTr("Soundtracks") }
-                Column {
-                    width: parent.width
-                    Text {
-                        visible: !root.wizardingEditorial && (!root.profile || (!!root.profile.albumHeading && !root.soundtrackGroups.length))
-                        height: visible ? 32 : 0
-                        color: theme.ink
-                        font.family: root.textFamily
-                        font.pixelSize: 19
-                        text: root.profile?.albumHeading || qsTr("Harry Potter")
-                    }
+            SectionSlot {
+                id: audioSection
+                key: "audiobooks"
+                objectName: "wizardingAudiobooksSection"
+                available: root.recordings.length > 0
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: qsTr("Audiobooks") }
                     WizardingGroupTabs {
                         width: parent.width
-                        titles: root.soundtrackGroups.map(group => group.title)
+                        titles: root.audioEditionTabs
+                            ? root.editions.map(edition => edition.label ? qsTr("%1 (%2)").arg(edition.name).arg(edition.label) : edition.name)
+                                .concat(root.companionRecordings.length ? [qsTr("Companion")] : [])
+                                .concat(root.rackDramaRecordings.length ? [qsTr("Radio & Full-Cast Adaptations")] : [])
+                            : []
                         textFamily: root.textFamily
-                        currentIndex: root.albumGroupIndex
-                        automationPrefix: "wizardingAlbumSeries_"
-                        onGroupRequested: index => root.albumGroupIndex = index
+                        currentIndex: root.audioGroupIndex
+                        automationPrefix: "wizardingAudioTab_"
+                        pickerName: "wizardingAudioPicker"
+                        pickerLabel: qsTr("Narrator")
+                        pickerDescription: qsTr("Choose an audiobook narrator or edition")
+                        onGroupRequested: index => root.pickAudioGroup(index)
                     }
                     WizardingShelves {
-                        objectName: "wizardingSoundtrackRack"
+                        objectName: "wizardingAudiobookRack"
                         width: parent.width
-                            textFamily: root.textFamily
-                        entries: root.soundtrackGroups.length
-                            ? root.soundtrackGroups[root.albumGroupIndex]?.items || []
-                            : root.albums
-                        dividerTitle: root.profile ? (root.soundtrackGroups.length ? "" : (root.profile.albumDividerTitle || ""))
-                            : (root.albumGroupIndex === 0 ? qsTr("Fantastic Beasts") : "")
-                        available: root.musicAvailable
-                        reducedMotion: root.reducedMotion
-                        onItemRequested: entry => root.activate(entry)
-                    }
-                }
-                Repeater {
-                    model: root.scoreShelves
-                    delegate: CatalogueRow {}
-                }
-            }
-            Column {
-                id: doubleBillSection
-                objectName: "wizardingTwoTitleSection"
-                readonly property bool available: root.screenDoubleBills.length > 0
-                visible: available
-                y: available ? sections.offsetFor("doubleBill") : 0
-                width: parent.width
-                spacing: sections.spacing
-                Repeater {
-                    model: root.screenDoubleBills
-                    delegate: AnimeDoubleFeature {
-                        required property int index
-                        required property var modelData
-                        objectName: "wizardingTwoTitleBill" + (index ? "_" + index : "")
-                        width: doubleBillSection.width
                         textFamily: root.textFamily
-                        films: modelData.items
-                        billTitle: modelData.title || ""
-                        banner: root.heading.toUpperCase()
-                        footerText: ""
-                        tag: ""
-                        tomato: "#64392f"
-                        turquoise: "#30463a"
-                        mustard: "#e7bf76"
-                        wall: root.asset("cinema-wall.png")
-                        onFilmRequested: entry => root.activate(entry)
+                        entries: root.displayedRecordings
+                        selectedId: root.selectedRecording || root.displayedRecordings[0]?.id || ""
+                        reducedMotion: root.reducedMotion
+                        firstTile: root.audioEditionTabs ? null : narratorTile
+                        recordingStyle: true
+                        Component {
+                            id: narratorTile
+                            WizardingNarrator {
+                                textFamily: root.textFamily
+                                edition: root.narration
+                                portrait: root.profile ? root.sagaAsset(root.narration.portrait)
+                                                       : (root.asset(Data.voices[root.narration.key]) || "")
+                                canStep: root.editions.length > 1
+                                onStepRequested: direction => root.stepNarrator(direction)
+                            }
+                        }
+                        onItemRequested: entry => {
+                            root.selectedRecording = entry.id
+                            root.activate(entry)
+                        }
+                    }
+                    Repeater {
+                        model: root.audioEditionTabs ? [] : root.audioCompanionShelves
+                        delegate: CatalogueRow {}
                     }
                 }
             }
-            Column {
-                id: beyondSection
-                readonly property bool available: root.beyondRows.length > 0
-                visible: available
-                y: sections.offsetFor("beyond")
-                objectName: "wizardingBeyondSection"
-                width: parent.width
-                spacing: 28
-                Text {
-                    text: root.beyondLabel
-                    color: "#f5ead6"
-                    font.family: root.textFamily
-                    font.pixelSize: 36
+            SectionSlot {
+                id: audioDramasSection
+                key: "audioDramas"
+                objectName: "wizardingAudioDramasSection"
+                available: root.audioDramaShelves.length > 0 && !root.profile?.audioDramasInRack
+                estimatedHeight: 46 + 300 * root.audioDramaShelves.length
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: qsTr("Audio Dramas") }
+                    Repeater {
+                        model: root.profile?.audioDramasInRack ? [] : root.audioDramaShelves
+                        delegate: CatalogueRow {}
+                    }
                 }
-                Repeater {
-                    model: root.beyondRows
-                    delegate: CatalogueRow {}
+            }
+            SectionSlot {
+                id: albumsSection
+                key: "soundtracks"
+                objectName: "wizardingSoundtracksSection"
+                available: root.albums.length > 0 || root.additionalScores.length > 0 || root.scoreShelves.length > 0
+                body: Column {
+                    spacing: 15
+                    SectionHeading { text: qsTr("Soundtracks") }
+                    Column {
+                        width: parent.width
+                        Text {
+                            visible: !root.wizardingEditorial && (!root.profile || (!!root.profile.albumHeading && !root.soundtrackGroups.length))
+                            height: visible ? 32 : 0
+                            color: theme.ink
+                            font.family: root.textFamily
+                            font.pixelSize: 19
+                            text: root.profile?.albumHeading || qsTr("Harry Potter")
+                        }
+                        WizardingGroupTabs {
+                            width: parent.width
+                            titles: root.soundtrackGroups.map(group => group.title)
+                            textFamily: root.textFamily
+                            currentIndex: root.albumGroupIndex
+                            automationPrefix: "wizardingAlbumSeries_"
+                            onGroupRequested: index => root.albumGroupIndex = index
+                        }
+                        WizardingShelves {
+                            objectName: "wizardingSoundtrackRack"
+                            width: parent.width
+                                textFamily: root.textFamily
+                            entries: root.soundtrackGroups.length
+                                ? root.soundtrackGroups[root.albumGroupIndex]?.items || []
+                                : root.albums
+                            dividerTitle: root.profile ? (root.soundtrackGroups.length ? "" : (root.profile.albumDividerTitle || ""))
+                                : (root.albumGroupIndex === 0 ? qsTr("Fantastic Beasts") : "")
+                            available: root.musicAvailable
+                            reducedMotion: root.reducedMotion
+                            onItemRequested: entry => root.activate(entry)
+                        }
+                    }
+                    Repeater {
+                        model: root.scoreShelves
+                        delegate: CatalogueRow {}
+                    }
+                }
+            }
+            SectionSlot {
+                id: doubleBillSection
+                key: "doubleBill"
+                objectName: "wizardingTwoTitleSection"
+                available: root.screenDoubleBills.length > 0
+                estimatedHeight: sections.sectionEstimate * root.screenDoubleBills.length
+                body: Column {
+                    spacing: sections.spacing
+                    Repeater {
+                        model: root.screenDoubleBills
+                        delegate: AnimeDoubleFeature {
+                            required property int index
+                            required property var modelData
+                            objectName: "wizardingTwoTitleBill" + (index ? "_" + index : "")
+                            width: doubleBillSection.width
+                            textFamily: root.textFamily
+                            films: modelData.items
+                            billTitle: modelData.title || ""
+                            banner: root.heading.toUpperCase()
+                            footerText: ""
+                            tag: ""
+                            tomato: "#64392f"
+                            turquoise: "#30463a"
+                            mustard: "#e7bf76"
+                            wall: root.asset("cinema-wall.png")
+                            onFilmRequested: entry => root.activate(entry)
+                        }
+                    }
+                }
+            }
+            SectionSlot {
+                id: beyondSection
+                key: "beyond"
+                objectName: "wizardingBeyondSection"
+                available: root.beyondRows.length > 0
+                estimatedHeight: 46 + 300 * root.beyondRows.length
+                body: Column {
+                    spacing: 28
+                    Text {
+                        text: root.beyondLabel
+                        color: "#f5ead6"
+                        font.family: root.textFamily
+                        font.pixelSize: 36
+                    }
+                    Repeater {
+                        model: root.beyondRows
+                        delegate: CatalogueRow {}
+                    }
                 }
             }
             component EditorialDoubleFeature: AnimeDoubleFeature {
@@ -1388,145 +1484,216 @@ FocusScope {
                 onFilmRequested: entry => root.activate(entry)
             }
 
-            Column {
+            SectionSlot {
                 id: behindTheScenesSection
-                readonly property bool available: root.behindRows.length > 0
-                visible: available
-                y: available ? sections.offsetFor("behindTheScenes") : 0
+                key: "behindTheScenes"
                 objectName: "wizardingBehindTheScenesSection"
-                width: parent.width
-                spacing: 28
-                Repeater {
-                    model: root.behindRows
-                    delegate: Loader {
-                        id: behindRow
-                        required property var modelData
-                        width: behindTheScenesSection.width
-                        sourceComponent: modelData.items.length === 2 && modelData.items.every(entry => entry.medium === "screen")
-                            ? documentaryBill : standardBehindRow
+                available: root.behindRows.length > 0
+                estimatedHeight: 46 + 300 * root.behindRows.length
+                body: Column {
+                    spacing: 28
+                    Repeater {
+                        model: root.behindRows
+                        delegate: Loader {
+                            id: behindRow
+                            required property var modelData
+                            width: behindTheScenesSection.width
+                            sourceComponent: modelData.items.length === 2 && modelData.items.every(entry => entry.medium === "screen")
+                                ? documentaryBill : standardBehindRow
 
-                        Component {
-                            id: documentaryBill
-                            EditorialDoubleFeature {
-                                objectName: "wizardingDocumentaryBill_" + behindRow.modelData.key
-                                films: behindRow.modelData.items
-                                billTitle: behindRow.modelData.title
+                            Component {
+                                id: documentaryBill
+                                EditorialDoubleFeature {
+                                    objectName: "wizardingDocumentaryBill_" + behindRow.modelData.key
+                                    films: behindRow.modelData.items
+                                    billTitle: behindRow.modelData.title
+                                }
+                            }
+                            Component {
+                                id: standardBehindRow
+                                CatalogueRow { modelData: behindRow.modelData }
                             }
                         }
-                        Component {
-                            id: standardBehindRow
-                            CatalogueRow { modelData: behindRow.modelData }
+                    }
+                }
+            }
+            SectionSlot {
+                id: featuredSection
+                key: "featured"
+                objectName: "wizardingFeaturedSection"
+                available: !!root.feature?.trailer
+                estimatedHeight: 46 + Math.min(500, Math.max(290, root.width * 0.38))
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: qsTr("Featured") }
+                    WizardingFeatured {
+                        id: featureCard
+                        width: parent.width
+                        textFamily: root.textFamily
+                        viewportWidth: root.width
+                        title: root.feature?.title || ""
+                        artwork: root.profile ? root.sagaAsset(root.feature?.cover) : root.asset(root.feature?.cover)
+                        credit: root.profile ? (root.feature?.credit || "") : qsTr("HBO ORIGINAL SERIES")
+                        releaseLabel: root.profile ? (root.feature?.releaseLabel || "") : qsTr("December 25, 2026")
+                        playbackAvailable: root.musicAvailable
+                        onTrailerRequested: root.trailerRequested({ videoId: root.feature.trailer,
+                            title: featureCard.title, cover: String(featureCard.artwork || "") })
+                    }
+                }
+            }
+            SectionSlot {
+                id: gallerySection
+                key: "gallery"
+                objectName: "wizardingGallerySection"
+                available: root.gallery.length > 0
+                body: Column {
+                    spacing: 20
+                    SectionHeading { text: qsTr("Gallery") }
+                    WizardingGallery {
+                        width: parent.width
+                        pictures: root.gallery
+                        viewportWidth: root.width
+                        onPictureRequested: index => root.showGallery(index)
+                    }
+                }
+            }
+            SectionSlot {
+                id: infoSection
+                key: "information"
+                objectName: "wizardingInformationSection"
+                available: root.profile?.hideInformation !== true
+                    && (root.filmCredits ? !!root.informationData?.filmPeople?.length : !!root.informationSummary.trim())
+                minimumHeight: Math.max(0, page.height - root.sectionOffset - 96)
+                estimatedHeight: Math.max(minimumHeight, sections.sectionEstimate)
+                body: Column {
+                    spacing: 20
+                    Loader {
+                        width: infoSection.width
+                        // an unloaded roll keeps no height (switching from Dexter to a folio Universe)
+                        height: status === Loader.Ready && item ? item.implicitHeight : 0
+                        active: root.filmCredits
+                        sourceComponent: UniverseFilmCredits {
+                            width: infoSection.width
+                            viewportHeight: root.height
+                            headingFamily: root.textFamily
+                            peopleNameFamily: fraunces.status === FontLoader.Ready ? fraunces.name : theme.ui
+                            title: root.heading
+                            heading: root.informationTitle
+                            people: root.informationData?.filmPeople || []
+                            peopleHeading: root.informationData?.creditsPeopleHeading || ""
+                            summary: root.informationData?.creditsOnly ? "" : root.informationSummary
+                            sourceTitle: root.informationData?.sourceTitle || ""
+                            catalogues: root.informationCatalogues
+                            scenic: root.informationData?.scenicCredits || null
+                            scenicArtwork: root.sagaAsset(scenic?.art)
+                            backdrop: root.sagaAsset(root.informationData?.creditsBackdrop)
                         }
                     }
-                }
-            }
-            Column {
-                id: featuredSection
-                readonly property bool available: !!root.feature?.trailer
-                visible: available
-                y: sections.offsetFor("featured")
-                objectName: "wizardingFeaturedSection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: qsTr("Featured") }
-                WizardingFeatured {
-                    id: featureCard
-                    width: parent.width
-                    textFamily: root.textFamily
-                    viewportWidth: root.width
-                    title: root.feature?.title || ""
-                    artwork: root.profile ? root.sagaAsset(root.feature?.cover) : root.asset(root.feature?.cover)
-                    credit: root.profile ? (root.feature?.credit || "") : qsTr("HBO ORIGINAL SERIES")
-                    releaseLabel: root.profile ? (root.feature?.releaseLabel || "") : qsTr("December 25, 2026")
-                    playbackAvailable: root.musicAvailable
-                    onTrailerRequested: root.trailerRequested({ videoId: root.feature.trailer,
-                        title: featureCard.title, cover: String(featureCard.artwork || "") })
-                }
-            }
-            Column {
-                id: gallerySection
-                readonly property bool available: root.gallery.length > 0
-                visible: available
-                y: sections.offsetFor("gallery")
-                objectName: "wizardingGallerySection"
-                width: parent.width
-                spacing: 20
-                SectionHeading { text: qsTr("Gallery") }
-                WizardingGallery {
-                    width: parent.width
-                    pictures: root.gallery
-                    viewportWidth: root.width
-                    onPictureRequested: index => root.showGallery(index)
-                }
-            }
-            Column {
-                id: infoSection
-                readonly property bool available: root.profile?.hideInformation !== true
-                    && (root.filmCredits ? !!root.informationData?.filmPeople?.length : !!root.informationSummary.trim())
-                visible: available
-                y: sections.offsetFor("information")
-                objectName: "wizardingInformationSection"
-                width: parent.width
-                height: Math.max(implicitHeight, root.height - root.sectionOffset - 96)
-                spacing: 20
-                Loader {
-                    width: infoSection.width
-                    // an unloaded roll keeps no height (switching from Dexter to a folio Universe)
-                    height: status === Loader.Ready && item ? item.implicitHeight : 0
-                    active: root.filmCredits
-                    sourceComponent: UniverseFilmCredits {
-                        width: infoSection.width
-                        viewportHeight: root.height
-                        headingFamily: root.textFamily
-                        peopleNameFamily: fraunces.status === FontLoader.Ready ? fraunces.name : theme.ui
-                        title: root.heading
-                        heading: root.informationTitle
-                        people: root.informationData?.filmPeople || []
-                        peopleHeading: root.informationData?.creditsPeopleHeading || ""
-                        summary: root.informationData?.creditsOnly ? "" : root.informationSummary
+                    SectionHeading {
+                        objectName: "wizardingInformationHeading"
+                        visible: !root.filmCredits
+                        text: root.informationTitle
+                    }
+                    WizardingInformation {
+                        visible: !root.filmCredits
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        textFamily: root.textFamily
+                        width: Math.min(parent.width, 880)
+                        compact: root.width <= 620
+                        viewportWidth: root.width
+                        folioMode: !!root.informationData
+                        centeredQuote: root.informationData?.centeredQuote === true
+                        creator: root.informationData?.creator || ""
                         sourceTitle: root.informationData?.sourceTitle || ""
+                        sourceUrl: root.informationData?.sourceUrl || ""
+                        licenseName: root.informationData?.licenseName || ""
+                        licenseUrl: root.informationData?.licenseUrl || ""
                         catalogues: root.informationCatalogues
-                        scenic: root.informationData?.scenicCredits || null
-                        scenicArtwork: root.sagaAsset(scenic?.art)
-                        backdrop: root.sagaAsset(root.informationData?.creditsBackdrop)
+                        appleBooksMark: root.asset("apple-books.png")
+                        cinemetaMark: root.asset("cinemeta.svg")
+                        summary: root.informationData ? root.informationSummary
+                            : root.profile ? root.profile.summary : defaultSummary
+                        summaryFormat: root.informationData || root.profile ? Text.PlainText : Text.RichText
+                        facts: root.informationData ? [] : root.profile ? root.profile.facts : [
+                            { label: qsTr("Creator"), value: "J.K. Rowling" },
+                            { label: qsTr("Books & scripts"), value: String(root.books.length) },
+                            { label: qsTr("Films"), value: qsTr("%1 · 2001 to 2022").arg(root.films.length) },
+                            { label: qsTr("Television"), value: qsTr("%1 series").arg(root.screens.filter(entry => entry.type === "series").length) },
+                            { label: qsTr("Screen specials"), value: String(root.screens.filter(entry => entry.type !== "series").length) },
+                            { label: qsTr("Audio recordings"), value: String(root.recordings.length) },
+                            { label: qsTr("Score releases"), value: String(root.albums.length + root.music.filter(entry => entry.browseId).length) }
+                        ]
                     }
                 }
-                SectionHeading {
-                    objectName: "wizardingInformationHeading"
-                    visible: !root.filmCredits
-                    text: root.informationTitle
-                }
-                WizardingInformation {
-                    visible: !root.filmCredits
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    textFamily: root.textFamily
-                    width: Math.min(parent.width, 880)
-                    compact: root.width <= 620
-                    viewportWidth: root.width
-                    folioMode: !!root.informationData
-                    centeredQuote: root.informationData?.centeredQuote === true
-                    creator: root.informationData?.creator || ""
-                    sourceTitle: root.informationData?.sourceTitle || ""
-                    sourceUrl: root.informationData?.sourceUrl || ""
-                    licenseName: root.informationData?.licenseName || ""
-                    licenseUrl: root.informationData?.licenseUrl || ""
-                    catalogues: root.informationCatalogues
-                    appleBooksMark: root.asset("apple-books.png")
-                    cinemetaMark: root.asset("cinemeta.svg")
-                    summary: root.informationData ? root.informationSummary
-                        : root.profile ? root.profile.summary : defaultSummary
-                    summaryFormat: root.informationData || root.profile ? Text.PlainText : Text.RichText
-                    facts: root.informationData ? [] : root.profile ? root.profile.facts : [
-                        { label: qsTr("Creator"), value: "J.K. Rowling" },
-                        { label: qsTr("Books & scripts"), value: String(root.books.length) },
-                        { label: qsTr("Films"), value: qsTr("%1 · 2001 to 2022").arg(root.films.length) },
-                        { label: qsTr("Television"), value: qsTr("%1 series").arg(root.screens.filter(entry => entry.type === "series").length) },
-                        { label: qsTr("Screen specials"), value: String(root.screens.filter(entry => entry.type !== "series").length) },
-                        { label: qsTr("Audio recordings"), value: String(root.recordings.length) },
-                        { label: qsTr("Score releases"), value: String(root.albums.length + root.music.filter(entry => entry.browseId).length) }
-                    ]
-                }
             }
+        }
+    }
+
+    component SectionSlot: Item {
+        id: slot
+        required property string key
+        required property bool available
+        required property Component body
+        property real estimatedHeight: sections.sectionEstimate
+        property real minimumHeight: 0
+        property real measuredHeight: -1
+        property int mountedVisit: -1
+        property int failedVisit: -1
+        readonly property bool first: sections.order[0] === key
+        readonly property bool ready: content.status === Loader.Ready
+        readonly property bool failed: failedVisit === sections.visit
+
+        width: sections.width
+        visible: available && sections.order.includes(key)
+        y: visible ? sections.offsetFor(key) : 0
+        height: available ? Math.max(minimumHeight, measuredHeight >= 0 ? measuredHeight : estimatedHeight) : 0
+
+        function recordHeight() {
+            if (!ready || !content.item) return
+            const measured = content.item.implicitHeight
+            if (measured === measuredHeight || measured <= 0) return
+            const oldHeight = height
+            const newHeight = Math.max(minimumHeight, measured)
+            const oldBottom = sections.y + y + oldHeight
+            const readingY = page.contentY + root.sectionOffset
+            // Keep the material the user is reading in place when an earlier
+            // section's actual height replaces its reservation.
+            const shift = oldBottom <= readingY ? newHeight - oldHeight
+                : sections.y + y <= readingY ? Math.min(0, oldBottom + newHeight - oldHeight - readingY - 1) : 0
+            if (root.visible && page.contentY > 0 && shift !== 0)
+                pageGlide.shiftForLayout(shift, () => { slot.measuredHeight = measured })
+            else
+                measuredHeight = measured
+            sections.scheduleLoad()
+        }
+
+        Loader {
+            id: content
+            width: slot.width
+            visible: status === Loader.Ready
+            active: slot.available && sections.order.includes(slot.key)
+                && (slot.first || slot.mountedVisit === sections.visit || sections.loadingSection === slot)
+            asynchronous: !slot.first
+            sourceComponent: slot.body
+
+            onLoaded: {
+                if (!slot.first) slot.mountedVisit = sections.visit
+                item.forceLayout()
+                slot.recordHeight()
+                if (sections.loadingSection === slot) sections.loadingSection = null
+                sections.scheduleLoad()
+            }
+            onActiveChanged: if (!active) slot.measuredHeight = -1
+            onStatusChanged: if (status === Loader.Error) {
+                slot.failedVisit = sections.visit
+                if (sections.loadingSection === slot) sections.loadingSection = null
+                if (sections.jumpSection === slot) sections.cancelJump()
+                sections.scheduleLoad()
+            }
+        }
+        Connections {
+            target: content.status === Loader.Ready ? content.item : null
+            function onImplicitHeightChanged() { slot.recordHeight() }
         }
     }
 

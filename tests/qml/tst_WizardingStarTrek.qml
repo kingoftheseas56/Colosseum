@@ -20,6 +20,16 @@ Item {
     TestCase {
         name: "WizardingStarTrek"
         when: windowShown
+
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
         function cleanup() {
             world.closeOverlay()
             screen.clear(); books.clear(); comics.clear(); audio.clear(); trailers.clear()
@@ -34,10 +44,12 @@ Item {
             const screens = world.films.concat(world.episodes, world.seriesSlides, reel)
             compare(new Set(screens.map(x => x.seriesId || x.id)).size, 44)
             compare(world.episodeGroups.map(g => g.items.length), [3, 7, 7, 7, 4])
+            visitSection("Television")
             const series = findChild(world, "wizardingTelevisionSection")
             const tab = findChild(series, "wizardingFilmSeries_1")
             verify(!!tab)
             compare(tab.accessibleName, "The Next Generation")
+            visitSection("Films")
             const films = findChild(world, "wizardingFilmsSection")
             compare(findChild(films, "wizardingFilmSeries_0").accessibleName, "The Original Crew")
             tab.triggered()
@@ -45,16 +57,19 @@ Item {
             world.activate(tng)
             compare(screen.signalArguments[0][0].id, "tt0092455")
             compare(screen.signalArguments[0][0].requestedSeason, 7)
+            visitSection("SeriesCarousel")
             const carousel = findChild(world, "wizardingSeriesCarousel")
             verify(!!carousel)
             carousel.primaryClicked(0)
             compare(screen.signalArguments[1][0].id, world.seriesSlides[0].id)
+            visitSection("SeriesReels")
             const reelWidget = findChild(world, "wizardingSeriesReel_" + world.seriesReels[0].key)
             verify(!!reelWidget)
             reelWidget.frameRequested(reelWidget.stills[0])
             compare(screen.signalArguments[2][0].id, reelWidget.stills[0].id)
         }
         function test_carouselSearchKeepsItsOwnSection() {
+            visitSection("SeriesCarousel")
             const button = findChild(world, "wizardingSeriesCarouselSearch")
             verify(!!button)
             button.activate(Qt.ShortcutFocusReason)
@@ -68,6 +83,7 @@ Item {
             tryCompare(button, "activeFocus", true)
         }
         function test_oneLibraryAndExactAppleBooks() {
+            visitSection("Novels")
             const library = findChild(world, "universeLibrary")
             verify(!!library)
             compare(library.compartmentCount, world.bookGroups.length)
@@ -85,6 +101,7 @@ Item {
             findChild(rail, "wizardingIndexRow_comicsAction").triggered()
             compare(world.comicWorks.length, 68)
             const group = world.comicFanGroups[0]
+            visitSection("Comics")
             const fan = findChild(world, "wizardingComicGroup_" + group.key)
             verify(!!fan)
             mouseClick(fan, fan.width / 2, fan.height / 2)
@@ -106,6 +123,7 @@ Item {
             compare(audio.signalArguments[0][0].recordingId, world.recordings[0].recordingId)
             world.activate(world.albums[0])
             compare(audio.signalArguments[1][0].browseId, world.albums[0].browseId)
+            visitSection("Information")
             const credits = findChild(world, "universeFilmCredits")
             verify(!!credits)
             compare(credits.catalogues.length, 5)

@@ -17,6 +17,16 @@ Item {
     TestCase {
         name: "UniverseShortComicFlow"
         when: windowShown
+
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
         function test_readingSequences_data() {
             return [
                 {tag: "Percy", universe: "Percy Jackson", sizes: [5, 4, 3]},
@@ -27,6 +37,7 @@ Item {
             world.universeName = data.universe
             compare(world.comicChronologyGroups.map(group => group.items.length), data.sizes)
             const section = findChild(world, "wizardingComicsSection")
+            visitSection("Comics")
             const flow = findChild(world, "wizardingChronologicalComics")
             verify(section && flow)
             verify(flow.forceGlassTable)

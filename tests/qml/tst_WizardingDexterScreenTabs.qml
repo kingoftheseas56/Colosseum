@@ -66,6 +66,7 @@ Item {
             world.height = data.h
             wait(100)
             world.revealSection(section(), false)
+            tryCompare(section(), "ready", true, 15000)
             wait(100)
             const tabs = findChild(world, "wizardingScreenTabs")
             const wall = cinema()
@@ -138,6 +139,7 @@ Item {
             }
             // Pointer selection works independently of the keyboard path.
             world.revealSection(section(), false)
+            tryCompare(section(), "ready", true, 15000)
             mouseClick(tab(0))
             tryCompare(world, "screenGroupIndex", 0)
             mouseClick(tab(3))

@@ -24,6 +24,16 @@ Item {
         name: "WizardingJurassicPark"
         when: windowShown
 
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
+
         function test_movieFirstAndExactCatalogues() {
             verify(world.profile !== null)
             compare(world.profile.order[0], "films")
@@ -58,6 +68,7 @@ Item {
                 probe.destroy()
             }
             compare(new Set(world.episodes.map(s => s.cover)).size, 9)
+            visitSection("Featured")
             const trailer = findChild(world, "wizardingLatestTeaser")
             verify(trailer !== null)
             trailer.triggered()
@@ -65,6 +76,7 @@ Item {
         }
 
         function test_creditBanksStaySideBySideInLandscape() {
+            visitSection("Information")
             const credits = findChild(world, "universeFilmCredits")
             const people = findChild(credits, "filmCreditPeople")
             const metadata = findChild(credits, "filmCreditMetadata")
@@ -119,6 +131,7 @@ Item {
         function test_sharedFilmCreditsTypography(data) {
             try {
                 world.universeName = data.title
+                visitSection("Information")
                 const credits = findChild(world, "universeFilmCredits")
                 verify(!!credits)
                 const heading = creditText(credits, "End Credits")
@@ -143,6 +156,7 @@ Item {
             try {
                 world.universeName = data.title
                 compare(world.filmCredits, true)
+                visitSection("Information")
                 const credits = findChild(world, "universeFilmCredits")
                 verify(!!credits)
                 compare(credits.people.map(person => person.name), data.people)
@@ -166,6 +180,7 @@ Item {
             verify(world.profile !== null)
             const section = findChild(world, "wizardingInformationSection")
             const viewport = findChild(world, "wizardingScroll")
+            visitSection("Information")
             const credits = findChild(world, "universeFilmCredits")
             compare(credits.visible, true)
             compare(credits.color, "#000000")

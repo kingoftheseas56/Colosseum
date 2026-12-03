@@ -32,6 +32,16 @@ Item {
         name: "WizardingWorld"
         when: windowShown
 
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
+
         function verifyAdjacentBooks(baseId, alternateIds) {
             const group = world.libraryCategories.find(category => category.books.some(book => book.id === baseId))
             verify(group, "Missing book " + baseId)
@@ -76,10 +86,12 @@ Item {
             verify(!index.rows.some(row => row.title === "Beyond the Saga"))
             compare(index.rows.find(row => row.key === "seriesReels").title, "Specials")
             compare(world.seriesReelLabel, "Specials & Documentaries")
+            visitSection("SeriesReels")
             const reel = findChild(world, "wizardingSeriesReel_specials")
             compare(reel.stills.map(entry => entry.id), world.screens
                 .filter(entry => entry.id !== world.feature.seriesId).map(entry => entry.id))
             verify(!world.films.some(entry => entry.id === world.feature.seriesId))
+            visitSection("Audiobooks")
             const tab = findChild(world, "wizardingAudioTab_4")
             compare(tab.accessibleName, "Companion")
             compare(world.audioGroupIndex, 0)
@@ -93,6 +105,7 @@ Item {
             compare(audio.signalArguments[0][0].recordingId, "eddie-redmayne-2017")
             findChild(world, "wizardingAudioTab_0").triggered()
             compare(rack.entries.length, 7)
+            visitSection("Soundtracks")
             const soundtrack = findChild(world, "wizardingSoundtrackRack")
             compare(soundtrack.entries.length, 11)
             findChild(world, "wizardingAlbumSeries_1").triggered()
@@ -100,6 +113,7 @@ Item {
             verify(soundtrack.entries.some(item => item.browseId === "MPREb_w47pQAuBclY"))
             findChild(world, "wizardingAlbumSeries_0").triggered()
             verify(index.rows.find(row => row.key === "featured"))
+            visitSection("Information")
             const folio = findChild(world, "wizardingInformationFolio")
             compare(world.informationTitle, "Platform 9¾")
             compare(folio.summary, "You\u2019re a wizard, Harry")
@@ -121,6 +135,7 @@ Item {
             try {
                 world.universeName = "Harry Potter"
                 harness.width = 1450
+                visitSection("Audiobooks")
                 const picker = findChild(world, "wizardingAudioPicker")
                 verify(picker && !picker.visible)
                 findChild(world, "wizardingAudioTab_2").triggered()
@@ -150,6 +165,7 @@ Item {
                 const cinema = findChild(world, "wizardingScreenCinema")
                 findChild(world, "wizardingScreenSeries_2").triggered()
                 compare(cinema.filmGroups[0].items[0].seriesId, "tt27497448")
+                visitSection("Audiobooks")
                 const rack = findChild(world, "wizardingAudiobookRack")
                 compare(rack.firstTile, null)
                 findChild(world, "wizardingAudioTab_1").triggered()
@@ -171,6 +187,7 @@ Item {
                 const index = findChild(world, "wizardingIndexSidebar")
                 verify(String(index.worldWordmark).endsWith("/dexter.svg"))
                 compare(index.rows.filter(row => row.key === "comics").length, 1)
+                visitSection("Comics")
                 const bill = findChild(world, "wizardingComicDoubleFeature")
                 verify(bill !== null)
                 compare(bill.billTitle, "Comics")
@@ -184,6 +201,7 @@ Item {
             const previous = world.universeName
             try {
                 world.universeName = "Percy Jackson"
+                visitSection("Comics")
                 const flow = findChild(world, "wizardingChronologicalComics")
                 verify(flow !== null)
                 compare(world.comicChronologyGroups.map(group => group.items.length), [5, 4, 3])
@@ -204,6 +222,7 @@ Item {
             try {
                 for (const [name, count] of [["Star Wars", 32], ["Star Trek", 23]]) {
                     world.universeName = name
+                    visitSection("Audiobooks")
                     const picker = findChild(world, "wizardingAudioPicker")
                     verify(picker && picker.visible, name)
                     compare(picker.options.length, count, name)
@@ -224,6 +243,7 @@ Item {
             const previousWorld = world.universeName
             try {
                 world.universeName = "A Song of Ice and Fire"
+                visitSection("Comics")
                 const flow = findChild(world, "wizardingChronologicalComics")
                 verify(flow !== null)
                 compare(flow.volumes.length, 6)
@@ -245,8 +265,10 @@ Item {
                     world.universeName = name
                     const index = findChild(world, "wizardingIndexSidebar")
                     verify(!index.rows.some(row => row.title === "Beyond the Saga"), name)
-                    if (world.recordings.length)
+                    if (world.recordings.length) {
+                        visitSection("Audiobooks")
                         compare(findChild(world, "wizardingAudiobookRack").firstTile, null, name)
+                    }
                     const sideAlbums = world.scoreShelves.reduce((entries, group) => entries.concat(group.items), [])
                     verify(sideAlbums.every(item => !(item.browseId && !item.videoId)), name)
                 }
@@ -259,6 +281,7 @@ Item {
                 const index = findChild(world, "wizardingIndexSidebar")
                 verify(!index.rows.some(row => row.title === "Beyond the Saga"))
                 compare(index.rows.find(row => row.key === "doubleBill").title, "Two Roads")
+                visitSection("Audiobooks")
                 const rack = findChild(world, "wizardingAudiobookRack")
                 compare(rack.firstTile, null)
                 const picker = findChild(world, "wizardingAudioPicker")
@@ -289,6 +312,7 @@ Item {
                 verifyAdjacentBooks("1602694961", ["1602733630", "6446484137", "6782001013"])
                 verifyAdjacentBooks("1602695461", ["1602728897"])
                 verifyAdjacentBooks("1602671153", ["1617787445"])
+                visitSection("Soundtracks")
                 const soundtrack = findChild(world, "wizardingSoundtrackRack")
                 compare(world.soundtrackGroups.map(group => group.title),
                     ["The Lord of the Rings", "The Hobbit", "The Rings of Power", "Animated films"])
@@ -306,6 +330,7 @@ Item {
                     compare(audio.signalArguments[0][0].browseId, soundtrack.entries[0].browseId)
                 }
                 verify(world.soundtrackGroups[2].items.some(item => item.browseId === "MPREb_GVhPwKRN0j2"))
+                visitSection("TwoTitle")
                 const bill = findChild(world, "wizardingTwoTitleBill")
                 compare(bill.billTitle, "Two Roads Through Middle-earth")
                 compare(bill.films.map(item => item.sign), ["Graphic Novel", "Upcoming Film"])
@@ -316,6 +341,7 @@ Item {
                 findChild(bill, "universeLiveFilm_tt32328070").triggered()
                 compare(comic.signalArguments[0][0].gcdId, 28897)
                 compare(films.signalArguments[0][0].canonicalSourceId, "tt32328070")
+                visitSection("Information")
                 const folio = findChild(world, "wizardingInformationFolio")
                 const quote = findChild(folio, "wizardingFolioQuote")
                 verify(quote.visible)
@@ -334,6 +360,7 @@ Item {
             try {
                 world.universeName = "Percy Jackson"
                 const featured = findChild(world, "wizardingFeaturedSection")
+                visitSection("Featured")
                 const action = findChild(featured, "wizardingLatestTeaser")
                 verify(featured.available)
                 verify(action.enabled)
@@ -371,6 +398,7 @@ Item {
             try {
                 world.universeName = "Slow Horses"
                 const gallery = findChild(world, "wizardingGallerySection")
+                visitSection("Gallery")
                 const photo = findChild(gallery, "wizardingGallery_0")
                 verify(gallery.available)
                 compare(photo.width, gallery.width)
@@ -415,12 +443,9 @@ Item {
                     { name: "Lord of the Rings", creator: "J. R. R. Tolkien", catalogues: common.concat(music, comics) },
                     { name: "A Song of Ice and Fire", creator: "George R. R. Martin", catalogues: common.concat(music, comics) }
                 ]
-                const folio = findChild(world, "wizardingInformationFolio")
-                verify(folio !== null)
                 for (const entry of expectedWorlds) {
                     world.universeName = entry.name
                     compare(world.informationData.creator, entry.creator)
-                    compare(folio.folioMode, true)
                     const expectedCopy = {
                         "Harry Potter": "You\u2019re a wizard, Harry",
                         // Review log L21, L29, L52; Claude handoff L22-27, L35.
@@ -430,14 +455,26 @@ Item {
                         "Percy Jackson": "",
                         "Dune": ""
                     }
-                    compare(folio.summary, expectedCopy[entry.name])
-                    compare(findChild(world, "wizardingInformationSection").available, !!folio.summary)
-                    compare(findChild(world, "wizardingIndexSidebar").rows.some(row => row.key === "information"), !!folio.summary)
+                    const copy = expectedCopy[entry.name]
+                    compare(world.informationSummary, copy)
+                    compare(findChild(world, "wizardingInformationSection").available, !!copy)
+                    compare(findChild(world, "wizardingIndexSidebar").rows.some(row => row.key === "information"), !!copy)
                     verify(world.informationCatalogues.every(catalogue => !!catalogue.mark), entry.name)
+                    compare(world.informationCatalogues.map(catalogue => catalogue.name), entry.catalogues)
+                    if (!copy) {
+                        const section = findChild(world, "wizardingInformationSection")
+                        tryCompare(section, "ready", false)
+                        tryVerify(() => !findChild(section, "wizardingInformationFolio"))
+                        continue
+                    }
+                    visitSection("Information")
+                    const folio = findChild(world, "wizardingInformationFolio")
+                    verify(folio)
+                    compare(folio.folioMode, true)
+                    compare(folio.summary, copy)
                     compare(folio.summaryFormat, Text.PlainText)
                     compare(folio.facts.length, 0)
                     compare(folio.attributionText, "")
-                    compare(world.informationCatalogues.map(catalogue => catalogue.name), entry.catalogues)
                     compare(descendantsByObjectName(folio, "wizardingCatalogueName").map(item => item.text), entry.catalogues)
                 }
 
@@ -459,7 +496,8 @@ Item {
             try {
                 harness.width = 1150
                 harness.height = 790
-                world.universeName = "Percy Jackson"
+                world.universeName = "Sherlock Holmes"
+                visitSection("Information")
                 const folio = findChild(world, "wizardingInformationFolio")
                 const synopsisLeaf = findChild(folio, "wizardingSynopsisLeaf")
                 const catalogueLeaf = findChild(folio, "wizardingCatalogueLeaf")
@@ -472,7 +510,7 @@ Item {
                 compare(synopsis.font.family, "Switzer")
                 compare(synopsis.font.pixelSize, 18)
                 compare(synopsis.textFormat, Text.PlainText)
-                compare(creator.text, "Created by Rick Riordan")
+                compare(creator.text, "Created by Arthur Conan Doyle")
                 compare(creator.font.family, "Switzer")
                 compare(creator.font.pixelSize, 15)
                 compare(creator.font.weight, Font.DemiBold)
@@ -541,11 +579,12 @@ Item {
                 compare(world.informationData.synopsis, "Tonight’s the night.")
                 compare(JSON.stringify(world.informationData.filmPeople.map(person => person.name)),
                         JSON.stringify(["Jeff Lindsay", "Clyde Phillips", "Michael C. Hall"]))
+                visitSection("Information")
                 verify(!findChild(world, "wizardingInformationFolio").visible)
                 world.universeName = "Dune"
                 compare(world.informationTitle, "Arrakis")
                 verify(!world.filmCredits)
-                compare(findChild(world, "wizardingInformationHeading").text, "Arrakis")
+                verify(!findChild(world, "wizardingInformationSection").ready)
             } finally {
                 world.universeName = previousWorld
             }
@@ -598,6 +637,7 @@ Item {
                 compare(world.seriesReels.length, 1)
                 compare(world.seriesReels[0].items.map(item => item.id),
                     ["tt1595870", "tt2820528", "tt35429558", "tt35513085"])
+                visitSection("SeriesReels")
                 const webReel = findChild(world, "wizardingSeriesReel_web-companions")
                 verify(!!webReel)
                 films.clear()
@@ -606,6 +646,7 @@ Item {
                 compare(world.soundtrackGroups.map(group => group.title),
                     ["Dexter", "Dexter: New Blood", "Dexter: Resurrection"])
                 compare(world.soundtrackGroups.map(group => group.items.length), [2, 1, 1])
+                visitSection("Films")
                 const artwork = findChild(world, "wizardingFilm_tt0773262:1_art")
                 verify(artwork !== null)
                 tryCompare(artwork, "status", Image.Ready)
@@ -624,6 +665,7 @@ Item {
                 compare(world.libraryBookCount, 20)
                 verify(!world.libraryCategories.some(group => group.title === "Other editions"))
                 verifyAdjacentBooks("6443129009", ["6758462894"])
+                visitSection("Soundtracks")
                 const soundtrack = findChild(world, "wizardingSoundtrackRack")
                 compare(soundtrack.entries.map(item => item.browseId),
                     ["MPREb_jPJ7Zg8S6t5", "MPREb_ivNnFCaBotr", "MPREb_Qw0BgKnWBld"])
@@ -677,6 +719,7 @@ Item {
                 compare(standalones.items.length, 12)
                 verify(standalones.items.every(x => x.issueIds.length === 1))
                 verify(!world.comicPosterRows.some(row => row.key === standalones.key))
+                visitSection("Comics")
                 const fan = findChild(world,"wizardingComicGroup_comics")
                 verify(!!fan)
                 compare(findChild(fan,"wizardingComicGroupArt").count, 3)
@@ -691,7 +734,9 @@ Item {
             try {
                 harness.width = 1920
                 world.universeName = "Dune"
+                visitSection("Comics")
                 const comicPicker = findChild(world, "wizardingComicSeriesTab_Picker")
+                visitSection("Soundtracks")
                 const scorePicker = findChild(world, "wizardingAlbumSeries_Picker")
                 const scoreTab = findChild(world, "wizardingAlbumSeries_1")
                 const comicTab = findChild(world, "wizardingComicSeriesTab_2")
@@ -730,6 +775,7 @@ Item {
                 compare(world.comicGroupIndex, 2)
 
                 const group = world.comicFanGroups.find(row => row.key === "comic-standalones")
+                visitSection("Comics")
                 const fan = findChild(world, "wizardingComicGroup_comic-standalones")
                 const preview = findChild(fan, "wizardingComicGroupArt")
                 verify(preview.count > 1 && preview.count < group.items.length)
@@ -765,6 +811,7 @@ Item {
                 world.universeName = "Sherlock Holmes"
                 compare(world.screenGroups.length, 1)
                 compare(world.films.map(x => x.requestedSeason), [1,2,3,4])
+                visitSection("SeriesCarousel")
                 const carousel = findChild(world, "wizardingSeriesCarousel")
                 verify(!!carousel)
                 compare(world.seriesSlides.map(x => x.id), ["tt0086661", "tt2191671"])
@@ -772,6 +819,7 @@ Item {
                 carousel.primaryClicked(0)
                 compare(films.signalArguments[0][0].id, "tt0086661")
                 verify(world.seriesReels.every(g => g.items.length >= 2))
+                visitSection("SeriesReels")
                 const reel = findChild(world,"wizardingSeriesReel_ritchie")
                 verify(!!reel)
                 reel.frameRequested(reel.stills[0])
@@ -781,6 +829,7 @@ Item {
                 compare(new Set(screenIds).size, 34)
                 compare(world.rackDramaRecordings.length, 10)
                 world.pickAudioGroup(world.dramaAudioIndex)
+                visitSection("Audiobooks")
                 const rack = findChild(world, "wizardingAudiobookRack")
                 compare(rack.entries.length, 10)
                 audio.clear()
@@ -853,6 +902,7 @@ Item {
 
                 const comicsSection = findChild(world, "wizardingComicsSection")
                 world.revealSection(comicsSection)
+                visitSection("Comics")
                 const flow = findChild(comicsSection, "wizardingChronologicalComics")
                 compare(flow.volumes.length, 6)
                 comic.clear()
@@ -869,6 +919,7 @@ Item {
                 compare(films.signalArguments[0][0].id, "tt11198330")
                 compare(films.signalArguments[0][0].requestedSeason, 2)
                 trailer.clear()
+                visitSection("Featured")
                 findChild(findChild(world, "wizardingFeaturedSection"), "wizardingLatestTeaser").triggered()
                 compare(trailer.signalArguments[0][0].videoId, "xZUavocHU2g")
             } finally {
@@ -885,6 +936,7 @@ Item {
                 const comicsSection = findChild(world, "wizardingComicsSection")
                 world.revealSection(comicsSection)
                 // Review log L17: the six entries now use one chronological Flow.
+                visitSection("Comics")
                 verify(!findChild(comicsSection, "wizardingComicFan").visible)
                 const flow = findChild(comicsSection, "wizardingChronologicalComics")
                 verify(flow && flow.visible)
@@ -934,6 +986,7 @@ Item {
             verify(toggle.visible)
             compare(toggle.x + toggle.width / 2, sidebar.width)
             verify(!findChild(world, "wizardingIndexToggle").visible)
+            visitSection("Films")
             const stage = findChild(world, "wizardingCinemaStage")
             world.revealSection(findChild(world, "wizardingFilmsSection"))
             const harryPotter = findChild(world, "wizardingFilmSeries_0")
@@ -969,6 +1022,7 @@ Item {
 
             shelf = findChild(world, "wizardingFilmsSection")
             world.revealSection(shelf)
+            visitSection("Films")
             const beasts = findChild(shelf, "wizardingFilmSeries_1")
             verify(beasts !== null)
             mouseClick(beasts, beasts.width / 2, beasts.height / 2)
@@ -979,6 +1033,7 @@ Item {
 
             shelf = findChild(world, "wizardingAudiobooksSection")
             world.revealSection(shelf)
+            visitSection("Audiobooks")
             const editionTab = findChild(shelf, "wizardingAudioTab_1")
             verify(editionTab !== null)
             const picker = findChild(shelf, "wizardingAudioPicker")
@@ -1003,11 +1058,13 @@ Item {
             compare(books.signalArguments[1][0].id, "1596867447")
             compare(findChild(world, "wizardingRow_filmVault"), null)
 
+            visitSection("SeriesReels")
             const extras = findChild(world, "wizardingSeriesReel_specials")
             extras.frameRequested(extras.stills.find(item => item.id === "tt1781796"))
             compare(films.signalArguments[1][0].id, "tt1781796")
             compare(films.signalArguments[1][0].type, "movie")
 
+            visitSection("Soundtracks")
             const records = findChild(world, "wizardingSoundtracksSection")
             const album = findChild(records, "wizardingWork_MPREb_IiJAQ82NVju")
             verify(album !== null)

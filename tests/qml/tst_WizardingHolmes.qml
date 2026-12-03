@@ -23,6 +23,16 @@ Item {
     TestCase {
         name: "WizardingHolmes"
         when: windowShown
+
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
         function init() { book.clear(); screen.clear(); audio.clear(); comic.clear() }
         function test_rosterAndBookFirstOrder() {
             const entry = Roster.worldRoster().find(w => w.name === "Sherlock Holmes")
@@ -52,6 +62,7 @@ Item {
             compare(labels, ["Books", "Screen Adaptations", "Television Series",
                              "Films, Television & Documentaries", "Audiobooks", "Comics",
                              "Soundtracks", "Featured", "The Final Deduction"])
+            visitSection("Information")
             const closing = findChild(world, "wizardingInformationHeading")
             verify(closing.visible)
             compare(closing.text, "The Final Deduction")
@@ -73,7 +84,7 @@ Item {
             scroll.contentY = top - sidebar._readingInset - 12
             compare(sidebar.automationCurrentRow, "Featured")
             findChild(sidebar, "wizardingIndexRow_informationAction").triggered()
-            compare(sidebar.automationCurrentRow, "The Final Deduction")
+            tryCompare(sidebar, "automationCurrentRow", "The Final Deduction", 15000)
             scroll.contentY = scroll.contentHeight - scroll.height
             compare(sidebar.automationCurrentRow, "The Final Deduction")
             scroll.contentY = 0
@@ -99,6 +110,7 @@ Item {
             world.activate(world.screenGroups[0].items[0])
             compare(screen.signalArguments[0][0].type, "series")
             verify(String(screen.signalArguments[0][0].id).indexOf("tt1475582") === 0)
+            visitSection("Soundtracks")
             const rack = findChild(world,"wizardingSoundtrackRack")
             const switcher = findChild(world,"wizardingAlbumSeries_2")
             verify(!!rack && !!switcher)

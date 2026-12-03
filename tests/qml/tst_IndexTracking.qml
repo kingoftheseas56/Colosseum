@@ -142,10 +142,9 @@ Item {
                                              String(row.key).replace(/[^A-Za-z0-9]/g, "_") + "Action")
                     verify(action !== null, row.key)
                     action.triggered()
-                    compare(rail.currentIndex, i, "click " + row.key)
-                    const targetY = row.target.mapToItem(page.contentItem, 0, 0).y
-                    verify(Math.abs(page.contentY - Math.max(0, Math.min(end,
-                           targetY - rail.currentOffset))) < 1, "park " + row.key)
+                    tryCompare(rail, "currentIndex", i, 15000, "click " + row.key)
+                    tryVerify(() => Math.abs(page.contentY - Math.max(0, Math.min(page.contentHeight - page.height,
+                           row.target.mapToItem(page.contentItem, 0, 0).y - rail.currentOffset))) < 1, 15000, "park " + row.key)
                 }
             }
             worldLoader.source = ""

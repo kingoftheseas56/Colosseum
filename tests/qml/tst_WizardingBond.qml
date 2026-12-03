@@ -54,6 +54,7 @@ Item {
         function test_soundtrackTabsMatchFilmGroupsAndOpenExactAlbums() {
             const section = findChild(world, "wizardingSoundtracksSection")
             world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
             const rack = findChild(section, "wizardingSoundtrackRack")
             verify(!!rack)
             const groups = world.albumGroups

@@ -19,6 +19,14 @@ Item {
     TestCase {
         name: "WizardingStarWars"
         when: windowShown
+
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            tryVerify(() => Math.abs(section.mapToItem(world, 0, 0).y - world.sectionOffset) < 2)
+        }
         function test_rosterAndCoreWidgets() {
             const sw = Roster.worldRoster().find(w => w.name === "Star Wars")
             verify(!!sw)
@@ -52,6 +60,7 @@ Item {
             compare(world.seriesReels[0].items.map(show => show.id), ["tt27791497", "tt6779076"])
         }
         function test_carouselSearchFindsTheWholeSeriesLibrary() {
+            visitSection("SeriesCarousel")
             screen.clear()
             const button = findChild(world, "wizardingSeriesCarouselSearch")
             verify(!!button)
@@ -97,6 +106,7 @@ Item {
             screen.clear()
         }
         function test_theReelKeepsExactIdentityWhenChangingGroups() {
+            visitSection("SeriesReels")
             const tab = findChild(world, "wizardingReelTab_2")
             verify(!!tab)
             tab.triggered()
@@ -110,6 +120,7 @@ Item {
             screen.clear()
         }
         function test_sharedTelevisionCinemaWallKeepsExactSeriesRoutes() {
+            visitSection("Television")
             const section = findChild(world, "wizardingTelevisionSection")
             verify(!!section)
             const stage = findChild(section, "wizardingCinemaStage")
@@ -133,6 +144,7 @@ Item {
             screen.clear()
         }
         function test_movedSpecialsUseTheatreReelsAndExactRoutes() {
+            visitSection("SeriesReels")
             const groups = [
                 { key: "lego-star-wars", index: 3,
                   ids: ["tt12885438", "tt15164924", "tt20784210"] },
@@ -159,8 +171,8 @@ Item {
             screen.clear()
         }
         function test_comicFansOpenOriginalEraShelves() {
-            const sidebar = findChild(world, "wizardingIndexSidebar")
-            findChild(sidebar, "wizardingIndexRow_comicsAction").triggered()
+            visitSection("Comics")
+            const scroll = findChild(world, "wizardingScroll")
             const sizes = [11, 12, 16, 14]
             const keys = ["high-republic-comics", "fall-empire-comics",
                           "rebellion-comics", "new-republic-first-order-comics"]
@@ -174,6 +186,8 @@ Item {
                 compare(art.books.length, 5)
                 verify(art.books.every(book => String(book.cover).startsWith("file:")))
                 comic.clear()
+                const center = fan.mapToItem(scroll.contentItem, 0, fan.height / 2).y
+                scroll.contentY = Math.max(0, Math.min(scroll.contentHeight - scroll.height, center - scroll.height / 2))
                 mouseClick(fan, fan.width / 2, fan.height / 2)
                 compare(world.openShelf.key, keys[i])
                 compare(world.openShelf.items.length, sizes[i])
@@ -186,6 +200,7 @@ Item {
             }
         }
         function test_anthologyUsesNamedPosterRailAndExactSeriesRoute() {
+            visitSection("Manga")
             verify(!findChild(world, "wizardingMangaFlow_visions-manga"))
             const row = findChild(world, "wizardingRow_visions-manga")
             verify(!!row)
@@ -223,6 +238,7 @@ Item {
             compare(world.albums.filter(album => album.browseId === "MPREb_Zu4W7EPlLV7").length, 1)
         }
         function test_starfieldPreservesBothCreditBanks() {
+            visitSection("Information")
             const credits = findChild(world, "universeFilmCredits")
             verify(!!credits)
             const starfield = findChild(credits, "filmCreditBackdrop")
@@ -244,10 +260,12 @@ Item {
             compare(world.mangaShelves[0].items.length, 1)
             world.activate(world.episodes[0])
             compare(screen.signalArguments[0][0].id, "tt9253284")
+            visitSection("SeriesCarousel")
             const carousel = findChild(world, "wizardingSeriesCarousel")
             verify(!!carousel)
             carousel.primaryClicked(0)
             compare(screen.signalArguments[1][0].id, "tt2930604")
+            visitSection("SeriesReels")
             const reel = findChild(world, "wizardingSeriesReel_" + world.seriesReels[0].key)
             verify(!!reel)
             reel.frameRequested(reel.stills[0])

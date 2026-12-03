@@ -19,6 +19,16 @@ Item {
     TestCase {
         name: "WizardingDCAU"
         when: windowShown
+
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
         function test_rosterAndTributeStayIndependent() {
             const installed = [{ name: "DC Animated Universe", extensionId: "com.colosseum.universe.dcau" }]
             for (const roster of [Roster.worldRoster(), Roster.worldRoster(installed)]) {
@@ -29,6 +39,7 @@ Item {
             compare(Roster.tributes(installed)[0].extensionId, installed[0].extensionId)
         }
         function test_creditBanks() {
+            visitSection("Information")
             const credits = findChild(world, "universeFilmCredits")
             verify(!!credits)
             compare(credits.people.map(p => p.name), ["Bruce Timm", "Paul Dini", "Kevin Conroy", "Mark Hamill"])
@@ -85,6 +96,7 @@ Item {
         function test_comicGroupFansOpenCompleteCatalogue() {
             const sidebar = findChild(world, "wizardingIndexSidebar")
             findChild(sidebar, "wizardingIndexRow_comicsAction").triggered()
+            visitSection("Comics")
             const gotham = findChild(world, "wizardingComicGroup_dcau-comics-gotham")
             const metropolis = findChild(world, "wizardingComicGroup_dcau-comics-metropolis")
             verify(!!gotham && !!metropolis)
@@ -147,7 +159,8 @@ Item {
         }
         function test_documentaryDoubleFeatureOpensBothDocumentaries() {
             const docs = findChild(world, "wizardingBehindTheScenesSection")
-            world.revealSection(docs, false)
+            visitSection("BehindTheScenes")
+            screen.clear()
             const bill = findChild(docs, "wizardingDocumentaryBill_dcau-documentaries")
             verify(bill && bill.visible)
             compare(bill.billTitle, "Documentaries")

@@ -23,6 +23,16 @@ Item {
         name: "WizardingWitcher"
         when: windowShown
 
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
+
         function test_rosterAndOrder() {
             const entry = Universes.universes.find(item => item.name === "The Witcher")
             verify(entry)
@@ -55,6 +65,7 @@ Item {
             verify(world.episodes.every(entry => entry.seriesId === "tt5180504"))
             compare(world.seriesSlides.map(entry => entry.id), ["tt12785720"])
             verify(world.seriesSlides[0].qualifiedArt)
+            visitSection("TwoTitle")
             const first = findChild(world, "wizardingTwoTitleBill")
             const second = findChild(world, "wizardingTwoTitleBill_1")
             verify(first && second)

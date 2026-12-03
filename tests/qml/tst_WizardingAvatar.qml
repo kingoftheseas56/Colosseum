@@ -23,6 +23,14 @@ Item {
         name: "WizardingAvatar"
         when: windowShown
 
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            tryVerify(() => Math.abs(section.mapToItem(world, 0, 0).y - world.sectionOffset) < 2)
+        }
+
         function init() { screen.clear(); book.clear(); audio.clear(); comic.clear() }
 
         function test_rosterAndSectionOrder() {
@@ -48,6 +56,8 @@ Item {
             const comics = findChild(world, "wizardingComicsSection")
             const docs = findChild(world, "wizardingBehindTheScenesSection")
             verify(!!docs && docs.visible)
+            visitSection("Novels")
+            visitSection("Comics")
             // Review log L46, L49; Claude handoff L34: book groups live in one library.
             const library = findChild(novels, "universeLibrary")
             verify(library && library.visible)
@@ -60,8 +70,8 @@ Item {
         }
 
         function test_behindTheScenesDoubleFeatureOpensBothDocumentaries() {
+            visitSection("BehindTheScenes")
             const docs = findChild(world, "wizardingBehindTheScenesSection")
-            world.revealSection(docs, false)
             const bill = findChild(docs, "wizardingDocumentaryBill_behind-the-scenes")
             verify(bill && bill.visible)
             compare(bill.billTitle, "Behind the Scenes")
@@ -106,6 +116,7 @@ Item {
         }
 
         function test_nativeComicsAndSeeAll() {
+            visitSection("Comics")
             verify(world.comics !== null)
             verify(world.comics.rows.length >= 2)
             compare(world.comicFanGroups.map(group => group.key), ["aang-comics", "korra-comics"])
@@ -162,7 +173,7 @@ Item {
         function test_verifiedAlbumsUseBrowseIdsAndFeaturedUsesVideo() {
             compare(world.albumGroups.map(g => g.items.length), [3, 1, 2, 2])
             const section = findChild(world, "wizardingSoundtracksSection")
-            world.revealSection(section, false)
+            visitSection("Soundtracks")
             const tab = findChild(section, "wizardingAlbumSeries_2")
             mouseClick(tab, tab.width / 2, tab.height / 2)
             const rack = findChild(section, "wizardingSoundtrackRack")
@@ -173,13 +184,11 @@ Item {
         }
 
         function test_creditsSplitOriginalSeriesFromCatalogue() {
+            visitSection("Information")
             const show = findChild(world, "scenicOriginalShow")
             const catalogue = findChild(world, "scenicCatalogue")
             verify(!!show && !!catalogue)
             verify(show.y < catalogue.y)
-            const jump = findChild(world, "wizardingIndexRow_informationAction")
-            verify(!!jump)
-            jump.triggered()
             tryVerify(() => Math.abs(show.mapToItem(world, 0, 0).y - world.sectionOffset) < 2)
             tryCompare(findChild(show, "scenicCreditArtwork"), "status", Image.Ready)
             tryCompare(findChild(catalogue, "scenicCreditArtwork"), "status", Image.Ready)

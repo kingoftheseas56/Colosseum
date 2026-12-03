@@ -20,6 +20,14 @@ Item {
         name: "WizardingGhibli"
         when: windowShown
 
+        function visitSection(section) {
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
+
         function test_sectionsAndGroupedCatalogue() {
             verify(world.profile !== null)
             compare(world.profile.order, ["films", "soundtracks", "beyond", "featured", "information"])
@@ -53,7 +61,7 @@ Item {
 
         function test_soundtrackTabsMatchFilmGroupsAndOpenExactAlbums() {
             const section = findChild(world, "wizardingSoundtracksSection")
-            world.revealSection(section, false)
+            visitSection(section)
             const rack = findChild(section, "wizardingSoundtrackRack")
             verify(!!rack)
             const groups = world.albumGroups
@@ -83,7 +91,7 @@ Item {
         function test_scrollInput() {
             const scroller = findChild(world, "wizardingScroll")
             scroller.contentY = 0
-            world.forceActiveFocus()
+            world.takeKeyboardFocus()
             keyClick(Qt.Key_PageDown)
             tryVerify(() => scroller.contentY > 0)
             wait(450)
@@ -94,7 +102,7 @@ Item {
 
         function test_nausicaaFlowOpensExactVolumes() {
             const mangaSection = findChild(world, "wizardingMangaSection")
-            world.revealSection(mangaSection, false)
+            visitSection(mangaSection)
             const flow = findChild(mangaSection, "wizardingMangaFlow_studio-manga")
             verify(flow && flow.visible)
             verify(!findChild(mangaSection, "wizardingRow_studio-manga"))
@@ -152,6 +160,7 @@ Item {
             compare(manga.count, 1)
             compare(manga.signalArguments[0][0].seriesId, "651")
             compare(manga.signalArguments[0][0].provider, "anilist")
+            visitSection(findChild(world, "wizardingFeaturedSection"))
             findChild(world, "wizardingLatestTeaser").triggered()
             compare(video.count, 1)
             compare(video.signalArguments[0][0].videoId, "t5khm-VjEu4")

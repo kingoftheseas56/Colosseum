@@ -17,6 +17,16 @@ Item {
         name: "WizardingWallFill"
         when: windowShown
 
+        function visitSection(name) {
+            const section = findChild(world, "wizarding" + name + "Section")
+            verify(section && section.available, name)
+            world.revealSection(section, false)
+            tryCompare(section, "ready", true, 15000)
+            const scroll = findChild(world, "wizardingScroll")
+            tryVerify(() => Math.abs(scroll.contentY - Math.max(0, Math.min(scroll.contentHeight - scroll.height,
+                section.mapToItem(scroll.contentItem, 0, 0).y - world.sectionOffset))) < 2)
+        }
+
         function section(name) {
             return findChild(world, "wizarding" + name + "Section")
         }
@@ -33,6 +43,8 @@ Item {
             world.universeName = data.title
             const rail = findChild(world, "wizardingIndexSidebar")
             const films = section("Films")
+            visitSection("Films")
+            visitSection("Soundtracks")
             const stage = findChild(films, "wizardingCinemaStage")
             const rack = findChild(section("Soundtracks"), "wizardingSoundtrackRack")
             verify(!!stage && !!rack)
@@ -70,6 +82,7 @@ Item {
             const rail = findChild(world, "wizardingIndexSidebar")
             rail.collapsed = false
             harness.width = 1280
+            visitSection("Novels")
             const smallCase = () => findChild(novels, "wizardingBookcase_0")
             const first = smallCase()
             verify(!!first)
