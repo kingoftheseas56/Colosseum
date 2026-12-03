@@ -51,6 +51,7 @@ TestCase {
         onItemRequested: data => test.opened=data
     } }
     function init() {
+        sessionStub.catalogueQuery="needle";
         sessionStub.catalogueRequests=({});sessionStub.requestCalls=[];
         sessionStub.cataloguePages=({artists:{items:[{id:"artist",title:"Artist",kind:"artists"}]},
             songs:{items:[{id:"song",title:"Song",artist:"Singer",subtitle:"Singer",kind:"songs"}]},
@@ -106,6 +107,40 @@ TestCase {
         wait(20);verify(vinyl.showingNoResults);
         verify(findChild(vinyl,"searchLoading_songs_0")===null);
         vinyl.artistPicker=true;compare(vinyl.resultLoadingPresentation,null);
+    }
+    function test_exactSongTakesTopMatchAndUsesItsCredits() {
+        const eminem = "ytm:artist:UCedvOgsKFzcK3hA5taf3KoQ";
+        const unrelated = {id: "ytm:artist:UCoMrxpI2gIrOB5P7FAoQ6Jw", title: "Rabbit Run", kind: "artists"};
+        const eminemRecord = {id: "eminem-release", artists: ["Eminem"], artistIds: [eminem]};
+        const duplicateTitle = {id: "other-record", artists: ["Other artist"],
+                                artistIds: ["ytm:artist:UCaiRsZQqpIjeAkCJ0R2j6ow"]};
+        sessionStub.catalogueQuery = "rabbit run";
+        sessionStub.cataloguePages = ({
+            artists: {items: [unrelated]},
+            songs: {items: [
+                {id: "other-song", kind: "songs", title: "Run Rabbit"},
+                {id: "rabbit-run", kind: "songs", title: "Rabbit Run", albumId: eminemRecord.id},
+                {id: "other-rabbit-run", kind: "songs", title: "Rabbit Run", albumId: duplicateTitle.id}
+            ], records: [eminemRecord, duplicateTitle]}
+        });
+        const vinyl = createTemporaryObject(vinylFactory, test, {initialState: {query: "rabbit run", catalogue: {}}});
+        verify(vinyl);
+        tryCompare(vinyl, "resultCount", 4);
+        compare(vinyl.topResult.data.id, "rabbit-run");
+        const artists = vinyl.searchProvider.groups.find(group => group.key === "artists");
+        compare(artists.items.map(item => item.title), ["Eminem"]);
+        verify(!artists.hasMore);
+        vinyl.openItem(artists.items[0].data);
+        compare(opened.artistId, eminem);
+
+        const artistWithArtwork = {id: eminem, artistId: eminem, title: "Eminem",
+                                   kind: "artists", cover: "eminem.jpg"};
+        sessionStub.cataloguePages = Object.assign({}, sessionStub.cataloguePages, {
+            artists: {items: [unrelated, artistWithArtwork]}
+        });
+        const updated = vinyl.searchProvider.groups.find(group => group.key === "artists");
+        compare(updated.items.length, 1);
+        compare(updated.items[0].cover, "eminem.jpg");
     }
     function test_defaultAndVinylPresentation() {
         var standard=createTemporaryObject(defaultFactory,test);
