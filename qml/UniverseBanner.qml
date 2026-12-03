@@ -111,6 +111,7 @@ Item {
                 case "naruto": return narutoSpine
                 case "percy-jackson": return percyJacksonSpine
                 case "james-bond": return jamesBondSpine
+                case "star-wars": return starWarsSpine
                 case "star-trek": return starTrekSpine
                 case "slough-house": return sloughHouseSpine
                 case "sherlock-holmes": return sherlockHolmesSpine
@@ -221,6 +222,7 @@ Item {
     Component { id: narutoSpine; NarutoHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: percyJacksonSpine; PercyJacksonHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: jamesBondSpine; JamesBondHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
+    Component { id: starWarsSpine; StarWarsHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: starTrekSpine; StarTrekHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: sloughHouseSpine; SloughHouseHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: sherlockHolmesSpine; SherlockHolmesHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }

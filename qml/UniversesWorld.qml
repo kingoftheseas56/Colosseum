@@ -47,6 +47,7 @@ WorldPage {
         "Naruto": { artwork: "naruto", title: "Naruto" },
         "Percy Jackson": { artwork: "percy-jackson", title: "Percy Jackson" },
         "James Bond": { artwork: "james-bond", title: "James Bond" },
+        "Star Wars": { artwork: "star-wars", title: "Star Wars" },
         "Star Trek": { artwork: "star-trek", title: "Star Trek" },
         "Slow Horses": { artwork: "slough-house", title: "Slough House" },
         "Sherlock Holmes": { artwork: "sherlock-holmes", title: "Sherlock Holmes" }

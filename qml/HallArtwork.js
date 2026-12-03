@@ -97,6 +97,14 @@ const publishedAssets = {
         "gold-mgm.webp": "4a41530779bf9766507246ee401b279575d3bd6cad4275f036948482782d43df.webp",
         "silver-007.webp": "efdf621267434c5f4bc76d6f744d9acc662f06ac7cb665eed4cc41cda2e93556.webp"
     },
+    "star-wars": {
+        "field-compact.webp": "22cd065808d3e9ed482a3b3cdee00e3c202066bdf9911b7ce89b20b716f06ac9.webp",
+        "field.webp": "49fb77acbac94192674c4cc8aa35474e008094904484fe8352f1adf8988603cf.webp",
+        "formats.webp": "3e9c6d0a1a1b0d3640cb6424beed9f775f5a712341365d8f8032a2eb086d77e8.webp",
+        "fox.webp": "ddc5c52a6be9219f3c6db4bce500028af21f116bf8de730ba726dff4cbe85522.webp",
+        "lettering-compact.webp": "733386b37722b810b15a3c60b2dd2711443dd999fbbef261e6a10ff275b3d54c.webp",
+        "lettering.webp": "6533e526dcfa1839b2a896177ec8c0eaadf8e2e167e1c29d63317785822b0b60.webp"
+    },
     "star-trek": {
         "cbs-dvd.webp": "87c01afee3858d69d1255fac9b4693f7cc9b2de7db35dcc45f23a29d47c39077.webp",
         "cosmic-title.webp": "51174fed469572cc5b37ea2b6e911da28c94463b67733d2ae0f4ca99a5af219e.webp",
