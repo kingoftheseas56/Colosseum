@@ -86,7 +86,8 @@ class PageDomainsTest(unittest.TestCase):
         for task, (domain_id, path) in examples.items():
             with self.subTest(task=task):
                 result = context_for_task(ROOT, str(MAP), task)
-                self.assertEqual([domain["id"] for domain in result["domains"]], [domain_id])
+                self.assertEqual(result["domains"][0]["id"], domain_id)  # most specific first; related sections may follow
+                self.assertLessEqual(len(result["domains"]), 3)
                 domain = result["domains"][0]
                 self.assertIn(path, domain["qmlFiles"])
                 self.assertEqual(domain["host"]["path"], "qml/Main.qml")
@@ -138,6 +139,19 @@ class PageDomainsTest(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["data"]["domains"][0]["id"], "page-tankoyomi-configuration-page")
+
+    def test_task_text_prefers_the_most_specific_match_over_page_kind(self) -> None:
+        # "dock" names the Taskbar page, "video recorder" names developer tools. The longer,
+        # more specific wording must lead, and the page must still be offered.
+        result = subprocess.run(
+            [sys.executable, str(HARNESS / "run.py"), "--root", str(ROOT), "--map", str(MAP),
+             "context-for-task", "dock video recorder hides the pointer", "--json"],
+            capture_output=True, text=True, check=True,
+        )
+        ids = [domain["id"] for domain in json.loads(result.stdout)["data"]["domains"]]
+        self.assertEqual(ids[0], "devtools")
+        self.assertIn("page-taskbar", ids)
+        self.assertLessEqual(len(ids), 3)
 
 
 if __name__ == "__main__":

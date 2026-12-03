@@ -19,6 +19,9 @@ from .intelligence import USABLE_FRESHNESS, sections_touched, entry_aliases, ins
 AUTHORITY_EXCERPT_MAX_BYTES = 8192
 AUTHORITY_EXCERPT_MAX_LINES = 80
 
+TASK_TEXT_MATCH_LIMIT = 3
+
+
 def _task_mentions_selector(task: str, selector: str) -> bool:
     needle = selector.strip().casefold()
     if not needle:
@@ -214,14 +217,15 @@ def context_for_task(
             ]
             if matched:
                 task_matches.append((entry, matched))
-        page_matches = [item for item in task_matches if item[0].get("kind") == "page"]
-        if page_matches:
-            longest = max(len(selector) for _entry, matches in page_matches for selector in matches)
-            page_matches = [
-                (entry, matches) for entry, matches in page_matches
-                if any(len(selector) == longest for selector in matches)
-            ]
-        for entry, matched in page_matches or task_matches:
+        # Most specific wording wins, whatever kind of section it names: "dock video recorder"
+        # puts developer tools ("video recorder") ahead of the taskbar ("dock") and keeps both.
+        # Pages only break ties. A few top matches are kept so related sections stay visible.
+        task_matches.sort(key=lambda item: (
+            -max(len(selector) for selector in item[1]),
+            item[0].get("kind") != "page",
+            str(item[0].get("id", "")),
+        ))
+        for entry, matched in task_matches[:TASK_TEXT_MATCH_LIMIT]:
             add_domain(entry, {"kind": "task-text", "selectors": matched})
 
     if not selected:
@@ -244,7 +248,7 @@ def context_for_task(
     constraints: list[str] = []
     verification: list[dict[str, Any]] = []
     degradations: list[dict[str, Any]] = []
-    for domain_id in sorted(selected):
+    for domain_id in selected:  # keep match order: explicit domain, paths, then specificity
         entry = selected[domain_id]["domain"]
         contexts: list[dict[str, Any]] = []
         for raw_context in entry.get("context", []):
