@@ -125,7 +125,7 @@ if (file('assets/vinyl/catalogue.zip').isFile()) {
         commandLine buildProperties.getProperty('pythonExecutable'), file('prepare_vinyl_runtime.py'),
             configurations.vinylRuntime.singleFile, runtimeRoot.get().asFile, qtTargetAbiList
     }
-    android.sourceSets.main.jniLibs.srcDir(runtimeRoot.map { it.dir('libs') })
-    android.sourceSets.main.assets.srcDir(runtimeRoot.map { it.dir('assets') })
+    android.sourceSets.main.jniLibs.srcDir(runtimeRoot.get().dir('libs').asFile)
+    android.sourceSets.main.assets.srcDir(runtimeRoot.get().dir('assets').asFile)
     tasks.named('preBuild') { dependsOn prepareVinylRuntime }
 }
