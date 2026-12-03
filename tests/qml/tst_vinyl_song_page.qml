@@ -20,6 +20,7 @@ TestCase {
             App.TitlePageBar {
                 id: title
                 width: hostedSong.width
+                height: hostedSong.width > hostedSong.height && hostedSong.height <= 480 ? 56 : 76
                 z: 40
                 inlineWindowControls: true
             }
@@ -346,6 +347,38 @@ TestCase {
             verify(titleAt.y>poster.mapToItem(page,0,poster.height).y,"The title belongs below artwork");
             verify(artist.mapToItem(page,0,0).y>=titleAt.y+title.height,"The byline sits below the title");
             verifyNewSongHeader(page);
+        }
+    }
+    function test_sharedSongMetadataClearsPlayer_data() {
+        return [{tag: "desktop", width: 1280, height: 720, playerInset: 136},
+                {tag: "landscapeWideHud", width: 760, height: 360, playerInset: 120},
+                {tag: "landscapeNarrowHud", width: 640, height: 360, playerInset: 180},
+                {tag: "shortLandscape", width: 568, height: 320, playerInset: 180}];
+    }
+    function test_sharedSongMetadataClearsPlayer(data) {
+        host.width = data.width;
+        host.height = data.height;
+        const song = createTemporaryObject(hostedSongComponent, host.contentItem, {
+            pageData: host.pageData, contentBottomInset: data.playerInset, visible: true
+        });
+        verify(song);
+        verify(waitForRendering(song));
+        const cover = findChild(song, "vinylSongPoster");
+        const title = findChild(song, "vinylSongTitle");
+        const artist = findChild(song, "vinylSongArtist");
+        for (const item of [cover, title, artist]) {
+            verify(item.visible && item.width > 0 && item.height > 0, item.objectName);
+            const top = item.mapToItem(song, 0, 0);
+            const bottom = item.mapToItem(song, item.width, item.height);
+            verify(top.x >= 0 && bottom.x <= song.width, item.objectName + " fits horizontally");
+            verify(top.y >= song.headerBottom - 0.5, item.objectName + " clears the title bar");
+            verify(bottom.y <= song.height - data.playerInset + 0.5, item.objectName + " clears the HUD");
+        }
+        for (const name of ["vinylBarLyrics", "vinylBarNotes"]) {
+            const action = findChild(song, name);
+            verify(action.visible);
+            const bottom = action.mapToItem(song, action.width, action.height);
+            verify(bottom.x <= song.width && bottom.y <= song.viewportHeight, name + " clears the HUD");
         }
     }
     function test_scaledDesktopUsesSongBody_data() {

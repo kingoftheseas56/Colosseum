@@ -164,6 +164,8 @@ Item {
         }
         function onStateChanged() {
             var state = backend.session ? backend.session.state : 0
+            if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
+                RuntimeDiary.record("playback", { world: "Theatre", target: "player2", action: "stateChanged", state: String(state) })
             if (state === 3 && !page.traktPlaying) page.sendTraktPlayback(true)
             else if ((state === 4 || state === 6 || state === 8 || state === 0)
                      && page.traktPlaying) page.sendTraktPlayback(false)

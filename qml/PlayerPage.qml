@@ -4542,6 +4542,8 @@ Item {
             root.syncWatchPartyPlayerObservation()
         }
         onFileLoaded: {
+            if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
+                RuntimeDiary.record("playback", { world: "Theatre", action: "fileLoaded", state: "mpv" })
             if (root.homeReconnectWaiting)
                 return
             if (root.streamRouteRestoreLoadPending && !root.streamRestoreContextCurrent()) {
@@ -4652,10 +4654,14 @@ Item {
             if (root.homePlaybackKey) root.reportHomeServerPlayback("start")
         }
         onPlaybackError: function(code, message) {
+            if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
+                RuntimeDiary.record("error", { world: "Theatre", action: "playbackError", errorCode: String(code) })
             root.activityDiscontinuity()   // Activity (§9 Lane A): "error" reset bullet
             root.handlePlaybackIssue(code, message)
         }
         onEndFile: function(reason) {
+            if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
+                RuntimeDiary.record("playback", { world: "Theatre", action: "endFile", state: String(reason) })
             root.starting = reason === "error" && root.homeReconnectWaiting
             root.fileReady = false
             root.syncPowerInhibit()
@@ -4694,6 +4700,8 @@ Item {
         }
         onPauseChanged: {
             if (root.audioHandoffPaused && !mpv.pause) { mpv.pause = true; return }
+            if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
+                RuntimeDiary.record("playback", { world: "Theatre", action: "pauseChanged", state: mpv.pause ? "paused" : "unpaused" })
             if (root.homePlaybackKey) root.reportHomeServerPlayback("progress")
             if (mpv.pause) root.sendTraktPlayback(false)
             else if (!root.starting && root.fileReady && mpv.position > 0.25)

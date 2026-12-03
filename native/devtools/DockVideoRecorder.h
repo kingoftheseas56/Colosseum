@@ -1,63 +1,66 @@
 #pragma once
-
 #include <QObject>
 #include <QProcess>
 #include <QThread>
 #include <QTimer>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QPointer>
+#include <QVariantMap>
+#include <QFutureWatcher>
 #include <memory>
 
 class QQuickWindow;
 class QTemporaryDir;
 
-class DockVideoRecorder final : public QObject
-{
+class DockVideoRecorder final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool showOnDock READ showOnDock WRITE setShowOnDock NOTIFY showOnDockChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
-
+    Q_PROPERTY(QString lastCapturePath READ lastCapturePath NOTIFY stateChanged)
 public:
     explicit DockVideoRecorder(QObject *parent = nullptr);
     ~DockVideoRecorder() override;
-
     bool showOnDock() const { return m_showOnDock; }
     void setShowOnDock(bool show);
     bool recording() const { return m_state == Recording; }
     bool busy() const { return m_state != Idle; }
-
-    Q_INVOKABLE void toggle(QQuickWindow *window);
+    QString lastCapturePath() const { return m_lastCapturePath; }
+    Q_INVOKABLE void toggle(QQuickWindow *window, const QVariantMap &context = {});
+    Q_INVOKABLE bool begin(QQuickWindow *window, const QVariantMap &context = {},
+                          const QString &mode = QStringLiteral("bug"));
     Q_INVOKABLE void stop();
-
+    Q_INVOKABLE QJsonObject status() const;
 signals:
     void showOnDockChanged();
     void stateChanged();
     void finished(bool saved, const QString &error);
-
 private:
     enum State { Idle, Starting, Recording, Stopping, Cleaning };
-
     void setState(State state);
-    void start(QQuickWindow *window);
     void startEncoder(const QString &pipe);
     void readProgress();
+    void sampleDiary();
     void encoderFinished(int exitCode, QProcess::ExitStatus status);
     void fail(const QString &error);
     void cleanup(bool saved);
     void complete();
-
     bool m_showOnDock;
     State m_state = Idle;
     QProcess m_process;
     QThread m_audioThread;
-    QTimer m_timeout;
+    QTimer m_timeout, m_diaryTimer;
     std::unique_ptr<QTemporaryDir> m_staging;
-    QString m_output;
-    QString m_encoder;
-    QString m_error;
+    QPointer<QQuickWindow> m_captureWindow;
+    QFutureWatcher<bool> *m_finalizeWatcher = nullptr;
+    QString m_output, m_encoder, m_error, m_mode, m_recordingId, m_lastCapturePath;
     QByteArray m_progress;
+    QJsonObject m_manifest;
+    QJsonArray m_diaryEvents;
     quintptr m_window = 0;
     quintptr m_compositionKeeper = 0;  // see keepComposition() in the .cpp
     void keepComposition(bool keep);
-    bool m_hasFrames = false;
-    bool m_saved = false;
+    qint64 m_startedMs = -1, m_endedMs = -1, m_endSeq = -1, m_lastSeq = 0;
+    bool m_hasFrames = false, m_saved = false, m_finalizing = false, m_diaryTruncated = false;
 };

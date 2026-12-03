@@ -112,6 +112,7 @@ SearchSurface {
     commitOnDestruction: false
     historyStore: worldData.searchHistoryStore
     searchProvider: provider
+    topResult: provider.matchedSong || results.find(row => searchKey(row.title) === searchKey(query)) || results[0] || null
     bottomInset: artistPicker ? 88 : 0
 
     Theme { id: footerTheme }
@@ -159,6 +160,28 @@ SearchSurface {
             resultId: String(item && item.id || ""), resultKind: String(item && item.kind || "")};
     }
 
+    function searchKey(text) {
+        return String(text || "").normalize("NFKC").toLowerCase().replace(/’/g, "'").trim().replace(/\s+/g, " ");
+    }
+
+    function creditedArtists(song, artistRows) {
+        const record = song.data.record || {};
+        const names = record.artists || [];
+        const ids = record.artistIds || [];
+        const credits = [];
+        const seen = new Set();
+        for (let index = 0; index < names.length; index++) {
+            const id = ids[index];
+            if (!names[index] || !/^ytm:artist:UC[A-Za-z0-9_-]{22}$/.test(id || "") || seen.has(id))
+                continue;
+            const existing = artistRows.find(row => row.data.artistId === id || row.data.id === id);
+            credits.push(existing || {title: names[index], cover: "", subtitle: qsTr("Artist"), round: true,
+                data: {id: id, artistId: id, kind: "artists", title: names[index], artist: names[index]}});
+            seen.add(id);
+        }
+        return credits;
+    }
+
     QtObject {
         id: provider
         property string currentQuery: ""
@@ -167,7 +190,7 @@ SearchSurface {
             : page.session.catalogueQuery === currentQuery && Object.keys(page.session.catalogueRequests).length > 0
         readonly property string error: page.artistPicker ? page.worldData.artistSearchError
             : !page.session.source || page.session.source.catalogueSearchVersion !== 1 ? "unavailable" : ""
-        readonly property var groups: {
+        readonly property var catalogueGroups: {
             if (currentQuery !== page.query.trim()) return [];
             if (page.artistPicker) {
                 var selected = page.worldData.pickerDraft;
@@ -193,6 +216,18 @@ SearchSurface {
                     hasMore: Object.keys(result.nextCursor || {}).length > 0};
             });
         }
+        readonly property var matchedSong: {
+            if (page.artistPicker) return null;
+            const needle = page.searchKey(currentQuery);
+            const songs = catalogueGroups.find(group => group.key === "songs");
+            return songs && needle ? songs.items.find(row => page.searchKey(row.title) === needle) || null : null;
+        }
+        readonly property var groups: catalogueGroups.map(function(group) {
+            if (group.key !== "artists" || !matchedSong) return group;
+            const credits = page.creditedArtists(matchedSong, group.items);
+            return credits.length ? Object.assign({}, group, {items: credits, loading: false, error: "", hasMore: false})
+                                  : group;
+        })
         readonly property var results: groups.reduce(function(all, group) { return all.concat(group.items); }, [])
         function cancel() {
             if (page.artistPicker) return;

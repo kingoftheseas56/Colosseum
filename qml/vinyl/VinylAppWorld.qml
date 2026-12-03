@@ -5,7 +5,7 @@ VinylRuntime {
     objectName: "vinylRuntime"
     homeLanding: true
     shellOwnsBack: true
-    fullWindowDetails: Qt.platform.os !== "android"
+    fullWindowDetails: true
     page: "home"
     enabled: componentReady && hostReady && !showHostLoading
     opacity: showHostLoading ? 0 : 1

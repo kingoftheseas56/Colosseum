@@ -1312,6 +1312,43 @@ if(WIN32)
 endif()
 
 
+# Vinyl local files use Vault identity; the optional catalogue helper has an
+# app-owned runtime. A missing online dependency never disables local listening.
+# Music acquisition reuses the existing scoped StreamServer transport.
+target_sources(colosseum PRIVATE
+    vinyl/VinylLocalSource.h vinyl/VinylLocalSource.cpp
+    vinyl/VinylMusicMetadata.h vinyl/VinylMusicMetadata.cpp
+    vinyl/VinylCatalogueSource.h vinyl/VinylCatalogueSource.cpp
+    vinyl/VinylProvider.h
+    vinyl/VinylResolverAddon.h vinyl/VinylResolverAddon.cpp
+    torrent/MusicTorrentMatcher.h torrent/MusicTorrentMatcher.cpp
+    torrent/MusicTorrentQueryPlanner.h torrent/MusicTorrentQueryPlanner.cpp)
+if(NOT ANDROID)
+    target_sources(colosseum PRIVATE vinyl/VinylTorrentProvider.h vinyl/VinylTorrentProvider.cpp)
+endif()
+include("${CMAKE_CURRENT_SOURCE_DIR}/vinyl/backend/CMakeLists.txt")
+target_sources(colosseum_vinyl_backend PRIVATE vinyl/VinylSourcePool.cpp)
+add_library(colosseum_vinyl_app STATIC
+    vinyl/VinylGeniusService.h vinyl/VinylGeniusService.cpp
+    vinyl/VinylLyricsService.h vinyl/VinylLyricsService.cpp
+    vinyl/VinylRecommendationService.h vinyl/VinylRecommendationService.cpp vinyl/VinylRecommendationHome.cpp
+    vinyl/VinylHomeListening.h vinyl/VinylHomeListening.cpp
+    vinyl/VinylRecommendationHistory.h vinyl/VinylRecommendationHistory.cpp
+    vinyl/VinylBackendSession.h vinyl/VinylBackendSession.cpp)
+target_include_directories(colosseum_vinyl_app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(colosseum_vinyl_app PUBLIC colosseum_vinyl_backend PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)
+if(NOT ANDROID)
+    target_link_libraries(colosseum_vinyl_app PRIVATE MpvQt::MpvQt)
+endif()
+if(MSVC)
+    target_compile_options(colosseum_vinyl_app PRIVATE /utf-8)
+endif()
+target_link_libraries(colosseum PRIVATE colosseum_vinyl_app)
+if(TARGET colosseum_nuvio)
+    target_link_libraries(colosseum PRIVATE colosseum_nuvio)
+endif()
+
 if(NOT ANDROID)
 # Desktop-only harness and Player 2 estate: none of this is configured for Android.
 add_executable(platform_services_harness
@@ -3429,37 +3466,6 @@ endforeach()
 # live in tests/CMakeLists.txt, never here. include(CTest) defines BUILD_TESTING
 # (default ON); OFF skips registration entirely and changes nothing else — the
 # harness targets above build either way, exactly as before this seam existed.
-# Vinyl local files use Vault identity; the optional catalogue helper has an
-# app-owned runtime. A missing online dependency never disables local listening.
-# Music acquisition reuses the existing scoped StreamServer transport.
-target_sources(colosseum PRIVATE
-    vinyl/VinylLocalSource.h vinyl/VinylLocalSource.cpp
-    vinyl/VinylMusicMetadata.h vinyl/VinylMusicMetadata.cpp
-    vinyl/VinylCatalogueSource.h vinyl/VinylCatalogueSource.cpp
-    vinyl/VinylProvider.h
-    vinyl/VinylResolverAddon.h vinyl/VinylResolverAddon.cpp
-    vinyl/VinylTorrentProvider.h vinyl/VinylTorrentProvider.cpp
-    torrent/MusicTorrentMatcher.h torrent/MusicTorrentMatcher.cpp
-    torrent/MusicTorrentQueryPlanner.h torrent/MusicTorrentQueryPlanner.cpp)
-include("${CMAKE_CURRENT_SOURCE_DIR}/vinyl/backend/CMakeLists.txt")
-target_sources(colosseum_vinyl_backend PRIVATE vinyl/VinylSourcePool.cpp)
-add_library(colosseum_vinyl_app STATIC
-    vinyl/VinylGeniusService.h vinyl/VinylGeniusService.cpp
-    vinyl/VinylLyricsService.h vinyl/VinylLyricsService.cpp
-    vinyl/VinylRecommendationService.h vinyl/VinylRecommendationService.cpp vinyl/VinylRecommendationHome.cpp
-    vinyl/VinylHomeListening.h vinyl/VinylHomeListening.cpp
-    vinyl/VinylRecommendationHistory.h vinyl/VinylRecommendationHistory.cpp
-    vinyl/VinylBackendSession.h vinyl/VinylBackendSession.cpp)
-target_include_directories(colosseum_vinyl_app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(colosseum_vinyl_app PUBLIC colosseum_vinyl_backend PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql MpvQt::MpvQt)
-if(MSVC)
-    target_compile_options(colosseum_vinyl_app PRIVATE /utf-8)
-endif()
-target_link_libraries(colosseum PRIVATE colosseum_vinyl_app)
-if(TARGET colosseum_nuvio)
-    target_link_libraries(colosseum PRIVATE colosseum_nuvio)
-endif()
 set(COLOSSEUM_VINYL_RUNTIME_DIR "" CACHE PATH "Prepared app-owned Vinyl Python runtime (optional online catalogue)")
 add_custom_command(TARGET colosseum POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:colosseum>/scripts/vinyl"
@@ -3550,3 +3556,19 @@ foreach(tankoyomi_runtime_target IN ITEMS
     target_link_libraries(${tankoyomi_runtime_target} PRIVATE tankoyomi_addon_store colosseum_update_crypto)
 endforeach()
 endif() # NOT ANDROID: desktop harness/test estate
+
+# Runtime inspection/capture share one walker and one bounded diary.
+target_sources(colosseum PRIVATE
+    devtools/RuntimeIntrospection.cpp devtools/RuntimeIntrospection.h
+    devtools/RuntimeDirector.cpp devtools/RuntimeDirector.h
+    devtools/RuntimeCaptureObserver.cpp devtools/RuntimeCaptureObserver.h)
+if(TARGET lanista_harness)
+    target_sources(lanista_harness PRIVATE
+        devtools/RuntimeIntrospection.cpp devtools/RuntimeIntrospection.h
+        devtools/RuntimeDirector.cpp devtools/RuntimeDirector.h)
+endif()
+if(WIN32)
+    target_sources(colosseum PRIVATE
+        devtools/RuntimeCaptureBundle.cpp devtools/RuntimeCaptureBundle.h)
+endif()
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RuntimeEvidence.cmake")

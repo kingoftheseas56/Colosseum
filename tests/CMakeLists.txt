@@ -6294,3 +6294,62 @@ endif()
 
 # Pure Qt Core source metadata picker and offline fixture replay.
 add_subdirectory(stream)
+
+# Runtime observation is available in ordinary app sessions, independently of Lanista.
+foreach(_runtime_bridge_target tst_window_set_state tst_player1_selftest_bridge)
+    if(TARGET ${_runtime_bridge_target})
+        target_sources(${_runtime_bridge_target} PRIVATE
+            "${COLOSSEUM_NATIVE_DIR}/devtools/RuntimeIntrospection.cpp"
+            "${COLOSSEUM_NATIVE_DIR}/devtools/RuntimeDirector.cpp")
+    endif()
+endforeach()
+
+add_executable(tst_runtime_diary
+    runtime_evidence_tests.cpp
+    "${COLOSSEUM_NATIVE_DIR}/devtools/LanistaEventLog.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/devtools/LanistaEventLog.h")
+target_include_directories(tst_runtime_diary PRIVATE "${COLOSSEUM_NATIVE_DIR}"
+    "${COLOSSEUM_NATIVE_DIR}/devtools")
+target_link_libraries(tst_runtime_diary PRIVATE Qt6::Core Qt6::Test)
+if(WIN32)
+    # Match adjacent QtTest harnesses: share deployed app DLLs and stage QtTest.
+    set_target_properties(tst_runtime_diary PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+    add_custom_command(TARGET tst_runtime_diary POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Qt6::Test>" "${CMAKE_CURRENT_BINARY_DIR}/..")
+endif()
+add_test(NAME colosseum.qttest.runtime_diary COMMAND tst_runtime_diary)
+set_tests_properties(colosseum.qttest.runtime_diary PROPERTIES TIMEOUT 30)
+
+if(TARGET Qt6::Quick AND TARGET Qt6::Qml)
+    add_executable(tst_runtime_capture_bundle
+        "${COLOSSEUM_NATIVE_DIR}/tests/RuntimeCaptureBundleTest.cpp"
+        "${COLOSSEUM_NATIVE_DIR}/devtools/RuntimeCaptureBundle.cpp"
+        "${COLOSSEUM_NATIVE_DIR}/devtools/RuntimeIntrospection.cpp"
+        "${COLOSSEUM_NATIVE_DIR}/devtools/LanistaEventLog.cpp")
+    target_include_directories(tst_runtime_capture_bundle PRIVATE "${COLOSSEUM_NATIVE_DIR}"
+        "${COLOSSEUM_NATIVE_DIR}/devtools")
+    target_link_libraries(tst_runtime_capture_bundle PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Quick Qt6::Qml Qt6::Test)
+    if(WIN32)
+        set_target_properties(tst_runtime_capture_bundle PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+        add_custom_command(TARGET tst_runtime_capture_bundle POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:Qt6::Test>" "${CMAKE_CURRENT_BINARY_DIR}/..")
+    endif()
+    add_test(NAME colosseum.qttest.runtime_capture_bundle COMMAND tst_runtime_capture_bundle)
+    set_tests_properties(colosseum.qttest.runtime_capture_bundle PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+endif()
+
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME colosseum.py.runtime_source_index
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_runtime_source_index.py")
+    add_test(NAME colosseum.py.runtime_build_identity
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_runtime_build_identity.py")
+    set_tests_properties(colosseum.py.runtime_source_index colosseum.py.runtime_build_identity
+        PROPERTIES TIMEOUT 30)
+endif()

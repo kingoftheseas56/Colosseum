@@ -12,6 +12,7 @@ Item {
     property bool focusEnabled: visible && enabled
     property bool pointerEnabled: true
     property bool focusOnPointer: true
+    property Item pointerFocusTarget: null
     property int activationFocusReason: Qt.OtherFocusReason
     // PlayStation-style map: Enter is the universal primary action. Space remains
     // opt-in for controls whose native/scoped convention actually owns it.
@@ -49,7 +50,9 @@ Item {
     function activate(focusReason) {
         if (!action.enabled || !action.visible)
             return false
-        if (action.focusEnabled && focusReason !== undefined
+        if (focusReason === Qt.MouseFocusReason && action.pointerFocusTarget)
+            action.pointerFocusTarget.forceActiveFocus(focusReason)
+        else if (action.focusEnabled && focusReason !== undefined
                 && (focusReason !== Qt.MouseFocusReason || action.focusOnPointer))
             action.forceActiveFocus(focusReason)
         if (action.command && action.command.invoke)

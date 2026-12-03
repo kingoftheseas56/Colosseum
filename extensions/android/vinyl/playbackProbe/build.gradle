@@ -1,0 +1,11 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'world.getcolosseum.vinyl.probe'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'world.getcolosseum.vinyl.probe'
+        minSdk 28
+        targetSdk 36
+    }
+}
+dependencies { implementation 'androidx.media3:media3-exoplayer:1.11.0' }

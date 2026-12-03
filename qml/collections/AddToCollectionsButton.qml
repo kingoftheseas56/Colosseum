@@ -13,6 +13,7 @@ Rectangle {
     property var reference: ({})
     property string labelText: qsTr("Add to Collections")
     property bool iconOnly: false
+    property Item pointerFocusReturnItem: null
     readonly property var resolution: typeof CollectionsIdentity !== "undefined"
         ? CollectionsIdentity.collectionReference(root.reference)
         : ({ok:false, error:qsTr("Collections are not available in this window.")})
@@ -22,7 +23,8 @@ Rectangle {
         NamedCollections.revision
         return NamedCollections.memberships(root.resolution.reference.key).length
     }
-    implicitWidth: root.iconOnly ? 34 : label.implicitWidth + 62
+    readonly property real labeledWidth: label.implicitWidth + 62
+    implicitWidth: root.iconOnly ? 34 : root.labeledWidth
     implicitHeight: root.iconOnly ? 34 : 42
     radius: 11
     color: action.interactionActive ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
@@ -60,6 +62,7 @@ Rectangle {
         anchors.topMargin: -touchMetrics.targetInset(parent.height)
         anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
         enabled: root.available
+        pointerFocusTarget: root.pointerFocusReturnItem
         focusEnabled: root.visible && root.enabled && root.available
         accessibleName: root.labelText
         accessibleDescription: !root.available ? root.resolution.error
@@ -67,8 +70,11 @@ Rectangle {
         focusRadius: root.radius
         onTriggered: {
             const window = root.Window.window
-            if (window && typeof window.openNamedCollectionsPicker === "function")
-                window.openNamedCollectionsPicker(root.resolution.reference, action)
+            if (window && typeof window.openNamedCollectionsPicker === "function") {
+                const returnItem = activationFocusReason === Qt.MouseFocusReason && root.pointerFocusReturnItem
+                    ? root.pointerFocusReturnItem : action;
+                window.openNamedCollectionsPicker(root.resolution.reference, returnItem);
+            }
         }
     }
 }

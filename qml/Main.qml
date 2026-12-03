@@ -108,6 +108,43 @@ Window {
     }
 
     property string currentSurface: "Home"
+    property bool runtimeMarketingCapture: false
+    onCurrentSurfaceChanged: recordRuntime("navigation",
+        { action: "surfaceChanged", world: runtimeWorld(), surface: currentSurface })
+    function runtimeWorld() {
+        return typeof worldStack !== "undefined" && worldStack && worldStack.current
+            ? String(worldStack.current) : "Home"
+    }
+    function recordRuntime(kind, fields) {
+        if (typeof RuntimeDiary !== "undefined" && RuntimeDiary)
+            RuntimeDiary.record(kind, fields)
+    }
+    function runtimeCaptureContext() {
+        return { world: String(worldStack.current || ""), surface: currentSurface, shellEscape: shellEscapeState() }
+    }
+    Connections {
+        target: worldStack
+        function onCurrentChanged() {
+            win.recordRuntime("navigation", { action: "worldChanged",
+                world: win.runtimeWorld(), surface: win.currentSurface })
+        }
+    }
+    Connections {
+        target: win.vinylWorld ? win.vinylWorld.session : null
+        ignoreUnknownSignals: true
+        function onPlayingTrackChanged() {
+            win.recordRuntime("playback", { world: "Vinyl", action: "trackChanged",
+                state: target && target.ephemeralTrailer ? "ephemeral" : "library" })
+        }
+        function onSourceStateChanged() {
+            win.recordRuntime("playback", { world: "Vinyl", action: "stateChanged",
+                state: target ? String(target.sourceState) : "unavailable" })
+        }
+        function onPausedChanged() {
+            win.recordRuntime("playback", { world: "Vinyl", action: "pauseChanged",
+                state: target && target.paused ? "paused" : "playing" })
+        }
+    }
     readonly property QtObject dockScreenshot: typeof DockScreenshot !== "undefined" ? DockScreenshot : null
     readonly property QtObject dockVideoRecorder: typeof DockVideoRecorder !== "undefined" ? DockVideoRecorder : null
     readonly property bool feriaComingSoon: typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled
@@ -153,6 +190,7 @@ Window {
         win.audioHandoffBusy = true
         try {
             win.audioOwner = owner
+            win.recordRuntime("playback", { action: "audioOwnerChanged", state: owner })
             if (owner !== "vinyl" && win.vinylWorld)
                 win.vinylWorld.session.pauseForAudioHandoff()
             if (owner !== "audiobook") audioSession.suspendForAudioHandoff()
@@ -556,6 +594,7 @@ Window {
         onTriggered: win.handleEscape()
     }
     function setGuiStallContext(operation, surface) {
+        win.recordRuntime("navigation", { action: operation, surface: surface, world: win.runtimeWorld() })
         if (typeof GuiStallProbe !== "undefined" && GuiStallProbe)
             GuiStallProbe.setContext(operation, surface)
     }
@@ -1789,7 +1828,7 @@ Window {
         { name: "Theatre",  source: "TheatreWorld.qml",  icon: "../assets/icons/projector-theatre.svg" },
         { name: "Tankoban", source: "TankobanWorld.qml", icon: "../assets/icons/comic-book.svg" },
         { name: "Biblio",   source: "BiblioWorld.qml",   icon: "../assets/icons/book-library.svg" }
-    ]
+    ].concat(androidHost && vinylEnabled ? [{ name: "Vinyl", source: "vinyl/VinylAppWorld.qml", icon: "../assets/icons/music.svg" }] : [])
     function worldSourceFor(medium) {
         if (medium === "Vinyl" && vinylEnabled) return "vinyl/VinylAppWorld.qml"
         for (var i = 0; i < win.worldDefinitions.length; ++i)
@@ -2994,6 +3033,8 @@ Window {
     Connections {
         target: win
         function onPlayerOpenChanged() {
+            win.recordRuntime("playback", { world: "Theatre", action: "surfaceChanged",
+                state: win.playerOpen ? "opened" : "closed" })
             if (win.playerOpen) win.claimAudio("theatre")
             if (win.playerOpen || !win.pendingResolves.length)
                 return
@@ -3414,7 +3455,7 @@ Window {
     property var pendingDockSong: null
     function playDockSong(item) {
         if (!item || !item.id || !vinylEnabled || !vinylProfileActive || typeof VinylProvider === "undefined") return
-        const id = VinylProvider.request("dock-song", "resolveCatalogueItem", item.id, { item: item })
+        const id = VinylProvider.requestPayload("dock-song", "resolveCatalogueItem", item.id, { item: item })
         win.pendingDockSong = id >= 0 ? { id: id, item: item } : null
     }
     Connections {
@@ -5971,6 +6012,7 @@ Window {
         wall: wall
         escapeCommand: escapeCommand
         fullWindowPageOpen: win.fullWindowPageOpen
+            || (worldStack.current === "Vinyl" && !!win.vinylWorld && win.vinylWorld.fullWindowSurface)
     }
 
     Loader {
@@ -7656,7 +7698,8 @@ Window {
     Connections {
         target: win.dockVideoRecorder
         function onFinished(saved, error) {
-            localLaunchToast.flash(saved ? qsTr("Video saved to Videos/Colosseum") : error, false)
+            if (!win.runtimeMarketingCapture)
+                localLaunchToast.flash(saved ? qsTr("Video saved to Videos/Colosseum") : error, false)
             if (win.applicationQuitWaitingForRecording) {
                 win.applicationQuitWaitingForRecording = false
                 win.completeApplicationQuit()
@@ -7676,23 +7719,24 @@ Window {
         id: taskbar
         pickerScene: dockScene
         pickerPicks: dockCatalog.picks
-        screenshotAvailable: win.dockScreenshot !== null && win.dockScreenshot.showOnDock
+        screenshotAvailable: !win.runtimeMarketingCapture && win.dockScreenshot !== null && win.dockScreenshot.showOnDock
         onScreenshotRequested: {
-            if (taskbar.screenshotAvailable) win.dockScreenshot.capture(win)
+            if (taskbar.screenshotAvailable) win.dockScreenshot.capture(win, win.runtimeCaptureContext())
         }
         Connections {
             target: win.dockScreenshot
             function onFinished(saved) {
+                if (win.runtimeMarketingCapture) return
                 localLaunchToast.flash(saved ? qsTr("Screenshot saved to Pictures/Colosseum")
                                             : qsTr("Could not save screenshot"), false)
             }
         }
-        recorderAvailable: win.dockVideoRecorder !== null
+        recorderAvailable: !win.runtimeMarketingCapture && win.dockVideoRecorder !== null
             && (win.dockVideoRecorder.showOnDock || win.dockVideoRecorder.busy)
         recorderRecording: win.dockVideoRecorder !== null && win.dockVideoRecorder.recording
         recorderBusy: win.dockVideoRecorder !== null && win.dockVideoRecorder.busy
         onRecorderRequested: {
-            if (!win.applicationQuitPending && win.dockVideoRecorder) win.dockVideoRecorder.toggle(win)
+            if (!win.applicationQuitPending && win.dockVideoRecorder) win.dockVideoRecorder.toggle(win, win.runtimeCaptureContext())
         }
         pickerUtilityShortcuts: !win.desktopPickerUtilities ? [] : [
             {

@@ -1,6 +1,8 @@
 #include "devtools/LanistaServer.h"
 
 #include "devtools/LanistaEventLog.h"
+#include "devtools/RuntimeIntrospection.h"
+#include "devtools/RuntimeDirector.h"
 #if !defined(Q_OS_ANDROID)
 #include "engine/VaultForensics.h"
 #endif
@@ -38,6 +40,15 @@
 #include <algorithm>
 
 namespace {
+QJsonObject runtimeCaptureStatus(QObject* object)
+{
+    QJsonObject status;
+    if (object && !QMetaObject::invokeMethod(object, "status", Qt::DirectConnection,
+                                            Q_RETURN_ARG(QJsonObject, status)))
+        status.insert(QStringLiteral("error"), QStringLiteral("capture status interface unavailable"));
+    return status;
+}
+
 // The listener is ALWAYS ON in Hemanth's daily app, so the two things a local
 // client can do to it without sending a single valid command — flood it and sit
 // on it — both need a ceiling. These are the only knobs that matter.
@@ -76,20 +87,7 @@ constexpr int kDumpUiMaxItemsCeiling = 5000;
 // stops at the first name match, dump-ui's collector never stops. One
 // traversal, two behaviours — so there is no second copy-pasted childItems()
 // loop to drift out of sync (reduction reflex).
-bool walkVisual(QQuickItem* item, int depth,
-                const std::function<bool(QQuickItem*, int)>& visit)
-{
-    if (!item || depth > kVisualTreeDepthLimit)
-        return false;
-    if (visit(item, depth))
-        return true;
-    const QList<QQuickItem*> kids = item->childItems();
-    for (QQuickItem* child : kids) {
-        if (walkVisual(child, depth + 1, visit))
-            return true;
-    }
-    return false;
-}
+using RuntimeIntrospection::walkVisual;
 
 // The finder prefers a visible match when retained pages contain duplicate
 // object names. Hidden matches remain a read-only fallback for diagnostics.
@@ -330,6 +328,243 @@ LanistaServer::LanistaServer(QQmlApplicationEngine* engine, QObject* parent)
     // than owning the Replier. (It is non-const because it rebuilds m_handles.)
     addRead(QStringLiteral("ui-snapshot"),
             [this](const QJsonObject& p, Replier reply) { reply.reply(cmdUiSnapshot(p)); });
+
+
+    // Runtime evidence shares the same traversal and identity as captures.
+    addRead(QStringLiteral("runtime-scene"), [this](const QJsonObject& p, Replier reply) {
+        beginNewGeneration();
+        QJsonObject scene = RuntimeIntrospection::snapshot(mainWindow(),
+            p.value(QStringLiteral("maxElements")).toInt(2048),
+            [this](QQuickItem* item) { return mintOrReuseHandle(item); });
+        scene.insert(QStringLiteral("generation"), m_snapshotEpoch);
+        // Live binding only. Never put this machine path in persisted snapshots.
+        scene.insert(QStringLiteral("appDataRoot"),
+                     QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+        reply.reply(scene);
+    });
+    addRead(QStringLiteral("runtime-owner"), [this](const QJsonObject& p, Replier reply) {
+        const QString target = p.value(QStringLiteral("target")).toString();
+        if (!target.isEmpty()) {
+            const bool handle = QRegularExpression(QStringLiteral("^s[0-9]+h[0-9]+$")).match(target).hasMatch();
+            if (!handle) {
+                int matches = 0;
+                if (QQuickWindow* window = mainWindow())
+                    walkVisual(window->contentItem(), 0, [&](QQuickItem* candidate, int) {
+                        if (candidate->isVisible() && candidate->objectName() == target) ++matches;
+                        return matches > 1;
+                    });
+                if (matches != 1) {
+                    reply.fail(matches > 1 ? "AMBIGUOUS_TARGET" : "NO_SUCH_ITEM",
+                               QStringLiteral("owner requires one visible named item or a current handle"));
+                    return;
+                }
+            }
+            QQuickItem* item = resolveTarget(target);
+            if (!item) { reply.fail("NO_SUCH_ITEM", target); return; }
+            const QJsonObject source = RuntimeIntrospection::sourceFor(item);
+            QJsonObject owner{{QStringLiteral("objectName"), item->objectName()},
+                              {QStringLiteral("handle"), mintOrReuseHandle(item)},
+                              {QStringLiteral("source"), source},
+                              {QStringLiteral("sourceFile"), source.value(QStringLiteral("file"))}};
+            reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                         {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                         {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                         {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
+                         {QStringLiteral("count"), 1}, {QStringLiteral("owner"), owner}});
+            return;
+        }
+        if (!p.value(QStringLiteral("x")).isDouble() || !p.value(QStringLiteral("y")).isDouble()) {
+            reply.fail("BAD_REQUEST", QStringLiteral("runtime-owner needs target or logical x and y"));
+            return;
+        }
+        reply.reply(RuntimeIntrospection::ownerAt(mainWindow(),
+            QPointF(p.value(QStringLiteral("x")).toDouble(), p.value(QStringLiteral("y")).toDouble())));
+    });
+
+    addRead(QStringLiteral("runtime-build"), [](const QJsonObject& p, Replier reply) {
+        const QJsonObject all = RuntimeIntrospection::buildFileHashes();
+        QStringList paths;
+        if (p.contains(QStringLiteral("paths_json"))) {
+            QJsonParseError error{};
+            const QJsonDocument parsed = QJsonDocument::fromJson(
+                p.value(QStringLiteral("paths_json")).toString().toUtf8(), &error);
+            if (error.error != QJsonParseError::NoError || !parsed.isArray() || parsed.array().size() > 256) {
+                reply.fail("BAD_REQUEST", QStringLiteral("paths_json must be an array of at most 256 source paths"));
+                return;
+            }
+            for (const auto& value : parsed.array()) {
+                if (!value.isString() || value.toString().isEmpty() || value.toString().size() > 512) {
+                    reply.fail("BAD_REQUEST", QStringLiteral("source paths must be strings of 1..512 characters"));
+                    return;
+                }
+                paths.append(value.toString());
+            }
+        } else {
+            paths = all.keys();
+            std::sort(paths.begin(), paths.end());
+            paths = paths.mid(0, 256);
+        }
+        QJsonObject selected;
+        QJsonArray missing;
+        for (const QString& path : std::as_const(paths)) {
+            if (all.contains(path)) selected.insert(path, all.value(path));
+            else missing.append(path);
+        }
+        QJsonObject build = RuntimeIntrospection::buildIdentity();
+        build.insert(QStringLiteral("sourceFiles"), selected);
+        build.insert(QStringLiteral("sourceFilesComplete"),
+            build.value(QStringLiteral("metadataComplete")).toBool()
+                && !all.isEmpty() && selected.size() == all.size() && missing.isEmpty());
+        build.insert(QStringLiteral("sourceFilesTruncated"),
+            !p.contains(QStringLiteral("paths_json")) && all.size() > paths.size());
+        build.insert(QStringLiteral("sourceFileCount"), all.size());
+        build.insert(QStringLiteral("missingSourceFiles"), missing);
+        reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                     {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                     {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                     {QStringLiteral("build"), build}});
+    });
+
+    addRead(QStringLiteral("runtime-diary"), [](const QJsonObject& p, Replier reply) {
+        auto& diary = LanistaEventLog::diary();
+        reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                     {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                     {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                     {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
+                     {QStringLiteral("atMs"), diary.nowMs()},
+                     {QStringLiteral("events"), diary.snapshot(
+                         p.value(QStringLiteral("sinceMs")).toInteger(-1),
+                         p.value(QStringLiteral("limit")).toInt(2048))},
+                     {QStringLiteral("stats"), diary.statistics()}});
+    });
+
+
+    addDrive(QStringLiteral("capture-marketing-mode"), [this](const QJsonObject& p, Replier reply) {
+        QQuickWindow* window = mainWindow();
+        QObject* app = QCoreApplication::instance();
+        if (!window || window->metaObject()->indexOfProperty("runtimeMarketingCapture") < 0) {
+            reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("marketing shell flag unavailable"));
+            return;
+        }
+        if (!p.value(QStringLiteral("enabled")).isBool()) {
+            reply.fail("BAD_REQUEST", QStringLiteral("enabled must be a boolean"));
+            return;
+        }
+        const bool enabled = p.value(QStringLiteral("enabled")).toBool();
+        const bool previous = window->property("runtimeMarketingCapture").toBool();
+        if (enabled && (!app || !app->property("runtimeCaptureDemoProfile").toBool())) {
+            reply.fail("DEMO_PROFILE_REQUIRED", QStringLiteral("marketing requires a verified synthetic profile"));
+            return;
+        }
+        QObject* camera = app ? app->findChild<QObject*>(QStringLiteral("runtimeDockScreenshot")) : nullptr;
+        QObject* recorder = app ? app->findChild<QObject*>(QStringLiteral("runtimeDockVideoRecorder")) : nullptr;
+        if (enabled != previous && ((camera && camera->property("capturePending").toBool())
+            || (recorder && recorder->property("busy").toBool()))) {
+            reply.fail("CAPTURE_BUSY", QStringLiteral("finish the active capture before changing marketing mode"));
+            return;
+        }
+        if (!window->setProperty("runtimeMarketingCapture", enabled)
+            || window->property("runtimeMarketingCapture").toBool() != enabled) {
+            reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("shell rejected marketing mode"));
+            return;
+        }
+        reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                     {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                     {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                     {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
+                     {QStringLiteral("previous"), previous}, {QStringLiteral("enabled"), enabled}});
+    });
+
+    addRead(QStringLiteral("capture-status"), [](const QJsonObject&, Replier reply) {
+        QObject* app = QCoreApplication::instance();
+        QObject* camera = app ? app->findChild<QObject*>(QStringLiteral("runtimeDockScreenshot")) : nullptr;
+        QObject* recorder = app ? app->findChild<QObject*>(QStringLiteral("runtimeDockVideoRecorder")) : nullptr;
+        reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                     {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                     {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                     {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
+                     {QStringLiteral("screenshot"), camera ? QJsonValue(runtimeCaptureStatus(camera)) : QJsonValue()},
+                     {QStringLiteral("video"), recorder ? QJsonValue(runtimeCaptureStatus(recorder)) : QJsonValue()}});
+    });
+    addDrive(QStringLiteral("capture-screenshot"), [this](const QJsonObject& p, Replier reply) {
+        QObject* app = QCoreApplication::instance();
+        QObject* camera = app ? app->findChild<QObject*>(QStringLiteral("runtimeDockScreenshot")) : nullptr;
+        if (!camera) { reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("camera not registered")); return; }
+        bool accepted = false;
+        QQuickWindow* window = mainWindow();
+        const QVariantMap context = p.value(QStringLiteral("context")).toObject().toVariantMap();
+        const QString mode = p.value(QStringLiteral("mode")).toString(QStringLiteral("bug"));
+        if (!QMetaObject::invokeMethod(camera, "capture", Qt::DirectConnection,
+                Q_RETURN_ARG(bool, accepted), Q_ARG(QQuickWindow*, window),
+                Q_ARG(QVariantMap, context), Q_ARG(QString, mode))) {
+            reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("camera interface unavailable"));
+            return;
+        }
+        if (!accepted) { reply.fail("CAPTURE_REFUSED", runtimeCaptureStatus(camera).value(QStringLiteral("error")).toString()); return; }
+        reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                     {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                     {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                     {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
+                     {QStringLiteral("accepted"), true}, {QStringLiteral("capture"), runtimeCaptureStatus(camera)}});
+    });
+    addDrive(QStringLiteral("capture-video-start"), [this](const QJsonObject& p, Replier reply) {
+        QObject* app = QCoreApplication::instance();
+        QObject* recorder = app ? app->findChild<QObject*>(QStringLiteral("runtimeDockVideoRecorder")) : nullptr;
+        if (!recorder) { reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("recorder not registered")); return; }
+        bool accepted = false;
+        QQuickWindow* window = mainWindow();
+        const QVariantMap context = p.value(QStringLiteral("context")).toObject().toVariantMap();
+        const QString mode = p.value(QStringLiteral("mode")).toString(QStringLiteral("bug"));
+        if (!QMetaObject::invokeMethod(recorder, "begin", Qt::DirectConnection,
+                Q_RETURN_ARG(bool, accepted), Q_ARG(QQuickWindow*, window),
+                Q_ARG(QVariantMap, context), Q_ARG(QString, mode))) {
+            reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("recorder interface unavailable"));
+            return;
+        }
+        if (!accepted) {
+            reply.fail("CAPTURE_REFUSED", runtimeCaptureStatus(recorder).value(QStringLiteral("error")).toString());
+            return;
+        }
+        reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                     {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                     {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                     {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
+                     {QStringLiteral("accepted"), true}, {QStringLiteral("video"), runtimeCaptureStatus(recorder)}});
+    });
+    addDrive(QStringLiteral("capture-video-stop"), [](const QJsonObject& p, Replier reply) {
+        QObject* app = QCoreApplication::instance();
+        QObject* recorder = app ? app->findChild<QObject*>(QStringLiteral("runtimeDockVideoRecorder")) : nullptr;
+        if (!recorder) { reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("recorder not registered")); return; }
+        const QString recordingId = p.value(QStringLiteral("recordingId")).toString();
+        if (recordingId.isEmpty() || recordingId != runtimeCaptureStatus(recorder).value(QStringLiteral("recordingId")).toString()) {
+            reply.fail("RECORDING_ID_MISMATCH", QStringLiteral("stop requires the active recording ID"));
+            return;
+        }
+        if (!QMetaObject::invokeMethod(recorder, "stop", Qt::DirectConnection)) {
+            reply.fail("CAPTURE_UNAVAILABLE", QStringLiteral("recorder stop interface unavailable"));
+            return;
+        }
+        reply.reply({{QStringLiteral("schema"), QStringLiteral("colosseum.runtime.v1")},
+                     {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+                     {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+                     {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
+                     {QStringLiteral("accepted"), true}, {QStringLiteral("video"), runtimeCaptureStatus(recorder)}});
+    });
+
+    for (const QString& command : {QStringLiteral("director-hold"), QStringLiteral("director-glide"),
+                                   QStringLiteral("director-ready")}) {
+        Handler handler = [this, command](const QJsonObject& p, Replier reply) {
+            RuntimeDirector::execute(command, p, mainWindow(),
+                [this](const QString& target) { return resolveTarget(target); },
+                [reply](const QJsonObject& result) mutable { reply.reply(result); },
+                [reply](const QString& code, const QString& message) mutable {
+                    const QByteArray encoded = code.toUtf8();
+                    reply.fail(encoded.constData(), message);
+                });
+        };
+        if (command == QStringLiteral("director-ready")) addRead(command, handler);
+        else addDrive(command, handler);
+    }
 
     // Task 5: the "hands". The four driving commands sit behind the DRIVE gate —
     // addDrive() states that at the registration site, and dispatch() enforces it
@@ -850,6 +1085,19 @@ void LanistaServer::dispatch(QLocalSocket* sock, const QJsonObject& req)
     const QJsonObject payload = req.value(QStringLiteral("payload")).toObject();
     Replier reply(sock, seq);
 
+
+    // Optional additive binding closes the preflight-ping / mutation race.
+    // Legacy callers omit both; supplied identities must match this launch.
+    if ((payload.contains(QStringLiteral("expectedPid"))
+         && payload.value(QStringLiteral("expectedPid")).toInteger(-1)
+             != QCoreApplication::applicationPid())
+        || (payload.contains(QStringLiteral("expectedSessionId"))
+            && payload.value(QStringLiteral("expectedSessionId")).toString()
+                != RuntimeIntrospection::sessionId())) {
+        reply.fail("IDENTITY_MISMATCH", QStringLiteral("command belongs to another process launch"));
+        return;
+    }
+
     const auto it = m_commands.constFind(cmd);
     if (it == m_commands.constEnd()) {
         reply.fail("UNKNOWN_CMD", QStringLiteral("no such command: ") + cmd);
@@ -896,6 +1144,8 @@ QJsonObject LanistaServer::cmdPing() const
 
     return {{QStringLiteral("schema"), QString::fromLatin1(kSchema)},
             {QStringLiteral("pid"), QCoreApplication::applicationPid()},
+            {QStringLiteral("sessionId"), RuntimeIntrospection::sessionId()},
+            {QStringLiteral("build"), RuntimeIntrospection::buildIdentity()},
             {QStringLiteral("pipe"), pipeName()},
             // So a client can learn what it is allowed to do without knowing the
             // names of our environment variables.
@@ -1163,6 +1413,8 @@ void LanistaServer::cmdUiQuery(const QJsonObject& p, Replier reply)
             {QStringLiteral("width"), item->width()},
             {QStringLiteral("height"), item->height()}}},
         {QStringLiteral("clipChain"), clipChainFor(item)},
+        {QStringLiteral("source"), RuntimeIntrospection::sourceFor(item)},
+        {QStringLiteral("sourceFile"), RuntimeIntrospection::sourceFor(item).value(QStringLiteral("file"))},
     };
     if (w)
         body.insert(QStringLiteral("rootWindow"),
@@ -1297,6 +1549,8 @@ void LanistaServer::cmdDumpUi(const QJsonObject& p, Replier reply)
                     {QStringLiteral("width"), sceneRect.width()},
                     {QStringLiteral("height"), sceneRect.height()}}},
                 {QStringLiteral("clipChain"), clipChainFor(it)},
+                {QStringLiteral("source"), RuntimeIntrospection::sourceFor(it)},
+                {QStringLiteral("sourceFile"), RuntimeIntrospection::sourceFor(it).value(QStringLiteral("file"))},
             };
 
             // Priced BEFORE it is added: a row that would push the reply over
@@ -1406,7 +1660,9 @@ QJsonObject LanistaServer::cmdUiSnapshot(const QJsonObject&)
                 {QStringLiteral("centerY"), center.y()},
                 {QStringLiteral("width"), it->width()},
                 {QStringLiteral("height"), it->height()},
-                {QStringLiteral("enabled"), it->isEnabled()}});
+                {QStringLiteral("enabled"), it->isEnabled()},
+                {QStringLiteral("source"), RuntimeIntrospection::sourceFor(it)},
+                {QStringLiteral("sourceFile"), RuntimeIntrospection::sourceFor(it).value(QStringLiteral("file"))}});
             return false;   // collect every actionable item — never stop early
         });
     }

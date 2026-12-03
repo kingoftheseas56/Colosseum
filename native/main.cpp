@@ -199,6 +199,10 @@
 #include "feria/FeriaBrowserPolicy.h"
 #include "feria/FeriaBrowserRuntime.h"
 #include "feria/FeriaAccountStore.h"
+#endif
+#ifdef Q_OS_ANDROID
+#include "platform/android/AndroidVinylResolver.h"
+#endif
 #include "vinyl/VinylProvider.h"
 #include "vinyl/VinylResolverAddon.h"
 #include "vinyl/VinylCatalogueSource.h"
@@ -208,6 +212,7 @@
 #include "vinyl/VinylGeniusService.h"
 #include "vinyl/VinylRecommendationService.h"
 #include "vinyl/VinylAvailability.h"
+#if !defined(Q_OS_ANDROID)
 #include "feria/FeriaAvailability.h"
 #if defined(COLOSSEUM_ENABLE_COLLECTIONS_TEST_FIXTURES) && !defined(Q_OS_ANDROID)
 #include "devtools/CollectionsTestProfileController.h"
@@ -219,6 +224,7 @@
 #endif
 #endif
 #include "GuiStallProbe.h"   // diagnostic GUI-thread stall probe (env-gated; see header)
+#include "devtools/RuntimeCaptureObserver.h"
 // Player 2 LAST on purpose: its D3D11 headers drag in <windows.h>, and anything that pulls in the
 // old WinSock.h before boost/asio (libtorrent, above) wants winsock2.h fails the build outright.
 #ifdef COLOSSEUM_PLAYER2
@@ -480,6 +486,17 @@ int main(int argc, char *argv[]) {
     // inside their disposable AppData sibling. Real launches reconcile the legacy root
     // afterwards, which makes any migration warning durable instead of stderr-only.
     AppLog::install();
+    RuntimeCaptureObserver::installMessageHandler();
+    // The existing verifier above has already validated the exact disposable
+    // synthetic profile marker, canonical roots and settings containment.
+    bool runtimeCaptureDemoProfile = false;
+#if defined(COLOSSEUM_ENABLE_VINYL_TEST_FIXTURES) && !defined(Q_OS_ANDROID)
+    runtimeCaptureDemoProfile = !vinylV1OfflineBoot && isolatedAppData
+        && qEnvironmentVariable("COLOSSEUM_VINYL_TEST_FIXTURES") == QLatin1String("1");
+#endif
+    app.setProperty("runtimeCaptureDemoProfile",runtimeCaptureDemoProfile);
+    app.setProperty("runtimeCaptureProfileId",runtimeCaptureDemoProfile
+        ? QStringLiteral("vinyl075-synthetic-fixture") : QString());
 
     // Only one normal Colosseum process may use the shared AppDataLocation. This prevents
     // duplicate launches from racing the account refresh-token rotation and local sync stores.
@@ -2105,7 +2122,6 @@ int main(int argc, char *argv[]) {
     // designed. Replaces the four raw store constructions this block used to
     // hold — the split-brain risk of two owners binding the same QML names is
     // closed by construction.
-#if !defined(Q_OS_ANDROID)
     // Vinyl uses the existing canonical local identity and profile-owned stores.
     // Register checkpoint callbacks before AccountRuntime installs store shutdown writers.
     int vinylResolutionDelayMs = 0;
@@ -2130,6 +2146,9 @@ int main(int argc, char *argv[]) {
     QObject::connect(&app, &QCoreApplication::aboutToQuit,
                      vinylProvider, &VinylProvider::shuttingDown);
     VinylResolverAddon *vinylResolver = nullptr;
+#ifdef Q_OS_ANDROID
+    vinylProvider->setCatalogueTransport(AndroidVinylResolver::catalogueRequest);
+#else
     if (Colosseum::vinylLiveEnabled() && VinylResolverAddon::supported()) {
         vinylResolver = new VinylResolverAddon(
             dlNam, QDir(instanceAppData).filePath(QStringLiteral("extensions/yt-dlp")),
@@ -2149,8 +2168,8 @@ int main(int argc, char *argv[]) {
             return vinylResolver ? vinylResolver->archivePath() : QString();
         });
     }
-    auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
 #endif
+    auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
     auto *accountRuntime = new AccountRuntime(&backendServices);
 #ifdef COLOSSEUM_RATINGS_REVIEWS_TESTING
     std::unique_ptr<ProfilePreferencesStore> ratingsReviewsFixturePreferences;
@@ -2461,9 +2480,9 @@ int main(int argc, char *argv[]) {
     const bool showDockCameraByDefault = qEnvironmentVariableIsSet("COLOSSEUM_DEV")
         || qEnvironmentVariableIntValue("COLOSSEUM_DEV_DOCK_CAMERA") == 1;
     engine.rootContext()->setContextProperty(QStringLiteral("DockScreenshot"),
-        new DockScreenshot(showDockCameraByDefault, &engine));
+        new DockScreenshot(showDockCameraByDefault, &app));
     engine.rootContext()->setContextProperty(QStringLiteral("DockVideoRecorder"),
-        new DockVideoRecorder(&engine));
+        new DockVideoRecorder(&app));
 #endif
     // KeyboardSpatialNavigator's focus seams walk the whole item tree and re-run on every
     // child/focus/geometry change; only an automation session driving the app reads them.
@@ -2481,6 +2500,9 @@ int main(int argc, char *argv[]) {
     if (scrollProbeEnabled)
         app.installEventFilter(&scrollProbe);
     engine.rootContext()->setContextProperty(QStringLiteral("ScrollProbeEnabled"), scrollProbeEnabled);
+    auto *runtimeDiary = new RuntimeCaptureObserver(&app);
+    app.installEventFilter(runtimeDiary);
+    engine.rootContext()->setContextProperty(QStringLiteral("RuntimeDiary"),runtimeDiary);
     GuiStallProbeBridge guiStallProbe(&app);
     engine.rootContext()->setContextProperty(QStringLiteral("GuiStallProbe"), &guiStallProbe);
     engine.rootContext()->setContextProperty(QStringLiteral("CatalogueTraceEnabled"),
@@ -2528,11 +2550,12 @@ int main(int argc, char *argv[]) {
         engine.rootContext()->setContextProperty(QStringLiteral("FeriaAccount"), feriaAccount);
     };
 #endif
-#if !defined(Q_OS_ANDROID)
     engine.rootContext()->setContextProperty(QStringLiteral("VinylLocalSource"), vinylLocalSource);
     engine.rootContext()->setContextProperty(QStringLiteral("VinylCatalogueSource"), vinylCatalogueSource);
     vinylCatalogueSource->setArtworkNetworkManager(engine.networkAccessManager());
+#ifndef Q_OS_ANDROID
     vinylCatalogueSource->setTorrentProvider(new VinylTorrentProvider(engine.networkAccessManager(),stream,&backendServices));
+#endif
     vinylCatalogueSource->setDownloadedMusicResolver([download, accountRuntime](const QString &videoId) {
         return download->musicResource(accountRuntime->profileStores()->activeProfile().profileId(), videoId);
     });
@@ -2578,8 +2601,10 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("VinylResolverAddon"), vinylResolver);
     engine.rootContext()->setContextProperty(QStringLiteral("VinylLiveEnabled"),
         Colosseum::vinylLiveEnabled());
+#ifndef Q_OS_ANDROID
     engine.rootContext()->setContextProperty(QStringLiteral("FeriaLiveEnabled"),
         Colosseum::feriaLiveEnabled());
+#endif
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::profileDeactivationRequested,
                      vinylLocalSource, &VinylLocalSource::checkpointRequested);
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesAboutToChange,
@@ -2592,9 +2617,7 @@ int main(int argc, char *argv[]) {
                      vinylProvider, &VinylProvider::profileLeaving);
     QObject::connect(accountRuntime->profileStores(), &ProfileStoreRuntime::storesChanged,
                      vinylProvider, &VinylProvider::profileEntered);
-#else
-    engine.rootContext()->setContextProperty(QStringLiteral("VinylLiveEnabled"), false);
-#endif
+
     engine.load(QUrl::fromLocalFile(qmlPath));
     if (engine.rootObjects().isEmpty())
         return -1;

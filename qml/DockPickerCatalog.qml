@@ -21,13 +21,14 @@ Item {
     property bool theatreLoading: false
     property int theatreGeneration: 0
     property int refreshStep: 0
+    property var vinylSourceOverride: null
 
     readonly property var manga: typeof MalCatalog !== "undefined" ? MalCatalog : null
     readonly property var comics: typeof ComicsCatalog !== "undefined" ? ComicsCatalog : null
     readonly property var biblio: typeof BiblioCatalog !== "undefined" ? BiblioCatalog : null
     // This week's song chart from Vinyl (the Discover "This week" list), top five.
-    readonly property var vinylSource: typeof VinylProvider !== "undefined"
-        && typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled ? VinylProvider : null
+    readonly property var vinylSource: vinylSourceOverride || (typeof VinylProvider !== "undefined"
+        && typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled ? VinylProvider : null)
     property var songRequest: null
     property var songItems: []
     property double songsRefreshedAt: 0
@@ -76,7 +77,7 @@ Item {
     }
     function updateSongs() {
         if (!active || !vinylSource || songRequest || Date.now() - songsRefreshedAt < 300000) return
-        const id = vinylSource.request("dock-songs", "browseCatalogue", "songs",
+        const id = vinylSource.requestPayload("dock-songs", "browseCatalogue", "songs",
             { catalogueSource: "vinyl", list: "chartWeek", genre: "all", cursor: {}, pageSize: 5 })
         if (id >= 0) songRequest = { id: id, stage: "list" }
     }
@@ -95,7 +96,7 @@ Item {
             publish("songs", items, item => songEntry(item))
             const missing = items.filter(item => !item.cover)
             if (missing.length) {
-                const artId = vinylSource.request("dock-songs", "resolveCatalogueArt", "kworb", { items: missing })
+                const artId = vinylSource.requestPayload("dock-song-art", "resolveCatalogueArt", "kworb", { items: missing })
                 if (artId >= 0) songRequest = { id: artId, stage: "art" }
             }
         } else if (!error && data && data.covers) {
@@ -110,7 +111,7 @@ Item {
         target: catalog.vinylSource
         ignoreUnknownSignals: true
         function onCompleted(lane, id, data, error) {
-            if (lane === "dock-songs") catalog.acceptSongs(id, data, error)
+            if (lane === "dock-songs" || lane === "dock-song-art") catalog.acceptSongs(id, data, error)
         }
     }
     function updateBooks() {
