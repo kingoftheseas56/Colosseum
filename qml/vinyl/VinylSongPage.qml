@@ -22,7 +22,8 @@ Item {
     readonly property bool videoShown: pageData.videoShown || directVideoLoading
     readonly property bool videoLoading: directVideoLoading || (pageData.videoBusy === true && !pageData.videoShown)
     property alias videoSurface: videoFrame
-    readonly property bool stackedReaders: width < 720
+    readonly property bool compactLandscape: titleBarHeight > 0 && width > height && height <= 480
+    readonly property bool stackedReaders: width < 720 && !compactLandscape
     readonly property real sideInset: Math.max(20, Math.min(54, width * 0.034))
     readonly property real sideGap: Math.max(18, Math.min(64, width * 0.034))
     property real titleBarHeight: 0
@@ -30,25 +31,31 @@ Item {
     property real contentBottomInset: 0
     readonly property real viewportHeight: Math.max(0, height - contentBottomInset)
     readonly property real headerBottom: titleBarHeight || backAction.y + backAction.height
+    readonly property real stageHeight: Math.max(0, viewportHeight - headerBottom)
+    readonly property bool artworkBesideMetadata: compactLandscape && (width < 720 || stageHeight < 140)
     readonly property real artworkTop: stackedReaders ? headerBottom + 18 : 4
     readonly property real readerToolsTop: Math.max(0, titleBarHeight - artworkTop)
     readonly property real centerColumnWidth: Math.max(96, Math.min(540,
-        stackedReaders ? width - 2 * sideInset : width * 0.36))
+        stackedReaders ? width - 2 * sideInset : width * (artworkBesideMetadata ? 0.45 : 0.36)))
     // Keep the full desktop room's existing cover budget. Compact hosts without
     // track actions previously reserved 38 px less, and keep that larger cover.
     readonly property real coverReserve: titleBarHeight > 0 || browseMode || songActions.downloadSupported
         || songActions.canToggleSaved || songActions.canAddToPlaylist ? 168 : 130
     // The title block under the cover must also fit between the header and the player.
-    readonly property real fitReserve: headerBottom + metadataGap + titleMetrics.height + 4 + 24
-    readonly property real centerWidth: Math.max(96, Math.min(centerColumnWidth,
-        stackedReaders ? viewportHeight * 0.38 : viewportHeight - Math.max(coverReserve, fitReserve)))
+    readonly property real metadataLineHeight: titleMetrics.height + songMetadata.spacing + songByline.height
+    readonly property real fitReserve: headerBottom + metadataGap + metadataLineHeight
+    readonly property real centerWidth: artworkBesideMetadata ? Math.max(0, Math.min(84, stageHeight - 12))
+        : compactLandscape ? Math.max(0, Math.min(centerColumnWidth, viewportHeight - fitReserve))
+        : Math.max(96, Math.min(centerColumnWidth,
+            stackedReaders ? viewportHeight * 0.38 : viewportHeight - Math.max(coverReserve, fitReserve)))
     readonly property real cardHeight: centerWidth
     // The cover and the title block under it are centred together between the top
     // bar and the player; the viewport already ends above the player's gap.
     readonly property real stageBottom: viewportHeight
     readonly property real metadataGap: 10
     readonly property real coverTop: stackedReaders ? artworkTop
-        : headerBottom + Math.max(0, (stageBottom - headerBottom - cardHeight - metadataGap - songMetadata.implicitHeight) / 2)
+        : headerBottom + Math.max(0, (stageHeight - cardHeight
+            - (artworkBesideMetadata ? 0 : metadataGap + songMetadata.implicitHeight)) / 2)
     readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - titleBarHeight, width * 9 / 16))
     readonly property real readingTop: stackedReaders
         ? room.y + room.height + 46
@@ -175,7 +182,8 @@ Item {
         Item {
             id: poster
             objectName: "vinylSongPoster"
-            x: (root.width - width) / 2
+            x: root.artworkBesideMetadata && !root.videoShown ? (root.width - root.centerColumnWidth) / 2
+                : (root.width - width) / 2
             y: root.videoShown ? 0 : root.coverTop
             width: root.videoShown ? root.videoFrameHeight * 16 / 9
                 : root.cardHeight * (root.pageData.playingEdition.id === "mounamela" ? 0.667 : 1)
@@ -264,9 +272,12 @@ Item {
                 id: songMetadata
                 visible: !root.videoShown
                 objectName: "vinylSongMetadata"
-                x: (parent.width - width) / 2
-                y: parent.height + root.metadataGap
-                width: root.centerColumnWidth
+                x: root.artworkBesideMetadata ? parent.width + root.metadataGap : (parent.width - width) / 2
+                y: root.artworkBesideMetadata
+                    ? root.headerBottom - poster.y + Math.max(0, (root.stageHeight - implicitHeight) / 2)
+                    : parent.height + root.metadataGap
+                width: root.artworkBesideMetadata
+                    ? Math.max(0, root.centerColumnWidth - parent.width - root.metadataGap) : root.centerColumnWidth
                 spacing: 4
                 Text {
                     id: songTitleText
@@ -275,13 +286,12 @@ Item {
                     text: root.songTitle
                     color: theme.ink
                     font.family: theme.display
-                    font.pixelSize: root.stackedReaders ? 28 : 30
-                    // Two lines only when the block still fits above the player.
-                    maximumLineCount: root.stackedReaders || root.stageBottom - root.headerBottom - root.cardHeight
-                        - root.metadataGap - 2 * titleMetrics.height - 4 - 24 >= 0 ? 2 : 1
+                    font.pixelSize: root.compactLandscape ? 24 : root.stackedReaders ? 28 : 30
+                    maximumLineCount: root.stackedReaders || root.stageHeight >= root.metadataLineHeight
+                        + titleMetrics.height + (root.artworkBesideMetadata ? 0 : root.cardHeight + root.metadataGap) ? 2 : 1
                     elide: Text.ElideRight
                     wrapMode: Text.Wrap
-                    horizontalAlignment: Text.AlignHCenter
+                    horizontalAlignment: root.artworkBesideMetadata ? Text.AlignLeft : Text.AlignHCenter
                 }
                 FontMetrics {
                     id: titleMetrics
@@ -294,11 +304,12 @@ Item {
                     font.pixelSize: 14
                 }
                 Item {
+                    id: songByline
                     width: parent.width
                     height: Math.max(24, songIdentity.implicitHeight)
                     Row {
                         id: songIdentity
-                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.horizontalCenter: root.artworkBesideMetadata ? undefined : parent.horizontalCenter
                         spacing: 6
                         VinylArtistLinks {
                             id: songArtists

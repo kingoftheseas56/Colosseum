@@ -144,7 +144,7 @@ def _youtube_dl(kind, *, javascript_fallback=False, flat_search=False):
         raise ProviderError("Install yt-dlp to play music", "yt_dlp_required")
     runtimes = {}
     if javascript_fallback:
-        runtimes["quickjs"] = {"path": _resolver_runtime(Path(archive))}
+        runtimes["quickjs"] = {"path": os.environ.get("COLOSSEUM_VINYL_ANDROID_QJS") or _resolver_runtime(Path(archive))}
     if archive not in sys.path:
         sys.path.insert(0, archive)
     try:
@@ -5859,6 +5859,12 @@ def _wire_answer(raw):
 
 
 def main():
+    if os.environ.get("COLOSSEUM_VINYL_IPV4") == "1":
+        system_lookup = socket.getaddrinfo
+        def prefer_ipv4(*args, **kwargs):
+            addresses = system_lookup(*args, **kwargs)
+            return sorted(addresses, key=lambda item: item[0] != socket.AF_INET)
+        socket.getaddrinfo = prefer_ipv4
     raw = sys.stdin.buffer.read(1024 * 1024 + 1)
     sys.stdout.buffer.write(json.dumps(_wire_answer(raw), ensure_ascii=True).encode("utf-8"))
     sys.stdout.buffer.flush()

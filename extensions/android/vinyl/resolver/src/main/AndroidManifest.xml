@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:label="Vinyl yt-dlp" android:allowBackup="false">
+        <provider android:name=".TrackProvider" android:authorities="world.getcolosseum.vinyl.resolver" android:exported="true"/>
+    </application>
+</manifest>

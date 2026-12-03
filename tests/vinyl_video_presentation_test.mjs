@@ -12,16 +12,19 @@ const song=world.slice(world.indexOf('    VinylSongPage {'));
 const hud=world.slice(world.indexOf('    VinylPlayerBar {'));
 const pageY=expression(song,/id:song;x:0;y:([^;]+);width:/,'actual song y binding');
 const pageHeight=expression(song,/\n        height:([^\n]+)/,'actual song height binding');
+const playerInset=expression(song,/readonly property real playerInset: ([^\n]+)/,'actual player inset');
+const bottomInset=expression(song,/\n        contentBottomInset: ([^\n]+)/,'actual shared song bottom inset');
 const contentBottom=expression(world,/readonly property real contentBottom: ([\s\S]*?)\n    readonly property bool worldVisible:/,'actual body boundary');
 const opacity=expression(hud,/\n        opacity:([^\n]+)/,'actual HUD opacity');
 const controlsVisible=expression(song,/\n        videoControlsVisible: ([^\n]+)/,'actual page controls visibility');
 const timer=world.slice(world.indexOf('        id: videoHudTimer'));
 const timerRunning=expression(timer,/\n        running: ([\s\S]*?)\n        onTriggered:/,'actual idle timer policy');
 function fixture() {
-    const context={height:720,top:{y:0,height:100},bar:{y:598,visible:true},statusText:{text:''},
-        shellDockBottomExtent:0,theme:{margin:54},videoHudHover:{hovered:false},
+    const context={height:720,top:{y:0,height:100},bar:{y:598,songHeight:104,visible:true},
+        shellDockBottomExtent:0,playerBottomMargin:18,playerContentGap:14,fullWindowDetails:false,
+        slim:false,theme:{margin:54},videoHudHover:{hovered:false},
         videoHudTimer:{restarts:0,stops:0,restart(){this.restarts++},stop(){this.stops++}},
-        session:{paused:false,playingIndex:0,cancelBrowse(){},toggleVideo(){this.videoToggles=(this.videoToggles||0)+1}},
+        session:{paused:false,loaded:true,playingIndex:0,cancelBrowse(){},toggleVideo(){this.videoToggles=(this.videoToggles||0)+1}},
         Qt:{callLater(){}},
         videoDisplayed:true,videoFullscreen:false,videoHudVisible:false,visible:true,lifecycleActive:true,
         searchOpen:false,artistSearchOpen:false,page:'song',browsingSong:false,canEnterVinyl:true,
@@ -29,18 +32,22 @@ function fixture() {
     context.root=context;
     context.pushRoute=()=>{context.pushes=(context.pushes||0)+1};
     Object.defineProperty(context,'y',{get:()=>pageY.runInNewContext(context)});
+    Object.defineProperty(context,'playerInset',{get:()=>playerInset.runInNewContext(context)});
     Object.defineProperty(context,'contentBottom',{get:()=>contentBottom.runInNewContext(context)});
     context.showSong=method('showSong',context);
     return context;
 }
-test('normal video keeps the same body above the fixed HUD; fullscreen alone expands',()=>{
-    const c=fixture();c.videoDisplayed=false;
-    const cover={y:pageY.runInNewContext(c),height:pageHeight.runInNewContext(c)};
-    c.videoDisplayed=true;
-    assert.equal(pageY.runInNewContext(c),cover.y,'video retains the song origin');
-    assert.equal(pageHeight.runInNewContext(c),cover.height,'video retains the song body');
-    assert.ok(pageY.runInNewContext(c)+pageHeight.runInNewContext(c)<=c.bar.y-14);
-    c.videoFullscreen=true;assert.equal(pageY.runInNewContext(c),0);assert.equal(pageHeight.runInNewContext(c),c.height);
+test('ordinary song content clears the HUD in both layouts; fullscreen expands to the window',()=>{
+    for (const fullWindowDetails of [false, true]) {
+        const c=fixture();c.fullWindowDetails=fullWindowDetails;c.videoDisplayed=false;
+        const bodyBottom=()=>pageY.runInNewContext(c)+pageHeight.runInNewContext(c)-bottomInset.runInNewContext(c);
+        assert.equal(bodyBottom(),c.bar.y-14);
+        c.videoDisplayed=true;
+        assert.equal(bodyBottom(),c.bar.y-14);
+        c.videoFullscreen=true;
+        assert.equal(pageY.runInNewContext(c),0);
+        assert.equal(bodyBottom(),c.height);
+    }
 });
 test('normal video never arms idle hide, while explicit fullscreen does',()=>{
     const c=fixture(),reveal=method('revealVideoHud',c);

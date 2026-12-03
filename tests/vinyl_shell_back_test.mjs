@@ -8,6 +8,8 @@ assert.ok(body, 'Main shell escape dispatcher exists');
 const dispatch = new Function('win', 'worldStack', 'ShellBackPolicy', 'essentialInstallDialog', body[1]);
 let closed = 0;
 let calls = 0;
+let universeRestored = 0;
+let parkedUniverse = false;
 const vinyl = {
     page: 'song',
     goBack() {
@@ -28,26 +30,34 @@ const win = {
         pendingContinue = false;
         return canceled;
     },
-    restoreUniverseFromVinyl() { return false; },
+    restoreUniverseFromVinyl() {
+        if (!parkedUniverse) return false;
+        parkedUniverse = false;
+        universeRestored++;
+        return true;
+    },
     closeWorld: () => closed++
 };
 const world = { current: 'Vinyl' };
 const policy = { actionFor: () => 'world' };
-const run = () => dispatch(win, world, policy, {visible:false});
+const dispatchBack = () => dispatch(win, world, policy, {visible:false});
 pendingContinue = true;
-run();
+dispatchBack();
 assert.equal(pendingContinue, false);
 assert.equal(calls, 0, 'A pending Continue absorbs its Back before the world moves');
-run();
+dispatchBack();
 assert.equal(vinyl.page, 'album'); assert.equal(closed, 0);
-run(win, world, policy);
+dispatchBack();
 assert.equal(vinyl.page, 'library'); assert.equal(closed, 0);
-run(win, world, policy);
-assert.equal(closed, 1); assert.equal(calls, 3);
+parkedUniverse = true;
+dispatchBack();
+assert.equal(closed, 0); assert.equal(universeRestored, 1); assert.equal(calls, 3);
+dispatchBack();
+assert.equal(closed, 1); assert.equal(universeRestored, 1); assert.equal(calls, 4);
 world.current = 'Biblio';
-run(win, world, policy);
-assert.equal(closed, 2); assert.equal(calls, 3, 'Other worlds retain shell navigation');
+dispatchBack();
+assert.equal(closed, 2); assert.equal(calls, 4, 'Other worlds retain shell navigation');
 world.current = 'Vinyl'; win.vinylWorld = null;
-run(win, world, policy);
+dispatchBack();
 assert.equal(closed, 3, 'Pending world creation remains safe');
-console.log('PASS Vinyl shell Back: pending Continue, Song, Album, Library, other world, pending Loader (6 cases)');
+console.log('PASS Vinyl shell Back: pending Continue, Song, Album, Library, Universe, other world and pending Loader');

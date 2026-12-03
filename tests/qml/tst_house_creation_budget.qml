@@ -26,7 +26,7 @@ TestCase {
     }
     Component { id: batchFactory; Item { x: -1000 } }
     Component { id: cardFactory; Vinyl.VinylItemCard { width: 196; worldData: world } }
-    Component { id: rowFactory; Vinyl.VinylTrackRow { width: 600; pageData: playback } }
+    Component { id: rowFactory; House.VinylTrackRow { width: 600; pageData: playback } }
     Component { id: posterArtFactory; House.RoundedPosterImage { width: 196; height: 290 } }
     Component { id: posterFactory; House.CataloguePosterCard { width: 148; height: 275; visualProfile: "gallery" } }
 

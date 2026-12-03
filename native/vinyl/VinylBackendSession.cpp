@@ -7,7 +7,11 @@
 #include "FeedbackTastePersistence.h"
 #include "VinylRecommendationIdentity.h"
 #include "VinylPlaylist.h"
+#ifdef Q_OS_ANDROID
+#include "player/androidmedia3item.h"
+#else
 #include "player/mpvitem.h"
+#endif
 #include <QQuickItem>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -885,16 +889,48 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
     auto *item=m_parkedPlayer.data();
     m_parkedPlayer=nullptr;++m_parkSerial;
     if(!item){
-        item=new MpvItem(qobject_cast<QQuickItem *>(m_surface.data()));
+        item=new VinylPlayerItem(qobject_cast<QQuickItem *>(m_surface.data()));
         if(!item->parent())item->setParent(this);
-        item->setObjectName("vinylMpvPlayer");item->setSize({1,1});item->setVisible(false);
+#ifdef Q_OS_ANDROID
+        item->setObjectName("vinylMedia3Player");
+#else
+        item->setObjectName("vinylMpvPlayer");
+#endif
+        item->setSize({1,1});item->setVisible(false);
     }
     m_player=item;m_playerVideo=m_videoActive;
     attachVideoSurface();
     m_backend->seeks.bindWork(token);
     const auto generation=m_epoch;
     const auto serial=m_loadSerial;
-    connect(item,&MpvItem::nativePlaybackEvent,this,[this,item,token,generation,serial](
+    const auto loaded = [this, token](double duration) {
+        if(!m_backend->coordinator.engineLoaded(token).ok)return;
+        m_consecutiveUnavailable=0;
+        m_loaded=true;m_state="playing";m_videoBusy=false;m_preparedAudioActive=false;
+        m_startingExactVideo=false;
+        m_lastProgress=0;m_lastProgressMs=monotonicMs();
+        if(std::isfinite(duration)&&duration>0){m_duration=duration;m_backend->callbacks.durationObserved(token,duration);}
+        m_resume=std::clamp(m_resume,0.0,std::max(0.0,m_duration-0.1));
+        if(m_resume>0&&!m_backend->physicalSeek)m_backend->adapter.seek(qRound64(m_resume*1000));
+        if(m_resumeListeningFacts){m_resumeListeningFacts=false;beginListeningFacts();}
+        publishState();maybePrefetchVideo();
+    };
+#ifdef Q_OS_ANDROID
+    connect(item, &AndroidMedia3Item::fileLoaded, this, [this,item,token,generation,serial,loaded] {
+        if (m_player != item || m_epoch != generation || m_loadSerial != serial) return;
+        m_backend->entries.bind(serial,token);
+        loaded(item->duration());
+    });
+    connect(item, &AndroidMedia3Item::endFile, this, [this,item,token,serial](const QString &reason) {
+        if (m_player == item && m_loadSerial == serial && reason == "eof") naturalEnd(token);
+    });
+    connect(item, &AndroidMedia3Item::seekAcknowledged, this, [this,item,token,serial](double position) {
+        if (m_player != item || m_loadSerial != serial || !m_backend->physicalSeek) return;
+        m_backend->seeks.observeSeekStart(token);
+        observeSeekRestart(token,serial,position,monotonicMs());
+    });
+#else
+    connect(item,&MpvItem::nativePlaybackEvent,this,[this,item,token,generation,serial,loaded](
         const QString &kind,qint64 entry,double position,double duration,quint64 load,qint64 observedMs,quint64 observationSerial) {
         if(m_shutdown||!m_profileActive||m_player!=item||serial!=m_loadSerial||generation!=m_epoch||load!=item->playbackGeneration())return;
         if(kind=="loaded") {
@@ -918,16 +954,7 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
                     });return;
                 }
             }
-            if(!m_backend->coordinator.engineLoaded(token).ok)return;
-            m_consecutiveUnavailable=0;
-            m_loaded=true;m_state="playing";m_videoBusy=false;m_preparedAudioActive=false;
-            m_startingExactVideo=false;
-            m_lastProgress=0;m_lastProgressMs=monotonicMs();
-            if(std::isfinite(duration)&&duration>0){m_duration=duration;m_backend->callbacks.durationObserved(token,duration);}
-            m_resume=std::clamp(m_resume,0.0,std::max(0.0,m_duration-0.1));
-            if(m_resume>0&&!m_backend->physicalSeek)m_backend->adapter.seek(qRound64(m_resume*1000));
-            if(m_resumeListeningFacts){m_resumeListeningFacts=false;beginListeningFacts();}
-            publishState();maybePrefetchVideo();
+            loaded(duration);
         }else if(kind=="seek-start"||kind=="seek-loaded") {
             if(observationSerial>m_backend->seekObservationFence) {
                 m_backend->seekStartSerial=observationSerial;
@@ -966,7 +993,8 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
             if(!tryFallback("Torrent audio seek failed.",target))fail("The seek failed. Retry this track.");
         }
     });
-    connect(item,&MpvItem::positionChanged,this,[this,item,token,generation,serial] {
+#endif
+    connect(item,&VinylPlayerItem::positionChanged,this,[this,item,token,generation,serial] {
         if(m_player!=item||serial!=m_loadSerial||generation!=m_epoch||!m_loaded)return;
         const auto at=item->position();
         if(!m_paused&&m_backend->preparationPosition>=0&&at>m_backend->preparationPosition+0.05)
@@ -975,25 +1003,31 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
         m_backend->callbacks.positionObserved(token,at);
         emit positionChanged();
     });
-    connect(item,&MpvItem::durationChanged,this,[this,item,token,generation,serial] {
+    connect(item,&VinylPlayerItem::durationChanged,this,[this,item,token,generation,serial] {
         if(m_player!=item||serial!=m_loadSerial||generation!=m_epoch||!m_loaded||item->duration()<=0)return;
         m_duration=item->duration();m_backend->callbacks.durationObserved(token,m_duration);
         emit durationChanged();
     });
-    connect(item,&MpvItem::pauseChanged,this,[this,item,token,generation,serial] {
+    connect(item,&VinylPlayerItem::pauseChanged,this,[this,item,token,generation,serial] {
         if(m_player!=item||serial!=m_loadSerial||generation!=m_epoch||!m_loaded||m_state!="playing")return;
         if(m_backend->callbacks.pauseObserved(token,item->pause()).ok) {
             listeningPauseTransition(item->pause());
             m_paused=item->pause();publishState();
         }
     });
-    connect(item,&MpvItem::playbackError,this,[this,item,generation,serial](const QString &,const QString &) {
+    connect(item,&VinylPlayerItem::playbackError,this,[this,item,generation,serial](const QString &,const QString &) {
         if(m_player==item&&serial==m_loadSerial&&generation==m_epoch&&!retryPreparedAudio()&&!tryFallback("Torrent audio could not be decoded or played."))failTrack("The audio could not be decoded or played. Retry this track.");
     });
     QVariantMap fields;for(const auto &header:headers)fields.insert(header.name,header.value);
     // This first host adapter admits whole local files. Never silently discard a
     // future bounded source's start/end options and play the wrong album span.
     if(!options.isEmpty()){fail("This bounded source is not connected to the local player yet.");retirePlayer();return;}
+#ifdef Q_OS_ANDROID
+    item->setVolume(m_playerVolume);
+    item->setMute(m_playerMute);
+    item->setSpeed(m_playerSpeed);
+    item->loadVinylSource(resource,m_videoActive ? m_videoAudioUrl : QString(),fields,!m_paused);
+#else
     // mpv skips forward by reading when the jump fits its stream buffer. The
     // shared 32 MiB video setting can therefore read most of a song instead of
     // requesting its target range, and block on missing torrent pieces. Use
@@ -1016,6 +1050,7 @@ void VinylBackendSession::loadFileWithHeaders(const PlaybackWorkToken &token,con
             Qt::ConnectionType(Qt::QueuedConnection|Qt::SingleShotConnection));
         item->update();
     }else load();
+#endif
     QTimer::singleShot(15000,this,[this,item,generation,serial] {
         if(m_player==item&&serial==m_loadSerial&&generation==m_epoch&&!m_loaded&&!tryFallback("Torrent audio did not start in time."))failTrack("The audio did not start in time. Retry this track.");
     });
@@ -1025,7 +1060,11 @@ void VinylBackendSession::setPaused(const PlaybackWorkToken &,bool paused) {
     // mpv's observed pause value may still predate a queued pause command.
     // Always send the adapter's latest intent so rapid pause/resume cannot drop
     // the resume because the observer cache still reports "playing".
+#ifdef Q_OS_ANDROID
+    if(m_player)m_player->setPause(paused);
+#else
     if(m_player)m_player->setPropertyAsync(QStringLiteral("pause"),paused);
+#endif
 }
 bool VinylBackendSession::tryFallback(const QString &reason,std::optional<double> resume) {
     if(m_startingExactVideo)return false;
@@ -1060,11 +1099,17 @@ void VinylBackendSession::seekExact(const PlaybackSeekCommand &command,double) {
 void VinylBackendSession::dispatchSeek(const PlaybackSeekCommand &command) {
     if(!m_player)return;
     m_backend->physicalSeek=command;m_backend->earlySeekRestart.reset();m_backend->seekStartSerial=0;m_seekAccepted=false;
+#ifndef Q_OS_ANDROID
     m_backend->seekObservationFence=m_player->nativeObservationSerial();
+#endif
     const auto transform=m_backend->timeState.transformFor(command.workToken());
     if(!transform)return;
     const auto physical=transform->physicalPositionForTrack(command.targetMs());
+#ifdef Q_OS_ANDROID
+    if(physical)m_player->seekExact(*physical/1000.0);
+#else
     if(physical)m_player->seekExactTracked(*physical/1000.0,command.sequence());
+#endif
 }
 void VinylBackendSession::observeSeekRestart(const PlaybackWorkToken &token,qint64 entry,double position,qint64 observedMs) {
     auto work=m_backend->entries.tokenFor(entry);if(!work||*work!=token)return;

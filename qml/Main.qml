@@ -1789,7 +1789,7 @@ Window {
         { name: "Theatre",  source: "TheatreWorld.qml",  icon: "../assets/icons/projector-theatre.svg" },
         { name: "Tankoban", source: "TankobanWorld.qml", icon: "../assets/icons/comic-book.svg" },
         { name: "Biblio",   source: "BiblioWorld.qml",   icon: "../assets/icons/book-library.svg" }
-    ]
+    ].concat(androidHost && vinylEnabled ? [{ name: "Vinyl", source: "vinyl/VinylAppWorld.qml", icon: "../assets/icons/music.svg" }] : [])
     function worldSourceFor(medium) {
         if (medium === "Vinyl" && vinylEnabled) return "vinyl/VinylAppWorld.qml"
         for (var i = 0; i < win.worldDefinitions.length; ++i)
@@ -3414,7 +3414,7 @@ Window {
     property var pendingDockSong: null
     function playDockSong(item) {
         if (!item || !item.id || !vinylEnabled || !vinylProfileActive || typeof VinylProvider === "undefined") return
-        const id = VinylProvider.request("dock-song", "resolveCatalogueItem", item.id, { item: item })
+        const id = VinylProvider.requestPayload("dock-song", "resolveCatalogueItem", item.id, { item: item })
         win.pendingDockSong = id >= 0 ? { id: id, item: item } : null
     }
     Connections {
@@ -5971,6 +5971,7 @@ Window {
         wall: wall
         escapeCommand: escapeCommand
         fullWindowPageOpen: win.fullWindowPageOpen
+            || (worldStack.current === "Vinyl" && !!win.vinylWorld && win.vinylWorld.fullWindowSurface)
     }
 
     Loader {

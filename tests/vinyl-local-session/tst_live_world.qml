@@ -517,7 +517,7 @@ TestCase {
         world.session.shownEdition=world.session.normalize(album);
         world.page="album";wait(0);
         var page=item("vinylAlbumPage");
-        var names=["Play","Shuffle","Save","Queue"];
+        var names=["Play","AddToCollections","More"];
         for(var i=0;i<names.length;i++){
             var control=item("vinylAlbum"+names[i]);
             verify(control!==null && control.visible && control.enabled);
@@ -537,10 +537,18 @@ TestCase {
         world.session.playAlbum(album,0);wait(0);
         var edition=world.session.playingEditionId,disc=world.session.playingDisc;
         var index=world.session.playingIndex,count=world.session.queue.length;
-        var queueControl=item("vinylAlbumQueue");
-        var queueCenter=queueControl.mapToItem(page,queueControl.width/2,queueControl.height/2);
-        if(queueCenter.y>page.height-24){page.contentY+=queueCenter.y-page.height+24;wait(0);}
-        mouseClick(queueControl,queueControl.width/2,queueControl.height/2);wait(0);
+        var more = item("vinylAlbumMore");
+        var moreCenter = more.mapToItem(page, more.width / 2, more.height / 2);
+        if (moreCenter.y > page.height - 24) {
+            page.contentY += moreCenter.y - page.height + 24;
+            wait(0);
+        }
+        mouseClick(more);
+        var menu = findChild(page, "vinylAlbumMenu");
+        tryCompare(menu, "opened", true);
+        var queueControl = findChild(menu, "vinylAlbumQueue");
+        verify(queueControl.visible && queueControl.enabled);
+        mouseClick(queueControl);wait(0);
         compare(world.session.queue.length,count+1);
         compare(world.session.playingEditionId,edition);
         compare(world.session.playingDisc,disc);compare(world.session.playingIndex,index);
@@ -1011,6 +1019,58 @@ TestCase {
         seed(3);world.session.shownEdition=world.session.normalize(record(0));world.page="album";
         world.openAlbum("album-1");source.completed("browse",world.session.browseRequest,record(1),"");compare(world.session.shownAlbumId,"album-1");
         world.goBack();compare(world.session.shownAlbumId,"album-0");
+    }
+    function test_albumSourcesReturnFocusByInput() {
+        seed(1);
+        const actions = Qt.createQmlObject('import QtQuick; QtObject {'
+            + ' signal rowsReady(string handle, var rows); signal searchFinished(string handle, string error);'
+            + ' function startSearch(type, query) { return "fixture"; }'
+            + ' function cancelSearch(handle) {} }', world);
+        world.albumTorrentService = actions;
+        world.session.shownEdition = world.session.normalize(record(0));
+        world.page = "album";
+        const link = item("vinylAlbumTankorent");
+        tryCompare(link, "visible", true);
+        host.requestActivate();
+        tryCompare(host, "active", true);
+
+        item("vinylAlbumPage").forceActiveFocus();
+        verify(link.activate(Qt.MouseFocusReason));
+        tryCompare(world, "albumSourcesOpen", true);
+        const sheet = item("sourcesSheet");
+        tryVerify(() => !link.activeFocus);
+        sheet.hide();
+        tryCompare(item("vinylAlbumPage"), "activeFocus", true);
+        verify(!link.activeFocus);
+
+        link.forceActiveFocus(Qt.TabFocusReason);
+        keyClick(Qt.Key_Return);
+        tryCompare(world, "albumSourcesOpen", true);
+        tryVerify(() => !link.activeFocus);
+        sheet.hide();
+        tryCompare(link, "activeFocus", true);
+    }
+    function test_searchSongReplacesPlayingTrackAndKeepsSearchRoute() {
+        seed(2);
+        world.session.playAlbum(record(0), 0);
+        tryCompare(item("vinylBarTitle"), "text", "Song 0");
+        world.enterDiscoverSearch(true, false);
+        tryVerify(() => world.searchPage !== null);
+        world.searchPage.query = "Song 1";
+
+        world.searchPage.itemRequested({kind: "songs", record: record(1), trackIndex: 0});
+        compare(world.page, "song");
+        compare(world.searchOpen, false);
+        tryCompare(item("vinylSongPage"), "songTitle", "Song 1");
+        tryCompare(item("vinylBarTitle"), "text", "Song 1");
+        compare(world.session.playingTrack.id, "track-1");
+
+        const queueId = world.session.activeQueueRow.queueId;
+        verify(world.goBack());
+        tryVerify(() => world.searchPage !== null);
+        tryCompare(world.searchPage, "query", "Song 1");
+        world.searchPage.itemRequested({kind: "songs", record: record(1), trackIndex: 0});
+        compare(world.session.activeQueueRow.queueId, queueId, "Selecting the active recording does not restart it");
     }
     function test_playbackIdentityUnaffectedByBrowse(){
         seed(3);world.session.playAlbum(record(0),0);

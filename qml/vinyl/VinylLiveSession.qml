@@ -647,6 +647,7 @@ Item {
     function cancelTorrent() { backend.cancelTorrent(); }
     function selectYouTube() { backend.selectYouTube(); }
     function showNotes(index) { if(notes[index]) reading.showNotes(index); }
+    function retryAnnotations() { geniusService.retry(); }
     function selectNoteLine(index) { if(Number.isInteger(index) && index>=0 && index<lyrics.length) reading.showNotes(index); }
     function seekToLine(index) { var time=lyricService.seekTime(index);if(typeof time==="number" && isFinite(time))seek(time); }
     function noteWindow(index) {
