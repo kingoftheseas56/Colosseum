@@ -29,13 +29,22 @@ def load_json(path: Path) -> dict[str, Any]:
     return data
 
 
+def cmake_files(repo_root: Path) -> list[Path]:
+    """Every CMakeLists.txt under the source trees; tests are registered in many of them."""
+    found: list[Path] = []
+    for top in ("native", "tests", "server"):
+        for path in sorted((repo_root / top).rglob("CMakeLists.txt")):
+            parts = path.relative_to(repo_root).parts
+            if not any(part.startswith("build") or part == "node_modules" for part in parts):
+                found.append(path)
+    return found
+
+
 def cmake_inventory(repo_root: Path) -> tuple[set[str], dict[str, set[str]]]:
-    parts = []
     for rel in ("native/CMakeLists.txt", "tests/CMakeLists.txt"):
-        p = repo_root / rel
-        if not p.is_file():
+        if not (repo_root / rel).is_file():
             raise FileNotFoundError(rel)
-        parts.append(p.read_text(encoding="utf-8", errors="replace"))
+    parts = [p.read_text(encoding="utf-8", errors="replace") for p in cmake_files(repo_root)]
     text = "\n".join(parts)
     names = set(ADD_TEST_RE.findall(text))
     labels: dict[str, set[str]] = {}

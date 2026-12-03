@@ -41,10 +41,16 @@ def discover_scripts(root: Path) -> list[Path]:
 def discover_ctest_names(root: Path) -> list[str]:
     names: set[str] = set()
     pattern = re.compile(r"add_test\s*\(\s*NAME\s+([A-Za-z0-9_.:+-]+)", re.I)
-    for rel in ("tests/CMakeLists.txt", "native/CMakeLists.txt"):
-        path = root / rel
-        if not path.is_file():
-            continue
+    candidates = [
+        path
+        for top in ("tests", "native", "server")
+        for path in sorted((root / top).rglob("CMakeLists.txt"))
+        if not any(
+            part.startswith("build") or part == "node_modules"
+            for part in path.relative_to(root).parts
+        )
+    ]
+    for path in candidates:
         try:
             names.update(pattern.findall(path.read_text(encoding="utf-8", errors="replace")))
         except OSError:

@@ -316,7 +316,7 @@ def semantic_worktree_fingerprint(
         for normalized in paths:
             candidate = root / Path(normalized)
             content[normalized] = (
-                hashlib.sha256(candidate.read_bytes()).hexdigest()
+                hashlib.sha256(candidate.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
                 if candidate.is_file()
                 else None
             )

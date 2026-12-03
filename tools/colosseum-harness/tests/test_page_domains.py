@@ -26,7 +26,7 @@ class PageDomainsTest(unittest.TestCase):
 
     def test_page_inventory_and_live_references(self) -> None:
         pages = [item for item in self.doc["domains"] if item.get("kind") == "page"]
-        self.assertEqual(len(pages), 59)  # 57 inventory rows plus five native-by-design groups, minus Feria (2) and the retired Ratings page (2026-09-28).
+        self.assertEqual(len(pages), 85)  # 2026-12-03 refresh added 26 pages; before it: 57 inventory rows plus five native-by-design groups, minus Feria (2) and the retired Ratings page (2026-09-28).
         for domain in pages:
             with self.subTest(domain=domain["id"]):
                 self.assertTrue(domain["qml_files"])
