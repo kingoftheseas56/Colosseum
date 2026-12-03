@@ -56,6 +56,8 @@ private:
     QString m_error;
     QByteArray m_progress;
     quintptr m_window = 0;
+    quintptr m_compositionKeeper = 0;  // see keepComposition() in the .cpp
+    void keepComposition(bool keep);
     bool m_hasFrames = false;
     bool m_saved = false;
 };

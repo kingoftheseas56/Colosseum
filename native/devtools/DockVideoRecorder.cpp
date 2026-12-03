@@ -74,6 +74,7 @@ DockVideoRecorder::~DockVideoRecorder()
     }
     m_audioThread.quit();
     m_audioThread.wait();
+    keepComposition(false);
 }
 
 void DockVideoRecorder::setShowOnDock(bool show)
@@ -90,7 +91,52 @@ void DockVideoRecorder::setShowOnDock(bool show)
 void DockVideoRecorder::setState(State state)
 {
     m_state = state;
+    keepComposition(state == Starting || state == Recording || state == Stopping);
     emit stateChanged();
+}
+
+// A window that exactly covers its monitor (Colosseum full screen on a 1280x720 laptop) is
+// presented by Windows directly, bypassing desktop composition. Windows Graphics Capture then
+// receives no frames, so recording never starts, and the system pointer stops being drawn
+// (diagnosed 2026-12-03: 1 of 8 full-screen starts vs 3 of 3 with any window on top).
+// While recording, a 2x2 nearly transparent, click-through, non-activating top-most window
+// sits in the monitor's corner; its presence keeps composition on. It is not part of the
+// captured Colosseum window and never takes focus or input.
+void DockVideoRecorder::keepComposition(bool keep)
+{
+    if (!keep) {
+        if (m_compositionKeeper) {
+            DestroyWindow(reinterpret_cast<HWND>(m_compositionKeeper));
+            m_compositionKeeper = 0;
+        }
+        return;
+    }
+    if (m_compositionKeeper || !m_window)
+        return;
+    static const wchar_t *className = L"ColosseumRecorderCompositionKeeper";
+    static const bool registered = [] {
+        WNDCLASSW cls = {};
+        cls.lpfnWndProc = DefWindowProcW;
+        cls.hInstance = GetModuleHandleW(nullptr);
+        cls.lpszClassName = className;
+        return RegisterClassW(&cls) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
+    }();
+    if (!registered)
+        return;
+    MONITORINFO monitor = {};
+    monitor.cbSize = sizeof(monitor);
+    const HMONITOR handle = MonitorFromWindow(reinterpret_cast<HWND>(m_window), MONITOR_DEFAULTTONEAREST);
+    if (!GetMonitorInfoW(handle, &monitor))
+        return;
+    const HWND keeper = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        className, L"", WS_POPUP, monitor.rcMonitor.left, monitor.rcMonitor.top, 2, 2,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!keeper)
+        return;
+    SetLayeredWindowAttributes(keeper, 0, 3, LWA_ALPHA);
+    ShowWindow(keeper, SW_SHOWNOACTIVATE);
+    m_compositionKeeper = reinterpret_cast<quintptr>(keeper);
 }
 
 void DockVideoRecorder::toggle(QQuickWindow *window)
