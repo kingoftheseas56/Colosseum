@@ -1146,7 +1146,10 @@ Window {
         bookReturnSnapshot = null
         searchLayer.active = false
         worldSearchLayer.active = false
-        if (!keepParkedUniverse) universeLayer.active = false
+        if (!keepParkedUniverse) {
+            universeOpening.cancel()
+            universeLayer.active = false
+        }
         onePieceArcLayer.active = false
         locgPublisherLayer.active = false
         comicIndexLayer.active = false
@@ -1423,7 +1426,7 @@ Window {
                     && universeLayer.extensionId === "com.colosseum.universe.onepiece"
                     && universeLayer.item
                     && universeLayer.item.atlasTransientOpen === true,
-            universeActive: universeLayer.active && !universeLayer.parkedForVinyl,
+            universeActive: universeOpening.active || (universeLayer.active && !universeLayer.parkedForVinyl),
             searchActive: searchLayer.active,
             worldSearchActive: worldSearchLayer.active || (worldStack.current === "Vinyl" && win.vinylWorld && win.vinylWorld.searchOpen),
             comicSeriesActive: comicSeriesLayer.active,
@@ -1832,6 +1835,7 @@ Window {
         // These worlds are not available in this release, including through indirect callers.
         var requestedWorld = String(medium || "").trim().toLowerCase()
         if (requestedWorld === "home" || requestedWorld === "universes") {
+            universeOpening.cancel()
             universeLayer.active = false
             win.showHome()
             if (requestedWorld === "universes")
@@ -3241,7 +3245,8 @@ Window {
     // for the header band before the payload lands.
     // One renderer for every universe. The per-category dispatcher is gone: it existed to
     // pick between bespoke per-IP pages, and those are being deleted (next task).
-    function openUniverse(extensionId, name, plain, pickerIntent) {
+    function openUniverse(extensionId, name, plain, pickerIntent, openingTicket) {
+        if (!openingTicket && universeOpening.active) win.cancelUniverseOpening()
         universeLayer.returnToExtensions = false
         const pickerReturn = win.prepareDockPickDetail(universeLayer, pickerIntent)
         if (!extensionId) return
@@ -3279,12 +3284,38 @@ Window {
     // openArchivedUniverse; only an entry with no page falls back to the extension route —
     // an installed One Piece carries both, and its story-grid page wins over the payload
     // route (a payload-less Cosmere still lands on its Tribute).
-    function openRosterUniverse(entry, pickerIntent) {
-        if (!entry) return
-        if (entry.page)
-            win.openArchivedUniverse(entry.name, entry.page, pickerIntent)
-        else
-            win.openUniverse(entry.extensionId, entry.name, UniverseApi.fileFor(entry.extensionId).length > 0, pickerIntent)
+    function openRosterUniverse(entry, pickerIntent, origin, spine) {
+        if (!entry || !entry.name) return
+        const plain = !entry.page && !!entry.extensionId && UniverseApi.fileFor(entry.extensionId).length > 0
+        if (!entry.page && !plain) {
+            win.openUniverse(entry.extensionId, entry.name, false, pickerIntent)
+            if (universeLayer.active && origin) universeLayer.homeReturnFocus = origin
+            return
+        }
+        const returnFocus = origin || universeLayer.homeReturnFocus || universeOpening.origin
+        const key = entry.name + "|" + (entry.page || entry.extensionId)
+        const pick = pickerIntent ? { intent: pickerIntent, previous: win.snapshotDockPickDetail(universeLayer) } : null
+        if (universeLayer.openingTicket && universeOpening.routeKey !== key)
+            universeLayer.active = false
+        universeOpening.begin(entry.name, key, spine || null, returnFocus, ticket => {
+            universeLayer.active = false
+            universeLayer.openingTicket = ticket
+            if (entry.page)
+                win.openArchivedUniverse(entry.name, entry.page, pickerIntent)
+            else
+                win.openUniverse(entry.extensionId, entry.name, plain, pickerIntent, ticket)
+            universeLayer.homeReturnFocus = returnFocus
+            if (pick && universeLayer.active) win.attachDockPickDetail(universeLayer, pick, true)
+            if (!universeLayer.active) {
+                universeLayer.openingTicket = 0
+                universeOpening.fail(ticket)
+            }
+        }, pick)
+    }
+
+    function cancelUniverseOpening() {
+        universeOpening.cancel()
+        if (universeLayer.openingTicket) universeLayer.active = false
     }
     // The Tribute gallery opens the hand-made art page.
     function openTribute(entry, pickerIntent) {
@@ -3297,17 +3328,24 @@ Window {
         // same rule as the Universes world's roster: an anime universe (curated manga)
         // opens its shelves page; a curated sagaGrid opens the story grid
         if (cfg && cfg.category && !UniverseCanon.isTributeOnly(cfg.name))
-            win.openArchivedUniverse(cfg.name, cfg.standardPage || ((cfg.shelves || cfg.manga) ? "shelves" : (cfg.sagaGrid ? "saga" : cfg.category)))
+            win.openRosterUniverse({ name: cfg.name,
+                page: cfg.standardPage || ((cfg.shelves || cfg.manga) ? "shelves" : (cfg.sagaGrid ? "saga" : cfg.category)) })
     }
-    function openHomeUniverse(entry, origin, tribute) {
-        if (tribute) win.openTribute(entry)
-        else win.openRosterUniverse(entry)
+    function openHomeUniverse(entry, origin, tribute, spine) {
+        if (!tribute) {
+            win.openRosterUniverse(entry, undefined, origin, spine)
+            return
+        }
+        win.openTribute(entry)
         if (universeLayer.active) universeLayer.homeReturnFocus = origin
     }
     function closeUniverse() {
-        const origin = universeLayer.homeReturnFocus
+        const origin = universeOpening.origin || universeLayer.homeReturnFocus
+        const openingPick = universeOpening.pickerReturn
+        universeOpening.cancel()
         const returnToExtensions = universeLayer.returnToExtensions
-        const pick = win.takeDockPickDetail(universeLayer)
+        const detailPick = win.takeDockPickDetail(universeLayer)
+        const pick = openingPick || detailPick
         win.closeOnePieceArc()
         universeLayer.active = false
         win.finishDockPickDetail(universeLayer, pick)
@@ -5416,7 +5454,7 @@ Window {
                  && !feriaLayer.open && worldStack.current === "" && !collectionsPanel.showing
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: win.wideWorldNavigationLeftInset
-        enabled: !universeLayer.active || universeLayer.parkedForVinyl
+        enabled: !universeLayer.active || universeLayer.parkedForVinyl || universeOpening.active
         onVisibleChanged: if (visible) win.armHomeWidgets()
         y: topbar.y + topbar.height + 10
         height: Math.max(0, win.height - y)
@@ -5555,7 +5593,11 @@ Window {
                 backdrop: wall
                 androidHost: win.androidHost
                 installed: win.installedUniverses
-                onUniverseRequested: (entry, origin) => win.openHomeUniverse(entry, origin, false)
+                openingSpine: universeOpening.active ? universeOpening.spine : null
+                openingFailed: universeOpening.failed
+                onCurrentTabChanged: if (currentTab !== "universes" && universeOpening.origin)
+                    win.cancelUniverseOpening()
+                onUniverseRequested: (entry, origin, spine) => win.openHomeUniverse(entry, origin, false, spine)
                 onTributeRequested: (entry, origin) => win.openHomeUniverse(entry, origin, true)
                 onUniverseRequestFormRequested: invoker => win.openFeedback(invoker)
                 onRevealRequested: item => page.revealFocusedItem(item)
@@ -6951,6 +6993,24 @@ Window {
         }
     }
 
+    UniverseOpenTransition {
+        id: universeOpening
+        parent: dockScene
+    }
+    UniverseOpeningIndicator {
+        objectName: "universeOpeningFallback"
+        parent: dockScene
+        z: 53
+        visible: universeOpening.active && !universeOpening.inline
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: topbar.y + topbar.height + 24
+        width: Math.min(parent.width - 36, 320)
+        height: 36
+        universeName: universeOpening.universeName
+        failed: universeOpening.failed
+        reducedMotion: win.reducedMotion
+    }
+
     // ---- Universes: extension-backed bespoke pages + generic fallback ----
     Loader {
         id: universeLayer
@@ -6962,6 +7022,7 @@ Window {
         // Native pages take their Universe name at construction, so they show only once ready.
         readonly property bool nativePage: templatePage === "wizarding" || templatePage === "animeUniverse"
         visible: active && !parkedForVinyl && (!nativePage || status === Loader.Ready)
+            && (!openingTicket || (openingTicket === universeOpening.ticket && (!plain || !!item?.payload)))
         readonly property bool endCreditsVisible: visible && status === Loader.Ready && !!item
             && item["endCreditsVisible"] === true
             && !collectionsPanel.showing && !theatreSeriesLayer.visible && !bookLayer.visible
@@ -6975,14 +7036,20 @@ Window {
         property bool parkedForVinyl: false
         property string vinylOrigin: ""
         property Item homeReturnFocus: null
+        property int openingTicket: 0
         onActiveChanged: if (!active) {
+            if (openingTicket) universeOpening.cancel(openingTicket)
+            openingTicket = 0
             dockPickReturn = null
             returnToExtensions = false
             homeReturnFocus = null
             if (parkedForVinyl && win.vinylWorld) win.vinylWorld.externalDetailReturnDepth = -1
             parkedForVinyl = false
         }
-        onStatusChanged: if (status === Loader.Error) dockPickReturn = null
+        onStatusChanged: if (status === Loader.Error) {
+            dockPickReturn = null
+            if (openingTicket) universeOpening.fail(openingTicket)
+        }
         asynchronous: true
         property string extensionId: ""
         property string universeName: ""
@@ -7022,7 +7089,26 @@ Window {
             if (status === Loader.Ready && item) item.universeName = universeName
             else loadRoute()
         }
+        Connections {
+            target: universeLayer.status === Loader.Ready && universeLayer.plain ? universeLayer.item : null
+            function onPayloadSettledChanged() {
+                if (!universeLayer.openingTicket || !universeLayer.item?.payloadSettled) return
+                if (!universeLayer.item.payload) {
+                    universeOpening.fail(universeLayer.openingTicket)
+                    return
+                }
+                universeOpening.finish(universeLayer.openingTicket)
+                universeLayer.openingTicket = 0
+                if (!accountHost.visible && !taskbar.pickerShown && universeLayer.item.takeKeyboardFocus)
+                    Qt.callLater(universeLayer.item.takeKeyboardFocus)
+            }
+        }
         onLoaded: {
+            if (openingTicket && openingTicket !== universeOpening.ticket) return
+            if (openingTicket && !plain) {
+                universeOpening.finish(openingTicket)
+                openingTicket = 0
+            }
             if (win.androidHost)
                 phoneShell.attachHostedItem(item)
             if (universeLayer.templatePage.length) {
@@ -7083,7 +7169,7 @@ Window {
             // Normal user navigation never opens a universe through the onboarding cover.
             if (accountHost.visible)
                 accountHost.focusReturnItem = item
-            else if (!taskbar.pickerShown && item.takeKeyboardFocus)
+            else if (!openingTicket && !taskbar.pickerShown && item.takeKeyboardFocus)
                 Qt.callLater(item.takeKeyboardFocus)
             // Works open ABOVE this overlay — series/theatre/western are z:53 (> this layer's 52),
             // book is z:53 — so a clicked work paints on top and the overlay stays loaded beneath.

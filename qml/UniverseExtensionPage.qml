@@ -57,6 +57,7 @@ Item {
     Keys.onReleased: (event) => pageKeyboardScroll.handleRelease(event)
 
     property var payload: null
+    property bool payloadSettled: false
     // No `Component.onCompleted: reload()`. Setting `extensionId` at construction — the only
     // way this page is ever opened — already fires onExtensionIdChanged, so the pair issued
     // TWO loads per open. Harmless while the payload is a cached local file; two in-flight
@@ -66,8 +67,14 @@ Item {
     function reload() {
         // A shorter universe must not open mid-page: contentY survives the swap otherwise.
         page.contentY = 0
-        if (!root.extensionId) { root.payload = null; return }
-        UniverseApi.load(root.extensionId, function (p) { root.payload = p })
+        const requested = root.extensionId
+        root.payloadSettled = false
+        if (!requested) { root.payload = null; return }
+        UniverseApi.load(requested, function (p) {
+            if (root.extensionId !== requested) return
+            root.payload = p
+            root.payloadSettled = true
+        })
     }
 
     readonly property string banner: (root.payload && root.payload.background) || ""

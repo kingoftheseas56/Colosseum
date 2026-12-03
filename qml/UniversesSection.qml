@@ -16,7 +16,10 @@ Column {
     property string currentTab: "universes"
     property int spineHeight: 80
 
-    signal universeRequested(var entry, Item origin)
+    property Item openingSpine: null
+    property bool openingFailed: false
+
+    signal universeRequested(var entry, Item origin, Item spine)
     signal universeRequestFormRequested(Item invoker)
     signal tributeRequested(var entry, Item origin)
     signal revealRequested(Item item)
@@ -188,10 +191,10 @@ Column {
             const tribute = universes.tributes[i]
             for (let r = 0; r < universes.roster.length; ++r)
                 if (universes.roster[r].extensionId === tribute.extensionId) {
-                    universes.universeRequested(universes.roster[r], tributeCarousel)
+                    universes.universeRequested(universes.roster[r], tributeCarousel, null)
                     return
                 }
-            universes.universeRequested(tribute, tributeCarousel)
+            universes.universeRequested(tribute, tributeCarousel, null)
         }
     }
 
@@ -263,7 +266,8 @@ Column {
         width: Math.min(parent.width, 560)
         anchors.horizontalCenter: parent.horizontalCenter
         placeholderText: qsTr("Search universes")
-        onAccepted: if (universes.shown.length) universes.universeRequested(universes.shown[0], hallSearch)
+        onAccepted: if (universes.shown.length)
+            universes.universeRequested(universes.shown[0], hallSearch, ledgerRepeater.itemAt(0))
         Keys.onUpPressed: (event) => {
             event.accepted = tributeCarousel.visible
             if (event.accepted) {
@@ -358,6 +362,11 @@ Column {
                     artActive: bar.artLayoutReady && ledgerSurface.visible && universes.viewportHeight > 0
                                && bar.artTop + bar.height >= universes.viewportContentY - bar.height - pile.spacing
                                && bar.artTop <= universes.viewportContentY + universes.viewportHeight + bar.height + pile.spacing
+                    inOpeningViewport: ledgerSurface.visible && universes.viewportHeight > 0
+                        && bar.artTop + bar.height - 24 >= universes.viewportContentY
+                        && bar.artTop + bar.height <= universes.viewportContentY + universes.viewportHeight
+                    opening: universes.openingSpine === bar
+                    openingFailed: universes.openingFailed
                     keyboardSelected: pile.activeFocus && pile.currentIndex === bar.index
                     highlighted: universes.hovered >= 0 ? universes.hovered === bar.index : bar.keyboardSelected
                     onHoverEntered: if (!universes.walking && !ledgerNav.keyboardRecentlyMoved)
@@ -365,7 +374,7 @@ Column {
                     onHoverExited: if (universes.hovered === bar.index) universes.hovered = -1
                     onActivated: {
                         pile.currentIndex = bar.index
-                        universes.universeRequested(bar.modelData, pile)
+                        universes.universeRequested(bar.modelData, pile, bar)
                     }
                 }
             }
@@ -401,7 +410,7 @@ Column {
                 }
                 onActivated: (index) => {
                     if (index >= 0 && index < universes.shown.length)
-                        universes.universeRequested(universes.shown[index], pile)
+                        universes.universeRequested(universes.shown[index], pile, ledgerRepeater.itemAt(index))
                 }
             }
         }

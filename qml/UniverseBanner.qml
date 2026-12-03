@@ -11,6 +11,9 @@ Item {
     property color baseColor: "#14161d"
     property string spine: ""
     property bool artActive: true
+    property bool inOpeningViewport: false
+    property bool opening: false
+    property bool openingFailed: false
     property bool artRequested: false
     onArtActiveChanged: if (artActive) artRequested = true
     Component.onCompleted: if (artActive) artRequested = true
@@ -21,6 +24,8 @@ Item {
                                        ? HallArtwork.urls(spine, typeof Content !== "undefined" ? Content : null)
                                        : ({})
     readonly property bool spineArtReady: spineArt.status === Loader.Ready && spineArt.item.ready
+    readonly property bool openingArtworkInView: inOpeningViewport
+        && (spineArtReady || ledgerArt.status === Image.Ready)
     Accessible.role: Accessible.Button
     Accessible.name: String(entry.name || "")
     Accessible.onPressAction: if (bar.enabled && bar.visible) bar.activated()
@@ -61,6 +66,7 @@ Item {
 
         // the world's art, washed dark so the type carries the bar
         Image {
+            id: ledgerArt
             objectName: "universeLedgerArt"
             anchors.fill: parent
             property string readySource: ""
@@ -228,6 +234,16 @@ Item {
         onEntered: bar.hoverEntered()
         onExited: bar.hoverExited()
         onClicked: bar.activated()
+    }
+
+    UniverseOpeningIndicator {
+        objectName: "universeOpeningSpineIndicator"
+        anchors.fill: parent
+        visible: bar.opening && bar.openingArtworkInView
+        universeName: String(bar.entry.name || "")
+        failed: bar.openingFailed
+        reducedMotion: bar.reducedMotion
+        onSpine: true
     }
 
     FocusRing {

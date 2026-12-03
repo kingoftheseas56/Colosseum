@@ -32,12 +32,12 @@ Item {
             verify(tributeRoute !== null, "The Universes carousel has a tribute route")
             verify(/win\.openUniverse\(entry\.extensionId, entry\.name, false, pickerIntent\)/.test(tributeRoute[1]),
                    "Tributes open the bespoke page with plain=false")
-            const openRoute = /function openUniverse\(extensionId, name, plain, pickerIntent\)\s*\{([\s\S]*?)\n    \}/.exec(mainSource)
+            const openRoute = /function openUniverse\(extensionId, name, plain, pickerIntent(?:,\s*\w+)?\)\s*\{([\s\S]*?)\n    \}/.exec(mainSource)
             verify(openRoute !== null
                    && /universeLayer\.plain\s*=\s*plain\s*===\s*true/.test(openRoute[1])
                    && /universeLayer\.templatePage\s*=\s*""/.test(openRoute[1]),
                    "The Tribute flag selects the bespoke route")
-            const rosterRoute = /function openRosterUniverse\(entry, pickerIntent\)\s*\{([\s\S]*?)\n    \}/.exec(mainSource)
+            const rosterRoute = /function openRosterUniverse\(entry, pickerIntent(?:,\s*\w+)*\)\s*\{([\s\S]*?)\n    \}/.exec(mainSource)
             verify(rosterRoute !== null, "The structured roster has a separate route")
             verify(/if\s*\(entry\.page\)\s*win\.openArchivedUniverse\(entry\.name,\s*entry\.page,\s*pickerIntent\)/.test(rosterRoute[1]),
                    "A curated One Piece page opens through the structured template route")
