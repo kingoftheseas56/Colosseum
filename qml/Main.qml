@@ -593,7 +593,7 @@ Window {
             }
             auxiliaryFontsReady = true
             postFrameStartupWork.start()
-            win.armHomeIntroWidgets()
+            win.armHomeWidgets()
             win.armHomeContinueRail()
         }
     }
@@ -626,33 +626,15 @@ Window {
         startupIdleWorkArmed = true
         startupIdleGate.start()
     }
-    // The Home intro board is below the first viewport and each widget owns its own
-    // catalogue requests/poster delegates. Keep their object trees out of Main.qml's
-    // pre-first-frame critical path, then instantiate them asynchronously once the
-    // shell has had a chance to present and accept input.
-    property bool homeIntroWidgetsLoaded: false
-    property int homeIntroWidgetCursor: 0
-    property var homeIntroPendingLoader: null
-    function homeIntroWidgetEntries() {
-        const widgets = [
-            { loader: homeBookshelfLoader, source: "Bookshelf.qml" },
-            { loader: homeTheatreStripLoader, source: "TheatreStrip.qml" },
-            { loader: homeReadingDeskLoader, source: "ReadingDesk.qml" }
-        ]
-        if (win.vinylEnabled)
-            widgets.push({ loader: homeVinylWidgetLoader, source: "vinyl/VinylHomeWidget.qml" })
-        return widgets
-    }
+    property bool homeWidgetsArmed: false
     Timer {
-        id: homeIntroWidgetsTimer
+        id: homeWidgetsTimer
         interval: 850
-        repeat: false
-        onTriggered: win.loadHomeIntroWidgets()
+        onTriggered: if (page.visible) win.homeWidgetsArmed = true
     }
-    function armHomeIntroWidgets() {
-        if (homeIntroWidgetsLoaded || homeIntroPendingLoader) return
-        if (boot.visible || worldStack.current !== "" || win.immersiveSurfaceOpen) return
-        homeIntroWidgetsTimer.start()
+    function armHomeWidgets() {
+        if (!homeWidgetsArmed && !homeWidgetsTimer.running && !boot.visible && page.visible)
+            homeWidgetsTimer.start()
     }
 
     // Continue is the only Home rail that queries the Progress store while its delegates are
@@ -681,34 +663,6 @@ Window {
         }
         homeContinueRailLoader.sourceComponent = homeContinueRailComponent
         homeContinueRailLoader.active = true
-    }
-    function loadHomeIntroWidgets() {
-        if (homeIntroWidgetsLoaded || homeIntroPendingLoader) return
-        if (worldStack.current !== "" || win.immersiveSurfaceOpen) return
-        const widgets = win.homeIntroWidgetEntries()
-        if (homeIntroWidgetCursor >= widgets.length) {
-            homeIntroWidgetsLoaded = true
-            return
-        }
-        const entry = widgets[homeIntroWidgetCursor++]
-        homeIntroPendingLoader = entry.loader
-        const properties = { backdrop: wall }
-        if (entry.loader === homeVinylWidgetLoader) {
-            properties.track = Qt.binding(() => page.contentY)
-            properties.inViewport = Qt.binding(() => homeVinylWidgetLoader.inViewport)
-            properties.reducedMotion = Qt.binding(() => win.reducedMotion)
-        }
-        entry.loader.setSource(entry.source, properties)
-        entry.loader.active = true
-    }
-    function homeIntroWidgetSettled(loader) {
-        if (homeIntroPendingLoader !== loader) return
-        homeIntroPendingLoader = null
-        if (homeIntroWidgetCursor >= win.homeIntroWidgetEntries().length) {
-            homeIntroWidgetsLoaded = true
-            return
-        }
-        homeIntroWidgetsTimer.restart()
     }
     Connections {
         target: (typeof GuiStallProbe !== "undefined") ? GuiStallProbe : null
@@ -1702,13 +1656,10 @@ Window {
     }
     Shortcut { sequences: quitCommand.sequences; onActivated: quitCommand.invoke("shortcut") }
 
-    // Home has an intentional console-style focus origin: the current Universe hero's
-    // primary action. A fresh shell therefore begins in visible content rather than in Qt's
-    // incidental Tab order. If no Universe hero exists, fall back to the first enabled mode.
     function focusHomePrimary() {
-        if (!page.visible || worldStack.current !== "" || win.immersiveSurfaceOpen)
+        if (!page.visible || !page.enabled)
             return false
-        if (homePageSpatialNav.focusNamed("homeHeroExplore", Qt.TabFocusReason))
+        if (homePageSpatialNav.focusNamed("homeWidgetPage_" + homeWidgetCarousel.currentIndex, Qt.TabFocusReason))
             return true
         return homeTopSpatialNav.focusNamed("modePillFocus_Tankoban", Qt.TabFocusReason)
     }
@@ -1829,13 +1780,12 @@ Window {
     // Home or between modes just toggles visibility. So returning to a mode shows the already-loaded
     // world with its covers INTACT instead of re-downloading them. Real mode pages route to their
     // own QML; unbuilt modes fall back to DemoWorld.qml.
-    // This ordered registry is also the Android shell's world-tab source. Registering a future
-    // world here therefore adds its tab without a second navigation list.
+    // The phone shell uses this registry for its Home and world navigation.
     readonly property var worldDefinitions: [
+        { name: "Home",     source: "",                icon: "../assets/icons/colosseum.svg" },
         { name: "Theatre",  source: "TheatreWorld.qml",  icon: "../assets/icons/projector-theatre.svg" },
         { name: "Tankoban", source: "TankobanWorld.qml", icon: "../assets/icons/comic-book.svg" },
-        { name: "Biblio",   source: "BiblioWorld.qml",   icon: "../assets/icons/book-library.svg" },
-        { name: "Universes", source: "UniversesWorld.qml", icon: "../assets/icons/universes-atom.svg" }
+        { name: "Biblio",   source: "BiblioWorld.qml",   icon: "../assets/icons/book-library.svg" }
     ]
     function worldSourceFor(medium) {
         if (medium === "Vinyl" && vinylEnabled) return "vinyl/VinylAppWorld.qml"
@@ -1878,9 +1828,17 @@ Window {
     function openWorld(medium, biblioTab) {
         win.cancelPendingVinylContinueOpen()
         if (win.guardNamedCollectionsNavigation(function() { win.openWorld(medium, biblioTab) })) return
- win.cancelCatalogueRoute();
+        win.cancelCatalogueRoute()
         // These worlds are not available in this release, including through indirect callers.
         var requestedWorld = String(medium || "").trim().toLowerCase()
+        if (requestedWorld === "home" || requestedWorld === "universes") {
+            win.showHome()
+            if (requestedWorld === "universes")
+                Qt.callLater(function() {
+                    if (page.visible && page.enabled) homeUniverses.showUniverses()
+                })
+            return
+        }
         if ((requestedWorld === "feria" && win.feriaComingSoon !== false) || (requestedWorld === "vinyl" && !win.vinylEnabled)) return
         if (medium !== "Vinyl") {
             win.pendingUniverseVinyl = null
@@ -1976,15 +1934,19 @@ Window {
         if (win.guardNamedCollectionsNavigation(function() { win.closeWorld() })) return
 
         if (win.androidHost && !win.desktopPresentation) return
+        win.showHome()
+    }
+    function showHome() {
         win.cancelPendingVinylContinueOpen()
         win.pendingUniverseVinyl = null
-        win.cancelCatalogueRoute();
+        win.cancelCatalogueRoute()
         win.parkFeria(true)
         worldStack.current = ""                           // hide all worlds; none destroyed
         currentSurface = "Home"
+        phoneShell.recordWorldOpened("Home")
         setGuiStallContext("navigate", "Home")
         refreshWallpaper()
-        win.armHomeIntroWidgets()
+        win.armHomeWidgets()
         win.armHomeContinueRail()
     }
 
@@ -3311,7 +3273,7 @@ Window {
         universeLayer.active = true
         win.attachDockPickDetail(universeLayer, pickerReturn)
     }
-    // A banner in the Universes world opens the universe's STANDARD page. An entry with a
+    // A banner in the Home Hall opens the universe's STANDARD page. An entry with a
     // page (a curated sagaGrid, or an archived universe's template) opens through
     // openArchivedUniverse; only an entry with no page falls back to the extension route —
     // an installed One Piece carries both, and its story-grid page wins over the payload
@@ -3323,7 +3285,7 @@ Window {
         else
             win.openUniverse(entry.extensionId, entry.name, UniverseApi.fileFor(entry.extensionId).length > 0, pickerIntent)
     }
-    // The Universes world's carousel: the hand-made art page.
+    // The Tribute gallery opens the hand-made art page.
     function openTribute(entry, pickerIntent) {
         if (entry && entry.extensionId)
             win.openUniverse(entry.extensionId, entry.name, false, pickerIntent)
@@ -3336,13 +3298,22 @@ Window {
         if (cfg && cfg.category && !UniverseCanon.isTributeOnly(cfg.name))
             win.openArchivedUniverse(cfg.name, cfg.standardPage || ((cfg.shelves || cfg.manga) ? "shelves" : (cfg.sagaGrid ? "saga" : cfg.category)))
     }
+    function openHomeUniverse(entry, origin, tribute) {
+        if (tribute) win.openTribute(entry)
+        else win.openRosterUniverse(entry)
+        if (universeLayer.active) universeLayer.homeReturnFocus = origin
+    }
     function closeUniverse() {
+        const origin = universeLayer.homeReturnFocus
         const returnToExtensions = universeLayer.returnToExtensions
         const pick = win.takeDockPickDetail(universeLayer)
         win.closeOnePieceArc()
         universeLayer.active = false
         win.finishDockPickDetail(universeLayer, pick)
         if (returnToExtensions) win.openExtensionsPage()
+        else if (origin && !pick) Qt.callLater(function() {
+            if (page.visible && page.enabled) homeUniverses.restoreFocus(origin)
+        })
     }
     function openUniverseAudio(item, keepUniverse) {
         if (!item) return
@@ -3428,7 +3399,7 @@ Window {
         win.cancelPendingVinylContinueOpen()
         const request = { target: target, title: title, generation: vinylShellGeneration,
                           keepUniverse: keepUniverse === true }
-        if (keepUniverse) universeLayer.vinylOrigin = worldStack.current || "Universes"
+        if (keepUniverse) universeLayer.vinylOrigin = worldStack.current
         pendingUniverseVinyl = request
         openWorld("Vinyl")
         if (worldStack.current !== "Vinyl") {
@@ -3452,7 +3423,12 @@ Window {
     }
     function restoreUniverseFromVinyl() {
         if (!universeLayer.active || !universeLayer.parkedForVinyl) return false
-        win.openWorld(universeLayer.vinylOrigin)
+        if (universeLayer.vinylOrigin) {
+            win.openWorld(universeLayer.vinylOrigin)
+        } else {
+            universeLayer.parkedForVinyl = false
+            win.showHome()
+        }
         if (universeLayer.item && universeLayer.item.takeKeyboardFocus)
             Qt.callLater(universeLayer.item.takeKeyboardFocus)
         return true
@@ -5439,6 +5415,8 @@ Window {
                  && !feriaLayer.open && worldStack.current === "" && !collectionsPanel.showing
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: win.wideWorldNavigationLeftInset
+        enabled: !universeLayer.active || universeLayer.parkedForVinyl
+        onVisibleChanged: if (visible) win.armHomeWidgets()
         y: topbar.y + topbar.height + 10
         height: Math.max(0, win.height - y)
         contentWidth: width
@@ -5451,9 +5429,15 @@ Window {
         KeyboardSpatialNavigator {
             id: homePageSpatialNav
             root: page
+            onLanded: (item, key) => {
+                if (key === Qt.Key_Up || key === Qt.Key_Down) page.revealFocusedItem(item)
+            }
             onBoundaryRequested: (key, fromItem) => {
                 if (key === Qt.Key_Up && topbar.visible)
                     homeTopSpatialNav.moveFrom(fromItem, key)
+                else if (key === Qt.Key_Down && fromItem && !page.isInsidePage(fromItem, homeUniverses)
+                         && fromItem.mapToItem(page, 0, 0).y < homeUniverses.mapToItem(page, 0, 0).y)
+                    homeUniverses.focusSectionTabs()
             }
         }
         Keys.onReleased: function(event) { homePageSpatialNav.handleRelease(event) }
@@ -5461,10 +5445,10 @@ Window {
         // one raw Flickable left (Hemanth: rough on the hand, 2026-07-12)
         ScrollGlide { id: homeGlide; flick: page }
 
-        function isInsidePage(item) {
+        function isInsidePage(item, boundary) {
             var p = item
             while (p) {
-                if (p === page) return true
+                if (p === (boundary || page)) return true
                 p = p.parent
             }
             return false
@@ -5472,7 +5456,11 @@ Window {
         function revealFocusedItem(item) {
             if (!item || !page.isInsidePage(item)) return
             var point = item.mapToItem(page, 0, 0)
-            if (point.y < 18)
+            if (item.height + 36 > page.height) {
+                if (point.y >= page.height || point.y + item.height <= 0)
+                    page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
+                                             Math.max(0, page.contentY + point.y - 18))
+            } else if (point.y < 18)
                 page.contentY = Math.max(0, page.contentY + point.y - 18)
             else if (point.y + item.height > page.height - 18)
                 page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
@@ -5510,231 +5498,30 @@ Window {
             topPadding: 10
             spacing: 32
 
-            // ---- 2. UNIVERSE HERO — full-bleed banner + left scrim (the original treatment,
-            //      restored by Hemanth's call 2026-07-12: "should have a full banner, just like
-            //      how it was initially"). What STAYS ratified-out from the redesign round:
-            //      NO dots, NO tabs, NO timer bar, NO media-count chips. A pure carousel —
-            //      auto-turns (6.5s) + native swipe. Spec trail: haven docs/superpowers/specs/
-            //      2026-07-12-colosseum-universe-exhibit-hero-design.md (+ this final rev).
-            Column {
+            HomeWidgetCarousel {
+                id: homeWidgetCarousel
                 width: parent.width
-                spacing: page.width <= 740 ? 13 : 15
-                Glass {
-                    id: hero
-                    readonly property bool keyboardFocusWithin: {
-                        for (var item = win.activeFocusItem; item; item = item.parent) {
-                            if (item === hero) return true
-                        }
-                        return false
-                    }
-                    backdrop: wall
-                    track: page.contentY
-                    width: parent.width; height: presentationPolicy.homeHeroHeight; radius: 20
-                    tint: 0.06
-
-                    SwipeView {
-                        id: heroView
-                        anchors.fill: parent
-                        clip: true
-                        // The carousel only ever pages sideways; say so, so its inner ListView
-                        // never treats a vertical drag as its own.
-                        Component.onCompleted: if (contentItem) contentItem.flickableDirection = Flickable.HorizontalFlick
-                        Repeater {
-                            model: win.installedUniverses
-                            delegate: Item {
-                                id: slide
-                                required property var modelData
-                                readonly property bool keyboardActionFocused: exKey.activeFocus
-                                // SwipeView clips its other pages but does not remove their
-                                // descendants from Tab navigation or accessibility.
-                                enabled: SwipeView.isCurrentItem
-
-                                // banner key-art full-bleed; a neutral plate stands in while it
-                                // loads, then the left-weighted scrim keeps the words legible
-                                // (proven look). The per-IP accent colour the baked list carried is
-                                // gone with it — an installed universe supplies art, not a palette.
-                                Rectangle {
-                                    anchors.fill: parent; radius: hero.radius; clip: true
-                                    color: "#1a1410"
-                                    Image {
-                                        objectName: "homeUniverseBannerArt"
-                                        anchors.fill: parent
-                                        property string readySource: ""
-                                        onStatusChanged: if (status === Image.Ready) readySource = String(source)
-                                        source: page.visible || readySource === String(slide.modelData.banner || "") ? (slide.modelData.banner || "") : ""
-                                        asynchronous: true; cache: true
-                                        fillMode: Image.PreserveAspectCrop
-                                        opacity: status === Image.Ready ? 1 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 300 } }
-                                    }
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        gradient: Gradient {
-                                            orientation: Gradient.Horizontal
-                                            GradientStop { position: 0.0; color: Qt.rgba(0,0,0,0.86) }
-                                            GradientStop { position: 0.52; color: Qt.rgba(0,0,0,0.42) }
-                                            GradientStop { position: 1.0; color: Qt.rgba(0,0,0,0.06) }
-                                        }
-                                    }
-                                }
-
-                                // content over the scrim (chips row retired — ratified 2026-07-12)
-                                Column {
-                                    anchors.left: parent.left; anchors.bottom: parent.bottom
-                                    anchors.margins: presentationPolicy.shortAndroid ? presentationPolicy.heroCopyInset : 44
-                                    width: Math.min(620, parent.width - anchors.leftMargin * 2)
-                                    spacing: 12
-                                    Text { text: "TRIBUTE"; color: theme.gold; font.family: theme.ui; font.pixelSize: 11; font.letterSpacing: 3 }
-                                    Text {
-                                        text: slide.modelData.name; color: theme.ink; font.family: theme.display
-                                        font.pixelSize: presentationPolicy.heroTitleSize
-                                        width: presentationPolicy.shortAndroid ? parent.width : implicitWidth
-                                        wrapMode: presentationPolicy.shortAndroid ? Text.WordWrap : Text.NoWrap
-                                    }
-                                    // (the blurb line went with the baked list — the roster carries
-                                    // identity and art, no prose, and a faked one would be a lie)
-                                    Row {
-                                        spacing: 12; topPadding: 6
-                                        Rectangle {
-                                            radius: 12; height: 46; width: exploreRow.implicitWidth + 44
-                                            gradient: Gradient {
-                                                GradientStop { position: 0; color: (exMa.containsMouse || exKey.interactionActive) ? Qt.rgba(1,1,1,0.23) : Qt.rgba(1,1,1,0.14) }
-                                                GradientStop { position: 1; color: (exMa.containsMouse || exKey.interactionActive) ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.05) }
-                                            }
-                                            border.width: 1
-                                            border.color: (exMa.containsMouse || exKey.interactionActive) ? Qt.rgba(0.94,0.77,0.29,0.85) : Qt.rgba(1,1,1,0.26)
-                                            Behavior on border.color { ColorAnimation { duration: 160 } }
-                                            Row {
-                                                id: exploreRow; anchors.centerIn: parent; spacing: 10
-                                                Text { text: "Explore the tribute"; color: theme.ink
-                                                    font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
-                                                    anchors.verticalCenter: parent.verticalCenter }
-                                                Text { text: "→"; color: theme.gold; font.pixelSize: 16
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    transform: Translate { x: (exMa.containsMouse || exKey.interactionActive) ? 3 : 0 } }
-                                            }
-                                            KeyboardAction {
-                                                id: exKey
-                                                // Only the current SwipeView delegate owns the stable semantic
-                                                // identity. Inactive carousel clones otherwise make runtime focus
-                                                // assertions ambiguous even though only one is a legal target.
-                                                objectName: slide.SwipeView.isCurrentItem ? "homeHeroExplore" : ""
-                                                anchors.fill: parent
-                                                accessibleName: "Explore the tribute"
-                                                pointerEnabled: false
-                                                focusRadius: 12
-                                                onTriggered: win.openUniverse(slide.modelData.extensionId,
-                                                                              slide.modelData.name)
-                                            }
-                                            MouseArea {
-                                                id: exMa; anchors.fill: parent
-                                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                onClicked: win.openUniverse(slide.modelData.extensionId,
-                                                                            slide.modelData.name)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    FocusRing {
-                        objectName: "homeHeroFocusRing"
-                        anchors.fill: heroView
-                        radius: hero.radius
-                        shown: heroView.activeFocus
-                               && (!heroView.currentItem || !heroView.currentItem.keyboardActionFocused)
-                    }
-
-                    // Touch only: a mostly-vertical finger drag on the hero scrolls the Home page.
-                    // The carousel (and the Explore MouseArea under it) swallowed those drags, so
-                    // on a phone the page could not be scrolled from the hero. The handler only
-                    // activates on Y travel, so a horizontal drag still swipes the carousel;
-                    // the mouse and wheel are untouched (desktop unchanged).
-                    DragHandler {
-                        id: heroVerticalScroll
-                        target: null
-                        xAxis.enabled: false
-                        acceptedDevices: PointerDevice.TouchScreen
-                        grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
-                        property real lastY: 0
-                        onActiveChanged: {
-                            if (active) {
-                                lastY = 0
-                                page.cancelFlick()
-                            } else if (page.contentHeight > page.height) {
-                                page.flick(0, centroid.velocity.y)
-                            }
-                        }
-                        onActiveTranslationChanged: {
-                            if (!active) return
-                            var dy = activeTranslation.y - lastY
-                            lastY = activeTranslation.y
-                            page.contentY = Math.max(0, Math.min(page.contentHeight - page.height,
-                                                                 page.contentY - dy))
-                        }
-                    }
-
-                    // gentle auto-advance through the collection (not visualized — ratified)
-                    Timer {
-                        // Stands down while the player is up: this advances a carousel nobody can see
-                        // behind the film, and every advance is an animation plus cover work on the
-                        // GUI thread — the thread Qt Quick needs free to present video frames.
-                        interval: 6500
-                        running: page.visible && !win.immersiveSurfaceOpen && !hero.keyboardFocusWithin
-                        repeat: true
-                        // guarded: an empty roster would turn the modulo into NaN
-                        onTriggered: if (heroView.count > 0)
-                                         heroView.currentIndex = (heroView.currentIndex + 1) % heroView.count
-                    }
-
-                    // the door to the Universes world, the single front door to every universe
-                    // and Tribute (Hemanth 2026-10-05; the old Hall is no longer linked from here)
-                    // — quiet, top-right, gold on hover
-                    Item {
-                        id: hallDoor
-                        z: 5
-                        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 20
-                        width: hallRow.implicitWidth + 8; height: 28
-                        Row {
-                            id: hallRow
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            spacing: 7
-                            Text { text: win.installedUniverses.length + (win.installedUniverses.length === 1 ? " tribute" : " tributes")
-                                   color: (hallMa.containsMouse || hallKey.interactionActive) ? theme.gold : theme.inkDim
-                                   font.family: theme.display; font.pixelSize: 16
-                                   Behavior on color { ColorAnimation { duration: 120 } } }
-                            Text { text: "›"
-                                   color: (hallMa.containsMouse || hallKey.interactionActive) ? theme.gold : theme.inkDimmer
-                                   font.family: theme.display; font.pixelSize: 19
-                                   anchors.verticalCenter: parent.verticalCenter }
-                        }
-                        KeyboardAction {
-                            id: hallKey
-                            objectName: "homeUniverseHall"
-                            anchors.fill: parent
-                            accessibleName: "Universes"
-                            pointerEnabled: false
-                            focusRadius: 8
-                            onTriggered: win.openWorld("Universes")
-                        }
-                        MouseArea {
-                            id: hallMa; anchors.fill: parent
-                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: win.openWorld("Universes")
-                        }
-                    }
+                height: implicitHeight
+                backdrop: wall
+                track: page.contentY
+                active: win.homeWidgetsArmed
+                inViewport: page.visible && page.enabled && win.active && y + height >= page.contentY
+                            && y <= page.contentY + page.height
+                vinylEnabled: win.vinylEnabled
+                reducedMotion: win.reducedMotion
+                mangaBooks: Catalog.topManga
+                comicsBooks: Catalog.topComics
+                onWorldRequested: (world, section) => win.openWorld(world, section)
+                onAudiobookPicked: (book) => {
+                    if (book.audiobookWorkId)
+                        audiobookFlow.openWork(book.audiobookWorkId, book.recordingId, book)
+                    else win.openBook(book)
                 }
-
-                HomeFeedbackActions {
-                    visible: typeof FeedbackRequests !== "undefined"
-                    width: parent.width
-                    backdrop: wall
-                    track: page.contentY
-                    compact: page.width <= 740
-                    onRequested: (invoker, kind) => win.openFeedback(invoker, kind)
+                onGenrePicked: (name) => {
+                    win.openWorld("Biblio")
+                    win.openBiblioGenre(name)
                 }
+                onFocusEntered: item => page.revealFocusedItem(item)
             }
 
             // ---- 3. CONTINUE (one unified row, all mediums mixed; scrolls horizontally) ----
@@ -5758,84 +5545,28 @@ Window {
                 }
             }
 
-            // ---- 4. MODE-INTRO WIDGETS — the board that introduces each app AND shows what's inside.
-            //      First prototype: Tankoban as a BOOKSHELF (manga covers standing on a shelf ledge).
-            //      The other modes get their own widget forms next; this is the shape to react to.
-            Loader {
-                id: homeBookshelfLoader
+            UniversesSection {
+                id: homeUniverses
+                objectName: "homeUniverses"
                 width: parent.width
-                height: 400
-                active: false
-                asynchronous: true
-                onLoaded: {
-                    item.track = Qt.binding(function() { return page.contentY })
-                    item.mangaBooks = Qt.binding(function() { return Catalog.topManga })
-                    item.comicsBooks = Qt.binding(function() { return Catalog.topComics })
-                    item.clicked.connect(function() { win.openWorld("Tankoban") })
-                    item.bookClicked.connect(function() { win.openWorld("Tankoban") })
-                    win.homeIntroWidgetSettled(homeBookshelfLoader)
-                }
-                onStatusChanged: if (status === Loader.Error) win.homeIntroWidgetSettled(homeBookshelfLoader)
+                spacing: contentCol.spacing
+                pageFlickable: page
+                backdrop: wall
+                androidHost: win.androidHost
+                installed: win.installedUniverses
+                onUniverseRequested: (entry, origin) => win.openHomeUniverse(entry, origin, false)
+                onTributeRequested: (entry, origin) => win.openHomeUniverse(entry, origin, true)
+                onUniverseRequestFormRequested: invoker => win.openFeedback(invoker)
+                onRevealRequested: item => page.revealFocusedItem(item)
             }
 
-            // Theatre = the film-strip, Biblio = the reading desk (mock-reviewed 2026-07-04;
-            // both self-load their data, so the board wiring stays declarative).
-            Loader {
-                id: homeTheatreStripLoader
+            HomeFeedbackActions {
+                visible: typeof FeedbackRequests !== "undefined"
                 width: parent.width
-                height: 400
-                active: false
-                asynchronous: true
-                onLoaded: {
-                    item.track = Qt.binding(function() { return page.contentY })
-                    item.clicked.connect(function() { win.openWorld("Theatre") })
-                    win.homeIntroWidgetSettled(homeTheatreStripLoader)
-                }
-                onStatusChanged: if (status === Loader.Error) win.homeIntroWidgetSettled(homeTheatreStripLoader)
-            }
-
-            Loader {
-                id: homeReadingDeskLoader
-                width: parent.width
-                height: status === Loader.Ready ? item.implicitHeight : 400
-                active: false
-                asynchronous: true
-                onLoaded: {
-                    item.track = Qt.binding(function() { return page.contentY })
-                    item.clicked.connect(function() { win.openWorld("Biblio") })
-                    item.audiobookPicked.connect(function(book) {
-                        if (book.audiobookWorkId)
-                            audiobookFlow.openWork(book.audiobookWorkId, book.recordingId, book)
-                        else win.openBook(book)
-                    })
-                    item.audiobookBrowseRequested.connect(function() {
-                        win.openWorld("Biblio", "audiobooks")
-                    })
-                    item.genrePicked.connect(function(name) {
-                        win.openWorld("Biblio")
-                        win.openBiblioGenre(name)
-                    })
-                    win.homeIntroWidgetSettled(homeReadingDeskLoader)
-                }
-                onStatusChanged: if (status === Loader.Error) win.homeIntroWidgetSettled(homeReadingDeskLoader)
-            }
-            Loader {
-                id: homeVinylWidgetLoader
-                width: Math.min(1180, parent.width)
-                x: Math.round((parent.width - width) / 2)
-                height: status === Loader.Ready ? item.implicitHeight : 400
-                visible: win.vinylEnabled && status !== Loader.Error
-                active: false
-                asynchronous: true
-                readonly property real viewportY: contentCol.y + y - page.contentY
-                readonly property bool inViewport: page.visible && win.active
-                    && viewportY < page.height && viewportY + height > 0
-                onLoaded: {
-                    item.focusEntered.connect((focusedItem) => page.revealFocusedItem(focusedItem))
-                    item.clicked.connect(() => win.openWorld("Vinyl"))
-                    win.homeIntroWidgetSettled(homeVinylWidgetLoader)
-                }
-                onStatusChanged: if (status === Loader.Error) win.homeIntroWidgetSettled(homeVinylWidgetLoader)
+                backdrop: wall
+                track: page.contentY
+                compact: page.width <= 740
+                onRequested: (invoker, kind) => win.openFeedback(invoker, kind)
             }
             Item { width: 1; height: 16 }   // bottom breathing room
         }
@@ -5949,55 +5680,13 @@ Window {
                 objectName: "worldLoader_" + mode
                 anchors.fill: parent
                 visible: worldStack.current === mode && !win.immersiveSurfaceOpen
-                // The detail can leave blank pointer space above the still-visible roster.
-                enabled: mode !== "Universes" || !universeLayer.active || universeLayer.parkedForVinyl
-                // Use the shell's Cold Ripple artwork while Universes is opening.
-                Image {
-                    id: universesLoading
-                    anchors.fill: parent
-                    z: 1
-                    source: visible ? win.defaultWallpaperSource : ""
-                    fillMode: Image.PreserveAspectCrop
-                    opacity: 0
-                    visible: opacity > 0
-                    state: worldLoader.mode === "Universes" && worldLoader.visible
-                           ? (worldLoader.status === Loader.Ready ? "ready" : "waiting")
-                           : ""
-                    states: [
-                        State {
-                            name: "waiting"
-                            PropertyChanges { universesLoading.opacity: 1 }
-                        },
-                        State { name: "ready" }
-                    ]
-                    transitions: Transition {
-                        from: "waiting"
-                        to: "ready"
-                        enabled: !win.reducedMotion
-                        NumberAnimation { property: "opacity"; duration: 160; easing.type: Easing.OutCubic }
-                    }
-
-                    Text {
-                        anchors.centerIn: parent
-                        width: Math.min(implicitWidth, Math.max(0, parent.width - 32))
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        visible: worldLoader.status === Loader.Error
-                        text: qsTr("Couldn’t open Universes.")
-                        color: "#c9c8d0"
-                        font.family: "Segoe UI"
-                        font.pixelSize: 14
-                    }
-                }
-                // Android reports loading outside Universes. Vinyl also reports pending resume.
                 readonly property bool continuousVinylLoading: mode === "Vinyl" && !win.androidHost
                 Text {
                     anchors.centerIn: parent
                     visible: worldLoader.mode === "Vinyl"
                         ? (win.hasPendingVinylResume() || win.hasPendingUniverseVinyl()
                             || (!worldLoader.continuousVinylLoading && worldLoader.status !== Loader.Ready))
-                        : (Qt.platform.os === "android" && worldLoader.mode !== "Universes"
-                            && worldLoader.status !== Loader.Ready)
+                        : (Qt.platform.os === "android" && worldLoader.status !== Loader.Ready)
                     text: {
                         if (worldLoader.mode === "Vinyl" && win.hasPendingVinylResume()) {
                             const title = win.pendingVinylResume.entry && win.pendingVinylResume.entry.title
@@ -6154,11 +5843,6 @@ Window {
                     }
                     if (item.continueResumeRequested) item.continueResumeRequested.connect(win.resumeContinue)
                     if (item.continueDetailRequested) item.continueDetailRequested.connect(win.detailContinue)
-                    // the Universes world: its list is the installed roster plus the archived templates
-                    if (item.universeRequested) item.universeRequested.connect(win.openRosterUniverse)
-                    if (item.universeRequestFormRequested) item.universeRequestFormRequested.connect(win.openFeedback)
-                    if (item.tributeRequested) item.tributeRequested.connect(win.openTribute)
-                    if (item.installed !== undefined) item.installed = Qt.binding(function() { return win.installedUniverses })
                     if (item.collectionOpenRequested) item.collectionOpenRequested.connect(win.openCollectionEntry)
                     if (item.libraryResumeRequested) item.libraryResumeRequested.connect(win.resumeLibraryEntry)
                     if (item.libraryMarkWatchedRequested) item.libraryMarkWatchedRequested.connect(win.markLibraryWatched)
@@ -6233,11 +5917,6 @@ Window {
         topbar: topbar
         page: page
         contentCol: contentCol
-        hero: hero
-        hallDoor: hallDoor
-        homeBookshelfLoader: homeBookshelfLoader
-        homeTheatreStripLoader: homeTheatreStripLoader
-        homeReadingDeskLoader: homeReadingDeskLoader
         downloadsLayer: downloadsLayer
         extensionsLayer: extensionsLayer
         historyStatsLayer: historyStatsLayer
@@ -7294,9 +6973,11 @@ Window {
         property bool returnToExtensions: false
         property bool parkedForVinyl: false
         property string vinylOrigin: ""
+        property Item homeReturnFocus: null
         onActiveChanged: if (!active) {
             dockPickReturn = null
             returnToExtensions = false
+            homeReturnFocus = null
             if (parkedForVinyl && win.vinylWorld) win.vinylWorld.externalDetailReturnDepth = -1
             parkedForVinyl = false
         }

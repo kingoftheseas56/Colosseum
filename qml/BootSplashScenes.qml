@@ -14,10 +14,10 @@ Item {
         return Qt.resolvedUrl("../assets/startup/" + name)
     }
 
-    Loader {
+    WidgetCarouselScene {
         anchors.fill: parent
-        asynchronous: true
-        sourceComponent: [vinylScene, tankobanScene, theatreScene, biblioScene][scenes.sceneIndex]
+        sceneComponents: [vinylScene, tankobanScene, theatreScene, biblioScene]
+        sceneIndex: scenes.sceneIndex
     }
 
     Component {
@@ -48,18 +48,18 @@ Item {
     Component {
         id: tankobanScene
         Item {
-            CoverFan {
+            BootCoverFan {
                 x: 37; y: 49; width: 460; height: 310
                 names: ["manga/one-piece.jpg", "manga/berserk.jpg", "manga/vinland-saga.jpg", "manga/vagabond.jpg", "manga/chainsaw-man.jpg"]
             }
-            CoverFan {
+            BootCoverFan {
                 x: 583; y: 49; width: 460; height: 310
                 names: ["comics/invincible.jpg", "comics/sandman.jpg", "comics/saga.jpg", "comics/watchmen.jpg", "comics/sin-city.jpg"]
             }
         }
     }
 
-    component CoverFan: Item {
+    component BootCoverFan: Item {
         id: fan
         required property var names
         property real spread: scenes.reducedMotion ? 68 : 53

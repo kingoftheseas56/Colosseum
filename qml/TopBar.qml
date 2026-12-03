@@ -358,7 +358,6 @@ Item {
                     objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
                 }
             }
-            Pill { label: "Universes" }
             Pill {
                 label: "Feria"
                 comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false

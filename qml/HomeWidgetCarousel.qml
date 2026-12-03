@@ -1,0 +1,177 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import "vinyl" as Vinyl
+
+Item {
+    id: carousel
+    objectName: "homeWidgetCarousel"
+
+    required property Item backdrop
+    property bool active: true
+    property real track: 0
+    property bool inViewport: true
+    property bool reducedMotion: false
+    property bool vinylEnabled: false
+    property var mangaBooks: []
+    property var comicsBooks: []
+
+    signal worldRequested(string world, string section)
+    signal audiobookPicked(var book)
+    signal genrePicked(string name)
+    signal focusEntered(Item item)
+
+    readonly property list<Component> widgets: vinylEnabled
+        ? [tankoban, theatre, biblio, vinyl] : [tankoban, theatre, biblio]
+    readonly property var widgetNames: [qsTr("Tankoban"), qsTr("Theatre"), qsTr("Biblio"), qsTr("Vinyl")]
+    readonly property int widgetCount: widgets.length
+    property int currentIndex: 0
+    readonly property real widgetHeight: scene.status === Loader.Ready ? scene.height
+        : (width < 600 ? 235 : 318)
+
+    implicitHeight: widgetHeight + pager.height
+    Accessible.role: Accessible.Pane
+    Accessible.name: qsTr("Home widgets")
+    onWidgetCountChanged: if (currentIndex >= widgetCount) currentIndex = 0
+
+    function selectAdjacent(step: int, moveFocus: bool): void {
+        currentIndex = (currentIndex + step + widgetCount) % widgetCount
+        if (moveFocus) {
+            const control = dots.itemAt(currentIndex)
+            if (control)
+                control.forceActiveFocus(Qt.ShortcutFocusReason)
+        }
+    }
+
+    Theme { id: theme }
+
+    WidgetCarouselScene {
+        id: scene
+        objectName: "homeWidgetScene"
+        anchors.horizontalCenter: carousel.horizontalCenter
+        width: carousel.currentIndex === 3 ? Math.min(1180, carousel.width) : carousel.width
+        active: carousel.active
+        sceneComponents: carousel.widgets
+        sceneIndex: carousel.currentIndex
+
+        DragHandler {
+            id: swipe
+            target: null
+            acceptedDevices: PointerDevice.TouchScreen
+            yAxis.enabled: false
+            onGrabChanged: (transition, point) => {
+                if (transition !== PointerDevice.UngrabExclusive)
+                    return
+                const distance = point.position.x - point.pressPosition.x
+                if (Math.abs(distance) >= 48)
+                    carousel.selectAdjacent(distance < 0 ? 1 : -1, scene.activeFocus)
+            }
+        }
+    }
+
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: (carousel.widgetHeight - height) / 2
+        visible: scene.status === Loader.Error
+        text: qsTr("Widget unavailable")
+        color: theme.inkDim
+        font.family: theme.ui
+    }
+
+    Row {
+        id: pager
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: carousel.widgetHeight
+        height: 44
+        visible: carousel.active
+
+        Repeater {
+            id: dots
+            model: carousel.widgetCount
+            delegate: KeyboardAction {
+                id: dot
+                required property int index
+                readonly property bool current: index === carousel.currentIndex
+                objectName: "homeWidgetPage_" + index
+                width: 44
+                height: 44
+                focusRadius: 15
+                focusEnabled: current && visible && enabled
+                spaceActivates: true
+                accessibleName: qsTr("Show %1 widget").arg(carousel.widgetNames[index])
+                Accessible.checkable: true
+                Accessible.checked: current
+                onTriggered: {
+                    carousel.currentIndex = index
+                    if (activationFocusReason === Qt.MouseFocusReason)
+                        forceActiveFocus(Qt.MouseFocusReason)
+                }
+                onActiveFocusChanged: if (activeFocus) carousel.focusEntered(dot)
+                Keys.onLeftPressed: carousel.selectAdjacent(-1, true)
+                Keys.onRightPressed: carousel.selectAdjacent(1, true)
+
+                Rectangle {
+                    width: dot.current ? 22 : 7
+                    height: 7
+                    radius: height / 2
+                    anchors.centerIn: parent
+                    color: dot.current || dot.interactionActive ? theme.gold : theme.inkDim
+                    Accessible.ignored: true
+                }
+            }
+        }
+    }
+
+    Component {
+        id: tankoban
+        Bookshelf {
+            objectName: "homeWidgetTankoban"
+            backdrop: carousel.backdrop
+            track: carousel.track
+            compactPresentation: true
+            mangaBooks: carousel.mangaBooks
+            comicsBooks: carousel.comicsBooks
+            reducedMotion: carousel.reducedMotion
+            onClicked: carousel.worldRequested("Tankoban", "")
+            onBookClicked: carousel.worldRequested("Tankoban", "")
+        }
+    }
+
+    Component {
+        id: theatre
+        TheatreStrip {
+            objectName: "homeWidgetTheatre"
+            backdrop: carousel.backdrop
+            track: carousel.track
+            compactPresentation: true
+            driftEnabled: carousel.inViewport && !carousel.reducedMotion
+            onClicked: carousel.worldRequested("Theatre", "")
+        }
+    }
+
+    Component {
+        id: biblio
+        ReadingDesk {
+            backdrop: carousel.backdrop
+            track: carousel.track
+            compactPresentation: true
+            onClicked: carousel.worldRequested("Biblio", "")
+            onAudiobookPicked: (book) => carousel.audiobookPicked(book)
+            onAudiobookBrowseRequested: carousel.worldRequested("Biblio", "audiobooks")
+            onGenrePicked: (name) => carousel.genrePicked(name)
+        }
+    }
+
+    Component {
+        id: vinyl
+        Vinyl.VinylHomeWidget {
+            backdrop: carousel.backdrop
+            track: carousel.track
+            compactPresentation: true
+            inViewport: carousel.inViewport
+            reducedMotion: carousel.reducedMotion
+            onClicked: carousel.worldRequested("Vinyl", "")
+            onFocusEntered: (item) => carousel.focusEntered(item)
+        }
+    }
+}

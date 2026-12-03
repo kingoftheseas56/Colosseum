@@ -482,7 +482,7 @@ function row(title, sub, items, ranked, discoverPin) {
 }
 
 function catalogFetch(type, genre, limit, done) {
-    cinemetaCatalog(type, genre, function(items) {
+    return cinemetaCatalog(type, genre, function(items) {
         done(items.slice(0, limit || 30).map(mapCinemeta));
     });
 }

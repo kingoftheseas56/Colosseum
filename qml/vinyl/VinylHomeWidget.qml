@@ -11,6 +11,7 @@ Glass {
     property bool inViewport: true
     property bool reducedMotion: false
     property bool loadingPresentation: false
+    property bool compactPresentation: false
     property bool cueRequested: false
     property url localArtworkDirectory: ""
     signal clicked()
@@ -52,7 +53,7 @@ Glass {
     onVisibleChanged: requestArtwork()
     Component.onCompleted: requestArtwork()
 
-    implicitHeight: dimension(340, 400)
+    implicitHeight: compactPresentation ? dimension(305, 350) : dimension(340, 400)
 
     Theme { id: theme }
 
@@ -71,7 +72,7 @@ Glass {
         id: deck
         objectName: "vinylHomeDeck"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: root.dimension(92, 105)
+        y: root.compactPresentation ? root.dimension(80, 84) : root.dimension(92, 105)
         width: root.dimension(524, 934)
         height: root.dimension(187, 244)
 

@@ -15,31 +15,27 @@ Item {
             request.open("GET", Qt.resolvedUrl("../../qml/Main.qml"), false)
             request.send()
             const main = request.responseText.replace(/\r\n/g, "\n")
-            const delegate = main.indexOf("                id: worldLoader\n")
-            const end = main.indexOf("\n                // Use the shell", delegate)
-            verify(delegate >= 0 && end > delegate, "Read the production world loader with QML_XHR_ALLOW_FILE_READ=1")
-            const loaderPrelude = main.slice(delegate, end)
+            const guard = main.match(/enabled: !universeLayer\.active \|\| universeLayer\.parkedForVinyl/)
+            verify(guard, "Read the real Home input guard")
             return createTemporaryQmlObject([
                 "import QtQuick",
                 'import "../../qml" as App',
                 "Item {",
                 "    id: win; anchors.fill: parent",
-                "    property bool immersiveSurfaceOpen: false",
-                "    property alias currentWorld: worldStack.current",
-                "    property alias roster: worldLoader.item",
-                "    property alias rosterLoader: worldLoader",
+                "    property string currentWorld: ''",
+                "    property alias roster: roster",
+                "    property alias rosterPage: page",
                 "    property alias detail: universeLayer",
                 "    property var opened: []",
-                "    Item { id: worldStack; anchors.fill: parent; property string current: 'Universes'",
-                "        Loader {",
-                loaderPrelude,
-                "            mode: 'Universes'",
-                "            sourceComponent: App.UniversesWorld {",
-                "                onUniverseRequested: entry => {",
-                "                    win.opened = win.opened.concat(entry.name)",
-                "                    universeLayer.universeName = entry.name",
-                "                    universeLayer.active = true",
-                "                }",
+                "    Flickable { id: page; anchors.fill: parent; visible: !win.currentWorld;",
+                "        contentHeight: roster.implicitHeight; contentWidth: width; clip: true",
+                "        " + guard[0],
+                "        App.UniversesSection {",
+                "            id: roster; pageFlickable: page; width: page.width; spacing: 24",
+                "            onUniverseRequested: entry => {",
+                "                win.opened = win.opened.concat(entry.name)",
+                "                universeLayer.universeName = entry.name",
+                "                universeLayer.active = true",
                 "            }",
                 "        }",
                 "    }",
@@ -71,12 +67,15 @@ Item {
             const trek = bannerNamed(shell.roster, "Star Trek")
             const scroll = shell.roster.pageFlickable
             const ledger = sherlock.parent
+            shell.roster.forceLayout()
             ledger.forceLayout()
+            verify(waitForRendering(shell))
 
             const top = sherlock.mapToItem(scroll.contentItem, 0, 0).y
             scroll.contentY = top - 20
-            tryVerify(() => sherlock.mapToItem(scene, 0, sherlock.height / 2).y < scene.height / 2)
-            mouseClick(sherlock)
+            const opening = sherlock.mapToItem(scene, sherlock.width / 2, sherlock.height / 2)
+            verify(opening.y >= 0 && opening.y < scene.height / 2)
+            mouseClick(scene, opening.x, opening.y)
             tryCompare(shell.detail, "status", Loader.Ready, 20000)
             compare(shell.detail.item.universeName, "Sherlock Holmes")
             verify(waitForRendering(shell.detail.item))
@@ -102,23 +101,23 @@ Item {
 
         function test_rosterInputFollowsVinylParking() {
             const shell = createShell()
-            verify(shell.rosterLoader.enabled)
+            verify(shell.rosterPage.enabled)
             shell.detail.universeName = "Sherlock Holmes"
             shell.detail.active = true
-            verify(!shell.rosterLoader.enabled)
+            verify(!shell.rosterPage.enabled)
 
             shell.currentWorld = "Vinyl"
             shell.detail.parkedForVinyl = true
-            verify(shell.rosterLoader.enabled && !shell.rosterLoader.visible)
+            verify(shell.rosterPage.enabled && !shell.rosterPage.visible)
             verify(!shell.detail.visible)
 
             shell.detail.parkedForVinyl = false
-            shell.currentWorld = "Universes"
-            verify(shell.rosterLoader.visible && !shell.rosterLoader.enabled)
+            shell.currentWorld = ""
+            verify(shell.rosterPage.visible && !shell.rosterPage.enabled)
             verify(shell.detail.visible && shell.detail.enabled)
 
             shell.detail.active = false
-            verify(shell.rosterLoader.enabled && shell.rosterLoader.visible)
+            verify(shell.rosterPage.enabled && shell.rosterPage.visible)
         }
     }
 }

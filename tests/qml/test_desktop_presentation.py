@@ -34,35 +34,39 @@ Item {
     property bool feriaComingSoon: true
     property var vinylWorld: null
     property var pendingVinylResume: null
+    property var pendingUniverseVinyl: null
     property string currentSurface: "Home"
-    property bool homeIntroWidgetsLoaded: false
-    property int homeIntroWidgetCursor: 0
-    property var homeIntroPendingLoader: null
     property int cancelled: 0
     property int keyboardHides: 0
     readonly property var shellInputMethod: keyboard
     function guardNamedCollectionsNavigation(fn) { return false }
+    function cancelPendingVinylContinueOpen() { return false }
+    function restoreUniverseFromVinyl() { return false }
     function cancelCatalogueRoute() { cancelled++ }
     function parkFeria(value) {}
     function setGuiStallContext(a, b) {}
     function refreshWallpaper() {}
-    function armHomeIntroWidgets() {}
+    function armHomeWidgets() {}
     function armHomeContinueRail() {}
     function shellEscapeState() { return {worldOpen: worldStack.current !== ""} }
     function goHomeTop() {}
     UI.AdaptiveLayout { id: policy; viewportWidth: win.width }
     Item { id: worldStack; property string current: "" }
+    Item { id: page }
     ListModel { id: openModes }
+    QtObject { id: essentialInstallDialog; property bool visible: false }
+    QtObject { id: developerToolsLayer; property bool active: false }
+    QtObject { id: universeLayer; property bool parkedForVinyl: false }
+    QtObject {
+        id: homeUniverses
+        property int reveals: 0
+        function showUniverses() { reveals++ }
+    }
     QtObject { id: phoneShell; function recordWorldOpened(medium) {} }
     QtObject { id: feriaLayer; property bool open: false; property var item: null }
     QtObject { id: boot; property bool visible: false }
     QtObject { id: keyboard; property bool visible: true; function hide() { win.keyboardHides++; visible = false } }
-    QtObject { id: homeBookshelfLoader; property bool active: false; property string source: ""; function setSource(url, properties) { source = url } }
-    QtObject { id: homeTheatreStripLoader; property bool active: false; property string source: ""; function setSource(url, properties) { source = url } }
-    QtObject { id: homeReadingDeskLoader; property bool active: false; property string source: ""; function setSource(url, properties) { source = url } }
-    QtObject { id: homeVinylWidgetLoader; property bool active: false; property string source: ""; function setSource(url, properties) { source = url } }
     Item { id: wall }
-    Timer { id: homeIntroWidgetsTimer }
     UI.Taskbar { id: taskbar; DOCK_VISIBILITY }
     Window {
         id: platformWindow
@@ -73,9 +77,8 @@ Item {
         property int routes: 0
         function openWorld(name) { routes++ }
         Item { id: chrome; x:54; y:18; width:1172; height:56 }
-        Flickable { id: page; width:1280; height:620 }
+        Flickable { id: platformPage; width:1280; height:620 }
         Column { id: board; x:54; width:1172; spacing:32 }
-        Rectangle { id: hero; height:360; radius:20 }
         Item { id: hall }
         Loader { id: fixtureLoader; active:false }
         QtObject { id: escapeCommand; function invoke(reason) { win.handleEscape() } }
@@ -84,9 +87,7 @@ Item {
             androidHost: true
             window: platformWindow
             worldStack: worldStack
-            topbar: chrome; page: page; contentCol: board; hero: hero; hallDoor: hall
-            homeBookshelfLoader: fixtureLoader; homeTheatreStripLoader: fixtureLoader
-            homeReadingDeskLoader: fixtureLoader
+            topbar: chrome; page: platformPage; contentCol: board
             downloadsLayer: fixtureLoader; extensionsLayer: fixtureLoader
             historyStatsLayer: fixtureLoader; syncCenterLayer: fixtureLoader
             stremioPanel: hall; accountFlyout: hall; wall: hall; escapeCommand: escapeCommand
@@ -106,10 +107,7 @@ Item {
         function init() {
             worldStack.current = ""; currentSurface = "Home"; openModes.clear()
             cancelled = 0; keyboardHides = 0; keyboard.visible = true
-            homeIntroWidgetsLoaded = false; homeIntroWidgetCursor = 0; homeIntroPendingLoader = null
             vinylEnabled = false
-            for (const loader of [homeBookshelfLoader, homeTheatreStripLoader, homeReadingDeskLoader, homeVinylWidgetLoader])
-                loader.active = false
         }
         function test_actual_android_shell_reserves_no_phone_chrome() {
             compare(androidShell.androidHost, true)
@@ -119,7 +117,7 @@ Item {
             compare(androidShell.contentBottomInset, 0)
             compare(androidShell.wideWorldNavigationLeftInset, 0)
             compare(chrome.x, 54); compare(chrome.y, 18); compare(chrome.width, 1172)
-            compare(hero.height, 360); compare(board.spacing, 32)
+            compare(board.spacing, 32)
             androidShell.enterAndroidStartWorld(); compare(platformWindow.routes, 0)
             platformWindow.width = 700
             compare(sources.phoneLayout, false)
@@ -130,9 +128,7 @@ Item {
         function test_null_window_host_keeps_policy_default_without_binding_warnings() {
             failOnWarning(/.*(binding loop|TypeError|Cannot read property).*/i)
             const shell = nullWindowShellFactory.createObject(win, {
-                window:null, worldStack:worldStack, topbar:chrome, page:page, contentCol:board,
-                hero:hero, hallDoor:hall, homeBookshelfLoader:fixtureLoader,
-                homeTheatreStripLoader:fixtureLoader, homeReadingDeskLoader:fixtureLoader,
+                window:null, worldStack:worldStack, topbar:chrome, page:platformPage, contentCol:board,
                 downloadsLayer:fixtureLoader,
                 extensionsLayer:fixtureLoader, historyStatsLayer:fixtureLoader, syncCenterLayer:fixtureLoader,
                 stremioPanel:hall, accountFlyout:hall, wall:hall, escapeCommand:escapeCommand
@@ -173,31 +169,18 @@ Item {
             compare(win.androidHost, true)
         }
         function test_world_round_trip() {
-            for (const name of ["Tankoban", "Biblio", "Theatre", "Universes"]) {
+            for (const name of ["Tankoban", "Biblio", "Theatre"]) {
                 win.openWorld(name); compare(worldStack.current, name); compare(currentSurface, name)
                 win.closeWorld(); compare(worldStack.current, ""); compare(currentSurface, "Home")
             }
-            compare(openModes.count, 4)
+            compare(openModes.count, 3)
         }
-        function test_all_home_widgets_load() {
-            const regularLoaders = [homeBookshelfLoader, homeTheatreStripLoader, homeReadingDeskLoader]
-            for (const loader of regularLoaders) {
-                win.loadHomeIntroWidgets(); compare(homeIntroPendingLoader, loader)
-                verify(loader.active); verify(loader.source.length > 0)
-                win.homeIntroWidgetSettled(loader)
-            }
-            compare(homeIntroWidgetCursor, 3); compare(homeIntroWidgetsLoaded, true)
-            verify(!homeVinylWidgetLoader.active)
-        }
-        function test_vinyl_widget_loads_when_available() {
-            vinylEnabled = true
-            const loaders = [homeBookshelfLoader, homeTheatreStripLoader, homeReadingDeskLoader, homeVinylWidgetLoader]
-            for (const loader of loaders) {
-                win.loadHomeIntroWidgets(); compare(homeIntroPendingLoader, loader)
-                verify(loader.active); win.homeIntroWidgetSettled(loader)
-            }
-            compare(homeVinylWidgetLoader.source, "vinyl/VinylHomeWidget.qml")
-            compare(homeIntroWidgetCursor, 4); compare(homeIntroWidgetsLoaded, true)
+        function test_universes_route_reveals_home_section() {
+            win.openWorld("Theatre")
+            win.openWorld("Universes")
+            compare(worldStack.current, "")
+            compare(currentSurface, "Home")
+            tryCompare(homeUniverses, "reveals", 1)
         }
         function test_dock_on_android_desktop() { compare(taskbar.visible, true) }
         function test_keyboard_dismisses_before_navigation() {
@@ -212,8 +195,7 @@ Item {
     qml = qml.replace("QML_URI", (ROOT / "qml").as_uri()).replace(
         "POLICY_URI", (ROOT / "qml/ShellBackPolicy.js").as_uri())
     qml = qml.replace("DOCK_VISIBILITY", dock_visibility).replace("HANDLERS", "\n".join(
-        function(n) for n in ["openWorld", "closeWorld", "homeIntroWidgetEntries", "loadHomeIntroWidgets",
-                              "homeIntroWidgetSettled", "handleEscape"]))
+        function(n) for n in ["openWorld", "closeWorld", "showHome", "handleEscape"]))
     with tempfile.TemporaryDirectory(prefix="colosseum-desktop-policy-") as directory:
         path = Path(directory)
         (path / "tst_desktop.qml").write_text(qml, encoding="utf-8")

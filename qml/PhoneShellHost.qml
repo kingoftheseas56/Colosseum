@@ -16,11 +16,6 @@ Item {
     required property Item topbar
     required property Flickable page
     required property Item contentCol
-    required property Item hero
-    required property Item hallDoor
-    required property Loader homeBookshelfLoader
-    required property Loader homeTheatreStripLoader
-    required property Loader homeReadingDeskLoader
     required property Loader downloadsLayer
     required property Loader extensionsLayer
     required property Loader historyStatsLayer
@@ -133,7 +128,9 @@ Item {
     }
     function enterAndroidStartWorld() {
         if (!host.phonePresentation || host.worldStack.current !== "") return
+        if (typeof DevOpenWorld !== "undefined" && ["home", "universes"].includes(String(DevOpenWorld).toLowerCase())) return
         var want = androidShellSettings.lastWorld
+        if (want === "Universes") want = "Home"
         var known = false
         for (var i = 0; i < host.window.worldDefinitions.length; ++i)
             if (host.window.worldDefinitions[i].name === want) { known = true; break }
@@ -222,43 +219,6 @@ Item {
         value: adaptive.homeSectionSpacing
         when: host.phonePresentation
     }
-    Binding {
-        target: host.hero
-        property: "height"
-        value: adaptive.heroHeight
-        when: host.phonePresentation
-    }
-    Binding {
-        target: host.hero
-        property: "radius"
-        value: adaptive.phone ? 16 : 20
-        when: host.phonePresentation
-    }
-    Binding {
-        target: host.hallDoor
-        property: "visible"
-        value: !adaptive.phone
-        when: host.phonePresentation
-    }
-    Binding {
-        target: host.homeBookshelfLoader
-        property: "height"
-        value: adaptive.phone ? 690 : 400
-        when: host.phonePresentation
-    }
-    Binding {
-        target: host.homeTheatreStripLoader
-        property: "height"
-        value: adaptive.phone ? 340 : 400
-        when: host.phonePresentation
-    }
-    Binding {
-        target: host.homeReadingDeskLoader
-        property: "height"
-        value: adaptive.phone ? 560 : 400
-        when: host.phonePresentation
-    }
-
     // ---- Profile tab (Android shell, Slice S3): the list of doors. Its pages (z 56) open over it,
     // so closing one returns to the list. Above every browse/detail page, below the taskbar pages.
     Loader {
@@ -286,7 +246,7 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         worlds: host.window ? host.window.worldDefinitions : []
-        activeTab: profileLayer.active ? "Profile" : host.worldStack.current
+        activeTab: profileLayer.active ? "Profile" : (host.worldStack.current || "Home")
         visible: host.phoneWorldNavigationVisible
         onWorldRequested: (world) => {
             host.closeProfileStack()
@@ -305,7 +265,7 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         worlds: host.window ? host.window.worldDefinitions : []
-        activeTab: profileLayer.active ? "Profile" : host.worldStack.current
+        activeTab: profileLayer.active ? "Profile" : (host.worldStack.current || "Home")
         visible: host.wideWorldNavigationVisible
         onWorldRequested: (world) => {
             host.closeProfileStack()

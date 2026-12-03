@@ -7,15 +7,16 @@ function Need([bool]$condition, [string]$message) {
     if (-not $condition) { throw $message }
 }
 
-# Home's hero timer is a GUI animation. It must stop when the Home Flickable is hidden behind a
-# world, while retaining its current index so returning Home does not rebuild or reset the shell.
-Need ($main.Contains('running: page.visible && !win.immersiveSurfaceOpen && !hero.keyboardFocusWithin')) `
-    'The Home hero timer must stand down while the Home page is hidden.'
-Need ($main.Contains('visible: !win.immersiveSurfaceOpen')) `
-    'The Home page visibility boundary must remain explicit.'
-Need ($main.Contains('page.visible = false')) `
-    'World navigation must continue to hide the Home page.'
-Need ($main.Contains('page.visible = true')) `
-    'Returning Home must continue to reveal the existing Home page state.'
+$carousel = Get-Content (Join-Path $root 'qml/HomeWidgetCarousel.qml') -Raw
+
+# Live-widget motion follows the visible viewport, including overlays and world switches.
+Need ($main.Contains('inViewport: page.visible && page.enabled && win.active')) `
+    'The Home carousel must know when its page is actually presented.'
+Need ($main.Contains('&& !feriaLayer.open && worldStack.current === ""')) `
+    'World navigation must hide the retained Home page.'
+Need ($carousel.Contains('driftEnabled: carousel.inViewport && !carousel.reducedMotion')) `
+    'The Theatre widget must stop its drift outside the presented carousel.'
+Need ($carousel.Contains('inViewport: carousel.inViewport')) `
+    'The active Vinyl widget must see the carousel viewport state.'
 
 Write-Host 'Home hidden-work contract: PASS'

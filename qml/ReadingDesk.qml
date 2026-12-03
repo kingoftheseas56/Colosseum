@@ -18,9 +18,10 @@ Glass {
     property bool audioLoading: true
     property var bookCancel: null
     property var audioCancel: null
+    property bool compactPresentation: false
     readonly property bool compactLayout: width < 640
     readonly property int sideMargin: compactLayout ? 12 : 30
-    readonly property int verticalMargin: compactLayout ? 16 : 22
+    readonly property int verticalMargin: compactLayout || compactPresentation ? 16 : 22
 
     signal clicked()
     signal genrePicked(string name)
@@ -28,7 +29,8 @@ Glass {
     signal audiobookBrowseRequested()
 
     radius: 18
-    implicitHeight: Math.max(compactLayout ? 0 : 400, content.implicitHeight + 2 * verticalMargin)
+    implicitHeight: Math.max(compactLayout || compactPresentation ? 0 : 400,
+                             content.implicitHeight + 2 * verticalMargin)
     height: implicitHeight
 
     Theme { id: theme }

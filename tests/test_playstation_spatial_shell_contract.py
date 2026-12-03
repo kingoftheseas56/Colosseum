@@ -13,12 +13,8 @@ def test_home_shell_bridges_topbar_and_content_directionally():
         "homePageSpatialNav.moveFrom(fromItem, key)",
         "homeTopSpatialNav.moveFrom(fromItem, key)",
         "homePageSpatialNav.handle(event)",
-        'objectName: slide.SwipeView.isCurrentItem ? "homeHeroExplore" : ""',
-        'objectName: "homeUniverseHall"',
-        'accessibleName: "Explore the tribute"',
-        'accessibleName: "Hall of Tributes"',
         "function focusHomePrimary()",
-        'homePageSpatialNav.focusNamed("homeHeroExplore"',
+        'homePageSpatialNav.focusNamed("homeWidgetPage_"',
         "keyboardIgnition.ignite(event.key, event.modifiers)",
     ]
     missing = [needle for needle in required if needle not in main]

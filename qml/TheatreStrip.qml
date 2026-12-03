@@ -9,6 +9,8 @@
 // the native launcher, exactly like Bookshelf. Data self-loads (TheatreApi read-only) so the
 // Main.qml wiring stays a three-line hunk.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import "TheatreApi.js" as TheatreApi
 
@@ -20,6 +22,8 @@ Item {
 
     property string heading: "Theatre"
     property bool catalogueMode: false
+    property bool compactPresentation: false
+    property bool driftEnabled: true
     signal frameRequested(var frame)
     onStillsChanged: if (catalogueMode) catalogueScroll.contentX = 0
     property var stills: []            // { title, art, lane, c1, c2 } — interleaved M/S/A
@@ -39,7 +43,9 @@ Item {
         color: "#25151a23"
         border.color: "#28ffffff"
     }
-    height: strip.catalogueMode ? (strip.compactLayout ? 250 : 290) : (strip.compactLayout ? 340 : 400)
+    height: strip.catalogueMode ? (strip.compactLayout ? 250 : 290)
+          : strip.compactPresentation ? (strip.compactLayout ? 278 : 318)
+          : (strip.compactLayout ? 340 : 400)
 
     Theme { id: theme }
     KeyboardAction {
@@ -51,6 +57,7 @@ Item {
     // ---- load: top 3 per lane, interleaved deterministically (async completion order varies) ----
     property var _lanes: ({})
     property int _pending: 3
+    property var loadCancellers: []
     Component.onCompleted: {
         if (strip.catalogueMode) return
         function part(lane) {
@@ -60,9 +67,15 @@ Item {
                     strip._interleave();
             };
         }
-        TheatreApi.catalogFetch("movie", null, 3, part("Movies"));
-        TheatreApi.catalogFetch("series", null, 3, part("Shows"));
-        TheatreApi.jikanFetch("/top/anime", { filter: "airing", page: 1 }, 3, part("Anime"));
+        strip.loadCancellers = [
+            TheatreApi.catalogFetch("movie", null, 3, part("Movies")),
+            TheatreApi.catalogFetch("series", null, 3, part("Shows")),
+            TheatreApi.jikanFetch("/top/anime", { filter: "airing", page: 1 }, 3, part("Anime"))
+        ];
+    }
+    Component.onDestruction: {
+        for (const cancel of strip.loadCancellers)
+            cancel()
     }
     function _interleave() {
         var order = ["Movies", "Shows", "Anime"], out = [];
@@ -108,7 +121,10 @@ Item {
     Rectangle {
         id: band
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.bottom: parent.bottom; anchors.bottomMargin: strip.catalogueMode ? 16 : (strip.compactLayout ? 36 : 66)
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: strip.catalogueMode ? 16
+            : strip.compactPresentation ? (strip.compactLayout ? 15 : 24)
+            : (strip.compactLayout ? 36 : 66)
         height: strip.compactLayout ? 180 : 208
         color: Qt.rgba(0, 0, 0, 0.5)
         border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.08)
@@ -224,7 +240,7 @@ Item {
                 NumberAnimation on x {
                     id: drift
                     running: !strip.catalogueMode && strip.stills.length > 0
-                    paused: running && bandHover.hovered
+                    paused: running && (!strip.driftEnabled || bandHover.hovered)
                     from: 0
                     to: -(reel.width + reel.spacing) / 2
                     duration: Math.max(1000, ((reel.width + reel.spacing) / 2) * 22)

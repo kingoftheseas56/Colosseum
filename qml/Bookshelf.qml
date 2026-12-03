@@ -6,6 +6,8 @@
 //
 // Glass = the panel chrome (doctrine: chrome is glass); the covers are SOLID content fanned on it.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import "CatalogueVisualMetrics.js" as Metrics
 
@@ -17,26 +19,41 @@ Glass {
     property string heading: "Tankoban"
     // gallery geometry — read from the frozen tokens so the fan reads as one family with the
     // shelves below it (PortraitTile / ContinueTile world variant). 148x222 portrait.
-    property int coverW: Metrics.gallery.posterWidth
-    property int coverH: Math.round(Metrics.gallery.posterWidth * Metrics.gallery.posterRatio)
+    property bool compactPresentation: false
+    property bool reducedMotion: false
+    property int coverW: compactPresentation ? Math.round(Math.min(width * 0.19, compactLayout ? 84 : 126))
+                                            : Metrics.gallery.posterWidth
+    property int coverH: Math.round((compactPresentation ? coverW : Metrics.gallery.posterWidth)
+                                   * Metrics.gallery.posterRatio)
     readonly property real _coverRadius: Metrics.gallery.posterRadius
     readonly property bool compactLayout: width < 600
+    readonly property real fanOffset: width * (compactPresentation ? 0.25 : compactLayout ? 0 : 0.21)
 
     signal clicked()                                  // title → open the world
     signal bookClicked(string medium, int index)      // a single cover → open that title
 
     radius: 18
-    height: shelf.compactLayout ? 690 : 400
+    height: shelf.compactPresentation ? (shelf.compactLayout ? 235 : 318)
+                                      : (shelf.compactLayout ? 690 : 400)
 
     Theme { id: theme }
 
     // ---- a fanned spread of one medium's covers, shared as CoverFan ----
     component Fan: CoverFan {
-        width: shelf.compactLayout ? Math.max(260, shelf.width - 24) : 560
+        property bool second: false
+        width: shelf.compactPresentation ? Math.max(0, shelf.width / 2 - 12)
+               : shelf.compactLayout ? Math.max(260, shelf.width - 24) : 560
+        x: Math.round((shelf.width - width) / 2 + (second ? shelf.fanOffset : -shelf.fanOffset))
+        y: shelf.compactPresentation
+            ? Math.round((shelf.height - height) / 2 + (shelf.compactLayout ? 15 : 20))
+            : shelf.compactLayout ? (second ? 386 : 82)
+            : Math.round((shelf.height - height) / 2 + 30)
         coverW: shelf.coverW
         coverH: shelf.coverH
         coverRadius: shelf._coverRadius
         compactLayout: shelf.compactLayout
+        boundSpread: shelf.compactPresentation
+        reducedMotion: shelf.reducedMotion
     }
 
     // ---- main title (centered) ----
@@ -76,14 +93,11 @@ Glass {
     // ---- the two fans, back to back under the title ----
     Fan {
         books: shelf.mangaBooks
-        x: Math.round((shelf.width - width) / 2 + (shelf.compactLayout ? 0 : -shelf.width * 0.21))
-        y: shelf.compactLayout ? 82 : Math.round((shelf.height - height) / 2 + 30)
         onActivated: (i) => shelf.bookClicked("manga", i)
     }
     Fan {
+        second: true
         books: shelf.comicsBooks
-        x: Math.round((shelf.width - width) / 2 + (shelf.compactLayout ? 0 : shelf.width * 0.21))
-        y: shelf.compactLayout ? 386 : Math.round((shelf.height - height) / 2 + 30)
         onActivated: (i) => shelf.bookClicked("comics", i)
     }
 }

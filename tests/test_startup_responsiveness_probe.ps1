@@ -67,41 +67,20 @@ Need ($qmlMain.Contains('setGuiStallContext("open", "Reader")')) `
 Need ($search.Contains('GuiStallProbe.setContext("search", surf.searchMode)')) `
     'Search dispatch must attribute its world surface to the GUI stall probe.'
 
-# Below-the-fold Home intro widgets must not be instantiated as part of Main.qml's
-# pre-first-frame object tree. They are loaded from one post-frame gate so their
-# provider requests and poster delegates cannot extend the startup critical path.
-Need ($qmlMain.Contains('function loadHomeIntroWidgets()')) `
-    'Home intro widgets must have an explicit post-frame loading function.'
-Need ($qmlMain.Contains('function armHomeIntroWidgets()')) `
-    'Home intro widgets must have a named shell-ready arming gate.'
+# The Home carousel builds only its selected scene behind the post-splash boundary.
+$qmlCarousel = Get-Content (Join-Path $root 'qml/HomeWidgetCarousel.qml') -Raw
+$qmlCarouselScene = Get-Content (Join-Path $root 'qml/WidgetCarouselScene.qml') -Raw
 Need ($qmlMain.Contains('function armStartupIdleWork()')) `
     'Post-frame work must have a named idle gate after the splash boundary.'
-Need ($qmlMain.Contains('id: startupIdleGate')) `
-    'Startup work must be delayed by an explicit idle timer.'
-Need ($qmlMain.Contains('startupIdleGate.start()')) `
-    'The first-frame/splash paths must arm the delayed startup work gate.'
-Need ($qmlMain.Contains('function homeIntroWidgetSettled(loader)')) `
-    'Home intro widgets must advance through one settled asynchronous Loader at a time.'
-Need ($qmlMain.Contains('homeIntroPendingLoader')) `
-    'Home intro loading must track the single Loader currently incubating.'
-Need ($qmlMain.Contains('if (!boot.visible) win.armStartupIdleWork()')) `
-    'Home intro loading must wait until the boot splash no longer occludes the shell.'
-Need ($qmlMain.Contains('homeIntroWidgetsTimer')) `
-    'Home intro widgets must be armed by a named post-frame timer.'
-Need ($qmlMain.Contains('homeIntroWidgetsTimer.start()')) `
-    'The first-frame path must arm the deferred Home intro widget load.'
-Need ($qmlMain.Contains('loader: homeBookshelfLoader, source: "Bookshelf.qml"') -and
-      $qmlMain.Contains('loader: homeTheatreStripLoader, source: "TheatreStrip.qml"')) `
-    'The Home intro widget source list must include the Bookshelf and Theatre loaders.'
-Need ($qmlMain.Contains('loader: homeReadingDeskLoader, source: "ReadingDesk.qml"')) `
-    'The Home intro widget source list must include the Reading Desk loader.'
-Need ($qmlMain.Contains('if (win.vinylEnabled)') -and
-      $qmlMain.Contains('loader: homeVinylWidgetLoader, source: "vinyl/VinylHomeWidget.qml"')) `
-    'The Home intro widget source list must include the Vinyl loader when Vinyl is available.'
-Need ($qmlMain.Contains('entry.loader.setSource(entry.source')) `
-    'The Home intro source must be assigned through the selected deferred Loader.'
-Need ($qmlMain.Contains('entry.loader.active = true')) `
-    'The selected Home intro Loader must activate after its deferred source is assigned.'
+Need ($qmlMain.Contains('id: startupIdleGate') -and $qmlMain.Contains('startupIdleGate.start()')) `
+    'The first-frame and splash paths must start the delayed work gate.'
+Need ($qmlMain.Contains('function armHomeWidgets()') -and $qmlMain.Contains('homeWidgetsTimer.start()')) `
+    'Home widgets must be armed by their post-splash timer.'
+Need ($qmlMain.Contains('active: win.homeWidgetsArmed') -and $qmlCarousel.Contains('active: carousel.active')) `
+    'Only the selected Home widget should activate after the shell arms it.'
+Need ($qmlCarouselScene.Contains('asynchronous: true') -and
+      $qmlCarouselScene.Contains('sourceComponent: scene.sceneComponents[scene.sceneIndex]')) `
+    'The scene loader must incubate just the selected widget asynchronously.'
 
 # The Home Continue rail must keep its visual footprint while deferring the synchronous Progress
 # snapshot and ContinueTile delegate construction until after the shell idle boundary.
