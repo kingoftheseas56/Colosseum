@@ -34,7 +34,13 @@ const publishedAssets = {
         "publisher.webp": "4eb552ed5f19c0634550bdb829b6871abc64009af14689d8f85af0443beb7170.webp"
     },
     "studio-ghibli": {
-        "spine.webp": "177f3315a159ecd9b2c9f1261e33772555ae80f155157bee43f0e22517a11e75.webp"
+        "blue-character.webp": "7b0914c7f0333d00f11da1ef8ec0ffe1e99a830c93636c3836f89c6ad9959d59.webp",
+        "canal.webp": "2701c74bffef48eaa175f349a2a1d8c5d1f6d3b4f57f23876319397c8283f904.webp",
+        "chihiro.webp": "2b6eaac5ba7a2997fff9c4e12410f26e2ebe0b8b4561c4b3540e64d40b29b031.webp",
+        "cream-title.webp": "e53eb7c975890602c7172fcdd22884bd6b5b17deaeefa6a1dcbbe6363bd285c7.webp",
+        "disc.webp": "e7df97ca52989d37cd62f4e07ac579995a9178438a835eaa65b24eec49856a18.webp",
+        "field-compact.webp": "d3834eeab3a1d7fc7daa32c05accf78b648f72aed32faefce8b668451bfc895e.webp",
+        "field.webp": "504766ccbe96f9bdc9eb831560561b420e22be42b3a1775ba9a8e3bab56decf1.webp"
     },
     "the-witcher": {
         "saga-board.webp": "f0c3b4e46645c489f82cab6dbea9569027071dd2a0c7e9b6047dff24d62c67cd.webp",

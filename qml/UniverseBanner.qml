@@ -146,17 +146,7 @@ Item {
             ]
         }
     }
-    Component {
-        id: studioGhibliSpine
-        PrintedHallSpine {
-            objectName: "studioGhibliHallArt"
-            compact: bar.compact
-            artworkUrls: bar.artworkUrls
-            assetKey: "assets/universes/hall/studio-ghibli/spine.webp"
-            sourcePixelWidth: 1680
-            color: "#e8d7ad"
-        }
-    }
+    Component { id: studioGhibliSpine; StudioGhibliHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component { id: witcherSpine; TheWitcherHallArt { compact: bar.compact; artworkUrls: bar.artworkUrls } }
     Component {
         id: wizardingWorldSpine

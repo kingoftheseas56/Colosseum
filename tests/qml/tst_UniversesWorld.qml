@@ -109,7 +109,7 @@ Item {
                 { tag: "Avatar", name: "Avatar: The Last Airbender", artName: "avatarHallArt", count: 5, page: "wizarding" },
                 { tag: "Dexter", name: "Dexter", artName: "dexterHallArt", fullSpan: true, count: 6, page: "wizarding" },
                 { tag: "DCAU", name: "DC Animated Universe", artName: "dcauHallArt", fullSpan: true, count: 6, page: "wizarding" },
-                { tag: "Studio Ghibli", name: "Studio Ghibli", artName: "studioGhibliHallArt", count: 1, page: "wizarding" },
+                { tag: "Studio Ghibli", name: "Studio Ghibli", artName: "studioGhibliHallArt", fullSpan: true, count: 7, page: "wizarding" },
                 { tag: "The Witcher", name: "The Witcher", artName: "witcherHallArt", count: 4, page: "wizarding" },
                 { tag: "Wizarding World", name: "Harry Potter", artName: "wizardingWorldHallArt", fullSpan: true, count: 5, page: "saga" },
                 { tag: "Dune", name: "Dune", artName: "duneHallArt", fullSpan: true, count: 8, page: "wizarding" },
