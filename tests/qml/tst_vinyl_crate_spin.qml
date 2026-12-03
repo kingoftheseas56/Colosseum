@@ -237,6 +237,21 @@ TestCase {
         click(findChild(spin,"vinylSpinNext")); tryCompare(spin,"page",1); verify(findChild(spin,"vinylSpinSong_12")!==null);
         compare(findChild(spin,"vinylSpinSong_0"),null);
     }
+    function test_spinAbsoluteSongIndexForPlayAndOpen() {
+        makeSpin(25);
+        click(findChild(spin,"vinylSpinNext"));
+        tryCompare(spin,"page",1);
+        var row=findChild(spin,"vinylSpinSong_13");
+        verify(row!==null);
+        click(row,80,35);
+        compare(activated.count,1);
+        compare(activated.signalArguments[0][0].id,"songs-13");
+        compare(activated.signalArguments[0][1],13);
+        selectContext(row,["Keep","Not for me","Open details"],"Open details",false);
+        compare(opened.count,1);
+        compare(opened.signalArguments[0][0].id,"songs-13");
+        compare(opened.signalArguments[0][1],13);
+    }
     function test_spinSwitchKeepsCaptionsAndPreservesOuterScroll() {
         makeSpin(); page.contentY=120; var before=page.contentY;
         for(var view of ["albums","artists","songs"]){

@@ -443,8 +443,14 @@ WorldPage {
             artists: root.worldData.spinArtists || []
             frost: homeFrost
             worldData: root.worldData; backdrop: root.backdrop; pageFlick: root.pageFlickable
-            onActivateRequested: item => root.worldData.playHomeItem(item)
-            onOpenRequested: item => root.worldData.openHomeItem(item)
+            onActivateRequested: (item,index) => {
+                if (spin.view === "songs") root.worldData.spinSongActionRequested(spin.songs,index,"play");
+                else root.worldData.playHomeItem(item);
+            }
+            onOpenRequested: (item,index) => {
+                if (spin.view === "songs") root.worldData.spinSongActionRequested(spin.songs,index,"open");
+                else root.worldData.openHomeItem(item);
+            }
             onRadioRequested: item => root.worldData.radioHomeItem(item)
             onFeedbackRequested: (item,action) => root.worldData.feedbackHomeItem(item,action)
         }

@@ -30,8 +30,8 @@ Item {
     readonly property bool canGoNext: page + 1 < pageCount
     implicitHeight: header.height + (grid.height > 0
         ? 20 + grid.height + (hasSongPanel ? 2 * songInsetY : 0) : 0)
-    signal activateRequested(var item)
-    signal openRequested(var item)
+    signal activateRequested(var item, int index)
+    signal openRequested(var item, int index)
     signal radioRequested(var item)
     signal feedbackRequested(var item,string action)
     onViewChanged: { if(["songs","albums","artists"].indexOf(view)<0) view="songs"; page=0; rail.contentX=0; }
@@ -73,9 +73,9 @@ Item {
         }
         return firstGenre(item.tags) || firstGenre(item.genres) || firstGenre(item.genre);
     }
-    function secondaryRequested(item) {
+    function secondaryRequested(item, index) {
         if (view === "artists") radioRequested(item);
-        else if (view === "albums") activateRequested(item);
+        else if (view === "albums") activateRequested(item, index);
     }
     Theme { id:theme }
     component PageArrow: KeyboardAction {
@@ -191,8 +191,8 @@ Item {
                         focusOnPointer: root.view === "songs"
                         spaceActivates: root.view !== "songs"
                         onTriggered: {
-                            if (root.view === "songs") root.activateRequested(item);
-                            else root.openRequested(item);
+                            if (root.view === "songs") root.activateRequested(item, entry.itemIndex);
+                            else root.openRequested(item, entry.itemIndex);
                         }
                         contextEnabled: true
                         onContextRequested: songMenu.popup(!hovered)
@@ -200,8 +200,8 @@ Item {
                         VinylCardContextMenu {
                             id: songMenu
                             feedbackAction: action => root.feedbackRequested(entry.modelData, action)
-                            openAction: root.view === "songs" ? () => root.openRequested(entry.modelData) : null
-                            playAction: root.view !== "songs" ? () => root.secondaryRequested(entry.modelData) : null
+                            openAction: root.view === "songs" ? () => root.openRequested(entry.modelData, entry.itemIndex) : null
+                            playAction: root.view !== "songs" ? () => root.secondaryRequested(entry.modelData, entry.itemIndex) : null
                             playLabel: song.secondaryLabel
                         }
                         Loader {
@@ -246,7 +246,7 @@ Item {
                                 symbol: "play"
                                 accessibleName: song.secondaryLabel
                                 spaceActivates: true
-                                onTriggered: root.secondaryRequested(entry.modelData)
+                                onTriggered: root.secondaryRequested(entry.modelData, entry.itemIndex)
                             }
                         }
                     }

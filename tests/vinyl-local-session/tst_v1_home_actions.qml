@@ -207,6 +207,180 @@ TestCase {
         world.worldData.playHomeItem(item);
         assertSelectedQueue(1);
     }
+    function spinFixture(count) {
+        var cards=[];
+        for (var i=0;i<count;++i) {
+            var songAlbum=album();
+            songAlbum.id="spin-record-"+i;
+            songAlbum.tracks=[{id:"spin-track-"+i,videoId:"SPIN"+String(i).padStart(7,"0"),
+                title:"Spin "+i,artists:["Fixture artist"],seconds:120,available:true}];
+            cards.push({id:"spin-card-"+i,kind:"songs",title:"Spin "+i,
+                record:songAlbum,trackIndex:0});
+        }
+        return cards;
+    }
+    function test_spinMiddleSongQueuesAcrossPagesAndSkipsUnavailable() {
+        var cards=spinFixture(14);
+        cards[11].available=false;
+        var spin=findChild(world,"vinylSpin");
+        verify(spin!==null);
+        // Supply a ready Home projection, so the real loading gate permits
+        // activation. Keep the production row, shell, runtime and session.
+        projectionRecommendations.homeSourcePool={songs:cards,
+            rows:[{key:"deep-cuts",title:"Fixture",items:[cards[0]]}]};
+        world.worldData.recommendationService=projectionRecommendations;
+        tryCompare(spin,"visible",true);
+        spin.view="songs";spin.page=1;
+        tryCompare(spin,"currentPage",1);
+        var middle=findChild(spin,"vinylSpinSong_12");
+        verify(middle!==null);
+        verify(middle.activate(Qt.MouseFocusReason),"The visible Spin row must accept activation");
+        tryCompare(world.session,"queueIndex",11);
+        compare(world.session.queue.length,13);
+        compare(world.session.queue[11].trackId,"spin-track-12");
+        compare(requests("resolveCatalogueItem","catalogue-item").length,0);
+        world.session.next(1);
+        compare(world.session.queue[world.session.queueIndex].trackId,"spin-track-13");
+        world.session.next(-1);
+        compare(world.session.queue[world.session.queueIndex].trackId,"spin-track-12");
+        world.session.next(-1);
+        compare(world.session.queue[world.session.queueIndex].trackId,"spin-track-10");
+    }
+    function test_spinOpenThenPlayRetainsQueueContext() {
+        var cards=spinFixture(3);
+        world.session.playAlbum(record,0);
+        assertSelectedQueue(0);
+        var spin=findChild(world,"vinylSpin");
+        verify(spin!==null);
+        spin.songs=cards;spin.view="songs";spin.page=0;
+        spin.openRequested(cards[1],1);
+        compare(world.page,"song");verify(world.browsingSong);
+        compare(world.session.queue.length,2);
+        compare(world.session.queue[0].trackId,record.tracks[0].id);
+        var song=findChild(world,"vinylSongPage");
+        verify(song!==null);
+        song.playRequested();
+        tryCompare(world.session,"queueIndex",1);
+        compare(world.session.queue.length,3);
+        compare(world.session.queue[1].trackId,"spin-track-1");
+        verify(!world.browsingSong);
+        world.session.next(1);
+        compare(world.session.queue[world.session.queueIndex].trackId,"spin-track-2");
+        world.session.next(-1);
+        compare(world.session.queue[world.session.queueIndex].trackId,"spin-track-1");
+    }
+    function spinExternal(i) {
+        var id="lastfm:songs:spin-"+i;
+        return {id:"wrapper-"+i,kind:"song",title:"Spin "+i,requiresResolution:true,
+            catalogueItem:{id:id,kind:"songs",catalogueCard:true,source:"lastfm",
+                title:"Spin "+i,artist:"Fixture artist",sourceIds:{id:id},hints:{artists:["Fixture artist"]}}};
+    }
+    function spinMatch(call,album) {
+        reply(call,{version:1,id:call.value,kind:"songs",matched:true,record:album});
+    }
+    function assertSpinQueue(ids,at) {
+        compare(world.session.queue.map(row=>row.trackId).join(","),ids.join(","));
+        compare(world.session.queueIndex,at);
+        compare(world.session.activeQueueRow.trackId,ids[at]);
+    }
+    function test_spinUnrelatedProviderFailuresDoNotDelayOrReplacePlayback() {
+        var cards=spinFixture(5);
+        cards[0]=spinExternal(0);cards[4]=spinExternal(4);
+        world.worldData.spinSongActionRequested(cards,2,"play");
+        var ids=["spin-track-1","spin-track-2","spin-track-3"];
+        assertSpinQueue(ids,1);
+        var active=world.session.activeQueueRow.queueId;
+        tryVerify(function(){return requests("resolve","play").some(call=>call.value==="spin-track-2");});
+        var lookups=requests("resolveCatalogueItem","catalogue-item");
+        compare(lookups.length,1);
+        nativeSource.reply(lookups[0].lane,lookups[0].id,{},"Provider timeout");
+        lookups=requests("resolveCatalogueItem","catalogue-item");
+        compare(lookups.length,2);
+        reply(lookups[1],{version:0,id:lookups[1].value,kind:"songs",matched:true});
+        compare(world.pendingSpinRequest,null);
+        verify(world.session.failedCatalogueOpenIds[lookups[0].value]);
+        verify(world.session.failedCatalogueOpenIds[lookups[1].value]);
+        verify(!world.session.unavailableCatalogueIds[lookups[0].value]);
+        assertSpinQueue(ids,1);
+        compare(world.session.activeQueueRow.queueId,active);
+        world.session.next(-1);
+        assertSpinQueue(ids,0);
+        world.session.next(1);
+        assertSpinQueue(ids,1);
+        world.session.next(1);
+        assertSpinQueue(ids,2);
+    }
+    function test_spinSelectedCatalogueFirstAndOrderedNeighborInsertion() {
+        var records=spinFixture(5),cards=records.slice();
+        cards[1]=spinExternal(1);cards[2]=spinExternal(2);cards[3]=spinExternal(3);
+        world.session.playAlbum(record,0);
+        assertSelectedQueue(0);
+        world.worldData.spinSongActionRequested(cards,2,"play");
+        var lookups=requests("resolveCatalogueItem","catalogue-item");
+        compare(lookups.length,1);
+        compare(lookups[0].value,cards[2].catalogueItem.id);
+        assertSelectedQueue(0);
+        spinMatch(lookups[0],records[2].record);
+        assertSpinQueue(["spin-track-0","spin-track-2","spin-track-4"],1);
+        var active=world.session.activeQueueRow.queueId;
+        lookups=requests("resolveCatalogueItem","catalogue-item");
+        compare(lookups.length,2);
+        compare(lookups[1].value,cards[1].catalogueItem.id);
+        spinMatch(lookups[1],records[1].record);
+        assertSpinQueue(["spin-track-0","spin-track-1","spin-track-2","spin-track-4"],2);
+        compare(world.session.activeQueueRow.queueId,active);
+        lookups=requests("resolveCatalogueItem","catalogue-item");
+        compare(lookups.length,3);
+        compare(lookups[2].value,cards[3].catalogueItem.id);
+        spinMatch(lookups[2],records[3].record);
+        var ids=["spin-track-0","spin-track-1","spin-track-2","spin-track-3","spin-track-4"];
+        assertSpinQueue(ids,2);
+        compare(world.session.activeQueueRow.queueId,active);
+        compare(world.pendingSpinRequest,null);
+        world.session.next(-1);
+        assertSpinQueue(ids,1);
+        world.session.next(1);
+        assertSpinQueue(ids,2);
+        world.session.next(1);
+        assertSpinQueue(ids,3);
+    }
+    function test_spinSelectedFailureAndCancellationLeaveOldQueue() {
+        var cards=spinFixture(4);
+        cards[0]=spinExternal(0);cards[2]=spinExternal(2);
+        world.session.playAlbum(record,0);
+        assertSelectedQueue(0);
+        var active=world.session.activeQueueRow.queueId;
+        world.worldData.spinSongActionRequested(cards,2,"play");
+        var lookups=requests("resolveCatalogueItem","catalogue-item");
+        compare(lookups.length,1);
+        compare(lookups[0].value,cards[2].catalogueItem.id);
+        nativeSource.reply(lookups[0].lane,lookups[0].id,{},"Provider timeout");
+        compare(world.pendingSpinRequest,null);
+        verify(world.session.browseError.length>0);
+        compare(world.session.activeQueueRow.queueId,active);
+        assertSelectedQueue(0);
+        calls=[];
+        world.worldData.spinSongActionRequested(cards,2,"play");
+        var later=requests("resolveCatalogueItem","catalogue-item");
+        compare(later.length,1);
+        world.showSong();
+        tryCompare(world,"pendingSpinRequest",null);
+        spinMatch(later[0],spinFixture(3)[2].record);
+        compare(world.session.activeQueueRow.queueId,active);
+        assertSpinQueue([record.tracks[0].id,record.tracks[1].id],0);
+        compare(requests("resolve","play").length,0,"Cancellation must not restart the old occurrence");
+    }
+    function test_spinBackgroundMatchCannotAlterManuallyChangedQueue() {
+        var cards=spinFixture(3);
+        cards[0]=spinExternal(0);
+        world.worldData.spinSongActionRequested(cards,1,"play");
+        var lookups=requests("resolveCatalogueItem","catalogue-item");
+        compare(lookups.length,1);
+        world.session.next(1);
+        tryCompare(world,"pendingSpinRequest",null);
+        spinMatch(lookups[0],spinFixture(3)[0].record);
+        assertSpinQueue(["spin-track-1","spin-track-2"],1);
+    }
     function test_newerPlaybackAndNavigationCancelPendingMixPlay(){
         var mix={id:"home-mix:personal",kind:"mixes",mixId:"personal",title:"Personal mix"};
         world.activateHomeItem(mix,"play");

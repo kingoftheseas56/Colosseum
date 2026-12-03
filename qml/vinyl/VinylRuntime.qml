@@ -160,6 +160,7 @@ Item {
     property var feedbackRequest: null
     readonly property var recommendationPage: feedbackLayer.item
     property bool browsingSong: false
+    property var browseSpinContext: null
     property bool restoringRoute: false
     property var pendingAlbumRoute: null
     property var namedCollectionPending: null
@@ -325,7 +326,7 @@ Item {
             edition:session.shownEdition,disc:session.shownDisc,
             artistName:artistData.name,artistId:artistData.artistId,artistCover:artistData.openingCover,artistTab:artistData.activeTab,artistCategory:artist.selectedCategory,artistFilter:artistData.filter,artistCategoryFilter:artistData.categoryFilter,artistNewest:artistData.newestFirst,artistAllSongs:artistData.allSongs,
             artistCategoryReturnY:artist.sectionReturnY,artistCategoryReturnFocus:artist.sectionReturnFocus,
-            browsingSong:browsingSong,songAlbum:browseSong.album,songIndex:browseSong.trackIndex,songEdition:browseSong.editionId};
+            browsingSong:browsingSong,songAlbum:browseSong.album,songIndex:browseSong.trackIndex,songEdition:browseSong.editionId,spinContext:browseSpinContext};
     }
     function pushRoute() {root.cancelPendingVideoOpen(true);routeStack=routeStack.concat([captureRoute()]);}
     function showRecommendationActions(request) {
@@ -710,13 +711,13 @@ Item {
         session.cancelBrowse();
         if(page!=="song" || browsingSong || searchOpen) pushRoute();
         searchOpen=false;artistSearchOpen=false;
-        browsingSong=false;page="song";
+        browseSpinContext=null;browsingSong=false;page="song";
         Qt.callLater(root.parkFocus);
     }
-    function showBrowseSong(record,index,editionId) {
+    function showBrowseSong(record,index,editionId,spinContext) {
         if(!root.canEnterVinyl) {root.resetUnavailableSession();return;}
         pendingAlbumRoute=null;session.cancelBrowse();pushRoute();searchOpen=false;artistSearchOpen=false;browseSong.album=record;browseSong.editionId=editionId || "";browseSong.trackIndex=index;
-        browsingSong=true;page="song";Qt.callLater(root.parkFocus);
+        browseSpinContext=spinContext || null;browsingSong=true;page="song";Qt.callLater(root.parkFocus);
     }
     function openSelectedSong(record,index,editionId) {
         if (!root.canEnterVinyl) return;
@@ -741,6 +742,231 @@ Item {
         showArtist(name);
     }
     property var pendingDiscoverItem: null
+    // Spin owns the ordered presentation snapshot, while the existing session
+    // owns track normalization, source registration, queue and transport.
+    property var pendingSpinRequest: null
+    readonly property bool spinRequestAllowed: {
+        const pending = pendingSpinRequest;
+        if (!pending || !canEnterVinyl || !visible || !lifecycleActive
+                || searchOpen || artistSearchOpen || pending.context.source !== session.source
+                || pending.context.generation !== session.profileGeneration) return false;
+        if (pending.background)
+            return !session.shuffleEnabled && spinQueueKey() === pending.queueKey
+                && (page === "song" || (page === "home" && world.currentTab === "home" && !world.listKey));
+        return pending.fromBrowse
+            ? page === "song" && browsingSong && browseSpinContext === pending.context
+            : homeActivationAllowed && page === "home" && world.currentTab === "home" && !world.listKey;
+    }
+    onSpinRequestAllowedChanged: {
+        const pending = pendingSpinRequest;
+        if (!pending || spinRequestAllowed) return;
+        // Invalidate synchronously, but don't write a dependency of this
+        // binding while QML is still evaluating it.
+        pending.cancelled = true;
+        Qt.callLater(function() {
+            if (root.pendingSpinRequest === pending) root.cancelSpinRequest();
+        });
+    }
+
+    function cancelSpinRequest() {
+        const pending = pendingSpinRequest;
+        pendingSpinRequest = null;
+        if (pending && pending.requestId >= 0 && pending.context.source)
+            pending.context.source.cancel("catalogue-item");
+    }
+
+    // Resolve a card to the existing session's song descriptor. The browse
+    // index is in the raw edition; rowsForSongs expects flattened disc order.
+    function spinSongEntry(item, resolvedRecord) {
+        const library = item.libraryItem || {};
+        const album = session.albumData(resolvedRecord || item.record || item.album
+            || library.album || worldData.findAlbum(item.albumId || item.id));
+        if (!session.validAlbum(album)) return null;
+        const editionId = resolvedRecord ? "" : String(item.editionId || library.editionId || "");
+        const edition = session.albumEdition(album,editionId);
+        if (!edition) return null;
+        const tracks = edition.tracks || [];
+        const destination = item.destination || {};
+        const id = resolvedRecord ? "" : String(item.trackId || (item.row && item.row.track || {}).id
+            || (library.row && library.row.track || {}).id || "");
+        const videoId = !resolvedRecord && destination.provider === "youtube-music"
+            ? String(destination.providerId || "") : "";
+        const matches = track => !!track && (!id || track.id === id)
+            && (!videoId || track.videoId === videoId || track.id === videoId || track.id === "ytm:track:" + videoId);
+        let index = resolvedRecord ? 0 : Number.isInteger(item.trackIndex) ? item.trackIndex
+            : Number.isInteger(item.index) ? item.index : Number.isInteger(library.index) ? library.index : -1;
+        if (index < 0 || !matches(tracks[index])) {
+            index = id || videoId ? tracks.findIndex(matches) : tracks.length === 1 ? 0 : -1;
+        }
+        if (index < 0 || !matches(tracks[index])) return null;
+        const row = session.albumTrackRow(album,index,editionId);
+        if (!row || row.track.available === false) return null;
+        let flat = row.trackIndex;
+        for (let d=0; d<row.discIndex; ++d) flat += row.edition.discs[d].length;
+        return {album:album,index:flat,track:row.track,editionId:row.editionId,browseIndex:index};
+    }
+
+    function spinCatalogueCard(item) {
+        const card = item.catalogueItem || item;
+        return (item.requiresResolution || item.catalogueCard === true)
+            && card.kind === "songs" && card.id ? card : null;
+    }
+
+    function startSpinSongAction(items,index,action) {
+        if (!homeActivationAllowed || page !== "home" || world.currentTab !== "home"
+                || world.listKey || (action !== "open" && action !== "play")) return;
+        const snapshot = session.plainData(items);
+        if (!Array.isArray(snapshot) || !Number.isInteger(index) || !snapshot[index]) return;
+        startSpinRequest({items:snapshot,index:index,source:session.source,
+            generation:session.profileGeneration,selected:null},action,false);
+    }
+
+    function startSpinRequest(context,action,fromBrowse) {
+        cancelDiscoverItem();
+        if (!canEnterVinyl || context.source !== session.source
+                || context.generation !== session.profileGeneration) {
+            session.browseError = qsTr("This Spin selection is no longer available.");
+            return;
+        }
+        session.browseError = "";
+        const pending = {context:context,action:action,fromBrowse:fromBrowse,
+            requestId:-1,card:null,background:false};
+        pendingSpinRequest = pending;
+        if (!spinRequestAllowed || pending.cancelled) { cancelSpinRequest(); return; }
+        // Resolve only the user's selection before starting playback.
+        const item = context.items[context.index];
+        if (!spinItemEligible(item)) { failSpinRequest(pending,true); return; }
+        const entry = context.selected || spinSongEntry(item,null);
+        if (entry) { finishSpinSelection(pending,entry); return; }
+        const card = spinCatalogueCard(item);
+        if (!card || !requestSpinMatch(pending,card)) failSpinRequest(pending,!card);
+    }
+
+    function failSpinRequest(pending,unavailable) {
+        if (pendingSpinRequest !== pending) return;
+        cancelSpinRequest();
+        session.browseError = unavailable ? qsTr("This Spin song is unavailable.")
+            : qsTr("This Spin song could not be prepared. Try again.");
+    }
+
+    function spinItemEligible(item) {
+        if (!item || item.available === false || item.unavailable === true) return false;
+        const card = spinCatalogueCard(item);
+        return !card || session.unavailableCatalogueIds[String(card.id)] !== true;
+    }
+
+    function requestSpinMatch(pending,card) {
+        const id = pending.context.source.request("catalogue-item","resolveCatalogueItem",card.id,{item:card});
+        if (id < 0) { session.markCatalogueOpenFailed(card.id,true); return false; }
+        pending.card = card;
+        pending.requestId = id;
+        return true;
+    }
+
+    function finishSpinSelection(pending,selectedEntry) {
+        const context = pending.context;
+        pendingSpinRequest = null;
+        if (pending.action === "open") {
+            showBrowseSong(selectedEntry.album,selectedEntry.browseIndex,selectedEntry.editionId,
+                Object.assign({},context,{selected:selectedEntry}));
+            return;
+        }
+        const entries = [], slots = [];
+        let selected = -1, before = -1, after = -1;
+        for (let i=0; i<context.items.length; ++i) {
+            const item = context.items[i];
+            if (!spinItemEligible(item)) continue;
+            const entry = i === context.index ? selectedEntry : spinSongEntry(item,null);
+            if (entry) {
+                if (i === context.index) selected = entries.length;
+                entries.push(entry);
+                slots.push(i);
+            } else if (spinCatalogueCard(item)) {
+                if (i < context.index) before = i;
+                else if (i > context.index && after < 0) after = i;
+            }
+        }
+        if (selected < 0 || !session.playHomeSongs(entries,selected,false,{})) return;
+        if (pending.fromBrowse) {
+            // The song page now follows the playing occurrence, including Next/Previous.
+            browseSpinContext = null;
+            browsingSong = false;
+        }
+        // Normal recommendations already contain playable records. Only chart
+        // cards without a recording need matching. Never wait for them before
+        // installing the known queue; try one nearest unresolved row per side.
+        const remaining = [before,after].filter(i=>i>=0)
+            .sort((a,b)=>Math.abs(a-context.index)-Math.abs(b-context.index) || a-b);
+        if (!remaining.length || !session.activeQueueRow
+                || session.queue.length !== slots.length) return;
+        const background = {context:context,background:true,slots:slots,remaining:remaining,
+            queueKey:spinQueueKey(),requestId:-1,card:null};
+        pendingSpinRequest = background;
+        advanceSpinRequest(background);
+    }
+
+    function spinQueueKey() {
+        return JSON.stringify([session.activeQueueRow ? session.activeQueueRow.queueId : "",
+            session.queue.map(row=>row.queueId)]);
+    }
+
+    function advanceSpinRequest(pending) {
+        if (pendingSpinRequest !== pending || pending.cancelled || !spinRequestAllowed) return;
+        while (pending.remaining.length) {
+            pending.cursor = pending.remaining.shift();
+            const item = pending.context.items[pending.cursor];
+            if (spinItemEligible(item) && requestSpinMatch(pending,spinCatalogueCard(item))) return;
+        }
+        pendingSpinRequest = null;
+    }
+
+    function insertSpinNeighbor(pending,entry) {
+        // Detach the match before our own queueChanged notifications. An
+        // externally changed queue or active occurrence invalidates this work.
+        const ids = Array.from(session.queue,row=>row.queueId);
+        const active = session.activeQueueRow.queueId;
+        const at = pending.slots.filter(i=>i<pending.cursor).length;
+        pendingSpinRequest = null;
+        if (!session.appendHomeSongs([entry],false)) return;
+        if (!session.activeQueueRow || session.activeQueueRow.queueId !== active
+                || session.queue.length !== ids.length+1
+                || ids.some((id,i)=>session.queue[i].queueId!==id)) return;
+        const added = session.queue[ids.length].queueId;
+        if (at < ids.length) session.moveQueue(ids.length,at);
+        ids.splice(at,0,added);
+        if (!session.activeQueueRow || session.activeQueueRow.queueId !== active
+                || session.queue.length !== ids.length
+                || ids.some((id,i)=>session.queue[i].queueId!==id)) return;
+        pending.slots.splice(at,0,pending.cursor);
+        pendingSpinRequest = Object.assign({},pending,{queueKey:spinQueueKey()});
+        advanceSpinRequest(pendingSpinRequest);
+    }
+
+    function acceptSpinResolution(id,data,error) {
+        const pending = pendingSpinRequest;
+        if (!pending || pending.cancelled || pending.requestId !== id || !spinRequestAllowed) return;
+        const card = pending.card;
+        pending.requestId = -1;
+        pending.card = null;
+        const valid = !error && data && data.version === 1 && data.id === card.id
+            && data.kind === card.kind && typeof data.matched === "boolean";
+        const entry = valid && data.matched ? spinSongEntry({},session.plainData(data.record)) : null;
+        const unavailable = valid && !data.matched;
+        session.markCatalogueOpenFailed(card.id,!valid || (!unavailable && !entry));
+        if (unavailable) session.markCatalogueUnavailable(card.id);
+        if (pending.background) {
+            if (entry) insertSpinNeighbor(pending,entry);
+            else advanceSpinRequest(pending);
+        } else if (entry) finishSpinSelection(pending,entry);
+        else failSpinRequest(pending,unavailable);
+    }
+
+    function playBrowsedSong() {
+        if (browseSong.playingTrack.available === false) return;
+        if (browseSpinContext) startSpinRequest(browseSpinContext,"play",true);
+        else browseSong.play();
+    }
+
     readonly property bool discoverActivationAllowed: page==="discover" && canEnterVinyl
         && visible && lifecycleActive && !searchOpen && !artistSearchOpen
     readonly property bool homeActivationAllowed: worldVisible && canEnterVinyl
@@ -752,6 +978,7 @@ Item {
     Component.onDestruction: root.cancelDiscoverItem()
 
     function cancelDiscoverItem() {
+        cancelSpinRequest();
         var pending=pendingDiscoverItem;
         pendingDiscoverItem=null;
         if(pending) pending.source.cancel("catalogue-item");
@@ -759,6 +986,7 @@ Item {
 
     function resolveDiscoverItem(item,action,fromHome) {
         if(!(fromHome ? homeActivationAllowed : discoverActivationAllowed)) return;
+        cancelSpinRequest();
         var fromExplore = fromHome && exploreActivationAllowed;
         var explorePlay = fromExplore && action === "play" && item.kind === "songs";
         if(pendingDiscoverItem) {
@@ -836,7 +1064,10 @@ Item {
         target: session.source
         ignoreUnknownSignals: true
         function onCompleted(lane,id,data,error) {
-            if(lane==="catalogue-item") root.acceptDiscoverItem(id,data,error);
+            if(lane==="catalogue-item") {
+                if (root.pendingSpinRequest) root.acceptSpinResolution(id,data,error);
+                else root.acceptDiscoverItem(id,data,error);
+            }
         }
         function onProfileLeaving() {root.cancelDiscoverItem();}
         function onShuttingDown() {root.cancelDiscoverItem();}
@@ -947,6 +1178,7 @@ Item {
     function activateHomeItem(item,action) {
         if(!item || !homeActivationAllowed || item.available===false || item.unavailable===true)return;
         if(["open","play","save","radio","activate"].indexOf(action)<0)return;
+        cancelSpinRequest();
         if(action==="play" && Presentation.kind(item)==="artists")action="open";
         if(item.libraryItem && (action==="open" || action==="activate")) {
             const song = item.libraryItem;
@@ -1020,7 +1252,8 @@ Item {
     }
     function goBack() {
         if (root.requestOverlayBack()) return true;
-        if (pendingDiscoverItem && !searchOpen) {
+        if (pendingSpinRequest && pendingSpinRequest.background) cancelSpinRequest();
+        if ((pendingDiscoverItem || pendingSpinRequest) && !searchOpen) {
             root.cancelDiscoverItem();
             return true;
         }
@@ -1073,7 +1306,7 @@ Item {
             artistData.activeTab=state.artistTab;artist.selectedCategory=state.artistCategory;artistData.filter=state.artistFilter;artistData.categoryFilter=state.artistCategoryFilter;artistData.newestFirst=state.artistNewest;artistData.allSongs=state.artistAllSongs;
             artist.sectionReturnY=state.artistCategoryReturnY;
             artist.sectionReturnFocus=state.artistCategoryReturnFocus;
-            browsingSong=state.browsingSong;browseSong.album=state.songAlbum;browseSong.editionId=state.songEdition;browseSong.trackIndex=state.songIndex;
+            browsingSong=state.browsingSong;browseSong.album=state.songAlbum;browseSong.editionId=state.songEdition;browseSong.trackIndex=state.songIndex;browseSpinContext=state.spinContext || null;
             feedbackRequest=state.feedbackRequest || null;
             page=state.page;restoringRoute=false;
             if (finishExternalDetailReturn()) return true
@@ -1233,6 +1466,7 @@ Item {
         onQueueRequested: if(root.canEnterVinyl)queuePanel.open()
         onProfileGenerationChanged: {
             root.lastHudPlaybackOccurrence = "";
+            root.browseSpinContext=null;
             root.cancelNamedCollectionOpen();root.namedCollectionReturn=null;
             root.feedbackRequest=null;
             root.pendingMixPlay=null;
@@ -1279,7 +1513,7 @@ Item {
     }
     Connections {
         target:session
-        function onManualPlaybackStarted() {root.pendingMixPlay=null;root.homeListeningError="";recommendations.stopHomeRadio();}
+        function onManualPlaybackStarted() {root.cancelSpinRequest();root.pendingMixPlay=null;root.homeListeningError="";recommendations.stopHomeRadio();}
         function onRadioContextChanged() {Qt.callLater(root.restoreHomeRadio);}
         function onQueueIndexChanged() {Qt.callLater(root.refillHomeRadio);}
         function onPausedChanged() {Qt.callLater(root.refillHomeRadio);}
@@ -1309,6 +1543,7 @@ Item {
     Connections {
         target:worldData
         function onHomeActionRequested(item,action){root.activateHomeItem(item,action);}
+        function onSpinSongActionRequested(items,index,action){root.startSpinSongAction(items,index,action);}
         function onActiveTabChanged() {
             if(!root.canEnterVinyl && worldData.activeTab!=="home")root.resetUnavailableSession();
         }
@@ -1531,7 +1766,7 @@ Item {
             return session.failedCatalogueOpenIds[key] === true;
         }
         onBackRequested:root.goBack();onArtistRequested:name=>root.showRecordArtist(name,root.browsingSong ? browseSong.album : session.playingEdition.sourceAlbum || {})
-        onPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
+        onPlayRequested:root.playBrowsedSong()
         onAlbumRequested:{if(!root.canEnterVinyl){root.resetUnavailableSession();return;}if(song.albumRef.external){if(song.albumRef.browseId.length)root.openAlbum(song.albumRef.browseId);return;}if(root.browsingSong)root.openAlbum(browseSong.album.id);else {root.pushRoute();session.showPlayingAlbum();root.page="album";root.parkFocus();}}
         DetailBar {
             id: songTitle
@@ -1562,7 +1797,7 @@ Item {
         y: root.contentBottom - height
         width: 24; height: 24
         running: visible
-        visible: (!!root.pendingDiscoverItem && !root.hudPendingSong) || (!!root.pendingAlbumRoute && !!root.pendingAlbumRoute.homeAction
+        visible: (!!root.pendingSpinRequest && !root.pendingSpinRequest.background) || (!!root.pendingDiscoverItem && !root.hudPendingSong) || (!!root.pendingAlbumRoute && !!root.pendingAlbumRoute.homeAction
             && session.browsing && session.browseOperation === "album")
     }
     Row {
@@ -1688,7 +1923,7 @@ Item {
         }
         songPageData:root.page==="song" ? song.pageData : session
         showSongPlay:root.page==="song" && root.browsingSong && !browseSong.isCurrent
-        onSelectedSongPlayRequested:if(browseSong.playingTrack.available!==false)browseSong.play()
+        onSelectedSongPlayRequested:root.playBrowsedSong()
         onSongRequested: {
             if (root.hudAtShell) root.shellHudSongRequested();
             else root.showSong();

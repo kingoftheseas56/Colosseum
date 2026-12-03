@@ -188,6 +188,7 @@ Item {
         if(method)session.downloadStore[method](id);
     }
     signal homeActionRequested(var item,string action)
+    signal spinSongActionRequested(var items,int index,string action)
     signal discoverContextChanged()
     function playHomeItem(item){homeActionRequested(item,"play");}
     // The song route validates a JS track array. Materialize only the selected
