@@ -1,10 +1,11 @@
 {
   "name": "keyboard-playstation-home-spatial",
-  "comment": "Home keyboard journey through the active widget, shared Universes and Tributes tabs, ledger and exact Back return.",
+  "comment": "Isolated fresh-profile keyboard journey through the Home widget, shared Universes and Tributes tabs, ledger and Back.",
   "steps": [
     {"cmd": "ping", "label": "isolated drive session answers", "expect": [{"path": "gates.drive", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "boot splash leaves", "payload": {"object": "bootSplash", "prop": "visible", "value": false, "timeout_ms": 60000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-click", "label": "dismiss onboarding if this isolated profile still shows it", "payload": {"target": "accountWelcomeContinueLocal"}},
+    {"cmd": "ui-click", "label": "continue locally if the sign-in form is shown", "payload": {"target": "accountSignInContinueLocal"}},
     {"cmd": "ui-wait-for", "label": "Home shell is live", "payload": {"object": "accountHost", "prop": "visible", "value": false, "timeout_ms": 30000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "shell holds keyboard ignition at rest", "payload": {"object": "keyboardIgnition", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "the Home widget pager has loaded", "payload": {"object": "homeWidgetPage_0", "prop": "visible", "value": true, "timeout_ms": 30000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
@@ -24,7 +25,8 @@
     {"cmd": "ui-wait-for", "label": "the Universe detail opens over Home", "payload": {"object": "universeLayer", "prop": "active", "value": true, "timeout_ms": 30000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "the exact first Universe opens", "payload": {"object": "universeLayer", "prop": "universeName", "value": "Attack on Titan", "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "the detail is visible before Back", "payload": {"object": "universeLayer", "prop": "visible", "value": true, "timeout_ms": 30000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
-    {"cmd": "ui-keypress", "label": "Escape closes only the Universe detail", "payload": {"key": "Escape"}},
+    {"cmd": "ui-wait-for", "label": "the detail Back action owns focus", "payload": {"object": "animeUniverseBack", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
+    {"cmd": "ui-keypress", "label": "Enter activates the detail Back action", "payload": {"key": "Enter"}},
     {"cmd": "ui-wait-for", "label": "the detail layer closes", "payload": {"object": "universeLayer", "prop": "active", "value": false, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "Back restores the ledger invoker", "payload": {"object": "universesLedger", "prop": "activeFocus", "value": true, "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]},
     {"cmd": "ui-wait-for", "label": "Back stays on the Universes tab", "payload": {"object": "homeUniverses", "prop": "currentTab", "value": "universes", "timeout_ms": 15000}, "expect": [{"path": "matched", "op": "==", "value": "true"}]}
