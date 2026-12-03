@@ -18,6 +18,9 @@ TestCase {
             anchors.fill: parent
             property bool tallTab: false
             property bool smoothPark: true
+            property bool retainRequestedRow: false
+            property bool shortFinalSection: false
+            property int lateFooterGrowth: 0
             property int dragStarts: 0
             property int flickStarts: 0
             property real releaseY: 0
@@ -34,7 +37,15 @@ TestCase {
                     page.contentY = y
                 }
             }
-            Keys.onPressed: event => pageKeys.handle(event)
+            function releaseIndexSelection() {
+                if (rail.retainRequestedRow && rail.clearRequestedRow())
+                    nav.stop()
+            }
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
+                    root.releaseIndexSelection()
+                pageKeys.handle(event)
+            }
             Keys.onReleased: event => pageKeys.handleRelease(event)
             Flickable {
                 id: page
@@ -47,7 +58,10 @@ TestCase {
                 flickableDirection: Flickable.VerticalFlick
                 boundsBehavior: Flickable.StopAtBounds
                 acceptedButtons: Qt.LeftButton
-                onMovementStarted: nav.stop()
+                onMovementStarted: {
+                    root.releaseIndexSelection()
+                    nav.stop()
+                }
                 onDragStarted: root.dragStarts++
                 onFlickStarted: root.flickStarts++
                 onDragEnded: root.releaseY = contentY
@@ -59,8 +73,8 @@ TestCase {
                     Item { id: shortRow; width: parent.width; height: root.tallTab ? 320 : 40 }
                     Item { id: films; width: parent.width; height: width < 800 ? 980 : 800 }
                     Item { id: previous; width: parent.width; height: 700 }
-                    Item { id: folio; width: parent.width; height: 440 }
-                    Item { width: parent.width; height: 260 }
+                    Item { id: folio; width: parent.width; height: root.shortFinalSection ? 140 : 440 }
+                    Item { width: parent.width; height: root.shortFinalSection ? root.lateFooterGrowth : 260 }
                 }
                 NumberAnimation {
                     id: nav
@@ -70,12 +84,17 @@ TestCase {
                     easing.type: Easing.InOutCubic
                 }
             }
-            C.ScrollGlide { id: glide; flick: page }
+            C.ScrollGlide {
+                id: glide
+                flick: page
+                onWheelInput: root.releaseIndexSelection()
+            }
             C.KeyboardScrollController { id: pageKeys; flick: page; glide: glide }
             C.RowIndexSidebar {
                 id: rail
                 pageFlick: page
                 currentOffset: 96
+                retainRequestedRow: root.retainRequestedRow
                 rows: [{key:"books", title:"Books", target:books},
                        {key:"short", title:"Short", target:shortRow},
                        {key:"films", title:"Films", target:films},
@@ -98,7 +117,7 @@ TestCase {
     function pageEnd() { return page.contentHeight - page.height }
     function settle(y) {
         tryVerify(() => Math.abs(page.contentY - y) < 0.5 && !nav.running &&
-                         !page.moving && glide._pendingPx === 0)
+                         !page.moving && glide._pendingPx === 0, 5000, "settle at " + y)
     }
     function expected() {
         if (page.contentY <= page.originY + 0.5) return 0
@@ -127,6 +146,10 @@ TestCase {
         win.width = 1050
         root.tallTab = false
         root.smoothPark = true
+        root.releaseIndexSelection()
+        root.retainRequestedRow = false
+        root.shortFinalSection = false
+        root.lateFooterGrowth = 0
         nav.stop()
         page.cancelFlick()
         glide.cancelGlide("test")
@@ -169,6 +192,55 @@ TestCase {
         settle(rowTop(shortRow) - rail.currentOffset)
         compare(rail.automationCurrentRow, "Short")
     }
+    function test_requestedRowSurvivesBottomReflow() {
+        root.retainRequestedRow = true
+        root.shortFinalSection = true
+        tryVerify(() => pageEnd() < rowTop(folio) - rail.currentOffset)
+        page.contentY = rowTop(previous) - rail.currentOffset
+        clickRow("folio")
+        compare(rail.automationCurrentRow, "The Final Deduction")
+        settle(pageEnd())
+        compare(rail.automationCurrentRow, "The Final Deduction")
+
+        // Lazy content grows below the landed section after its jump was clamped.
+        root.lateFooterGrowth = 5
+        tryCompare(page, "contentHeight", rowTop(folio) + folio.height + 25)
+        compare(rail.automationCurrentRow, "The Final Deduction")
+
+        const beforeWheel = page.contentY
+        wheel(120)
+        settle(beforeWheel - 168)
+        compare(rail.automationCurrentRow, "Featured")
+
+        const action = findChild(rail, "rowIndexRow_folioAction")
+        action.forceActiveFocus()
+        keyClick(Qt.Key_Return)
+        compare(rail.automationCurrentRow, "The Final Deduction")
+
+        verify(nav.running)
+        // A new click supersedes a keyboard-initiated jump that has yet to land.
+        clickRow("short")
+        settle(rowTop(shortRow) - rail.currentOffset)
+        compare(rail.automationCurrentRow, "Short")
+
+        keyClick(Qt.Key_PageDown)
+        settle(rowTop(shortRow) - rail.currentOffset + page.height * 0.85)
+        compare(rail.automationCurrentRow, "Films")
+
+        clickRow("short")
+        settle(rowTop(shortRow) - rail.currentOffset)
+        const dragCount = root.dragStarts
+        mousePress(page, 300, 480)
+        mouseMove(page, 300, 440, 10, Qt.LeftButton)
+        mouseMove(page, 300, 320, 10, Qt.LeftButton)
+        mouseMove(page, 300, 200, 10, Qt.LeftButton)
+        mouseRelease(page, 300, 200)
+        tryVerify(() => root.dragStarts > dragCount)
+        tryCompare(page, "moving", false)
+        checkCurrent()
+        verify(rail.automationCurrentRow !== "Short")
+    }
+
     function test_keyboardAndEndpoints() {
         compare(rail.automationCurrentRow, "Books")
         keyClick(Qt.Key_PageDown)

@@ -16,6 +16,7 @@ FocusScope {
 
     property Item backdrop
     required property string universeName
+    onUniverseNameChanged: root.cancelIndexJump()
     property bool musicAvailable: true
     property bool reducedMotion: false
     property bool compactIndexOpen: false
@@ -200,8 +201,14 @@ FocusScope {
         return '<path d="M12 6v15M3 18V4c4-1 7 0 9 2 2-2 5-3 9-2v14c-4-1-7 0-9 2-2-2-5-3-9-2z"/>'
     }
 
+    function cancelIndexJump() {
+        indexRail?.clearRequestedRow()
+        navigation?.stop()
+    }
+
     function revealSection(target, smooth) {
         page.cancelFlick()
+        pageGlide.cancelGlide("section")
         navigation.stop()
         const end = Math.max(0, Math.min(target.mapToItem(page.contentItem, 0, 0).y - root.sectionOffset,
                                          page.contentHeight - page.height))
@@ -347,6 +354,7 @@ FocusScope {
 
     RowIndexSidebar {
         id: indexRail
+        retainRequestedRow: true
         x: root.compact ? 0 : root.leftGutter
         y: root.compact ? 0 : 96
         height: parent.height - y - (root.compact ? 0 : 12)
@@ -415,13 +423,23 @@ FocusScope {
 
     // the main worlds' wheel glide (WorldPage's ScrollGlide): notches pile up and glide out,
     // instead of Qt's raw wheel nudges (Hemanth 2026-11-30: "absolutely tuff to scroll")
-    ScrollGlide { id: pageGlide; flick: page }
+    ScrollGlide {
+        id: pageGlide
+        flick: page
+        onWheelInput: root.cancelIndexJump()
+    }
     // ...and their keyboard face: Up/Down walk the page's items (or step the page),
     // PageUp/PageDown/Home/End glide. Keys a focused piece leaves unhandled bubble here;
     // an open overlay (shelf, gallery, compact index) keeps the page still underneath.
     KeyboardScrollController { id: pageKeys; flick: page; glide: pageGlide }
     Keys.onPressed: event => {
-        if (!page.enabled || pageKeys.handle(event)) return
+        if (!page.enabled) return
+        const key = event.key
+        if (key === Qt.Key_Up || key === Qt.Key_Down
+                || (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                    && (key === Qt.Key_PageUp || key === Qt.Key_PageDown || key === Qt.Key_Home || key === Qt.Key_End)))
+            root.cancelIndexJump()
+        if (pageKeys.handle(event)) return
         // from the header (Back, the index rail) there is no card to walk from: step the page
         if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
             event.accepted = pageKeys.scrollBy(event.key === Qt.Key_Down ? pageKeys.lineStep : -pageKeys.lineStep)
@@ -439,7 +457,7 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         enabled: !root.openShelf && !root.compactIndexOpen
-        onMovementStarted: navigation.stop()
+        onMovementStarted: root.cancelIndexJump()
         NumberAnimation {
             id: navigation
             target: page
@@ -447,7 +465,10 @@ FocusScope {
             duration: 260
             easing.type: Easing.InOutCubic
         }
-        ScrollBar.vertical: HouseScrollBar { flick: page }
+        ScrollBar.vertical: HouseScrollBar {
+            flick: page
+            onPressedChanged: if (pressed) root.cancelIndexJump()
+        }
 
         Item {
             id: sections

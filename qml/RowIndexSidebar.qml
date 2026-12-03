@@ -29,6 +29,9 @@ Item {
     property real currentEpsilon: 4
     property real fixedTopInset: 0
     property bool scrollToFocusedRow: false
+    // Hosts with explicit scroll-input events can keep a requested row selected
+    // while their jump animates or its layout changes.
+    property bool retainRequestedRow: false
     property var _rowActions: []
     readonly property var visibleRows: {
         var out = []
@@ -136,8 +139,17 @@ Item {
     readonly property real parkedPosition: rail.pageFlick && rail._parkIndex >= 0
         ? rail._parkingY(rail._parkIndex) : -1
     onParkedPositionChanged: {
-        if (rail._parkTarget && Math.abs(rail.parkedPosition - rail._parkY) > 0.5)
+        if (!rail.retainRequestedRow && rail._parkTarget && Math.abs(rail.parkedPosition - rail._parkY) > 0.5)
             rail._parkTarget = null
+    }
+    onVisibleRowsChanged: {
+        if (rail.retainRequestedRow && rail._parkTarget && !rail.visibleRows.some(row => row.target === rail._parkTarget))
+            rail.clearRequestedRow()
+    }
+    function clearRequestedRow() {
+        const hadRequest = rail._parkTarget !== null
+        rail._parkTarget = null
+        return hadRequest
     }
     function _requestRow(target) {
         const index = rail.visibleRows.findIndex(row => row.target === target)
@@ -151,9 +163,11 @@ Item {
     }
     Connections {
         target: rail.pageFlick
-        function onMovementStarted() { rail._parkTarget = null }
+        function onMovementStarted() {
+            if (!rail.retainRequestedRow) rail._parkTarget = null
+        }
         function onContentYChanged() {
-            if (!rail._parkTarget)
+            if (rail.retainRequestedRow || !rail._parkTarget)
                 return
             const distance = Math.abs(rail.pageFlick.contentY - rail._parkY)
             if ((rail._parkDistance <= 0.5 && distance > 0.5)
@@ -169,8 +183,8 @@ Item {
             return -1
         const flick = rail.pageFlick
         // A click may park a short row with its successor already on the line.
-        // Keep the clicked row only at that explicit destination.
-        if (rail._parkIndex >= 0 && Math.abs(flick.contentY - rail._parkY) <= 0.5)
+        // For opted-in hosts, the next scroll gesture releases the selected row.
+        if (rail._parkIndex >= 0 && (rail.retainRequestedRow || Math.abs(flick.contentY - rail._parkY) <= 0.5))
             return rail._parkIndex
         const maxY = flick.originY + Math.max(0, flick.contentHeight - flick.height)
         if (flick.contentY <= flick.originY + 0.5)

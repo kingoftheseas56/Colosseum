@@ -610,6 +610,7 @@ FocusScope {
         y: root.compact ? 0 : 96
         height: Math.max(0, parent.height - y - Math.max(root.compact ? 0 : 12, root.sectionRailBottomInset))
         scrollToFocusedRow: true
+        retainRequestedRow: true
         openWidth: root.compact ? Math.min(272, root.width * 0.86)
                                 : Math.min(210, Math.max(150, root.width * 0.15))
         z: 6
@@ -687,15 +688,17 @@ FocusScope {
     KeyboardScrollController { id: pageKeys; flick: page; glide: pageGlide }
     Keys.onPressed: event => {
         if (!page.enabled) return
+        const key = event.key
+        if (key === Qt.Key_Up || key === Qt.Key_Down
+                || (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                    && (key === Qt.Key_PageUp || key === Qt.Key_PageDown || key === Qt.Key_Home || key === Qt.Key_End)))
+            sections.cancelJump()
         if (event.key === Qt.Key_End && event.modifiers === Qt.NoModifier && sections.order.length) {
             root.revealSection(sections.targets[sections.order[sections.order.length - 1]], true, true)
             event.accepted = true
             return
         }
-        if (pageKeys.handle(event)) {
-            sections.cancelJump()
-            return
-        }
+        if (pageKeys.handle(event)) return
         // from the header (Back, the index rail) there is no card to walk from: step the page
         if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
             event.accepted = pageKeys.scrollBy(event.key === Qt.Key_Down ? pageKeys.lineStep : -pageKeys.lineStep)
@@ -802,6 +805,8 @@ FocusScope {
 
             function cancelJump() {
                 jumpSection = null
+                if (indexRail?.clearRequestedRow())
+                    pageGlide.cancelGlide("section interrupted")
                 scheduleLoad()
             }
 
