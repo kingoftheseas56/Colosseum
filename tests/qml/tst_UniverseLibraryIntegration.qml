@@ -13,6 +13,8 @@ Item {
         reducedMotion: true
     }
 
+    SignalSpy { id: back; target: world; signalName: "backRequested" }
+
     TestCase {
         name: "UniverseLibraryIntegration"
         when: windowShown
@@ -28,6 +30,72 @@ Item {
                         if (entry.medium === "book" && entry.id) ids.add(entry.id)
             return ids
         }
+        function test_booksWaitForVisibleArtAndKeepWarmRevisits() {
+            world.universeName = "Avatar: The Last Airbender"
+            const books = findChild(world, "wizardingNovelsSection")
+            const scroll = findChild(world, "wizardingScroll")
+            const placeholder = findChild(books, "wizardingBooksLoading")
+            const progress = findChild(placeholder, "universeWidgetLoadingBar")
+            verify(!books.ready)
+            world.revealSection(books, false)
+            verify(placeholder.visible && progress.visible && progress.indeterminate)
+            tryCompare(books, "ready", true, 15000)
+            const library = findChild(books, "universeLibrary")
+            const wood = findChild(library, "universeLibraryWoodDiffuse")
+            tryVerify(() => library.visibleHeight > 0)
+            const book = library.plan.flatBooks.find(entry =>
+                findChild(library, "wizardingWork_" + entry.id)?.inViewport && entry.src)
+            verify(book)
+            const artwork = findChild(library, "wizardingWork_" + book.id + "_art")
+            const coverSource = artwork.source
+            const woodSource = wood.source
+            artwork.source = ""
+            library.setCoverFile(book.src, "")
+            wood.source = ""
+            tryCompare(library, "artworkPending", true)
+            verify(placeholder.visible && progress.visible)
+
+            const before = books.mapToItem(world, 0, 0).y
+            wood.source = woodSource
+            tryCompare(wood, "status", Image.Ready)
+            verify(placeholder.visible, "The ready wood alone must not reveal the library")
+            artwork.source = coverSource
+            tryCompare(library, "presentationReady", true, 10000)
+            verify(!placeholder.visible)
+            fuzzyCompare(books.mapToItem(world, 0, 0).y, before, 2)
+
+            const television = findChild(world, "wizardingTelevisionSection")
+            world.revealSection(television, false)
+            verify(!placeholder.visible)
+            world.revealSection(books, false)
+            verify(!placeholder.visible)
+            compare(progress.visible, false)
+
+            // Error is terminal for a cover. A stalled cover gets the same dark
+            // binding after the deadline, and cannot pop in above the warm shelf.
+            artwork.source = Qt.resolvedUrl("missing-universe-cover.jpg")
+            library.setCoverFile(book.src, "")
+            tryCompare(artwork, "status", Image.Error)
+            tryCompare(library, "presentationReady", true, 10000)
+            artwork.source = ""
+            tryVerify(() => placeholder.visible)
+            const viewBeforeWheel = scroll.contentY
+            mouseWheel(scroll, scroll.width - 30, scroll.height / 2, 0, -120)
+            mouseWheel(scroll, scroll.width - 30, scroll.height / 2, 0, -120)
+            tryVerify(() => scroll.contentY > viewBeforeWheel)
+            back.clear()
+            const backButton = findChild(world, "wizardingBack")
+            mouseClick(backButton, backButton.width / 2, backButton.height / 2)
+            compare(back.count, 1)
+            world.revealSection(books, false)
+            tryCompare(library, "presentationReady", true, 10000)
+            verify(library.fallbackCovers[String(book.src)])
+            artwork.source = coverSource
+            tryCompare(artwork, "status", Image.Ready)
+            verify(!placeholder.visible)
+            verify(library.fallbackCovers[String(book.src)])
+        }
+
         function test_inventory_data() {
             const names = ["Harry Potter"].concat(Object.keys(Literary.profiles))
             return names.map(name => ({ name, tag: name }))

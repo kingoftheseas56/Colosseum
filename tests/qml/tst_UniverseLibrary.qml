@@ -24,7 +24,12 @@ Item {
     TestCase {
         name: "UniverseLibrary"
         when: windowShown
-        function init() { library.standaloneOffset = 0; library.focusedBookIndex = 0; route.clear() }
+        function init() {
+            library.standaloneOffset = 0
+            library.focusedBookIndex = 0
+            route.clear()
+            tryCompare(library, "presentationReady", true, 10000)
+        }
         function test_largerCoversOnBothShelfStyles() {
             const previousOverride = library.innerWidthOverride
             try {

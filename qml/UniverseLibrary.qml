@@ -38,9 +38,9 @@ FocusScope {
     readonly property real lampBrightness: 6.5
     readonly property real lampFade: 0.6
     readonly property real fillBrightness: 0.14
-    readonly property url woodDiff: diffuseArtwork.textureSource
-    readonly property url woodRough: roughnessArtwork.textureSource
-    readonly property url woodNorm: normalArtwork.textureSource
+    readonly property url woodDiff: diffuseArtwork.usableSource
+    readonly property url woodRough: roughnessArtwork.usableSource
+    readonly property url woodNorm: normalArtwork.usableSource
     readonly property string mat: Qt.resolvedUrl("dexter/materials/").toString()
 
     readonly property real thumbnailScale: 146 / (bookH * 0.675)
@@ -146,6 +146,42 @@ FocusScope {
     property bool pointerActivating: false
     readonly property int activeBookIndex: hoveredBookIndex >= 0 ? hoveredBookIndex : activeFocus && keyboardActive ? focusedBookIndex : -1
     property var coverFiles: ({})
+    property var failedCovers: ({})
+    property var fallbackCovers: ({})
+    property int settledFrames: 0
+    readonly property var pendingCovers: {
+        const pending = []
+        if (!scene.visible) return pending
+        for (const bandIndex of visibleBands) {
+            for (const compartment of layout[bandIndex].comps) {
+                for (const row of compartment.rows) {
+                    if (!rowInViewport(row.floorY)) continue
+                    for (const book of row.books) {
+                        const key = String(book.src || "")
+                        if (key && !coverFiles[coverKey(key)] && !fallbackCovers[key] && !failedCovers[key])
+                            pending.push(key)
+                    }
+                }
+            }
+        }
+        return pending
+    }
+    readonly property bool materialsPending: diffuseArtwork.pending || roughnessArtwork.pending || normalArtwork.pending
+    readonly property bool artworkPending: scene.visible && (materialsPending || pendingCovers.length > 0)
+    readonly property bool presentationReady: !artworkPending && settledFrames >= 2
+
+    onArtworkPendingChanged: {
+        if (artworkPending)
+            settledFrames = 0
+        else
+            requestPresentationFrame()
+    }
+    onCategoriesChanged: {
+        failedCovers = ({})
+        fallbackCovers = ({})
+        settledFrames = 0
+        requestPresentationFrame()
+    }
     onPlanChanged: {
         hoveredBookIndex = -1
         focusedBookIndex = Math.max(0, Math.min(bookCount - 1, focusedBookIndex))
@@ -160,8 +196,33 @@ FocusScope {
         return url.startsWith("image://universe-art/") ? Content.artworkLocalFile(url) : url
     }
 
+    function coverKey(source) {
+        return source ? String(Qt.resolvedUrl(source)) : ""
+    }
+
+    function coverFailed(source, failed) {
+        const key = String(source || "")
+        if (!key || !!failedCovers[key] === failed) return
+        const updated = Object.assign({}, failedCovers)
+        if (failed) updated[key] = true
+        else delete updated[key]
+        failedCovers = updated
+    }
+
+    function rowInViewport(floorY) {
+        const front = bookPivotZ + bookT
+        const top = project(0, floorY + bookH * 0.99, front - bookH * Math.sin(lean * Math.PI / 180)).y + scene.y
+        const bottom = project(0, floorY, front).y + scene.y
+        return bottom > scrollOffset && top < scrollOffset + visibleHeight
+    }
+
+    function requestPresentationFrame() {
+        if (scene.visible && settledFrames < 2 && !artworkPending)
+            library.Window.window?.update()
+    }
+
     function setCoverFile(source, file) {
-        const key = source ? String(Qt.resolvedUrl(source)) : ""
+        const key = coverKey(source)
         const url = String(file || "")
         if (!key || (coverFiles[key] || "") === url) return
         const snapshot = Object.assign({}, coverFiles)
@@ -170,16 +231,45 @@ FocusScope {
         coverFiles = snapshot
     }
 
+    Connections {
+        target: library.Window.window
+        enabled: scene.visible && !library.artworkPending && library.settledFrames < 2
+        function onFrameSwapped() {
+            // Allow the resolved files and the finished scene to reach the
+            // offscreen render target before removing the opaque cover.
+            library.settledFrames++
+            library.requestPresentationFrame()
+        }
+    }
+    Timer {
+        interval: 4000
+        running: library.artworkPending
+        onTriggered: {
+            const fallback = Object.assign({}, library.fallbackCovers)
+            for (const key of library.pendingCovers) fallback[key] = true
+            library.fallbackCovers = fallback
+            if (diffuseArtwork.pending) diffuseArtwork.useFallback = true
+            if (roughnessArtwork.pending) roughnessArtwork.useFallback = true
+            if (normalArtwork.pending) normalArtwork.useFallback = true
+        }
+    }
+
     component MaterialArtwork: Image {
         required property string path
-        readonly property url textureSource: status === Image.Ready ? library.textureFile(source) : ""
-        source: library.bookCount > 0 && library.visible ? library.artwork(path) : ""
+        property bool useFallback: false
+        readonly property bool pending: !useFallback && status !== Image.Ready && status !== Image.Error
+        readonly property url usableSource: !useFallback && status === Image.Ready ? library.textureFile(source) : ""
+        source: library.bookCount > 0 && library.visible && !useFallback ? library.artwork(path) : ""
         asynchronous: true
         sourceSize.width: 2
         visible: false
     }
 
-    MaterialArtwork { id: diffuseArtwork; path: "../assets/universes/library/walnut_diff.jpg" }
+    MaterialArtwork {
+        id: diffuseArtwork
+        objectName: "universeLibraryWoodDiffuse"
+        path: "../assets/universes/library/walnut_diff.jpg"
+    }
     MaterialArtwork { id: roughnessArtwork; path: "../assets/universes/library/walnut_rough.jpg" }
     MaterialArtwork { id: normalArtwork; path: "../assets/universes/library/walnut_nor_gl.jpg" }
 
@@ -221,8 +311,9 @@ FocusScope {
         }
         return best
     }
-    activeFocusOnTab: bookCount > 0
+    activeFocusOnTab: bookCount > 0 && presentationReady
     Keys.onPressed: event => {
+        if (!presentationReady) return
         if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down].indexOf(event.key) >= 0) {
             const next = direction(event.key)
             if (next >= 0) { focusBook(next); event.accepted = true }
@@ -256,7 +347,7 @@ FocusScope {
         source: "#Cube"
         scale: Qt.vector3d(size.x / 100, size.y / 100, size.z / 100)
         materials: PrincipledMaterial {
-            baseColor: wb.tint
+            baseColor: library.woodDiff.toString().length ? wb.tint : "#815738"
             baseColorMap: Texture { source: library.woodDiff; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat; generateMipmaps: true; mipFilter: Texture.Linear; scaleU: wb.size.x / wb.tile; scaleV: Math.max(0.03, wb.size.y / wb.tile); positionU: wb.uOffset }
             roughnessMap: Texture { source: library.woodRough; tilingModeHorizontal: Texture.Repeat; tilingModeVertical: Texture.Repeat; generateMipmaps: true; mipFilter: Texture.Linear; scaleU: wb.size.x / wb.tile; scaleV: Math.max(0.03, wb.size.y / wb.tile); positionU: wb.uOffset }
             roughnessChannel: Material.R
@@ -331,6 +422,7 @@ FocusScope {
         x: 0; y: library.renderOffset
         width: library.width; height: library.renderHeight
         visible: library.visibleHeight > 0 && library.bookCount > 0
+        onVisibleChanged: library.requestPresentationFrame()
         camera: camera
         environment: ExtendedSceneEnvironment {
             backgroundMode: SceneEnvironment.Transparent
@@ -459,7 +551,8 @@ FocusScope {
                                         }
                                         Book {
                                             w: slot.modelData.w
-                                            src: slot.modelData.src ? (library.coverFiles[String(Qt.resolvedUrl(slot.modelData.src))] || "") : ""
+                                            src: library.fallbackCovers[String(slot.modelData.src || "")] ? ""
+                                                : library.coverFiles[library.coverKey(slot.modelData.src)] || ""
                                             opening: slot.modelData.index === library.activeBookIndex
                                             position: Qt.vector3d(slot.modelData.x, shelfRow.floorY, slot.pivotZ)
                                         }
@@ -554,6 +647,9 @@ FocusScope {
             readonly property var book: modelData
             objectName: "wizardingWork_" + book.id
             readonly property bool coverReady: cover.status === Image.Ready
+            readonly property bool inViewport: inView && library.visibleHeight > 0
+                && br.y + scene.y > library.scrollOffset
+                && tl.y + scene.y < library.scrollOffset + library.visibleHeight
             // Only books on shelves in view are projected each frame; the rest sit still at zero size.
             readonly property bool inView: library.visibleBands.indexOf(book.band) >= 0
             readonly property vector3d tl: inView ? library.project(book.x-book.w/2, book.floorY+library.bookH*0.99,
@@ -564,6 +660,7 @@ FocusScope {
             width: Math.round(Math.max(0, br.x-tl.x)); height: Math.round(Math.max(0, br.y-tl.y))
             visible: library.visibleHeight > 0 && height > 0 && tl.y < scene.height && br.y > 0
             Accessible.role: Accessible.Button
+            Accessible.ignored: !library.presentationReady
             Accessible.name: book.entry.title || ""
             Accessible.onPressAction: library.activate(index)
             Image {
@@ -571,19 +668,27 @@ FocusScope {
                 objectName: target.objectName + "_art"
                 visible: false
                 width: 0; height: 0
-                source: target.inView ? library.artwork(target.book.src) : ""
+                source: target.inView && !library.fallbackCovers[String(target.book.src || "")]
+                    ? library.artwork(target.book.src) : ""
                 sourceSize.width: 2
                 asynchronous: true
                 function updateCoverFile() {
-                    if (status === Image.Ready)
-                        library.setCoverFile(target.book.src, library.textureFile(source))
-                    else if (status === Image.Error)
+                    if (status === Image.Ready) {
+                        const file = library.textureFile(source)
+                        library.setCoverFile(target.book.src, file)
+                        library.coverFailed(target.book.src, !file)
+                    } else if (status === Image.Error) {
                         library.setCoverFile(target.book.src, "")
+                        library.coverFailed(target.book.src, true)
+                    } else if (target.inView) {
+                        library.coverFailed(target.book.src, false)
+                    }
                 }
                 onStatusChanged: updateCoverFile()
                 Component.onCompleted: updateCoverFile()
             }
             HoverHandler {
+                enabled: library.presentationReady
                 cursorShape: Qt.PointingHandCursor
                 onHoveredChanged: {
                     if (hovered) library.hoveredBookIndex = target.index
@@ -591,6 +696,7 @@ FocusScope {
                 }
             }
             TapHandler {
+                enabled: library.presentationReady
                 onTapped: {
                     library.focusedBookIndex = target.index
                     library.keyboardActive = false

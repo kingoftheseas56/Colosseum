@@ -466,10 +466,13 @@ FocusScope {
         sections.jumpSection = target
         sections.jumpSmoothly = smooth === true
         sections.jumpToEnd = atEnd === true
-        if (target.ready)
+        if (target.ready) {
             sections.finishJump()
-        else
+        } else {
+            if (target === novelsSection && root.desktopLibrary)
+                page.contentY = sections.destination(target, false)
             sections.loadNearby()
+        }
     }
 
     Theme { id: theme }
@@ -802,11 +805,15 @@ FocusScope {
                 scheduleLoad()
             }
 
+            function destination(target, atEnd) {
+                const limit = Math.max(0, page.contentHeight - page.height)
+                return atEnd ? limit : Math.max(0, Math.min(limit, y + target.y - root.sectionOffset))
+            }
+
             function finishJump() {
                 const target = jumpSection
                 if (!target || !target.ready || !page.enabled) return
-                const limit = Math.max(0, page.contentHeight - page.height)
-                const end = jumpToEnd ? limit : Math.max(0, Math.min(limit, y + target.y - root.sectionOffset))
+                const end = destination(target, jumpToEnd)
                 const animate = jumpSmoothly && !root.reducedMotion && Math.abs(end - page.contentY) <= page.height
                 jumpSection = null
                 if (animate)
@@ -862,7 +869,30 @@ FocusScope {
                 objectName: "wizardingNovelsSection"
                 available: root.desktopLibrary ? root.libraryBookCount > 0
                     : root.novels.length > 0 || root.bookShelves.length > 0
+
+                UniverseWidgetLoading {
+                    id: booksLoading
+                    objectName: "wizardingBooksLoading"
+                    readonly property real sectionTop: sections.y + novelsSection.y
+                    readonly property real shelfTop: novelsSection.loadedBody?.shelfTop || 0
+                    failed: novelsSection.failed || novelsSection.loadedBody?.libraryFailed === true
+                    message: failed ? qsTr("Books are unavailable") : qsTr("Loading books…")
+                    viewportTop: Math.max(0, page.contentY + root.sectionOffset - sectionTop - y)
+                    visible: root.desktopLibrary && novelsSection.available && height > 0
+                        && sectionTop + y < page.contentY + page.height
+                        && sectionTop + novelsSection.height > page.contentY
+                        && (failed || novelsSection.loadedBody?.libraryPresented !== true)
+                    y: shelfTop
+                    width: novelsSection.width
+                    height: Math.max(0, novelsSection.height - y)
+                    z: 1
+                }
+
                 body: Column {
+                    readonly property real shelfTop: libraryLoader.y
+                    readonly property bool libraryPresented: libraryLoader.status === Loader.Ready && libraryLoader.item.presentationReady
+                    readonly property bool libraryFailed: libraryLoader.status === Loader.Error
+
                     Item {
                         visible: !root.profile
                         width: parent.width
@@ -1641,6 +1671,7 @@ FocusScope {
         property int failedVisit: -1
         readonly property bool first: sections.order[0] === key
         readonly property bool ready: content.status === Loader.Ready
+        readonly property Item loadedBody: ready ? content.item : null
         readonly property bool failed: failedVisit === sections.visit
 
         width: sections.width
