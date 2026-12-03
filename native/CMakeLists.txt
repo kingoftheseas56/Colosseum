@@ -3556,3 +3556,19 @@ foreach(tankoyomi_runtime_target IN ITEMS
     target_link_libraries(${tankoyomi_runtime_target} PRIVATE tankoyomi_addon_store colosseum_update_crypto)
 endforeach()
 endif() # NOT ANDROID: desktop harness/test estate
+
+# Runtime inspection/capture share one walker and one bounded diary.
+target_sources(colosseum PRIVATE
+    devtools/RuntimeIntrospection.cpp devtools/RuntimeIntrospection.h
+    devtools/RuntimeDirector.cpp devtools/RuntimeDirector.h
+    devtools/RuntimeCaptureObserver.cpp devtools/RuntimeCaptureObserver.h)
+if(TARGET lanista_harness)
+    target_sources(lanista_harness PRIVATE
+        devtools/RuntimeIntrospection.cpp devtools/RuntimeIntrospection.h
+        devtools/RuntimeDirector.cpp devtools/RuntimeDirector.h)
+endif()
+if(WIN32)
+    target_sources(colosseum PRIVATE
+        devtools/RuntimeCaptureBundle.cpp devtools/RuntimeCaptureBundle.h)
+endif()
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RuntimeEvidence.cmake")

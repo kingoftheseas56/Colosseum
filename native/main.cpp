@@ -224,6 +224,7 @@
 #endif
 #endif
 #include "GuiStallProbe.h"   // diagnostic GUI-thread stall probe (env-gated; see header)
+#include "devtools/RuntimeCaptureObserver.h"
 // Player 2 LAST on purpose: its D3D11 headers drag in <windows.h>, and anything that pulls in the
 // old WinSock.h before boost/asio (libtorrent, above) wants winsock2.h fails the build outright.
 #ifdef COLOSSEUM_PLAYER2
@@ -485,6 +486,17 @@ int main(int argc, char *argv[]) {
     // inside their disposable AppData sibling. Real launches reconcile the legacy root
     // afterwards, which makes any migration warning durable instead of stderr-only.
     AppLog::install();
+    RuntimeCaptureObserver::installMessageHandler();
+    // The existing verifier above has already validated the exact disposable
+    // synthetic profile marker, canonical roots and settings containment.
+    bool runtimeCaptureDemoProfile = false;
+#if defined(COLOSSEUM_ENABLE_VINYL_TEST_FIXTURES) && !defined(Q_OS_ANDROID)
+    runtimeCaptureDemoProfile = !vinylV1OfflineBoot && isolatedAppData
+        && qEnvironmentVariable("COLOSSEUM_VINYL_TEST_FIXTURES") == QLatin1String("1");
+#endif
+    app.setProperty("runtimeCaptureDemoProfile",runtimeCaptureDemoProfile);
+    app.setProperty("runtimeCaptureProfileId",runtimeCaptureDemoProfile
+        ? QStringLiteral("vinyl075-synthetic-fixture") : QString());
 
     // Only one normal Colosseum process may use the shared AppDataLocation. This prevents
     // duplicate launches from racing the account refresh-token rotation and local sync stores.
@@ -2468,9 +2480,9 @@ int main(int argc, char *argv[]) {
     const bool showDockCameraByDefault = qEnvironmentVariableIsSet("COLOSSEUM_DEV")
         || qEnvironmentVariableIntValue("COLOSSEUM_DEV_DOCK_CAMERA") == 1;
     engine.rootContext()->setContextProperty(QStringLiteral("DockScreenshot"),
-        new DockScreenshot(showDockCameraByDefault, &engine));
+        new DockScreenshot(showDockCameraByDefault, &app));
     engine.rootContext()->setContextProperty(QStringLiteral("DockVideoRecorder"),
-        new DockVideoRecorder(&engine));
+        new DockVideoRecorder(&app));
 #endif
     // KeyboardSpatialNavigator's focus seams walk the whole item tree and re-run on every
     // child/focus/geometry change; only an automation session driving the app reads them.
@@ -2488,6 +2500,9 @@ int main(int argc, char *argv[]) {
     if (scrollProbeEnabled)
         app.installEventFilter(&scrollProbe);
     engine.rootContext()->setContextProperty(QStringLiteral("ScrollProbeEnabled"), scrollProbeEnabled);
+    auto *runtimeDiary = new RuntimeCaptureObserver(&app);
+    app.installEventFilter(runtimeDiary);
+    engine.rootContext()->setContextProperty(QStringLiteral("RuntimeDiary"),runtimeDiary);
     GuiStallProbeBridge guiStallProbe(&app);
     engine.rootContext()->setContextProperty(QStringLiteral("GuiStallProbe"), &guiStallProbe);
     engine.rootContext()->setContextProperty(QStringLiteral("CatalogueTraceEnabled"),

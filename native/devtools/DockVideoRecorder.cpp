@@ -1,5 +1,9 @@
 #include "DockVideoRecorder.h"
 #include "ProcessLoopbackAudio.h"
+#include "RuntimeCaptureBundle.h"
+#include "RuntimeIntrospection.h"
+#include "LanistaEventLog.h"
+#include <QtConcurrentRun>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -39,6 +43,9 @@ DockVideoRecorder::DockVideoRecorder(QObject *parent)
     : QObject(parent),
       m_showOnDock(QSettings().value(ShowRecorderSetting, false).toBool())
 {
+    setObjectName(QStringLiteral("runtimeDockVideoRecorder"));
+    m_diaryTimer.setInterval(1000);
+    connect(&m_diaryTimer,&QTimer::timeout,this,&DockVideoRecorder::sampleDiary);
     m_timeout.setSingleShot(true);
     connect(&m_timeout, &QTimer::timeout, this, [this] {
         fail(m_state == Stopping ? tr("Video recording took too long to save")
@@ -66,6 +73,8 @@ DockVideoRecorder::DockVideoRecorder(QObject *parent)
 
 DockVideoRecorder::~DockVideoRecorder()
 {
+    m_diaryTimer.stop();
+    if (m_finalizeWatcher) m_finalizeWatcher->waitForFinished();
     disconnect(&m_audioThread, nullptr, this, nullptr);
     disconnect(&m_process, nullptr, this, nullptr);
     if (m_process.state() != QProcess::NotRunning) {
@@ -139,42 +148,64 @@ void DockVideoRecorder::keepComposition(bool keep)
     m_compositionKeeper = reinterpret_cast<quintptr>(keeper);
 }
 
-void DockVideoRecorder::toggle(QQuickWindow *window)
+void DockVideoRecorder::toggle(QQuickWindow *window, const QVariantMap &context)
 {
     if (m_state == Recording)
         stop();
     else if (m_state == Idle && m_showOnDock)
-        start(window);
+        begin(window,context,QStringLiteral("bug"));
 }
 
-void DockVideoRecorder::start(QQuickWindow *window)
+bool DockVideoRecorder::begin(QQuickWindow *window, const QVariantMap &context, const QString &mode)
 {
+    if (m_state != Idle) return false;
+    m_error.clear();
+    if (!RuntimeCaptureBundle::allowMode(mode,&m_error,window)) {
+        emit finished(false,m_error);
+        return false;
+    }
     if (!window || !window->isExposed()) {
-        emit finished(false, tr("Could not capture the Colosseum window"));
-        return;
+        m_error = tr("Could not capture the Colosseum window");
+        emit finished(false,m_error);
+        return false;
     }
     m_encoder = findEncoder();
     if (m_encoder.isEmpty()) {
-        emit finished(false, tr("Video recording requires FFmpeg with Windows Graphics Capture and Intel Quick Sync"));
-        return;
+        m_error = tr("Video recording requires FFmpeg with Windows Graphics Capture and Intel Quick Sync");
+        emit finished(false,m_error);
+        return false;
     }
 
     const QString videos = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
     const QDir folder(QDir(videos).filePath(QStringLiteral("Colosseum")));
     if (videos.isEmpty() || !folder.mkpath(QStringLiteral("."))) {
-        emit finished(false, tr("Could not open Videos/Colosseum for recording"));
-        return;
+        m_error = tr("Could not open Videos/Colosseum for recording");
+        emit finished(false,m_error);
+        return false;
     }
     m_staging = std::make_unique<QTemporaryDir>(folder.filePath(QStringLiteral(".recording-XXXXXX")));
     if (!m_staging->isValid()) {
         m_staging.reset();
-        emit finished(false, tr("Could not open Videos/Colosseum for recording"));
-        return;
+        m_error = tr("Could not open Videos/Colosseum for recording");
+        emit finished(false,m_error);
+        return false;
     }
 
     m_output = folder.filePath(QStringLiteral("Colosseum_%1_%2.mp4")
         .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd_HH-mm-ss-zzz")),
              QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    m_manifest = RuntimeCaptureBundle::manifest(window,context,QStringLiteral("video"),mode);
+    m_recordingId = m_manifest.value(QStringLiteral("captureId")).toString();
+    m_manifest.insert(QStringLiteral("recordingId"),m_recordingId);
+    m_manifest.insert(QStringLiteral("captureRequestedAt"),m_manifest.value(QStringLiteral("capturedAt")));
+    m_mode = mode;
+    m_captureWindow = window;
+    m_startedMs = -1;
+    m_endedMs = -1;
+    m_endSeq = -1;
+    m_diaryEvents = {};
+    m_diaryTruncated = false;
+    m_lastCapturePath.clear();
     m_window = window->winId();
     m_progress.clear();
     m_hasFrames = false;
@@ -190,6 +221,7 @@ void DockVideoRecorder::start(QQuickWindow *window)
     setState(Starting);
     m_timeout.start(15000);
     m_audioThread.start();
+    return true;
 }
 
 void DockVideoRecorder::startEncoder(const QString &pipe)
@@ -197,10 +229,21 @@ void DockVideoRecorder::startEncoder(const QString &pipe)
     if (m_state != Starting)
         return;
 
+    const bool marketing = m_mode == QLatin1String("marketing");
+    const int width=marketing ? 1920 : 1280, height=marketing ? 1080 : 720, fps=marketing ? 60 : 15;
     const QString video = QStringLiteral(
-        "gfxcapture=hwnd=%1:max_framerate=15:width=1280:height=720:"
-        "resize_mode=scale_aspect:capture_cursor=0,hwdownload,format=bgra,format=nv12")
-        .arg(m_window);
+        "gfxcapture=hwnd=%1:max_framerate=%2:width=%3:height=%4:"
+        "resize_mode=scale_aspect:capture_cursor=0,hwdownload,format=bgra,"
+        "scale=%3:%4:force_original_aspect_ratio=decrease,pad=%3:%4:(ow-iw)/2:(oh-ih)/2,format=nv12")
+        .arg(m_window).arg(fps).arg(width).arg(height);
+    m_startedMs = LanistaEventLog::diary().nowMs();
+    m_lastSeq = qint64(LanistaEventLog::diary().statistics().value(QStringLiteral("newestSeq")).toDouble());
+    m_manifest.insert(QStringLiteral("startedAt"),QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    m_manifest.insert(QStringLiteral("startedMonotonicMs"),double(m_startedMs));
+    m_manifest.insert(QStringLiteral("diaryTimeOrigin"),QStringLiteral("encoder-start-request"));
+    m_manifest.insert(QStringLiteral("timeAlignment"),QStringLiteral("host-clock-estimate"));
+    m_manifest.insert(QStringLiteral("output"),status().value(QStringLiteral("output")));
+    if (!marketing) m_diaryTimer.start();
     m_process.start(m_encoder, {
         QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error"),
         QStringLiteral("-nostats"), QStringLiteral("-stats_period"), QStringLiteral("0.25"),
@@ -216,10 +259,10 @@ void DockVideoRecorder::startEncoder(const QString &pipe)
         QStringLiteral("-i"), pipe,
         QStringLiteral("-map"), QStringLiteral("0:v:0"),
         QStringLiteral("-map"), QStringLiteral("1:a:0"),
-        QStringLiteral("-r"), QStringLiteral("15"),
+        QStringLiteral("-r"), QString::number(fps),
         QStringLiteral("-c:v"), QStringLiteral("h264_qsv"),
-        QStringLiteral("-preset"), QStringLiteral("veryfast"),
-        QStringLiteral("-global_quality"), QStringLiteral("25"),
+        QStringLiteral("-preset"), marketing ? QStringLiteral("medium") : QStringLiteral("veryfast"),
+        QStringLiteral("-global_quality"), marketing ? QStringLiteral("18") : QStringLiteral("25"),
         QStringLiteral("-c:a"), QStringLiteral("aac"),
         QStringLiteral("-b:a"), QStringLiteral("160k"),
         QStringLiteral("-movflags"), QStringLiteral("+faststart"),
@@ -237,6 +280,7 @@ void DockVideoRecorder::readProgress()
             m_hasFrames = true;
             if (m_state == Starting) {
                 m_timeout.stop();
+                m_manifest.insert(QStringLiteral("recordingReadyMonotonicMs"),double(LanistaEventLog::diary().nowMs()));
                 setState(Recording);
             }
         }
@@ -251,6 +295,14 @@ void DockVideoRecorder::stop()
     }
     if (m_state != Recording)
         return;
+    // The diary ends at the user's stop request, not at encoder drain/faststart.
+    // FFmpeg may still flush frames; the manifest explicitly names this clock bound.
+    m_endedMs = LanistaEventLog::diary().nowMs();
+    m_endSeq = qint64(LanistaEventLog::diary().statistics().value(QStringLiteral("newestSeq")).toDouble());
+    m_manifest.insert(QStringLiteral("endedAt"),QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    m_manifest.insert(QStringLiteral("diaryEndOrigin"),QStringLiteral("stop-request"));
+    m_diaryTimer.stop();
+    sampleDiary();
     setState(Stopping);
     if (m_process.write("q\n") != 2) {
         fail(tr("Could not stop video recording"));
@@ -261,14 +313,94 @@ void DockVideoRecorder::stop()
 
 void DockVideoRecorder::encoderFinished(int exitCode, QProcess::ExitStatus status)
 {
+    if (!m_staging || m_state == Cleaning || m_state == Idle) return;
     readProgress();
+    m_diaryTimer.stop();
+    if (m_endedMs < 0) {
+        m_endedMs = LanistaEventLog::diary().nowMs();
+        m_endSeq = qint64(LanistaEventLog::diary().statistics().value(QStringLiteral("newestSeq")).toDouble());
+        m_manifest.insert(QStringLiteral("endedAt"),QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+        m_manifest.insert(QStringLiteral("diaryEndOrigin"),QStringLiteral("encoder-finished-observation"));
+    }
+    sampleDiary();
     const QString temporary = m_staging->filePath(QStringLiteral("capture.mp4"));
-    const bool saved = m_error.isEmpty() && m_hasFrames
-        && status == QProcess::NormalExit && exitCode == 0 && QFileInfo(temporary).size() > 0
-        && QFile::rename(temporary, m_output);
-    if (!saved && m_error.isEmpty())
-        m_error = tr("Could not save video recording with Intel Quick Sync and Colosseum audio");
-    cleanup(saved);
+    const bool encoded = m_error.isEmpty() && m_hasFrames
+        && status == QProcess::NormalExit && exitCode == 0 && QFileInfo(temporary).size() > 0;
+    if (!encoded) {
+        if (m_error.isEmpty()) m_error = tr("Could not save video recording with Intel Quick Sync and Colosseum audio");
+        cleanup(false);
+        return;
+    }
+    m_timeout.stop();
+    m_manifest.insert(QStringLiteral("finalizedAt"),QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    m_manifest.insert(QStringLiteral("endedMonotonicMs"),double(m_endedMs));
+    if (m_mode == QLatin1String("bug")) {
+        m_manifest.insert(QStringLiteral("diary"),QJsonObject{
+            {QStringLiteral("sinceMs"),double(m_startedMs)},
+            {QStringLiteral("relativeToMs"),double(m_startedMs)},
+            {QStringLiteral("truncated"),m_diaryTruncated},
+            {QStringLiteral("events"),m_diaryEvents}});
+        m_manifest.insert(QStringLiteral("endScene"),RuntimeIntrospection::snapshot(m_captureWindow));
+    }
+    m_finalizing = true;
+    setState(Cleaning);
+    m_audioThread.quit();
+    const auto metadata = m_manifest;
+    const auto destination = m_output;
+    m_finalizeWatcher = new QFutureWatcher<bool>(this);
+    connect(m_finalizeWatcher,&QFutureWatcher<bool>::finished,this,[this] {
+        const bool saved = m_finalizeWatcher->result();
+        m_finalizeWatcher->deleteLater();
+        m_finalizeWatcher = nullptr;
+        m_finalizing = false;
+        if (saved) m_lastCapturePath = m_output + QStringLiteral(".capture.json");
+        else m_error = tr("Could not publish the video capture bundle");
+        cleanup(saved);
+    });
+    m_finalizeWatcher->setFuture(QtConcurrent::run([temporary,destination,metadata] {
+        return RuntimeCaptureBundle::saveVideo(temporary,destination,metadata);
+    }));
+}
+
+void DockVideoRecorder::sampleDiary()
+{
+    if (m_mode != QLatin1String("bug") || m_startedMs < 0) return;
+    if (m_diaryEvents.size() >= 16384) {
+        m_diaryTruncated = true;
+        m_diaryTimer.stop();
+        return;
+    }
+    // Snapshot after a sequence high-water read. An empty expired ring still
+    // counts as lost evidence if it cannot reach that sequence boundary.
+    const qint64 expectedSeq = m_endSeq >= 0 ? m_endSeq
+        : qint64(LanistaEventLog::diary().statistics().value(QStringLiteral("newestSeq")).toDouble());
+    const auto events = LanistaEventLog::diary().snapshot(m_startedMs);
+    for (const auto &value : events) {
+        const auto event=value.toObject();
+        const qint64 atMs=qint64(event.value(QStringLiteral("atMs")).toDouble());
+        if (atMs < m_startedMs || (m_endedMs >= 0 && atMs > m_endedMs)) continue;
+        const qint64 seq=qint64(event.value(QStringLiteral("seq")).toDouble());
+        if (seq <= m_lastSeq || (m_endSeq >= 0 && seq > m_endSeq)) continue;
+        if (seq != m_lastSeq+1) m_diaryTruncated=true;
+        m_lastSeq=seq;
+        if (m_diaryEvents.size() >= 16384) { m_diaryTruncated=true; break; }
+        m_diaryEvents.append(event);
+    }
+    if (m_lastSeq < expectedSeq) m_diaryTruncated = true;
+}
+
+QJsonObject DockVideoRecorder::status() const
+{
+    static const char *states[]={"idle","starting","recording","stopping","cleaning"};
+    const bool marketing=m_mode == QLatin1String("marketing");
+    return {{QStringLiteral("state"),QString::fromLatin1(states[int(m_state)])},
+        {QStringLiteral("recordingId"),m_recordingId},{QStringLiteral("recordingReady"),recording()},
+        {QStringLiteral("mode"),m_mode},{QStringLiteral("capturePath"),m_lastCapturePath},
+        {QStringLiteral("error"),m_error},{QStringLiteral("output"),QJsonObject{
+            {QStringLiteral("width"),marketing ? 1920 : 1280},{QStringLiteral("height"),marketing ? 1080 : 720},
+            {QStringLiteral("fps"),marketing ? 60 : 15},{QStringLiteral("geometryPolicy"),QStringLiteral("fit-and-letterbox")},
+            {QStringLiteral("audio"),QStringLiteral("process-loopback")},{QStringLiteral("pointer"),false},
+            {QStringLiteral("sizeIsEncodedOutput"),true}}}};
 }
 
 void DockVideoRecorder::fail(const QString &error)
@@ -285,6 +417,7 @@ void DockVideoRecorder::fail(const QString &error)
 void DockVideoRecorder::cleanup(bool saved)
 {
     m_timeout.stop();
+    m_diaryTimer.stop();
     m_saved = saved;
     setState(Cleaning);
     m_staging.reset();
@@ -296,6 +429,7 @@ void DockVideoRecorder::cleanup(bool saved)
 
 void DockVideoRecorder::complete()
 {
+    if (m_finalizing || m_audioThread.isRunning()) return;
     const bool saved = m_saved;
     const QString error = m_error;
     setState(Idle);
