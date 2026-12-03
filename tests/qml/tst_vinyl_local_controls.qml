@@ -61,9 +61,14 @@ TestCase {
         mouseClick(lead);
         mouseClick(guest);
         compare(requests, 0);
-        verify(!item("vinylAlbumShuffle").enabled);
-        verify(item("vinylAlbumShuffle").opacity < 0.5);
-        verify(item("vinylAlbumSave").enabled);
+        item("vinylAlbumMore").activate();
+        const menu = item("vinylAlbumMenu");
+        tryCompare(menu, "opened", true);
+        const shuffle = findChild(menu, "vinylAlbumShuffle");
+        verify(!shuffle.enabled);
+        verify(shuffle.opacity < 0.5);
+        verify(findChild(menu, "vinylAlbumSave").enabled);
+        menu.close();
         verify(!item("vinylBarQueue").enabled);
         verify(!item("vinylBarPrev").enabled);
         verify(!item("vinylBarNext").enabled);

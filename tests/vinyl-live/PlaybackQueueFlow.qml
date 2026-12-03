@@ -74,6 +74,11 @@ Main {
                 if(s.browsing)return;
                 console.log("VINYL_QUEUE_ALBUM",JSON.stringify({title:root.album.title,tracks:root.album.tracks.length,editions:(root.album.editions || []).map(e=>({id:e.id,tracks:e.tracks.length,discs:e.tracks.map(t=>t.disc)})),shown:s.shownEditionId,discs:s.shownEdition.discNumbers,shownTracks:s.tracks.length}));
                 if(!root.check(s.tracks.length>=3,"Tagged album missing"))return;
+                root.activate("vinylAlbumMore");root.next("album-menu");return;
+            }
+            if(root.stage==="album-menu"){
+                var nextAction=root.control("vinylAlbumNext");
+                if(!nextAction || !nextAction.visible)return;
                 root.activate("vinylAlbumNext");
                 if(!root.check(s.queue.length===root.album.tracks.length && s.queueIndex===0 && s.paused && !s.player,"Queue into empty did not select a paused accessible occurrence"))return;
                 root.activate("taskbarVinylHudAction");

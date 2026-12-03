@@ -116,9 +116,9 @@ TestCase {
     }
     function test_headerActionsAlign_data() {
         return [
-            { tag: "laptop", width: 1280, queue: true, rows: [1, 7] },
-            { tag: "narrow", width: 820, queue: true, rows: [1, 4, 3] },
-            { tag: "one-row", width: 1600, queue: false, rows: [6] }
+            { tag: "laptop", width: 1280, queue: true },
+            { tag: "short-landscape", width: 820, queue: true },
+            { tag: "narrow", width: 568, queue: false }
         ];
     }
     function test_headerActionsAlign(data) {
@@ -127,33 +127,30 @@ TestCase {
         verify(page);
         const group = findChild(page, "vinylAlbumActions");
         const title = findChild(page, "vinylAlbumTitle");
-        verify(group && title);
-        const names = ["AddToCollections", "Play", "Shuffle", "Save"];
-        if (data.queue)
-            names.push("Next", "Queue");
-        names.push("Playlist", "Tankorent");
-        const buttons = names.map(name => findChild(group, "vinylAlbum" + name));
-        verify(buttons.every(button => button && button.visible));
-        const pill = buttons[0];
-        verify(pill.width > buttons[1].width && !pill.iconOnly);
-        compare(pill.mapToItem(page, 0, 0).x, title.mapToItem(page, 0, 0).x);
+        const source = findChild(page, "vinylAlbumTankorent");
+        const play = findChild(group, "vinylAlbumPlay");
+        const collections = findChild(group, "vinylAlbumAddToCollections");
+        const more = findChild(group, "vinylAlbumMore");
+        const menu = findChild(group, "vinylAlbumMenu");
+        verify(group && title && source && play && collections && more && menu);
         verify(waitForRendering(group));
-        const gap = buttons[2].mapToItem(group, 0, 0).x - buttons[1].mapToItem(group, 0, 0).x - buttons[1].width;
-        verify(gap > 0);
-        let offset = 0;
-        for (let row = 0; row < data.rows.length; ++row) {
-            let x = 0;
-            for (let col = 0; col < data.rows[row]; ++col) {
-                const button = buttons[offset++];
-                const at = button.mapToItem(group, 0, 0);
-                compare(button.height, pill.height);
-                verify(Math.abs(at.y - row * (pill.height + gap)) <= 1);
-                verify(Math.abs(at.x - x) <= 1);
-                verify(at.x + button.width <= group.width + 1);
-                x += button.width + gap;
-            }
-        }
-        compare(offset, buttons.length);
+        compare(play.mapToItem(page, 0, 0).x, title.mapToItem(page, 0, 0).x);
+        compare(collections.y, play.y);
+        compare(more.y, play.y);
+        verify(collections.x > play.x + play.width);
+        verify(more.x > collections.x + collections.width);
+        verify(more.x + more.width <= group.width);
+        verify(source.mapToItem(page, 0, 0).y + source.height <= group.mapToItem(page, 0, 0).y);
+        verify(!menu.opened);
+
+        more.activate();
+        tryCompare(menu, "opened", true);
+        for (const name of ["Shuffle", "Save", "Playlist"])
+            verify(findChild(menu, "vinylAlbum" + name).visible);
+        compare(findChild(menu, "vinylAlbumNext").visible, data.queue);
+        compare(findChild(menu, "vinylAlbumQueue").visible, data.queue);
+        keyClick(Qt.Key_Escape);
+        tryCompare(menu, "opened", false);
     }
     function test_tankorentHeaderActionShowsLogoAndRequestsSources() {
         const page = createTemporaryObject(albumWithActions, host.contentItem);
@@ -163,9 +160,10 @@ TestCase {
         const logo = findChild(tankorent, "vinylAlbumTankorentIcon");
         verify(logo && String(logo.source).endsWith("/tankorent.png"), "Tankorent must have its own logo");
         tryCompare(logo, "status", Image.Ready);
-        verify(!tankorent.children.some(child => child.visible && typeof child.text === "string" && child.text.length),
-               "Tankorent must not show a text label");
-        compare(tankorent.ToolTip.text, "Find on Tankorent");
+        const label = findChild(tankorent, "vinylAlbumTankorentLabel");
+        compare(label.text, "Find lossless releases on Tankorent");
+        compare(label.font.family, "Fraunces");
+        compare(tankorent.accessibleName, label.text);
         let invoker = null;
         page.tankorentRequested.connect(item => invoker = item);
         verify(tankorent.activate());
@@ -177,16 +175,14 @@ TestCase {
         const slot = findChild(page, "vinylAlbumTankorent");
         verify(slot && slot.visible);
         verify(!page.albumDownloaded, "an undownloaded album keeps its Tankorent action");
-        compare(slot.ToolTip.text, "Find on Tankorent");
+        compare(slot.accessibleName, "Find lossless releases on Tankorent");
         const edition = page.pageData.shownEdition;
         page.downloadedAlbumKeys = [page.downloadedKey((edition.artists || []).join(", ") || edition.artist, edition.name)];
         verify(page.albumDownloaded, "ledger match marks the album downloaded");
-        compare(slot.ToolTip.text, "Downloaded");
         compare(slot.accessibleName, "Downloaded");
         verify(findChild(slot, "vinylAlbumDownloadedIcon").visible);
         verify(!findChild(slot, "vinylAlbumTankorentIcon").visible, "the Tankorent logo yields to the state");
-        verify(!slot.children.some(child => child.visible && typeof child.text === "string" && child.text.length),
-               "Downloaded is an icon state, never a sentence");
+        compare(findChild(slot, "vinylAlbumTankorentLabel").text, "Downloaded");
         let requests = 0;
         page.tankorentRequested.connect(() => requests++);
         slot.activate();

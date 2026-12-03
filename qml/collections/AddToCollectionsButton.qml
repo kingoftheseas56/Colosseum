@@ -22,7 +22,8 @@ Rectangle {
         NamedCollections.revision
         return NamedCollections.memberships(root.resolution.reference.key).length
     }
-    implicitWidth: root.iconOnly ? 34 : label.implicitWidth + 62
+    readonly property real labeledWidth: label.implicitWidth + 62
+    implicitWidth: root.iconOnly ? 34 : root.labeledWidth
     implicitHeight: root.iconOnly ? 34 : 42
     radius: 11
     color: action.interactionActive ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)

@@ -275,7 +275,7 @@ TestCase {
             }
             return null;
         }
-        var names = ["vinylAlbumPlay", "vinylAlbumSave"];
+        var names = ["vinylAlbumPlay", "vinylAlbumMore"];
         for (var i = 0; i < names.length; ++i) {
             var action = visualItem(albumPage, names[i]);
             verify(action !== null);
