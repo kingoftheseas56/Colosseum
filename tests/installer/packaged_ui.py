@@ -27,11 +27,19 @@ def ready_to_click(state):
 
 
 def continue_local(call):
-    if not query(call, 'accountHost').get('visible'):
-        return
-    wait_for(call, 'accountWelcomeContinueLocal', ready_to_click)
-    call('ui-click', {'target': 'accountWelcomeContinueLocal'})
-    wait_for(call, 'accountHost', lambda state: not state.get('visible'))
+    choices = ('accountSignInContinueLocal', 'accountWelcomeContinueLocal')
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if not query(call, 'accountHost').get('visible'):
+            return
+        for name in choices:
+            if ready_to_click(query(call, name)):
+                call('ui-click', {'target': name})
+                wait_for(call, 'accountHost', lambda state: not state.get('visible'))
+                return
+        time.sleep(0.25)
+    route = call('qml-get', {'object': 'accountOnboardingSurface', 'props': ['routeName']})
+    raise RuntimeError(f'The onboarding screen did not offer local mode: {route["props"]}')
 
 
 def open_vinyl(call):

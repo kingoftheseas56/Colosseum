@@ -117,6 +117,14 @@ def prepare(destination):
         for path in python.parent.iterdir():
             if path != python:
                 path.unlink()
+        # The catalogue helper has no GUI. The portable build's Tcl libraries
+        # also contain absolute build-time library paths on Linux.
+        library = runtime / "lib"
+        for path in (*library.glob("libtcl*"), *library.glob("python*/lib-dynload/_tkinter.*")):
+            path.unlink()
+        for pattern in ("tcl[0-9]*", "tk[0-9]*", "itcl[0-9]*", "thread[0-9]*", "python*/tkinter", "python*/idlelib"):
+            for path in library.glob(pattern):
+                shutil.rmtree(path)
         (runtime / "vinyl-python.json").write_text(json.dumps(pin, indent=2) + "\n")
         verify_runtime(runtime)
         runtime.rename(destination)
@@ -130,15 +138,27 @@ def verify_package(vinyl, catalogue):
     verify_runtime(runtime)
     if not catalogue:
         return
-    query = {"operation": "catalogueSearch", "value": "The Beatles"}
+    queries = [
+        {"operation": "catalogueSearch", "value": "The Beatles"},
+        {"operation": "browseCatalogue", "value": "songs", "catalogueSource": "vinyl", "list": "chartWeek"},
+        {"operation": "browseCatalogue", "value": "songs", "catalogueSource": "vinyl", "list": "popular"},
+        {"operation": "browseCatalogue", "value": "songs", "catalogueSource": "lastfm", "list": "chill"},
+    ]
     result = subprocess.run([runtime / "bin/python3", "-I", "-B", helper, "--serve"],
-                            input=json.dumps(query) + "\n", text=True, capture_output=True,
-                            cwd=tempfile.gettempdir(), env=runtime_env(), check=True, timeout=60)
-    answer = json.loads(result.stdout)
-    data = answer.get("data") or {}
-    if not answer.get("ok") or data.get("source") != "youtube-music" or not data.get("artists") or not data.get("albums"):
-        raise ValueError(f"Packaged Vinyl helper did not return live catalogue artists and albums: {answer.get('error')}")
-    print(f"VINYL_CATALOGUE_OK artists={len(data['artists'])} albums={len(data['albums'])}")
+                            input="".join(json.dumps(query) + "\n" for query in queries),
+                            text=True, capture_output=True, cwd=tempfile.gettempdir(),
+                            env=runtime_env(), check=True, timeout=75)
+    replies = [json.loads(line) for line in result.stdout.splitlines()]
+    if len(replies) != len(queries):
+        raise ValueError("Packaged Vinyl helper did not answer all catalogue requests")
+    expected = [("youtube-music", ("artists", "albums")), ("vinyl", ("items",)),
+                ("vinyl", ("items",)), ("listenbrainz", ("items",))]
+    for query, reply, (source, fields) in zip(queries, replies, expected):
+        data = reply.get("data") or {}
+        if not reply.get("ok") or data.get("source") != source or not all(data.get(field) for field in fields):
+            name = query.get("list", query["operation"])
+            raise ValueError(f"Packaged Vinyl {name} did not return live catalogue cards: {reply.get('error')}")
+    print("VINYL_CATALOGUE_OK live search, weekly chart, Popular and an Explore mood")
 
 
 def main():
