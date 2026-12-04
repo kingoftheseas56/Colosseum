@@ -67,6 +67,8 @@ Item {
         running: carousel.active && carousel.visible && carousel.enabled && carousel.inViewport
             && !carousel.reducedMotion && carousel.widgetCount > 1
             && (scene.status === Loader.Ready || scene.status === Loader.Error)
+            // Give the reel its first result before replacing it and cancelling its requests.
+            && !(carousel.currentIndex === 1 && scene.item && scene.item.loading && !scene.item.stills.length)
             && !scene.activeFocus && !carouselHover.hovered && !carouselPress.pressed && !swipe.active
         onTriggered: carousel.selectAdjacent(1, false)
     }

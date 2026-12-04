@@ -49,6 +49,7 @@ Item {
         property var originalAudioDispatcher
         property int theatreRequests: 0
         property int theatreCancellations: 0
+        property bool holdTheatreRequests: false
 
         SignalSpy { id: worldSpy; signalName: "worldRequested" }
         SignalSpy { id: audiobookSpy; signalName: "audiobookPicked" }
@@ -58,8 +59,15 @@ Item {
             failOnWarning(/.*(ReferenceError|TypeError|Cannot assign|Unable to assign|binding loop).*/i)
             theatreRequests = 0
             theatreCancellations = 0
-            TheatreApi.setRequestAdapter(function() {
+            holdTheatreRequests = false
+            TheatreApi.setRequestAdapter(function(url, done) {
                 test.theatreRequests++
+                if (!test.holdTheatreRequests) {
+                    if (url.indexOf("/top/anime") >= 0)
+                        done({ data: [{ mal_id: 1, title: "Fixture anime" }] })
+                    else
+                        done({ metas: [{ id: "tt-fixture", name: "Fixture movie or show" }] })
+                }
                 return function() { test.theatreCancellations++ }
             })
             originalBookDispatcher = BiblioApi.loadBiblio
@@ -200,6 +208,7 @@ Item {
         }
 
         function test_only_selected_widget_loads() {
+            holdTheatreRequests = true
             compare(scene.item, null)
             compare(theatreRequests, 0)
             const reservedHeight = carousel.height

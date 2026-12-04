@@ -57,14 +57,15 @@ Item {
     // ---- load: top 3 per lane, interleaved deterministically (async completion order varies) ----
     property var _lanes: ({})
     property int _pending: 3
+    readonly property bool loading: !catalogueMode && _pending > 0
     property var loadCancellers: []
     Component.onCompleted: {
         if (strip.catalogueMode) return
         function part(lane) {
             return function(items) {
                 strip._lanes[lane] = (items || []).slice(0, 3);
-                if (--strip._pending === 0)
-                    strip._interleave();
+                strip._pending--;
+                strip._interleave();
             };
         }
         strip.loadCancellers = [
