@@ -97,12 +97,8 @@ echo "[1/6] clean stage -> $STAGE"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 
 echo "[2/6] source tree at HEAD (tracked files)"
-archive_exclusions=()
-if [ -n "${COLOSSEUM_UNIVERSE_ART_MANIFEST:-}" ]; then
-  # These same-named WebP overrides are build inputs for Android only.
-  archive_exclusions+=(--exclude=packaging/android/asset-overrides)
-fi
-git -C "$REPO" archive --format=tar "$SOURCE_COMMIT" | tar -x -C "$STAGE" "${archive_exclusions[@]}"
+# The same-named WebP overrides are build inputs for Android only.
+git -C "$REPO" archive --format=tar "$SOURCE_COMMIT" | tar -x -C "$STAGE" --exclude=packaging/android/asset-overrides
 # Fill the gaps left by the source ZIP exclusions. Keep files already staged
 # from the root archive, which applies the root's line-ending attributes.
 git -C "$REPO" archive --format=tar --prefix=assets/universes/ "$SOURCE_COMMIT:assets/universes" \
@@ -135,13 +131,7 @@ for sentinel in \
   [ -f "$sentinel" ] || { echo "runtime sentinel missing: $sentinel"; exit 1; }
 done
 
-# API builds ship a small offline metadata starter and fetch content-addressed
-# artwork on demand. Whole catalogue databases never enter this package.
-if [ -n "${COLOSSEUM_UNIVERSE_ART_MANIFEST:-}" ]; then
-  python "$REPO/scripts/stage_api_content.py" --stage "$STAGE" --apply \
-    --universe-art-manifest "$COLOSSEUM_UNIVERSE_ART_MANIFEST" \
-    --build-cache "$BUILD_DIR/CMakeCache.txt"
-fi
+# API builds omit whole catalogue databases and retain the bundled Universes.
 if grep -Eq '^COLOSSEUM_CONTENT_API_URL:STRING=https://' "$BUILD_DIR/CMakeCache.txt"; then
   python "$REPO/scripts/stage_api_content.py" --stage "$STAGE" --apply
 fi

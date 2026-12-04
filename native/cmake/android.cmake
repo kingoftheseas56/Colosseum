@@ -165,27 +165,6 @@ foreach(_runtime_dir IN ITEMS assets resources)
     endforeach()
 endforeach()
 
-# Prune verified artwork before hashing the Android runtime tree. A distinct
-# staged override stays bundled until its bytes are qualified independently.
-if(NOT DEFINED COLOSSEUM_UNIVERSE_ART_MANIFEST AND DEFINED ENV{COLOSSEUM_UNIVERSE_ART_MANIFEST})
-    set(COLOSSEUM_UNIVERSE_ART_MANIFEST "$ENV{COLOSSEUM_UNIVERSE_ART_MANIFEST}")
-endif()
-if(COLOSSEUM_UNIVERSE_ART_MANIFEST)
-    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-    set(_artwork_stager "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/stage_api_content.py")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${COLOSSEUM_UNIVERSE_ART_MANIFEST}" "${_artwork_stager}")
-    execute_process(
-        COMMAND "${Python3_EXECUTABLE}" "${_artwork_stager}"
-            --stage "${COLOSSEUM_ANDROID_RUNTIME_ROOT}" --apply --retain-artwork-variants
-            --universe-art-manifest "${COLOSSEUM_UNIVERSE_ART_MANIFEST}"
-            "--universe-art-origin=${COLOSSEUM_UNIVERSE_ART_URL}"
-        RESULT_VARIABLE _artwork_prune_result)
-    if(NOT _artwork_prune_result STREQUAL "0")
-        message(FATAL_ERROR "Failed to prune staged Android Universe artwork")
-    endif()
-endif()
-
 # Ship the shared metadata provider independently of the optional signed resolver.
 if(COLOSSEUM_VINYL_IN_APP)
     find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)

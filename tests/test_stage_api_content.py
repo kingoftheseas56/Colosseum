@@ -32,49 +32,33 @@ class ApiStagingTests(unittest.TestCase):
         starter.parent.mkdir(parents=True, exist_ok=True)
         starter.write_text(json.dumps(self.bundle), encoding="utf-8")
 
-    def test_optimized_delivery_verifies_original_bytes_before_removal(self):
-        asset = self.bundle["manifest"]["assets"]["assets/universes/art.png"]
-        asset["sourceSha256"] = asset["sha256"]
-        asset["sha256"] = hashlib.sha256(b"optimized-webp-delivery").hexdigest()
-        self.save()
-        self.assertEqual(staging.stage_api_content(self.stage)["files"], 5)
-        (self.stage / "assets/universes/art.png").write_bytes(b"changed-original")
-        with self.assertRaises(ValueError):
-            staging.stage_api_content(self.stage, apply=True)
-        self.assertTrue((self.stage / "data/mal_catalog.db").exists())
-
-    def test_dry_run_preserves_every_file_then_apply_removes_only_declared_delivery(self):
+    def test_dry_run_preserves_every_file_then_apply_removes_only_catalogue_databases(self):
+        # A new app may ship artwork that differs from the previous web publication.
+        (self.stage / "assets/universes/art.png").write_bytes(b"edited local artwork")
         before = {p.relative_to(self.stage): p.read_bytes() for p in self.stage.rglob("*") if p.is_file()}
         preview = staging.stage_api_content(self.stage)
-        self.assertEqual(preview["files"], 5)
+        self.assertEqual(preview["files"], 4)
         self.assertFalse(preview["applied"])
         self.assertEqual(before, {p.relative_to(self.stage): p.read_bytes() for p in self.stage.rglob("*") if p.is_file()})
         self.assertTrue(staging.stage_api_content(self.stage, apply=True)["applied"])
-        for name in ["assets/undeclared.png", "data/user.sqlite", "assets/content-starter/bundle.json", "qml/Main.qml", "native/build-msvc/colosseum.exe"]:
+        for name in ["assets/universes/art.png", "assets/undeclared.png", "data/user.sqlite", "assets/content-starter/bundle.json", "qml/Main.qml", "native/build-msvc/colosseum.exe"]:
             self.assertEqual((self.stage / name).read_bytes(), before[Path(name)])
-        self.assertFalse((self.stage / "assets/universes/art.png").exists())
         self.assertEqual(list((self.stage / "data").glob("*_catalog.db")), [])
-
-    def test_hash_mismatch_aborts_without_removing_other_targets(self):
-        (self.stage / "assets/universes/art.png").write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "differs"):
-            staging.stage_api_content(self.stage, apply=True)
-        self.assertEqual(len(list((self.stage / "data").glob("*_catalog.db"))), 4)
 
     def test_legacy_starter_cannot_strip_or_reject_universe_provenance(self):
         relative = "assets/universes/SOURCES.txt"
         (self.stage / relative).write_bytes(b"updated provenance")
         self.bundle["manifest"]["assets"][relative] = {"sha256": hashlib.sha256(b"old provenance").hexdigest()}
         self.save()
-        self.assertEqual(staging.stage_api_content(self.stage, apply=True)["files"], 5)
+        self.assertEqual(staging.stage_api_content(self.stage, apply=True)["files"], 4)
         self.assertEqual((self.stage / relative).read_bytes(), b"updated provenance")
 
-    def test_outside_asset_and_json_targets_are_rejected(self):
+    def test_old_asset_manifest_cannot_select_files_for_removal(self):
         for relative in ["../private.png", "assets/../../private.png", "assets/content-starter/bundle.json"]:
             self.bundle["manifest"]["assets"] = {relative: {"sha256": "a" * 64}}
             self.save()
-            with self.assertRaisesRegex(ValueError, "outside artwork"):
-                staging.stage_api_content(self.stage, apply=True)
+            staging.stage_api_content(self.stage, apply=True)
+            self.assertTrue((self.stage / "assets/content-starter/bundle.json").is_file())
         self.assertTrue((self.stage / "assets/universes/art.png").is_file())
 
     def test_checkout_and_incomplete_package_are_rejected(self):
@@ -92,15 +76,15 @@ class ApiStagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "starter missing"):
             staging.stage_api_content(self.stage, apply=True)
 
-    def test_linux_runtime_uses_the_same_checksums_and_online_asset_policy(self):
+    def test_linux_runtime_also_retains_universe_artwork(self):
         (self.stage / "native/build-msvc/colosseum.exe").unlink()
         runtime = self.stage / "usr/bin/colosseum"
         runtime.parent.mkdir(parents=True)
         runtime.write_bytes(b"\x7fELF-fixture")
-        self.assertEqual(staging.stage_api_content(self.stage, apply=True)["files"], 5)
+        self.assertEqual(staging.stage_api_content(self.stage, apply=True)["files"], 4)
         self.assertTrue(runtime.is_file())
         self.assertTrue((self.stage / "assets/undeclared.png").is_file())
-        self.assertFalse((self.stage / "assets/universes/art.png").exists())
+        self.assertTrue((self.stage / "assets/universes/art.png").is_file())
         self.assertEqual(list((self.stage / "data").glob("*_catalog.db")), [])
 
 

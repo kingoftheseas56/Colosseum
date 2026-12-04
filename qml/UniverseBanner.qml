@@ -23,7 +23,7 @@ Item {
     readonly property bool compact: width < 550
     readonly property bool reducedMotion: !!(Window.window && Window.window["reducedMotion"] === true)
     readonly property var artworkUrls: artRequested && spine !== ""
-                                       ? HallArtwork.urls(spine, typeof Content !== "undefined" ? Content : null)
+                                       ? HallArtwork.urls(spine)
                                        : ({})
     readonly property bool spineArtReady: spineArt.status === Loader.Ready && spineArt.item.ready
     readonly property bool openingArtworkInView: inOpeningViewport

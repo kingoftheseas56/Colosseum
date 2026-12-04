@@ -85,8 +85,6 @@ option(COLOSSEUM_FERIA_IN_APP
 
 set(COLOSSEUM_CONTENT_API_URL "" CACHE STRING
     "Qualified HTTPS semantic catalogue endpoint; empty disables remote enrichment")
-set(COLOSSEUM_UNIVERSE_ART_URL "" CACHE STRING
-    "Qualified HTTPS Universe artwork endpoint; empty uses packaged artwork")
 option(COLOSSEUM_ENABLE_VINYL_QUALIFICATION
     "Restrict Vinyl to an environment opt-in in non-shipping qualification builds" OFF)
 option(COLOSSEUM_ENABLE_VINYL_TEST_FIXTURES
@@ -1212,12 +1210,6 @@ if(COLOSSEUM_CONTENT_API_URL)
         message(FATAL_ERROR "COLOSSEUM_CONTENT_API_URL must be an HTTPS origin without credentials or path")
     endif()
     target_compile_definitions(colosseum PRIVATE COLOSSEUM_CONTENT_API_URL="${COLOSSEUM_CONTENT_API_URL}")
-endif()
-if(COLOSSEUM_UNIVERSE_ART_URL)
-    if(NOT COLOSSEUM_UNIVERSE_ART_URL MATCHES "^https://[A-Za-z0-9.-]+(:[0-9]+)?$")
-        message(FATAL_ERROR "COLOSSEUM_UNIVERSE_ART_URL must be an HTTPS origin without credentials or path")
-    endif()
-    set_property(SOURCE main.cpp APPEND PROPERTY COMPILE_DEFINITIONS COLOSSEUM_UNIVERSE_ART_URL="${COLOSSEUM_UNIVERSE_ART_URL}")
 endif()
 if(COLOSSEUM_ENABLE_COLLECTIONS_TEST_FIXTURES AND NOT ANDROID)
     target_compile_definitions(colosseum PRIVATE COLOSSEUM_ENABLE_COLLECTIONS_TEST_FIXTURES=1)

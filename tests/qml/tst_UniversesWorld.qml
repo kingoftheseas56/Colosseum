@@ -162,7 +162,9 @@ Item {
             }
             const urls = Object.values(art.artworkUrls)
             compare(urls.length, data.count)
-            verify(urls.every(url => /^https:\/\/[^/]+\/assets\/content\/[a-f0-9]{64}\.(png|webp)$/.test(url)))
+            verify(urls.every(url => /^file:\/\/.*\/assets\/universes\/hall\//.test(url)),
+                   "Hall artwork must come from the installed files")
+            tryCompare(row, "spineArtReady", true)
             art.artworkUrls = ({})
             tryVerify(() => !row.spineArtReady && title.visible)
             compare(row.Accessible.name, data.name)

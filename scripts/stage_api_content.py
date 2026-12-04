@@ -37,16 +37,8 @@ def stage_api_content(stage, apply=False):
     if len(bundle["manifest"]["documents"]) < 10:
         raise ValueError("Complete metadata starter missing")
     targets = []
-    for relative, asset in bundle["manifest"]["assets"].items():
-        path = (stage / relative).resolve()
-        if not path.is_relative_to(stage / "assets") or path.suffix.lower() == ".json":
-            raise ValueError("Asset manifest target outside artwork")
-        if path.is_relative_to(stage / "assets/universes") and path.name.lower() == "sources.txt":
-            continue  # Older starters also indexed Universe provenance text.
-        if path.is_file():
-            if _sha256(path) != asset.get("sourceSha256", asset["sha256"]):
-                raise ValueError("Staged artwork differs from served manifest: " + relative)
-            targets.append(path)
+    # Only the shared catalogue databases are delivered remotely. Local artwork
+    # belongs to the packaged Universe pages, even if it's in a published manifest.
     for name in ("mal", "imdb", "comics", "tankoban"):
         path = stage / "data" / (name + "_catalog.db")
         if path.is_file():
