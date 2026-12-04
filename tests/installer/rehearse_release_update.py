@@ -2,6 +2,7 @@
 """Exercise the unchanged public updater on a disposable hosted runner."""
 
 import argparse
+import base64
 from contextlib import contextmanager
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,6 +57,40 @@ def require_runner(stage):
          'The release rehearsal requires an isolated GitHub-hosted runner')
 
 
+def receive_prior(stage, kind):
+    template, previous_sha = FORMATS[kind]
+    prior = template.format(OLD)
+    run('gh', 'release', 'download', f'v{OLD}', '--repo', REPO, '--pattern', prior, '--dir', stage)
+    need(sha(stage / prior) == previous_sha, f'Published {OLD} package digest mismatch')
+
+
+def receive_windows_artifact(stage, run_id, source_sha, manifest_b64, signature_b64):
+    """Read exact signed v1 bytes for a private Windows-only rehearsal."""
+    need(run_id.isdecimal() and re.fullmatch(r'[a-f0-9]{40}', source_sha), 'Windows artifact run and source pin required')
+    build = json.loads(run('gh', 'api', f'repos/{REPO}/actions/runs/{run_id}',
+                           capture_output=True).stdout)
+    need(build['name'] == 'release-installer-smoke' and build['conclusion'] == 'success'
+         and build['head_sha'] == source_sha, 'Windows build did not qualify from the requested source')
+    stage.mkdir()
+    run('gh', 'run', 'download', run_id, '--repo', REPO, '--name', f'Colosseum-{NEW}-setup', '--dir', stage)
+    manifest_bytes = base64.b64decode(manifest_b64, validate=True)
+    signature = base64.b64decode(signature_b64, validate=True)
+    manifest = json.loads(manifest_bytes)
+    installer = stage / FORMATS['windows'][0].format(NEW)
+    need(manifest.get('schemaVersion') == 1 and manifest.get('tag') == f'v{NEW}'
+         and manifest.get('installer') == {'asset': installer.name, 'size': installer.stat().st_size,
+                                          'sha256': sha(installer)}
+         and len(signature) == 64, 'Windows rehearsal bytes do not match the signed manifest')
+    (stage / MANIFESTS[0]).write_bytes(manifest_bytes)
+    (stage / MANIFESTS[1]).write_bytes(signature)
+    assets = [dict(name=path.name, size=path.stat().st_size, digest='sha256:' + sha(path),
+                   browser_download_url=f'https://github.com{DOWNLOAD_PREFIX}{path.name}')
+              for path in (installer, stage / MANIFESTS[0], stage / MANIFESTS[1])]
+    (stage / 'envelope.json').write_text(json.dumps({'tag_name': f'v{NEW}', 'draft': False,
+                                                   'prerelease': False, 'assets': assets}))
+    receive_prior(stage, 'windows')
+
+
 def receive(stage, kind, release_id, source_sha):
     need(release_id.isdecimal(), 'Numeric draft release ID required')
     need(re.fullmatch(r'[a-f0-9]{40}', source_sha), 'Full pinned candidate source SHA required')
@@ -66,8 +101,7 @@ def receive(stage, kind, release_id, source_sha):
          and release.get('target_commitish') == source_sha,
          'Draft does not name the pinned 1.6.0 source')
     asset_map = {asset['name']: asset for asset in release['assets']}
-    template, prior_sha = FORMATS[kind]
-    candidate = template.format(NEW)
+    candidate = FORMATS[kind][0].format(NEW)
     metadata = MANIFESTS[:2] if kind == 'windows' else MANIFESTS
     for name in metadata + [candidate]:
         asset = asset_map[name]
@@ -77,9 +111,7 @@ def receive(stage, kind, release_id, source_sha):
                 '-H', 'Accept: application/octet-stream', stdout=stream)
         need(path.stat().st_size == asset['size'] and 'sha256:' + sha(path) == asset['digest'],
              f'Draft asset digest or size mismatch: {name}')
-    prior = template.format(OLD)
-    run('gh', 'release', 'download', f'v{OLD}', '--repo', REPO, '--pattern', prior, '--dir', stage)
-    need(sha(stage / prior) == prior_sha, f'Published {OLD} package digest mismatch')
+    receive_prior(stage, kind)
     # Only the envelope is simulated. The payloads above are the exact draft
     # assets, and the shipped client must verify the production signatures.
     envelope = {'tag_name': f'v{NEW}', 'draft': False, 'prerelease': False, 'assets': []}
@@ -453,11 +485,17 @@ def main():
     parser.add_argument('--format', choices=FORMATS)
     parser.add_argument('--draft-release-id', default='')
     parser.add_argument('--source-sha', default='')
+    parser.add_argument('--windows-run-id', default='')
     args = parser.parse_args()
     stage = args.stage.resolve()
     require_runner(stage)
     if args.phase == 'receive':
-        receive(stage, args.format, args.draft_release_id, args.source_sha)
+        if args.windows_run_id:
+            need(args.format == 'windows' and not args.draft_release_id, 'Choose a draft or a Windows rehearsal artifact')
+            receive_windows_artifact(stage, args.windows_run_id, args.source_sha,
+                                     os.environ['WINDOWS_MANIFEST_B64'], os.environ['WINDOWS_SIGNATURE_B64'])
+        else:
+            receive(stage, args.format, args.draft_release_id, args.source_sha)
     elif args.phase == 'serve':
         serve(stage)
     else:

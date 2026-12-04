@@ -5,7 +5,7 @@ on:
     inputs:
       draft_release_id:
         description: Private v1.6.0 draft with the signed manifests and exact packages
-        required: true
+        required: false
         type: string
       source_sha:
         description: Full application source commit pinned by the draft
@@ -19,6 +19,18 @@ on:
           - mac-linux
           - all
         default: all
+      windows_run_id:
+        description: For Windows only, receive an already qualified installer instead of a complete draft
+        required: false
+        type: string
+      windows_manifest_b64:
+        description: Base64 production-signed v1 manifest for a Windows-only rehearsal
+        required: false
+        type: string
+      windows_signature_b64:
+        description: Base64 detached signature for the Windows-only rehearsal manifest
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +43,7 @@ jobs:
     # passed to the receive step, which makes no writes to GitHub.
     permissions:
       contents: write
+      actions: read
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -57,10 +70,14 @@ jobs:
           DRAFT_RELEASE_ID: ${{ inputs.draft_release_id }}
           CANDIDATE_SOURCE: ${{ inputs.source_sha }}
           PACKAGE_FORMAT: ${{ matrix.format }}
+          WINDOWS_RUN_ID: ${{ inputs.windows_run_id }}
+          WINDOWS_MANIFEST_B64: ${{ inputs.windows_manifest_b64 }}
+          WINDOWS_SIGNATURE_B64: ${{ inputs.windows_signature_b64 }}
         run: |
           python tests/installer/rehearse_release_update.py receive \
             --stage "$RUNNER_TEMP/colosseum-upgrade" --format "$PACKAGE_FORMAT" \
-            --draft-release-id "$DRAFT_RELEASE_ID" --source-sha "$CANDIDATE_SOURCE"
+            --draft-release-id "$DRAFT_RELEASE_ID" --source-sha "$CANDIDATE_SOURCE" \
+            --windows-run-id "$WINDOWS_RUN_ID"
       - name: Install Linux desktop test prerequisites
         if: runner.os == 'Linux'
         run: |
