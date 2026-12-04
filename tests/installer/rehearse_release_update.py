@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import socket
@@ -57,6 +58,7 @@ def require_runner(stage):
 
 def receive(stage, kind, release_id, source_sha):
     need(release_id.isdecimal(), 'Numeric draft release ID required')
+    need(re.fullmatch(r'[a-f0-9]{40}', source_sha), 'Full pinned candidate source SHA required')
     stage.mkdir()
     release = json.loads(run('gh', 'api', f'repos/{REPO}/releases/{release_id}',
                              capture_output=True).stdout)
@@ -158,6 +160,8 @@ def private_origin(stage):
             need(server.poll() is None and time.monotonic() < deadline, 'Private HTTPS origin failed to start')
             time.sleep(0.25)
         set_hosts(original_hosts + f'\n127.0.0.1 {FEED_HOST} github.com\n'.encode())
+        for domain in (FEED_HOST, 'github.com'):
+            need(socket.gethostbyname(domain) == '127.0.0.1', f'Private origin did not bind {domain} to loopback')
         yield ca
     finally:
         set_hosts(original_hosts)
@@ -302,6 +306,60 @@ def install(kind, package, stage, *, upgrade=False):
     return target / 'Contents/MacOS/colosseum'
 
 
+def exercise_vinyl(app, profile):
+    world = open_vinyl(app.call)
+    app.call('ui-keypress', {'key': 'Ctrl+Shift+E'})
+    action = 'essentialsAction_yt-dlp'
+    wait_for(app.call, action, ready_to_click)
+    app.call('ui-click', {'target': action})
+    resolver = profile / 'extensions/yt-dlp'
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if (resolver / 'installed.json').is_file():
+            current = json.loads((resolver / 'installed.json').read_text())['current']
+            checksum = current.get('sha256', '')
+            if current.get('id') == 'colosseum.vinyl.ytdlp' and re.fullmatch(r'[a-f0-9]{64}', checksum):
+                archive = resolver / f'{checksum}.zip'
+                if archive.is_file() and sha(archive) == checksum:
+                    break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError('Essentials did not install a verified yt-dlp archive')
+
+    app.call('ui-keypress', {'key': 'Escape'})
+    search = 'topBarSearch_Vinyl'
+    wait_for(app.call, search, ready_to_click)
+    app.call('ui-click', {'target': search})
+    field = 'searchSurfaceInput'
+    title = 'Here Comes The Sun'
+    wait_for(app.call, field, ready_to_click)
+    app.call('ui-text-input', {'target': field, 'text': title})
+    app.call('ui-keypress', {'key': 'Return'})
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        props = app.call('qml-get', {'object': 'vinylSearchSurface', 'props': ['topResult']})['props']
+        result = props.get('topResult') or {}
+        item = result.get('data') or {}
+        if (item.get('kind') == 'songs' and item.get('record')
+                and result.get('title', '').casefold().startswith(title.casefold())):
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError('Vinyl search did not return the playable song from its online catalogue')
+    wait_for(app.call, 'searchTopResultAction', ready_to_click)
+    app.call('ui-click', {'target': 'searchTopResultAction'})
+    wait_for(app.call, 'vinylSongPage', lambda value: value.get('visible') is True, timeout=60)
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        bar = app.call('qml-get', {'object': 'vinylPlayerBar', 'props': ['displayedTitle', 'displayedPosition']})['props']
+        if (bar.get('displayedTitle', '').casefold().startswith(title.casefold())
+                and bar.get('displayedPosition', 0) > 1):
+            return dict(world=world, resolver_version=current['version'], resolver_sha256=checksum,
+                        playback_title=bar['displayedTitle'], playback_position=bar['displayedPosition'])
+        time.sleep(0.5)
+    raise RuntimeError('The selected Vinyl song did not advance its playhead')
+
+
 def exercise(stage, kind):
     template, prior_sha = FORMATS[kind]
     prior = stage / template.format(OLD)
@@ -374,7 +432,7 @@ def exercise(stage, kind):
             vinyl = None
             if kind in ('macos', 'deb', 'appimage'):
                 app.call('ui-keypress', {'key': 'Escape'})
-                vinyl = open_vinyl(app.call)
+                vinyl = exercise_vinyl(app, profile)
             (stage / 'upgrade-receipt.json').write_text(json.dumps(
                 {'status': 'PASS', 'platform_package': kind, 'from': OLD, 'to': NEW,
                  'prior_sha256': sha(prior), 'candidate_sha256': sha(new), 'offered': offered,
