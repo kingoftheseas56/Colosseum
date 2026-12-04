@@ -86,6 +86,7 @@ function shell() {
         worldRepeater:{itemAt:() => null},
         phoneShell:{closeProfilePage:() => calls.push(['closeProfile'])},
         audiobookFlow:{clear:() => calls.push(['clearAudiobookFlow'])},
+        universeOpening:{active:false,cancel(){this.active=false;}},
         Qt:{BacktabFocusReason:1},
         collectionsPanel:{pendingChanges:false, showing:true, pickerActive:false, deleteActive:false, collectionId:'saved-collection',
             showMessage:message => messages.push(message), forceActiveFocus:() => {}}
@@ -148,9 +149,11 @@ function resolveTheatrePage(source,item,metadataById) {
 }
 {
     const {context:c,calls} = shell();
+    c.universeOpening.active = true;
     c.universeLayer.active = true;
     c.onePieceArcLayer.active = true;
     c.clearBrowsingPages();
+    assert.equal(c.universeOpening.active, false);
     assert.equal(c.universeLayer.active, false);
     assert.equal(c.onePieceArcLayer.active, false);
     assert.equal(calls.filter(([name]) => name === 'clearAudiobookFlow').length, 1);

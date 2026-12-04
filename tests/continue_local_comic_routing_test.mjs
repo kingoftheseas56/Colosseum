@@ -14,7 +14,8 @@ const functions = names.map(name => {
 const calls = [];
 const context = {
     Sessions: { openOrSwitch: value => calls.push(JSON.parse(JSON.stringify(value))) },
-    VideoPresentation: { forEntry: () => ({}) }
+    VideoPresentation: { forEntry: () => ({}) },
+    cancelPendingVinylContinueOpen() {}
 };
 context.win = context;
 runInNewContext(functions, context);
