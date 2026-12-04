@@ -178,10 +178,16 @@ jobs:
         run: |
           $build = Join-Path $env:GITHUB_WORKSPACE "native\build-msvc"
           $prefix = "$env:QT_ROOT_DIR;$env:MPVQT_ROOT;$env:VCPKG_ROOT/installed/x64-windows"
+          $vinylArgs = @('-DCOLOSSEUM_VINYL_IN_APP=OFF')
+          if ($env:VERSION -eq '1.6.0') {
+            $vinylRuntime = Join-Path $env:RUNNER_TEMP 'colosseum-vinyl-runtime'
+            & scripts/vinyl/prepare-runtime.ps1 -Destination $vinylRuntime
+            $vinylArgs = @('-DCOLOSSEUM_VINYL_IN_APP=ON', "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$vinylRuntime")
+          }
           cmake -S native -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `
             -DCOLOSSEUM_UPDATE_TESTING=OFF `
             -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF `
-            -DCOLOSSEUM_VINYL_IN_APP=OFF -DCOLOSSEUM_FERIA_IN_APP=OFF `
+            @vinylArgs -DCOLOSSEUM_FERIA_IN_APP=OFF `
             -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF `
             -DCOLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `

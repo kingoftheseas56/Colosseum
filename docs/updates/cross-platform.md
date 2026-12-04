@@ -19,6 +19,7 @@ Packaged builds check the existing stable feed after launch. Windows uses the si
    ```
 
    The first command uploads the verified assets to the draft. The second compares the uploaded sizes and SHA-256 digests before publication. The stable feed follows the latest public GitHub release.
+   For 1.6.0 onward, pass `--previous-android-apk <verified-public-apk>` and `--android-build-tools <sdk-build-tools-dir>` to both commands. The publisher verifies both signatures and refuses a renamed QA APK, a signer mismatch, a lower or equal version code, or an increased Android minimum version. The production APK still needs an in-place install test.
 4. Check the production feed at `https://getcolosseum.world/updates/stable.json` after publication. Check the visible version and both signed manifest pairs.
 
 ## Qualify the first release

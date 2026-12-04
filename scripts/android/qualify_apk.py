@@ -13,6 +13,7 @@ scripts/android/build_apk.sh (or a local lane):
   identity    parse `aapt dump badging` output and compare package/versionCode/versionName with
               the expected identity; the package must be inside the Colosseum lanes (default:
               the authorized Beta world.getcolosseum.app.beta, see native/cmake/AndroidPackageIdentity.cmake).
+  upgrade     compare verified production APKs for package, signing and version continuity.
   snapshot    source provenance: commit, tree, index digest, and - instead of pretending the
               tracked tree alone describes the artifact - the list and digest of dirty tracked
               files plus an optional overlay manifest ({"files":[{"path","sha256"}]}) whose
@@ -35,6 +36,7 @@ import zipfile
 from pathlib import Path
 
 BETA_PACKAGE = "world.getcolosseum.app.beta"
+PRODUCTION_PACKAGE = "world.getcolosseum.app"
 APK_SIG_MAGIC = b"APK Sig Block 42"
 ENGINE_MEMBER = "lib/arm64-v8a/libnuvio_engine.so"
 APP_NATIVE_LIBRARY_MEMBERS = frozenset((
@@ -85,6 +87,51 @@ def check_identity(identity: dict, package: str, version_code=None, version_name
     if version_name is not None and identity["versionName"] != version_name:
         raise ValueError(f"APK versionName {identity['versionName']!r} != expected {version_name!r}")
     return identity
+
+
+def upgrade_identity(badging: str, signing: str) -> dict:
+    identity = parse_aapt_identity(badging)
+    check_identity(identity, PRODUCTION_PACKAGE)
+    if re.search(r"^application-debuggable\s*$", badging, re.MULTILINE):
+        raise ValueError("production upgrade cannot be debuggable")
+    minimum = re.search(r"^sdkVersion:'([0-9]+)'", badging, re.MULTILINE)
+    native = re.search(r"^native-code: (.+)$", badging, re.MULTILINE)
+    signer = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$",
+                        signing, re.MULTILINE)
+    if minimum is None or native is None or "'arm64-v8a'" not in native[1]:
+        raise ValueError("production APK must report minSdk and support arm64-v8a")
+    if len(signer) != 1:
+        raise ValueError("production APK must have exactly one verified signing certificate")
+    return {**identity, "minSdk": int(minimum[1]), "signerSha256": signer[0].lower()}
+
+
+def compare_upgrade(previous: dict, candidate: dict, version: str) -> None:
+    if candidate["versionName"] != version:
+        raise ValueError(f"APK versionName {candidate['versionName']!r} != release version {version!r}")
+    if candidate["versionCode"] <= previous["versionCode"]:
+        raise ValueError("production upgrade requires an increasing versionCode")
+    if candidate["signerSha256"] != previous["signerSha256"]:
+        raise ValueError("candidate signer differs from the previous public APK")
+    if candidate["minSdk"] > previous["minSdk"]:
+        raise ValueError("candidate excludes Android versions supported by the previous APK")
+
+
+def verify_upgrade(previous: Path, candidate: Path, version: str, tools: Path, java: str) -> dict:
+    aapt = tools / ("aapt.exe" if sys.platform == "win32" else "aapt")
+    apksigner = tools / "lib/apksigner.jar"
+
+    def read(apk: Path) -> dict:
+        badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], encoding="utf-8")
+        signing = subprocess.check_output([java, "-jar", str(apksigner), "verify", "--print-certs", str(apk)],
+                                          encoding="utf-8")
+        identity = upgrade_identity(badging, signing)
+        with apk.open("rb") as stream:
+            identity["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+        return identity
+
+    baseline, target = read(previous), read(candidate)
+    compare_upgrade(baseline, target, version)
+    return {"previous": baseline, "candidate": target}
 
 
 # ---- ZIP / ELF inspection (from Alpha release_apk.py) -----------------------------------
@@ -377,6 +424,13 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--version-code")
     d.add_argument("--version-name")
     d.add_argument("--output", required=True)
+    u = sub.add_parser("upgrade")
+    u.add_argument("--previous-apk", type=Path, required=True)
+    u.add_argument("--apk", type=Path, required=True)
+    u.add_argument("--version-name", required=True)
+    u.add_argument("--build-tools", type=Path, required=True)
+    u.add_argument("--java", default="java")
+    u.add_argument("--output", required=True)
     s = sub.add_parser("snapshot")
     s.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
     s.add_argument("--overlay-manifest")
@@ -392,12 +446,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "identity":
             result = check_identity(parse_aapt_identity(Path(args.aapt_output).read_text(encoding="utf-8")),
                                     args.package, args.version_code, args.version_name)
+        elif args.cmd == "upgrade":
+            result = verify_upgrade(args.previous_apk, args.apk, args.version_name, args.build_tools, args.java)
         elif args.cmd == "snapshot":
             result = source_snapshot(args.repo, args.overlay_manifest)
         else:
             load = lambda f: json.loads(Path(f).read_text(encoding="utf-8"))
             result = provenance(args.apk, load(args.inspection), load(args.identity), load(args.before), load(args.after))
-    except ValueError as exc:
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(f"APK_QUALIFICATION_FAIL {exc}", file=sys.stderr)
         return 2
     Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")

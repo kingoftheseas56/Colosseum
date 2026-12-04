@@ -372,7 +372,10 @@ def package(receipt_path, output):
     run('ditto', original, app)
     runtime = stage_runtime(source, app)
     universe_art_manifest = os.environ.get('COLOSSEUM_UNIVERSE_ART_MANIFEST')
-    if universe_art_manifest:
+    if (runtime / 'assets/content-starter/universe-art.json').is_file():
+        run('python3', source / 'scripts/stage_api_content.py', '--stage', runtime, '--apply',
+            '--packaged-universe-art')
+    elif universe_art_manifest:
         run('python3', source / 'scripts/stage_api_content.py', '--stage', runtime, '--apply',
             '--universe-art-manifest', universe_art_manifest, '--build-cache',
             Path(receipt['build']) / 'CMakeCache.txt')

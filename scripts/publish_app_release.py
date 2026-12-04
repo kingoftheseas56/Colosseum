@@ -7,6 +7,7 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "data_vault"))
@@ -18,6 +19,8 @@ from generate_update_manifest import (  # noqa: E402
     requires_platform_manifest, write_signed_manifests,
 )
 from verify_update_release import verify  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "android"))
+from qualify_apk import verify_upgrade  # noqa: E402
 
 APP_REPO = "kingoftheseas56/Colosseum"
 ASSET_TYPES = {
@@ -234,12 +237,24 @@ def main() -> int:
     parser.add_argument("--presentation")
     parser.add_argument("--public-key-der", type=Path)
     parser.add_argument("--platform-dir", type=Path)
+    parser.add_argument("--previous-android-apk", type=Path)
+    parser.add_argument("--android-build-tools", type=Path)
+    parser.add_argument("--java", default="java")
     args = parser.parse_args()
     if requires_platform_manifest(args.version):
         if args.public_key_der is None:
             parser.error("1.5.0 and later require --public-key-der")
         header = Path(__file__).resolve().parents[1] / "native/update/UpdatePublicKey.h"
         check_cpp_header(args.public_key_der, header)
+    if VERSION_RE.fullmatch(args.version) and tuple(map(int, args.version.split("."))) >= (1, 6, 0):
+        if not all((args.previous_android_apk, args.android_build_tools, args.platform_dir)):
+            parser.error("1.6.0 and later require --previous-android-apk, --android-build-tools and --platform-dir")
+        apk_name = platform_asset_names(args.version)["android-arm64-apk"]
+        try:
+            verify_upgrade(args.previous_android_apk, args.platform_dir / apk_name, args.version,
+                           args.android_build_tools, args.java)
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            parser.error(f"Android update compatibility failed: {exc}")
     if args.publish_verified_draft:
         return publish_verified_draft(
             f"v{args.version}", resolve_token(),

@@ -23,6 +23,27 @@ APP_LIBRARY = "lib/arm64-v8a/libcolosseum_arm64-v8a.so"
 HOST_LIBRARY = "lib/arm64-v8a/libcolosseum_nuvio_host_arm64-v8a.so"
 
 
+class ProductionUpgradeTests(unittest.TestCase):
+    def test_production_qualification_requires_update_compatible_identity(self):
+        signer = "Signer #1 certificate SHA-256 digest: " + "a" * 64
+        android = "\nsdkVersion:'28'\nnative-code: 'arm64-v8a'\n"
+        old = qualify_apk.upgrade_identity(
+            "package: name='world.getcolosseum.app' versionCode='1500000' versionName='1.5.0'" + android, signer)
+        new_badging = "package: name='world.getcolosseum.app' versionCode='1600000' versionName='1.6.0'" + android
+        new = qualify_apk.upgrade_identity(new_badging, signer)
+        qualify_apk.compare_upgrade(old, new, "1.6.0")
+        with self.assertRaisesRegex(ValueError, "APK package"):
+            qualify_apk.upgrade_identity(new_badging.replace(".app'", ".app.v160qa'"), signer)
+        with self.assertRaisesRegex(ValueError, "debuggable"):
+            qualify_apk.upgrade_identity(new_badging + "application-debuggable\n", signer)
+        with self.assertRaisesRegex(ValueError, "signer differs"):
+            qualify_apk.compare_upgrade(old, {**new, "signerSha256": "b" * 64}, "1.6.0")
+        with self.assertRaisesRegex(ValueError, "increasing versionCode"):
+            qualify_apk.compare_upgrade(old, {**new, "versionCode": 1500000}, "1.6.0")
+        with self.assertRaisesRegex(ValueError, "excludes Android versions"):
+            qualify_apk.compare_upgrade(old, {**new, "minSdk": 29}, "1.6.0")
+
+
 def elf(machine=183, align=16384, cls=2, offset=0, vaddr=0, filesz=120, memsz=120):
     header = bytearray(64)
     header[:4] = b"\x7fELF"
