@@ -28,7 +28,7 @@ PYTHON_TARGETS = {
         "5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589",
     ),
 }
-REQUIREMENTS = Path(__file__).with_name("runtime-requirements.lock")
+REQUIREMENTS = Path(__file__).with_name("runtime-requirements-unix.lock")
 
 
 def digest(path):
