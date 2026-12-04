@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage: match.sh TAG [extra KEY=VAL ...] ; renders the true-size top view and prints wood colour samples
-w="file:///C:/Users/Suprabha/AppData/Local/Temp/claude/c9a95e5e84e75ef0/125f94de-1478-4960-916e-f6e0564fd6db/scratchpad/shelf3d/walnut"; id=${WOODID:-european_walnut_veneer_05}
+w="${WOOD_URL:-./walnut}"; id=${WOODID:-european_walnut_veneer_05}
 tag=$1; shift
 python -I render.py TEMPLATE=shelf2.template.qml BANDSFILE=bands_pj_true.json WOODDIFF=$w/$id/${id}_diff_2k.jpg WOODROUGH=$w/$id/${id}_rough_2k.jpg WOODNORM=$w/$id/${id}_nor_gl_2k.jpg TILE=90 ROUGH=0.55 SPACING=60 WINW=1280 WINH=720 GAP=3 PAD=3.5 BOARD=5.2 TRUESCALE=true LETTERING=true LIGHTLO=0 LIGHTHI=3 GILT=#ffd98a GILTGLOW=0.95,0.78,0.42 LETTERWEIGHT=Font.Black LETTERSHADOW=#d0150a03 LETTERSIZE=0.86 "$@" TAG=$tag 2>&1 | grep -E "rror" | head -3
 python -I -c "
