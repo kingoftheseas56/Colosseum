@@ -20,17 +20,26 @@ spec.loader.exec_module(package)
 
 
 class PackagingBoundary(unittest.TestCase):
-    def release_inputs(self, root):
-        identity = dict(version='1.4.0', source_sha='a' * 40)
+    def release_inputs(self, root, version='1.4.0'):
+        identity = dict(version=version, source_sha='a' * 40)
         receipt = root / 'build-receipt.json'
         receipt.write_text(json.dumps(identity))
         (root / 'BUILD-IDENTITY.json').write_text(json.dumps(identity))
         resources = root / 'Colosseum.app/Contents/Resources'
         resources.mkdir(parents=True)
         (resources / 'BUILD-IDENTITY.json').write_text(json.dumps(identity))
-        archive = root / 'Colosseum-1.4.0-macOS-arm64-preview.zip'
+        archive = root / f'Colosseum-{version}-macOS-arm64-preview.zip'
         archive.write_bytes(b'checked archive')
         return receipt, archive
+
+    def test_160_dmg_rejects_a_bundle_without_the_vinyl_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt, _ = self.release_inputs(root, '1.6.0')
+            with patch.object(package, 'verify_archive'), patch.object(package, 'run'), \
+                    patch.object(package, 'create_dmg', side_effect=AssertionError('DMG creation started')):
+                with self.assertRaisesRegex(RuntimeError, 'Vinyl runtime'):
+                    package.release_dmg(receipt, root)
 
     def test_release_dmg_rejects_stale_source_and_version_before_packaging(self):
         self.assertTrue(callable(getattr(package, 'release_dmg', None)))

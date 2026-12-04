@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -264,19 +265,13 @@ def main():
                     raise RuntimeError(f'Installed UI failed to become ready: {last_error}; {state}')
                 if not Path(state['appDataRoot']).is_relative_to(profile / 'data'):
                     raise RuntimeError('Installed app escaped disposable data profile')
-                onboarding = command(address, 'qml-get',
-                                     {'object': 'accountHost', 'props': ['visible']})['props']
-                if onboarding.get('visible') is True:
-                    command(address, 'ui-click', {'target': 'accountWelcomeContinueLocal'})
-                    deadline = time.monotonic() + PICKER_DEADLINE_SECONDS
-                    while time.monotonic() < deadline:
-                        onboarding = command(address, 'qml-get',
-                                             {'object': 'accountHost', 'props': ['visible']})['props']
-                        if onboarding.get('visible') is False:
-                            break
-                        time.sleep(0.2)
-                    else:
-                        raise RuntimeError('Local-only onboarding did not close')
+                sys.path.insert(0, str(Path(__file__).parents[2] / 'tests/installer'))
+                from packaged_ui import continue_local, open_vinyl
+
+                def app_command(name, payload):
+                    return command(address, name, payload)
+
+                continue_local(app_command)
                 picker = prove_gtk_picker(address, process, args.output, identity)
                 # A representative online image must become Ready through the
                 # same normally verified HTTPS path the shelf artwork uses. The
@@ -315,6 +310,7 @@ def main():
                     time.sleep(2)
                 else:
                     raise RuntimeError('Production content bundle catalogue result never appeared in the startup log')
+                vinyl_page = open_vinyl(app_command) if identity.get('vinyl_runtime') else None
                 command(address, 'ui-keypress', {'key': 'Ctrl+Q'})
                 process.wait(timeout=20)
                 if process.returncode != 0:
@@ -352,6 +348,8 @@ def main():
                                     'and natural exit; production '
                                     'catalogue bundle and online banner verified over system-trusted TLS; '
                                     'playback, GPU and live providers unqualified'}
+                if vinyl_page is not None:
+                    receipt['vinyl_page'] = vinyl_page
                 (args.output / 'installed-smoke.json').write_text(json.dumps(receipt, indent=2) + '\n')
                 print(json.dumps(receipt))
             finally:

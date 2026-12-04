@@ -61,6 +61,13 @@ def main():
     fingerprint=hashlib.sha256(material).hexdigest();manifest=(root/'usr/bin/qml-build.manifest').read_text()
     if f'qmlTreeSha256={fingerprint}' not in manifest:failures.append('QML build manifest differs from packaged QML')
     meta=json.loads((root/'BUILD-IDENTITY.json').read_text())
+    if tuple(map(int, meta['version'].split('.'))) >= (1, 6, 0):
+        vinyl = root/'usr/bin/scripts/vinyl'
+        for path in ('provider.py', 'runtime/bin/python3', 'runtime/vinyl-python.json'):
+            if not (vinyl/path).is_file():
+                failures.append('Missing Vinyl package file ' + path)
+        if not os.access(vinyl/'runtime/bin/python3', os.X_OK):
+            failures.append('Packaged Vinyl Python is not executable')
     pixbuf=meta.get('gdk_pixbuf')
     if any((root/'usr/lib').glob('libgdk_pixbuf-2.0.so*')) or pixbuf or (root/'usr/lib/gdk-pixbuf-loaders').exists() or (root/'usr/bin/gdk-pixbuf-query-loaders').exists():
         if not pixbuf:failures.append('Bundled GdkPixbuf lacks matching module provenance')

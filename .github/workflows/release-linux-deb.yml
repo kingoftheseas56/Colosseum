@@ -149,11 +149,16 @@ jobs:
         env:
           COLOSSEUM_TMDB_KEY: ${{ secrets.COLOSSEUM_TMDB_KEY }}
         run: |
+          vinyl_args=(-DCOLOSSEUM_VINYL_IN_APP=OFF)
+          if [[ -f scripts/vinyl/unix-runtime.py ]]; then
+            python3 scripts/vinyl/unix-runtime.py prepare "$RUNNER_TEMP/vinyl-runtime"
+            vinyl_args=(-DCOLOSSEUM_VINYL_IN_APP=ON "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$RUNNER_TEMP/vinyl-runtime")
+          fi
           cmake -S native -B "$RUNNER_TEMP/app-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
             -DCOLOSSEUM_BUILD_PLAYER2=OFF -DCOLOSSEUM_PLAYER2_IN_APP=OFF \
             -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF -DCOLOSSEUM_UPDATE_TESTING=OFF \
-            -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_VINYL_IN_APP=OFF \
+            -DCOLOSSEUM_FERIA_IN_APP=OFF "${vinyl_args[@]}" \
             -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF \
             -DCOLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev \
             -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$RUNNER_TEMP/ecm-install;$RUNNER_TEMP/mpvqt-install" \
@@ -291,6 +296,13 @@ jobs:
           chown package-test:package-test /tmp/installed-receipts
           runuser -u package-test -- dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' \
             python3 tools/linux-release/smoke_installed.py --platform-theme gtk3 --output /tmp/installed-receipts
+      - name: Verify installed Vinyl catalogue as a normal user
+        run: |
+          if ! dpkg --compare-versions "$VERSION" ge 1.6.0; then exit 0; fi
+          runuser -u package-test -- python3 scripts/vinyl/unix-runtime.py verify \
+            /opt/colosseum/usr/bin/scripts/vinyl --catalogue \
+            > /tmp/installed-receipts/vinyl-catalogue.log 2>&1 || { cat /tmp/installed-receipts/vinyl-catalogue.log; exit 1; }
+          cat /tmp/installed-receipts/vinyl-catalogue.log
       - name: Play a checked-in local fixture through installed Player 1
         run: |
           # Minimal containers may make checkout fall back to a source archive.

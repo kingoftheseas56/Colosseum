@@ -15,6 +15,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import stat
@@ -26,6 +27,7 @@ MACH_MAGICS = {b'\xfe\xed\xfa\xce', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
 LOAD_COMMANDS = {'LC_LOAD_DYLIB', 'LC_LOAD_WEAK_DYLIB', 'LC_REEXPORT_DYLIB',
                  'LC_LOAD_UPWARD_DYLIB', 'LC_LAZY_LOAD_DYLIB'}
 RUNTIME_FORMULAE = ('mpv', 'ffmpeg', 'libtorrent-rasterbar', 'boost', 'openssl@3')
+VINYL_DIRECTORY = Path('Contents/Resources/colosseum-runtime/scripts/vinyl')
 
 
 def run(*args):
@@ -123,6 +125,9 @@ def inspect_macho(path):
 
 def executable_context(path, app):
     """The nearest enclosing .app owns a nested helper's executable_path."""
+    vinyl_runtime = app / VINYL_DIRECTORY / 'runtime'
+    if path.is_relative_to(vinyl_runtime):
+        return (vinyl_runtime / 'bin/python3').resolve()
     for parent in path.parents:
         if parent.suffix == '.app':
             with (parent / 'Contents/Info.plist').open('rb') as stream:
@@ -135,7 +140,11 @@ def executable_context(path, app):
 
 def normalize_rpaths(app, files):
     frameworks = app / 'Contents/Frameworks'
+    vinyl_runtime = app / VINYL_DIRECTORY / 'runtime'
     for path in files:
+        if path.is_relative_to(vinyl_runtime):
+            # Keep the standalone interpreter's private, already-relocatable paths.
+            continue
         executable = executable_context(path, app)
         _, rpaths, _ = inspect_macho(path)
         for value in rpaths:
@@ -355,6 +364,16 @@ def release_version(identity):
     return value
 
 
+def require_vinyl_bundle(app, app_version):
+    if version(app_version) < (1, 6, 0):
+        return None
+    vinyl = app / VINYL_DIRECTORY
+    if not all((vinyl / filename).is_file() for filename in
+               ('provider.py', 'runtime/bin/python3', 'runtime/vinyl-python.json')):
+        raise RuntimeError('The 1.6.0 and newer Mac packages require the Vinyl runtime')
+    return vinyl
+
+
 def package(receipt_path, output):
     receipt = json.loads(receipt_path.read_text())
     app_version = release_version(receipt)
@@ -371,6 +390,7 @@ def package(receipt_path, output):
         raise RuntimeError('Refusing to overwrite staged application')
     run('ditto', original, app)
     runtime = stage_runtime(source, app)
+    vinyl = require_vinyl_bundle(app, app_version)
     universe_art_manifest = os.environ.get('COLOSSEUM_UNIVERSE_ART_MANIFEST')
     if (runtime / 'assets/content-starter/universe-art.json').is_file():
         run('python3', source / 'scripts/stage_api_content.py', '--stage', runtime, '--apply',
@@ -441,6 +461,10 @@ def package(receipt_path, output):
                     minimum_macos='26.1', signing='ad-hoc', developer_id=False, notarized=False,
                     runtime_status='UNVERIFIED', receipt=receipt,
                     qml_manifest_sha256=hashlib.sha256((runtime / 'qml-build.manifest').read_bytes()).hexdigest())
+    if vinyl is not None:
+        identity['vinyl_runtime'] = json.loads((vinyl / 'runtime/vinyl-python.json').read_text())
+        for binary in macho_files(vinyl / 'runtime'):
+            run('codesign', '--force', '--sign', '-', binary)
     (app / 'Contents/Resources/BUILD-IDENTITY.json').write_text(json.dumps(identity, indent=2))
     run('codesign', '--force', '--deep', '--sign', '-',
         '--preserve-metadata=identifier,entitlements', app)
@@ -621,6 +645,16 @@ def smoke(output, *, archive=None, dmg=None):
             if result.returncode or result.stdout.strip() != f'Colosseum {app_version}':
                 raise RuntimeError(f'--version failed: {result}')
             report['version'] = 'PASS'
+            vinyl = require_vinyl_bundle(app, app_version)
+            if vinyl is not None:
+                verifier = Path(__file__).parents[2] / 'scripts/vinyl/unix-runtime.py'
+                command = [sys.executable, str(verifier), 'verify', str(vinyl)]
+                if dmg is not None:
+                    command.append('--catalogue')
+                with (output / 'vinyl-catalogue.log').open('w') as log:
+                    subprocess.run(command, cwd=cwd, env=environment, check=True,
+                                   stdout=log, stderr=subprocess.STDOUT)
+                report['vinyl_catalogue'] = 'PASS: live search' if dmg is not None else 'PASS: bundled runtime'
             # A console user alone does not prove GUI operation, but no console
             # session is an explicit infrastructure block rather than app failure.
             console = subprocess.check_output(['stat', '-f', '%Su', '/dev/console'], text=True).strip()
@@ -664,6 +698,11 @@ def smoke(output, *, archive=None, dmg=None):
                         if not isolated_roots(captured, tag):
                             raise RuntimeError('Rendered-window reply changed isolated storage roots')
                         report['rendered_window'] = copy_window_capture(captured, output)
+                        if vinyl is not None:
+                            sys.path.insert(0, str(Path(__file__).parents[2] / 'tests/installer'))
+                            from packaged_ui import open_vinyl
+
+                            report['vinyl_page'] = open_vinyl(lambda name, payload: lanista(address, name, payload))
                         report['normal_quit'] = 'FAIL'
                         lanista(address, 'ui-keypress', {'key': 'Ctrl+Q'})
                         if process.wait(timeout=45) != 0:
@@ -712,6 +751,7 @@ def release_dmg(receipt_path, output):
             or identity.get('source_sha') != receipt['source_sha']
             or identity.get('version') != app_version or embedded != identity):
         raise RuntimeError('Release application identity does not match the source receipt/version')
+    require_vinyl_bundle(app, app_version)
     archive = output / f'Colosseum-{app_version}-macOS-arm64-preview.zip'
     verify_archive(archive)
     run('codesign', '--verify', '--deep', '--strict', '--verbose=2', app)

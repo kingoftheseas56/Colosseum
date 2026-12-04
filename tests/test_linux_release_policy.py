@@ -22,11 +22,14 @@ class LinuxReleasePolicyTests(unittest.TestCase):
                          ["dpkg-deb", "--root-owner-group", "-Zxz", "-z6",
                           "--uniform-compression", "--build", "payload", "candidate.deb"])
 
-    def test_release_entrypoints_disable_unreleased_worlds(self):
+    def test_linux_release_entrypoints_enable_vinyl_with_its_catalogue_runtime(self):
         for path in (".github/workflows/release-linux-deb.yml", "tools/linux-release/build_release.sh"):
             source = (ROOT / path).read_text()
             with self.subTest(path=path):
-                for flag in ("COLOSSEUM_FERIA_IN_APP", "COLOSSEUM_VINYL_IN_APP",
+                self.assertIn("unix-runtime.py", source)
+                self.assertIn("-DCOLOSSEUM_VINYL_IN_APP=ON", source)
+                self.assertIn("-DCOLOSSEUM_VINYL_RUNTIME_DIR=", source)
+                for flag in ("COLOSSEUM_FERIA_IN_APP",
                              "COLOSSEUM_NO_ACCOUNT_EDITION", "COLOSSEUM_UPDATE_TESTING",
                              "COLOSSEUM_ENABLE_VINYL_QUALIFICATION", "COLOSSEUM_ENABLE_VINYL_TEST_FIXTURES"):
                     self.assertIn("-D" + flag + "=OFF", source)
@@ -147,6 +150,15 @@ class LinuxReleasePolicyTests(unittest.TestCase):
         # The shipping-only gate must not silently remove Vinyl from older package policies.
         assembly.validate_shipping_cache(cache.replace("COLOSSEUM_VINYL_IN_APP:BOOL=OFF",
                                                         "COLOSSEUM_VINYL_IN_APP:BOOL=ON"), "1.1.9")
+
+    def test_160_shipping_configuration_requires_vinyl(self):
+        cache = ("CMAKE_BUILD_TYPE:STRING=Release\n"
+                 "COLOSSEUM_NO_ACCOUNT_EDITION:BOOL=OFF\n"
+                 "COLOSSEUM_CONTENT_API_URL:STRING=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev\n")
+        for setting in ("", "COLOSSEUM_VINYL_IN_APP:BOOL=OFF\n"):
+            with self.subTest(setting=setting), self.assertRaisesRegex(ValueError, "Vinyl must be enabled"):
+                assembly.validate_shipping_cache(cache + setting, "1.6.0")
+        assembly.validate_shipping_cache(cache + "COLOSSEUM_VINYL_IN_APP:BOOL=ON\n", "1.6.0")
 
 
 if __name__ == "__main__":

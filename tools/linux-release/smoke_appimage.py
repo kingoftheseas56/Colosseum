@@ -104,6 +104,13 @@ def main():
                 assert_audit(report, json.loads(args.baseline_report.read_text()))
             finally:
                 (extracted / 'package-check.json').write_bytes(original_audit)
+            if tuple(map(int, identity['version'].split('.'))) >= (1, 6, 0):
+                verifier = Path(__file__).parents[2] / 'scripts/vinyl/unix-runtime.py'
+                command = [sys.executable, str(verifier), 'verify', str(extracted / 'usr/bin/scripts/vinyl'),
+                           '--catalogue']
+                with (output / 'vinyl-catalogue.log').open('w') as log:
+                    subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
+                receipt['vinyl_catalogue'] = 'PASS'
 
             def image_identity():
                 meta = json.loads((MOUNT_ALIAS / 'BUILD-IDENTITY.json').read_text())

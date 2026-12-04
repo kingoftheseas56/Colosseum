@@ -67,6 +67,9 @@ def validate_shipping_cache(cache, version=None):
         raise ValueError('Vinyl must be explicitly disabled in '+version+' shipping builds')
     if version in hidden_world_versions and not re.search(r'^COLOSSEUM_FERIA_IN_APP:BOOL=OFF$',cache,re.M):
         raise ValueError(f'Feria must be explicitly disabled in {version} shipping builds')
+    if version and tuple(map(int, version.split('.'))) >= (1, 6, 0):
+        if not re.search(r'^COLOSSEUM_VINYL_IN_APP:BOOL=ON$', cache, re.M):
+            raise ValueError(f'Vinyl must be enabled in {version} shipping builds')
 
 def main():
     ap=argparse.ArgumentParser()
@@ -92,6 +95,11 @@ def main():
     validate_shipping_cache(cache,version)
     out.mkdir(parents=True); bind=out/'usr/bin'; lib=out/'usr/lib'; bind.mkdir(parents=True);lib.mkdir()
     shutil.copy2(build/'colosseum',bind/'colosseum');shutil.copy2(nuvio_host,bind/'colosseum-nuvio-host');shutil.copy2(build/'qml-build.manifest',bind/'qml-build.manifest')
+    vinyl_runtime = bind/'scripts/vinyl/runtime'
+    if re.search(r'^COLOSSEUM_VINYL_IN_APP:BOOL=ON$', cache, re.M) and tuple(map(int, version.split('.'))) >= (1, 6, 0):
+        vinyl_source = build/'scripts/vinyl'
+        shutil.copytree(vinyl_source, vinyl_runtime.parent, symlinks=True)
+        run([sys.executable, str(src/'scripts/vinyl/unix-runtime.py'), 'verify', str(vinyl_runtime.parent)])
     for name in ('qml','assets','resources','data'):shutil.copytree(src/name,out/name,symlinks=False)
     spec=importlib.util.spec_from_file_location('stage_api_content',src/'scripts/stage_api_content.py')
     staging=importlib.util.module_from_spec(spec);spec.loader.exec_module(staging)
@@ -147,9 +155,14 @@ def main():
             if not m:continue
             name,where=m.groups(); origin=Path(where)
             if SYSTEM.match(name):external[name]=where;continue
+            if p.is_relative_to(vinyl_runtime) and origin.resolve().is_relative_to(vinyl_runtime):
+                continue
             target=lib/name
             if not target.exists():shutil.copy2(origin,target);origins[name]={'origin':str(origin.resolve()),'sha256_before_relocation':sha(target)};todo.append(target)
     for p in sorted(seen):
+        if p.is_relative_to(vinyl_runtime):
+            # The standalone interpreter already uses its own relative RPATHs.
+            continue
         relative=os.path.relpath(lib,p.parent)
         run([a.patchelf,'--set-rpath','$ORIGIN/'+relative,str(p)])
     if any(lib.glob('libgdk_pixbuf-2.0.so*')) and not pixbuf:
@@ -177,6 +190,8 @@ def main():
     launcher=Path(__file__).with_name('AppRun');shutil.copy2(launcher,out/'AppRun');(out/'AppRun').chmod(0o755)
     metadata={'source_commit':a.commit,'version':version,'architecture':'x86_64','qt_expected':'6.11.1','build_type':'Release','content_staging':content_staging,'unrelocated_build_binary_sha256':sha(build/'colosseum'),'binary_sha256':sha(bind/'colosseum'),'external_system_dependencies':external,'bundled_dependency_origins':origins,'qt_plugin_selection':plugin_changes}
     metadata['gdk_pixbuf']=pixbuf
+    if vinyl_runtime.is_dir():
+        metadata['vinyl_runtime'] = json.loads((vinyl_runtime/'vinyl-python.json').read_text())
     (out/'BUILD-IDENTITY.json').write_text(json.dumps(metadata,indent=2)+'\n')
     (out/'README-LINUX.txt').write_text(f'Colosseum {version} Linux candidate\nRun ./AppRun from this directory, or install the accompanying Debian package.\nThis is a review candidate, not a stable release.\nSystem requirements: Ubuntu24.04/Mint22 x86_64 with glibc as recorded by package-check.json; an X11 or Wayland desktop, fontconfig/fonts, desktop audio server, and compatible graphics drivers.\nGPU/GL/EGL/DRM/Vulkan drivers and glibc remain system supplied.\nAppRun does not disable WebEngine sandboxing. Running as root is not supported.\nProfiles use the normal XDG user directories; set XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME to disposable paths for tests.\nNo private accounts, catalog databases, Widevine CDM or provider credentials are bundled.\nLinux torrent streaming requires an available Stremio Service when no bundled engine is present. Updates are manual.\nRefer to the accompanying delivery record for tested capabilities and known limitations.\n')
     print(json.dumps({'stage':str(out),'elf_files':len(seen),'bundled_dependencies':len(origins),'binary_sha256':metadata['binary_sha256']},indent=2))

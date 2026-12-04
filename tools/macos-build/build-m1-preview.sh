@@ -138,6 +138,11 @@ cmake -S "$work/mpvqt-source" -B "$work/mpvqt-build" -G Ninja \
     -DCMAKE_INSTALL_PREFIX="$deps" -DCMAKE_PREFIX_PATH="$qtbase;$deps" \
     -DQT_ADDITIONAL_PACKAGES_PREFIX_PATH="$qtbase"
 cmake --build "$work/mpvqt-build" --target install --parallel "$jobs"
+vinyl_args=(-DCOLOSSEUM_VINYL_IN_APP=OFF)
+if [[ -f "$repo/scripts/vinyl/unix-runtime.py" ]]; then
+    python3 "$repo/scripts/vinyl/unix-runtime.py" prepare "$work/vinyl-runtime"
+    vinyl_args=(-DCOLOSSEUM_VINYL_IN_APP=ON "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$work/vinyl-runtime")
+fi
 cmake -S "$repo/native" -B "$work/app" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_MACOSX_BUNDLE="$bundle_flag" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment" \
@@ -149,7 +154,7 @@ cmake -S "$repo/native" -B "$work/app" -G Ninja \
     -DQT_ADDITIONAL_PACKAGES_PREFIX_PATH="$qtbase" \
     -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DMPVQT_PREFIX="$deps" \
     -DLibmpv_INCLUDE_DIRS:PATH="$mpv_include" \
-    -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_VINYL_IN_APP=OFF \
+    -DCOLOSSEUM_FERIA_IN_APP=OFF "${vinyl_args[@]}" \
     -DCOLOSSEUM_PLAYER2_IN_APP=OFF -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF \
     -DCOLOSSEUM_UPDATE_TESTING=OFF -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF \
     -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF \

@@ -8,11 +8,13 @@ build="${COLOSSEUM_BUILD_DIR:-$root/build-linux-release}"
 version="$($QT_ROOT_DIR/bin/qmake -query QT_VERSION)"
 [[ "$version" == 6.11.1 ]] || { echo "Expected Qt 6.11.1; got $version" >&2; exit 2; }
 prefix="$QT_ROOT_DIR;$MPVQT_PREFIX${CMAKE_PREFIX_PATH:+;$CMAKE_PREFIX_PATH}"
+python3 "$root/scripts/vinyl/unix-runtime.py" prepare "$build/vinyl-runtime"
 cmake -S "$root/native" -B "$build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
   -DCOLOSSEUM_BUILD_PLAYER2=OFF -DCOLOSSEUM_PLAYER2_IN_APP=OFF \
   -DCOLOSSEUM_NO_ACCOUNT_EDITION=OFF -DCOLOSSEUM_UPDATE_TESTING=OFF \
-  -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_VINYL_IN_APP=OFF \
+  -DCOLOSSEUM_FERIA_IN_APP=OFF -DCOLOSSEUM_VINYL_IN_APP=ON \
+  "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$build/vinyl-runtime" \
   -DCOLOSSEUM_ENABLE_VINYL_QUALIFICATION=OFF -DCOLOSSEUM_ENABLE_VINYL_TEST_FIXTURES=OFF \
   -DCOLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev \
   -DCOLOSSEUM_NO_COMPILER_CACHE=ON \
