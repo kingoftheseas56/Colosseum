@@ -115,9 +115,9 @@ Item {
             if (root.active && root.worldData && typeof root.worldData.discoverContextChanged === "function")
                 root.worldData.discoverContextChanged();
             music.cancelArt();
-            Qt.callLater(music.resumeWeekArt);
+            Qt.callLater(music.resumeChartArt);
         }
-        onActiveChanged: if(active) Qt.callLater(music.resumeWeekArt); else music.cancelArt()
+        onActiveChanged: if(active) Qt.callLater(music.resumeChartArt); else music.cancelArt()
 
         // A failed catalogue read is the banner's Retry control alone: no sentence is fed to the
         // house browser (its offline and missing-catalogue banners stay silent for Vinyl).

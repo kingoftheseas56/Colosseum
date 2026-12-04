@@ -126,8 +126,8 @@ QtObject {
         request.done(request.generation,{items:items,nextCursor:Object.keys(cursor).length ? cursor : null,
             exhausted:data.complete!==false || !Object.keys(cursor).length || JSON.stringify(cursor)===JSON.stringify(request.cursor),
             freshness:date,warning:String(data.warning || "")});
-        if(request.list===weeklyList) {
-            Qt.callLater(root.resumeWeekArt);
+        if(request.list===weeklyList || incoming.some(item=>item.artPending===true)) {
+            Qt.callLater(root.resumeChartArt);
         } else if(request.list==="popular" && request.kind!=="albums") {
             var missing=items.filter(item=>!item.cover && item.raw.source==="lastfm").map(item=>item.raw);
             if(missing.length)
@@ -137,13 +137,12 @@ QtObject {
 
     // Browse queues artwork optimistically. Polls read completed covers and
     // re-request missing work if the original helper did not finish it.
-    function resumeWeekArt() {
-        if(!source || !browser.active || browser.loading || pendingArt || artPoll.running
-            || browser.currentCatalogKey!==weeklyList) return;
+    function resumeChartArt() {
+        if(!source || !browser.active || browser.loading || pendingArt || artPoll.running) return;
         var missing=browser.items.filter(item=>item.raw.artPending===true).map(item=>item.raw);
         // A cold 50-card page of iTunes requests takes ~155s at Apple's search limit.
         if(missing.length)
-            requestArt({source:source,generation:browser.fetchGen,week:true,deadline:Date.now()+180000},missing);
+            requestArt({source:source,generation:browser.fetchGen,chartSource:missing[0].source,deadline:Date.now()+180000},missing);
     }
 
     property Timer artPoll: Timer {
@@ -157,7 +156,7 @@ QtObject {
         if(!items.length || !browser.active || browser.fetchGen!==request.generation || source!==request.source)
             return;
         var batch=items.slice(0,12);
-        var id=source.request("catalogue-art","resolveCatalogueArt",request.week ? "kworb" : "lastfm",{items:batch});
+        var id=source.request("catalogue-art","resolveCatalogueArt",request.chartSource || "lastfm",{items:batch});
         if(id>=0)
             pendingArt=Object.assign({},request,{id:id,batch:batch,remaining:items.slice(12)});
     }
@@ -168,7 +167,7 @@ QtObject {
         pendingArt=null;
         if(error || !browser.active || browser.fetchGen!==request.generation || source!==request.source) return;
         try {data=JSON.parse(JSON.stringify(data));} catch(conversionError) {data=null;}
-        if(!data || data.version!==1 || !data.covers || (request.week && !Array.isArray(data.settled))) return;
+        if(!data || data.version!==1 || !data.covers || (request.chartSource && !Array.isArray(data.settled))) return;
         // The gallery's model is indexed by row count. Only replace the card
         // payload at the same index so existing delegates retain focus and scroll.
         var settled=new Set(data.settled || []);
@@ -183,7 +182,7 @@ QtObject {
                 return Object.assign({},item,{cover:cover,raw:raw});
             });
         }
-        if(request.week) {
+        if(request.chartSource) {
             var retry=(request.retry || []).concat(request.batch.filter(item=>!settled.has(item.id)));
             if(request.remaining.length) {
                 request.retry=retry;

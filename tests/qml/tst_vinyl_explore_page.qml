@@ -237,7 +237,7 @@ TestCase {
             verify(!shelf(key));
             verify(!transport.calls["explore-" + key]);
         });
-        compare(findChild(page, "vinylExploreAttribution").text, "Lists from Last.fm, Kworb and Wikipedia");
+        compare(findChild(page, "vinylExploreAttribution").text, "Lists from Last.fm, ListenBrainz, Kworb and Wikipedia");
     }
     function test_firstScreenRevealsTogetherAfterArtwork() {
         open();
@@ -331,6 +331,20 @@ TestCase {
         compare(shelf("chill").row.status, "error");
         verify(!card("chill", 0));
         verify(findChild(view, "vinylShelfRetry_explore-chill").visible);
+    }
+    function test_publicMoodAndDecadeReplies() {
+        open();
+        const rows = [[fixtures[0], "listenbrainz"], [fixtures[8], "wikipedia"]];
+        for (const row of rows) {
+            scrollTo(row[0][0]);
+            const data = transport.pageReply(row[0], 1);
+            data.source = row[1];
+            data.items[0].source = row[1];
+            data.items[0].cover = String(fixtureCover);
+            transport.finish(row[0], data);
+            compare(shelf(row[0][0]).row.items[0].source, row[1]);
+            compare(shelf(row[0][0]).row.items[0].title, row[0][3]);
+        }
     }
     function waitForArt(lane, value, ids, after = 0) {
         tryVerify(() => transport.calls[lane] && transport.calls[lane].id > after,

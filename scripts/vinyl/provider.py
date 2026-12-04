@@ -10,6 +10,7 @@ import hashlib
 import email.utils
 import html
 from html.parser import HTMLParser
+from itertools import zip_longest
 import json
 import math
 import os
@@ -3746,6 +3747,7 @@ def _lastfm_missing_key():
 
 def _discover_http(source, method, params, language="", *, transport=None, timeout=8):
     global _LASTFM_NEXT_REQUEST, _ITUNES_NEXT_REQUEST
+    body = None
     top_tags = source == "lastfm" and method in _LASTFM_TOP_TAGS.values()
     if source == "lastfm":
         key = _lastfm_key()
@@ -3764,6 +3766,14 @@ def _discover_http(source, method, params, language="", *, transport=None, timeo
         url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
             dict(params, action=method, format="json", formatversion=2))
         headers = {"User-Agent": _CHART_USER_AGENT}
+    elif source == "listenbrainz":
+        url = "https://api.listenbrainz.org/1/" + method
+        headers = {"User-Agent": _CHART_USER_AGENT, "Accept": "application/json"}
+        if method == "metadata/recording/":
+            body = json.dumps(params).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        else:
+            url += "?" + urllib.parse.urlencode(params, doseq=True)
     elif source == "itunes":
         url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(dict(params, lang="en_us", country="US"))
         headers = {"User-Agent": _ITUNES_USER_AGENT, "Accept": "application/json"}
@@ -3779,11 +3789,11 @@ def _discover_http(source, method, params, language="", *, transport=None, timeo
         headers = {"User-Agent": "Mozilla/5.0", "Cookie": "L=" + language}
     if source != "jiosaavn":
         headers["Accept-Language"] = "en-US,en;q=0.9"
-    label = {"lastfm": "Last.fm", "kworb": "Kworb", "wikipedia": "Wikipedia",
+    label = {"lastfm": "Last.fm", "kworb": "Kworb", "wikipedia": "Wikipedia", "listenbrainz": "ListenBrainz",
              "itunes": "iTunes", "deezer": "Deezer"}.get(source, "JioSaavn")
     try:
         opener = transport or urllib.request.build_opener(_DiscoverNoRedirect())
-        with opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as response:
+        with opener.open(urllib.request.Request(url, data=body, headers=headers), timeout=timeout) as response:
             if not 200 <= getattr(response, "status", 200) < 300:
                 raise urllib.error.HTTPError(url, response.status, "Metadata request failed", response.headers, None)
             raw = response.read(_DISCOVER_RESPONSE_LIMIT + 1)
@@ -3925,6 +3935,96 @@ def _discover_card(source, kind, key, title, credits, image, year="", **hints):
     return {"id": f"{source}:{kind}:" + hashlib.sha256(key.encode()).hexdigest()[:24], "kind": kind, "title": title,
             "artist": label, "subtitle": label, "cover": image, "year": year, "catalogueCard": True,
             "source": source, "sourceIds": {"id": key}, "hints": dict(hints, artists=credits)}
+
+
+def _musicbrainz_id(value):
+    return isinstance(value, str) and MBID_RE.fullmatch(value) is not None and uuid.UUID(value).int != 0
+
+
+def _listenbrainz_card(kind, mbid, title, artist, release, **hints):
+    title, artist = _discover_text(title), _discover_text(artist)
+    if not _musicbrainz_id(mbid) or not title or not artist or not _chart_eligible(kind, title, [artist]):
+        return None
+    release_mbid = release.get("caa_release_mbid")
+    image_id = release.get("caa_id")
+    image = ""
+    if _musicbrainz_id(release_mbid) and type(image_id) is int and image_id > 0:
+        image = f"https://coverartarchive.org/release/{release_mbid}/{image_id}-250.jpg"
+    card = _discover_card("listenbrainz", kind, mbid.lower(), title, [artist], image, **hints)
+    if kind == "artists":
+        card["subtitle"] = ""
+    return card
+
+
+def _listenbrainz_popular(kind, refresh):
+    endpoint, root, identity, title = {
+        "songs": ("recordings", "recordings", "recording_mbid", "track_name"),
+        "albums": ("release-groups", "release_groups", "release_group_mbid", "release_group_name"),
+        "artists": ("artists", "artists", "artist_mbid", "artist_name"),
+    }[kind]
+
+    def load():
+        data, *headers = _discover_http("listenbrainz", "stats/sitewide/" + endpoint,
+                                        {"range": "all_time", "count": 500})
+        payload = data.get("payload") if isinstance(data, dict) else None
+        rows = _discover_rows(payload.get(root) if isinstance(payload, dict) else None, 500)
+        items = {}
+        for row in rows:
+            if card := _listenbrainz_card(kind, row.get(identity), row.get(title), row.get("artist_name"), row,
+                                          album=_discover_text(row.get("release_name"))):
+                items.setdefault(card["id"], card)
+        return list(items.values()), *headers
+
+    return _discover_cached(["listenbrainz-popular", kind], _LASTFM_TTL, refresh, load,
+                            lambda value: isinstance(value, list) and bool(value))
+
+
+def _listenbrainz_mood(tag, refresh):
+    def load():
+        rows, *headers = _discover_http("listenbrainz", "lb-radio/tags",
+                                        {"tag": tag, "operator": "or", "pop_begin": 90, "pop_end": 100, "count": 100})
+        ids = list(dict.fromkeys(row["recording_mbid"] for row in _discover_rows(rows, 100)
+                                 if _musicbrainz_id(row.get("recording_mbid"))))
+        if not ids:
+            raise ProviderUnavailableError("ListenBrainz did not return recordings for this mood.")
+        metadata, *_ = _discover_http("listenbrainz", "metadata/recording/",
+                                       {"recording_mbids": ids, "inc": "artist release"})
+        if not isinstance(metadata, dict):
+            raise ProviderUnavailableError("ListenBrainz changed its recording metadata format.")
+        items = []
+        for mbid in ids:
+            entry = metadata.get(mbid)
+            if not isinstance(entry, dict):
+                continue
+            recording, artist = entry.get("recording"), entry.get("artist")
+            if not isinstance(recording, dict) or not isinstance(artist, dict):
+                continue
+            release = entry.get("release")
+            release = release if isinstance(release, dict) else {}
+            length = recording.get("length")
+            duration = _discover_number(length // 1000) if type(length) is int else 0
+            year = _discover_text(recording.get("first_release_date"))[:4]
+            if card := _listenbrainz_card("songs", mbid, recording.get("name"), artist.get("name"), release,
+                                          album=_discover_text(release.get("name")), duration=duration, year=year):
+                items.append(card)
+        return items, *headers
+
+    items, stamp, stale = _discover_cached(["listenbrainz-mood", tag], _LASTFM_TTL, refresh, load,
+                                          lambda value: isinstance(value, list) and bool(value))
+    return _editorial_envelope("listenbrainz", items, stamp, stale, attribution="ListenBrainz", warning="")
+
+
+def _public_catalogue_page(snapshot, kind, list_key, page_size, cursor):
+    items = snapshot["items"]
+    binding = _discover_hash([snapshot["source"], kind, list_key, page_size, [row["id"] for row in items]])[:24]
+    offset = cursor.get("offset", 0)
+    if cursor and (set(cursor) != {"binding", "offset"} or cursor["binding"] != binding
+                   or type(offset) is not int or not 0 < offset < len(items) or offset % page_size):
+        raise InvalidArgumentError("Invalid music catalogue cursor.")
+    end = offset + page_size
+    next_cursor = {"binding": binding, "offset": end} if end < len(items) else {}
+    return dict(snapshot, kind=kind, list=list_key, items=items[offset:end], nextCursor=next_cursor,
+                complete=not next_cursor)
 
 
 def _lastfm_page(kind, list_key, cursor, page_size, refresh, *, deep=False):
@@ -4199,9 +4299,26 @@ def fetch_music_catalogue(request, client=None):
             snapshot = (fetch_chart_week({"operation": "chartWeek", "value": kind}, client)
                         if list_key == "chartWeek" else _youtube_new(kind, client, refresh))
             return _vinyl_snapshot_page(snapshot, kind, list_key, genre, cursor, page_size, can_tag)
+        if genre == "all" and not _lastfm_key():
+            items, stamp, stale = _listenbrainz_popular(kind, refresh)
+            items = [dict(item, artPending=not item["cover"]) for item in items]
+            snapshot = _editorial_envelope("vinyl", items, stamp, stale, genre=genre,
+                                           attribution="ListenBrainz", warning="")
+            return _public_catalogue_page(snapshot, kind, list_key, page_size, cursor)
         # Last.fm has no worldwide album chart. Pop is its broadest album tag.
         tag = ("pop" if kind == "albums" else "chart") if genre == "all" else genre
         items, next_cursor, stamp, stale, options = _lastfm_page(kind, tag, cursor, page_size, refresh, deep=True)
+    elif source == "lastfm" and kind == "songs" and list_key in EXPLORE_TAGS and not _lastfm_key():
+        decade = _EXPLORE_DECADES.get(list_key)
+        if decade:
+            snapshot = fetch_wikipedia_list({"operation": "wikipediaList", "value": f"hot100-{decade}"})
+            by_year = {}
+            for item in snapshot["items"]:
+                by_year.setdefault(item["year"], []).append(item)
+            snapshot["items"] = [item for group in zip_longest(*by_year.values()) for item in group if item]
+        else:
+            snapshot = _listenbrainz_mood(list_key, refresh)
+        return _public_catalogue_page(snapshot, kind, list_key, page_size, cursor)
     else:
         fetch = _lastfm_page if source == "lastfm" else _jio_page
         items, next_cursor, stamp, stale, options = fetch(kind, list_key, cursor, page_size, refresh)
@@ -4735,7 +4852,8 @@ def _vinyl_tag_worker():
 
 def _vinyl_queue_enrichment(jobs):
     global _GENRE_WORKER
-    if not jobs or not os.environ.get("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR"):
+    if (not jobs or not os.environ.get("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR")
+            or os.environ.get("COLOSSEUM_VINYL_ART_POLL_ONLY") == "1"):
         return
     with _GENRE_LOCK:
         for key, job in jobs.items():
@@ -4874,12 +4992,14 @@ def fetch_most_streamed(request):
 
 
 # List keys bind a directory family and a period, not a guessed article title.
+_EXPLORE_DECADES = {"70s": "1970s", "80s": "1980s", "90s": "1990s", "00s": "2000s", "2010s": "2010s"}
 _WIKIPEDIA_LISTS = {
     "hot100-2025": ("List of Billboard Hot 100 number ones", "of 2025", "2025"),
     "mainstream-rock-2020s": ("List of Billboard Mainstream Rock number-one songs", "of the 2020s", ""),
     "global-200-2025": ("List of Billboard Global 200 number ones", "of 2025", "2025"),
     "year-end-100-2025": ("Billboard Year-End Hot 100 singles of 202", "of 2025", "2025"),
-    "hot100-1990s": ("List of Billboard Hot 100 number-one singles of the 1990", "of the 1990s", ""),
+    **{f"hot100-{decade}": (f"List of Billboard Hot 100 number-one singles of the {decade[:-1]}",
+                           f"of the {decade}", "") for decade in _EXPLORE_DECADES.values()},
 }
 
 
@@ -4909,7 +5029,8 @@ def _wiki_chart_items(raw, initial_year, list_key):
         return []
     raw = re.sub(r"<ref\b[^>]*?(?:/\s*>|>.*?</ref\s*>)|<!--.*?-->", "", raw, flags=re.I | re.S)
     items, seen = [], set()
-    title_header = {"hot100-1990s": "Single", "year-end-100-2025": "Title"}.get(list_key, "Song")
+    decade_chart = list_key.startswith("hot100-") and list_key.endswith("s")
+    title_header = "Single" if decade_chart else "Title" if list_key == "year-end-100-2025" else "Song"
     global_chart = list_key == "global-200-2025"
     for table in re.findall(r"^\{\|[^\n]*\bwikitable\b[^\n]*\n(.*?)^\|}", raw, re.M | re.S):
         year, columns, covered_weeks = initial_year, None, 0
@@ -4939,12 +5060,12 @@ def _wiki_chart_items(raw, initial_year, list_key):
                 columns = (len(values), values.index(title_header), values.index("Artist(s)"))
                 continue
             elif columns and len(cells) == 1 and cells[0].lstrip().startswith("colspan="):
-                year = values[0] if re.fullmatch(r"(?:199|20[0-9])\d", values[0]) else ""
+                year = values[0] if re.fullmatch(r"(?:19[789]|20[0-9])\d", values[0]) else ""
                 continue
             elif not columns or len(cells) != columns[0]:
                 # Hot 100 rows covered by a rowspan have no title/artist cells.
                 continue
-            title = values[columns[1]]
+            title = values[columns[1]].partition("♪")[0].rstrip() if decade_chart else values[columns[1]]
             credits = _wiki_credits(cells[columns[2]])
             if year and title and credits:
                 key = (_chart_key("songs", title, credits), year)
@@ -5005,7 +5126,7 @@ def _catalogue_input(item, expected_id=None):
         raise InvalidArgumentError("Invalid music catalogue card.")
     if source == "apple-music" and not re.fullmatch(r"[1-9][0-9]{0,19}", key):
         raise InvalidArgumentError("Invalid Apple catalogue identity.")
-    if source == "listenbrainz" and (not MBID_RE.fullmatch(key) or uuid.UUID(key).int == 0):
+    if source == "listenbrainz" and not _musicbrainz_id(key):
         raise InvalidArgumentError("Invalid ListenBrainz catalogue identity.")
     credits = hints.get("artists", [artist] if artist else [])
     if (not isinstance(credits, list) or len(credits) > 100
@@ -5100,10 +5221,11 @@ def _hero_art_input(item):
 def resolve_catalogue_art(request):
     items = request.get("items")
     source = request.get("value")
-    if source not in ("lastfm", "kworb", "editorial", "hero") or not isinstance(items, list) or len(items) > 12:
+    if source not in ("lastfm", "kworb", "listenbrainz", "editorial", "hero") or not isinstance(items, list) or len(items) > 12:
         raise InvalidArgumentError("Invalid music catalogue artwork request.")
     if source != "lastfm":
-        allowed_sources = {"kworb": ("kworb",), "editorial": ("kworb", "wikipedia"),
+        allowed_sources = {"kworb": ("kworb",), "listenbrainz": ("listenbrainz",),
+                           "editorial": ("kworb", "wikipedia", "listenbrainz"),
                            "hero": ("lastfm", "apple-music", "listenbrainz", "youtube-music")}[source]
         covers, albums, settled, jobs = {}, {}, [], {}
         can_queue = (os.environ.get("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR")
@@ -5858,13 +5980,16 @@ def _wire_answer(raw):
     return result
 
 
-def main():
+def _configure_network():
     if os.environ.get("COLOSSEUM_VINYL_IPV4") == "1":
         system_lookup = socket.getaddrinfo
         def prefer_ipv4(*args, **kwargs):
             addresses = system_lookup(*args, **kwargs)
             return sorted(addresses, key=lambda item: item[0] != socket.AF_INET)
         socket.getaddrinfo = prefer_ipv4
+
+
+def main():
     raw = sys.stdin.buffer.read(1024 * 1024 + 1)
     sys.stdout.buffer.write(json.dumps(_wire_answer(raw), ensure_ascii=True).encode("utf-8"))
     sys.stdout.buffer.flush()
@@ -5894,6 +6019,7 @@ def serve():
 
 
 if __name__ == "__main__":
+    _configure_network()
     if len(sys.argv) == 2 and sys.argv[1] == "--serve":
         serve()
     else:

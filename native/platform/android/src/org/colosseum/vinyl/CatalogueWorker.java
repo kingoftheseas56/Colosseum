@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
+import android.util.Log;
 
 import java.io.DataInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,8 +27,10 @@ import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 import java.util.Iterator;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -37,11 +40,14 @@ import java.util.zip.ZipInputStream;
 
 /** Runs the shared provider in app-owned Python. The signed resolver is optional. */
 public final class CatalogueWorker {
+    private static final String TAG = "VinylCatalogue";
     private static final int REQUEST_LIMIT = 1024 * 1024;
     private static final int REPLY_LIMIT = 4 * REQUEST_LIMIT;
     private static final ThreadPoolExecutor WORKERS = new ThreadPoolExecutor(4, 4, 30,
             TimeUnit.SECONDS, new ArrayBlockingQueue<>(12));
     private static final ScheduledExecutorService DEADLINES = Executors.newSingleThreadScheduledExecutor();
+    private static final Semaphore ENRICHMENT_SLOT = new Semaphore(1);
+    private static final ExecutorService ENRICHMENT = Executors.newSingleThreadExecutor();
     private static File runtime;
 
     private CatalogueWorker() {}
@@ -150,9 +156,43 @@ public final class CatalogueWorker {
         }
     }
 
+    static boolean writeReply(InputStream stdout, OutputStream output) throws IOException {
+        ByteArrayOutputStream reply = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16384];
+        int count;
+        while ((count = stdout.read(buffer)) != -1) {
+            int length = 0;
+            while (length < count && buffer[length] != '\n') ++length;
+            if (reply.size() + length > REPLY_LIMIT) return false;
+            reply.write(buffer, 0, length);
+            if (length < count) {
+                if (length != count - 1 || reply.size() == 0) return false;
+                reply.writeTo(output);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void finishEnrichment(Process child) {
+        // The reply is already complete. A single detached child can finish filling
+        // the artwork cache without using one of the request slots.
+        ENRICHMENT.execute(() -> {
+            try {
+                if (!child.waitFor(90, TimeUnit.SECONDS)) child.destroyForcibly();
+            } catch (InterruptedException interrupted) {
+                child.destroyForcibly();
+                Thread.currentThread().interrupt();
+            } finally {
+                ENRICHMENT_SLOT.release();
+            }
+        });
+    }
+
     private static void run(Context context, String archive, ParcelFileDescriptor socket) {
         Process child = null;
         ScheduledFuture<?> cancellation = null;
+        boolean enrichmentSlot = false;
         ScheduledFuture<?> deadline = DEADLINES.schedule(() -> {
             try { socket.close(); } catch (IOException ignored) {}
         }, 90, TimeUnit.SECONDS);
@@ -163,11 +203,17 @@ public final class CatalogueWorker {
             if (size <= 0 || size > REQUEST_LIMIT) return;
             byte[] request = new byte[size];
             input.readFully(request);
+            JSONObject operation = new JSONObject(new String(request, StandardCharsets.UTF_8));
+            String name = operation.optString("operation");
+            boolean artwork = "resolveCatalogueArt".equals(name) && !"lastfm".equals(operation.optString("value"));
+            boolean genres = "browseCatalogue".equals(name) && "vinyl".equals(operation.optString("catalogueSource"))
+                    && !"all".equals(operation.optString("genre", "all"));
+            enrichmentSlot = (artwork || genres) && ENRICHMENT_SLOT.tryAcquire();
             File directory = prepare(context);
             File python = new File(directory, "python/usr");
             File libraries = new File(context.getApplicationInfo().nativeLibraryDir);
             ProcessBuilder builder = new ProcessBuilder(new File(libraries, "libpython.so").getPath(),
-                    new File(directory, "catalogue/provider.py").getPath());
+                    new File(directory, "catalogue/provider.py").getPath(), "--serve");
             builder.directory(new File(directory, "catalogue"));
             builder.environment().put("PYTHONHOME", python.getPath());
             builder.environment().put("PYTHONDONTWRITEBYTECODE", "1");
@@ -177,6 +223,7 @@ public final class CatalogueWorker {
             builder.environment().put("HOME", context.getCacheDir().getPath());
             builder.environment().put("COLOSSEUM_VINYL_DISCOVER_CACHE_DIR",
                     new File(context.getCacheDir(), "discover-v1").getPath());
+            if (!enrichmentSlot) builder.environment().put("COLOSSEUM_VINYL_ART_POLL_ONLY", "1");
             if (!archive.isEmpty()) builder.environment().put("COLOSSEUM_VINYL_RESOLVER_ARCHIVE", archive);
             builder.environment().put("COLOSSEUM_VINYL_ANDROID_QJS", new File(libraries, "libqjs.so").getPath());
             if (preferIpv4()) builder.environment().put("COLOSSEUM_VINYL_IPV4", "1");
@@ -193,23 +240,29 @@ public final class CatalogueWorker {
                     if (poll.revents != 0) running.destroyForcibly();
                 } catch (Exception closed) { running.destroyForcibly(); }
             }, 0, 250, TimeUnit.MILLISECONDS);
-            try (OutputStream stdin = child.getOutputStream()) { stdin.write(request); }
+            try (OutputStream stdin = child.getOutputStream()) {
+                stdin.write(request);
+                stdin.write('\n');
+            }
             try (InputStream stdout = child.getInputStream()) {
-                byte[] buffer = new byte[16384];
-                int count;
-                int total = 0;
-                while ((count = stdout.read(buffer)) != -1) {
-                    total += count;
-                    if (total > REPLY_LIMIT) return;
-                    output.write(buffer, 0, count);
+                if (!writeReply(stdout, output)) {
+                    Log.w(TAG, "Catalogue helper returned an incomplete reply");
+                    return;
                 }
             }
+            if (enrichmentSlot && child.isAlive()) {
+                cancellation.cancel(false);
+                finishEnrichment(child);
+                child = null;
+                enrichmentSlot = false;
+            }
         } catch (Exception failure) {
-            // A closed or incomplete reply uses the native provider's error path.
+            Log.w(TAG, "Catalogue request ended: " + failure.getClass().getSimpleName());
         } finally {
             deadline.cancel(false);
             if (cancellation != null) cancellation.cancel(false);
             if (child != null) child.destroyForcibly();
+            if (enrichmentSlot) ENRICHMENT_SLOT.release();
         }
     }
 }

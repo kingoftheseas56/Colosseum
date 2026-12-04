@@ -262,7 +262,7 @@ public:
         }else if(operation=="resolveCatalogueArt"){
             const auto items=payload.value("items");
             if((exploreArt ? lane!=(editorialArt ? "explore-art" : "explore-art-lastfm") : heroArt ? lane!="home-hero-art"
-                         : dockSongArtwork ? value!="kworb" : lane!="catalogue-art"||(value!="lastfm"&&value!="kworb"))
+                         : dockSongArtwork ? value!="kworb" : lane!="catalogue-art"||(value!="lastfm"&&value!="kworb"&&value!="listenbrainz"))
                 ||payload.size()!=1||items.metaType().id()!=QMetaType::QVariantList||items.toList().size()>12)return -1;
             if(dockSongArtwork){
                 const auto cards=items.toList();
@@ -299,7 +299,7 @@ public:
         const bool discoverBrowse=operation=="browseCatalogue"
             &&QStringList{"vinyl","lastfm","jiosaavn"}.contains(payload.value("catalogueSource").toString());
         const bool discoverResolver=operation=="resolveCatalogueItem"||operation=="resolveCatalogueArt";
-        const bool chartArt=operation=="resolveCatalogueArt"&&(value=="kworb"||editorialArt||heroArt);
+        const bool chartArt=operation=="resolveCatalogueArt"&&(value=="kworb"||value=="listenbrainz"||editorialArt||heroArt);
         const bool cacheable=!warming&&!editorial&&operation!="resolve"&&operation!="resolveVideo"&&!discoverBrowse&&!discoverResolver;
         if(home&&!metadata){
             const QSet<QString> allowed{"seed","recording","refresh","region","fetchedAt","limit"};

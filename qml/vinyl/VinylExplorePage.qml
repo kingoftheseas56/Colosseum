@@ -171,7 +171,7 @@ Item {
     }
     function artSource(item) {
         if (item.source === "lastfm") return "lastfm";
-        if (item.source === "kworb" || item.source === "wikipedia") return "editorial";
+        if (item.source === "kworb" || item.source === "wikipedia" || item.source === "listenbrainz") return "editorial";
         return "";
     }
     function nextArtBatch(kind) {
@@ -405,14 +405,15 @@ Item {
                     if (!pending || pending.id !== id || pending.source !== page.source
                             || pending.generation !== page.profileGeneration) return;
                     pending = null;
-                    var expected = tag ? "lastfm" : operation === "wikipediaList" ? "wikipedia" : "kworb";
-                    if (error || !data || data.version !== 1 || data.kind !== "songs" || data.source !== expected
-                            || (tag && data.list !== tag) || (expected === "wikipedia" && data.list !== value)) {
+                    var sources = tag ? ["lastfm", "listenbrainz", "wikipedia"]
+                        : [operation === "wikipediaList" ? "wikipedia" : "kworb"];
+                    if (error || !data || data.version !== 1 || data.kind !== "songs" || !sources.includes(data.source)
+                            || (tag && data.list !== tag) || (operation === "wikipediaList" && data.list !== value)) {
                         reply = {failed: true};
                         return;
                     }
                     var cards = Array.from(data.items || []).filter(item => item && item.catalogueCard === true
-                        && item.kind === "songs" && item.id && item.title && item.source === expected);
+                        && item.kind === "songs" && item.id && item.title && item.source === data.source);
                     reply = {items: cards, failed: !cards.length,
                         staleDate: data.stale ? String(data.fetchedAt || "").slice(0, 10) : ""};
                     if (cards.length) page.scheduleArt(true);
@@ -423,7 +424,7 @@ Item {
         Text {
             objectName: "vinylExploreAttribution"
             width: parent.width
-            text: qsTr("Lists from Last.fm, Kworb and Wikipedia")
+            text: qsTr("Lists from Last.fm, ListenBrainz, Kworb and Wikipedia")
             color: theme.inkDim
             font.family: theme.ui
             font.pixelSize: 13

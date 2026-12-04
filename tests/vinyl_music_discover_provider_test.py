@@ -37,6 +37,54 @@ def hit(**overrides):
                  "duration_seconds": 190}, **overrides)
 
 
+class PublicCatalogueTest(unittest.TestCase):
+    def setUp(self):
+        cache = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"COLOSSEUM_VINYL_DISCOVER_CACHE_DIR": cache}))
+        self.enterContext(patch.object(p, "_lastfm_key", return_value=""))
+        self.first = "ee65192d-31f3-437a-b170-9158d2172dbc"
+        self.second = "19e4f6cc-ca0c-4897-8dfc-a36914b7f998"
+
+    def test_popular_pages_without_a_key(self):
+        tracks = [{"recording_mbid": key, "track_name": name, "artist_name": "Artist",
+                   "caa_release_mbid": key, "caa_id": 123} for key, name in
+                  [(self.first, "First"), (self.second, "Second")]]
+        with patch.object(p, "_discover_http", return_value=response({"payload": {"recordings": tracks}})) as http:
+            first = browse("vinyl", "songs", "popular", pageSize=1)
+            second = browse("vinyl", "songs", "popular", pageSize=1, cursor=first["nextCursor"])
+            with self.assertRaises(p.InvalidArgumentError):
+                browse("vinyl", "songs", "popular", pageSize=2, cursor=first["nextCursor"])
+        self.assertEqual(first["source"], "vinyl")
+        self.assertEqual(first["items"][0]["source"], "listenbrainz")
+        self.assertTrue(first["items"][0]["cover"].startswith("https://coverartarchive.org/"))
+        self.assertEqual(second["items"][0]["title"], "Second")
+        self.assertTrue(second["complete"])
+        http.assert_called_once_with("listenbrainz", "stats/sitewide/recordings", {"range": "all_time", "count": 500})
+
+    def test_mood_join_uses_recording_metadata_and_keeps_rank_order(self):
+        lookup = {self.second: {"recording": {"name": "Second"}, "artist": {"name": "Artist"}},
+                  self.first: {"recording": {"name": "First", "length": 180000}, "artist": {"name": "Singer"},
+                               "release": {"name": "Album", "caa_id": 123, "caa_release_mbid": self.second}}}
+        rows = [{"recording_mbid": key} for key in (self.first, self.first, self.second)]
+        with patch.object(p, "_discover_http", side_effect=[response(rows), response(lookup)]) as http:
+            shelf = browse("lastfm", "songs", "chill")
+        self.assertEqual((shelf["source"], shelf["list"]), ("listenbrainz", "chill"))
+        self.assertEqual([item["title"] for item in shelf["items"]], ["First", "Second"])
+        self.assertEqual(shelf["items"][0]["hints"]["duration"], 180)
+        self.assertEqual(http.call_args.args[2]["recording_mbids"], [self.first, self.second])
+
+    def test_decades_preserve_real_chart_source_and_year(self):
+        raw = ('{| class="wikitable"\n! Single !! Artist(s)\n|-\n'
+               '! colspan="2"| [[1970 in music|1970]]\n|-\n| [[Song]] || [[Artist]]\n|}\n')
+        title = "List of Billboard Hot 100 number-one singles of the 1970s"
+        listed = response({"query": {"allpages": [{"pageid": 111, "ns": 0, "title": title}]}})
+        parsed = response({"parse": {"pageid": 111, "title": title, "wikitext": raw}})
+        with patch.object(p, "_discover_http", side_effect=[listed, parsed]):
+            shelf = browse("lastfm", "songs", "70s")
+        self.assertEqual((shelf["source"], shelf["list"]), ("wikipedia", "70s"))
+        self.assertEqual(shelf["items"][0]["year"], "1970")
+
+
 class MusicDiscoverTest(unittest.TestCase):
     def setUp(self):
         self.cache = tempfile.TemporaryDirectory()
@@ -101,7 +149,8 @@ class MusicDiscoverTest(unittest.TestCase):
         with self.assertRaises(p.InvalidArgumentError):
             browse("lastfm", "albums", "chart")
 
-    def test_popular_artists_exclude_compilation_credits_but_continue_paging(self):
+    @patch.object(p, "_lastfm_key", return_value="a" * 32)
+    def test_popular_artists_exclude_compilation_credits_but_continue_paging(self, _key):
         self.http.return_value = response({"artists": {"artist": [
             {"name": "Multi-interprètes"}, {"name": "Grand Theft Auto VI"}]}})
         page = browse("vinyl", "artists", "popular", pageSize=2)
