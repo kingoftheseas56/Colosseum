@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""Exercise the unchanged public updater on a disposable hosted runner."""
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
+
+from packaged_ui import continue_local, open_vinyl, query, ready_to_click, wait_for
+
+
+REPO = 'kingoftheseas56/Colosseum'
+OLD, NEW = '1.5.0', '1.6.0'
+FORMATS = {
+    'windows': ('Colosseum-{}-setup.exe', '852d4f20a763fa9afc76f93b1240c3351534723db35f457633e776d54399608e'),
+    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'c445b35a9ba045bfe1d515a95f77b3bc2f94dfa3e2500650bf5bf074dfdebfd4'),
+    'deb': ('Colosseum-{}-linux-amd64.deb', 'e46c34b59a63e9a5dfa19c2e1eb9d1da54d155f92a2a059297bbd1182d57a25f'),
+    'appimage': ('Colosseum-{}-x86_64.AppImage', '4060117ce7059f76ac697a63047165ad167ceaee5bd16dc7f7f13dad378b6b9d'),
+}
+MANIFESTS = [f'colosseum-update-v{schema}.json{extension}'
+             for schema in (1, 2) for extension in ('', '.sig')]
+DOWNLOAD_PREFIX = f'/{REPO}/releases/download/v{NEW}/'
+FEED_HOST = 'getcolosseum.world'
+
+
+def run(*argv, **kwargs):
+    return subprocess.run(argv, check=True, **kwargs)
+
+
+def need(condition, explanation):
+    if not condition:
+        raise RuntimeError(explanation)
+
+
+def sha(path, algorithm='sha256'):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, algorithm).hexdigest()
+
+
+def require_runner(stage):
+    need(os.environ.get('GITHUB_ACTIONS') == 'true'
+         and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+         and stage.is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve()),
+         'The release rehearsal requires an isolated GitHub-hosted runner')
+
+
+def receive(stage, kind, release_id, source_sha):
+    need(release_id.isdecimal(), 'Numeric draft release ID required')
+    stage.mkdir()
+    release = json.loads(run('gh', 'api', f'repos/{REPO}/releases/{release_id}',
+                             capture_output=True).stdout)
+    need(release.get('draft') and release.get('tag_name') == f'v{NEW}'
+         and release.get('target_commitish') == source_sha,
+         'Draft does not name the pinned 1.6.0 source')
+    asset_map = {asset['name']: asset for asset in release['assets']}
+    template, prior_sha = FORMATS[kind]
+    candidate = template.format(NEW)
+    metadata = MANIFESTS[:2] if kind == 'windows' else MANIFESTS
+    for name in metadata + [candidate]:
+        asset = asset_map[name]
+        path = stage / name
+        with path.open('wb') as stream:
+            run('gh', 'api', f'repos/{REPO}/releases/assets/{asset["id"]}',
+                '-H', 'Accept: application/octet-stream', stdout=stream)
+        need(path.stat().st_size == asset['size'] and 'sha256:' + sha(path) == asset['digest'],
+             f'Draft asset digest or size mismatch: {name}')
+    prior = template.format(OLD)
+    run('gh', 'release', 'download', f'v{OLD}', '--repo', REPO, '--pattern', prior, '--dir', stage)
+    need(sha(stage / prior) == prior_sha, f'Published {OLD} package digest mismatch')
+    # Only the envelope is simulated. The payloads above are the exact draft
+    # assets, and the shipped client must verify the production signatures.
+    envelope = {'tag_name': f'v{NEW}', 'draft': False, 'prerelease': False, 'assets': []}
+    for asset in release['assets']:
+        envelope['assets'].append({key: asset[key] for key in ('name', 'size', 'digest', 'browser_download_url')})
+    (stage / 'envelope.json').write_text(json.dumps(envelope))
+
+
+def certificate(stage):
+    openssl = shutil.which('openssl')
+    if not openssl and os.name == 'nt':
+        openssl = 'C:/Program Files/Git/usr/bin/openssl.exe'
+    need(openssl, 'OpenSSL is required for the disposable TLS origin')
+    ca, key = stage / 'qa-root.crt', stage / 'qa-root.key'
+    config = stage / 'root.cnf'
+    config.write_text('[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n'
+                      '[ext]\nbasicConstraints=critical,CA:TRUE\n'
+                      'keyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n')
+    with (stage / 'certificate.log').open('wb') as log:
+        run(openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2',
+            '-subj', '/CN=Colosseum Hosted Release Rehearsal', '-config', config,
+            '-keyout', key, '-out', ca, stdout=log, stderr=subprocess.STDOUT)
+        run(openssl, 'req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', f'/CN={FEED_HOST}',
+            '-keyout', stage / 'server.key', '-out', stage / 'server.csr', stdout=log, stderr=subprocess.STDOUT)
+        extensions = stage / 'server.cnf'
+        extensions.write_text(f'subjectAltName=DNS:{FEED_HOST},DNS:github.com\n'
+                              'extendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n')
+        run(openssl, 'x509', '-req', '-in', stage / 'server.csr', '-CA', ca, '-CAkey', key,
+            '-CAcreateserial', '-days', '2', '-extfile', extensions, '-out', stage / 'server.crt',
+            stdout=log, stderr=subprocess.STDOUT)
+    return ca
+
+
+@contextmanager
+def private_origin(stage):
+    ca = certificate(stage)
+    thumbprint = hashlib.sha1(ssl.PEM_cert_to_DER_cert(ca.read_text())).hexdigest()
+    if os.name == 'nt':
+        hosts = Path(os.environ['SystemRoot']) / 'System32/drivers/etc/hosts'
+        trust = ['certutil', '-user', '-addstore', 'Root', str(ca)]
+        untrust = ['certutil', '-user', '-delstore', 'Root', thumbprint]
+    elif sys.platform == 'darwin':
+        hosts = Path('/etc/hosts')
+        trust = ['sudo', '-n', 'security', 'add-trusted-cert', '-d', '-r', 'trustRoot',
+                 '-k', '/Library/Keychains/System.keychain', str(ca)]
+        untrust = ['sudo', '-n', 'security', 'delete-certificate', '-Z', thumbprint,
+                   '/Library/Keychains/System.keychain']
+    else:
+        hosts = Path('/etc/hosts')
+        trusted_file = '/usr/local/share/ca-certificates/colosseum-release-ci.crt'
+        need(not Path(trusted_file).exists(), 'The hosted runner already has a rehearsal CA')
+        trust = ['sudo', '-n', 'install', '-m', '0644', str(ca), trusted_file]
+        untrust = ['sudo', '-n', 'rm', '--', trusted_file]
+    original_hosts = hosts.read_bytes()
+    for line in original_hosts.decode(errors='ignore').splitlines():
+        need(not set(line.split('#', 1)[0].split()).intersection({FEED_HOST, 'github.com'}),
+             'The updater rehearsal must start with an ordinary hosts file')
+
+    def set_hosts(data):
+        if os.name == 'nt':
+            hosts.write_bytes(data)
+        else:
+            run('sudo', '-n', 'tee', hosts, input=data, stdout=subprocess.DEVNULL)
+
+    server = None
+    try:
+        run(*trust)
+        if sys.platform == 'linux':
+            run('sudo', '-n', 'update-ca-certificates')
+        launcher = [sys.executable, __file__, 'serve', '--stage', stage]
+        if os.name != 'nt':
+            launcher = ['sudo', '-n', 'env', 'GITHUB_ACTIONS=true', 'RUNNER_ENVIRONMENT=github-hosted',
+                        f'RUNNER_TEMP={os.environ["RUNNER_TEMP"]}', *launcher]
+        with (stage / 'server.log').open('wb') as log:
+            server = subprocess.Popen(launcher, stdout=log, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + 15
+        while not (stage / 'server-ready').is_file():
+            need(server.poll() is None and time.monotonic() < deadline, 'Private HTTPS origin failed to start')
+            time.sleep(0.25)
+        set_hosts(original_hosts + f'\n127.0.0.1 {FEED_HOST} github.com\n'.encode())
+        yield ca
+    finally:
+        set_hosts(original_hosts)
+        if server is not None and server.poll() is None:
+            if os.name == 'nt':
+                server.terminate()
+            else:
+                subprocess.run(['sudo', '-n', 'kill', str(server.pid)], check=False)
+            server.wait(timeout=10)
+        subprocess.run(untrust, check=False)
+        if sys.platform == 'linux':
+            subprocess.run(['sudo', '-n', 'update-ca-certificates', '--fresh'], check=False)
+
+
+def serve(stage):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            host, path = self.headers.get('Host'), urlsplit(self.path).path
+            if host == FEED_HOST and path == '/updates/stable.json':
+                file = stage / 'envelope.json'
+            elif host == 'github.com' and path.startswith(DOWNLOAD_PREFIX):
+                name = path.removeprefix(DOWNLOAD_PREFIX)
+                if not name or '/' in name or '\\' in name or name.startswith('.'):
+                    self.send_error(404)
+                    return
+                file = stage / name
+                if name not in MANIFESTS and name not in [template.format(NEW) for template, _ in FORMATS.values()]:
+                    self.send_error(404)
+                    return
+            else:
+                self.send_error(404)
+                return
+            if not file.is_file():
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Length', str(file.stat().st_size))
+            self.send_header('Content-Type', 'application/json' if file.suffix == '.json' else 'application/octet-stream')
+            self.end_headers()
+            with file.open('rb') as source:
+                shutil.copyfileobj(source, self.wfile)
+
+    server = ThreadingHTTPServer(('127.0.0.1', 443), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(stage / 'server.crt', stage / 'server.key')
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    (stage / 'server-ready').touch()
+    server.serve_forever()
+
+
+class InstalledApp:
+    def __init__(self, stage):
+        tag = f'rehearse-{os.getpid()}'
+        self.address = fr'\\.\pipe\{tag}' if os.name == 'nt' else str(stage / 'lanista.sock')
+        self.environment = {k: v for k, v in os.environ.items()
+                            if not k.startswith(('COLOSSEUM_', 'QT_', 'QML_', 'QTWEBENGINE', 'DYLD_', 'LD_'))
+                            and k not in ('GH_TOKEN', 'GITHUB_TOKEN')}
+        self.environment.update(COLOSSEUM_APPDATA_TAG=tag, COLOSSEUM_LANISTA_DRIVE='1',
+                                COLOSSEUM_LANISTA_PIPE=tag if os.name == 'nt' else self.address)
+        if sys.platform == 'linux':
+            self.environment.update(XDG_CONFIG_HOME=str(stage / 'config'), XDG_DATA_HOME=str(stage / 'data'),
+                                    XDG_CACHE_HOME=str(stage / 'cache'), QT_QPA_PLATFORM='xcb',
+                                    LIBGL_ALWAYS_SOFTWARE='1')
+        self.stage = stage
+
+    def call(self, name, payload=None):
+        request = json.dumps({'seq': 1, 'cmd': name, 'payload': payload or {}}).encode() + b'\n'
+        if os.name == 'nt':
+            import ctypes
+            if not ctypes.windll.kernel32.WaitNamedPipeW(self.address, 200):
+                raise FileNotFoundError(self.address)
+            with open(self.address, 'r+b', buffering=0) as channel:
+                channel.write(request)
+                reply = json.loads(channel.readline())
+        else:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+                channel.settimeout(10)
+                channel.connect(self.address)
+                channel.sendall(request)
+                with channel.makefile('rb') as response:
+                    reply = json.loads(response.readline())
+        need(reply.get('type') == 'reply', str(reply))
+        return reply
+
+    def launch(self, executable, label):
+        with (self.stage / f'{label}.log').open('wb') as log:
+            return subprocess.Popen([executable], cwd=executable.parent, env=self.environment,
+                                    stdout=log, stderr=subprocess.STDOUT)
+
+    def boot(self):
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            try:
+                state = self.call('get-state')
+                if (any(window.get('visible') for window in state['windows'])
+                        and not query(self.call, 'bootSplash').get('visible')):
+                    return state
+            except (OSError, RuntimeError, ValueError):
+                pass
+            time.sleep(0.5)
+        raise RuntimeError('Installed application did not boot on the isolated connection')
+
+    def update_page(self, state, version, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            value = self.call('qml-get', {'object': 'colosseumUpdatePage',
+                                         'props': ['automationState', 'automationVersion', 'manualDownloadLabels',
+                                                   'primaryLabel']})['props']
+            if value['automationState'] == state and value['automationVersion'] == version:
+                return value
+            time.sleep(0.5)
+        raise RuntimeError(f'Expected update state {state} / {version}, found {value}')
+
+
+def install(kind, package, stage, *, upgrade=False):
+    if kind == 'windows':
+        root = Path(os.environ['LOCALAPPDATA']) / 'Programs/Colosseum'
+        need(not root.exists(), 'Windows install already exists on the rehearsal runner')
+        run(package, '/S', timeout=240)
+        return root / 'native/build-msvc/colosseum.exe'
+    if kind == 'deb':
+        run('sudo', '-n', 'apt-get', 'install', '-y', '--no-install-recommends', package, timeout=240)
+        return Path('/usr/bin/colosseum')
+    if kind == 'appimage':
+        target = stage / 'Colosseum.AppImage'
+        shutil.copy2(package, target)
+        target.chmod(0o755)
+        return target
+    target = stage / 'Colosseum.app'
+    mount = stage / ('mount-new' if upgrade else 'mount-prior')
+    mount.mkdir()
+    run('hdiutil', 'attach', '-readonly', '-nobrowse', '-mountpoint', mount, package, timeout=120)
+    try:
+        copied = stage / 'temporary-Colosseum.app'
+        run('ditto', mount / 'Colosseum.app', copied)
+        run('codesign', '--verify', '--deep', '--strict', copied)
+        if upgrade:
+            target.rename(stage / 'original-Colosseum.app')
+        copied.rename(target)
+    finally:
+        run('hdiutil', 'detach', mount)
+    return target / 'Contents/MacOS/colosseum'
+
+
+def exercise(stage, kind):
+    template, prior_sha = FORMATS[kind]
+    prior = stage / template.format(OLD)
+    new = stage / template.format(NEW)
+    need(sha(prior) == prior_sha, 'Prior package changed before rehearsal')
+    executable = install(kind, prior, stage)
+    app = InstalledApp(stage)
+    if kind == 'appimage':
+        app.environment['APPIMAGE_EXTRACT_AND_RUN'] = '1'
+    def installed_version():
+        return run(executable, '--version', cwd=executable.parent, env=app.environment,
+                   capture_output=True, text=True, timeout=60).stdout.strip()
+    need(installed_version() == f'Colosseum {OLD}', 'Prior install did not start as 1.5.0')
+    with private_origin(stage) as ca:
+        if sys.platform == 'linux':
+            tools = stage / 'browser'
+            tools.mkdir()
+            browser = tools / 'xdg-open'
+            browser.write_text('#!/bin/sh\nexec curl -fsS --noproxy "*" --cacert '
+                               + shlex.quote(str(ca)) + ' -o /dev/null "$1"\n')
+            browser.chmod(0o755)
+            app.environment.update(PATH=f'{tools}:{app.environment["PATH"]}', BROWSER=str(browser))
+        process = app.launch(executable, 'prior')
+        try:
+            boot = app.boot()
+            profile = Path(boot['appDataRoot'])
+            need(profile.name.startswith('Colosseum-dltest-'), 'Upgrade did not create an isolated profile')
+            continue_local(app.call)
+            state_file = profile / 'update-rehearsal.json'
+            state_file.write_text('{"preserve": "existing profile across a real installer replacement"}\n')
+            state_digest = sha(state_file)
+            wait_for(app.call, 'colosseumTopbarUpdateBadge', lambda value: value.get('visible') is True, timeout=120)
+            wait_for(app.call, 'colosseumTopbarUpdateButton', ready_to_click)
+            app.call('ui-click', {'target': 'colosseumTopbarUpdateButton'})
+            wait_for(app.call, 'colosseumUpdatePage', lambda value: value.get('visible') is True)
+            offered = app.update_page('Available' if kind == 'windows' else 'ManualUpdateRequired', NEW, 30)
+            if kind == 'windows':
+                app.call('ui-click', {'target': 'colosseumUpdatePrimaryAction'})
+                ready = app.update_page('Ready', NEW, 180)
+                need(ready['primaryLabel'] == 'Restart and update', 'Downloaded installer could not be applied')
+                try:
+                    app.call('ui-click', {'target': 'colosseumUpdatePrimaryAction'})
+                except (OSError, ValueError):
+                    pass  # The production process closes this IPC connection as it exits.
+                need(process.wait(timeout=90) == 0, 'Old Windows app did not exit normally for the updater')
+            else:
+                format_name = {'deb': '.deb', 'appimage': 'AppImage', 'macos': 'DMG'}[kind]
+                labels = offered['manualDownloadLabels']
+                index = next((i for i, label in enumerate(labels) if format_name.lower() in label.lower()), -1)
+                need(index in (0, 1), f'Update page offered an unexpected package: {labels}')
+                action = 'colosseumUpdatePrimaryAction' if index == 0 else 'colosseumUpdateAlternateDownload'
+                app.call('ui-click', {'target': action})
+                deadline = time.monotonic() + 90
+                while f'GET {DOWNLOAD_PREFIX}{new.name} ' not in (stage / 'server.log').read_text(errors='replace'):
+                    need(time.monotonic() < deadline, 'App did not open the advertised OS download link')
+                    time.sleep(0.5)
+                app.call('ui-keypress', {'key': 'Ctrl+Q'})
+                need(process.wait(timeout=45) == 0, 'Old app did not quit before replacement')
+                executable = install(kind, new, stage, upgrade=True)
+                process = app.launch(executable, 'upgraded')
+            updated = app.boot()
+            need(installed_version() == f'Colosseum {NEW}', 'The installed app is not the offered 1.6.0 version')
+            need(Path(updated['appDataRoot']) == profile and sha(state_file) == state_digest,
+                 'The update changed the existing profile or its saved state')
+            wait_for(app.call, 'accountHost', lambda value: not value.get('visible'))
+            wait_for(app.call, 'colosseumTopbarUpdateBadge', lambda value: not value.get('visible'))
+            app.call('ui-click', {'target': 'colosseumTopbarUpdateButton'})
+            wait_for(app.call, 'colosseumUpdatePage', lambda value: value.get('visible') is True)
+            app.update_page('UpToDate', NEW, 120)
+            vinyl = None
+            if kind in ('macos', 'deb', 'appimage'):
+                app.call('ui-keypress', {'key': 'Escape'})
+                vinyl = open_vinyl(app.call)
+            (stage / 'upgrade-receipt.json').write_text(json.dumps(
+                {'status': 'PASS', 'platform_package': kind, 'from': OLD, 'to': NEW,
+                 'prior_sha256': sha(prior), 'candidate_sha256': sha(new), 'offered': offered,
+                 'profile_preserved': True, 'badge_cleared': True, 'vinyl': vinyl}, indent=2) + '\n')
+            app.call('ui-keypress', {'key': 'Ctrl+Q'})
+            if kind != 'windows':
+                need(process.wait(timeout=45) == 0, 'Updated application did not quit normally')
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=30)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('phase', choices=('receive', 'serve', 'exercise'))
+    parser.add_argument('--stage', type=Path, required=True)
+    parser.add_argument('--format', choices=FORMATS)
+    parser.add_argument('--draft-release-id', default='')
+    parser.add_argument('--source-sha', default='')
+    args = parser.parse_args()
+    stage = args.stage.resolve()
+    require_runner(stage)
+    if args.phase == 'receive':
+        receive(stage, args.format, args.draft_release_id, args.source_sha)
+    elif args.phase == 'serve':
+        serve(stage)
+    else:
+        exercise(stage, args.format)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,14 +1,14 @@
 {
   "eyebrow": "Colosseum 1.6.0",
   "title": "Colosseum 1.6.0",
-  "summary": "Explore updated Universes and the Theatre reel on Home. Android Vinyl includes its catalogue, with yt-dlp available through Essentials.",
+  "summary": "Vinyl ships on Windows, Android, macOS and Linux. Universes and Tributes open directly from Home, and the Theatre reel shows posters as they arrive.",
   "notes_url": "https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.0",
   "highlights": [
     {
       "kind": "feature",
       "section": "Vinyl",
       "title": "Browse Vinyl and install yt-dlp in Essentials",
-      "body": "On Android, the catalogue comes with Colosseum. Install or update yt-dlp in Essentials when you want to play YouTube tracks.",
+      "body": "The music catalogue comes with Colosseum. Install or update yt-dlp in Essentials to play YouTube tracks.",
       "artwork_assets": []
     },
     {

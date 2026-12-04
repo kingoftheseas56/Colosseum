@@ -1,0 +1,90 @@
+name: Rehearse 1.6.0 on published desktop apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft_release_id:
+        description: Private v1.6.0 draft with the signed manifests and exact packages
+        required: true
+        type: string
+      source_sha:
+        description: Full application source commit pinned by the draft
+        required: true
+        type: string
+      packages:
+        description: Select the packages to rehearse
+        type: choice
+        options:
+          - windows
+          - mac-linux
+          - all
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: In-app upgrade (${{ matrix.format }})
+    runs-on: ${{ matrix.runner }}
+    # A repository writer can read GitHub draft releases. The token is only
+    # passed to the receive step, which makes no writes to GitHub.
+    permissions:
+      contents: write
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(
+              inputs.packages == 'windows' && '[{"format":"windows","runner":"windows-2025"}]' ||
+              inputs.packages == 'mac-linux' && '[{"format":"macos","runner":"macos-26"},{"format":"deb","runner":"ubuntu-24.04"},{"format":"appimage","runner":"ubuntu-24.04"}]' ||
+              '[{"format":"windows","runner":"windows-2025"},{"format":"macos","runner":"macos-26"},{"format":"deb","runner":"ubuntu-24.04"},{"format":"appimage","runner":"ubuntu-24.04"}]'
+          ) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Receive the public baseline and the exact signed draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_RELEASE_ID: ${{ inputs.draft_release_id }}
+          CANDIDATE_SOURCE: ${{ inputs.source_sha }}
+          PACKAGE_FORMAT: ${{ matrix.format }}
+        run: |
+          python tests/installer/rehearse_release_update.py receive \
+            --stage "$RUNNER_TEMP/colosseum-upgrade" --format "$PACKAGE_FORMAT" \
+            --draft-release-id "$DRAFT_RELEASE_ID" --source-sha "$CANDIDATE_SOURCE"
+      - name: Install Linux desktop test prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 curl ca-certificates \
+            libgl1-mesa-dri libgl1 libegl1 libglx0 libdrm2 libgbm1 libvulkan1 \
+            libva2 libva-drm2 libva-x11-2 fontconfig fonts-dejavu-core
+      - name: Open the update from the published app and complete installation
+        env:
+          PACKAGE_FORMAT: ${{ matrix.format }}
+        run: |
+          harness=(python tests/installer/rehearse_release_update.py exercise \
+            --stage "$RUNNER_TEMP/colosseum-upgrade" --format "$PACKAGE_FORMAT")
+          if [[ "$PACKAGE_FORMAT" == "deb" || "$PACKAGE_FORMAT" == "appimage" ]]; then
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' "${harness[@]}"
+          else
+            "${harness[@]}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-rehearsal-${{ matrix.format }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/colosseum-upgrade/*.log
+            ${{ runner.temp }}/colosseum-upgrade/upgrade-receipt.json
