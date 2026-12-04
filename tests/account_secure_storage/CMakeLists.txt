@@ -52,6 +52,7 @@ endif()
 
 # Real controller/session regression tests, using fixture transport and memory
 # credentials. No production account service or daily account vault is touched.
+find_package(Qt6 REQUIRED COMPONENTS Gui)
 add_executable(tst_account_identity
     ../auto/account_identity/tst_account_identity.cpp
     ../support/account/AccountFixtureTransport.cpp
@@ -72,5 +73,5 @@ add_executable(tst_account_identity
     ../../native/account/SyncEngine.cpp
     ../../native/account/AccountTransport.h)
 target_include_directories(tst_account_identity PRIVATE ../../native ../support/account)
-target_link_libraries(tst_account_identity PRIVATE colosseum_account_credentials Qt6::Network Qt6::Test)
+target_link_libraries(tst_account_identity PRIVATE colosseum_account_credentials Qt6::Gui Qt6::Network Qt6::Test)
 add_test(NAME account_secure_storage.identity COMMAND tst_account_identity)
