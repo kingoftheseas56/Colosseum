@@ -1,4 +1,4 @@
-// Fixed-height, direct-entry tile for the Hall of Universes.
+// Fixed-height, direct-entry tile for the Universes list.
 import QtQuick
 import "HallArtwork.js" as HallArtwork
 
@@ -23,7 +23,7 @@ Item {
     readonly property bool compact: width < 550
     readonly property bool reducedMotion: !!(Window.window && Window.window["reducedMotion"] === true)
     readonly property var artworkUrls: artRequested && spine !== ""
-                                       ? HallArtwork.urls(spine)
+                                       ? HallArtwork.urls(spine, typeof Content !== "undefined" ? Content : null)
                                        : ({})
     readonly property bool spineArtReady: spineArt.status === Loader.Ready && spineArt.item.ready
     readonly property bool openingArtworkInView: inOpeningViewport

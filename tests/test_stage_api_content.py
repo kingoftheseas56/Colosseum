@@ -146,6 +146,20 @@ class UniverseArtworkStagingTests(unittest.TestCase):
             self.prune(apply=True)
         self.assertTrue((self.stage / self.cover).is_file())
 
+    def test_shipped_index_drops_only_matching_hall_and_catalogue_art(self):
+        hall = "assets/universes/hall/books/spine.webp"
+        self.write_file(hall, b"approved-hall-art")
+        self.inventory["assets"][hall] = self.mapping(b"approved-hall-art")
+        self.inventory["origin"] = "https://colosseum-universe-art.colosseum-watchparty-relay.workers.dev"
+        index = "assets/content-starter/universe-art.json"
+        self.write_file(index, json.dumps(self.inventory).encode())
+        result = staging.stage_packaged_universe_art(self.stage, apply=True, android=True)
+        self.assertEqual(result["files"], 2)
+        self.assertFalse((self.stage / hall).exists())
+        self.assertFalse((self.stage / self.cover).exists())
+        self.assertTrue((self.stage / self.variant).is_file())
+        self.assertTrue((self.stage / index).is_file())
+
     def test_non_interior_paths_cannot_be_pruned(self):
         for path in ("assets/universes/dir/../../../private.png", "assets/universes/art-sources.json",
                      "assets/universes/SOURCES.txt", "assets/universes/hall/spine.webp", "assets/icons/app.svg"):

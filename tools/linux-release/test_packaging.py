@@ -21,6 +21,7 @@ class PackageTests(unittest.TestCase):
         (s/'scripts').mkdir();shutil.copy2(HERE.parents[1]/'scripts/stage_api_content.py',s/'scripts/stage_api_content.py')
         starter=s/'assets/content-starter/bundle.json';starter.parent.mkdir()
         starter.write_text(json.dumps({'manifest':{'documents':{str(i):{} for i in range(10)},'assets':{}}}))
+        shutil.copy2(HERE.parents[1]/'assets/content-starter/universe-art.json',starter.with_name('universe-art.json'))
         icon=s/'assets/icons/colosseum.svg';icon.parent.mkdir();icon.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>')
         (s/'qml/Main.qml').write_text('import QtQuick\nItem {}\n')
         for name in ('LICENSE','THIRD_PARTY_NOTICES.md'):(s/name).write_text('Test fixture only\n')

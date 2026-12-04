@@ -22,9 +22,9 @@ public:
     void configure(QNetworkAccessManager*, const QUrl& endpoint,
                    const QString& cachePath, const QString& starterPath);
     void configureArtwork(QNetworkAccessManager* network, const QUrl& origin,
-                          const QString& cacheRoot);
+                          const QString& cacheRoot, const QString& packagedIndex = {});
     Q_INVOKABLE QVariantMap document(const QString& key) const;
-    Q_INVOKABLE QString assetUrl(const QString& relative) const;
+    Q_INVOKABLE QString assetUrl(const QString& relative);
     Q_INVOKABLE void warmUniverseArtwork(const QString& world);
     Q_INVOKABLE QString artworkUrl(const QString& source);
     Q_INVOKABLE QUrl artworkLocalFile(const QString& providerUrl) const;
@@ -62,5 +62,6 @@ private:
     QSet<QString> m_openArtworkGroups;
     int m_artworkGeneration = 0;
     bool m_artworkRequested = false;
+    bool m_usePackagedArtwork = false;
     QElapsedTimer m_artworkAttempt;
 };

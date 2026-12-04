@@ -1,6 +1,6 @@
 .pragma library
 
-// These files are part of the installed Hall artwork.
+// Logical artwork keys for the Hall's individual printed pieces.
 const filesByFranchise = {
     "attack-on-titan": ["author.webp", "board.webp", "kc.webp", "title.webp", "wings.webp"],
     "avatar": ["case-compact.webp", "case.webp", "elements-and-lotus.webp", "nickelodeon.webp", "wordmark.webp"],
@@ -24,12 +24,13 @@ const filesByFranchise = {
     "one-piece": ["binding.webp", "jump.webp", "luffy.webp", "oda.webp", "odyssey.webp", "viz.webp", "wordmark.webp"]
 }
 
-function urls(franchise) {
+function urls(franchise, content) {
     const files = filesByFranchise[franchise] || []
     const resolved = {}
     for (const file of files) {
         const key = "assets/universes/hall/" + franchise + "/" + file
-        resolved[key] = String(Qt.resolvedUrl("../" + key))
+        const published = content ? (content.artworkGeneration, content.artworkUrl(key)) : ""
+        resolved[key] = published || String(Qt.resolvedUrl("../" + key))
     }
     return resolved
 }

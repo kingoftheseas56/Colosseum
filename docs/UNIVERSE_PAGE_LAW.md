@@ -141,7 +141,7 @@ Until they arrive, the page renders without them: no quote line, no portrait fra
 **The widget manifesto is Hemanth's, ratified 2026-12-01, and it is law.** Each widget says what the content *is*. Use the widget whose job matches the content. Extend a widget with opt-in properties; never copy it or fork it per franchise.
 
 ### Getting in
-- **Hall of Worlds**: the directory of Universes and Tributes. Hovering a row expands it to show one tagline, never a synopsis. (Deferred until every Universe page is done.)
+- **Universes** and **Tributes**: the two directory tabs. The Universes list needs no separate heading.
 
 ### Screen
 - **Theatre Showcase / Hallway** ([WizardingCinema](../qml/WizardingCinema.qml)): top-tier films or TV seasons on the cinema wall. Tabs switch between real trilogies, eras or shows, using their real names, never "Screen 1".

@@ -98,6 +98,7 @@
 #include "engine/ComicDownloader.h"
 #include "engine/CatalogVaultClient.h"
 #include "engine/SourceContentStore.h"
+#include "engine/UniverseArtworkImageProvider.h"
 #include "engine/ComicsCatalog.h"
 #include "engine/MalCatalog.h"
 #include "engine/TankobanCatalog.h"
@@ -1600,6 +1601,11 @@ int main(int argc, char *argv[]) {
     // Universe presentation data is versioned with the native pages that use it.
     sourceContent->configure(nullptr, {}, {},
                              QDir::current().filePath(QStringLiteral("assets/content-starter/bundle.json")));
+    sourceContent->configureArtwork(engine.networkAccessManager(),
+        QUrl(QStringLiteral("https://colosseum-universe-art.colosseum-watchparty-relay.workers.dev")),
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/universe-artwork"),
+        QDir::current().filePath(QStringLiteral("assets/content-starter/universe-art.json")));
+    engine.addImageProvider(QStringLiteral("universe-art"), new UniverseArtworkImageProvider(sourceContent));
     engine.rootContext()->setContextProperty(QStringLiteral("Content"), sourceContent);
 
     auto *vaultIdentifier = new VaultIdentifier(vaultIndex, comicsCatalog, malCatalog,

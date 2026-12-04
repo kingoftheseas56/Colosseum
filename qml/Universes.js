@@ -1057,7 +1057,7 @@ promoteUniverse("Cosmere", 1);
 // "I will slowly custom make them and bring them back one by one." Everything riding a
 // shared template is benched — flagged `archived: true` above with EVERY pin intact
 // (curation is expensive; nothing is deleted). The bench is invisible to the carousel and
-// the Hall of Worlds; configFor/categoryFor still resolve benched entries so template
+// the Universes list; configFor/categoryFor still resolve benched entries so template
 // harnesses and any stored door keep working. To bring a universe back: build its custom
 // page, then delete its archived flag.
 // On the shelf now (5): One Piece · Cosmere · Marvel Cinematic Universe · Dragon Ball ·

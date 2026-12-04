@@ -70,9 +70,10 @@ void SourceContentStore::configure(QNetworkAccessManager* nam, const QUrl& endpo
 QVariantMap SourceContentStore::document(const QString& name) const {
     return m_documents.value(name).toObject().toVariantMap();
 }
-QString SourceContentStore::assetUrl(const QString& relative) const {
+QString SourceContentStore::assetUrl(const QString& relative) {
     if (relative.startsWith(QStringLiteral("https://"))) return relative;
     const QString path = normalizedAssetPath(relative);
+    if (m_usePackagedArtwork && m_artworkAssets.contains(path)) return artworkUrl(path);
     if (m_endpoint.isEmpty() || path.isEmpty()) return installedAsset(path).toString();
     const auto asset = m_manifest.value(QStringLiteral("assets")).toObject().value(path).toObject();
     const auto target = asset.value(QStringLiteral("path")).toString();
@@ -183,7 +184,8 @@ void SourceContentStore::synchronize() {
 
 void SourceContentStore::configureArtwork(QNetworkAccessManager* network,
                                           const QUrl& origin,
-                                          const QString& cacheRoot)
+                                          const QString& cacheRoot,
+                                          const QString& packagedIndex)
 {
     if (m_artwork || !network || cacheRoot.isEmpty()) return;
     const bool fixture = origin.scheme() == QLatin1String("http")
@@ -202,6 +204,13 @@ void SourceContentStore::configureArtwork(QNetworkAccessManager* network,
     m_artworkIndexPath = directory.filePath(QStringLiteral("manifest.json"));
     m_artwork = new UniverseArtworkCache(this);
     m_artwork->configure(network, directory.filePath(QStringLiteral("files")));
+    QFile packaged(packagedIndex);
+    if (!packagedIndex.isEmpty() && packaged.open(QIODevice::ReadOnly)
+        && packaged.size() <= maxArtworkIndexBytes && installArtwork(packaged.readAll())) {
+        // The packaged files were pruned against this exact publication.
+        m_usePackagedArtwork = true;
+        return;
+    }
     QFile index(m_artworkIndexPath);
     if (index.open(QIODevice::ReadOnly) && index.size() <= maxArtworkIndexBytes)
         installArtwork(index.readAll());
@@ -287,7 +296,7 @@ void SourceContentStore::warmUniverseArtwork(const QString& world)
 
 void SourceContentStore::requestArtworkIndex()
 {
-    if (m_artworkRequested || !m_artworkNetwork ||
+    if (m_usePackagedArtwork || m_artworkRequested || !m_artworkNetwork ||
         (m_artworkAttempt.isValid() && !m_artworkAttempt.hasExpired(10000))) return;
 
     m_artworkAttempt.start();
@@ -334,7 +343,7 @@ QList<UniverseArtworkCache::Candidate> SourceContentStore::artworkCandidates(con
     const auto pinnedBytes = qint64(metadata.value(QStringLiteral("bytes")).toDouble());
     const auto sourceHash = metadata.value(QStringLiteral("sourceSha256")).toString().toLatin1();
     const auto sourceBytes = qint64(metadata.value(QStringLiteral("sourceBytes")).toDouble(-1));
-    if (!primary.isEmpty())
+    if (!m_usePackagedArtwork && !primary.isEmpty())
         result.append({primary, sourceHash.isEmpty() ? pinnedHash : sourceHash,
                        sourceBytes < 0 ? pinnedBytes : sourceBytes});
     result.append({m_artworkOrigin.resolved(QUrl(metadata.value(QStringLiteral("path")).toString())),

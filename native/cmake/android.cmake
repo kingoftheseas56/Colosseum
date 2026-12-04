@@ -165,9 +165,18 @@ foreach(_runtime_dir IN ITEMS assets resources)
     endforeach()
 endforeach()
 
+# Remove verified Worker artwork before writing the Android runtime manifest.
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+set(_universe_art_stager "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/stage_api_content.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_universe_art_stager}")
+execute_process(
+    COMMAND "${Python3_EXECUTABLE}" "${_universe_art_stager}"
+        --stage "${COLOSSEUM_ANDROID_RUNTIME_ROOT}" --apply
+        --packaged-universe-art --retain-artwork-variants
+    COMMAND_ERROR_IS_FATAL ANY)
+
 # Ship the shared metadata provider independently of the optional signed resolver.
 if(COLOSSEUM_VINYL_IN_APP)
-    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
     set(_vinyl_source "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/vinyl")
     configure_file("${_vinyl_source}/package_android_runtime.py"
         "${COLOSSEUM_ANDROID_PACKAGE_DIR}/prepare_vinyl_runtime.py" COPYONLY)

@@ -47,11 +47,9 @@ Item {
         function test_hoverKeepsTilesFixedAndClickOpensUniverse() {
             const ledger = findChild(world, "universesLedger")
             const first = ledger.children[0], next = ledger.children[1]
-            const heading = findChild(world, "universesHeadingLabel")
             compare(first.entry.name, "Attack on Titan")
             compare(first.height, 64)
             verifyLedgerGeometry(ledger, first, next, 24)
-            compare(heading.text, "Hall of Universes")
 
             revealRow(first)
             const title = findChild(first, "universeLedgerName")

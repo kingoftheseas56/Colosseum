@@ -178,6 +178,16 @@ int main(int argc, char** argv)
     }
     QTemporaryDir directory;
     require(directory.isValid(), "isolated durable cache");
+    {
+        const QUrl origin(QStringLiteral("https://colosseum-universe-art.colosseum-watchparty-relay.workers.dev"));
+        FixtureNetwork network(origin);
+        SourceContentStore owner;
+        owner.configureArtwork(&network, origin, directory.filePath("release"),
+                               arguments.at(1) + QStringLiteral("/assets/content-starter/universe-art.json"));
+        require(owner.assetUrl("../assets/universes/hall/attack-on-titan/author.webp")
+                    .startsWith(QStringLiteral("image://universe-art/")) && network.requests == 0,
+                "the release index resolves Hall art before any network requests");
+    }
     QTcpServer server;
     require(server.listen(QHostAddress::LocalHost), "loopback artwork Worker fixture");
     const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
@@ -242,6 +252,24 @@ int main(int argc, char** argv)
               "first open warms artwork that was never displayed");
         require(requests[path(materialMetadata)] == 1, "nonvisible material downloaded once");
         require(owner.generation() == 0, "artwork origin leaves catalogue data authority alone");
+    }
+    {
+        QTemporaryDir installation;
+        require(installation.isValid(), "isolated packaged artwork fixture");
+        QFile packaged(installation.filePath("universe-art.json"));
+        require(packaged.open(QIODevice::WriteOnly) && packaged.write(manifest) == manifest.size(),
+                "write the index distributed with the native release");
+        packaged.close();
+        FixtureNetwork network(origin);
+        SourceContentStore owner;
+        owner.configureArtwork(&network, origin, installation.filePath("cache"), packaged.fileName());
+        require(owner.assetUrl("../" + volumeKey).startsWith(QStringLiteral("image://universe-art/")),
+                "a reference to stripped artwork resolves through the packaged index");
+        verifyDisplay(owner, base, volumeColor);
+        require(requests["/manifest.json"] == 1 && requests["/volume-2"] == 1
+                && requests[path(coverMetadata)] == 2,
+                "the packaged index fetches only its immutable object without refreshing data or consulting the provider");
+        require(owner.generation() == 0, "no curated content revision was loaded from the network");
     }
     server.close();
     QProcess reopened;

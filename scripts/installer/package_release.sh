@@ -131,7 +131,9 @@ for sentinel in \
   [ -f "$sentinel" ] || { echo "runtime sentinel missing: $sentinel"; exit 1; }
 done
 
-# API builds omit whole catalogue databases and retain the bundled Universes.
+# Every package ships the curated Universe data and the pinned artwork index.
+python "$REPO/scripts/stage_api_content.py" --stage "$STAGE" --apply --packaged-universe-art
+# The main catalogue API replaces whole catalogue databases.
 if grep -Eq '^COLOSSEUM_CONTENT_API_URL:STRING=https://' "$BUILD_DIR/CMakeCache.txt"; then
   python "$REPO/scripts/stage_api_content.py" --stage "$STAGE" --apply
 fi

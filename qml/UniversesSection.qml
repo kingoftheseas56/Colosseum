@@ -1,5 +1,6 @@
 // The Hall ledger and authored Tribute gallery share the host page scroller.
 import QtQuick
+import QtQuick.Layouts
 import "collections" as Collections
 import "UniverseContentApi.js" as UniverseContent
 import "Universes.js" as Universes
@@ -215,38 +216,37 @@ Column {
         font.pixelSize: 14
     }
 
-    // ---- the catalogue heading and request button ----
-    Item {
-        id: heading
-        objectName: "universesHeading"
+    RowLayout {
+        objectName: "universesSearchRow"
         visible: universes.hallVisible
-        width: parent.width
-        height: compact ? headingLabel.height + 4 + headingActions.height
-                        : Math.max(headingLabel.height, headingActions.height)
-        readonly property bool compact: width < headingMetrics.width + 2 * (headingActions.width + 16)
-        TextMetrics {
-            id: headingMetrics
-            text: headingLabel.text
-            font.family: theme.display
-            font.pixelSize: 34
-        }
-        Text {
-            id: headingLabel
-            objectName: "universesHeadingLabel"
-            anchors.horizontalCenter: parent.horizontalCenter
-            horizontalAlignment: Text.AlignHCenter
-            width: heading.compact ? heading.width : heading.width - 2 * (headingActions.width + 16)
-            y: heading.compact ? 0 : (heading.height - height) / 2
-            text: qsTr("Hall of Universes")
-            wrapMode: Text.WordWrap
-            color: theme.ink
-            font.family: theme.display
-            font.pixelSize: heading.compact ? 28 : 34
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width, 560 + headingActions.implicitWidth + spacing)
+        spacing: 10
+
+        Collections.CollectionSearchField {
+            id: hallSearch
+            objectName: "universesSearch"
+            Layout.fillWidth: true
+            placeholderText: qsTr("Search universes")
+            onAccepted: if (universes.shown.length)
+                universes.universeRequested(universes.shown[0], hallSearch, ledgerRepeater.itemAt(0))
+            Keys.onUpPressed: (event) => {
+                event.accepted = tributeCarousel.visible
+                if (event.accepted) {
+                    tributeCarousel.focusSlides(Qt.BacktabFocusReason)
+                    universes.revealRequested(tributeCarousel)
+                } else if (universes.tabsVisible) {
+                    universes.focusSectionTabs()
+                    event.accepted = true
+                }
+            }
+            Keys.onDownPressed: (event) => {
+                event.accepted = universes.shown.length > 0
+                if (event.accepted) universes.enterLedger()
+            }
         }
         FeedbackActionButton {
             id: headingActions
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
             backdrop: universes.backdrop
             track: universes.viewportContentY
             compact: universes.width <= 740
@@ -266,35 +266,6 @@ Column {
         }
     }
 
-    Collections.CollectionSearchField {
-        id: hallSearch
-        objectName: "universesSearch"
-        visible: universes.hallVisible
-        width: Math.min(parent.width, 560)
-        anchors.horizontalCenter: parent.horizontalCenter
-        placeholderText: qsTr("Search universes")
-        onAccepted: if (universes.shown.length)
-            universes.universeRequested(universes.shown[0], hallSearch, ledgerRepeater.itemAt(0))
-        Keys.onUpPressed: (event) => {
-            event.accepted = tributeCarousel.visible
-            if (event.accepted) {
-                tributeCarousel.focusSlides(Qt.BacktabFocusReason)
-                universes.revealRequested(tributeCarousel)
-            } else if (universes.tabsVisible) {
-                universes.focusSectionTabs()
-                event.accepted = true
-            }
-        }
-        // Down from the strip enters the list. The list is one region far taller than the
-        // window, which the page's spatial router cannot land on its own, so the strip
-        // hands over by name: bring the top of the list into view, then give it the focus.
-        Keys.onPressed: (event) => {
-            if (event.key === Qt.Key_Down && universes.shown.length > 0) {
-                universes.enterLedger()
-                event.accepted = true
-            }
-        }
-    }
     function enterLedger() {
         const flick = universes.pageFlickable
         if (!flick) return

@@ -57,7 +57,7 @@ def configured_artwork_origin(build_cache):
         return next((line[len(prefix):].rstrip("\r\n") for line in stream if line.startswith(prefix)), "")
 
 
-def prune_universe_art(stage, manifest, origin, apply=False, *, retain_variants=False):
+def prune_universe_art(stage, manifest, origin, apply=False, *, retain_variants=False, include_hall=False):
     """Prune only audited interior artwork whose staged bytes match the inventory."""
     stage = _runtime_stage(stage)
     if not _ORIGIN.fullmatch(origin):
@@ -73,7 +73,7 @@ def prune_universe_art(stage, manifest, origin, apply=False, *, retain_variants=
     for relative, mapping in inventory["assets"].items():
         parts = relative.split("/")
         asset = stage / relative
-        if (parts[:2] != ["assets", "universes"] or len(parts) < 3 or parts[2].lower() == "hall"
+        if (parts[:2] != ["assets", "universes"] or len(parts) < 3 or (parts[2].lower() == "hall" and not include_hall)
                 or any(part in ("", ".", "..") for part in parts) or "\\" in relative or ":" in relative
                 or asset.suffix.lower() not in _ARTWORK_EXTENSIONS
                 or asset.resolve() != asset or not asset.is_relative_to(root)):
@@ -84,7 +84,8 @@ def prune_universe_art(stage, manifest, origin, apply=False, *, retain_variants=
         served_sha = mapping.get("sha256", "")
         served_path = mapping.get("path", "")
         if (not all(isinstance(value, str) for value in (source_sha, served_sha, served_path))
-                or not _HASH.fullmatch(source_sha) or not _HASH.fullmatch(served_sha)
+                or (not _HASH.fullmatch(source_sha) and (source_sha or asset.is_file()))
+                or not _HASH.fullmatch(served_sha)
                 or not re.fullmatch(r"/assets/content/" + served_sha + r"\.[a-z0-9]+", served_path)
                 or Path(served_path).suffix not in _ARTWORK_EXTENSIONS):
             raise ValueError("Invalid Universe artwork mapping: " + relative)
@@ -111,17 +112,30 @@ def prune_universe_art(stage, manifest, origin, apply=False, *, retain_variants=
     return result
 
 
+def stage_packaged_universe_art(stage, apply=False, *, android=False):
+    stage = _runtime_stage(stage)
+    return prune_universe_art(
+        stage, stage / "assets/content-starter/universe-art.json",
+        "https://colosseum-universe-art.colosseum-watchparty-relay.workers.dev",
+        apply, include_hall=True, retain_variants=android,
+    )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", required=True)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--universe-art-manifest", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--universe-art-manifest", type=Path)
+    mode.add_argument("--packaged-universe-art", action="store_true")
     origin_args = parser.add_mutually_exclusive_group()
     origin_args.add_argument("--universe-art-origin")
     origin_args.add_argument("--build-cache", type=Path)
     parser.add_argument("--retain-artwork-variants", action="store_true")
     args = parser.parse_args()
-    if args.universe_art_manifest is None:
+    if args.packaged_universe_art:
+        result = stage_packaged_universe_art(args.stage, args.apply, android=args.retain_artwork_variants)
+    elif args.universe_art_manifest is None:
         if args.universe_art_origin or args.build_cache or args.retain_artwork_variants:
             parser.error("Universe artwork options require --universe-art-manifest")
         result = stage_api_content(args.stage, args.apply)

@@ -116,7 +116,7 @@ Item {
             const world = createTemporaryObject(universeWorldComponent, parent, {width:360, height:740});
             verify(world);
             const action = findChild(world, "requestUniverse");
-            const heading = findChild(world, "universesHeading");
+            const heading = findChild(world, "universesSearchRow");
             verify(action && heading);
             wait(0);
             verify(action.width > 0 && heading.height >= action.height);
