@@ -151,8 +151,10 @@ def private_origin(stage):
     thumbprint = hashlib.sha1(ssl.PEM_cert_to_DER_cert(ca.read_text())).hexdigest()
     if os.name == 'nt':
         hosts = Path(os.environ['SystemRoot']) / 'System32/drivers/etc/hosts'
-        trust = ['certutil', '-user', '-addstore', 'Root', str(ca)]
-        untrust = ['certutil', '-user', '-delstore', 'Root', thumbprint]
+        # The Current User root store asks for confirmation on a desktop the
+        # hosted runner cannot interact with. Use this disposable VM's store.
+        trust = ['certutil', '-f', '-addstore', 'Root', str(ca)]
+        untrust = ['certutil', '-delstore', 'Root', thumbprint]
     elif sys.platform == 'darwin':
         hosts = Path('/etc/hosts')
         trust = ['sudo', '-n', 'security', 'add-trusted-cert', '-d', '-r', 'trustRoot',
@@ -177,8 +179,10 @@ def private_origin(stage):
             run('sudo', '-n', 'tee', hosts, input=data, stdout=subprocess.DEVNULL)
 
     server = None
+    trusted = False
     try:
-        run(*trust)
+        run(*trust, timeout=30)
+        trusted = True
         if sys.platform == 'linux':
             run('sudo', '-n', 'update-ca-certificates')
         launcher = [sys.executable, __file__, 'serve', '--stage', stage]
@@ -203,8 +207,9 @@ def private_origin(stage):
             else:
                 subprocess.run(['sudo', '-n', 'kill', str(server.pid)], check=False)
             server.wait(timeout=10)
-        subprocess.run(untrust, check=False)
-        if sys.platform == 'linux':
+        if trusted:
+            subprocess.run(untrust, check=False, timeout=30)
+        if sys.platform == 'linux' and trusted:
             subprocess.run(['sudo', '-n', 'update-ca-certificates', '--fresh'], check=False)
 
 
