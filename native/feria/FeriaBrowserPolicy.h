@@ -10,12 +10,11 @@
 #include <QMargins>
 #include "FeriaBrowserRuntime.h"
 
-// Shared by both browser hosts, including authentication popups.
+// Shared by the Qt WebEngine browser host, including authentication popups.
 class FeriaBrowserPolicy final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QString storageRoot READ storageRoot NOTIFY storageRootChanged)
-    Q_PROPERTY(bool webView2Available READ webView2Available CONSTANT)
     Q_PROPERTY(int runtimeProfileCount READ runtimeProfileCount NOTIFY runtimeProfileCountChanged)
     Q_PROPERTY(int runtimeViewCount READ runtimeViewCount NOTIFY runtimeViewCountChanged)
     // Engine instance lifecycle, outstanding work and the trusted command door.
@@ -51,8 +50,6 @@ public:
     Q_INVOKABLE void registerRuntimeView(QObject *view) { m_runtime->registerView(view); }
     int runtimeProfileCount() const { return m_runtime->profileCount(); }
     Q_INVOKABLE void registerRuntimeProfile(QObject *profile) { m_runtime->registerProfile(profile); }
-    bool webView2Available() const;
-    static void registerTypes();
     Q_INVOKABLE void rememberOrigin(const QString &provider, const QUrl &url);
     Q_INVOKABLE QVariantMap sessionScope(const QString &provider) const;
     Q_INVOKABLE int clearQtCookies(const QString &profilePath, const QStringList &domains);

@@ -547,7 +547,7 @@
     },
     {
       "cmd": "ui-wait-for",
-      "label": "WebView2 initializes in Feria",
+      "label": "Qt WebEngine initializes in Feria",
       "payload": {
         "object": "feriaBrowserHost",
         "prop": "browserReady",
@@ -564,7 +564,7 @@
     },
     {
       "cmd": "ui-wait-for",
-      "label": "Netflix loads in WebView2",
+      "label": "Netflix loads in Qt WebEngine",
       "payload": {
         "object": "feriaBrowserHost",
         "prop": "loadSucceeded",
@@ -580,15 +580,8 @@
       ]
     },
     {
-      "cmd": "ui-click",
-      "label": "try QtWebEngine for the same service",
-      "payload": {
-        "target": "feriaBrowserSwitch"
-      }
-    },
-    {
       "cmd": "ui-wait-for",
-      "label": "alternative browser is selected",
+      "label": "Qt WebEngine is the only engine",
       "payload": {
         "object": "feriaBrowserHost",
         "prop": "engine",
@@ -657,14 +650,14 @@
     },
     {
       "cmd": "ui-click",
-      "label": "reopen Netflix with the remembered browser",
+      "label": "reopen Netflix",
       "payload": {
         "target": "feriaApp_netflix"
       }
     },
     {
       "cmd": "ui-wait-for",
-      "label": "browser choice persists for Netflix",
+      "label": "Netflix reopens in Qt WebEngine",
       "payload": {
         "object": "feriaBrowserHost",
         "prop": "engine",
@@ -682,47 +675,6 @@
     {
       "cmd": "ui-wait-for",
       "label": "remembered browser loads Netflix",
-      "payload": {
-        "object": "feriaBrowserHost",
-        "prop": "loadSucceeded",
-        "value": true,
-        "timeout_ms": 60000
-      },
-      "expect": [
-        {
-          "path": "matched",
-          "op": "==",
-          "value": "true"
-        }
-      ]
-    },
-    {
-      "cmd": "ui-click",
-      "label": "restore default WebView2 for Netflix",
-      "payload": {
-        "target": "feriaBrowserSwitch"
-      }
-    },
-    {
-      "cmd": "ui-wait-for",
-      "label": "default host is restored",
-      "payload": {
-        "object": "feriaBrowserHost",
-        "prop": "engine",
-        "value": "webview2",
-        "timeout_ms": 30000
-      },
-      "expect": [
-        {
-          "path": "matched",
-          "op": "==",
-          "value": "true"
-        }
-      ]
-    },
-    {
-      "cmd": "ui-wait-for",
-      "label": "WebView2 reopens Netflix",
       "payload": {
         "object": "feriaBrowserHost",
         "prop": "loadSucceeded",

@@ -98,7 +98,7 @@ Item {
         }
         Text {
             width: parent.width
-            text: controller.providerName(controller.hostApp) + "'s own series page for " + (root.it ? root.it.t : "this title") + " renders here, full window, in WebView2."
+            text: controller.providerName(controller.hostApp) + "'s own series page for " + (root.it ? root.it.t : "this title") + " renders here, full window, in Qt WebEngine."
             color: controller.ink
             font.family: "Segoe UI"
             font.pixelSize: 1.0 * u

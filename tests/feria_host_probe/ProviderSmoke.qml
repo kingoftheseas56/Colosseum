@@ -26,8 +26,7 @@ Window {
     function next() {
         if (++index >= smokeUrls.length) { browserReporter.finish(); return }
         advancing = false; inspecting = false; expired = false; loadSucceeded = false; navigationError = ""
-        browser.setSource(smokeEngine === "webview2"
-            ? "../../qml/feria/FeriaWebView2.qml" : "../../qml/feria/FeriaQtWebEngine.qml", {
+        browser.setSource("../../qml/feria/FeriaQtWebEngine.qml", {
                 sourceUrl:smokeUrls[index], profilePath:smokeProfileRoot, observationEnabled:false,
                 providerId:window.providerFor(smokeUrls[index])
             })
@@ -61,8 +60,7 @@ Window {
                 adapted:!!document.getElementById('feria-app-layout'),
                 focusable:document.querySelectorAll('a[href],button,[role=button]').length};
         })()`
-        if (smokeEngine === "webview2") browser.item.executeScript("provider-inspect",script)
-        else browser.item.runJavaScript(script, function(result) { window.completeInspection(result) })
+        browser.item.runJavaScript(script, function(result) { window.completeInspection(result) })
     }
     function completeInspection(result) {
         if (!result) result = {state:"no-document"}
@@ -80,14 +78,6 @@ Window {
         function onStarted(location) { settle.stop() }
         function onCompleted(location, success) { window.loadSucceeded = success; settle.restart() }
         function onFailed(reason) { window.navigationError = reason; window.inspect() }
-    }
-    Connections {
-        target: smokeEngine === "webview2" ? browser.item : null
-        function onScriptResult(label, json) {
-            if (label !== "provider-inspect") return
-            try { window.completeInspection(JSON.parse(json)) }
-            catch (e) { window.finish({state:"inspection-error"}) }
-        }
     }
     Timer { id: settle; interval: 4000; onTriggered: window.inspect() }
     Timer { id: deadline; interval: 60000; onTriggered: { window.expired = true; window.inspect() } }

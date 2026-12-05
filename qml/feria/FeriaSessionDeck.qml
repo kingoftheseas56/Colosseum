@@ -69,8 +69,8 @@ Item {
         }
     }
     readonly property var downloads: sharedProfile ? regularDownloads : null
-    // The engine-neutral operation/request seam owned by SessionStore. Both
-    // engine controllers and the WebView2 wrapper fence through this object.
+    // The operation/request seam owned by SessionStore. The Qt WebEngine
+    // controllers fence through this object.
     readonly property var operations: sessions ? sessions.browserOperations() : null
     // Native lifecycle owner. This deck is its engine adapter: it creates and
     // destroys the Qt Quick objects, reports what the engine did, and runs the
@@ -217,7 +217,7 @@ Item {
         // A lost renderer is replaced by loading a document again: same
         // activity, new engine generation. A view that never came up is rebuilt.
         if (entry.browser) return dispatchNavigation(id, "reload")
-        return !entry.engineBlocked && entry.recreate()
+        return entry.recreate()
     }
     // Application exit, invoked by the runtime. Canonical activities stay as
     // they are (they are what gets restored); only engine objects go, views
@@ -290,18 +290,9 @@ Item {
     function navigateInput(id, text, searchEngine) {
         return command(id, "navigate", {text: String(text || ""), searchEngine: searchEngine || "duckduckgo"})
     }
-    function engineAdmitted(engineId) {
-        // Engine selection is explicit and validated before allocation; an
-        // unavailable engine is a visible blocked state, never a fallback.
-        return engineId !== "webview2" || policy.webView2Available
-    }
     function newSpace(sourceId, privateBrowsing, activate) {
         var source = entries[sourceId]
         if (!source || source.retiring || !ready) return ""
-        if (!engineAdmitted(source.descriptor.engineId)) {
-            message(sourceId, "The WebView2 engine is not available in this build.")
-            return ""
-        }
         var descriptor = Object.assign({}, source.descriptor)
         var provider = ProviderData.P[descriptor.providerId]
         // Explicit fixture/integration startUrl is validated, never a page URL.
@@ -320,10 +311,6 @@ Item {
         if (!activeEntry) return ""
         if (!url) return newSpace(activeEntry.sessionId, privateBrowsing, activate)
         if (!ready || !policy.allowsNavigation(url)) return ""
-        if (!engineAdmitted(activeEntry.descriptor.engineId)) {
-            message(activeEntry.sessionId, "The WebView2 engine is not available in this build.")
-            return ""
-        }
         var descriptor = Object.assign({}, activeEntry.descriptor)
         descriptor.url = url
         descriptor.privateBrowsing = Boolean(privateBrowsing)
@@ -539,10 +526,6 @@ Item {
         if (!ready || !provider) return ""
         var record = sessions.prepareBrowserReopen(provider)
         if (!record.recordId || !record.descriptor || !policy.allowsNavigation(record.descriptor.url)) return ""
-        if (!engineAdmitted(record.descriptor.engineId)) {
-            message("", "That space was saved for the WebView2 engine, which is not available in this build.")
-            return ""
-        }
         var id = sessions.openBrowser(record.descriptor, true, false, true)
         var entry = entries[id]
         if (!entry || !entry.browser) {
@@ -792,15 +775,8 @@ Item {
             readonly property var ownerDeck: deck
             required property var descriptor
             property bool initialWindowRequest: false
-            // Explicit, validated engine selection: an admitted webview2
-            // preference uses the Windows adapter; anything else keeps the
-            // working QtWebEngine path unchanged.
-            readonly property bool wantsWebView2: descriptor.engineId === "webview2"
-            readonly property bool usesWebView2: wantsWebView2 && deck.policy.webView2Available
-            // An explicitly requested engine that is unavailable on this
-            // build blocks the space visibly: no silent fallback to another
-            // engine, and the descriptor/partition request is preserved.
-            readonly property bool engineBlocked: wantsWebView2 && !deck.policy.webView2Available
+            // Qt WebEngine is Feria's only engine. Spaces saved under the
+            // retired "webview2" engine open here like any other space.
             property var visitContext: descriptor.visitContext || ({ title: descriptor.title || "", cover: "" })
             property string token: ""
             property bool retiring: false
@@ -883,35 +859,11 @@ Item {
                     }
                 }
             }
-            Component {
-                id: webView2CloseFactory
-                FeriaWebView2CloseController {
-                    browser: entry.browser; sessions: deck.sessions; sessionId: entry.sessionId
-                    retirementAllowed: entry.liveAdoptedChildren === 0
-                    onBlocked: (reason) => { entry.errorText = reason; deck.message(entry.sessionId, reason) }
-                    onCancellationSettled: Qt.callLater(deck.resumePendingNavigation, entry.sessionId)
-                    onChanged: {
-                        ++deck.presentationRevision
-                        Qt.callLater(deck.restoreInactiveMax, entry.sessionId)
-                    }
-                    onFailureChanged: {
-                        entry.errorText = failure
-                        ++deck.presentationRevision
-                        if (failure.length) deck.message(entry.sessionId, failure)
-                    }
-                }
-            }
             Loader {
                 id: closeControllerLoader
-                sourceComponent: entry.usesWebView2 ? webView2CloseFactory : qtCloseFactory
+                sourceComponent: qtCloseFactory
             }
-            property string errorText: engineBlocked
-                ? "The WebView2 engine is not available in this build. This space stays closed to protect its saved engine partition."
-                : ""
-            onEngineBlockedChanged: if (engineBlocked) {
-                errorText = "The WebView2 engine is not available in this build. This space stays closed to protect its saved engine partition."
-                deck.runtime.failInstance(sessionId, "engine-unavailable")
-            }
+            property string errorText: ""
             // Rebuild the engine view for the same activity after a failed
             // creation. The runtime starts a new engine generation first.
             property bool creationSuspended: false
@@ -967,7 +919,6 @@ Item {
             Component.onCompleted: {
                 // The instance exists (creating) before any engine object does.
                 deck.runtime.beginInstance(sessionId)
-                if (engineBlocked) deck.runtime.failInstance(sessionId, "engine-unavailable")
                 token = deck.accountStore.beginSessionVisit(sessionId, {
                     pk: descriptor.providerId, resumePending: Number(descriptor.position || 0) > 0,
                     privateBrowsing: descriptor.privateBrowsing === true,
@@ -1012,15 +963,11 @@ Item {
                 id: browserLoader
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                 anchors.top: consentDock.bottom
-                active: !entry.engineBlocked && !entry.creationSuspended && entry.token.length > 0
+                active: !entry.creationSuspended && entry.token.length > 0
                     && (entry.descriptor.privateBrowsing
                     ? deck.privateProfile !== null && (!deck.privateProfileRetiring || browserLoader.item !== null)
                     : deck.sharedProfile !== null)
-                // The WebView2 view loads by URL so Qt-only harnesses never
-                // compile the native Colosseum.FeriaHost import: the module
-                // is registered where the engine is actually available.
-                source: entry.usesWebView2 ? "FeriaWebView2.qml" : ""
-                sourceComponent: entry.usesWebView2 ? null : qtViewFactory
+                sourceComponent: qtViewFactory
                 onStatusChanged: if (status === Loader.Error) {
                     entry.errorText = "The browser could not start."
                     deck.runtime.failInstance(entry.sessionId, "creation-failed")
@@ -1028,34 +975,13 @@ Item {
                 onLoaded: {
                     // One live engine view per activity, bound for its lifetime.
                     deck.runtime.bindView(entry.sessionId, item)
-                    if (entry.usesWebView2) {
-                        // Immutable profile/identity bindings are applied
-                        // before the initial URL so the native partition is
-                        // configured ahead of the first navigation.
-                        item.profilePath = entry.descriptor.privateBrowsing
-                            ? deck.policy.storageRoot + "/webview2-private-" + entry.sessionId
-                            : deck.policy.storageRoot
-                        item.accountSessionId = Qt.binding(function() { return entry.sessionId })
-                        item.sessions = Qt.binding(function() { return deck.sessions })
-                        item.suppressed = Qt.binding(function() { return !entry.visible })
-                        item.sourceUrl = entry.initialWindowRequest ? "" : entry.descriptor.url
-                        item.providerId = Qt.binding(function() { return entry.descriptor.providerId })
-                        item.accountVisitToken = Qt.binding(function() { return entry.token })
-                        item.observationMode = Qt.binding(function() { return entry.descriptor.mode || "watch" })
-                        item.observationEnabled = Qt.binding(function() {
-                            return deck.accountStore.recording && !entry.descriptor.privateBrowsing })
-                        item.resumePosition = Qt.binding(function() { return Number(entry.descriptor.position || 0) })
-                        item.resumeLocator = Qt.binding(function() { return entry.descriptor.locator || null })
-                    }
                     // A navigation queued while the loader was creating the
-                    // view is replayed for either engine once it exists.
+                    // view is replayed once it exists.
                     deck.replayLoaderNavigation(entry)
                 }
             }
             Connections {
                 target: entry.browser
-                // Engine adapters expose different signal subsets (e.g. the
-                // WebView2 wrapper has no renderer/safeToDestroy signals).
                 ignoreUnknownSignals: true
                 function onSafeToDestroy() {
                     if (entry.retiring) Qt.callLater(function() { entry.destroy() })

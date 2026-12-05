@@ -5,8 +5,8 @@
 #include <QString>
 #include <QVariantMap>
 
-// Engine-neutral operation/request seam shared by the QtWebEngine and WebView2
-// adapters (feria-browser-engine-contract-v1, GLM slice 1).
+// Operation/request seam for the Qt WebEngine adapter, Feria's only engine
+// (feria-browser-engine-contract-v1, GLM slice 1).
 //
 // The canonical SessionStore keeps owning close state: its browserCloseAttempt
 // token IS the operation id of a request-close operation, so this seam keeps no

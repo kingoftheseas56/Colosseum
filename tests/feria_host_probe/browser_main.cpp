@@ -1,6 +1,5 @@
 #include "FeriaBrowserPolicy.h"
 #include "FeriaAccountStore.h"
-#include "provider-host/FeriaHostItem.h"
 #include <QQuickItem>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -36,8 +35,7 @@ public:
             BringWindowToTop(owned); SetForegroundWindow(owned);
             if (attached) AttachThreadInput(currentThread,foregroundThread,FALSE);
         }
-        if (auto *native = qobject_cast<FeriaHostItem *>(target)) native->focusWebView();
-        else target->forceActiveFocus(Qt::OtherFocusReason);
+        target->forceActiveFocus(Qt::OtherFocusReason);
         DWORD process = 0;
         GetWindowThreadProcessId(GetForegroundWindow(),&process);
         if (process != GetCurrentProcessId()) return false;
@@ -74,7 +72,6 @@ int main(int argc, char **argv) {
     if (!file.open(QIODevice::ReadOnly)) return 4;
     const QJsonDocument targets = QJsonDocument::fromJson(file.readAll());
     if (!targets.isArray() || targets.array().isEmpty()) return 5;
-    FeriaBrowserPolicy::registerTypes();
     FeriaBrowserPolicy policy;
     policy.setStorageRoot(QString::fromLocal8Bit(argv[4]) + "/browser");
     FeriaAccountStore account;

@@ -9,7 +9,7 @@ Window {
     function load() {
         FeriaAccount.beginVisit({pk:"webtoon"})
         browser.active = true
-        browser.setSource(smokeEngine === "webview2" ? "../../qml/feria/FeriaWebView2.qml" : "../../qml/feria/FeriaQtWebEngine.qml", {
+        browser.setSource("../../qml/feria/FeriaQtWebEngine.qml", {
             sourceUrl: smokeUrls[0], profilePath: smokeProfileRoot, observationMode: "read",
             resumeLocator: saved ? saved.locator : null
         })
@@ -21,8 +21,7 @@ Window {
         function onCompleted(location, success) {
             if (!success || root.phase !== 0) return
             var script = "document.querySelector('#reader').scrollTop=800; true"
-            if (smokeEngine === "webview2") browser.item.executeScript("fixture-scroll", script)
-            else browser.item.runJavaScript(script)
+            browser.item.runJavaScript(script)
         }
         function onPlaybackObserved(sample) {
             if (!sample || sample.kind !== "book" || sample.position < 20) return

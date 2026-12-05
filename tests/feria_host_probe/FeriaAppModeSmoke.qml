@@ -15,8 +15,7 @@ Window {
         Qt.callLater(function() { browserReporter.finish() })
     }
     function execute(label,script) {
-        if (smokeEngine === "webview2") browser.item.executeScript(label,script)
-        else browser.item.runJavaScript(script,function(result) { window.result(label,result) })
+        browser.item.runJavaScript(script,function(result) { window.result(label,result) })
     }
     function result(label,value) {
         if (label === "mode-ready") {
@@ -48,8 +47,7 @@ Window {
             execute("mode-arm-fullscreen","window.__fixtureKeys=[]; document.addEventListener('keydown',function(e){window.__fixtureKeys.push(e.key);if(e.key.toLowerCase() === 'f') document.documentElement.requestFullscreen().catch(function(e){window.__fixtureFullscreenError=String(e)})}); true")
         } else if (label === "mode-arm-fullscreen") {
             window.requestActivate()
-            if (smokeEngine === "webview2") browser.item.focusWebView()
-            else browser.item.forceActiveFocus()
+            browser.item.forceActiveFocus()
             gesture.start()
         } else if (label === "mode-fullscreen-check") {
             if (!value || !value.page || browser.item.fullScreenActive !== true) { finish(false,"Fullscreen state did not reach the app shell: " + JSON.stringify(value) + " wrapper=" + browser.item.fullScreenActive); return }
@@ -62,7 +60,7 @@ Window {
         }
     }
     Component.onCompleted: {
-        browser.setSource(smokeEngine === "webview2" ? "../../qml/feria/FeriaWebView2.qml" : "../../qml/feria/FeriaQtWebEngine.qml",{
+        browser.setSource("../../qml/feria/FeriaQtWebEngine.qml",{
             sourceUrl:smokeUrls[0],profilePath:smokeProfileRoot,observationEnabled:false
         })
         poll.start(); deadline.start()
@@ -74,13 +72,6 @@ Window {
         target:browser.item
         function onExitRequested() { window.exited = true }
         function onOptionsRequested() { window.appMenuRequested = true }
-    }
-    Connections {
-        target:smokeEngine === "webview2" ? browser.item : null
-        function onScriptResult(label,json) {
-            if (label.indexOf("mode-") !== 0) return
-            try { window.result(label,JSON.parse(json)) } catch (e) { window.finish(false,"Invalid adapter result: " + json) }
-        }
     }
     Timer { id:poll; interval:300; repeat:true; onTriggered:if (browser.item && browser.item.ready) window.execute("mode-ready","!!document.getElementById('first')") }
     Timer { id:deadline; interval:30000; onTriggered:window.finish(false,"App adapter timed out") }

@@ -643,7 +643,7 @@ Item {
             return
         }
         if (sharedAccountActive) accountDestinationRequested()
-        var retained = browserDeck && hostView.preferredEngine(pk) === "qtwebengine"
+        var retained = !!browserDeck
         if (retained && !browserDeck.ready) { setToast("Wait for browser cleanup to finish."); return }
         managedBrowserRoute = !!retained
         var title = titleObj(id)

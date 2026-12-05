@@ -5,10 +5,6 @@
 #include <QScreen>
 #include <QWindow>
 #include <algorithm>
-#ifdef FERIA_HAS_WEBVIEW2
-#include "provider-host/FeriaHostItem.h"
-#include <qqml.h>
-#endif
 
 namespace {
 bool invalidAddressInput(const QString &text) {
@@ -106,22 +102,6 @@ QUrl FeriaBrowserPolicy::omniboxUrl(const QString &text, const QString &searchEn
     // otherwise interpret it as space). QUrlQuery alone preserves +.
     url.setQuery(QStringLiteral("q=") + QString::fromLatin1(QUrl::toPercentEncoding(input)));
     return url;
-}
-
-bool FeriaBrowserPolicy::webView2Available() const
-{
-#ifdef FERIA_HAS_WEBVIEW2
-    return true;
-#else
-    return false;
-#endif
-}
-
-void FeriaBrowserPolicy::registerTypes()
-{
-#ifdef FERIA_HAS_WEBVIEW2
-    qmlRegisterType<FeriaHostItem>("Colosseum.FeriaHost", 1, 0, "FeriaHostItem");
-#endif
 }
 
 #include <QDir>

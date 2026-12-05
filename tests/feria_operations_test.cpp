@@ -57,7 +57,7 @@ void FeriaOperationsTest::testCloseAdmissionUsesCanonicalAttempt()
     const QVariantMap identity = m_store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QVariantMap admitted = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QVariantMap admitted = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                                     QStringLiteral("request-close"));
     QVERIFY2(admitted.value(QStringLiteral("admitted")).toBool(), "close not admitted");
     const QString operationId = admitted.value(QStringLiteral("operationId")).toString();
@@ -66,7 +66,7 @@ void FeriaOperationsTest::testCloseAdmissionUsesCanonicalAttempt()
     QCOMPARE(m_store.get(id).value(QStringLiteral("browserCloseAttempt")).toString(),
              operationId);
     // A second close attempt for the same space is refused by the store.
-    const QVariantMap second = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QVariantMap second = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                                   QStringLiteral("request-close"));
     QVERIFY(!second.value(QStringLiteral("admitted")).toBool());
     QCOMPARE(second.value(QStringLiteral("reason")).toString(),
@@ -114,7 +114,7 @@ void FeriaOperationsTest::testCloseSuccessRequiresEvidenceAndDescriptor()
     const QVariantMap identity = m_store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString op = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QString op = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                           QStringLiteral("request-close"))
                            .value(QStringLiteral("operationId")).toString();
     // A timer or dispatch result is not departure evidence.
@@ -151,7 +151,7 @@ void FeriaOperationsTest::testStaleIdentityCannotSettleOrAnswer()
     const QVariantMap identityB = m_store.browserIdentity(b);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString op = ops.beginOperation(identityA, QStringLiteral("webview2"),
+    const QString op = ops.beginOperation(identityA, QStringLiteral("qtwebengine"),
                                           QStringLiteral("request-close"))
                            .value(QStringLiteral("operationId")).toString();
 
@@ -188,7 +188,7 @@ void FeriaOperationsTest::testStaleIdentityCannotSettleOrAnswer()
     // identity itself is refused (it is not the captured one), while the
     // captured identity settles as invalidated without canonical effect.
     const QVariantMap identityBeforeHost = m_store.browserIdentity(a);
-    const QString op2 = ops.beginOperation(identityBeforeHost, QStringLiteral("webview2"),
+    const QString op2 = ops.beginOperation(identityBeforeHost, QStringLiteral("qtwebengine"),
                                            QStringLiteral("request-close"))
                             .value(QStringLiteral("operationId")).toString();
     m_store.setBrowserHost(m_store.browserIdentity(a), QStringLiteral("app-fullsize:1"));
@@ -223,7 +223,7 @@ void FeriaOperationsTest::testRequestOneUseAndSiblingRetarget()
     const QVariantMap identityA = m_store.browserIdentity(a);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString op = ops.beginOperation(identityA, QStringLiteral("webview2"),
+    const QString op = ops.beginOperation(identityA, QStringLiteral("qtwebengine"),
                                           QStringLiteral("request-close"))
                            .value(QStringLiteral("operationId")).toString();
     const QString request = ops.openRequest(op, identityA, QStringLiteral("app-close"), {})
@@ -262,7 +262,7 @@ void FeriaOperationsTest::testStayEvidenceVersusTimeout()
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
     // Navigation operations accept their own evidence vocabulary.
-    const QString nav = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QString nav = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                            QStringLiteral("navigate"))
                             .value(QStringLiteral("operationId")).toString();
     QVERIFY(!nav.isEmpty());
@@ -291,7 +291,7 @@ void FeriaOperationsTest::testNavigationOperationLifecycle()
     const QVariantMap identity = m_store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString op = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QString op = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                           QStringLiteral("back"))
                            .value(QStringLiteral("operationId")).toString();
     QVERIFY(ops.settleOperation(identity, op, QStringLiteral("succeeded"),
@@ -303,7 +303,7 @@ void FeriaOperationsTest::testNavigationOperationLifecycle()
     const QVariantMap result = ops.operationResult(op);
     QCOMPARE(result.value(QStringLiteral("outcome")).toString(), QStringLiteral("succeeded"));
     QCOMPARE(result.value(QStringLiteral("nativeNavigationId")).toULongLong(), quint64(42));
-    QCOMPARE(result.value(QStringLiteral("engineId")).toString(), QStringLiteral("webview2"));}
+    QCOMPARE(result.value(QStringLiteral("engineId")).toString(), QStringLiteral("qtwebengine"));}
 
 void FeriaOperationsTest::testInvalidCommandShapes()
 {
@@ -311,7 +311,7 @@ void FeriaOperationsTest::testInvalidCommandShapes()
     const QVariantMap identity = m_store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    QVERIFY(!ops.beginOperation({}, QStringLiteral("webview2"),
+    QVERIFY(!ops.beginOperation({}, QStringLiteral("qtwebengine"),
                                 QStringLiteral("navigate"))
                  .value(QStringLiteral("admitted")).toBool());
     QVERIFY(!ops.beginOperation(identity, QString(),
@@ -320,7 +320,7 @@ void FeriaOperationsTest::testInvalidCommandShapes()
     QVERIFY(!ops.beginOperation(identity, QStringLiteral("gecko"),
                                 QStringLiteral("navigate"))
                  .value(QStringLiteral("admitted")).toBool());
-    QVERIFY(!ops.beginOperation(identity, QStringLiteral("webview2"),
+    QVERIFY(!ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                 QStringLiteral("adopt"))
                  .value(QStringLiteral("admitted")).toBool());
     QVERIFY(!ops.settleOperation(identity, QStringLiteral("op-unknown"),
@@ -335,7 +335,7 @@ void FeriaOperationsTest::testNavigationOwnCommitIsNotInvalidation()
     const QVariantMap identity = m_store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString op = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QString op = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                           QStringLiteral("navigate"))
                            .value(QStringLiteral("operationId")).toString();
     // The navigation's own commit advances the document generation; its
@@ -377,13 +377,13 @@ void FeriaOperationsTest::testPendingCloseSurvivesRetention()
     const QVariantMap identity = m_store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString close = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QString close = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                              QStringLiteral("request-close"))
                               .value(QStringLiteral("operationId")).toString();
     // Completed-history retention must never evict live ownership: after 256
     // settled navigation operations the pending close still settles.
     for (int i = 0; i < 256; ++i) {
-        const QString nav = ops.beginOperation(identity, QStringLiteral("webview2"),
+        const QString nav = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                                QStringLiteral("reload"))
                                 .value(QStringLiteral("operationId")).toString();
         QVERIFY(!nav.isEmpty());
@@ -407,7 +407,7 @@ void FeriaOperationsTest::testRetiredOperationCannotAnswerConsent()
     const QVariantMap identity = m_store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString op = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QString op = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                           QStringLiteral("request-close"))
                            .value(QStringLiteral("operationId")).toString();
     const QString request = ops.openRequest(op, identity, QStringLiteral("app-close"), {})
@@ -433,7 +433,7 @@ void FeriaOperationsTest::testRequestForForeignOperationRefused()
     const QVariantMap identityB = m_store.browserIdentity(b);
     FeriaBrowserOperations ops;
     ops.setStore(&m_store);
-    const QString opA = ops.beginOperation(identityA, QStringLiteral("webview2"),
+    const QString opA = ops.beginOperation(identityA, QStringLiteral("qtwebengine"),
                                            QStringLiteral("request-close"))
                             .value(QStringLiteral("operationId")).toString();
     QVERIFY(!opA.isEmpty());
@@ -441,7 +441,7 @@ void FeriaOperationsTest::testRequestForForeignOperationRefused()
     QVERIFY(!ops.openRequest(opA, identityB, QStringLiteral("app-close"), {})
                  .value(QStringLiteral("opened")).toBool());
     // A non-close operation cannot carry an app-close request.
-    const QString nav = ops.beginOperation(identityA, QStringLiteral("webview2"),
+    const QString nav = ops.beginOperation(identityA, QStringLiteral("qtwebengine"),
                                            QStringLiteral("navigate"))
                             .value(QStringLiteral("operationId")).toString();
     QVERIFY(!ops.openRequest(nav, identityA, QStringLiteral("app-close"), {})
@@ -464,7 +464,7 @@ static int runNegativeControl()
     const QVariantMap identity = store.browserIdentity(id);
     FeriaBrowserOperations ops;
     ops.setStore(&store);
-    const QString op = ops.beginOperation(identity, QStringLiteral("webview2"),
+    const QString op = ops.beginOperation(identity, QStringLiteral("qtwebengine"),
                                           QStringLiteral("request-close"))
                            .value(QStringLiteral("operationId")).toString();
     ops.settleOperation(identity, op, QStringLiteral("cancelled"),

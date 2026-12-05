@@ -25,8 +25,7 @@ Window {
         ++index
         if (index >= smokeUrls.length) { browserReporter.finish(); return }
         deadline.restart()
-        browser.setSource(smokeEngine === "webview2"
-            ? "../../qml/feria/FeriaWebView2.qml" : "../../qml/feria/FeriaQtWebEngine.qml", {
+        browser.setSource("../../qml/feria/FeriaQtWebEngine.qml", {
             sourceUrl: smokeUrls[index], profilePath: smokeProfileRoot,
             resumePosition: String(smokeUrls[index]).indexOf("/fixture/media") >= 0 ? 10 : 0
         })
@@ -68,8 +67,7 @@ Window {
             var result = window.results[window.results.length - 1]
             if (String(smokeUrls[window.index]).indexOf("/fixture/") >= 0 && result.success) {
                 var script = "Boolean(document.body.dataset.passed === 'true')"
-                if (smokeEngine === "webview2") browser.item.executeScript("fixture-check", script)
-                else browser.item.runJavaScript(script, function(passed) {
+                browser.item.runJavaScript(script, function(passed) {
                     if (passed === true) window.finishOne(true, result.location)
                     else browser.item.runJavaScript("({detail:document.body.dataset.detail || '',stage:document.body.dataset.stage || ''})", function(status) {
                         window.fixtureStatus(status)
@@ -78,25 +76,13 @@ Window {
             } else window.finishOne(result.success, result.location)
         }
     }
-    Connections {
-        target: smokeEngine === "webview2" ? browser.item : null
-        function onScriptResult(label, jsonResult) {
-            if (label === "fixture-check") {
-                if (jsonResult === "true") window.finishOne(true,"DOM, redirect, cookie or popup check")
-                else browser.item.executeScript("fixture-stage","({detail:document.body.dataset.detail || '',stage:document.body.dataset.stage || ''})")
-            }
-            else if (label === "fixture-stage") window.fixtureStatus(JSON.parse(jsonResult))
-            else if (label === "timeout-inspect") window.finishOne(false, "Timeout: " + jsonResult)
-        }
-    }
     Timer {
         id: deadline
         interval: 30000
         onTriggered: {
             var script = "JSON.stringify({url:location.href,title:document.title,state:document.readyState,text:document.body?document.body.innerText.slice(0,200):''})"
             if (!browser.item) { window.finishOne(false, "Browser did not initialize"); return }
-            if (smokeEngine === "webview2") browser.item.executeScript("timeout-inspect", script)
-            else browser.item.runJavaScript(script, function(result) { window.finishOne(false, "Timeout: " + result) })
+            browser.item.runJavaScript(script, function(result) { window.finishOne(false, "Timeout: " + result) })
             inspectionDeadline.restart()
         }
     }

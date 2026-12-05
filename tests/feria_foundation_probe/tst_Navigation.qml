@@ -180,25 +180,20 @@ Item {
                 && deck.entries[b].browser.title === "Fixture /home" }, 15000)
             compare(String(deck.entries[b].browser.url), FixtureUrl + "/home")
         }
-        function test_explicitlyUnavailableEngineBlocksVisibly() {
-            // In this Qt-only harness the WebView2 module is not registered:
-            // an explicit webview2 request must block the space visibly with
-            // no browser allocated and no silent Qt fallback. The descriptor
-            // and its engine partition survive for a capable build.
+        function test_retiredWebView2EngineOpensInQt() {
+            // Qt WebEngine is Feria's only engine. A space saved under the
+            // retired "webview2" engine opens in Qt WebEngine silently.
             var id = Sessions.openBrowser({providerId: "mangaplus", providerName: "Reading",
                 url: FixtureUrl + "/plain", startUrl: FixtureUrl + "/plain",
                 engineId: "webview2", mode: "read"}, true, false, true)
             verify(id.length > 0)
             var entry = deck.entries[id]
             tryVerify(function() { return entry !== undefined }, 5000)
-            verify(entry.engineBlocked)
-            verify(!entry.usesWebView2)
-            verify(!entry.browser, "No engine may be allocated for a blocked request")
-            verify(entry.errorText.length > 0, "The blocked state must be visible")
-            compare(String(Sessions.get(id).target.engineId), "webview2",
-                    "The explicit engine descriptor is preserved")
-            verify(!deck.newSpace(id, false, true),
-                   "New spaces from a blocked space must not allocate either")
+            tryVerify(function() { return entry.browser && entry.browser.title === "Fixture /plain" }, 15000)
+            compare(entry.errorText, "")
+            var other = deck.newSpace(id, false, true)
+            verify(other.length > 0, "New spaces from a retired-engine space allocate normally")
+            Sessions.close(other)
             Sessions.close(id)
         }
         function test_captureRealEngine() {

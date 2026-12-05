@@ -176,10 +176,10 @@ def main():
         result = subprocess.run([str(executable), str(Path(__file__).with_name('FeriaSeeAllSmoke.qml').resolve()),
             'navigation', str(urls), str(root / 'see-all')], timeout=35, env=environment)
         failures += result.returncode != 0
-        for engine in ['webview2', 'qtwebengine']:
+        for engine in ['qtwebengine']:
             urls.write_text(json.dumps([base + 'slow']), encoding='utf-8')
             print(f'Testing {engine}: website navigation controls in the host Options area', flush=True)
-            # Own profile root: this smoke records activity and switches engines,
+            # Own profile root: this smoke records activity,
             # which must not leak into the account/reading sections' shared state.
             result = subprocess.run([str(executable), str(Path(__file__).with_name('FeriaBrowserNavSmoke.qml').resolve()),
                 engine, str(urls), str(root / 'nav-profiles')], timeout=120, env=environment)
@@ -221,20 +221,19 @@ def main():
                 result = subprocess.run([str(executable), str(Path(__file__).with_name(qml).resolve()),
                     engine, str(urls), str(root / 'profiles')], timeout=90, env=environment)
                 failures += result.returncode != 0
-        # The account centre clears both engines in one operation. Separate
-        # single-engine tests cannot catch a broken Loader handover.
-        for engine in ['webview2', 'qtwebengine']:
+        # The account centre's cleanup must also run after a fresh session set.
+        for engine in ['qtwebengine']:
             urls.write_text(json.dumps([base + 'session-set', other + 'session-set']), encoding='utf-8')
             result = subprocess.run([str(executable), str(Path(__file__).with_name('BrowserSmoke.qml').resolve()),
                 engine, str(urls), str(root / 'profiles')], timeout=90, env=environment)
             failures += result.returncode != 0
         urls.write_text(json.dumps([f'http://127.0.0.1:{fixture.server_port}', 'https://netflix.com',
                                    'https://www.netflix.com']), encoding='utf-8')
-        print('Testing combined WebView2 and QtWebEngine sign-out, including HTTPS origin cleanup', flush=True)
+        print('Testing account-centre sign-out, including HTTPS origin cleanup', flush=True)
         result = subprocess.run([str(executable), str(Path(__file__).with_name('FeriaSignOutSmoke.qml').resolve()),
-            'both', str(urls), str(root / 'profiles')], timeout=90, env=environment)
+            'qtwebengine', str(urls), str(root / 'profiles')], timeout=90, env=environment)
         failures += result.returncode != 0
-        for engine in ['webview2', 'qtwebengine']:
+        for engine in ['qtwebengine']:
             urls.write_text(json.dumps([base + 'session-cleared' + ('?qt-cleanup' if engine == 'qtwebengine' else ''),
                                        other + 'session-kept']), encoding='utf-8')
             result = subprocess.run([str(executable), str(Path(__file__).with_name('BrowserSmoke.qml').resolve()),

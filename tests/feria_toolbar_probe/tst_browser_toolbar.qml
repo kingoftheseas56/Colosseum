@@ -27,10 +27,9 @@ Item {
         function initTestCase() {
             host = find(feria, "feriaBrowserHost")
             verify(host !== null)
-            host.enginePreferences = ({})
             feria.viewState = "home"
             feria.openHost("mangaplus", "", "home", feriaBrowserTestBaseUrl + "page?a")
-            compare(host.engine, "qtwebengine", "QtWebEngine is the default for new provider sessions")
+            compare(host.engine, "qtwebengine", "Qt WebEngine is the only engine")
             tryVerify(function() {
                 browser = find(feria, "feriaBrowserLoader").item
                 return browser && browser.ready && host.loadSucceeded && !host.pageLoading

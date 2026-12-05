@@ -540,11 +540,7 @@ bool FeriaBrowserRuntime::closeWithoutEngine(const QVariantMap &identity)
     // that says exactly that.
     FeriaBrowserOperations *ledger = operations();
     if (!ledger) return false;
-    const QString spaceId = identity.value(QStringLiteral("spaceId")).toString();
-    QString engine = canonicalRecord(spaceId).value(QStringLiteral("target")).toMap()
-        .value(QStringLiteral("engineId")).toString();
-    if (engine != QStringLiteral("webview2")) engine = QStringLiteral("qtwebengine");
-    const QVariantMap admitted = ledger->beginOperation(identity, engine,
+    const QVariantMap admitted = ledger->beginOperation(identity, QStringLiteral("qtwebengine"),
                                                         QStringLiteral("request-close"));
     if (!admitted.value(QStringLiteral("admitted")).toBool()) return false;
     const QVariantMap settled = ledger->settleOperation(identity,

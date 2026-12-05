@@ -10,7 +10,7 @@ Window {
         active: false
         sourceComponent: FeriaSessionCleaner {
             profilePath: smokeProfileRoot
-            engines: smokeEngine === "both" ? ["webview2", "qtwebengine"] : [smokeEngine]
+            engines: ["qtwebengine"]
             domains: ["127.0.0.1"]
             origins: smokeUrls
             onFinished: function(success) {

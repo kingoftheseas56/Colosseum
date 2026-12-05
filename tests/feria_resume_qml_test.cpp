@@ -17,7 +17,6 @@ public slots:
     void qmlEngineAvailable(QQmlEngine *engine) {
         if (!m_temp.isValid()) qFatal("Cannot create isolated Feria test storage");
         m_policy.setStorageRoot(m_temp.filePath("browser"));
-        FeriaBrowserPolicy::registerTypes();
         engine->rootContext()->setContextProperty("FeriaBrowserPolicy", &m_policy);
         m_store.setStoragePath(m_temp.filePath("account.json"));
         engine->rootContext()->setContextProperty("feriaTestStore", &m_store);

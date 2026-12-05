@@ -82,7 +82,6 @@ Item {
         var origin = browserLoader.mapToItem(null, 0, 0)
         return Qt.rect(origin.x, origin.y, browserLoader.width, browserLoader.height)
     }
-    function preferredEngine(provider) { return enginePreferences[provider] || "qtwebengine" }
     function applyRetainedOptions() {
         if (!retained || !browserItem) return
         browserItem.appLayout = appOptions.layout !== false
@@ -105,8 +104,6 @@ Item {
         function onActiveErrorChanged() { root.syncRetainedState() }
     }
     readonly property real u: controller.unit
-    property string engineOverride: ""
-    property var enginePreferences: ({})
     property var appPreferences: ({})
     property bool optionsOpen: false
     readonly property var appOptions: appPreferences[controller.hostApp] || ({layout:true,keyboard:true})
@@ -122,15 +119,13 @@ Item {
         optionsOpen = false
         navigationBar.hideAddress()
         if (!root.browserItem) return
-        if (root.engine === "webview2") root.browserItem.focusWebView()
-        else root.browserItem.forceActiveFocus()
+        root.browserItem.forceActiveFocus()
     }
     function showOptions() {
         if (fullScreenActive) return
         navigationBar.hideAddress()
         if (root.pageTools) root.pageTools.closeFind(false)
         optionsOpen = true
-        if (root.browserItem && engine === "webview2") root.browserItem.focusAppControls()
         Qt.callLater(function() { appHomeButton.forceActiveFocus() })
     }
     function findFromOptions() {
@@ -185,8 +180,7 @@ Item {
             && controller.browserDeck.restoreSession(controller.hostSessionId)) return
         if (!root.browserItem) return
         var script = "if(document.fullscreenElement) document.exitFullscreen()"
-        if (engine === "webview2") root.browserItem.executeScript("fullscreen-exit",script)
-        else root.browserItem.runJavaScript(script)
+        root.browserItem.runJavaScript(script)
     }
     function appHome() {
         var provider = Data.P[controller.hostApp]
@@ -200,8 +194,8 @@ Item {
             focusApp()
         }
     }
-    readonly property string engine: engineOverride || enginePreferences[controller.hostApp]
-        || "qtwebengine"
+    // Qt WebEngine is Feria's only engine (2026-12-06).
+    readonly property string engine: "qtwebengine"
     property string currentUrl: controller.hostUrl
     property bool loading: false
     property bool loadSucceeded: false
@@ -232,50 +226,17 @@ Item {
     Settings {
         id: preferences
         category: "FeriaBrowser"
-        property string enginesJson: "{}"
         property string appsJson: "{}"
     }
     Component.onCompleted: {
-        try { enginePreferences = JSON.parse(preferences.enginesJson) } catch (e) { enginePreferences = ({}) }
         try { appPreferences = JSON.parse(preferences.appsJson) } catch (e) { appPreferences = ({}) }
     }
     onVisibleChanged: if (visible) {
-        engineOverride = ""
         currentUrl = controller.hostUrl
         errorText = ""
         loadSucceeded = false
         optionsOpen = false
         syncRetainedState()
-    }
-    function tryOtherBrowser() {
-        if (!FeriaBrowserPolicy.webView2Available) return
-        var resume = controller.continueItems.find(function(item) { return item.url === root.currentUrl })
-        controller.hostResumePosition = resume && resume.kind !== "book" ? resume.position : 0
-        controller.hostResumeLocator = resume ? resume.locator || null : null
-        var next = engine === "webview2" ? "qtwebengine" : "webview2"
-        var values = JSON.parse(JSON.stringify(enginePreferences))
-        values[controller.hostApp] = next
-        enginePreferences = values
-        preferences.enginesJson = JSON.stringify(values)
-        engineOverride = next
-        if (retained) {
-            // Keep the existing compatibility route. WebView2 remains a single
-            // legacy host; its native retention semantics are outside this slice.
-            var url = currentUrl
-            var provider = controller.hostApp
-            var title = controller.hostTitle
-            var mode = controller.hostMode
-            var position = controller.hostResumePosition
-            var locator = controller.hostResumeLocator
-            controller.browserParkRequested(true)
-            var epoch = controller.navigationEpoch
-            Qt.callLater(function() {
-                if (controller.navigationEpoch !== epoch || !controller.lifecycleActive) return
-                controller.openHost(provider, title, mode, url, position, locator)
-            })
-        }
-        errorText = ""
-        loadSucceeded = false
     }
     component BrowserAction: AccountUi.AccountButton {
         implicitWidth: Math.max(42, contentItem.implicitWidth + 28)
@@ -436,13 +397,6 @@ Item {
                     text: "Arrow navigation: " + (root.appOptions.keyboard !== false ? "On" : "Off")
                     Accessible.checkable: true; Accessible.checked: root.appOptions.keyboard !== false
                     onClicked: root.setAppOption("keyboard", root.appOptions.keyboard === false)
-                }
-                BrowserAction {
-                    objectName: "feriaBrowserSwitch"
-                    Layout.fillWidth: true
-                    visible: FeriaBrowserPolicy.webView2Available
-                    text: "Compatibility mode"
-                    onClicked: { root.tryOtherBrowser(); root.optionsOpen = false }
                 }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: root.controller.ink; opacity: 0.12; visible: root.pageTools !== null && !optionsPanel.siteControlsView }
@@ -605,15 +559,11 @@ Item {
         anchors { left: parent.left; right: parent.right; top: strip.bottom; bottom: parent.bottom }
         active: !root.retained && root.visible && controller.lifecycleActive && controller.hostUrl.length > 0 && FeriaBrowserPolicy.storageRoot.length > 0
         onActiveChanged: if (active) loadBrowser()
-        Connections {
-            target: root
-            function onEngineChanged() { if (browserLoader.active) browserLoader.loadBrowser() }
-        }
         function loadBrowser() {
             controller.beginHostVisit()
             root.loading = true
             root.errorText = ""
-            setSource(root.engine === "webview2" ? "FeriaWebView2.qml" : "FeriaQtWebEngine.qml", {
+            setSource("FeriaQtWebEngine.qml", {
                 sourceUrl: root.currentUrl || controller.hostUrl,
                 profilePath: FeriaBrowserPolicy.storageRoot,
                 providerId:controller.hostApp,
@@ -631,7 +581,6 @@ Item {
         onStatusChanged: if (status === Loader.Error) {
             root.loading = false
             root.errorText = "The browser could not start."
-            if (root.engine === "webview2") Qt.callLater(function() { root.engineOverride = "qtwebengine" })
         }
     }
     Connections {
@@ -658,15 +607,12 @@ Item {
             root.currentUrl = location
             root.loading = false
             root.loadSucceeded = success
-            root.errorText = success ? "" : (FeriaBrowserPolicy.webView2Available
-                ? "Could not open the app. Reload or try compatibility mode in Options."
-                : "Could not open the app. Try Reload.")
+            root.errorText = success ? "" : "Could not open the app. Try Reload."
             controller.providerWebViewReady = success
         }
         function onFailed(reason) {
             root.loading = false
             root.errorText = "The browser could not start."
-            if (root.engine === "webview2") Qt.callLater(function() { root.engineOverride = "qtwebengine" })
         }
         function onExitRequested() { Qt.callLater(function() { controller.back() }) }
         function onOptionsRequested() { Qt.callLater(function() { root.showOptions() }) }

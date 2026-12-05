@@ -600,11 +600,11 @@ private:
         for (const QString &key : {QStringLiteral("providerId"), QStringLiteral("providerName"),
                                   QStringLiteral("mode"), QStringLiteral("logo")})
             if (target.contains(key)) result.insert(key, target.value(key).toString().left(2048));
-        // Admitted engine preference survives reopening so a saved space never
-        // reopens in a different engine partition by accident (contract v1).
+        // Qt WebEngine is the only engine. Spaces saved under the retired
+        // "webview2" engine reopen in Qt WebEngine silently.
         const QString engineId = target.value(QStringLiteral("engineId")).toString();
         if (engineId == QStringLiteral("qtwebengine") || engineId == QStringLiteral("webview2"))
-            result.insert(QStringLiteral("engineId"), engineId);
+            result.insert(QStringLiteral("engineId"), QStringLiteral("qtwebengine"));
         const auto restoreId = target.value(QStringLiteral("restoreId"));
         if (restoreId.metaType().id() == QMetaType::QString && !restoreId.toString().isEmpty()
             && restoreId.toString().size() <= 100) result.insert(QStringLiteral("restoreId"), restoreId);

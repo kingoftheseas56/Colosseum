@@ -6,7 +6,7 @@ Item {
     required property string profilePath
     required property var domains
     required property var origins
-    property var engines: FeriaBrowserPolicy.webView2Available ? ["webview2", "qtwebengine"] : ["qtwebengine"]
+    property var engines: ["qtwebengine"]
     signal finished(bool success)
     property int engineIndex: 0
     property int cookieRequest: -1
@@ -20,7 +20,6 @@ Item {
     width: 1; height: 1
     // A QtWebEngine view can outlive the cleanup result: script callbacks
     // must drain before Loader destroys the QML context that owns them.
-    // WebView2 exposes no drain protocol and keeps its existing teardown.
     function releaseBrowser(next) {
         releaseAfter = next
         if (releasing) return
@@ -63,7 +62,7 @@ Item {
         // Do not replace the engine until its old view has drained.
         releaseBrowser(function() {
             if (root.done) return
-            browser.setSource(engines[engineIndex] === "webview2" ? "FeriaWebView2.qml" : "FeriaQtWebEngine.qml", {
+            browser.setSource("FeriaQtWebEngine.qml", {
                 sourceUrl: "about:blank", profilePath: profilePath, observationEnabled: false, suppressed: true
             })
             if (!root.done) browser.active = true

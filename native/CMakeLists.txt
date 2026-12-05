@@ -1253,23 +1253,14 @@ target_link_libraries(colosseum PRIVATE colosseum_home_servers colosseum_account
 if(NOT ANDROID)
     # Desktop-only links: the Android Qt kit ships no WebEngine/MpvQt. MediaAdmissionProbe
     # links libmpv directly, not via MpvQt (Slice 8); Feria (Portico/WebEngineQuick) is
-    # desktop-only too, so its target and WebView2 loader stay off the Android graph.
+    # desktop-only too, so its target stays off the Android graph. Qt WebEngine is
+    # Feria's only engine (Hemanth, 2026-12-06: "webview2 goes, qtwebengine only").
     target_link_libraries(colosseum PRIVATE MpvQt::MpvQt
         Qt6::WebEngineQuick Qt6::WebChannel
         ${Libmpv_LIBRARIES})
 
-    if(WIN32)
-        find_package(unofficial-webview2 CONFIG QUIET)
-    endif()
     add_subdirectory(feria)
     target_link_libraries(colosseum PRIVATE feria_discovery)
-    if(TARGET unofficial::webview2::webview2)
-        add_custom_command(TARGET colosseum POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:unofficial::webview2::webview2>"
-                "$<TARGET_FILE_DIR:colosseum>/WebView2Loader.dll"
-            VERBATIM)
-    endif()
 endif()
 # Function 0001 bootstrap contract: bind the native executable to the exact QML
 # tree present when it was built. Normal startup refuses a live QML tree whose

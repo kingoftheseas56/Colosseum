@@ -16,12 +16,10 @@ TestCase {
         deliverResult(gate.poll(), frame)
     }
     function deliverResult(label, frame) {
-        if (browser.objectName === "feriaWebView2") browser.scriptResult(label, JSON.stringify(frame))
-        else browser.receiveMediaResult(label, frame)
+        browser.receiveMediaResult(label, frame)
     }
     function test_pending_restore_data() {
-        return [{tag:"QtWebEngine",file:"FeriaQtWebEngine.qml"},
-                {tag:"WebView2",file:"FeriaWebView2.qml"}]
+        return [{tag:"QtWebEngine",file:"FeriaQtWebEngine.qml"}]
     }
     function test_pending_restore(row) {
         var sample={href:"https://music.youtube.com/watch?v=abcdefghijk",title:"Track",kind:"audio",

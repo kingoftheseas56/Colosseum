@@ -281,28 +281,6 @@ Item {
             compare(runtime.phase(a), "absent")
         }
 
-        function test_failedCreationIsClosableAndLeavesNoOrphan() {
-            verify(!FeriaBrowserPolicy.webView2Available, "This fixture build has no WebView2 adapter")
-            // An engine this build cannot provide: the space exists canonically
-            // but no engine view is ever created for it.
-            var blocked = deck.open(descriptor("/a", {engineId: "webview2"}), true, false, true)
-            verify(blocked.length > 0)
-            compare(deck.browserForSession(blocked), null)
-            compare(runtime.phase(blocked), "failed")
-            compare(runtime.instance(blocked).reason, "engine-unavailable")
-            verify(deck.entries[blocked].errorText.length > 0)
-            verify(!deck.back(blocked))
-            verify(!deck.recover(blocked), "The engine is still unavailable")
-            compare(FeriaBrowserPolicy.runtimeViewCount, 0)
-
-            verify(deck.closeTab(blocked))
-            compare(Sessions.get(blocked).id, undefined)
-            tryVerify(function() { return !deck.entries[blocked] }, 5000)
-            compare(runtime.phase(blocked), "absent")
-            compare(Sessions.browsers().length, 0)
-            verify(outcomes().indexOf("request-close:succeeded") >= 0)
-        }
-
         function test_rendererLossKeepsIdentityWithNewEngineGeneration() {
             var a = open("/a"), page = deck.browserForSession(a)
             var lease = runtime.lease(a), generation = runtime.instance(a).engineGeneration

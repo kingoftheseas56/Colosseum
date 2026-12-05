@@ -27,9 +27,7 @@ Window {
         FeriaAccount.clearHistory()
         var host = find(feria, "feriaBrowserHost")
         if (!host) { finish(false, "Browser host missing"); return }
-        host.enginePreferences = {youtube:smokeEngine}
         feria.openHost("youtube", "", "resume", smokeUrls[0], 10)
-        Qt.callLater(function() { host.engineOverride = smokeEngine })
         deadline.start()
     }
     Connections {

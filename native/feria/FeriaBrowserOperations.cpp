@@ -206,8 +206,7 @@ QVariantMap FeriaBrowserOperations::beginOperation(const QVariantMap &identity,
                        {QStringLiteral("operationId"), QString()},
                        {QStringLiteral("reason"), QString()}};
     const bool validShape = !identity.isEmpty() && !engineId.isEmpty()
-        && (engineId == QStringLiteral("qtwebengine")
-            || engineId == QStringLiteral("webview2"))
+        && engineId == QStringLiteral("qtwebengine")
         && kKinds.contains(kind);
     if (!validShape) {
         result.insert(QStringLiteral("reason"), QStringLiteral("invalid-command"));

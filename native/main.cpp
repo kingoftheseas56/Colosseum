@@ -2507,7 +2507,6 @@ int main(int argc, char *argv[]) {
     // stalls without adding work to every event delivery.
     app.setStallContext(QStringLiteral("startup"), QStringLiteral("qml-load"));
 #if !defined(Q_OS_ANDROID)
-    FeriaBrowserPolicy::registerTypes();
     engine.rootContext()->setContextProperty(QStringLiteral("FeriaBrowserPolicy"), static_cast<QObject *>(nullptr));
     engine.rootContext()->setContextProperty(QStringLiteral("FeriaAccount"), static_cast<QObject *>(nullptr));
     std::unique_ptr<PorticoComposition> feriaDiscovery;

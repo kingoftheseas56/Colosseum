@@ -61,8 +61,7 @@ Window {
     // Website navigation through real in-page links — the main user path.
     function navigate(url) {
         var script = "var a=document.createElement('a');a.href='" + url + "';a.click()"
-        if (smokeEngine === "webview2") item.executeScript("nav-smoke", script)
-        else item.runJavaScript(script)
+        item.runJavaScript(script)
     }
     FeriaWorld { id: feria; anchors.fill: parent; lifecycleActive: true }
     Timer { id: deadline; interval: 90000; running: true; onTriggered: { window.check(false, "Navigation controls timed out at phase " + window.phase + (window.item ? " " + window.state() : "")); window.finish() } }
@@ -76,9 +75,7 @@ Window {
                 var first = String(smokeUrls[0])
                 window.base = first.substring(0, first.lastIndexOf("/fixture/") + 9)
                 window.other = window.base.replace("127.0.0.1", "localhost")
-                // Becoming visible clears engineOverride, so pin the engine after openHost.
                 feria.openHost("youtube", "", "home", first)
-                host.engineOverride = smokeEngine
                 host.showOptions()
                 window.back = window.find(feria, "feriaBrowserBack")
                 window.forward = window.find(feria, "feriaBrowserForward")
@@ -169,11 +166,8 @@ Window {
                 // image still loads: Stop must remain available until the
                 // navigation itself ends.
                 if (!host.pageLoading) return
-                if (smokeEngine === "webview2" && !host.loadSucceeded) return
                 if (!window.check(host.pageLoading && track.visible && reloadButton.text === "Stop",
                                   "Stop and the load indicator outlive document readiness " + window.state())) return
-                if (!window.check(smokeEngine !== "webview2" || host.loadSucceeded,
-                                  "WebView2 completes the document early while subresources still load")) return
                 reloadButton.clicked()
                 window.phase = 13
             } else if (window.phase === 13) {
@@ -254,16 +248,8 @@ Window {
                 window.phase = 25
             } else if (window.phase === 25) {
                 if (!grace("p25", settled("?f"))) return
-                window.find(feria, "feriaBrowserSwitch").clicked()
-                window.phase = 26
-            } else if (window.phase === 26) {
-                var fresh = loader.item
-                if (!grace("p26", fresh && fresh !== item && fresh.ready && host.loadSucceeded && !host.pageLoading && !fresh.navCanGoBack)) return
-                var swapped = smokeEngine === "webview2" ? "qtwebengine" : "webview2"
-                if (!window.check(host.engine === swapped, "Compatibility mode switches the engine")) return
-                if (!window.check(!fresh.navCanGoBack && !back.enabled,
-                                  "A recreated engine starts with empty history state")) return
-                window.item = fresh
+                if (!window.check(!window.find(feria, "feriaBrowserSwitch"),
+                                  "Qt WebEngine is the only engine: no compatibility switch")) return
                 host.showOptions()
                 window.find(feria, "feriaAppHome").clicked()
                 window.phase = 27

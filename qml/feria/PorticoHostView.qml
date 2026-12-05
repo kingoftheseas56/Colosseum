@@ -74,7 +74,7 @@ Item {
         }
         Text {
             width: parent.width
-            text: "The provider's own page renders here in the production WebView2 host."
+            text: "The provider's own page renders here in the Qt WebEngine host."
             color: controller.slate
             font.family: "Segoe UI"
             font.pixelSize: 0.95 * u
