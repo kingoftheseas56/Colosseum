@@ -193,9 +193,19 @@ Item {
     function reload(id) { return command(id, "reload") }
     function activate(id) { return command(id, "activate") }
     function recover(id) { return command(id, "recover") }
-    function open(descriptor, fresh, navigate, activate) {
-        return String(runtime.open(descriptor, {fresh: !!fresh, navigate: !!navigate,
+    FeriaSiteOpenTiming {
+        id: siteTiming
+        diary: typeof RuntimeDiary !== "undefined" ? RuntimeDiary : null
+        browser: deck.activeEntry && deck.activeEntry.sessionId === siteTiming.sessionId
+            ? deck.activeBrowser : null
+    }
+    function open(descriptor, fresh, navigate, activate, siteClickMs) {
+        const measuring = siteClickMs >= 0 && siteTiming.begin(descriptor.providerId, siteClickMs)
+        const existingIds = measuring ? Object.keys(entries) : []
+        const id = String(runtime.open(descriptor, {fresh: !!fresh, navigate: !!navigate,
             activate: activate !== false}).spaceId || "")
+        if (measuring) siteTiming.opened(id, existingIds.indexOf(id) >= 0)
+        return id
     }
     // Engine adapter entry point, invoked only by the runtime.
     function runBrowserCommand(request) {

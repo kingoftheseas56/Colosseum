@@ -2475,8 +2475,8 @@ int main(int argc, char *argv[]) {
         || qEnvironmentVariableIntValue("COLOSSEUM_DEV_DOCK_CAMERA") == 1;
     engine.rootContext()->setContextProperty(QStringLiteral("DockScreenshot"),
         new DockScreenshot(showDockCameraByDefault, &app));
-    engine.rootContext()->setContextProperty(QStringLiteral("DockVideoRecorder"),
-        new DockVideoRecorder(&app));
+    auto *dockVideoRecorder = new DockVideoRecorder(&app);
+    engine.rootContext()->setContextProperty(QStringLiteral("DockVideoRecorder"), dockVideoRecorder);
 #endif
     // KeyboardSpatialNavigator's focus seams walk the whole item tree and re-run on every
     // child/focus/geometry change; only an automation session driving the app reads them.
@@ -2497,6 +2497,14 @@ int main(int argc, char *argv[]) {
     auto *runtimeDiary = new RuntimeCaptureObserver(&app);
     app.installEventFilter(runtimeDiary);
     engine.rootContext()->setContextProperty(QStringLiteral("RuntimeDiary"),runtimeDiary);
+#ifdef Q_OS_WIN
+    QObject::connect(dockVideoRecorder, &DockVideoRecorder::stateChanged, &app,
+                     [&app, dockVideoRecorder, runtimeDiary] {
+        const bool recording = dockVideoRecorder->recordsPerformance();
+        app.setCaptureStalls(recording);
+        runtimeDiary->setPerformanceRecording(recording);
+    });
+#endif
     GuiStallProbeBridge guiStallProbe(&app);
     engine.rootContext()->setContextProperty(QStringLiteral("GuiStallProbe"), &guiStallProbe);
     engine.rootContext()->setContextProperty(QStringLiteral("CatalogueTraceEnabled"),

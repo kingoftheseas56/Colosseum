@@ -25,6 +25,7 @@ public:
     bool showOnDock() const { return m_showOnDock; }
     void setShowOnDock(bool show);
     bool recording() const { return m_state == Recording; }
+    bool recordsPerformance() const { return recording() && m_mode == QLatin1String("bug"); }
     bool busy() const { return m_state != Idle; }
     QString lastCapturePath() const { return m_lastCapturePath; }
     Q_INVOKABLE void toggle(QQuickWindow *window, const QVariantMap &context = {});

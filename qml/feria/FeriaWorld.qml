@@ -14,7 +14,7 @@ Item {
     property string hostSessionId: ""
     property bool managedBrowserRoute: false
     readonly property rect browserViewport: hostView.viewportRect
-    signal browserOpenRequested(var descriptor, bool fresh, bool navigate)
+    signal browserOpenRequested(var descriptor, bool fresh, bool navigate, real siteClickMs)
     signal browserParkRequested(bool returnToFeria)
     signal browserCloseRequested(string sessionId)
     function activateBrowserRecord(record) {
@@ -631,6 +631,9 @@ Item {
         })
     }
     function openHost(pk,id,mode,url,position,locator,fresh) {
+        const measureSiteOpen = mode === "home" && !url && browserDeck
+            && typeof RuntimeDiary !== "undefined" && RuntimeDiary && RuntimeDiary.performanceRecording
+        const siteClickMs = measureSiteOpen ? RuntimeDiary.nowMs() : -1
         if (signingOutProvider) { setToast("Wait for sign-out to finish."); return }
         hostResumeLocator = locator || null
         hostResumePosition = position || 0
@@ -658,7 +661,7 @@ Item {
             visitContext: { title: title ? title.t : "", cover: title ? artUrl(title, false) : "" },
             logo: Qt.resolvedUrl(Data.glyphSource(pk)), url: destination, mode: providerMode(pk),
             titleId: id || "", launchMode: mode || "home", position: position || 0, locator: locator || null
-        }, fresh === true, !!url && fresh !== true)
+        }, fresh === true, !!url && fresh !== true, siteClickMs)
     }
     function beginHostVisit() {
         if (!accountStore) return

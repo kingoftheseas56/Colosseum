@@ -451,9 +451,10 @@ set_tests_properties(colosseum.qttest.capture_runner PROPERTIES
     ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1"
     TIMEOUT 120)
 
-# Startup qualification probe helpers: pure formatting/severity/context logic. The executable
-# stays deterministic and does not boot the application or open a real window.
-add_executable(tst_gui_responsiveness_probe auto/lanista/tst_gui_responsiveness_probe.cpp)
+# Exercise probe formatting and event capture in an offscreen application without a window.
+add_executable(tst_gui_responsiveness_probe
+    auto/lanista/tst_gui_responsiveness_probe.cpp
+    "${COLOSSEUM_NATIVE_DIR}/devtools/LanistaEventLog.cpp")
 target_include_directories(tst_gui_responsiveness_probe PRIVATE "${COLOSSEUM_NATIVE_DIR}")
 target_link_libraries(tst_gui_responsiveness_probe PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
 set_target_properties(tst_gui_responsiveness_probe PROPERTIES
@@ -467,7 +468,7 @@ add_test(NAME colosseum.qttest.gui_responsiveness_probe
          COMMAND tst_gui_responsiveness_probe)
 set_tests_properties(colosseum.qttest.gui_responsiveness_probe PROPERTIES
     LABELS "unit;qttest;lanista;responsiveness"
-    ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM=offscreen"
+    ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1;QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Gui>/../plugins"
     TIMEOUT 120)
 
 add_executable(tst_qml_smoothness_probes
@@ -6341,7 +6342,8 @@ if(TARGET Qt6::Quick AND TARGET Qt6::Qml)
     endif()
     add_test(NAME colosseum.qttest.runtime_capture_bundle COMMAND tst_runtime_capture_bundle)
     set_tests_properties(colosseum.qttest.runtime_capture_bundle PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Gui>/../plugins"
+        TIMEOUT 30)
 endif()
 
 find_package(Python3 QUIET COMPONENTS Interpreter)

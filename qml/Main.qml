@@ -3059,6 +3059,7 @@ Window {
         feriaLayer.open = true
         worldStack.current = ""
         currentSurface = "Feria"
+        setGuiStallContext("browser", "Feria")
         refreshWallpaper()
         taskbar.open = false
         Qt.callLater(win.restoreFeriaIfReady)
@@ -7322,8 +7323,8 @@ Window {
         onLoaded: {
             item.backdrop = wall
             item.sharedAccount = true
-            item.browserOpenRequested.connect(function(descriptor, fresh, navigate) {
-                var id = feriaSessionDeck.open(descriptor, fresh, navigate)
+            item.browserOpenRequested.connect(function(descriptor, fresh, navigate, siteClickMs) {
+                var id = feriaSessionDeck.open(descriptor, fresh, navigate, siteClickMs)
                 if (!id.length) { item.setToast("Browser session is unavailable for this profile."); return }
                 item.activateBrowserRecord(Sessions.get(id))
                 if (navigate) Qt.callLater(function() {
@@ -7392,8 +7393,8 @@ Window {
         readonly property var embeddedConsent: item ? item.embeddedConsent : false
         readonly property var embeddedDiagnostic: item ? item.embeddedDiagnostic : ""
         readonly property var entries: item ? item.entries : ({})
-        function open(descriptor, fresh, navigate) {
-            return item ? item.open(descriptor, fresh, navigate) : ""
+        function open(descriptor, fresh, navigate, siteClickMs) {
+            return item ? item.open(descriptor, fresh, navigate, true, siteClickMs) : ""
         }
         function closeTab(id) { if (item) item.closeTab(id) }
         function restoreSession(id) { if (item) item.restoreSession(id) }

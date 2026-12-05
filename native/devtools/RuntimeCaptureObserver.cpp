@@ -44,6 +44,18 @@ void RuntimeCaptureObserver::installMessageHandler() {
     static std::once_flag once;
     std::call_once(once,[] { previousHandler=qInstallMessageHandler(diaryMessage); });
 }
+void RuntimeCaptureObserver::setPerformanceRecording(bool recording)
+{
+    if (m_performanceRecording == recording) return;
+    m_performanceRecording = recording;
+    emit performanceRecordingChanged();
+}
+
+qint64 RuntimeCaptureObserver::nowMs() const
+{
+    return LanistaEventLog::diary().nowMs();
+}
+
 void RuntimeCaptureObserver::record(const QString &kind, const QVariantMap &fields) {
     if (kind == QLatin1String("navigation")) {
         const QString world=fields.value(QStringLiteral("world")).toString();

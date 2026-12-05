@@ -1,4 +1,5 @@
 #include "../devtools/RuntimeCaptureBundle.h"
+#include "../devtools/LanistaEventLog.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -43,6 +44,27 @@ private slots:
             .entryList({QStringLiteral(".capture-*")},QDir::Dirs|QDir::Hidden|QDir::NoDotAndDotDot);
         QVERIFY(temporary.isEmpty());
     }
+    void bugDiaryExportsSiteOpenTiming() {
+        auto &diary = LanistaEventLog::diary();
+        diary.record(QStringLiteral("feriaSiteOpen"), {
+            {QStringLiteral("provider"), QStringLiteral("youtube")},
+            {QStringLiteral("action"), QStringLiteral("browser-ready")},
+            {QStringLiteral("attemptId"), 17},
+            {QStringLiteral("startMs"), 1000},
+            {QStringLiteral("durationMs"), 325},
+            {QStringLiteral("url"), QStringLiteral("https://example.invalid/private")}});
+        const auto metadata = RuntimeCaptureBundle::manifest(nullptr, {}, QStringLiteral("video"), QStringLiteral("bug"));
+        const auto events = metadata.value(QStringLiteral("diary")).toObject().value(QStringLiteral("events")).toArray();
+        QVERIFY(!events.isEmpty());
+        const auto event = events.last().toObject();
+        QCOMPARE(event.value(QStringLiteral("kind")).toString(), QStringLiteral("feriaSiteOpen"));
+        const auto fields = event.value(QStringLiteral("fields")).toObject();
+        QCOMPARE(fields.value(QStringLiteral("attemptId")).toInt(), 17);
+        QCOMPARE(fields.value(QStringLiteral("startMs")).toInt(), 1000);
+        QCOMPARE(fields.value(QStringLiteral("durationMs")).toInt(), 325);
+        QVERIFY(!fields.contains(QStringLiteral("url")));
+    }
+
     void marketingDoesNotExportDebugData() {
         QTemporaryDir folder; QVERIFY(folder.isValid());
         QImage image(200,120,QImage::Format_RGB32); image.fill(Qt::black);

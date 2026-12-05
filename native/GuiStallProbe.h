@@ -14,13 +14,15 @@
 // This says WHICH work. Every event delivered on the GUI thread is timed; anything over the
 // threshold is attributed to (event type, receiver class) and ranked at exit. No guessing.
 //
-// OFF unless COLOSSEUM_GUI_STALL_PROBE is set (value = threshold in ms, default 40). It is a
-// diagnostic, never a shipped code path: when the variable is absent notify() is a straight
-// passthrough to the base class.
+// COLOSSEUM_GUI_STALL_PROBE enables console diagnostics and controls the threshold in ms
+// (default 40). Bug recordings use the same measurement and put safe event details in the
+// capture diary. Outside those two cases notify() passes through to the base class.
 //
 //   set COLOSSEUM_GUI_STALL_PROBE=40   -> report every GUI event that blocks 40ms or longer
 //
 // Report goes to stderr on quit, as "GUI_STALL_PROBE ..." lines.
+
+#include "devtools/LanistaEventLog.h"
 
 #include <QGuiApplication>
 #include <QElapsedTimer>
@@ -29,6 +31,8 @@
 #include <QHash>
 #include <QString>
 #include <QMetaObject>
+#include <QMetaEnum>
+#include <atomic>
 #include <QNetworkReply>
 #include <QByteArray>
 #include <QThread>
@@ -80,11 +84,11 @@ public:
             qWarning().noquote() << Colosseum::Diagnostics::startupMilestoneLine(
                                         QStringLiteral("launch"), m_startupWall.elapsed());
         }
+        m_guiThread = QThread::currentThread();
         if (m_enabled) {
             bool ok = false;
             const int v = raw.toInt(&ok);
             m_thresholdMs = (ok && v > 0) ? v : 40;
-            m_guiThread = QThread::currentThread();
             m_wall.start();
             qWarning().noquote() << QStringLiteral("GUI_STALL_PROBE armed: reporting GUI-thread events >= %1 ms")
                                         .arg(m_thresholdMs);
@@ -113,15 +117,19 @@ public:
 
     void setStallContext(const QString &operation, const QString &surface)
     {
-        if (!m_enabled)
-            return;
         m_contextOperation = operation;
         m_contextSurface = surface;
     }
 
+    void setCaptureStalls(bool capture)
+    {
+        m_captureStalls.store(capture, std::memory_order_relaxed);
+    }
+
     bool notify(QObject *receiver, QEvent *event) override
     {
-        if (!m_enabled || QThread::currentThread() != m_guiThread)
+        const bool capture = m_captureStalls.load(std::memory_order_relaxed);
+        if ((!m_enabled && !capture) || QThread::currentThread() != m_guiThread)
             return QGuiApplication::notify(receiver, event);
 
         // Nested delivery would double-count the outer event in the TOTALS, so only the OUTERMOST
@@ -133,39 +141,49 @@ public:
         // all attributed to the dispatcher, which is true and useless.)
         if (m_depth > 0) {
             ++m_depth;
+            const auto type = event->type();
+            // DeferredDelete can destroy a receiver inside notify().
+            const QString cls = receiver ? QString::fromLatin1(receiver->metaObject()->className()) : QString();
+            const QString name = m_enabled && receiver ? receiver->objectName() : QString();
             QElapsedTimer inner;
             inner.start();
             const bool r = QGuiApplication::notify(receiver, event);
             const qint64 innerMs = inner.elapsed();
             --m_depth;
-            if (innerMs >= m_thresholdMs && receiver && receiver->metaObject()) {
-                const QString iname = receiver->objectName();
-                m_innerThisPass.push_back(
-                    QStringLiteral("%1ms %2|%3%4")
-                        .arg(innerMs)
-                        .arg(static_cast<int>(event->type()))
-                        .arg(QString::fromLatin1(receiver->metaObject()->className()),
-                             iname.isEmpty() ? QString() : QStringLiteral(" [") + iname + QLatin1Char(']')));
+            if (innerMs >= m_thresholdMs && !cls.isEmpty()) {
+                if (capture && innerMs > m_longestInnerMs) {
+                    m_longestInnerMs = innerMs;
+                    m_longestInnerType = type;
+                    m_longestInnerClass = cls;
+                }
+                if (m_enabled) {
+                    m_innerThisPass.push_back(
+                        QStringLiteral("%1ms %2|%3%4")
+                            .arg(innerMs)
+                            .arg(static_cast<int>(type))
+                            .arg(cls, name.isEmpty() ? QString() : QStringLiteral(" [") + name + QLatin1Char(']')));
+                }
             }
             return r;
         }
         ++m_depth;
         m_innerThisPass.clear();
+        m_longestInnerMs = 0;
 
         const int type = static_cast<int>(event->type());
         // Capture identity BEFORE delivery: a receiver may be deleteLater'd by its own handler.
         const QString cls = receiver && receiver->metaObject()
                                 ? QString::fromLatin1(receiver->metaObject()->className())
                                 : QStringLiteral("(null)");
-        const QString name = receiver ? receiver->objectName() : QString();
-        const QObject *owner = receiver ? receiver->parent() : nullptr;
+        const QString name = m_enabled && receiver ? receiver->objectName() : QString();
+        const QObject *owner = m_enabled && receiver ? receiver->parent() : nullptr;
         const QString ownerLabel = (cls == QLatin1String("QFutureWatcherBase") && owner && owner->metaObject())
                                        ? QStringLiteral(" parent=%1%2")
                                              .arg(QString::fromLatin1(owner->metaObject()->className()),
                                                   owner->objectName().isEmpty() ? QString()
                                                       : QStringLiteral("[") + owner->objectName() + QLatin1Char(']'))
                                        : QString();
-        const auto *networkReply = qobject_cast<const QNetworkReply *>(receiver);
+        const auto *networkReply = m_enabled ? qobject_cast<const QNetworkReply *>(receiver) : nullptr;
         const QString networkLabel = networkReply
             ? QStringLiteral(" url=%1").arg(networkReply->url().toString(QUrl::FullyEncoded))
             : QString();
@@ -176,7 +194,27 @@ public:
         const qint64 ms = t.elapsed();
         --m_depth;
 
-        if (ms >= m_thresholdMs) {
+        if (ms >= m_thresholdMs && capture && m_captureStalls.load(std::memory_order_relaxed)) {
+            const auto eventName = [](int value) {
+                const auto *key = QMetaEnum::fromType<QEvent::Type>().valueToKey(value);
+                return key ? QString::fromLatin1(key) : QString::number(value);
+            };
+            auto &diary = LanistaEventLog::diary();
+            QJsonObject fields{
+                {QStringLiteral("startMs"), diary.nowMs() - ms},
+                {QStringLiteral("durationMs"), ms}, {QStringLiteral("thresholdMs"), m_thresholdMs},
+                {QStringLiteral("eventType"), eventName(type)}, {QStringLiteral("target"), cls},
+                {QStringLiteral("operation"), m_contextOperation}, {QStringLiteral("surface"), m_contextSurface},
+                {QStringLiteral("state"), Colosseum::Diagnostics::stallSeverity(ms, m_thresholdMs)}};
+            if (m_longestInnerMs > 0) {
+                fields.insert(QStringLiteral("innerDurationMs"), m_longestInnerMs);
+                fields.insert(QStringLiteral("innerEventType"), eventName(m_longestInnerType));
+                fields.insert(QStringLiteral("innerTarget"), m_longestInnerClass);
+            }
+            diary.record(QStringLiteral("uiStall"), fields);
+        }
+
+        if (ms >= m_thresholdMs && m_enabled) {
             const QString key = QStringLiteral("%1|%2%3%4%5")
                                     .arg(type)
                                     .arg(cls, name.isEmpty() ? QString() : QStringLiteral(" [") + name + QLatin1Char(']'), ownerLabel, networkLabel);
@@ -257,6 +295,7 @@ public:
 private:
     struct Entry { int count = 0; qint64 totalMs = 0; qint64 worstMs = 0; };
     bool m_enabled = false;
+    std::atomic_bool m_captureStalls{false};
     bool m_startupEnabled = false;
     bool m_firstFrameMarked = false;
     bool m_shellInteractiveMarked = false;
@@ -264,6 +303,9 @@ private:
     int m_depth = 0;
     int m_stallCount = 0;
     qint64 m_totalBlockedMs = 0;
+    qint64 m_longestInnerMs = 0;
+    int m_longestInnerType = 0;
+    QString m_longestInnerClass;
     QThread *m_guiThread = nullptr;
     QElapsedTimer m_wall;      // wall clock since the probe armed, so each stall is placed in time
     QElapsedTimer m_sinceStart;

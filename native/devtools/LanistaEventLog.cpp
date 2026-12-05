@@ -32,7 +32,10 @@ QJsonObject LanistaEventLog::safeFields(const QJsonObject& fields)
         QStringLiteral("provider"), QStringLiteral("mediaKind"),
         QStringLiteral("positionMs"), QStringLiteral("durationMs"),
         QStringLiteral("from"), QStringLiteral("to"), QStringLiteral("button"),
-        QStringLiteral("count"), QStringLiteral("source"), QStringLiteral("mode")};
+        QStringLiteral("count"), QStringLiteral("source"), QStringLiteral("mode"),
+        QStringLiteral("attemptId"), QStringLiteral("startMs"), QStringLiteral("eventType"),
+        QStringLiteral("operation"), QStringLiteral("innerTarget"), QStringLiteral("innerEventType"),
+        QStringLiteral("innerDurationMs"), QStringLiteral("thresholdMs")};
     QJsonObject safe;
     for (auto it = fields.begin(); it != fields.end(); ++it) {
         if (!allowed->contains(it.key()))
