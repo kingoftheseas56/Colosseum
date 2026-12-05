@@ -83,7 +83,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 curl ca-certificates \
-            libgl1-mesa-dri libgl1 libegl1 libglx0 libdrm2 libgbm1 libvulkan1 \
+            libgl1-mesa-dri libgl1 libegl1 libglx0 libopengl0 libdrm2 libgbm1 libvulkan1 \
             libva2 libva-drm2 libva-x11-2 fontconfig fonts-dejavu-core pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=colosseum_rehearsal

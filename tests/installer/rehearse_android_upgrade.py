@@ -97,7 +97,7 @@ def exercise_android(stage: Path):
     try:
         with private_origin(stage) as certificate:
             trust_rehearsal_origin(stage, certificate)
-            adb('install', old, timeout=180)
+            adb('install', '-g', old, timeout=180)
             before = package_identity()
             need(before['versionName'] == OLD, 'Android did not install the public baseline')
             open_app()

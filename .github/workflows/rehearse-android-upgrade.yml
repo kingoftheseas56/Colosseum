@@ -45,7 +45,7 @@ jobs:
       - name: Open the 1.6.0 APK from 1.5.0 and verify an in-place update
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 33
           arch: x86_64
           target: google_apis
           emulator-options: '-writable-system -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none'

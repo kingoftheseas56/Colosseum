@@ -291,6 +291,16 @@ class InstalledApp:
             return subprocess.Popen([executable], cwd=executable.parent, env=self.environment,
                                     stdout=log, stderr=subprocess.STDOUT)
 
+    def quit(self, process, executable):
+        if sys.platform == 'darwin':
+            # The download opens the browser in front of Colosseum. Request
+            # the normal macOS quit directly from the copied application.
+            bundle = json.dumps(str(executable.parents[2]))
+            run('osascript', '-e', f'tell application {bundle} to quit', timeout=30)
+        else:
+            self.call('ui-keypress', {'key': 'Ctrl+Q'})
+        need(process.wait(timeout=45) == 0, 'Application did not quit normally')
+
     def boot(self):
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -371,24 +381,30 @@ def exercise_vinyl(app, profile):
     wait_for(app.call, search, ready_to_click)
     app.call('ui-click', {'target': search})
     field = 'searchSurfaceInput'
-    title = 'Here Comes The Sun'
+    title = 'Billie Jean'
     wait_for(app.call, field, ready_to_click)
     app.call('ui-text-input', {'target': field, 'text': title})
     app.call('ui-keypress', {'key': 'Return'})
     deadline = time.monotonic() + 60
+    match = {}
     while time.monotonic() < deadline:
-        props = app.call('qml-get', {'object': 'vinylSearchSurface', 'props': ['topResult']})['props']
-        result = props.get('topResult') or {}
-        item = result.get('data') or {}
-        if (item.get('kind') == 'songs' and item.get('record')
-                and result.get('title', '').casefold().startswith(title.casefold())):
-            break
+        if query(app.call, 'searchTopPresentation').get('visible'):
+            tree = app.call('dump-ui', {'root': 'searchTopPresentation', 'maxDepth': 1, 'maxItems': 8})
+            card = next((item for item in tree['items'] if item['class'].startswith('VinylItemCard')), None)
+            if card:
+                match = app.call('qml-get', {'object': card['handle'],
+                                             'props': ['presentationKind', 'captionTitle']})['props']
+                if (match.get('presentationKind') == 'songs'
+                        and match.get('captionTitle', '').casefold().startswith(title.casefold())):
+                    break
         time.sleep(0.5)
     else:
-        raise RuntimeError('Vinyl search did not return the playable song from its online catalogue')
+        raise RuntimeError(f'Vinyl search did not return the expected song. Rendered top match: {match}')
     wait_for(app.call, 'searchTopResultAction', ready_to_click)
     app.call('ui-click', {'target': 'searchTopResultAction'})
     wait_for(app.call, 'vinylSongPage', lambda value: value.get('visible') is True, timeout=60)
+    wait_for(app.call, 'vinylSongPlay', ready_to_click)
+    app.call('ui-click', {'target': 'vinylSongPlay'})
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         bar = app.call('qml-get', {'object': 'vinylPlayerBar', 'props': ['displayedTitle', 'displayedPosition']})['props']
@@ -413,8 +429,11 @@ def exercise(stage, kind):
     if kind == 'appimage':
         app.environment['APPIMAGE_EXTRACT_AND_RUN'] = '1'
     def installed_version():
-        return run(executable, '--version', cwd=executable.parent, env=app.environment,
-                   capture_output=True, text=True, timeout=60).stdout.strip()
+        args = ('--appimage-extract-and-run', '--version') if kind == 'appimage' else ('--version',)
+        version = subprocess.run([executable, *args], cwd=executable.parent, env=app.environment,
+                                 capture_output=True, text=True, timeout=90)
+        need(version.returncode == 0, f'Could not read the installed version: {version.stderr.strip()}')
+        return version.stdout.strip()
     need(installed_version() == f'Colosseum {OLD}', 'Prior install did not start as 1.5.0')
     with private_origin(stage) as ca:
         if sys.platform == 'linux':
@@ -459,8 +478,7 @@ def exercise(stage, kind):
                 while f'GET {DOWNLOAD_PREFIX}{new.name} ' not in (stage / 'server.log').read_text(errors='replace'):
                     need(time.monotonic() < deadline, 'App did not open the advertised OS download link')
                     time.sleep(0.5)
-                app.call('ui-keypress', {'key': 'Ctrl+Q'})
-                need(process.wait(timeout=45) == 0, 'Old app did not quit before replacement')
+                app.quit(process, executable)
                 executable = install(kind, new, stage, upgrade=True)
                 process = app.launch(executable, 'upgraded')
             updated = app.boot()
@@ -480,9 +498,10 @@ def exercise(stage, kind):
                 {'status': 'PASS', 'platform_package': kind, 'from': OLD, 'to': NEW,
                  'prior_sha256': sha(prior), 'candidate_sha256': sha(new), 'offered': offered,
                  'profile_preserved': True, 'badge_cleared': True, 'vinyl': vinyl}, indent=2) + '\n')
-            app.call('ui-keypress', {'key': 'Ctrl+Q'})
             if kind != 'windows':
-                need(process.wait(timeout=45) == 0, 'Updated application did not quit normally')
+                app.quit(process, executable)
+            else:
+                app.call('ui-keypress', {'key': 'Ctrl+Q'})
         finally:
             if process.poll() is None:
                 process.terminate()
