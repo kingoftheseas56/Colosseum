@@ -57,7 +57,7 @@ Mostly decided 2026-10-07 (ChatGPT chat "Refine Browser UI Direction"; Codex 202
 
 - **Core tenets: invisible, bleeding into the skin of the app.** Glass, almost no browser chrome, Colosseum's background showing through, no widget-like floating panels. The web address sits inside the browser chrome, not in a floating card.
 - **Each app gets its own retractable sidebar, modelled on Zen Browser's Compact Mode** (and Arc: "a side bar makes any website feel more app-ish"). Each app's sidebar and pop-ups are skinned in Colosseum glass plus that service's own icons: "Netflix should feel like Netflix. Manga Plus should feel like Manga Plus. Same engine underneath, completely different skin on top."
-- **The page never moves**: "I want the website pages to be fixed. And nothing popping over them and no sidebars appearing over them. So that would also mean no resizing the bar when the sidebar appears." (2026-10-07)
+- **The sidebar may resize the page; nothing may pop over it.** "That's where I think should compromise. The sidebar must be able to resize the page. But no pop-ups or settings or the website page itself is a hard rule." (2026-10-07, 15:59; confirmed 2026-10-08.) ~~"No resizing the bar when the sidebar appears"~~ (2026-10-07, 15:56) was **REPLACED** minutes later.
 - The sidebar can also hold the site's own navigation (for YouTube: Home, Subscriptions, Shorts), so sites are easier to move around (2026-10-07).
 - **Tabs live in the sidebar**: the site icon and page title only. No border, no capsule, at most a faint glass shade on the active one.
 - **Spaces, not tabs**: "New tab" becomes **Watch Spaces / Read Spaces / Sound Spaces**, with Play Spaces for games as a possible fourth.
