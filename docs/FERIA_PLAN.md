@@ -38,7 +38,7 @@ Lasting principles:
 
 ## 3. Where Feria lives in Colosseum
 
-- **Product direction: open from the Colosseum taskbar**, not as another permanent top world. Icon "right between Colosseum icon and the vault, always visible even without extending the taskbar" (2026-09-25), recognizable as a TV. Match the contemporary Dock layout, not the obsolete pixel position if the surrounding shell has changed.
+- **Feria is a mode; the taskbar is for the Feria browser.** "feria brwoser, which will come so much later will be taskbar. feria is a mode" (2026-12-06). Do not give Feria mode a taskbar launcher. How the mode is entered is still to be confirmed. The history below, including the earlier taskbar-icon requests, is **REPLACED** for the mode by this line.
 - History: ~~Feria as the 4th world~~ (2026-09-24, reversed): "not a fan of feria ... as the 4th world, very asymmetrical. Let's make a taskbar icon." 2026-10-02: "it's still supposed to be diffrent from the rest of the app and needs to be launched through the task bar". On 2026-10-04 he briefly reversed this: "I want to promote Feria as an actual world of Colosseum"; integration moved it into the world selector, and the separate launcher was removed. The present consolidated plan returns to the taskbar direction; the later Dock-shortcut direction below supports app identity, but does not itself prove the exact launcher slot. Do not mistake the old implementation or temporary release pill for a new owner decision; confirm placement before changing the shell.
 - Name: Portico, then Siaran, then **Feria** ("Spanish for fair or festival", 2026-09-24). Earlier replacing Vinyl and combining both kinds of activity were superseded.
 - It matches the main app's look: "study the QML of ... the three worlds. Feria strays away from the main app's aesthetics. The font, font size, tile size" (2026-10-02). It has Colosseum's own back, minimise, maximise and close controls (2026-10-03).
@@ -121,7 +121,7 @@ Common gaps: arrow-key interception fights native carousels/player controls, ord
 
 1. First-release lineup: which services/regions are mandatory? Label Netflix/Prime experimental until clean Qt qualification and written rights? Widevine research suggested an external-browser fallback, but your "If a provider cannot open inside Feria, it's no longer a provider" and "never resort to opening external sites" stand. Default: leave failing providers unavailable; no external fallback unless you explicitly revise the rule.
 2. The four pack questions in section 6; confirm Manga Plus/YTM priority if the Oct 6 research order is intended to supersede your Oct 5 instruction. Ad filtering scope and password import proposal later, after mode works.
-3. "Open in separate window": keep or remove? Confirm actual app launcher placement (taskbar-only vs temporary world pill) before touching shared shell.
+3. "Open in separate window": keep or remove? Feria is a mode, not a taskbar icon (2026-12-06): confirm where the user switches into it before touching the shared shell.
 4. Arc 6 left service rail on Portico home still wanted given the newer per-app sidebar? Confirm PorticoDiscoveryHome as the production home; preserve other variants as references, no parallel new home.
 5. Confirm the recovered Arc68 r02 interactive descendant as the one visual reference if exact original r2 cannot be recovered. The resizing rule is settled, not another question.
 6. Android future: does the Nov 2 non-video discussion revise the permanent ban for later work? No Android work in V1 regardless.
