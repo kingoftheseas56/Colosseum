@@ -207,6 +207,9 @@ def read_only_arguments(operation: str, arguments: Sequence[str]) -> tuple[str, 
             index += 2
         elif operation == "verify" and flag in ("--run", "--dry-run"):
             index += 1
+        elif operation == "context-for-task" and flag == "--compact":
+            output.append(flag)
+            index += 1
         elif operation == "context-for-task" and flag == "--read-only":
             index += 1
         else:

@@ -34,6 +34,34 @@ launcher from the client project directory or an ancestor of the client's workin
 Hooks do the same, so starting in a nested source folder does not depend on a hardcoded checkout path.
 The Python launcher resolves root and map paths explicitly and runs with that root as its cwd.
 
+## Opt-in compact task context
+
+This pilot is experimental; the detailed response remains the default. For bounded
+source anchors and explanations of the existing check choices, request the compact view:
+
+```sh
+python harness.py context-for-task "Explain the affected route and its check" --compact --json
+```
+
+For MCP, call `colosseum_context_for_task` with `compact: true`. Paths, domain and
+an optional local session retain their existing meaning. This mode uses the resolved
+context's routes and verification choices; it does not add test choices or run checks.
+Use the same launcher and project MCP registration.
+
+Source declarations and quoted assertions are candidates, not executed proof. Check
+registration, missing source, unresolved routes, lexical ambiguities, and freshness
+warnings remain explicit. Source reads are bounded, so use native search when the
+returned scope or ranking misses a relevant implementation or test.
+
+Repeat without `--compact`, or with `compact: false`, for the full routing and
+freshness inventories. Prefer a sessionless query when retrieving extra detail so
+consultation is not recorded again. A compact formatting failure returns the original
+diagnostics and any completed consultation in an error envelope.
+
+HTTP remains read-only in both views: sessions are rejected, context cannot authorize
+edits, and test/journey/verify operations remain forced to dry-run. Compact presentation
+does not change receipt scope or completion readiness.
+
 ## Consultation gate
 
 A startup hook explains the first command and supplies a session such as `codex:<session-id>`.

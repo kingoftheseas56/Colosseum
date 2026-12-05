@@ -83,8 +83,9 @@ def build_server(backend: HarnessBackend, *, read_only: bool = False) -> MCPServ
         paths: list[str] | None = None,
         domain: str | None = None,
         session: str | None = None,
+        compact: bool = False,
     ) -> JsonObject:
-        """Return bounded context; an optional local session records consultation."""
+        """Return task context; compact adds source/check evidence. A local session records consultation."""
         arguments = [require_text(task, "task")]
         for path in paths or []:
             arguments.extend(("--path", require_text(path, "path")))
@@ -94,6 +95,8 @@ def build_server(backend: HarnessBackend, *, read_only: bool = False) -> MCPServ
             if read_only:
                 raise ToolError("Read-only context cannot authorize a local edit session")
             arguments.extend(("--session", require_text(session, "session")))
+        if compact:
+            arguments.append("--compact")
         return await invoke("context-for-task", arguments)
 
     @mcp.tool(annotations=annotation())

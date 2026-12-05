@@ -3,9 +3,14 @@
   "source": "generated from MCPServer registration",
   "tools": [
     {
-      "description": "Return bounded context; an optional local session records consultation.",
+      "description": "Return task context; compact adds source/check evidence. A local session records consultation.",
       "inputSchema": {
         "properties": {
+          "compact": {
+            "default": false,
+            "title": "Compact",
+            "type": "boolean"
+          },
           "domain": {
             "anyOf": [
               {
