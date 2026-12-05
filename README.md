@@ -6,7 +6,7 @@
 <p align="center"><strong>One media app for all art.</strong></p>
 
 <p align="center">
-  <img alt="Version 1.5.0" src="https://img.shields.io/badge/Version-1.5.0-B8872C?style=flat-square&amp;labelColor=3A3023" />
+  <img alt="Version 1.6.0" src="https://img.shields.io/badge/Version-1.6.0-B8872C?style=flat-square&amp;labelColor=3A3023" />
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-B86C49?style=flat-square&amp;labelColor=3A2D27" />
   <img alt="Qt" src="https://img.shields.io/badge/Framework-Qt-287F65?style=flat-square&amp;labelColor=253B36" />
   <img alt="QML" src="https://img.shields.io/badge/Interface-QML-287D9F?style=flat-square&amp;labelColor=273C49" />
@@ -20,9 +20,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-1.5.0-setup.exe"><img src="assets/icons/readme-download-windows.svg" alt="Download Colosseum for Windows" width="154" /></a>
-  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-1.5.0-linux-amd64.deb"><img src="assets/icons/readme-download-linux.svg" alt="Download Colosseum for Linux" width="154" /></a>
-  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-Android-1.5.0-arm64-v8a.apk"><img src="assets/icons/readme-download-android.svg" alt="Download Colosseum for Android" width="154" /></a>
+  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-1.6.0-setup.exe"><img src="assets/icons/readme-download-windows.svg" alt="Download Colosseum for Windows" width="154" /></a>
+  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-1.6.0-linux-amd64.deb"><img src="assets/icons/readme-download-linux.svg" alt="Download Colosseum for Linux" width="154" /></a>
+  <a href="https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-Android-1.6.0-arm64-v8a.apk"><img src="assets/icons/readme-download-android.svg" alt="Download Colosseum for Android" width="154" /></a>
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@
   <sub>Home · Click the image to explore the interactive website preview</sub>
 </p>
 
-Colosseum is an app that brings worlds of media together: **Theatre** is the world for movies, TV shows, and anime, and has a video player to bring them to life; **Tankoban** is for manga and comics, with a comic reader to cherish them; **Biblio** is for books and audiobooks, along with a book reader to get lost in the vast depths of literature; **Universes** is the world of curated catalogues, bringing together media of every kind from your favorite franchises into a singular entity, a consumable Wikipedia list made just for you; and **Vault** is the world that turns your homegrown collection of media into an indexed and organized library, so you can explore those familiar files afresh.
+Colosseum is an app that brings worlds of media together: **Theatre** is the world for movies, TV shows, and anime, and has a video player to bring them to life; **Tankoban** is for manga and comics, with a comic reader to cherish them; **Biblio** is for books and audiobooks, along with a book reader to get lost in the vast depths of literature; **Vinyl** is the world for music, bringing together songs, albums, artists, and music discovery; **Universes** is the world of curated catalogues, bringing together media of every kind from your favorite franchises into a singular entity, a consumable Wikipedia list made just for you; and **Vault** is the world that turns your homegrown collection of media into an indexed and organized library, so you can explore those familiar files afresh.
 
 All these wildly different mediums, their rich catalogues, sources, readers, and players come together as **one living, breathing media environment.**
 
@@ -77,30 +77,34 @@ All these wildly different mediums, their rich catalogues, sources, readers, and
   </tr>
 </table>
 
-## Get Colosseum 1.5.0
+## Get Colosseum 1.6.0
 
 | Platform | Download |
 | --- | --- |
-| **Windows 10/11** | [Installer (.exe)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-1.5.0-setup.exe) |
-| **Linux (amd64)** | [Debian package (.deb)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-1.5.0-linux-amd64.deb) |
-| **Linux (x86_64)** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-1.5.0-x86_64.AppImage) |
-| **Android 9+ (ARM64)** | [APK (.apk)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-Android-1.5.0-arm64-v8a.apk) |
-| **macOS (Apple Silicon, M1+)** | [Preview disk image (.dmg)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.5.0/Colosseum-1.5.0-macOS-arm64.dmg) |
+| **Windows 10/11** | [Installer (.exe)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-1.6.0-setup.exe) |
+| **Linux (amd64)** | [Debian package (.deb)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-1.6.0-linux-amd64.deb) |
+| **Linux (x86_64)** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-1.6.0-x86_64.AppImage) |
+| **Android 9+ (ARM64)** | [APK (.apk)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-Android-1.6.0-arm64-v8a.apk) |
+| **macOS (Apple Silicon, M1+)** | [Preview disk image (.dmg)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.0/Colosseum-1.6.0-macOS-arm64.dmg) |
 
-[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.5.0)
+[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.0)
 
 **Android:** Download the APK and open it to update your existing installation.
 
-**macOS preview:** Requires macOS 26.1 or newer and Apple Silicon. The DMG is ad-hoc signed and not notarized; see the [release instructions and checksum](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.5.0) before installing.
+**macOS preview:** Requires macOS 26.1 or newer and Apple Silicon. The DMG is ad-hoc signed and not notarized; see the [release instructions and checksum](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.0) before installing.
 
 
-## What's new in 1.5.0
+## What's new in 1.6.0
 
-**Biblio** adds audiobook browsing, playback, and chapter resume. **Theatre on Android** improves subtitle timing and recovers Jellyfin playback after a brief connection loss. **Vault** moves directory watching setup off the interface thread.
+**Vinyl — our music world.** Explore songs, albums, and artists, discover music through personalised recommendations, and keep listening with your library and queue. Vinyl is available on Windows, Linux, macOS, and Android.
+
+**Universes — reimagined.** Explore overhauled, curated franchise catalogues that bring together films, series, manga, comics, books, and music across media. Universes and Tributes now open directly from Home.
+
+[Read the 1.6.0 release notes](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.0).
 
 ## Future plans
 
-Colosseum is still growing. **Vinyl** is a planned world for music, with songs, albums, artists, and discovery. **Feria** is our plan to bring the websites people already use into the same media environment.
+Colosseum is still growing. **Feria** is our plan to bring the websites people already use into the same media environment.
 
 **Feria Mode comes first.** Streaming, music, and reading websites will open as Feria sessions, but the goal isn't to pin ordinary websites and call them apps. We're planning purpose-built sidebars, extensions, and improvements around each service's pain points, with an app-style launcher in the Colosseum taskbar. YouTube, Netflix, Prime Video, Disney+, Crunchyroll, and other services are among the experiences we want to explore.
 
@@ -114,6 +118,6 @@ Colosseum is still growing. **Vinyl** is a planned world for music, with songs, 
 
 [Source ZIP and omitted artwork](docs/build/source-archive-media.md)
 
-**Notes:** The Linux DEB targets Ubuntu 24.04 and Debian 13 amd64. Colosseum checks for updates from 1.5.0 onward. Windows installs updates through the app. Android, Linux, and macOS open the matching package for manual installation. Vinyl and Feria are not available in the 1.5.0 installers. Colosseum is a client and does not host media; external sources are independent services.
+**Notes:** The Linux DEB targets Ubuntu 24.04 and Debian 13 amd64. The x86-64 AppImage requires glibc 2.39 or newer. Colosseum checks for updates from 1.5.0 onward. Windows installs updates through the app. Android, Linux, and macOS open the matching package for manual installation. Feria remains in development. Colosseum is a client and does not host media; external sources are independent services.
 
 [Security](SECURITY.md) · [MIT License](LICENSE) © 2026 Hemanth Ganneni
