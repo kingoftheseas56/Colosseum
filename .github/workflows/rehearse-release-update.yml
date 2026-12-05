@@ -16,6 +16,7 @@ on:
         type: choice
         options:
           - windows
+          - macos
           - mac-linux
           - all
         default: all
@@ -51,6 +52,7 @@ jobs:
         include: >-
           ${{ fromJSON(
               inputs.packages == 'windows' && '[{"format":"windows","runner":"windows-2025"}]' ||
+              inputs.packages == 'macos' && '[{"format":"macos","runner":"macos-26"}]' ||
               inputs.packages == 'mac-linux' && '[{"format":"macos","runner":"macos-26"},{"format":"deb","runner":"ubuntu-24.04"},{"format":"appimage","runner":"ubuntu-24.04"}]' ||
               '[{"format":"windows","runner":"windows-2025"},{"format":"macos","runner":"macos-26"},{"format":"deb","runner":"ubuntu-24.04"},{"format":"appimage","runner":"ubuntu-24.04"}]'
           ) }}

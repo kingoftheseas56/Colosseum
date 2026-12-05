@@ -396,7 +396,10 @@ def exercise_vinyl(app, profile, kind, executable):
     wait_for(app.call, action, ready_to_click)
     button = app.call('qml-get', {'object': action, 'props': ['text']})['props']
     need(button.get('text') == 'Install', f'Unexpected Essentials action: {button}')
-    app.call('ui-click', {'target': action})
+    app.call('ui-text-input', {'target': action, 'text': ''})
+    button = app.call('qml-get', {'object': action, 'props': ['activeFocus']})['props']
+    need(button.get('activeFocus') is True, 'The Essentials install button could not receive keyboard focus')
+    app.call('ui-keypress', {'key': 'Return'})
     resolver = profile / 'extensions/yt-dlp'
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
