@@ -78,7 +78,7 @@ def startup_catalogue_records(records, packaged_universes):
 def loaded_universe_art(properties, packaged_universes):
     if packaged_universes:
         source = properties.get('source')
-        return source if (properties.get('status') == 1 and isinstance(source, str)
+        return source if (properties.get('status') in (1, 'Ready') and isinstance(source, str)
                           and source.startswith('image://universe-art/')) else ''
     source = properties.get('readySource')
     return source if isinstance(source, str) and source.startswith('https://') else ''

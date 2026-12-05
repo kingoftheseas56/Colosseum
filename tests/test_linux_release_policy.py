@@ -96,6 +96,8 @@ class LinuxReleasePolicyTests(unittest.TestCase):
     def test_native_universe_art_needs_a_ready_provider_image(self):
         source = "image://universe-art/example/revision"
         self.assertEqual(smoke.loaded_universe_art({"status": 1, "source": source}, True), source)
+        self.assertEqual(smoke.loaded_universe_art({"status": "Ready", "source": source}, True), source)
+        self.assertFalse(smoke.loaded_universe_art({"status": "Loading", "source": source}, True))
         self.assertFalse(smoke.loaded_universe_art({"status": 2, "source": source}, True))
         self.assertFalse(smoke.loaded_universe_art({"status": 1, "source": "file:///bundled/board.webp"}, True))
 
