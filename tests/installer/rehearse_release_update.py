@@ -293,12 +293,9 @@ class InstalledApp:
 
     def quit(self, process, executable):
         if sys.platform == 'darwin':
-            # The download opens the browser in front of Colosseum. Request
-            # the normal macOS quit directly from the copied application.
-            bundle = json.dumps(str(executable.parents[2]))
-            run('osascript', '-e', f'tell application {bundle} to quit', timeout=30)
-        else:
-            self.call('ui-keypress', {'key': 'Ctrl+Q'})
+            # The browser may have focus after the download link opens.
+            run('open', '-a', executable.parents[2], timeout=15)
+        self.call('ui-keypress', {'key': 'Ctrl+Q'})
         need(process.wait(timeout=45) == 0, 'Application did not quit normally')
 
     def boot(self):
@@ -403,8 +400,8 @@ def exercise_vinyl(app, profile):
     wait_for(app.call, 'searchTopResultAction', ready_to_click)
     app.call('ui-click', {'target': 'searchTopResultAction'})
     wait_for(app.call, 'vinylSongPage', lambda value: value.get('visible') is True, timeout=60)
-    wait_for(app.call, 'vinylSongPlay', ready_to_click)
-    app.call('ui-click', {'target': 'vinylSongPlay'})
+    if ready_to_click(query(app.call, 'vinylSongPlay')):
+        app.call('ui-click', {'target': 'vinylSongPlay'})
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         bar = app.call('qml-get', {'object': 'vinylPlayerBar', 'props': ['displayedTitle', 'displayedPosition']})['props']
@@ -413,7 +410,7 @@ def exercise_vinyl(app, profile):
             return dict(world=world, resolver_version=current['version'], resolver_sha256=checksum,
                         playback_title=bar['displayedTitle'], playback_position=bar['displayedPosition'])
         time.sleep(0.5)
-    raise RuntimeError('The selected Vinyl song did not advance its playhead')
+    raise RuntimeError(f'The selected Vinyl song did not advance its playhead: {bar}')
 
 
 def exercise(stage, kind):
@@ -490,22 +487,27 @@ def exercise(stage, kind):
             app.call('ui-click', {'target': 'colosseumTopbarUpdateButton'})
             wait_for(app.call, 'colosseumUpdatePage', lambda value: value.get('visible') is True)
             app.update_page('UpToDate', NEW, 120)
-            vinyl = None
-            if kind in ('macos', 'deb', 'appimage'):
-                app.call('ui-keypress', {'key': 'Escape'})
-                vinyl = exercise_vinyl(app, profile)
-            (stage / 'upgrade-receipt.json').write_text(json.dumps(
-                {'status': 'PASS', 'platform_package': kind, 'from': OLD, 'to': NEW,
-                 'prior_sha256': sha(prior), 'candidate_sha256': sha(new), 'offered': offered,
-                 'profile_preserved': True, 'badge_cleared': True, 'vinyl': vinyl}, indent=2) + '\n')
-            if kind != 'windows':
-                app.quit(process, executable)
-            else:
-                app.call('ui-keypress', {'key': 'Ctrl+Q'})
-        finally:
+        except BaseException:
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=30)
+            raise
+    receipt = {'status': 'PASS', 'platform_package': kind, 'from': OLD, 'to': NEW,
+               'prior_sha256': sha(prior), 'candidate_sha256': sha(new), 'offered': offered,
+               'profile_preserved': True, 'badge_cleared': True}
+    (stage / 'upgrade-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    try:
+        if kind in ('macos', 'deb', 'appimage'):
+            app.call('ui-keypress', {'key': 'Escape'})
+            vinyl = exercise_vinyl(app, profile)
+            (stage / 'vinyl-playback-receipt.json').write_text(json.dumps(vinyl, indent=2) + '\n')
+            app.quit(process, executable)
+        else:
+            app.call('ui-keypress', {'key': 'Ctrl+Q'})
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=30)
 
 
 def main():
