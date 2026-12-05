@@ -1,0 +1,136 @@
+"""Exercise the published Android updater against the signed release draft."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ElementTree
+
+from rehearse_release_update import DOWNLOAD_PREFIX, FEED_HOST, FORMATS, NEW, OLD, need, private_origin, sha
+
+
+PACKAGE = 'world.getcolosseum.app'
+
+
+def adb(*args, timeout=45):
+    return subprocess.run(['adb', '-s', os.environ['ANDROID_SERIAL'], *args],
+                          check=True, capture_output=True, timeout=timeout).stdout
+
+
+def shell(*args):
+    return adb('shell', *args).decode(errors='replace').strip()
+
+
+def trust_rehearsal_origin(stage, certificate):
+    old_hash = subprocess.check_output(['openssl', 'x509', '-in', certificate,
+                                        '-subject_hash_old', '-noout'], text=True).strip()
+    need(re.fullmatch(r'[0-9a-f]{8}', old_hash), 'Invalid Android certificate hash')
+    hosts = stage / 'android-fixture-hosts'
+    hosts.write_text(shell('cat', '/system/etc/hosts') + f'\n10.0.2.2 {FEED_HOST} github.com\n')
+    target = '/data/local/tmp/colosseum-rehearsal'
+    shell(f'mkdir -p {target}/cacerts && cp /system/etc/security/cacerts/* {target}/cacerts/')
+    adb('push', certificate, f'{target}/cacerts/{old_hash}.0')
+    adb('push', hosts, f'{target}/hosts')
+    shell(f'chmod 755 {target}/cacerts && chmod 644 {target}/hosts {target}/cacerts/* && '
+          f'chcon u:object_r:system_file:s0 {target}/hosts {target}/cacerts {target}/cacerts/* && '
+          f'mount --bind {target}/cacerts /system/etc/security/cacerts && '
+          f'mount --bind {target}/hosts /system/etc/hosts')
+    need('10.0.2.2' in shell('cat', '/system/etc/hosts'), 'Emulator did not load the rehearsal host map')
+
+
+def package_identity():
+    info = shell('dumpsys', 'package', PACKAGE)
+    fields = {}
+    for field in ('versionName', 'versionCode', 'userId', 'dataDir'):
+        field_match = re.search(fr'\b{field}=([^\s]+)', info)
+        need(field_match, f'Android Package Manager omitted {field}')
+        fields[field] = field_match[1]
+    return fields
+
+
+def open_app():
+    activity = shell('cmd', 'package', 'resolve-activity', '--brief', PACKAGE).splitlines()[-1]
+    need(activity.startswith(PACKAGE + '/'), 'Android did not resolve Colosseum’s launcher activity')
+    started = adb('shell', 'am', 'start', '-W', '-n', activity, timeout=90).decode(errors='replace')
+    need('Status: ok' in started, started)
+
+
+def wait_for_label(stage, step, labels, *, click=False, timeout=90):
+    deadline = time.monotonic() + timeout
+    labels = {label.casefold() for label in labels}
+    while time.monotonic() < deadline:
+        response = adb('exec-out', 'uiautomator', 'dump', '/dev/tty', timeout=30)
+        start, end = response.find(b'<?xml'), response.rfind(b'</hierarchy>')
+        if start < 0 or end < 0:
+            time.sleep(1)
+            continue
+        xml = response[start:end + len(b'</hierarchy>')]
+        (stage / f'android-{step}.xml').write_bytes(xml)
+        for node in ElementTree.fromstring(xml).iter('node'):
+            if not labels.intersection(node.get(key, '').strip().casefold() for key in ('text', 'content-desc')):
+                continue
+            if click:
+                bounds = [int(value) for value in re.findall(r'-?\d+', node.get('bounds', ''))]
+                if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+                    continue
+                x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
+                shell('input', 'tap', str(x), str(y))
+            return
+        time.sleep(1)
+    raise RuntimeError(f'Android screen did not contain {step}')
+
+
+def exercise_android(stage: Path):
+    serial = os.environ.get('ANDROID_SERIAL', '')
+    need(bool(re.fullmatch(r'emulator-\d+', serial)) and shell('getprop', 'ro.kernel.qemu') == '1',
+         'The Android rehearsal is for one disposable emulator')
+    adb('root')
+    adb('wait-for-device')
+    need(shell('id', '-u') == '0', 'Emulator image does not allow isolated fixture setup')
+    need('arm64-v8a' in shell('getprop', 'ro.product.cpu.abilist').split(','),
+         'Emulator cannot run the shipped ARM64 APK')
+    template, prior_digest = FORMATS['android']
+    old, new = stage / template.format(OLD), stage / template.format(NEW)
+    need(sha(old) == prior_digest, 'Android baseline digest mismatch')
+    apk_url = f'https://github.com{DOWNLOAD_PREFIX}{new.name}'
+    try:
+        with private_origin(stage) as certificate:
+            trust_rehearsal_origin(stage, certificate)
+            adb('install', old, timeout=180)
+            before = package_identity()
+            need(before['versionName'] == OLD, 'Android did not install the public baseline')
+            open_app()
+            wait_for_label(stage, 'continue-locally', ('Continue without an account', 'Continue without account'), click=True)
+            sentinel = before['dataDir'] + '/files/colosseum-update-rehearsal'
+            need(sentinel == f'/data/user/0/{PACKAGE}/files/colosseum-update-rehearsal',
+                 'Unexpected Android profile directory')
+            marker = 'existing-profile-1.5.0'
+            shell(f'mkdir -p {before["dataDir"]}/files && echo {marker} > {sentinel}')
+            wait_for_label(stage, 'update-badge', ('Update available',), click=True)
+            wait_for_label(stage, 'download-apk', ('Download APK',), click=True)
+            deadline = time.monotonic() + 45
+            while True:
+                intents = adb('logcat', '-d', '-s', 'ActivityTaskManager').decode(errors='replace')
+                requests = (stage / 'server.log').read_text(errors='replace')
+                if (f'GET {DOWNLOAD_PREFIX}{new.name} ' in requests
+                        or any(apk_url in line and 'android.intent.action.VIEW' in line
+                               for line in intents.splitlines())):
+                    break
+                need(time.monotonic() < deadline, 'The app did not open the exact signed Android download')
+                time.sleep(1)
+            adb('install', '-r', new, timeout=180)
+            after = package_identity()
+            need(after['versionName'] == NEW and int(after['versionCode']) > int(before['versionCode'])
+                 and after['userId'] == before['userId'] and after['dataDir'] == before['dataDir']
+                 and shell('cat', sentinel) == marker, 'Android update did not preserve the installed profile')
+            open_app()
+            wait_for_label(stage, 'updated-app', ('Updates',))
+            (stage / 'upgrade-receipt.json').write_text(json.dumps({
+                'status': 'PASS', 'platform_package': 'android', 'from': OLD, 'to': NEW,
+                'prior_sha256': prior_digest, 'candidate_sha256': sha(new), 'download_url': apk_url,
+                'profile_preserved': True, 'badge_cleared': True, 'environment': 'Android emulator',
+            }, indent=2) + '\n')
+    finally:
+        (stage / 'android-screen.png').write_bytes(adb('exec-out', 'screencap', '-p'))
+        (stage / 'android-device.log').write_bytes(adb('logcat', '-d'))

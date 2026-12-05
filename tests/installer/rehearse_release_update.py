@@ -25,6 +25,7 @@ from packaged_ui import continue_local, open_vinyl, query, ready_to_click, wait_
 REPO = 'kingoftheseas56/Colosseum'
 OLD, NEW = '1.5.0', '1.6.0'
 FORMATS = {
+    'android': ('Colosseum-Android-{}-arm64-v8a.apk', '725822f15d890b8897e0e8041e40e5aa1f4737adf92e3b280a6e321b3b8bfc9d'),
     'windows': ('Colosseum-{}-setup.exe', '852d4f20a763fa9afc76f93b1240c3351534723db35f457633e776d54399608e'),
     'macos': ('Colosseum-{}-macOS-arm64.dmg', 'c445b35a9ba045bfe1d515a95f77b3bc2f94dfa3e2500650bf5bf074dfdebfd4'),
     'deb': ('Colosseum-{}-linux-amd64.deb', 'e46c34b59a63e9a5dfa19c2e1eb9d1da54d155f92a2a059297bbd1182d57a25f'),
@@ -112,11 +113,13 @@ def receive(stage, kind, release_id, source_sha):
         need(path.stat().st_size == asset['size'] and 'sha256:' + sha(path) == asset['digest'],
              f'Draft asset digest or size mismatch: {name}')
     receive_prior(stage, kind)
-    # Only the envelope is simulated. The payloads above are the exact draft
-    # assets, and the shipped client must verify the production signatures.
+    # The draft URLs contain GitHub's temporary untagged slug. The rehearsal
+    # serves the public URLs the same assets will have after publication.
     envelope = {'tag_name': f'v{NEW}', 'draft': False, 'prerelease': False, 'assets': []}
     for asset in release['assets']:
-        envelope['assets'].append({key: asset[key] for key in ('name', 'size', 'digest', 'browser_download_url')})
+        entry = {key: asset[key] for key in ('name', 'size', 'digest')}
+        entry['browser_download_url'] = f'https://github.com{DOWNLOAD_PREFIX}{asset["name"]}'
+        envelope['assets'].append(entry)
     (stage / 'envelope.json').write_text(json.dumps(envelope))
 
 
@@ -398,6 +401,9 @@ def exercise_vinyl(app, profile):
 
 
 def exercise(stage, kind):
+    if kind == 'android':
+        from rehearse_android_upgrade import exercise_android
+        return exercise_android(stage)
     template, prior_sha = FORMATS[kind]
     prior = stage / template.format(OLD)
     new = stage / template.format(NEW)
