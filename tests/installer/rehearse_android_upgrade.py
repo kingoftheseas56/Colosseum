@@ -68,7 +68,8 @@ def wait_for_label(stage, step, labels, *, click=False, timeout=90):
         xml = response[start:end + len(b'</hierarchy>')]
         (stage / f'android-{step}.xml').write_bytes(xml)
         for node in ElementTree.fromstring(xml).iter('node'):
-            if not labels.intersection(node.get(key, '').strip().casefold() for key in ('text', 'content-desc')):
+            names = {node.get(key, '').split(',', 1)[0].strip().casefold() for key in ('text', 'content-desc')}
+            if not labels.intersection(names):
                 continue
             if click:
                 bounds = [int(value) for value in re.findall(r'-?\d+', node.get('bounds', ''))]
