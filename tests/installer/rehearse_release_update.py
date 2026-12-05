@@ -16,6 +16,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.parse import urlsplit
 
@@ -353,15 +354,55 @@ def install(kind, package, stage, *, upgrade=False):
     return target / 'Contents/MacOS/colosseum'
 
 
-def exercise_vinyl(app, profile):
+def probe_packaged_resolver(app, kind, executable, archive, track):
+    if kind == 'macos':
+        runtime = executable.parents[1] / 'Resources/colosseum-runtime/scripts/vinyl'
+    elif kind == 'deb':
+        runtime = Path('/opt/colosseum/usr/bin/scripts/vinyl')
+    else:
+        extracted = Path(tempfile.gettempdir()) / ('appimage_extracted_' + sha(executable, 'md5'))
+        runtime = extracted / 'usr/bin/scripts/vinyl'
+    video = track.get('videoId', '') if isinstance(track, dict) else ''
+    if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video):
+        video = 'Zi_XLOBDo_Y'  # Public recording used as a resolver control.
+    code = '''
+import json, runpy, sys
+provider = runpy.run_path(sys.argv[1])
+try:
+    result = provider['resolve'](sys.argv[2])
+    print(json.dumps({'resolved': True, 'audio_only': result['audioOnly']}))
+except Exception as error:
+    detail = str(error).casefold()
+    categories = ('sign in', 'bot', '429', '403', 'requested format', 'timed out',
+                  'ssl', 'certificate', 'unavailable', 'yt-dlp runtime')
+    print(json.dumps({'resolved': False, 'type': type(error).__name__,
+                      'categories': [marker for marker in categories if marker in detail]}))
+'''
+    environment = app.environment | {'COLOSSEUM_VINYL_RESOLVER_ARCHIVE': str(archive)}
+    path = app.stage / 'vinyl-resolver-diagnostic.log'
+    try:
+        result = subprocess.run([runtime / 'runtime/bin/python3', '-I', '-B', '-c', code,
+                                 runtime / 'provider.py', video], env=environment,
+                                capture_output=True, text=True, timeout=60)
+        path.write_text(f'Video {video}, process exit {result.returncode}\n{result.stdout}')
+    except (OSError, subprocess.TimeoutExpired) as failure:
+        path.write_text(f'Video {video}, packaged runtime: {type(failure).__name__}\n')
+
+
+def exercise_vinyl(app, profile, kind, executable):
     world = open_vinyl(app.call)
     app.call('ui-keypress', {'key': 'Ctrl+Shift+E'})
     action = 'essentialsAction_yt-dlp'
     wait_for(app.call, action, ready_to_click)
+    button = app.call('qml-get', {'object': action, 'props': ['text']})['props']
+    need(button.get('text') == 'Install', f'Unexpected Essentials action: {button}')
     app.call('ui-click', {'target': action})
     resolver = profile / 'extensions/yt-dlp'
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
+        store = app.call('qml-get', {'object': 'extensionsStorePage', 'props': ['installError']})['props']
+        if store.get('installError'):
+            raise RuntimeError(f'Essentials could not install yt-dlp: {store["installError"]}')
         if (resolver / 'installed.json').is_file():
             current = json.loads((resolver / 'installed.json').read_text())['current']
             checksum = current.get('sha256', '')
@@ -371,7 +412,8 @@ def exercise_vinyl(app, profile):
                     break
         time.sleep(0.5)
     else:
-        raise RuntimeError('Essentials did not install a verified yt-dlp archive')
+        button = app.call('qml-get', {'object': action, 'props': ['text', 'enabled']})['props']
+        raise RuntimeError(f'Essentials did not install a verified yt-dlp archive: {button}')
 
     app.call('ui-keypress', {'key': 'Escape'})
     search = 'topBarSearch_Vinyl'
@@ -410,7 +452,10 @@ def exercise_vinyl(app, profile):
             return dict(world=world, resolver_version=current['version'], resolver_sha256=checksum,
                         playback_title=bar['displayedTitle'], playback_position=bar['displayedPosition'])
         time.sleep(0.5)
-    raise RuntimeError(f'The selected Vinyl song did not advance its playhead: {bar}')
+    failed_session = app.call('qml-get', {'object': 'vinylLiveSession',
+                                         'props': ['sourceState', 'error', 'playingTrack']})['props']
+    probe_packaged_resolver(app, kind, executable, archive, failed_session.pop('playingTrack', None))
+    raise RuntimeError(f'The selected Vinyl song did not advance its playhead: {bar}, {failed_session}')
 
 
 def exercise(stage, kind):
@@ -499,7 +544,7 @@ def exercise(stage, kind):
     try:
         if kind in ('macos', 'deb', 'appimage'):
             app.call('ui-keypress', {'key': 'Escape'})
-            vinyl = exercise_vinyl(app, profile)
+            vinyl = exercise_vinyl(app, profile, kind, executable)
             (stage / 'vinyl-playback-receipt.json').write_text(json.dumps(vinyl, indent=2) + '\n')
             app.quit(process, executable)
         else:
