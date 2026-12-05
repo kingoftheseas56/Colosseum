@@ -60,6 +60,7 @@ jobs:
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/colosseum-upgrade/upgrade-receipt.json
+            ${{ runner.temp }}/colosseum-upgrade/vinyl-catalogue-receipt.json
             ${{ runner.temp }}/colosseum-upgrade/server.log
             ${{ runner.temp }}/colosseum-upgrade/android-*.xml
             ${{ runner.temp }}/colosseum-upgrade/android-*.png

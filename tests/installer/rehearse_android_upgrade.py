@@ -56,18 +56,21 @@ def open_app():
     need('Status: ok' in started, started)
 
 
+def screen_nodes(stage, step):
+    response = adb('exec-out', 'uiautomator', 'dump', '/dev/tty', timeout=30)
+    start, end = response.find(b'<?xml'), response.rfind(b'</hierarchy>')
+    if start < 0 or end < 0:
+        return ()
+    xml = response[start:end + len(b'</hierarchy>')]
+    (stage / f'android-{step}.xml').write_bytes(xml)
+    return ElementTree.fromstring(xml).iter('node')
+
+
 def wait_for_label(stage, step, labels, *, click=False, timeout=90):
     deadline = time.monotonic() + timeout
     labels = {label.casefold() for label in labels}
     while time.monotonic() < deadline:
-        response = adb('exec-out', 'uiautomator', 'dump', '/dev/tty', timeout=30)
-        start, end = response.find(b'<?xml'), response.rfind(b'</hierarchy>')
-        if start < 0 or end < 0:
-            time.sleep(1)
-            continue
-        xml = response[start:end + len(b'</hierarchy>')]
-        (stage / f'android-{step}.xml').write_bytes(xml)
-        for node in ElementTree.fromstring(xml).iter('node'):
+        for node in screen_nodes(stage, step):
             names = {node.get(key, '').split(',', 1)[0].strip().casefold() for key in ('text', 'content-desc')}
             if not labels.intersection(names):
                 continue
@@ -80,6 +83,20 @@ def wait_for_label(stage, step, labels, *, click=False, timeout=90):
             return
         time.sleep(1)
     raise RuntimeError(f'Android screen did not contain {step}')
+
+
+def vinyl_cards(stage, tab):
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        # VinylItemCard exposes the track title and artist as "Title. Artist".
+        labels = {node.get('content-desc', '') for node in screen_nodes(stage, f'vinyl-{tab}-cards')
+                  if node.get('package') == PACKAGE and node.get('clickable') == 'true'
+                  and re.fullmatch(r'.+\. \S.+', node.get('content-desc', ''))}
+        if len(labels) >= 3:
+            (stage / f'android-vinyl-{tab}.png').write_bytes(adb('exec-out', 'screencap', '-p'))
+            return sorted(labels)
+        time.sleep(2)
+    raise RuntimeError(f'Android Vinyl {tab} did not expose three track cards')
 
 
 def exercise_android(stage: Path):
@@ -98,6 +115,11 @@ def exercise_android(stage: Path):
     try:
         with private_origin(stage) as certificate:
             trust_rehearsal_origin(stage, certificate)
+            # On the disposable emulator, let Chrome receive the updater's link
+            # without stopping on its first-run welcome screen.
+            shell('am', 'set-debug-app', '--persistent', 'com.android.chrome')
+            shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line")
+            shell('am', 'force-stop', 'com.android.chrome')
             adb('install', '-g', old, timeout=180)
             before = package_identity()
             need(before['versionName'] == OLD, 'Android did not install the public baseline')
@@ -131,6 +153,14 @@ def exercise_android(stage: Path):
                 'status': 'PASS', 'platform_package': 'android', 'from': OLD, 'to': NEW,
                 'prior_sha256': prior_digest, 'candidate_sha256': sha(new), 'download_url': apk_url,
                 'profile_preserved': True, 'badge_cleared': True, 'environment': 'Android emulator',
+            }, indent=2) + '\n')
+            wait_for_label(stage, 'vinyl', ('Vinyl',), click=True)
+            wait_for_label(stage, 'vinyl-discover', ('Discover',), click=True)
+            discover = vinyl_cards(stage, 'discover')
+            wait_for_label(stage, 'vinyl-explore', ('Explore',), click=True)
+            explore = vinyl_cards(stage, 'explore')
+            (stage / 'vinyl-catalogue-receipt.json').write_text(json.dumps({
+                'discover': discover, 'explore': explore,
             }, indent=2) + '\n')
     finally:
         (stage / 'android-screen.png').write_bytes(adb('exec-out', 'screencap', '-p'))
