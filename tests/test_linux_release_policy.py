@@ -88,10 +88,26 @@ class LinuxReleasePolicyTests(unittest.TestCase):
     def test_installed_smoke_requires_online_tls_content(self):
         source = (ROOT / "tools/linux-release/smoke_installed.py").read_text()
         self.assertIn("SSL handshake failed", source)
-        self.assertIn("'outcome') != 'prepared'", source)
+        self.assertIn("'outcome') == 'prepared'", source)
         self.assertIn("networkBytes", source)
         self.assertIn("homeUniverseBannerArt", source)
         self.assertIn("readySource", source)
+
+    def test_native_universe_art_needs_a_ready_provider_image(self):
+        source = "image://universe-art/example/revision"
+        self.assertEqual(smoke.loaded_universe_art({"status": 1, "source": source}, True), source)
+        self.assertFalse(smoke.loaded_universe_art({"status": 2, "source": source}, True))
+        self.assertFalse(smoke.loaded_universe_art({"status": 1, "source": "file:///bundled/board.webp"}, True))
+
+    def test_native_universe_packages_can_prove_the_live_comics_catalogue(self):
+        legacy = {"dataset": "content", "method": "bundle", "outcome": "prepared", "networkBytes": 100}
+        disk = {"dataset": "comics", "method": "discoverFilters", "outcome": "prepared", "networkBytes": 0}
+        network = dict(disk, networkBytes=200)
+        records = [legacy, disk, network]
+        self.assertEqual(smoke.startup_catalogue_records(records, True), [disk, network])
+        self.assertEqual(smoke.startup_catalogue_records(records, False), [legacy])
+        self.assertEqual(smoke.latest_live_catalogue([legacy, network, disk], True), network)
+        self.assertIsNone(smoke.latest_live_catalogue([legacy, disk, dict(network, outcome='failure')], True))
 
     def test_installed_player_restores_export_ignored_fixture_before_use(self):
         workflow = (ROOT / ".github/workflows/release-linux-deb.yml").read_text()

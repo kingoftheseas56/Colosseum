@@ -15,6 +15,7 @@ import time
 CA_BUNDLE = Path('/etc/ssl/certs/ca-certificates.crt')
 CATALOGUE_PREFIX = 'colosseum.catalogue.static: '
 BANNER_OBJECT = 'homeUniverseBannerArt'
+NATIVE_UNIVERSE_ART_OBJECT = 'attackOnTitanBinding'
 UI_DEADLINE_SECONDS = 90
 BANNER_DEADLINE_SECONDS = 90
 CATALOGUE_DEADLINE_SECONDS = 120
@@ -65,6 +66,27 @@ def parse_catalogue_records(text):
 def content_bundle_records(records):
     return [record for record in records
             if record.get('dataset') == 'content' and record.get('method') == 'bundle']
+
+
+def startup_catalogue_records(records, packaged_universes):
+    if not packaged_universes:
+        return content_bundle_records(records)
+    return [record for record in records if record.get('dataset') == 'comics'
+            and record.get('method') in ('discoverFilters', 'discoverPageFiltered')]
+
+
+def loaded_universe_art(properties, packaged_universes):
+    if packaged_universes:
+        source = properties.get('source')
+        return source if (properties.get('status') == 1 and isinstance(source, str)
+                          and source.startswith('image://universe-art/')) else ''
+    source = properties.get('readySource')
+    return source if isinstance(source, str) and source.startswith('https://') else ''
+
+
+def latest_live_catalogue(records, packaged_universes):
+    return next((record for record in reversed(startup_catalogue_records(records, packaged_universes))
+                 if record.get('outcome') == 'prepared' and int(record.get('networkBytes', 0)) > 0), None)
 
 
 def trust_snapshot():
@@ -217,6 +239,7 @@ def main():
     identity = json.loads(Path('/opt/colosseum/BUILD-IDENTITY.json').read_text())
     if version != 'Colosseum ' + identity['version']:
         raise RuntimeError('Installed version differs from package identity')
+    packaged_universes = tuple(int(part) for part in identity['version'].split('.')) >= (1, 6, 0)
     trust = trust_snapshot()
     if trust['ca_certificates_status'] != 'ii' or trust['ca_bundle_bytes'] <= 0:
         raise RuntimeError(f'System CA trust prerequisite absent on the installed host: {trust}')
@@ -273,12 +296,16 @@ def main():
 
                 continue_local(app_command)
                 picker = prove_gtk_picker(address, process, args.output, identity)
-                # A representative online image must become Ready through the
-                # same normally verified HTTPS path the shelf artwork uses. The
-                # banner delegate records readySource exactly when its status
-                # reaches Image.Ready, so polling that string observes the
-                # app's own readiness signal; a broken trust chain never sets
-                # it and this wait fails.
+                # The new artwork provider loads a digest-checked image from its
+                # Worker into the fresh profile. Earlier packages used HTTPS
+                # directly on the old banner delegate.
+                banner_object = NATIVE_UNIVERSE_ART_OBJECT if packaged_universes else BANNER_OBJECT
+                banner_props = ['status', 'source'] if packaged_universes else ['status', 'source', 'readySource']
+                if packaged_universes:
+                    if Path('/opt/colosseum/usr/bin/assets/universes/hall/attack-on-titan/board.webp').exists():
+                        raise RuntimeError('The online Universe artwork probe is present in the installed package')
+                    app_command('ui-scroll', {'target': 'homePageFlickable', 'dy': -480,
+                                              'xFraction': 0.96, 'yFraction': 0.8})
                 banner = {}
                 banner_error = None
                 deadline = time.monotonic() + BANNER_DEADLINE_SECONDS
@@ -287,29 +314,29 @@ def main():
                         raise RuntimeError(f'Application exited before its banner art: {process.returncode}')
                     try:
                         banner = command(address, 'qml-get',
-                                          {'object': BANNER_OBJECT,
-                                           'props': ['status', 'readySource', 'source']})['props']
+                                          {'object': banner_object, 'props': banner_props})['props']
                     except RuntimeError as error:
                         banner_error = str(error)
                     else:
                         banner_error = None
-                    if isinstance(banner.get('readySource'), str) and banner['readySource'].startswith('https://'):
+                    banner_url = loaded_universe_art(banner, packaged_universes)
+                    if banner_url:
                         break
                     time.sleep(2)
                 else:
                     raise RuntimeError(f'Online banner art never became Ready: {banner}; {banner_error}')
-                banner_url = banner['readySource']
-                # The native production catalogue must actually deliver the
-                # content bundle over the network, not merely start a job.
+                # Native Universe entries no longer use the old content bundle.
+                # Require a prepared, network-backed catalogue result at startup.
                 deadline = time.monotonic() + CATALOGUE_DEADLINE_SECONDS
                 while time.monotonic() < deadline:
                     if process.poll() is not None:
                         raise RuntimeError(f'Application exited before its catalogue result: {process.returncode}')
-                    if content_bundle_records(parse_catalogue_records(log_path.read_text(errors='replace'))):
+                    if latest_live_catalogue(parse_catalogue_records(log_path.read_text(errors='replace')),
+                                             packaged_universes):
                         break
                     time.sleep(2)
                 else:
-                    raise RuntimeError('Production content bundle catalogue result never appeared in the startup log')
+                    raise RuntimeError('A prepared online catalogue result never appeared in the startup log')
                 vinyl_page = open_vinyl(app_command) if identity.get('vinyl_runtime') else None
                 command(address, 'ui-keypress', {'key': 'Ctrl+Q'})
                 process.wait(timeout=20)
@@ -319,19 +346,14 @@ def main():
                 ssl_errors = count_ssl_handshake_failures(log_text)
                 records = parse_catalogue_records(log_text)
                 failures = [record for record in records if record.get('outcome') == 'failure']
-                bundles = content_bundle_records(records)
-                final_bundle = bundles[-1] if bundles else None
+                final_catalogue = latest_live_catalogue(records, packaged_universes)
                 if ssl_errors:
                     raise RuntimeError(f'{ssl_errors} SSL handshake failures remain in the installed startup log')
                 if failures:
                     raise RuntimeError(f'{len(failures)} catalogue records failed: '
                                        + json.dumps(failures[:3], sort_keys=True))
-                if not final_bundle:
-                    raise RuntimeError('Content bundle catalogue record missing after exit')
-                if final_bundle.get('outcome') != 'prepared':
-                    raise RuntimeError(f'Content bundle was not prepared: {final_bundle}')
-                if int(final_bundle.get('networkBytes', 0)) <= 0:
-                    raise RuntimeError(f'Content bundle delivered no network bytes: {final_bundle}')
+                if not final_catalogue:
+                    raise RuntimeError('A prepared online catalogue result is missing after exit')
                 receipt = {'status': 'PASS', 'version': version, 'source_commit': identity['source_commit'],
                            'windows': state['windows'], 'exit_code': process.returncode,
                            'trust': trust, 'picker': picker,
@@ -341,12 +363,12 @@ def main():
                                'banner_status': banner.get('status'),
                                'catalogue_records': len(records),
                                'catalogue_failures': len(failures),
-                               'content_bundle': {key: final_bundle.get(key) for key in
-                                                  ('dataset', 'method', 'outcome', 'networkFiles',
-                                                   'networkBytes', 'diskFiles', 'elapsedMs')}},
+                               'catalogue': {key: final_catalogue.get(key) for key in
+                                             ('dataset', 'method', 'outcome', 'networkFiles',
+                                              'networkBytes', 'diskFiles', 'elapsedMs')}},
                            'scope': 'Installed native GTK picker open/cancel; X11 software-rendered startup '
                                     'and natural exit; production '
-                                    'catalogue bundle and online banner verified over system-trusted TLS; '
+                                    'catalogue and online Universe artwork verified over system-trusted TLS; '
                                     'playback, GPU and live providers unqualified'}
                 if vinyl_page is not None:
                     receipt['vinyl_page'] = vinyl_page
