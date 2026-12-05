@@ -85,13 +85,13 @@ def wait_for_label(stage, step, labels, *, click=False, timeout=90):
     raise RuntimeError(f'Android screen did not contain {step}')
 
 
-def vinyl_cards(stage, tab):
+def vinyl_cards(stage, tab, exclude=()):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         # VinylItemCard exposes the track title and artist as "Title. Artist".
         labels = {node.get('content-desc', '') for node in screen_nodes(stage, f'vinyl-{tab}-cards')
                   if node.get('package') == PACKAGE and node.get('clickable') == 'true'
-                  and re.fullmatch(r'.+\. \S.+', node.get('content-desc', ''))}
+                  and re.fullmatch(r'.+\. \S.+', node.get('content-desc', ''))} - set(exclude)
         if len(labels) >= 3:
             (stage / f'android-vinyl-{tab}.png').write_bytes(adb('exec-out', 'screencap', '-p'))
             return sorted(labels)
@@ -120,6 +120,8 @@ def exercise_android(stage: Path):
             shell('am', 'set-debug-app', '--persistent', 'com.android.chrome')
             shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line")
             shell('am', 'force-stop', 'com.android.chrome')
+            shell('wm', 'size', '720x1280')
+            shell('wm', 'density', '220')
             adb('install', '-g', old, timeout=180)
             before = package_identity()
             need(before['versionName'] == OLD, 'Android did not install the public baseline')
@@ -155,13 +157,24 @@ def exercise_android(stage: Path):
                 'profile_preserved': True, 'badge_cleared': True, 'environment': 'Android emulator',
             }, indent=2) + '\n')
             wait_for_label(stage, 'vinyl', ('Vinyl',), click=True)
-            wait_for_label(stage, 'vinyl-discover', ('Discover',), click=True)
+            # The shared tab strip is keyboard-navigable and has no labelled
+            # accessibility nodes for its pills in the 1.6.0 candidate.
+            for _ in range(3):
+                if any(node.get('content-desc') == 'Choose category'
+                       for node in screen_nodes(stage, 'vinyl-discover-entry')):
+                    break
+                shell('input', 'keyevent', 'KEYCODE_DPAD_RIGHT')
+            wait_for_label(stage, 'vinyl-discover', ('Choose category',), timeout=20)
             discover = vinyl_cards(stage, 'discover')
-            wait_for_label(stage, 'vinyl-explore', ('Explore',), click=True)
-            explore = vinyl_cards(stage, 'explore')
+            shell('input', 'keyevent', 'KEYCODE_DPAD_RIGHT')
+            explore = vinyl_cards(stage, 'explore', exclude=discover)
             (stage / 'vinyl-catalogue-receipt.json').write_text(json.dumps({
                 'discover': discover, 'explore': explore,
             }, indent=2) + '\n')
     finally:
+        runtime = f'/data/user/0/{PACKAGE}/code_cache/vinyl-runtime'
+        (stage / 'android-runtime-abi.log').write_text(
+            shell('getprop', 'ro.product.cpu.abilist') + '\n' +
+            shell(f'if [ -d {runtime} ]; then find {runtime} -maxdepth 2 -name .ready; fi') + '\n')
         (stage / 'android-screen.png').write_bytes(adb('exec-out', 'screencap', '-p'))
         (stage / 'android-device.log').write_bytes(adb('logcat', '-d'))
