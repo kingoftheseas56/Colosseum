@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Existing tagged application identity; no source build occurs
+        description: Exact application commit of the checked AppDir; no source build occurs
         required: true
-        default: 'ab62d156efd2fa4c923de5970704f0860e086f23'
+        default: 'b100ac11dfcfdb842409eaf7b2d0883505c0eaef'
         type: string
 
 permissions:

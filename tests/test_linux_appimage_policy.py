@@ -56,11 +56,11 @@ class AppImageIdentityTests(unittest.TestCase):
 
     def test_pins_keep_same_checked_source_and_floor(self):
         pins = module.PINS
-        self.assertEqual(pins['version'], '1.4.0')
-        self.assertEqual(pins['application_source_commit'], 'ab62d156efd2fa4c923de5970704f0860e086f23')
-        self.assertEqual(pins['appdir_run'], '45015487828')
+        self.assertEqual(pins['version'], '1.6.0')
+        self.assertEqual(pins['application_source_commit'], 'b100ac11dfcfdb842409eaf7b2d0883505c0eaef')
+        self.assertEqual(pins['appdir_run'], '47342759297')
         self.assertEqual(pins['supported_glibc_floor'], '2.39')
-        self.assertEqual(pins['appdir_sha256'], 'a451b302d6e0f764594e27ccb1317b0306686b2ea9772fbd70f70627ec5c097b')
+        self.assertEqual(pins['appdir_sha256'], '8bddba062d6ff616d979eb014439c41c0ff673d51f2356a62953fd4ced13b938')
         for key in ['appimagetool', 'runtime']:
             self.assertRegex(pins[key]['sha256'], r'^[0-9a-f]{64}$')
 
