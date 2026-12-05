@@ -390,16 +390,24 @@ except Exception as error:
 
 
 def exercise_vinyl(app, profile, kind, executable):
+    if kind == 'macos':
+        run('open', '-a', executable.parents[2], timeout=15)
     world = open_vinyl(app.call)
     app.call('ui-keypress', {'key': 'Ctrl+Shift+E'})
     action = 'essentialsAction_yt-dlp'
     wait_for(app.call, action, ready_to_click)
     button = app.call('qml-get', {'object': action, 'props': ['text']})['props']
     need(button.get('text') == 'Install', f'Unexpected Essentials action: {button}')
-    app.call('ui-text-input', {'target': action, 'text': ''})
-    button = app.call('qml-get', {'object': action, 'props': ['activeFocus']})['props']
-    need(button.get('activeFocus') is True, 'The Essentials install button could not receive keyboard focus')
-    app.call('ui-keypress', {'key': 'Return'})
+    action_box = query(app.call, action)
+    if not action_box.get('clippedByWindow'):
+        app.call('ui-click', {'target': action})
+        time.sleep(1)
+    button = app.call('qml-get', {'object': action, 'props': ['text', 'enabled']})['props']
+    if button.get('text') == 'Install' and button.get('enabled') is True:
+        app.call('ui-text-input', {'target': action, 'text': ''})
+        button = app.call('qml-get', {'object': action, 'props': ['activeFocus']})['props']
+        need(button.get('activeFocus') is True, 'The Essentials install button could not receive keyboard focus')
+        app.call('ui-keypress', {'key': 'Space'})
     resolver = profile / 'extensions/yt-dlp'
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
@@ -416,7 +424,15 @@ def exercise_vinyl(app, profile, kind, executable):
         time.sleep(0.5)
     else:
         button = app.call('qml-get', {'object': action, 'props': ['text', 'enabled']})['props']
-        raise RuntimeError(f'Essentials did not install a verified yt-dlp archive: {button}')
+        try:
+            capture = app.call('get-state', {'grab': {'target': 'window'}})
+            path = Path(capture['grabPath']).resolve(strict=True)
+            need(path.is_relative_to(profile.resolve()) and path.suffix == '.png',
+                 'The Essentials capture was outside the isolated profile')
+            shutil.copyfile(path, app.stage / 'vinyl-essentials.png')
+        except (KeyError, OSError, RuntimeError):
+            pass
+        raise RuntimeError(f'Essentials did not install a verified yt-dlp archive: {button}, geometry: {action_box}')
 
     app.call('ui-keypress', {'key': 'Escape'})
     search = 'topBarSearch_Vinyl'

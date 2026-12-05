@@ -111,3 +111,4 @@ jobs:
             ${{ runner.temp }}/colosseum-upgrade/*.log
             ${{ runner.temp }}/colosseum-upgrade/upgrade-receipt.json
             ${{ runner.temp }}/colosseum-upgrade/vinyl-playback-receipt.json
+            ${{ runner.temp }}/colosseum-upgrade/vinyl-essentials.png
