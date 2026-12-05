@@ -1,7 +1,6 @@
 package org.colosseum.vinyl;
 
 import android.content.Context;
-import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
@@ -114,13 +113,23 @@ public final class CatalogueWorker {
         }
     }
 
-    private static synchronized File prepare(Context context) throws Exception {
+    static String runtimeAsset(File libraries) throws IOException {
+        // Package Manager names this directory after the app's instruction set.
+        // The device can prefer a different ABI when running a translated app.
+        switch (libraries.getName()) {
+            case "arm64": return "vinyl/python-arm64-v8a";
+            case "x86_64": return "vinyl/python-x86_64";
+            default: throw new IOException("Unsupported Vinyl runtime ABI");
+        }
+    }
+
+    private static synchronized File prepare(Context context, File libraries) throws Exception {
         if (runtime != null && new File(runtime, ".ready").isFile()) return runtime;
         long updated = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
         File directory = new File(context.getCodeCacheDir(), "vinyl-runtime/" + updated);
         File marker = new File(directory, ".ready");
         if (!marker.isFile()) {
-            String asset = "vinyl/python-" + Build.SUPPORTED_ABIS[0];
+            String asset = runtimeAsset(libraries);
             JSONObject links;
             try (InputStream input = context.getAssets().open(asset + ".links.json")) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -209,9 +218,9 @@ public final class CatalogueWorker {
             boolean genres = "browseCatalogue".equals(name) && "vinyl".equals(operation.optString("catalogueSource"))
                     && !"all".equals(operation.optString("genre", "all"));
             enrichmentSlot = (artwork || genres) && ENRICHMENT_SLOT.tryAcquire();
-            File directory = prepare(context);
-            File python = new File(directory, "python/usr");
             File libraries = new File(context.getApplicationInfo().nativeLibraryDir);
+            File directory = prepare(context, libraries);
+            File python = new File(directory, "python/usr");
             ProcessBuilder builder = new ProcessBuilder(new File(libraries, "libpython.so").getPath(),
                     new File(directory, "catalogue/provider.py").getPath(), "--serve");
             builder.directory(new File(directory, "catalogue"));
