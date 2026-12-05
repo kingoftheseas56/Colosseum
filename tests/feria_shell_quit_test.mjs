@@ -107,4 +107,6 @@ test('lazy deck open facade refuses unloaded calls and forwards to its owner',()
     c.item={open(...args){called=args;return 'owned-browser';}};
     assert.equal(c.open(descriptor,true,false),'owned-browser');
     assert.deepEqual(called,[descriptor,true,false]);
+    assert.equal(c.open(descriptor,true,false,73),'owned-browser');
+    assert.deepEqual(called,[descriptor,true,false,true,73]);
 });

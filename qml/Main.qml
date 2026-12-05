@@ -7394,7 +7394,10 @@ Window {
         readonly property var embeddedDiagnostic: item ? item.embeddedDiagnostic : ""
         readonly property var entries: item ? item.entries : ({})
         function open(descriptor, fresh, navigate, siteClickMs) {
-            return item ? item.open(descriptor, fresh, navigate, true, siteClickMs) : ""
+            if (!item) return ""
+            return siteClickMs >= 0
+                ? item.open(descriptor, fresh, navigate, true, siteClickMs)
+                : item.open(descriptor, fresh, navigate)
         }
         function closeTab(id) { if (item) item.closeTab(id) }
         function restoreSession(id) { if (item) item.restoreSession(id) }
