@@ -310,6 +310,13 @@ void tst_vault_kit::season_episode_data()
     QTest::newRow("lower_s2e10")    << "show.s2e10.mkv"          << true  << 2  << 10;
     QTest::newRow("bare_s01e01")    << "S01E01"                  << true  << 1  << 1;
     QTest::newRow("no_episode")     << "random-movie.mkv"        << false << 0  << 0;
+    // Jellyfin's NxNN grammar, from Hemanth's library; resolutions and ratios stay out.
+    QTest::newRow("x_1x01")         << "Battlestar Galactica 1x01 33.mkv" << true << 1 << 1;
+    QTest::newRow("x_14x01")        << "Batman 14x01 Heart of Ice.mkv" << true << 14 << 1;
+    QTest::newRow("x_bracketed")    << "Show [2x06] Title.avi"  << true  << 2  << 6;
+    QTest::newRow("x_resolution")   << "Clip.1920x1080.mkv"      << false << 0  << 0;
+    QTest::newRow("x_resolution_p") << "Clip 1280x720p.mkv"      << false << 0  << 0;
+    QTest::newRow("x_aspect")       << "Trailer 16x9.mp4"        << false << 0  << 0;
 }
 
 void tst_vault_kit::season_episode()
@@ -405,6 +412,8 @@ void tst_vault_kit::absolute_episode_grammar_data()
     // not be mistaken for an absolute episode number either.
     QTest::newRow("range_token_not_episode")
         << QStringLiteral("The Wire Season 1-5 S01-S05.mkv") << false << false << 0;
+    QTest::newRow("ep_prefix") << QStringLiteral("Show EP05 [720p].mkv") << true << true << 5;
+    QTest::newRow("episode_word") << QStringLiteral("Show Episode 12.mkv") << true << true << 12;
 }
 
 void tst_vault_kit::absolute_episode_grammar()

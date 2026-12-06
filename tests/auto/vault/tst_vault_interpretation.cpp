@@ -210,6 +210,16 @@ void VaultInterpretationTest::videoSeasonsPreserveTitleAndConflicts()
     QVERIFY(conflict.conflict);
     QVERIFY(!conflict.number.matched);
     QVERIFY(!VaultKit::videoEpisodeContext("/vault/Movies/Drama/Heat (1995).mkv").number.matched);
+    // "Episode N - Title" runs in a TV show folder without a season folder (Jellyfin accepts these).
+    const QString beats = QStringLiteral("/vault/TV Shows/Angel Beats/");
+    const QStringList run{beats + "Episode 1 - Departure.mkv", beats + "Episode 2 - Guild.mkv", beats + "Episode 3 - My Song.mkv"};
+    const auto beat = VaultKit::videoEpisodeContext(run.at(1), run);
+    QVERIFY(beat.number.matched);
+    QCOMPARE(beat.number.episode, 2);
+    QCOMPARE(beat.title, QStringLiteral("Angel Beats"));
+    // A lone "Episode 1" clip outside a run or season folder stays unmatched.
+    const QString loose = QStringLiteral("/vault/TV Shows/Angel Beats Extras/Episode 1 - Recap.mkv");
+    QVERIFY(!VaultKit::videoEpisodeContext(loose, {loose}).number.matched);
     QVERIFY(!VaultKit::videoEpisodeContext("/vault/Dump/S01E02.mkv").number.matched);
     QVERIFY(!VaultKit::videoEpisodeContext("/vault/Dump/1920x1080.mkv").number.matched);
 }

@@ -414,14 +414,17 @@ SeasonEpisode parseSeasonEpisode(const QString& fileName)
     SeasonEpisode r;
     static const QRegularExpression re(
         QStringLiteral("(?:[Ss](\\d{1,2})[._\\s]?[Ee](\\d+)|"
-                       "Season[._\\s]+(\\d{1,2})[._\\s]+Episode[._\\s]+(\\d+))"),
+                       "Season[._\\s]+(\\d{1,2})[._\\s]+Episode[._\\s]+(\\d+)|"
+                       // Jellyfin's "1x01" grammar. A 1-2 digit season and 2-3 digit episode
+                       // keep resolutions (1920x1080) and aspect ratios (16x9) out.
+                       "(?:^|[._\\s\\[(-])(\\d{1,2})x(\\d{2,3})(?![\\dp]))"),
         QRegularExpression::CaseInsensitiveOption);
     const QString base = QFileInfo(fileName).completeBaseName();
     const auto m = re.match(base);
     if (!m.hasMatch())
         return r;
     r.matched = true;
-    const int first = m.captured(1).isEmpty() ? 3 : 1;
+    const int first = !m.captured(1).isEmpty() ? 1 : !m.captured(3).isEmpty() ? 3 : 5;
     r.season = m.captured(first).toInt();
     r.episode = m.captured(first + 1).toInt();
     return r;
@@ -438,7 +441,8 @@ SeasonEpisode parseAbsoluteEpisode(const QString& fileName)
     auto m = re.match(base);
     if (!m.hasMatch()) {
         static const QRegularExpression episodeOnly(
-            QStringLiteral("(?:^|[._\\s-])E(\\d{1,4})(?=[._\\s-]|$)"),
+            // E01, plus Jellyfin's "EP01" and "Episode 1" forms.
+            QStringLiteral("(?:^|[._\\s-])(?:E|EP[._\\s]?|Episode[._\\s]?)(\\d{1,4})(?=[._\\s-]|$)"),
             QRegularExpression::CaseInsensitiveOption);
         m = episodeOnly.match(base);
     }
@@ -467,10 +471,12 @@ QString episodeSeriesTitle(const QString& fileName)
     if (!episode.matched) return {};
     const QString base = QFileInfo(fileName).completeBaseName();
     static const QRegularExpression explicitToken(
-        QStringLiteral("(?:S\\d{1,2}[._\\s]?E\\d+|Season[._\\s]+\\d{1,2}[._\\s]+Episode[._\\s]+\\d+)"),
+        QStringLiteral("(?:S\\d{1,2}[._\\s]?E\\d+|Season[._\\s]+\\d{1,2}[._\\s]+Episode[._\\s]+\\d+"
+                       "|(?:^|[._\\s\\[(-])\\d{1,2}x\\d{2,3}(?![\\dp]))"),
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression absoluteToken(
-        QStringLiteral("(?:\\s-\\s\\d{2,4}(?=\\s|$|\\[|\\()|(?:^|[._\\s-])E\\d{1,4}(?=[._\\s-]|$))"),
+        QStringLiteral("(?:\\s-\\s\\d{2,4}(?=\\s|$|\\[|\\()"
+                       "|(?:^|[._\\s-])(?:E|EP[._\\s]?|Episode[._\\s]?)\\d{1,4}(?=[._\\s-]|$))"),
         QRegularExpression::CaseInsensitiveOption);
     const auto token = (episode.absolute ? absoluteToken : explicitToken).match(base);
     if (!token.hasMatch()) return {};
@@ -681,7 +687,9 @@ VideoEpisodeContext videoEpisodeContext(const QString& filePath, const QStringLi
         && (namedSeason || closestSeason > 0 || tvContext.match(QDir::fromNativeSeparators(filePath)).hasMatch());
     const bool coherent = coherentContextRun(filePath, token, siblingFiles);
     if (token.family == 1 && (!qualifiedFolder || !coherent)) return {};
-    if (token.family == 2 && (!qualifiedFolder || (!namedSeason && closestSeason == 0))) return {};
+    // "Episode N - Title" needs a season folder, or (as Jellyfin accepts) an unbroken
+    // sibling run of the same form inside a qualified show folder.
+    if (token.family == 2 && (!qualifiedFolder || (!namedSeason && closestSeason == 0 && !coherent))) return {};
     if ((token.family == 3 || token.family == 4) && (!coherent || !qualifiedFolder
         || !normalizedTitle(folderTitle).startsWith(normalizedTitle(token.prefix)))) return {};
     out.number = token.number;
