@@ -31,6 +31,7 @@ Item {
     readonly property var files: {
         const revision = library ? library.revision : 0
         if (!lookupKey.length || !library || typeof library.shelfItems !== "function") return []
+        if (typeof library.matchedMangaFiles === "function") return library.matchedMangaFiles(groupKey, seriesId)
         return (library.shelfItems("comic", groupKey) || []).filter(file =>
             file.identityId === seriesId && !file.identitySuppressed)
     }

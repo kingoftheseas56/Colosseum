@@ -36,6 +36,8 @@ TestCase {
             property bool movieAway: false
             property bool audiobookEnabled: false
             property bool mangaEnabled: false
+            property bool mangaIdentified: false
+            property var mangaKeys: ["manga"]
             function cancelScan() { ++cancelCalls }
             function count(name) { reads[name] = (reads[name] || 0) + 1 }
             function rootsDetail() { count("roots"); return [{path:"/fixture",fileCount:2,itemCount:2,available:true}] }
@@ -46,7 +48,10 @@ TestCase {
                     return [{key:"comic",kind:"comic",title:"An indexed comic"}]
                 }
                 if (kind === "manga")
-                    return mangaEnabled ? [{key:"manga",kind:"comic",title:"A local manga"}] : []
+                    return mangaEnabled ? mangaKeys.map(key => ({key:key, kind:"comic", mangaChapters:true,
+                        localTitle:"a local manga", title:"a local manga", identityId:mangaIdentified ? "mal:12" : "",
+                        identityTitle:mangaIdentified ? "A Catalogue Manga" : "",
+                        coverUrl:mangaIdentified ? suite.alternateCover : ""})) : []
                 return kind === "video" ? [{key:"film",kind:"video",identityId:"imdb:tt1234",identSource:"IMDB",identityTitle:movieTitle,identityType:"movie",identityYear:2020,coverUrl:movieCover,synopsis:"Synopsis"}]
                     : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:suite.cover}]
                     : kind === "audio" && audiobookEnabled
@@ -54,6 +59,9 @@ TestCase {
             }
             function shelfItems(kind,key) {
                 count("shelfItems")
+                if (mangaKeys.includes(key))
+                    return [{id:"manga-chapter", kind:"comic", path:"/fixture/chapter",
+                        coverUrl:suite.cover, chapterNumber:"1"}]
                 var rows = [{id:key+"-file",kind:kind,path:"/fixture/"+key,size:10,mtimeMs:1000,durationSec:600,
                              identityRating:8.2,identityGenres:"Drama",identityId:key==="film"?"imdb:tt1234":"book:1",
                              identityTitle:key==="film"?movieTitle:"A book"}]
@@ -196,6 +204,34 @@ TestCase {
         compare(adapter.search("comic", "all", "").length, 0)
         compare(adapter.hiddenItems.length, 0)
         compare(adapter.unmatchedItems.length, 0)
+    }
+    function test_mangaShelfUsesCatalogueDisplayAndKeepsLocalChapterArtwork() {
+        library.mangaEnabled = true
+        library.changed()
+        tryVerify(() => adapter.manga.length === 1)
+        compare(adapter.manga[0].title, "a local manga")
+        compare(adapter.manga[0].cover, "")
+        compare(adapter.manga[0].items[0].coverUrl, suite.cover)
+
+        library.mangaIdentified = true
+        library.changed()
+        tryVerify(() => adapter.manga[0].title === "A Catalogue Manga")
+        tryVerify(() => adapter.manga[0].cover === suite.alternateCover)
+        compare(adapter.manga[0].matchTitle, "a local manga")
+        compare(adapter.manga[0].items[0].coverUrl, suite.cover)
+    }
+    function test_matchedMangaCombinesFoldersOnlyWithinReadingMode() {
+        library.mangaEnabled = true
+        library.mangaKeys = ["manga::folder-a", "manga::folder-b", "manga::volumes::folder-c"]
+        library.changed()
+        tryVerify(() => adapter.manga.length === 3)
+        library.mangaIdentified = true
+        library.changed()
+        tryVerify(() => adapter.manga.length === 2)
+        const chapters = adapter.manga.find(row => !row.seriesKey.startsWith("manga::volumes::"))
+        compare(chapters.copies.length, 2)
+        compare(chapters.items.length, 2)
+        compare(adapter.manga.find(row => row !== chapters).copies.length, 1)
     }
     function test_indexingUsesNativeStateWithoutReprojectingShelves() {
         service.busy = true

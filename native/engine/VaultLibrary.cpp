@@ -223,7 +223,11 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                 &VaultLibrary::identityCeremoniesChanged);
     }
     if (m_scanner) {
-        // Live census progress → the scan pill.
+        connect(m_scanner, &VaultScanner::titleProgressChanged, this, [this](const QVariantMap& changes) {
+            if (!m_scanning) return;
+            m_titleScanProgress.insert(changes);
+            emit titleScanProgressChanged();
+        });
         connect(m_scanner, &VaultScanner::scanActivity, this, &VaultLibrary::setScanActivity);
         connect(m_scanner, &VaultScanner::progress, this,
                 [this](const QString&, int done, int total, const QString& folder) {
@@ -766,6 +770,8 @@ QVariantList VaultLibrary::series(const QString& kind) const
         s.insert(QStringLiteral("title"), identityTitle.isEmpty()
                  ? m.value(QStringLiteral("groupTitle")) : identityTitle);
         s.insert(QStringLiteral("kind"), m.value(QStringLiteral("kind")));
+        if (mangaView)
+            s.insert(QStringLiteral("mangaChapters"), true);
         s.insert(QStringLiteral("count"), groupRows.size());
         s.insert(QStringLiteral("awayCount"), std::count_if(groupRows.cbegin(), groupRows.cend(),
             [](const auto& row) { return row.away; }));
@@ -802,7 +808,8 @@ QVariantList VaultLibrary::series(const QString& kind) const
                 coverIdentityId = row.identityId;
                 posterUrl = row.identityCoverUrl;
             }
-            if (localRef.isEmpty()) {
+            // Manga shelf tiles represent the series. Chapter artwork is supplied by items().
+            if (!mangaView && localRef.isEmpty()) {
                 if (row.kind == QLatin1String("video") && !row.coverRef.isEmpty()) {
                     localRef = row.coverRef;
                 } else if ((row.kind == QLatin1String("comic") || row.kind == QLatin1String("book"))
@@ -949,6 +956,29 @@ QVariantList VaultLibrary::items(const QString& kind, const QString& seriesKey) 
 QVariantList VaultLibrary::shelfItems(const QString& kind, const QString& seriesKey) const
 {
     return projectItems(kind, seriesKey, true);
+}
+
+QVariantList VaultLibrary::matchedMangaFiles(const QString& groupKey, const QString& identityId) const
+{
+    if (!m_index || !groupKey.startsWith(QLatin1String("manga::")) || !identityId.startsWith(QLatin1String("mal:")))
+        return {};
+    const bool volumes = groupKey.startsWith(VaultInterpretation::mangaVolumePrefix);
+    QMap<QString, QSet<QString>> groups;
+    for (const auto& row : m_index->rowsForIdentity(identityId)) {
+        if (row.kind == QLatin1String("comic") && !row.identitySuppressed
+            && row.groupKey.startsWith(QLatin1String("manga::"))
+            && row.groupKey.startsWith(VaultInterpretation::mangaVolumePrefix) == volumes
+            && (!m_config || !m_config->isHidden(row.id)))
+            groups[row.groupKey].insert(row.id);
+    }
+    if (!groups.contains(groupKey)) return {};
+    QVariantList files;
+    for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
+        const auto rows = shelfItems(QStringLiteral("comic"), it.key());
+        for (const auto& row : rows)
+            if (it.value().contains(row.toMap().value(QStringLiteral("id")).toString())) files.append(row);
+    }
+    return files;
 }
 
 static bool biblioFileAvailable(const VaultIndex::FileRow& row)
@@ -2214,6 +2244,10 @@ void VaultLibrary::setScanning(bool scanning)
     if (m_scanning == scanning)
         return;
     m_scanning = scanning;
+    if (!scanning && !m_titleScanProgress.isEmpty()) {
+        m_titleScanProgress.clear();
+        emit titleScanProgressChanged();
+    }
     if (m_watcher) m_watcher->setPublishing(scanning);
     emit scanningChanged();
     emit scanProgressChanged();
@@ -2269,7 +2303,11 @@ void VaultLibrary::matchImportManga()
     constexpr qsizetype parallelLookups = 4;
     while (m_mangaRequests.size() < parallelLookups && !m_mangaLookups.isEmpty()) {
         const auto request = ++m_mangaRequestSequence;
-        m_mangaRequests.insert(request, m_mangaLookups.takeFirst().toMap());
+        const auto group = m_mangaLookups.takeFirst().toMap();
+        m_mangaRequests.insert(request, group);
+        m_titleScanProgress.insert(group.value(QStringLiteral("key")).toString(),
+                                      QVariantMap{{QStringLiteral("matching"), true}});
+        emit titleScanProgressChanged();
         QTimer::singleShot(0, this, [this, request] { identifyImportedManga(request); });
         QTimer::singleShot(12'000, this, [this, request] { identifyImportedManga(request, true); });
     }
@@ -2307,6 +2345,8 @@ void VaultLibrary::identifyImportedManga(quint64 request, bool timedOut)
             m_mangaReview.append(group);
         }
     }
+    m_titleScanProgress.remove(key);
+    emit titleScanProgressChanged();
     m_mangaRequests.remove(request);
     ++m_mangaLookupsDone;
     matchImportManga();
@@ -2805,6 +2845,10 @@ void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots, const 
     if (!m_scanner || !m_config)
         return;
     clearMangaImport();
+    if (!m_titleScanProgress.isEmpty()) {
+        m_titleScanProgress.clear();
+        emit titleScanProgressChanged();
+    }
     m_mangaImportRoot = importRoot;
 
     if (importRoot.isEmpty() || importRoot != m_duplicateImportRoot)

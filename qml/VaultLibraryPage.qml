@@ -21,7 +21,7 @@ FocusScope {
     readonly property var currentMusic: (adapter.audio || []).find(row => row.seriesKey === currentMusicKey) || null
     property string pendingMangaCatalogue: ""
     property var mangaMatchQueue: []
-    readonly property var currentManga: (adapter.manga || []).find(row => row.seriesKey === currentMangaKey) || null
+    readonly property var currentManga: (adapter.manga || []).find(row => row.seriesKey === currentMangaKey || (row.copies || []).some(group => group.key === currentMangaKey)) || null
     readonly property bool pendingMangaCatalogueReady: visible && currentView === "mangaChapters"
         && pendingMangaCatalogue.length > 0 && pendingMangaCatalogue === currentMangaKey
         && !adapter.library?.immersive && /^mal:[1-9][0-9]*$/.test(String(currentManga?.identity?.identityId || ""))
@@ -56,7 +56,7 @@ FocusScope {
         && adapter.roots.length > 0 && adapter.localShelvesUpdating
     readonly property string libraryStatus: adapter.indexingStatus || adapter.shelfArtworkStatus
         || (updatingEmptyShelves ? qsTr("Loading Vault library…") : "")
-    readonly property bool scanStripVisible: libraryStatus.length > 0 && !folderPicker.active
+    readonly property var titleScans: adapter.indexing ? (adapter.library?.titleScanProgress || {}) : ({})
     readonly property var searchRows: adapter.search(searchQuery, "all", currentView === "server" ? currentServer : "")
     readonly property var selectedServer: adapter.providers.find(s => s.id === currentServer) || ({})
     signal backRequested()
@@ -521,96 +521,13 @@ FocusScope {
     ShaderEffectSource { anchors.fill: parent; sourceItem: root.backdrop; live: true; hideSource: false }
     Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: theme.vaultVeilTop } GradientStop { position: 1; color: theme.vaultVeilBottom } } }
     MouseArea { anchors.fill: parent }
-    Rectangle {
-        id: scanStrip
-        objectName: "vaultScanStrip"
-        x: content.x
-        y: Math.max(content.y, root.height - height - Math.max(24, root.desktopDockInset + 8))
-        width: content.width
-        height: Math.max(scanStopSlot.implicitHeight,
-            scanStripStatus.reservedHeight + scanStripProgress.implicitHeight + scanStripStatusColumn.spacing
-            + (scanStripDetail.visible ? scanStripDetail.implicitHeight + scanStripStatusColumn.spacing : 0)) + 16
-        visible: root.scanStripVisible
-        color: theme.vaultSurface
-        border.color: theme.edge
-        radius: theme.vaultRadius
-        PlayerIcon {
-            id: libraryOpeningIndicator
-            objectName: "vaultLibraryLoadingIndicator"
-            x: 12
-            anchors.verticalCenter: parent.verticalCenter
-            width: 30; height: 30
-            visible: !root.adapter.indexing
-            readonly property bool running: visible
-            iconSize: 18
-            kind: "retry"
-            ink: theme.inkDim
-            accessibleName: root.libraryStatus
-            Accessible.role: Accessible.Indicator
-            RotationAnimator on rotation {
-                running: libraryOpeningIndicator.running && !(root.Window.window && root.Window.window.reducedMotion)
-                from: 0; to: 360
-                duration: 1400
-                loops: Animation.Infinite
-            }
-        }
-        RowLayout {
-            id: scanStripRow
-            anchors.fill: parent
-            anchors.leftMargin: root.adapter.indexing ? 16 : 50
-            anchors.rightMargin: 16
-            anchors.topMargin: 8
-            anchors.bottomMargin: 8
-            spacing: 16
-            ColumnLayout {
-                id: scanStripStatusColumn
-                Layout.fillWidth: true
-                spacing: 7
-                ScanStatusText {
-                    id: scanStripStatus
-                    readonly property real availableWidth: scanStrip.width - 32 - scanStopSlot.implicitWidth - scanStripRow.spacing
-                    maximumLineCount: availableWidth < 180 ? 3 : availableWidth < 360 ? 2 : 1
-                }
-                Text {
-                    id: scanStripDetail
-                    Layout.fillWidth: true
-                    visible: root.adapter.indexing && !!root.adapter.library?.scanFolder && text.length > 0
-                    text: {
-                        const folder = root.adapter.indexingFolder || ""
-                        const estimate = root.adapter.indexingEstimate || ""
-                        return estimate ? qsTr("%1 · %2").arg(folder).arg(estimate) : folder
-                    }
-                    color: theme.inkDimmer
-                    font.family: theme.ui
-                    font.pixelSize: theme.vaultSmall
-                    elide: Text.ElideMiddle
-                }
-                VaultScanProgress {
-                    id: scanStripProgress
-                    objectName: "vaultScanStripProgress"
-                    visible: root.adapter.indexing
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: 360
-                    indeterminate: !(root.adapter.indexingTotal > 0)
-                    to: indeterminate ? 1 : root.adapter.indexingTotal
-                    value: indeterminate ? 0 : root.adapter.indexingDone
-                    Accessible.name: root.libraryStatus
-                }
-            }
-            ScanStopSlot {
-                id: scanStopSlot
-                visible: root.adapter.indexing
-                buttonName: "vaultScanStripStop"
-            }
-        }
-    }
     Loader {
         id: content
         objectName: "vaultLibraryContent"
         x: sidebar.x + sidebar.width + (theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
         y: theme.vaultSidebarTop
         width: Math.max(240, root.width - x - theme.vaultContentRight)
-        height: Math.max(0, (root.scanStripVisible ? scanStrip.y - 8 : root.height) - y)
+        height: Math.max(0, root.height - y)
         visible: !folderPicker.active
         sourceComponent: {
             if (root.searchViewActive) return searchComponent
@@ -654,7 +571,9 @@ FocusScope {
         enabled: !folderPicker.active
         backdrop: root.backdrop; counts: root.adapter.counts; servers: root.adapter.providers; currentView: root.currentView; currentServer: root.currentServer
         unmatchedCount: root.adapter.unmatchedItems.length; status: root.libraryStatus || root.adapter.status; busy: root.adapter.busy
-        showingScanProgress: root.scanStripVisible
+        scanning: root.adapter.indexing
+        scanCanCancel: root.adapter.indexingCancellable
+        onStopRequested: root.adapter.cancelScan()
         onSelected: (view, serverId) => view === "server" ? root.selectProvider(serverId) : root.showView(view, serverId)
         onSourcesRequested: sources.show(sidebar)
         onAddFolderRequested: root.addFolderRequested()
@@ -864,40 +783,14 @@ FocusScope {
         Text { id: noticeText; anchors.fill: parent; anchors.margins: 12; text: root.notice; color: theme.ink; font.family: theme.ui; font.pixelSize: theme.vaultBody; wrapMode: Text.Wrap }
     }
     Timer { id: noticeTimer; interval: 5000; onTriggered: root.notice = "" }
-    component ScanStatusText: Text {
-        id: status
-        readonly property real reservedHeight: Math.ceil(metrics.height + (maximumLineCount - 1) * metrics.lineSpacing)
-        Layout.fillWidth: true
-        Layout.preferredHeight: reservedHeight
-        text: root.libraryStatus
-        color: theme.ink
-        font.family: theme.ui
-        font.pixelSize: theme.vaultBody
-        wrapMode: Text.Wrap
-        elide: Text.ElideRight
-        Accessible.ignored: true
-        FontMetrics { id: metrics; font: status.font }
-    }
-    component ScanStopSlot: Item {
-        property alias buttonName: button.objectName
-        implicitWidth: button.implicitWidth
-        implicitHeight: button.implicitHeight
-        VaultLibraryButton {
-            id: button
-            anchors.fill: parent
-            text: qsTr("Stop scan")
-            visible: root.adapter.indexingCancellable
-            enabled: visible
-            onClicked: root.adapter.cancelScan()
-        }
-    }
     Component {
         id: homeComponent
         VaultHomeView {
+            titleScans: root.titleScans
             scanActive: root.adapter.indexing
             heroRows: root.adapter.heroItems; continueRows: root.adapter.continueItems
             kindRows: ({ movie: root.adapter.movies, show: root.adapter.shows, book: root.adapter.books,
-                audiobooks: root.adapter.audiobooks, audio: root.adapter.audio })
+                audiobooks: root.adapter.audiobooks, audio: root.adapter.audio, manga: root.adapter.manga })
             onArtworkDemand: keys => root.adapter.call("prioritizeShelfArtwork", [keys], null)
             onActivated: row => root.openRow(row)
             onPlayRequested: row => root.playRow(row)
@@ -921,6 +814,7 @@ FocusScope {
         VaultKindView {
             kind: ({ movies: "movie", shows: "show", books: "book", manga: "manga", audiobooks: "audiobooks", audio: "audio" })[root.currentView] || "movie"
             title: ({ movies: "Movies", shows: "Shows", books: "Books", manga: qsTr("Manga"), audiobooks: qsTr("Audiobooks"), audio: qsTr("Audio") })[root.currentView] || "Library"
+            titleScans: root.titleScans
             rows: root.adapter.rowsForKind(kind)
             onActivated: row => root.openRow(row)
             onHideRequested: row => root.adapter.hide(row)
@@ -934,6 +828,12 @@ FocusScope {
             subtitle: root.currentMangaKey.startsWith("manga::volumes::") ? qsTr("Local volumes") : qsTr("Local chapters")
             preserveInputOrder: true
             hideAllowed: false
+            matchAvailable: !!root.currentManga && !root.adapter.indexing
+            onMatchRequested: {
+                root.pendingMangaCatalogue = root.currentMangaKey
+                root.mangaMatchQueue = [{key: root.currentMangaKey, title: root.currentManga.matchTitle}]
+                root.openNextMangaMatch()
+            }
             rows: root.mangaChapterRows(root.currentManga)
             onActivated: chapter => {
                 if (chapter.offline) root.flash(qsTr("Reconnect the drive to open this chapter."))
@@ -960,7 +860,7 @@ FocusScope {
     }
     Component {
         id: searchComponent
-        VaultKindView { title: "Search"; subtitle: root.searchRows.length + " titles · “" + bar.query + "”"; rows: root.searchRows; onActivated: row => root.openRow(row); onHideRequested: row => root.adapter.hide(row) }
+        VaultKindView { titleScans: root.titleScans; title: "Search"; subtitle: root.searchRows.length + " titles · “" + bar.query + "”"; rows: root.searchRows; onActivated: row => root.openRow(row); onHideRequested: row => root.adapter.hide(row) }
     }
     Component {
         id: serverComponent

@@ -52,6 +52,7 @@ class VaultLibrary : public QObject {
     Q_PROPERTY(QString scanningRoot READ scanningRoot NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
+    Q_PROPERTY(QVariantMap titleScanProgress READ titleScanProgress NOTIFY titleScanProgressChanged)
     Q_PROPERTY(QString scanPhase READ scanPhase NOTIFY scanProgressChanged)
     Q_PROPERTY(QString scanFolder READ scanFolder NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanFolderDone READ scanFolderDone NOTIFY scanProgressChanged)
@@ -115,6 +116,7 @@ public:
     Q_INVOKABLE void confirmMangaReview(const QStringList& selected);
     int scanDone() const { return m_scanDone; }
     int scanTotal() const { return m_scanTotal; }
+    QVariantMap titleScanProgress() const { return m_titleScanProgress; }
     QString scanPhase() const { return m_scanPhase; }
     QVariantMap folderSelection() const;
 
@@ -143,6 +145,7 @@ public:
     Q_INVOKABLE QVariantList series(const QString& kind) const;
     Q_INVOKABLE void prioritizeShelfArtwork(const QStringList& groupKeys);
     Q_INVOKABLE QVariantList items(const QString& kind, const QString& seriesKey) const;
+    Q_INVOKABLE QVariantList matchedMangaFiles(const QString& groupKey, const QString& identityId) const;
     Q_INVOKABLE QVariantList shelfItems(const QString& kind, const QString& seriesKey) const;
     Q_INVOKABLE QVariantList ebookCopies(const QString& identityId, const QString& selectedFileId) const;
     Q_INVOKABLE QVariantMap audiobookCopy(const QString& fileId) const;
@@ -355,6 +358,7 @@ public:
 signals:
     void changed();
     void scanningChanged();
+    void titleScanProgressChanged();
     void scanProgressChanged();
     void candidateChanged();
     void folderSelectionChanged();
@@ -462,6 +466,7 @@ private:
     QString m_scanFolder;
     int m_scanFolderDone = 0;
     int m_scanFolderTotal = 0;
+    QVariantMap m_titleScanProgress;
     QString m_scanPhase;
     QString m_mangaImportRoot;
     QVariantList m_mangaReview;

@@ -5,6 +5,7 @@ FocusScope {
     id: shelf
     property string title: ""
     property string kind: ""
+    property var titleScans: ({})
     property var rows: []
     property bool continueShelf: false
     property bool showSeeAll: !continueShelf
@@ -104,6 +105,7 @@ FocusScope {
                 id: posterComponent
                 VaultLibraryPosterCard {
                     width: parent.width; row: shelf.rows[delegateLoader.index] || ({})
+                    titleScans: shelf.titleScans
                     hideAllowed: shelf.hideAllowed
                     dimmed: shelf.dimmed || row.dimmed === true || row.offline === true
                     keyboardFocused: rail.activeFocus && rail.currentIndex === delegateLoader.index || activeFocus

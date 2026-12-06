@@ -210,6 +210,7 @@ void tst_vault_scanner::imageChapterImportPublishesTheFirstAndBatchesTheRest()
     connect(&scanner, &VaultScanner::scanBatchPublished, this, [&](const QList<VaultIndex::FileRow>& rows) {
         batches.append(rows.size());
     });
+    QSignalSpy titleProgress(&scanner, &VaultScanner::titleProgressChanged);
     QSignalSpy progress(&scanner, &VaultScanner::progress);
     QSignalSpy published(&scanner, &VaultScanner::publicationFinished);
     scanner.publishConfirmed({root}, {}, {}, {}, {}, {root}, {}, root);
@@ -222,6 +223,21 @@ void tst_vault_scanner::imageChapterImportPublishesTheFirstAndBatchesTheRest()
     QVERIFY(!progress.isEmpty());
     QCOMPARE(progress.last().at(1).toInt(), chapterCount);
     QCOMPARE(progress.last().at(2).toInt(), chapterCount);
+    const auto title = index.rowsForKind(QStringLiteral("comic")).first().groupKey;
+    bool sawPartial = false;
+    int lastDone = -1;
+    for (const auto& signal : titleProgress) {
+        const auto changes = signal.first().toMap();
+        if (!changes.contains(title)) continue;
+        const auto counts = changes.value(title).toMap();
+        QCOMPARE(counts.value(QStringLiteral("total")).toInt(), chapterCount);
+        const int done = counts.value(QStringLiteral("done")).toInt();
+        QVERIFY(done >= lastDone && done <= chapterCount);
+        sawPartial |= done > 0 && done < chapterCount;
+        lastDone = done;
+    }
+    QVERIFY(sawPartial);
+    QCOMPARE(lastDone, chapterCount);
 }
 
 void tst_vault_scanner::numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes()

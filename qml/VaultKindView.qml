@@ -9,8 +9,11 @@ Item {
     property string kind: "movie"
     property string title: "Movies"
     property string subtitle: ""
+    property var titleScans: ({})
     property var rows: []
     property bool preserveInputOrder: false
+    property bool matchAvailable: false
+    signal matchRequested()
     property bool hideAllowed: true
     property string sortMode: "Title"
     property string filterMode: "All"
@@ -103,6 +106,11 @@ Item {
             currentKey: view.genreMode
             onPicked: key => view.genreMode = key
         }
+        VaultLibraryButton {
+            visible: view.matchAvailable
+            text: qsTr("Match series")
+            onClicked: view.matchRequested()
+        }
         DiscoverPicker {
             id: sortPicker
             objectName: "vaultKindSortPicker"
@@ -140,7 +148,7 @@ Item {
             height: grid.cellHeight - 14
             item: grid.items[index] || null
             artworkDecodeSize: row.shelfArtworkSize || Qt.size(0, 0)
-            visible: !row.shelfArtworkSize || artworkReady
+            visible: scanLabel.length > 0 || !row.shelfArtworkSize || artworkReady
             readonly property var row: item || ({})
             visualProfile: grid.visualProfile
             showAuthorAtRest: view.kind === "book" || view.kind === "comic" || view.kind === "manga"
@@ -150,7 +158,8 @@ Item {
             keyboardFocused: grid.activeFocus && grid.keyboardMode && grid.currentIndex === index
             subtitleText: row.offline ? (row.serverId ? "Server unavailable" : "Drive not connected")
                 : showAuthorAtRest && authorText.length ? "" : String(row.subtitle || row.author || row.year || "")
-            badgeText: row.isNew === true ? "NEW" : ""
+            readonly property string scanLabel: VaultData.scanLabel(row, view.titleScans)
+            badgeText: scanLabel || (row.isNew === true ? "NEW" : "")
             completed: row.completed === true
             progressFraction: Number(row.progressFraction || 0)
             dimmed: row.dimmed === true || row.offline === true

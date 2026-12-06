@@ -5,6 +5,7 @@ import QtQuick.Controls
 Flickable {
     id: home
     objectName: "vaultHomeView"
+    property var titleScans: ({})
     property var heroRows: []
     property var continueRows: []
     property var kindRows: ({})
@@ -23,7 +24,7 @@ Flickable {
     ScrollBar.vertical: HouseScrollBar { flick: home }
     readonly property var shelfKinds: [
         {kind: "movie", title: qsTr("Movies")}, {kind: "show", title: qsTr("Shows")},
-        {kind: "book", title: qsTr("Books")},
+        {kind: "book", title: qsTr("Books")}, {kind: "manga", title: qsTr("Manga")},
         {kind: "audiobooks", title: qsTr("Audiobooks")}, {kind: "audio", title: qsTr("Audio")}
     ]
     property var mountedKinds: ({})
@@ -143,6 +144,7 @@ Flickable {
                 required kind
                 width: body.width
                 stableRows: kind === "book" || kind === "movie" || kind === "show"
+                titleScans: home.titleScans
                 rows: home.kindRows[kind] || []; visible: rows.length > 0
                 onViewportChanged: home.scheduleArtworkDemand()
                 onActivated: row => home.activated(row)

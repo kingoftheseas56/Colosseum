@@ -99,7 +99,10 @@ QtObject {
                 shelfArtworkResults.delete(url)
                 shelfArtworkTimer.start()
             })
-        } else if (!localShelvesUpdating) scanPreviewPending = false
+        } else {
+            if (!localShelvesUpdating) scanPreviewPending = false
+            if (shelfArtworkPlans.length) shelfArtworkTimer.start()
+        }
     }
     property var scanStatusTimer: Timer {
         interval: 750
@@ -406,7 +409,11 @@ QtObject {
             if (!cover && plan.sources.length && old && old.seriesKey === plan.row.seriesKey
                     && shelfArtworkResults.get(old.cover))
                 cover = old.cover
-            if (!cover) continue
+            if (!cover) {
+                if (indexing && library?.titleScanProgress?.[plan.row.seriesKey])
+                    shelves[plan.shelf].push(plan.row)
+                continue
+            }
             if (!plan.display || plan.display.cover !== cover)
                 plan.display = Object.assign({}, plan.row, {cover: cover, coverUrl: cover, poster: cover,
                     coverCandidates: [], shelfArtworkSize: shelfArtworkSize,

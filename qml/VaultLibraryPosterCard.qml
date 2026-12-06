@@ -5,11 +5,13 @@ import "VaultLibraryData.js" as VaultData
 // Compose the catalogue's title/activation grammar with Vault-owned state and cover treatment.
 FocusScope {
     id: card
+    property var titleScans: ({})
+    readonly property string scanLabel: VaultData.scanLabel(row, titleScans)
     property var row: ({})
     property bool keyboardFocused: activeFocus
     property bool hideAllowed: true
     readonly property bool requireArtwork: !!row.shelfArtworkSize
-    visible: !requireArtwork || artwork.ready
+    visible: scanLabel.length > 0 || !requireArtwork || artwork.ready
     property bool dimmed: row.dimmed === true || row.offline === true
     readonly property bool reading: row.kind === "book" || row.kind === "comic"
     readonly property real progress: Math.max(0, Math.min(1, Number(row.progressFraction || 0)))
@@ -49,8 +51,8 @@ FocusScope {
             color: theme.vaultScrim; opacity: 0.65
         }
         Rectangle {
-            visible: card.row.isNew === true; x: 8; y: 8; width: 36; height: 19; radius: 4; color: theme.gold
-            Text { anchors.centerIn: parent; text: "NEW"; color: theme.vaultBackdrop; font.family: theme.ui; font.pixelSize: 9; font.bold: true }
+            visible: card.scanLabel.length > 0 || card.row.isNew === true; x: 8; y: 8; width: badge.implicitWidth + 12; height: 19; radius: 4; color: theme.gold
+            Text { id: badge; anchors.centerIn: parent; text: card.scanLabel || "NEW"; color: theme.vaultBackdrop; font.family: theme.ui; font.pixelSize: 9; font.bold: true }
         }
         Rectangle {
             visible: card.row.completed === true; anchors { right: parent.right; top: parent.top; margins: 8 }
@@ -73,7 +75,7 @@ FocusScope {
     HoverHandler { id: hover }
     KeyboardAction {
         id: action; objectName: "vaultPosterAction"; anchors.fill: parent; showFocusFrame: false
-        accessibleName: String(card.row.title || "Open title")
+        accessibleName: [card.row.title || "Open title", card.scanLabel].filter(Boolean).join(", ")
         contextEnabled: card.hideAllowed
         onTriggered: card.activated(card.row)
         onContextRequested: if (card.hideAllowed) menu.popup()

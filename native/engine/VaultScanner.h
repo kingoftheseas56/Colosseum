@@ -12,6 +12,7 @@
 // applyResult() is the generation-guarded commit — both are driven directly by
 // the Qt Test. scanRoot()/cancel() are the thin async wrapper.
 
+#include <QElapsedTimer>
 #include <QList>
 #include <QMap>
 #include <QMutex>
@@ -139,6 +140,7 @@ public:
     static QString volumeIdentity(const QString& path);
 
 signals:
+    void titleProgressChanged(const QVariantMap& percentages);
     void progress(const QString& root, int done, int total, const QString& currentName);
     void scanFinished(const QString& root, const QVariantList& slices, bool cancelled);
     void scanActivity(const QString& root, int done, int discovered, const QString& phase);
@@ -158,6 +160,11 @@ private:
         std::atomic<int> discovered{0};
         std::atomic<int> processed{0};
         std::atomic<bool> processing{false};
+        QMutex titleLock;
+        struct TitleCount { int done = 0; int total = 0; int firstDone = 0; QElapsedTimer timer; };
+        QHash<QString, TitleCount> titles;
+        QVariantMap changedPercentages;
+        void advanceTitles(const QHash<QString, int>& counts, bool completed);
         QMutex folderLock;
         QString folder;
         std::atomic<int> folderTotal{0};

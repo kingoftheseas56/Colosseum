@@ -158,8 +158,9 @@ function normalize(group, items, structure, hidden, detail, shelf) {
     if (identityType) show = identityType === "series" || identityType === "mini"
     var localTitle = String(group.localTitle || group.title || first.displayTitle || first.realName || "").trim()
     var kind = group.kind === "video" ? (show ? "show" : identityType === "movie" || first.path ? "movie" : "unknown") : group.kind
-    var title = identified && kind !== "comic" ? adoptedTitle : localTitle || adoptedTitle
-    var cover = group.coverUrl || first.coverUrl || ""
+    var mangaSeries = group.mangaChapters === true
+    var title = identified && (kind !== "comic" || mangaSeries) ? adoptedTitle : localTitle || adoptedTitle
+    var cover = group.coverUrl || (mangaSeries ? "" : first.coverUrl) || ""
     var path = first.path || "", key = String(group.key || group.subtreePath || first.id || "")
     var offline = items.length > 0
     for (var i = 0; i < items.length; ++i) if (!items[i].away) offline = false
@@ -233,8 +234,12 @@ function progressLabel(row, file, record, episodeLookup) {
 function deduplicate(rows) {
     var out = [], byId = {}, byEpub = {}
     for (var i = 0; i < rows.length; ++i) {
-        var r = rows[i], key = r.kind + ":" + (r.kind === "comic" || r.kind === "audio"
-            ? r.seriesKey : r.identity.identityId || r.seriesKey)
+        var r = rows[i]
+        const matchedManga = r.kind === "comic" && r.seriesKey.startsWith("manga::")
+            && /^mal:[1-9][0-9]*$/.test(r.identity.identityId)
+        const key = matchedManga ? [r.kind, r.identity.identityId,
+            r.seriesKey.startsWith("manga::volumes::") ? "volumes" : "chapters"].join(":")
+            : r.kind + ":" + (r.kind === "comic" || r.kind === "audio" ? r.seriesKey : r.identity.identityId || r.seriesKey)
         var previous = byId[key] || (r.epubCopyKey ? byEpub[r.epubCopyKey] : null)
         byId[key] = previous || r
         if (r.epubCopyKey) byEpub[r.epubCopyKey] = previous || r
@@ -370,4 +375,24 @@ function canonicalContext(id) {
         if (match[4] !== undefined) { out.season = Number(match[4]); out.episode = Number(match[5]) }
     }
     return out
+}
+
+function scanLabel(row, scans) {
+    let done = 0, total = 0, seconds = -1, groups = 0
+    const keys = new Set([row.seriesKey, ...(row.copies || []).map(group => group.key)])
+    for (const key of keys) {
+        const scan = key && scans[key]
+        if (!scan) continue
+        if (scan.matching) return qsTr("Matching series…")
+        if (!scan.total) continue
+        done += scan.done
+        total += scan.total
+        seconds = scan.seconds
+        ++groups
+    }
+    if (!total) return ""
+    const label = qsTr("Scanning %1%").arg(Math.min(100, Math.floor(100 * done / total)))
+    if (groups !== 1 || !(seconds > 0)) return label
+    return seconds < 60 ? qsTr("%1 · ~%2s left").arg(label).arg(seconds)
+                        : qsTr("%1 · ~%2m left").arg(label).arg(Math.ceil(seconds / 60))
 }

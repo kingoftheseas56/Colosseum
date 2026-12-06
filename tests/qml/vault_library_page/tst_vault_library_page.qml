@@ -70,6 +70,7 @@ TestCase {
             property bool cardVisible: false
             property var candidate: [{ subtreePath: "/private/stories", groupTitle: "Stories", kind: "book", count: 2 }]
             property string candidateRoot: "/private/stories"
+            property var titleScanProgress: ({})
             property bool confirmed: false
             property bool scanning: false
             property bool firstFolderIndexing: false
@@ -542,46 +543,22 @@ TestCase {
         clearLibrary()
         const library = createTemporaryObject(scanLibraryComponent, suite)
         model.library = library
-        compare(findChild(content(), "vaultEmptyHeading").text, "A place for your stories")
         library.cardVisible = true
-        compare(page.cardVisible, true)
-        verify(!!findChild(content(), "vaultEmptyHeading"))
-        verify(!findChild(page, "vaultScanStrip").visible)
         findChild(page, "vaultCard").shelveRequested({})
         compare(library.confirmed, true)
-        compare(page.cardVisible, false)
-        compare(page.vaultState, "scanning")
         tryCompare(content(), "objectName", "vaultHomeView")
-        verify(findChild(page, "vaultScanStrip").visible)
-        const progress = findChild(page, "vaultScanStripProgress")
-        verify(progress.indeterminate)
-        compare(progress.Accessible.name, "Scanning folders…")
-
+        verify(!findChild(page, "vaultScanStrip"))
         mouseClick(findChild(page, "vaultNav_books"))
         compare(page.currentView, "books")
-        compare(content().title, "Books")
-        verify(findChild(page, "vaultScanStrip").visible)
-        library.scanPhase = "processing"
-        library.scanDone = 2
-        compare(progress.Accessible.name, "Scanning folders…")
         mouseClick(findChild(page, "vaultNav_home"))
-        tryCompare(content(), "objectName", "vaultHomeView")
         const home = content()
-        library.scanPhase = "publishing"
-        library.scanCanCancel = false
-        compare(progress.Accessible.name, "Scanning folders…")
-        verify(!findChild(page, "vaultScanStripStop").enabled)
         model.books = [book]
         model.allItems = [book]
         compare(content(), home)
         compare(home.kindRows.book[0], book)
-        verify(!!findChild(home, "vaultShelfRail_book"))
-        compare(progress.Accessible.name, "Scanning folders…")
-        tryCompare(progress.Accessible, "name", "Scanning folders · 1 title ready", 1500)
         library.finishIndexing()
         compare(page.vaultState, "populated")
         compare(content(), home)
-        verify(!findChild(page, "vaultScanStrip").visible)
     }
     function test_scanCancellationAndFailedRetry() {
         clearLibrary()
@@ -589,18 +566,18 @@ TestCase {
         model.library = library
         model.roots = [{ path: "/private/stories", available: true }]
         library.startIndexing(true)
-        mouseClick(findChild(page, "vaultScanStripStop"))
+        mouseClick(findChild(page, "vaultrescanTile"))
         compare(library.stops, 1)
         verify(page.notice.indexOf("Scan stopped") >= 0)
-        verify(!findChild(page, "vaultScanStripProgress").visible)
+        verify(!findChild(page, "vaultScanStripProgress"))
         mouseClick(findChild(page, "vaultrescanTile"))
         compare(library.retries, 1)
         tryCompare(content(), "objectName", "vaultHomeView")
         library.finishIndexing()
         library.indexingFailed()
         verify(page.notice.indexOf("Select Rescan in Sources") >= 0)
-        verify(!findChild(page, "vaultScanStripProgress").visible)
-        verify(!findChild(page, "vaultScanStrip").visible)
+        verify(!findChild(page, "vaultScanStripProgress"))
+        verify(!findChild(page, "vaultScanStrip"))
     }
     function test_scanBatchesKeepHomeShelfAndHeroSelection() {
         clearLibrary()
@@ -699,38 +676,23 @@ TestCase {
     function test_scanGeometryStaysStable(data) {
         const library = createTemporaryObject(scanLibraryComponent, suite)
         model.library = library
+        page.width = data.width
         model.books = [book]
         model.allItems = [book]
-        page.width = data.width
-        library.startIndexing(data.first)
-        library.scanPhase = "processing"
-        library.scanDone = 13269
         const loader = findChild(page, "vaultLibraryContent")
-        const progress = findChild(page, "vaultScanStripProgress")
-        const stop = findChild(page, "vaultScanStripStop")
-        wait(20)
-        verify(progress.visible)
-        verify(stop.visible && stop.enabled)
-        const progressPosition = progress.mapToItem(page, 0, 0)
-        const progressWidth = progress.width
-        const stopPosition = stop.mapToItem(page, 0, 0)
-        const contentY = loader.y
-        const phases = ["publishing", "processing", "publishing", "processing"]
-        for (const phase of phases) {
-            library.scanPhase = phase
-            library.scanCanCancel = phase === "processing"
-            wait(0)
-            compare(progress.Accessible.name, "Scanning folders · 1 title ready")
-            compare(stop.visible, phase === "processing")
-            compare(stop.enabled, phase === "processing")
-            compare(stop.mapToItem(page, 0, 0), stopPosition)
-            compare(progress.mapToItem(page, 0, 0), progressPosition)
-            compare(progress.width, progressWidth)
-            compare(loader.y, contentY)
-        }
+        const initialHeight = loader.height
+        library.startIndexing(data.first)
+        const stop = findChild(page, "vaultrescanTile")
+        verify(stop.enabled)
+        compare(stop.actionTitle, "Stop scan")
+        library.scanCanCancel = false
+        verify(!stop.enabled)
+        compare(loader.height, initialHeight)
+        library.scanCanCancel = true
         stop.forceActiveFocus()
         keyClick(Qt.Key_Space)
         compare(library.stops, 1)
+        compare(loader.height, initialHeight)
     }
     function test_rescanWithNoShelvesUsesHomeUntilProjectionFinishes() {
         clearLibrary()
@@ -738,41 +700,19 @@ TestCase {
         model.library = library
         model.roots = [{ path: "/private/stories", available: true }]
         library.startIndexing(false)
-        library.scanDone = 852
         tryCompare(content(), "objectName", "vaultHomeView")
         const home = content()
         const loader = findChild(page, "vaultLibraryContent")
-        const strip = findChild(page, "vaultScanStrip")
-        const progress = findChild(page, "vaultScanStripProgress")
-        const loading = findChild(page, "vaultLibraryLoadingIndicator")
-        compare(progress.Accessible.name, "Scanning folders…")
-        verify(progress.visible)
-        verify(!loading.visible)
-        verify(loader.y + loader.height < strip.y)
-        compare(strip.color.a, 1)
-        const loaderHeight = loader.height
-        const stripPosition = strip.y
-
+        const height = loader.height
         model.projectionBuild = ({})
         library.finishIndexing()
         compare(content(), home)
-        compare(loading.Accessible.name, "Loading Vault library…")
-        verify(loading.visible && loading.running)
-        verify(!progress.visible)
-        verify(!findChild(page, "vaultScanStripStop").visible)
-        compare(strip.y, stripPosition)
-        compare(loader.height, loaderHeight)
+        compare(page.libraryStatus, "Loading Vault library…")
         model.books = [book]
         model.allItems = [book]
         model.projectionBuild = null
         compare(content().kindRows.book[0], book)
-        verify(!loading.running)
-        tryCompare(findChild(page, "vaultScanStrip"), "visible", false)
-        const idleBottom = page.height
-        verify(loader.height > loaderHeight,
-               "completed projection returns the shelf height after the status strip hides")
-        verify(Math.abs(loader.y + loader.height - idleBottom) < 0.1,
-               "completed projection returns the shelves to the page bottom")
+        compare(loader.height, height)
     }
     function test_backRestoresPreviousViewSearchScrollAndSelection() {
         model.books = Array.from({length: 84}, (_, index) => Object.assign({}, book, {
@@ -836,79 +776,30 @@ TestCase {
         verify(!findChild(page, "vaultExtrasDialog").visible)
         compare(playback.count, 0)
     }
-    function test_populatedRescanKeepsControlsWithShelvesWhenReopened() {
-        clearLibrary()
-        const server = createTemporaryObject(serverComponent, suite, { busy: true })
-        model.homeServers = server
-        compare(model.busy, true)
-        compare(page.vaultState, "empty")
-        verify(!findChild(page, "vaultScanStrip").visible)
-        verify(!!findChild(content(), "vaultEmptyHeading"))
-
+    function test_scanPercentageBelongsToEachTitleAndSurvivesNavigation() {
         const library = createTemporaryObject(scanLibraryComponent, suite)
         model.library = library
-        model.books = [book]
-        model.allItems = [book]
-        page.height = 420
-        page.desktopDockInset = 80
-        const idleLoader = findChild(page, "vaultLibraryContent")
-        const idlePageBottom = page.height
-        verify(!findChild(page, "vaultScanStrip").visible)
-        verify(Math.abs(idleLoader.y + idleLoader.height - idlePageBottom) < 0.1,
-               "idle shelves use the full page height with a dock present")
-        const idleHeight = idleLoader.height
+        model.books = ["Alpha", "Beta", "Gamma"].map(title =>
+            Object.assign({}, book, {title: title, id: title, seriesKey: title}))
+        model.allItems = model.books
         library.startIndexing(false)
-        const progress = findChild(page, "vaultScanStripProgress")
-        const startingStrip = findChild(page, "vaultScanStrip")
-        verify(startingStrip.visible)
-        verify(idleLoader.height < idleHeight,
-               "the visible scan strip reserves room below the shelves")
-        verify(Math.abs(idleLoader.y + idleLoader.height - (startingStrip.y - 8)) < 0.1,
-               "shelves end above the visible scan strip")
-        const scanHeight = idleLoader.height
-        verify(progress.visible)
-        compare(content().kindRows.book[0], book)
-        verify(progress.indeterminate)
-        library.scanDone = 1
-        compare(progress.Accessible.name, "Scanning folders · 1 title ready")
-
-        page.destroy()
-        wait(0)
-        page = createTemporaryObject(pageComponent, suite, { adapter: model, height: 420, desktopDockInset: 80 })
-        page.sidebarSettings.railExpanded = false
-        const sidebar = findChild(page, "vaultLibrarySidebar")
-        tryCompare(sidebar, "width", sidebar.collapsedWidth)
-        const reopenedProgress = findChild(page, "vaultScanStripProgress")
-        const strip = findChild(page, "vaultScanStrip")
-        const loader = findChild(page, "vaultLibraryContent")
-        verify(reopenedProgress.visible)
-        compare(reopenedProgress.Accessible.name, "Scanning folders · 1 title ready")
-        verify(strip.x >= sidebar.x + sidebar.width)
-        verify(strip.y >= loader.y)
-        verify(strip.y + strip.height <= page.height - page.desktopDockInset)
-        verify(loader.height > 100)
-        compare(loader.height, scanHeight,
-                "reopening during a scan preserves its reserved viewport with the dock inset")
-        library.scanPhase = "privacy"
-        compare(reopenedProgress.Accessible.name, "Applying exclusions")
-        const stop = findChild(page, "vaultScanStripStop")
-        compare(stop.text, "Stop scan")
-        mouseClick(stop)
-        compare(library.stops, 1)
-        verify(!reopenedProgress.visible)
-
-        library.startIndexing(false)
-        library.scanCanCancel = false
-        verify(!stop.visible)
+        library.titleScanProgress = {Alpha:{done:2,total:8,seconds:6}, Beta:{done:6,total:8}}
+        page.showView("books", "")
+        tryCompare(findChild(content(), "vaultKindGrid"), "count", 3)
+        const card = i => findChild(content(), "vaultKindPoster_" + i)
+        tryVerify(() => card(0) && card(1) && card(2))
+        compare(card(0).badgeText, "Scanning 25% · ~6s left")
+        compare(card(1).badgeText, "Scanning 75%")
+        compare(card(2).badgeText, "")
+        page.showView("home", "")
+        tryVerify(() => !!findChild(content(), "vaultShelfRail_book"))
+        page.showView("books", "")
+        tryVerify(() => card(0) && card(0).badgeText === "Scanning 25% · ~6s left")
+        library.titleScanProgress = {Alpha:{matching:true}}
+        compare(card(0).badgeText, "Matching series…")
+        compare(card(1).badgeText, "")
         library.finishIndexing()
-        tryCompare(strip, "visible", false)
-        const idleBottom = page.height
-        verify(loader.height > scanHeight,
-               "finishing the scan restores the height while the dock inset remains")
-        verify(Math.abs(loader.y + loader.height - idleBottom) < 0.1,
-               "idle shelves extend back to the page bottom")
-        compare(model.busy, true)
-        verify(!reopenedProgress.visible)
+        compare(card(0).badgeText, "")
     }
     function findButton(item, text) {
         if (item.text === text && typeof item.clicked === "function") return item

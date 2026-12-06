@@ -13,7 +13,9 @@ FocusScope {
     property int unmatchedCount: 0
     property string status: ""
     property bool busy: false
-    property bool showingScanProgress: false
+    property bool scanning: false
+    property bool scanCanCancel: false
+    signal stopRequested()
     property bool expanded: true
     readonly property int collapsedWidth: 62
     readonly property bool compactFooter: height < 620
@@ -234,9 +236,11 @@ FocusScope {
                     Layout.preferredHeight: root.utilityRowHeight
                     Layout.minimumHeight: Layout.preferredHeight
                     hoverEnabled: true; activeFocusOnTab: true
-                    enabled: modelData.key !== "rescan" || !root.busy
+                    readonly property bool stopAction: modelData.key === "rescan" && root.scanning
+                    readonly property string actionTitle: stopAction ? qsTr("Stop scan") : modelData.title
+                    enabled: modelData.key !== "rescan" || (stopAction ? root.scanCanCancel : !root.busy)
                     Accessible.name: modelData.key === "rescan" && root.status.length > 0
-                                     ? modelData.title + ", " + root.status : modelData.title
+                                     ? actionTitle + ", " + root.status : actionTitle
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
                     Keys.onLeftPressed: { if (root.expanded && index > 0) utilityItems.itemAt(index - 1).forceActiveFocus(Qt.TabFocusReason) }
@@ -245,16 +249,23 @@ FocusScope {
                     Keys.onDownPressed: { if (!root.expanded && index < 2) utilityItems.itemAt(index + 1).forceActiveFocus(Qt.TabFocusReason) }
                     onClicked: {
                         if (modelData.key === "sources") root.sourcesRequested()
+                        else if (stopAction) root.stopRequested()
                         else if (modelData.key === "rescan") root.rescanRequested()
                         else root.selected("hidden", "")
                     }
                     background: Rectangle { radius: theme.vaultControlRadius; color: tile.down || tile.hovered || (tile.modelData.key === "hidden" && root.currentView === "hidden") ? theme.glassHi : "transparent"; border.width: tile.visualFocus ? 1 : 0; border.color: theme.gold }
                     contentItem: Item {
-                        Image { anchors.horizontalCenter: parent.horizontalCenter; y: root.expanded && !root.compactFooter ? 2 : (parent.height - height) / 2; width: 18; height: 18; sourceSize.width: 36; source: "../assets/icons/" + tile.modelData.icon + ".svg"; opacity: tile.enabled ? 0.85 : 0.4 }
-                        Text { visible: root.expanded && !root.compactFooter; anchors.horizontalCenter: parent.horizontalCenter; y: 25; text: tile.modelData.title; color: tile.hovered ? theme.ink : theme.inkDimmer; font.family: theme.ui; font.pixelSize: theme.vaultSmall }
+                        Rectangle {
+                            visible: tile.stopAction
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: root.expanded && !root.compactFooter ? 5 : (parent.height - height) / 2
+                            width: 12; height: 12; radius: 2; color: theme.ink
+                        }
+                        Image { visible: !tile.stopAction; anchors.horizontalCenter: parent.horizontalCenter; y: root.expanded && !root.compactFooter ? 2 : (parent.height - height) / 2; width: 18; height: 18; sourceSize.width: 36; source: "../assets/icons/" + tile.modelData.icon + ".svg"; opacity: tile.enabled ? 0.85 : 0.4 }
+                        Text { visible: root.expanded && !root.compactFooter; anchors.horizontalCenter: parent.horizontalCenter; y: 25; text: tile.actionTitle; color: tile.hovered ? theme.ink : theme.inkDimmer; font.family: theme.ui; font.pixelSize: theme.vaultSmall }
                         Rectangle {
                             objectName: "vaultRescanStatusDot"
-                            visible: tile.modelData.key === "rescan" && root.compactFooter && !root.scanStatus && root.status.length > 0
+                            visible: tile.modelData.key === "rescan" && root.compactFooter && !root.scanning && root.status.length > 0
                             x: parent.width - width - 2; y: parent.height - height - 2
                             width: 6; height: 6; radius: 3
                             color: root.status === qsTr("No sources connected") ? theme.inkDimmer
@@ -268,7 +279,7 @@ FocusScope {
         }
         Item {
             objectName: "vaultLibrarySourcesStatus"
-            visible: root.expanded && !root.compactFooter && !root.showingScanProgress && root.status.length > 0
+            visible: root.expanded && !root.compactFooter && root.status.length > 0
             width: parent.width; height: 15
             activeFocusOnTab: true
             Accessible.role: Accessible.StaticText
