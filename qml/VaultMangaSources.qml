@@ -117,10 +117,10 @@ Item {
         property string chapterId: ""
         property string chapterLabel: ""
         readonly property var selected: sources.chapter(chapterId)
-        readonly property var file: selected ? selected.vaultSource : null
+        readonly property var files: selected ? selected.vaultSources : []
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { radius: 16; color: theme.panel; border.color: theme.edge }
-        onOpened: localAction.forceActiveFocus(Qt.TabFocusReason)
+        onOpened: localActions.itemAt(0)?.forceActiveFocus(Qt.TabFocusReason)
         contentItem: ColumnLayout {
             spacing: 12
             Text {
@@ -131,25 +131,34 @@ Item {
                 font.pixelSize: 23
                 wrapMode: Text.Wrap
             }
-            VaultLibraryButton {
-                id: localAction
-                objectName: "vaultMangaMySource"
+            ScrollView {
+                id: localScroll
                 Layout.fillWidth: true
-                text: qsTr("My Source")
-                enabled: !!picker.file
-                onClicked: {
-                    const path = picker.file ? picker.file.path : ""
-                    picker.close()
-                    if (path) sources.localChapterRequested(path)
+                Layout.preferredHeight: Math.min(copies.implicitHeight, 216)
+                contentWidth: availableWidth
+                Column {
+                    id: copies
+                    width: localScroll.availableWidth
+                    spacing: 6
+                    Repeater {
+                        id: localActions
+                        model: picker.files
+                        delegate: VaultLibraryButton {
+                            required property int index
+                            required property var modelData
+                            objectName: index === 0 ? "vaultMangaMySource" : "vaultMangaMySource_" + index
+                            width: copies.width
+                            readonly property var parts: String(modelData.path).split(/[\\/]/)
+                            text: picker.files.length === 1 ? qsTr("My Source")
+                                : qsTr("My Source %1 · %2").arg(index + 1).arg(parts.slice(-2).join(" / "))
+                            onClicked: {
+                                const path = modelData.path
+                                picker.close()
+                                sources.localChapterRequested(path)
+                            }
+                        }
+                    }
                 }
-            }
-            Text {
-                Layout.fillWidth: true
-                visible: !!picker.file
-                text: picker.file ? picker.file.realName : ""
-                color: theme.inkDim
-                font.family: theme.ui
-                elide: Text.ElideMiddle
             }
             VaultLibraryButton {
                 Layout.fillWidth: true

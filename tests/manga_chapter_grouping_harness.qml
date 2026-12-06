@@ -84,11 +84,15 @@ Item {
 
         var partial = Grouping.withVaultChapterSources(chapters, [
             { path: "/vault/chapter1.cbz", chapterNumber: "1" },
+            { path: "/vault/another/chapter1.cbz", chapterNumber: "1" },
+            { path: "/vault/chapter1.cbz", chapterNumber: "1" },
             { path: "/vault/chapter2.cbz", chapterNumber: "2", away: true },
             { path: "/vault/chapters3-4.cbz", chapterNumber: "3", chapterEnd: "4" }
         ])
         check(partial.length === chapters.length, "Vault holdings must leave the full catalogue visible")
         check(partial[0].vaultSource.path === "/vault/chapter1.cbz", "only the owned chapter gets My Source")
+        check(partial[0].vaultSources.length === 2, "both local copies are offered once")
+        check(partial[0].vaultSources[1].path === "/vault/another/chapter1.cbz", "retain the second path")
         check(!partial[1].vaultSource && !partial[2].vaultSource, "away files and bundles must not be attached")
 
         var split = [
@@ -108,6 +112,21 @@ Item {
         split[3].cataloguePosition = -1
         var uncertain = Grouping.withVaultChapterSources(split, [{path: "/vault/1.cbz", chapterNumber: "1"}])
         check(!uncertain.some(row => row.vaultSource), "an unverified reset must leave file associations empty")
+
+        const prologueAndMain = Grouping.withVaultChapterSources([
+            {id:"ch1", number:1, name:"Chapter 1"},
+            {id:"pr1", number:1, name:"Prologue 1"},
+            {id:"ch2", number:2, name:"Chapter 2"},
+            {id:"ch2-repeated", number:2, name:"Chapter 2"}
+        ], [
+            {path:"/vault/Berserk Chapter 1", chapterNumber:"1", realName:"Berserk Chapter 1"},
+            {path:"/vault/Berserk Chapter 2", chapterNumber:"2", realName:"Berserk Chapter 2"},
+            {path:"/vault/1", chapterNumber:"1", realName:"1"}
+        ])
+        check(prologueAndMain[0].vaultSources.length === 1, "match the explicit main chapter once")
+        check(!prologueAndMain[1].vaultSource, "chapter 1 is independent of prologue 1")
+        check(!prologueAndMain[2].vaultSource && !prologueAndMain[3].vaultSource,
+              "duplicate equal catalogue labels still need evidence")
 
         check(typeof Grouping.vaultVolumeSources === "function", "Tankoban Mode needs the same exact local source matching")
         var volumeSources = Grouping.vaultVolumeSources([

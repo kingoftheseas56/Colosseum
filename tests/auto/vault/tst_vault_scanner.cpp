@@ -10,6 +10,7 @@
 // QTemporaryDir index + identity per run.
 
 #include "engine/VaultScanner.h"
+#include "engine/VaultInterpretation.h"
 #include "engine/VaultWatcher.h"
 #include "engine/VaultConfig.h"
 
@@ -146,6 +147,19 @@ void tst_vault_scanner::numberedImageFoldersEnterMangaReviewAsChaptersAndRanges(
     const auto series = temp.filePath(QStringLiteral("Naruto Manga"));
     const auto bundle = series + QStringLiteral("/001-007");
     const auto chapter = series + QStringLiteral("/Chapter 8");
+    const auto labelled = series + QStringLiteral("/Volume TBD - Naruto 830");
+    const auto unrelated = series + QStringLiteral("/Volume TBD - Bleach 830");
+    QCOMPARE(VaultInterpretation::mangaChapterFolder(labelled).seriesTitle, QStringLiteral("Naruto"));
+    QCOMPARE(VaultInterpretation::mangaChapterFolder(labelled).chapter, QStringLiteral("830"));
+    QVERIFY(VaultInterpretation::mangaChapterFolder(unrelated).seriesTitle != QStringLiteral("Naruto"));
+    const auto packaged = temp.filePath(QStringLiteral(
+        "[AnimeRG] One Piece [Ch. 001-824] [Complete] [MangaStream] [JRR]/Volume TBD - One Piece 830"));
+    const auto ordinary = QFileInfo(packaged).dir().filePath(QStringLiteral("One Piece Chapter 830"));
+    const auto bundledChapter = VaultInterpretation::mangaChapterFolder(packaged);
+    QCOMPARE(bundledChapter.seriesTitle, VaultInterpretation::mangaChapterFolder(ordinary).seriesTitle);
+    QCOMPARE(bundledChapter.seriesTitle.toCaseFolded(), QStringLiteral("one piece"));
+    QCOMPARE(bundledChapter.chapter, QStringLiteral("830"));
+    QCOMPARE(bundledChapter.seriesPath, VaultInterpretation::mangaChapterFolder(ordinary).seriesPath);
     const auto photos = temp.filePath(QStringLiteral("Photos"));
     for (const auto& folder : {bundle, chapter, photos}) {
         QVERIFY(QDir().mkpath(folder));
@@ -225,18 +239,24 @@ void tst_vault_scanner::imageChapterImportPublishesTheFirstAndBatchesTheRest()
     QCOMPARE(progress.last().at(2).toInt(), chapterCount);
     const auto title = index.rowsForKind(QStringLiteral("comic")).first().groupKey;
     bool sawPartial = false;
+    bool totalKnown = false;
     int lastDone = -1;
     for (const auto& signal : titleProgress) {
         const auto changes = signal.first().toMap();
         if (!changes.contains(title)) continue;
         const auto counts = changes.value(title).toMap();
-        QCOMPARE(counts.value(QStringLiteral("total")).toInt(), chapterCount);
+        if (counts.contains(QStringLiteral("total"))) {
+            QCOMPARE(counts.value(QStringLiteral("total")).toInt(), chapterCount);
+            totalKnown = true;
+        } else {
+            QVERIFY(!totalKnown);
+        }
         const int done = counts.value(QStringLiteral("done")).toInt();
         QVERIFY(done >= lastDone && done <= chapterCount);
         sawPartial |= done > 0 && done < chapterCount;
         lastDone = done;
     }
-    QVERIFY(sawPartial);
+    QVERIFY(sawPartial && totalKnown);
     QCOMPARE(lastDone, chapterCount);
 }
 

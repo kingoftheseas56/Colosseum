@@ -140,7 +140,7 @@ public:
     static QString volumeIdentity(const QString& path);
 
 signals:
-    void titleProgressChanged(const QVariantMap& percentages);
+    void titleProgressChanged(const QVariantMap& progress);
     void progress(const QString& root, int done, int total, const QString& currentName);
     void scanFinished(const QString& root, const QVariantList& slices, bool cancelled);
     void scanActivity(const QString& root, int done, int discovered, const QString& phase);
@@ -163,7 +163,10 @@ private:
         QMutex titleLock;
         struct TitleCount { int done = 0; int total = 0; int firstDone = 0; QElapsedTimer timer; };
         QHash<QString, TitleCount> titles;
-        QVariantMap changedPercentages;
+        bool titleDiscoveryComplete = false;
+        QVariantMap changedTitles;
+        void updateTitle(const QString& key, const TitleCount& title);
+        void finishTitleDiscovery();
         void advanceTitles(const QHash<QString, int>& counts, bool completed);
         QMutex folderLock;
         QString folder;

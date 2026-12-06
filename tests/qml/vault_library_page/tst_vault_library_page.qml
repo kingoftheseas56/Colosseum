@@ -356,26 +356,37 @@ TestCase {
         compare(request.vaultMangaGroupKey, "vault-dragon-ball")
     }
 
-    function test_pendingMangaOpensTankobanWhenItsSeriesIsIdentified() {
+    function test_vaultMangaCannotOpenUntilItsIndexingCompletes() {
         const library = createTemporaryObject(scanLibraryComponent, suite)
         model.library = library
         library.startIndexing(true)
         const local = {seriesKey:"vault-bleach", title:"Bleach", nativeKind:"comic", items:[]}
+        const matched = Object.assign({}, local, {identity:{identityId:"mal:12", title:"Bleach"},
+                                                 resumePath:"/fixture/bleach/ch1"})
         model.manga = [local]
+        library.titleScanProgress = {"vault-bleach":{done:1}}
         page.showView("manga", "")
         page.openRow(local)
-        compare(page.currentView, "mangaChapters")
+        compare(page.currentView, "manga")
+        verify(page.notice.includes("still indexing"))
         compare(world.count, 0)
 
-        model.manga = [Object.assign({}, local, {identity:{identityId:"mal:12", title:"Bleach"}})]
-        tryCompare(world, "count", 1)
-        compare(world.signalArguments[0][0].vaultMangaGroupKey, "vault-bleach")
-        compare(page.currentView, "manga")
+        model.manga = [matched]
+        library.titleScanProgress = {"vault-bleach":{matching:true}}
+        page.openRow(matched)
+        page.playRow(matched)
+        page.resumeRow(matched)
+        compare(world.count, 0)
+        compare(playback.count, 0)
 
-        page.showView("mangaChapters", "vault-bleach")
-        wait(0)
+        const ready = Object.assign({}, matched, {seriesKey:"vault-other"})
+        page.openRow(ready)
         compare(world.count, 1)
-        compare(page.currentView, "mangaChapters")
+
+        library.finishIndexing()
+        page.openRow(matched)
+        compare(world.count, 2)
+        compare(world.signalArguments[1][0].vaultMangaGroupKey, "vault-bleach")
     }
 
     function test_vaultMusicKeepsLocalTracksWhenCatalogueFails() {
@@ -788,13 +799,16 @@ TestCase {
         tryCompare(findChild(content(), "vaultKindGrid"), "count", 3)
         const card = i => findChild(content(), "vaultKindPoster_" + i)
         tryVerify(() => card(0) && card(1) && card(2))
-        compare(card(0).badgeText, "Scanning 25% · ~6s left")
-        compare(card(1).badgeText, "Scanning 75%")
+        compare(card(0).badgeText, "Indexing 25% · ~6s left")
+        compare(card(1).badgeText, "Indexing 75%")
         compare(card(2).badgeText, "")
         page.showView("home", "")
         tryVerify(() => !!findChild(content(), "vaultShelfRail_book"))
         page.showView("books", "")
-        tryVerify(() => card(0) && card(0).badgeText === "Scanning 25% · ~6s left")
+        tryVerify(() => card(0) && card(0).badgeText === "Indexing 25% · ~6s left")
+        library.titleScanProgress = {Alpha:{done:3}, Beta:{done:8,total:8}}
+        compare(card(0).badgeText, "3 indexed")
+        compare(card(1).badgeText, "Finishing indexing…")
         library.titleScanProgress = {Alpha:{matching:true}}
         compare(card(0).badgeText, "Matching series…")
         compare(card(1).badgeText, "")

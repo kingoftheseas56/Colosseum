@@ -80,19 +80,45 @@ function withVaultChapterSources(chapters, files) {
         if (numbers.has(number)) repeats = true
         numbers.add(number)
     }
-    // A provider may restart at 1 for a named arc. Only use continuous
-    // numbering when every arc's source order and chapters prove the offsets.
-    const catalogue = repeats ? vaultSequentialRows(chapters) : chapters
+    function unit(text, number) {
+        const match = /\b(chapter|prologue)\s+(\d+(?:\.\d+)?)(?![\w.])/.exec(String(text || "").toLowerCase())
+        return match && Number(match[2]) === number ? match[1] : ""
+    }
+    // Prologues have their own numbering. Pair those entries by explicit unit
+    // and number. Named arc restarts still require verified catalogue offsets.
+    const qualified = repeats && chapters.some(row => unit(row.name || row.label, numericValue(row.number)) === "prologue")
+        && chapters.some(row => unit(row.name || row.label, numericValue(row.number)) === "chapter")
+    const catalogue = repeats && !qualified ? vaultSequentialRows(chapters) : chapters
     if (!catalogue) return chapters
+    const qualifiedCounts = new Map()
+    if (qualified) {
+        for (const row of catalogue) {
+            const number = numericValue(row.number)
+            const kind = unit(row.name || row.label, number)
+            if (!kind) continue
+            const key = kind + ":" + number
+            qualifiedCounts.set(key, (qualifiedCounts.get(key) || 0) + 1)
+        }
+    }
     const local = new Map()
     for (const file of files) {
         const number = numericValue(file.chapterNumber)
-        if (number === null || file.chapterEnd || file.away || !file.path) continue
-        local.set(number, local.has(number) ? null : file)
+        if (number === null || file.chapterEnd || file.away || !file.path
+                || (file.errorState && file.errorState !== "cover-unreadable")) continue
+        const kind = qualified ? unit(file.realName, number) : ""
+        if (qualified && !kind) continue
+        const key = qualified ? kind + ":" + number : number
+        if (!local.has(key)) local.set(key, new Map())
+        local.get(key).set(file.path, file)
     }
     return catalogue.map(row => {
-        const match = local.get(numericValue(row.number))
-        return match ? Object.assign({}, row, { vaultSource: match }) : row
+        const number = numericValue(row.number)
+        const key = qualified ? unit(row.name || row.label, number) + ":" + number : number
+        if (qualified && qualifiedCounts.get(key) !== 1) return row
+        const matches = local.get(key)
+        if (!matches) return row
+        const sources = Array.from(matches.values())
+        return Object.assign({}, row, { vaultSource: sources[0], vaultSources: sources })
     })
 }
 

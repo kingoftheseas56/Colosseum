@@ -377,22 +377,24 @@ function canonicalContext(id) {
     return out
 }
 
-function scanLabel(row, scans) {
-    let done = 0, total = 0, seconds = -1, groups = 0
+function titleScanEntries(row, scans) {
+    if (row.serverId) return []
     const keys = new Set([row.seriesKey, ...(row.copies || []).map(group => group.key)])
-    for (const key of keys) {
-        const scan = key && scans[key]
-        if (!scan) continue
-        if (scan.matching) return qsTr("Matching series…")
-        if (!scan.total) continue
-        done += scan.done
-        total += scan.total
-        seconds = scan.seconds
-        ++groups
-    }
-    if (!total) return ""
-    const label = qsTr("Scanning %1%").arg(Math.min(100, Math.floor(100 * done / total)))
-    if (groups !== 1 || !(seconds > 0)) return label
+    return Array.from(keys, key => key ? scans[key] : null).filter(Boolean)
+}
+
+function scanLabel(row, scans) {
+    const entries = titleScanEntries(row, scans)
+    if (!entries.length) return ""
+    if (entries.some(scan => scan.matching)) return qsTr("Matching series…")
+    if (entries.some(scan => scan.finishing)) return qsTr("Finishing indexing…")
+    const done = entries.reduce((sum, scan) => sum + scan.done, 0)
+    const total = entries.every(scan => scan.total > 0) ? entries.reduce((sum, scan) => sum + scan.total, 0) : 0
+    if (!total) return done > 0 ? qsTr("%Ln indexed", "", done) : qsTr("Finding files…")
+    if (done >= total) return qsTr("Finishing indexing…")
+    const label = qsTr("Indexing %1%").arg(Math.floor(100 * done / total))
+    const seconds = entries.length === 1 ? entries[0].seconds : 0
+    if (!(seconds > 0)) return label
     return seconds < 60 ? qsTr("%1 · ~%2s left").arg(label).arg(seconds)
                         : qsTr("%1 · ~%2m left").arg(label).arg(Math.ceil(seconds / 60))
 }

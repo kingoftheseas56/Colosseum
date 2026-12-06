@@ -352,6 +352,26 @@ ChapterFolder mangaChapterFolder(const QString& path)
     };
     const auto titleKey = [](QString title) { return title.toCaseFolded().remove(nonLetters); };
 
+    // Some releases put an unknown-volume label ahead of the chapter title.
+    // The stripped name must independently match the containing series.
+    static const QRegularExpression unknownVolumeLabel(QStringLiteral(R"(^(?:volume|vol\.?)\s+tbd\s*[-–—]\s*)"),
+                                                      QRegularExpression::CaseInsensitiveOption);
+    const QFileInfo folder(path);
+    const auto volumeLabel = unknownVolumeLabel.match(folder.fileName());
+    if (volumeLabel.hasMatch()) {
+        const auto name = folder.fileName().mid(volumeLabel.capturedEnd());
+        if (!unknownVolumeLabel.match(name).hasMatch()) {
+            const auto chapter = mangaChapterFolder(folder.dir().filePath(name));
+            const auto parentName = folder.dir().dirName();
+            static const QRegularExpression releaseNotes(QStringLiteral(R"(\[[^\]]+\])"));
+            const auto bareName = QString(parentName).remove(releaseNotes);
+            const auto key = titleKey(chapter.seriesTitle);
+            if (!chapter.chapter.isEmpty() && (key == titleKey(seriesTitle(parentName))
+                || key == titleKey(seriesTitle(bareName))))
+                return chapter;
+        }
+    }
+
     const auto units = readingUnits(path + QStringLiteral(".cbz")); // preserve folder names ending in a decimal
     if (!units.volume.isEmpty() || !units.part.isEmpty() || units.special
         || (!units.issue.isEmpty() && !units.inferredIssue))

@@ -25,6 +25,7 @@ FocusScope {
     readonly property bool pendingMangaCatalogueReady: visible && currentView === "mangaChapters"
         && pendingMangaCatalogue.length > 0 && pendingMangaCatalogue === currentMangaKey
         && !adapter.library?.immersive && /^mal:[1-9][0-9]*$/.test(String(currentManga?.identity?.identityId || ""))
+        && Data.titleScanEntries(currentManga, titleScans).length === 0
     onPendingMangaCatalogueReadyChanged: {
         if (pendingMangaCatalogueReady) Qt.callLater(root.openPendingMangaCatalogue)
     }
@@ -296,8 +297,18 @@ FocusScope {
                 offline: !!file.away})
         })
     }
+    function canOpenTitle(row) {
+        if (!row) return false
+        const updatingManga = row.nativeKind === "comic" && !row.identity?.identityId
+            && adapter.localShelvesUpdating
+        if (updatingManga || Data.titleScanEntries(row, titleScans).length > 0) {
+            flash(qsTr("Vault is still indexing this title."))
+            return false
+        }
+        return true
+    }
     function openRow(row, listen = false) {
-        if (!row) return
+        if (!canOpenTitle(row)) return
         if (row.nativeKind === "comic") {
             const identity = row.identity || ({})
             if (/^mal:[1-9][0-9]*$/.test(String(identity.identityId || ""))) {
@@ -306,7 +317,7 @@ FocusScope {
                 }))
             } else {
                 showView("mangaChapters", row.seriesKey)
-                pendingMangaCatalogue = adapter.indexing ? row.seriesKey : ""
+                pendingMangaCatalogue = ""
             }
             return
         }
@@ -387,7 +398,7 @@ FocusScope {
         return first
     }
     function playRow(row) {
-        if (!row) return
+        if (!canOpenTitle(row)) return
         if (row.nativeKind === "comic") {
             if (row.resumePath && !row.resumeOffline) openMediaRequested(row.resumePath)
             else openRow(row)
@@ -437,7 +448,8 @@ FocusScope {
         openLocalCopy(row)
     }
     function resumeRow(row) {
-        if (!row || row.offline) { openRow(row); return }
+        if (!canOpenTitle(row)) return
+        if (row.offline) { openRow(row); return }
         if (row.nativeKind === "comic") { playRow(row); return }
         if (!row.serverId && row.nativeKind === "audio") {
             if (row.audiobook) playRow(row)
