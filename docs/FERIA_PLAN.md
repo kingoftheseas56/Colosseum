@@ -114,7 +114,7 @@ Evidence meanings: **Master** = committed source checked or verified commit ance
 | Packs | Not built as requested. Built-in connector is not a pack. |
 | Codec-enabled engine | Historical donor and Laptop 2 custom builds; neither shown shipped. Windows/Linux release gates disable Feria, stock runtime recipe remains. Matched lawful package and Linux/macOS qualification open. |
 | WebView2 removal | **Done on master 2026-12-06.** Build, 13 Feria CTests and 7 foundation CTests passed. App not launched; real services not retested. Older failures remain: `feria_shell_quit_test.mjs`, two `.cjs` logic tests, 9 toolbar probe cases. |
-| DRM | Owner Oct 9 Prime on historical Qt overlay, Netflix preview only then; Sept WebView2 Netflix, Oct WebView2 Prime/Hotstar owner reports; Oct native public DRM sample agent report. Dec 1 Prime on Qt WebEngine is Hemanth-confirmed (2026-12-05); which build, CDM and quality are unrecorded. No current package acceptance. |
+| DRM | Owner Oct 9 Prime on historical Qt overlay, Netflix preview only then; Sept WebView2 Netflix, Oct WebView2 Prime/Hotstar owner reports; Oct native public DRM sample agent report. Dec 1 Prime on Qt WebEngine is Hemanth-confirmed (2026-12-05); which build, CDM and quality are unrecorded. No current package acceptance. **Hemanth, 2026-12-06: "prime already proven, crunchyroll too. in fact only netflix is blocking us. hbo max remains to be tested, in Bhanu's hands."** |
 | Upgrades | App-wide installer checks reported, not Feria cookies, bookmarks, history, downloads, restore and privacy across updates. Release blocker. |
 | Release UI | Dev gate ON by default in native/CMakeLists.txt, published recipes OFF; locked Dock map commits present. Keep locked until explicit launch decision. |
 
