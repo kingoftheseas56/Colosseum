@@ -233,10 +233,21 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                 [this](const QString&, int done, int total, const QString& folder) {
             scanFolderProgress(done, total, folder);
         });
+        connect(m_scanner, &VaultScanner::titlesIndexed, this, [this](const QStringList& keys) {
+            for (const auto& key : keys) m_titleScanProgress.remove(key);
+            emit titleScanProgressChanged();
+        });
         connect(m_scanner, &VaultScanner::mangaCandidatesFound, this,
                 [this](const QString& root, const QVariantList& groups) {
             if (root != m_mangaImportRoot) return;
-            m_mangaLookups = groups;
+            m_mangaLookups.append(groups);
+            m_mangaLookupTotal += groups.size();
+            for (const auto& entry : groups) {
+                const auto key = entry.toMap().value(QStringLiteral("key")).toString();
+                m_titleScanProgress.insert(key, QVariantMap{{QStringLiteral("matching"), true}});
+            }
+            emit titleScanProgressChanged();
+            matchImportManga();
         });
         // A finished census: cancelled → clear; otherwise the candidate raises the card.
         connect(m_scanner, &VaultScanner::scanFinished, this,
@@ -266,15 +277,15 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     const bool first = m_firstFolderIndexing;
                     const bool completionSaved = !first || !published || !scannedUserRoot
                         || m_config->markFolderImportComplete();
-                    const bool matching = published && !m_mangaLookups.isEmpty();
-                    if (matching) {
-                        for (const auto& entry : std::as_const(m_mangaLookups)) {
-                            const auto key = entry.toMap().value(QStringLiteral("key")).toString();
-                            m_titleScanProgress.insert(key, QVariantMap{{QStringLiteral("matching"), true}});
-                        }
+                    m_publicationPending = false;
+                    if (!published) clearMangaImport();
+                    const bool matching = published && m_mangaLookupTotal > 0;
+                    if (!matching) setScanning(false);
+                    else {
+                        m_titleScanProgress.removeIf([](QVariantMap::iterator entry) {
+                            return !entry.value().toMap().value(QStringLiteral("matching")).toBool();
+                        });
                         emit titleScanProgressChanged();
-                    } else {
-                        setScanning(false);
                     }
                     setFirstFolderIndexing(false);
                     if (published)
@@ -291,8 +302,6 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     else if (!published || !completionSaved || (first && !scannedUserRoot))
                         emit indexingFailed();
                     if (matching) {
-                        m_mangaLookupTotal = m_mangaLookups.size();
-                        m_mangaLookupsDone = 0;
                         matchImportManga();
                     } else if (!m_mangaReview.isEmpty()) {
                         emit mangaReviewChanged();
@@ -2317,7 +2326,8 @@ void VaultLibrary::clearMangaImport()
     m_mangaImportRoot.clear();
     m_mangaLookups.clear();
     m_mangaRequests.clear();
-    m_approvedManga.clear();
+    m_mangaLookupTotal = m_mangaLookupsDone = 0;
+    m_publicationPending = false;
     if (!m_mangaReview.isEmpty()) {
         m_mangaReview.clear();
         emit mangaReviewChanged();
@@ -2336,8 +2346,10 @@ void VaultLibrary::setImportMangaIdentityCatalogue(MalCatalog* catalogue)
 
 void VaultLibrary::matchImportManga()
 {
-    setScanActivity(m_mangaImportRoot, m_mangaLookupsDone, m_mangaLookupTotal, QStringLiteral("catalogue"));
-    scanFolderProgress(m_mangaLookupsDone, m_mangaLookupTotal, m_mangaImportRoot);
+    if (!m_publicationPending) {
+        setScanActivity(m_mangaImportRoot, m_mangaLookupsDone, m_mangaLookupTotal, QStringLiteral("catalogue"));
+        scanFolderProgress(m_mangaLookupsDone, m_mangaLookupTotal, m_mangaImportRoot);
+    }
     constexpr qsizetype parallelLookups = 4;
     while (m_mangaRequests.size() < parallelLookups && !m_mangaLookups.isEmpty()) {
         const auto request = ++m_mangaRequestSequence;
@@ -2348,12 +2360,10 @@ void VaultLibrary::matchImportManga()
     }
     if (!m_mangaRequests.isEmpty()) return;
 
-    const auto approved = std::exchange(m_approvedManga, {});
-    const bool saved = approved.isEmpty() || m_config->approveMangaSeries(approved);
+    if (m_publicationPending) return;
     setScanning(false);
     finishDuplicateImportIfDone();
     scheduleAutoIdentify();
-    if (!saved) emit indexingFailed();
     emit mangaReviewChanged();
 }
 
@@ -2373,14 +2383,14 @@ void VaultLibrary::identifyImportedManga(quint64 request, bool timedOut)
         // Identify the work by title and medium. Tankoban loads its own catalogue
         // and attaches only files that match individual chapter or volume entries.
         if (match.adopted && m_identifier->applyGroup(key, match)) {
-            m_approvedManga.append(key);
+            if (!m_config->approveMangaSeries({key})) emit indexingFailed();
         } else {
             const auto localNumbers = group.take(QStringLiteral("numbers")).toStringList();
             group.insert(QStringLiteral("count"), localNumbers.size());
             m_mangaReview.append(group);
         }
     }
-    m_titleScanProgress.insert(key, QVariantMap{{QStringLiteral("finishing"), true}});
+    m_titleScanProgress.remove(key);
     emit titleScanProgressChanged();
     m_mangaRequests.remove(request);
     ++m_mangaLookupsDone;
@@ -2885,6 +2895,7 @@ void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots, const 
         emit titleScanProgressChanged();
     }
     m_mangaImportRoot = importRoot;
+    m_publicationPending = true;
 
     if (importRoot.isEmpty() || importRoot != m_duplicateImportRoot)
         cancelDuplicateImport();

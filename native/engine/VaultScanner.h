@@ -148,6 +148,7 @@ signals:
     void indexPublished(const QString& root, int itemCount);
     void scanBatchPublished(const QList<VaultIndex::FileRow>& rows);
     void importCopiesFound(const QString& root, const QStringList& relationships);
+    void titlesIndexed(const QStringList& keys);
     void mangaCandidatesFound(const QString& root, const QVariantList& candidates);
 
 private:
@@ -161,7 +162,7 @@ private:
         std::atomic<int> processed{0};
         std::atomic<bool> processing{false};
         QMutex titleLock;
-        struct TitleCount { int done = 0; int total = 0; int firstDone = 0; QElapsedTimer timer; };
+        struct TitleCount { int done = 0; int total = 0; int firstDone = 0; bool discovered = false; QElapsedTimer timer; };
         QHash<QString, TitleCount> titles;
         bool titleDiscoveryComplete = false;
         QVariantMap changedTitles;

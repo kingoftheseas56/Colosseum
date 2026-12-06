@@ -299,9 +299,7 @@ FocusScope {
     }
     function canOpenTitle(row) {
         if (!row) return false
-        const updatingManga = row.nativeKind === "comic" && !row.identity?.identityId
-            && adapter.localShelvesUpdating
-        if (updatingManga || Data.titleScanEntries(row, titleScans).length > 0) {
+        if (Data.titleScanEntries(row, titleScans).length > 0) {
             flash(qsTr("Vault is still indexing this title."))
             return false
         }
@@ -317,7 +315,7 @@ FocusScope {
                 }))
             } else {
                 showView("mangaChapters", row.seriesKey)
-                pendingMangaCatalogue = ""
+                pendingMangaCatalogue = adapter.localShelvesUpdating ? (row.seriesKey || "") : ""
             }
             return
         }

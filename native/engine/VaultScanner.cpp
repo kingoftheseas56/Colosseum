@@ -56,24 +56,29 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                       bool deferComicArchives = false,
                       const std::function<bool(const QString&)>& admitArchive = {},
                       const std::function<void(const QString&)>& onDirectory = {},
-                      const std::function<void(const QString&, const QStringList&)>& onChildFolders = {})
+                      const std::function<void(const QString&, const QStringList&)>& onChildFolders = {},
+                      const std::function<bool(const QString&)>& onDirectoryFinished = {})
 {
-    struct Scope { QString path; int depth; };
+    struct Scope { QString path; int depth; int errorsAtEntry = -1; };
     static const QSet<QString> pageExtensions{
         QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("webp"),
         QStringLiteral("gif"), QStringLiteral("bmp"), QStringLiteral("avif")};
     QList<Scope> pending{{root, 0}};
-    bool complete = true;
+    int errors = 0;
     while (!pending.isEmpty()) {
         if (cancel && cancel->isCancelled()) return false;
         const Scope scope = pending.takeLast();
+        if (scope.errorsAtEntry >= 0) {
+            if (errors == scope.errorsAtEntry && !onDirectoryFinished(scope.path)) return false;
+            continue;
+        }
         if (personal.excludes(scope.path, true) || VaultKit::pathHitsNeedle(scope.path, needles))
             continue;
         const QFileInfo info(scope.path);
         if (scope.depth > VaultKit::kMaxWalkDepth || !info.isDir() || !info.isReadable()
             || !VaultKit::isDirectDirectory(info)
             || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume)) {
-            complete = false;
+            ++errors;
             continue;
         }
 
@@ -114,18 +119,19 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
         }
         if (error || !directoryComplete
             || (!volume.isEmpty() && VaultScanner::volumeIdentity(scope.path) != volume)) {
-            complete = false;
+            ++errors;
             continue;
         }
         if (hasPages && !excludesPages && !VaultInterpretation::mangaChapterFolder(scope.path).chapter.isEmpty())
             media.append(scope.path);
         if (onChildFolders && !children.isEmpty()) onChildFolders(scope.path, children);
         if (!directoryReady(scope.path, media)) return false;
+        if (onDirectoryFinished) pending.append({scope.path, scope.depth, errors});
         children.sort(Qt::CaseInsensitive);
         for (auto child = children.crbegin(); child != children.crend(); ++child)
             pending.append({*child, scope.depth + 1});
     }
-    return complete && (!cancel || !cancel->isCancelled());
+    return errors == 0 && (!cancel || !cancel->isCancelled());
 }
 
 QString signature(qint64 size, qint64 mtimeMs)
@@ -356,7 +362,7 @@ std::shared_ptr<VaultScanner::Activity> VaultScanner::beginActivity(const QStrin
 void VaultScanner::Activity::updateTitle(const QString& key, const TitleCount& title)
 {
     QVariantMap progress{{QStringLiteral("done"), title.done}};
-    if (titleDiscoveryComplete && title.total > 0) {
+    if ((titleDiscoveryComplete || title.discovered) && title.total > 0) {
         progress.insert(QStringLiteral("total"), title.total);
         const qint64 elapsed = title.timer.isValid() ? title.timer.elapsed() : 0;
         if (elapsed >= 2000 && title.done > title.firstDone && title.total > title.done)
@@ -1306,8 +1312,59 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     const auto rows = std::exchange(chapterBatch, {});
                     return commit(rows, {}, *trusted ? QString() : root, root, volume);
                 };
+                QHash<QString, QSet<QString>> folderTitles;
+                QHash<QString, QVariantList> candidatesByTitle;
+                QSet<QString> heldTitles;
+                QHash<QString, int> priorRemaining;
+                for (const auto& old : previous)
+                    if (old.rootPath == root) ++priorRemaining[old.groupKey];
+                QSet<QString> parents;
+                auto finishTitles = [&](const QStringList& ready, const QVariantList& candidates) {
+                    return send([this, activity, root, ready, candidates, generation] {
+                        reportActivity(true);
+                        if (generation != m_generation) return true;
+                        {
+                            const QMutexLocker lock(&activity->titleLock);
+                            for (const auto& key : ready) activity->titles.remove(key);
+                            for (const auto& candidate : candidates)
+                                activity->titles.remove(candidate.toMap().value(QStringLiteral("key")).toString());
+                        }
+                        if (!ready.isEmpty()) emit titlesIndexed(ready);
+                        if (generation == m_generation && !candidates.isEmpty()) emit mangaCandidatesFound(root, candidates);
+                        return true;
+                    });
+                };
+                auto finishDirectory = [&](const QString& path) {
+                    auto keys = folderTitles.take(VaultLocation::normalize(path));
+                    keys.removeIf([&](const QString& key) {
+                        return heldTitles.contains(key) || priorRemaining.value(key) > 0;
+                    });
+                    if (keys.isEmpty()) return true;
+                    {
+                        const QMutexLocker lock(&activity->titleLock);
+                        for (const auto& key : keys) activity->titles[key].discovered = true;
+                    }
+                    if (!flushChapterBatch()) return false;
+                    QVariantList candidates;
+                    QStringList ready;
+                    for (const auto& key : keys) {
+                        auto group = candidatesByTitle.take(key);
+                        if (group.isEmpty()) ready.append(key);
+                        else candidates.append(group);
+                    }
+                    coalesceMangaCandidates(candidates);
+                    return finishTitles(ready, candidates);
+                };
                 auto publishDirectory = [&](const QString& path, QStringList files) {
-                    reviewNumberedManga(files, scanOverrides, mangaCandidates, deferComicArchives);
+                    QVariantList directoryCandidates;
+                    reviewNumberedManga(files, scanOverrides, mangaCandidates ? &directoryCandidates : nullptr, deferComicArchives);
+                    QHash<QString, QString> candidateFolders;
+                    for (const auto& value : directoryCandidates) {
+                        const auto group = value.toMap();
+                        const auto key = group.value(QStringLiteral("key")).toString();
+                        candidatesByTitle[key].append(value);
+                        candidateFolders.insert(key, group.value(QStringLiteral("folder")).toString());
+                    }
                     const auto normalizedPath = VaultLocation::normalize(path);
                     const auto oldFolder = priorPaths.constFind(normalizedPath);
                     if (oldFolder != priorPaths.cend() && isIndexedChapterFolder(oldFolder->path, oldFolder->groupKey)
@@ -1324,6 +1381,16 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         [activity](bool, int done) { activity->folderDone = done; });
                     if (classified.cancelled) return false;
                     for (const auto& file : files) seen.insert(VaultLocation::normalize(file));
+                    for (const auto& row : classified.rows) {
+                        const auto prior = priorPaths.constFind(VaultLocation::normalize(row.path));
+                        if (prior != priorPaths.cend() && prior->rootPath == root) --priorRemaining[prior->groupKey];
+                        auto folder = candidateFolders.value(row.groupKey, row.subtreePath);
+                        if (row.groupKey.startsWith(VaultInterpretation::mangaVolumePrefix))
+                            folder = VaultInterpretation::mangaVolumeArchive(row.path).seriesPath;
+                        else if (folder == row.path) folder = path;
+                        else if (row.kind == QLatin1String("video")) folder = folder.section(QStringLiteral("::show::"), 0, 0);
+                        folderTitles[VaultLocation::normalize(folder)].insert(row.groupKey);
+                    }
                     QHash<QString, int> deferredCounts;
                     classified.rows.removeIf([&](const VaultIndex::FileRow& row) {
                         const QString filePath = VaultLocation::normalize(row.path);
@@ -1342,8 +1409,15 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         }
                         return false;
                     });
+                    if (!parents.remove(path)) {
+                        const QMutexLocker lock(&activity->titleLock);
+                        for (const auto& key : folderTitles.value(normalizedPath))
+                            activity->titles[key].discovered = true;
+                    }
                     activity->advanceTitles(countTitles(classified.rows), false);
                     activity->advanceTitles(deferredCounts, false);
+                    for (auto it = deferredCounts.cbegin(); it != deferredCounts.cend(); ++it)
+                        heldTitles.insert(it.key());
                     if (!volume.isEmpty() && volumeIdentity(root) != volume) return false;
                     if (!*trusted && !volume.isEmpty()) {
                         const bool knownFile = std::any_of(classified.rows.cbegin(), classified.rows.cend(), [&](const auto& row) {
@@ -1384,7 +1458,22 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         activity->advanceTitles(countTitles(result.rows), false);
                         if (i == targets.size() - 1 && result.complete && !outcome.incomplete && extraRows.isEmpty())
                             activity->finishTitleDiscovery();
-                        if (!commit(result.rows, {}, root)) return outcome;
+                        // The provider delivers a complete listing. Commit one title at a time
+                        // so catalogue lookups can overlap publication of the remaining titles.
+                        QMap<QString, QList<VaultIndex::FileRow>> byTitle;
+                        for (const auto& row : result.rows) byTitle[row.groupKey].append(row);
+                        QHash<QString, QVariantList> byKey;
+                        if (mangaCandidates) {
+                            coalesceMangaCandidates(*mangaCandidates);
+                            for (const auto& item : std::exchange(*mangaCandidates, {}))
+                                byKey[item.toMap().value(QStringLiteral("key")).toString()].append(item);
+                        }
+                        for (auto it = byTitle.cbegin(); it != byTitle.cend(); ++it) {
+                            if (!commit(it.value(), {}, root)) return outcome;
+                            const auto candidates = byKey.value(it.key());
+                            if (!finishTitles(candidates.isEmpty() ? QStringList{it.key()} : QStringList{}, candidates))
+                                return outcome;
+                        }
                         outcome.scanned = true;
                     }
                     continue; // a document provider cannot prove a same-volume absence
@@ -1401,6 +1490,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         activity->folderTotal = 0;
                         activity->processing = false;
                     }, [&](const QString& parent, const QStringList& folders) {
+                        parents.insert(parent);
                         if (parent != root) return;
                         for (const auto& folder : folders) {
                             if (VaultInterpretation::mangaChapterFolder(folder).chapter.isEmpty()) {
@@ -1410,7 +1500,11 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                             chapterDirectories.insert(VaultLocation::normalize(folder));
                         }
                         activity->chapterFoldersTotal = chapterDirectories.size();
-                    });
+                    }, finishDirectory);
+                if (mangaCandidates) {
+                    for (const auto& pending : std::as_const(candidatesByTitle))
+                        mangaCandidates->append(pending);
+                }
                 if (cancel->isCancelled()) break;
                 if (i == targets.size() - 1 && complete && !outcome.incomplete && extraRows.isEmpty())
                     activity->finishTitleDiscovery();

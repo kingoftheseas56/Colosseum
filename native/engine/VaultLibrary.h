@@ -473,7 +473,7 @@ private:
     QVariantList m_mangaLookups;
     QHash<quint64, QVariantMap> m_mangaRequests;
     QPointer<MalCatalog> m_mangaIdentityCatalogue;
-    QStringList m_approvedManga;
+    bool m_publicationPending = false;
     int m_mangaLookupTotal = 0;
     int m_mangaLookupsDone = 0;
     quint64 m_mangaRequestSequence = 0;

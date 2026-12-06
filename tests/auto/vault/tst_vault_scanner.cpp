@@ -107,6 +107,7 @@ private slots:
     void progressiveImportReportsOnlyNewCopyRelationships();
     void releaseImportDefersArchivesAndPreservesIndexedRows();
     void numberedMangaReviewKeepsPhysicalSeriesSeparate();
+    void completesSeriesBeforeScanningSibling();
     void numberedImageFoldersEnterMangaReviewAsChaptersAndRanges();
     void imageChapterImportPublishesTheFirstAndBatchesTheRest();
     void numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes();
@@ -887,6 +888,35 @@ void tst_vault_scanner::progressiveImportReportsOnlyNewCopyRelationships()
     scanner.publishConfirmed({root}, {}, {}, {});
     QTRY_COMPARE(published.size(), 2);
     QCOMPARE(copies.size(), 1);
+}
+
+void tst_vault_scanner::completesSeriesBeforeScanningSibling()
+{
+    QTemporaryDir tmp;
+    const auto root = tmp.filePath(QStringLiteral("library"));
+    const auto first = root + QStringLiteral("/Bleach");
+    const auto second = root + QStringLiteral("/Naruto");
+    QVERIFY(QDir().mkpath(first));
+    QVERIFY(QDir().mkpath(second));
+    const auto a = writeMediaFile(first, QStringLiteral("Bleach 1.cbz"));
+    const auto b = writeMediaFile(second, QStringLiteral("Naruto 1.cbz"));
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    scanner.setDeferComicArchives(true);
+    QSignalSpy finished(&scanner, &VaultScanner::publicationFinished);
+    QStringList delivered;
+    connect(&scanner, &VaultScanner::mangaCandidatesFound, this,
+            [&](const QString&, const QVariantList& groups) {
+        QCOMPARE(groups.size(), 1);
+        QVERIFY(finished.isEmpty());
+        QCOMPARE(index.rowsForPath(a).size(), 1);
+        QCOMPARE(index.rowsForPath(b).size(), delivered.isEmpty() ? 0 : 1);
+        delivered.append(groups.first().toMap().value(QStringLiteral("key")).toString());
+    });
+    scanner.publishConfirmed({root}, {}, {}, {}, {}, {root}, {}, root);
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(delivered, QStringList({VaultScanner::numberedMangaKey(a), VaultScanner::numberedMangaKey(b)}));
 }
 
 void tst_vault_scanner::numberedMangaReviewKeepsPhysicalSeriesSeparate()

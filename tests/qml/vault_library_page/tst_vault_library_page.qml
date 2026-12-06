@@ -383,7 +383,11 @@ TestCase {
         page.openRow(ready)
         compare(world.count, 1)
 
-        library.finishIndexing()
+        library.titleScanProgress = {"vault-other":{done:1}}
+        model.projectionBuild = ({})
+        page.openRow(Object.assign({}, local, {seriesKey:"local-only"}))
+        compare(page.currentView, "mangaChapters")
+        model.projectionBuild = null
         page.openRow(matched)
         compare(world.count, 2)
         compare(world.signalArguments[1][0].vaultMangaGroupKey, "vault-bleach")
