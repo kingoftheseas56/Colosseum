@@ -109,6 +109,16 @@ Item {
         var uncertain = Grouping.withVaultChapterSources(split, [{path: "/vault/1.cbz", chapterNumber: "1"}])
         check(!uncertain.some(row => row.vaultSource), "an unverified reset must leave file associations empty")
 
+        check(typeof Grouping.vaultVolumeSources === "function", "Tankoban Mode needs the same exact local source matching")
+        var volumeSources = Grouping.vaultVolumeSources([
+            {path: "/vault/vol1.cbz", volumeNumber: "01"},
+            {path: "/vault/vol2.cbz", volumeNumber: "2", away: true},
+            {path: "/vault/vol3-first.cbz", volumeNumber: "3"},
+            {path: "/vault/vol3-second.cbz", volumeNumber: "3"}
+        ])
+        check(volumeSources[1] === "/vault/vol1.cbz", "a single numbered volume opens its original archive")
+        check(!volumeSources[2] && !volumeSources[3] && !volumeSources[4], "away, ambiguous and absent volumes have no local source")
+
         console.log("MANGA_CHAPTER_GROUPING_OK")
         Qt.exit(0)
     }

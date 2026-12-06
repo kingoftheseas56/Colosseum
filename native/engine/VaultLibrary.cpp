@@ -1,4 +1,5 @@
 #include "VaultLibrary.h"
+#include "MalCatalog.h"
 #include "ImdbCatalog.h"
 #include "VaultIndex.h"
 #include "VaultScanner.h"
@@ -233,8 +234,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                 [this](const QString& root, const QVariantList& groups) {
             if (root != m_mangaImportRoot) return;
             for (const auto& group : groups) {
-                const auto title = group.toMap().value(QStringLiteral("title")).toString();
-                m_mangaLookups[title.simplified().toCaseFolded()].append(group);
+                const auto candidate = group.toMap();
+                const auto title = candidate.value(QStringLiteral("title")).toString().simplified().toCaseFolded();
+                const bool volume = candidate.value(QStringLiteral("key")).toString().startsWith(VaultInterpretation::mangaVolumePrefix);
+                m_mangaLookups[(volume ? QStringLiteral("volume:") : QStringLiteral("chapter:")) + title].append(group);
             }
         });
         // A finished census: cancelled → clear; otherwise the candidate raises the card.
@@ -332,7 +335,7 @@ QVariantList VaultLibrary::identityCeremonies() const
             for (const auto& field : {QStringLiteral("oldPath"), QStringLiteral("newPath")}) {
                 const auto path = row.value(field).toString();
                 if (VaultScanner::deferredComicArchive(path)
-                    && !overrides.contains(VaultScanner::numberedMangaKey(path)))
+                    && !overrides.contains(VaultScanner::mangaImportArchiveKey(path)))
                     return true;
             }
             return false;
@@ -581,7 +584,7 @@ void VaultLibrary::runAutoIdentifySlice()
                 if (kind == QLatin1String("comic") && m_scanner && m_scanner->defersComicArchives()) {
                     const auto files = m_index->rowsForGroup(key);
                     if (std::none_of(files.cbegin(), files.cend(), [](const auto& file) {
-                            return VaultScanner::mangaChapterArchive(file.path, file.groupKey);
+                            return VaultScanner::mangaArchive(file.path, file.groupKey);
                         }))
                         continue;
                 }
@@ -718,7 +721,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
     if (countSupplemental) m_supplementalCounts.clear();
     QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
     for (const auto& row : kindRows) {
-        if ((mangaView && !VaultScanner::mangaChapterArchive(row.path, row.groupKey))
+        if ((mangaView && !VaultScanner::mangaArchive(row.path, row.groupKey))
             || (deferComicArchives && VaultScanner::deferredComicArchive(row.path, row.kind, row.groupKey)))
             continue;
         rowsByGroup[row.groupKey].append(row);
@@ -1166,7 +1169,9 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
             m.insert(QStringLiteral("seriesKey"), seriesKey);
         }
         if (rowKind == QLatin1String("comic")) {
-            if (m.value(QStringLiteral("format")).toString() == VaultInterpretation::chapterFolderFormat) {
+            if (seriesKey.startsWith(VaultInterpretation::mangaVolumePrefix)) {
+                m.insert(QStringLiteral("volumeNumber"), VaultInterpretation::mangaVolumeArchive(path).number);
+            } else if (m.value(QStringLiteral("format")).toString() == VaultInterpretation::chapterFolderFormat) {
                 const auto chapter = VaultInterpretation::mangaChapterFolder(path);
                 m.insert(QStringLiteral("chapterNumber"), chapter.chapter);
                 m.insert(QStringLiteral("chapterEnd"), chapter.chapterEnd);
@@ -2243,11 +2248,68 @@ void VaultLibrary::clearMangaImport()
     m_mangaImportRoot.clear();
     m_mangaLookups.clear();
     m_mangaRequests.clear();
+    m_waitingVolumeQueries.clear();
     m_approvedManga.clear();
     if (!m_mangaReview.isEmpty()) {
         m_mangaReview.clear();
         emit mangaReviewChanged();
     }
+}
+
+void VaultLibrary::setImportMangaVolumeCatalogues(MalCatalog* mal, std::function<QVariantList(int)> tankobanVolumes)
+{
+    if (m_mangaVolumeMal) disconnect(m_mangaVolumeMal, nullptr, this, nullptr);
+    m_mangaVolumeMal = mal;
+    m_tankobanImportVolumes = std::move(tankobanVolumes);
+    if (mal) connect(mal, &MalCatalog::remoteQueryChanged, this, [this](const QString& key) {
+        for (const auto& request : m_waitingVolumeQueries.keys(key))
+            matchImportMangaVolumes(request);
+    });
+}
+
+void VaultLibrary::matchImportMangaVolumes(const QString& request)
+{
+    const auto groups = m_mangaRequests.value(request);
+    if (groups.isEmpty()) return;
+    if (!m_mangaVolumeMal) { finishImportMangaCatalogue(request, {}); return; }
+
+    const auto title = groups.constFirst().toMap().value(QStringLiteral("title")).toString();
+    const auto medium = QStringLiteral("manga");
+    const auto candidates = m_mangaVolumeMal->matchByTitle(title, 0, medium);
+    const auto state = m_mangaVolumeMal->matchByTitleState(title, 0, medium);
+    if (state.value(QStringLiteral("waiting")).toBool()) {
+        m_waitingVolumeQueries.insert(request, state.value(QStringLiteral("key")).toString());
+        return;
+    }
+    const QString normalized = VaultKit::normalizedTitle(title);
+    QVariantMap match;
+    for (const auto& value : candidates) {
+        const auto row = value.toMap();
+        const int id = row.value(QStringLiteral("mal_id")).toInt();
+        if (id <= 0 || row.value(QStringLiteral("medium")).toString() != medium
+            || (VaultKit::normalizedTitle(row.value(QStringLiteral("title")).toString()) != normalized
+                && VaultKit::normalizedTitle(row.value(QStringLiteral("title_english")).toString()) != normalized))
+            continue;
+        if (!match.isEmpty() && match.value(QStringLiteral("mal_id")).toInt() != id) {
+            finishImportMangaCatalogue(request, {});
+            return;
+        }
+        match = row;
+    }
+    QVariantList volumes;
+    if (!match.isEmpty()) {
+        if (m_tankobanImportVolumes)
+            volumes = m_tankobanImportVolumes(match.value(QStringLiteral("mal_id")).toInt());
+        // The same MAL volume count that seeds Tankoban's catalogue is enough to
+        // admit an exact title. The visible shelf still comes from TankobanCatalog.
+        if (volumes.isEmpty()) {
+            const int count = match.value(QStringLiteral("volumes")).toInt();
+            if (count > 0 && count <= 1000)
+                for (int number = 1; number <= count; ++number)
+                    volumes.append(QVariantMap{{QStringLiteral("number"), number}});
+        }
+    }
+    finishImportMangaCatalogue(request, volumes);
 }
 
 void VaultLibrary::matchImportManga()
@@ -2259,14 +2321,16 @@ void VaultLibrary::matchImportManga()
         auto next = m_mangaLookups.begin();
         const auto groups = next.value();
         const auto title = groups.first().toMap().value(QStringLiteral("title")).toString();
+        const bool volume = next.key().startsWith(QLatin1String("volume:"));
         m_mangaLookups.erase(next);
         const auto request = QStringLiteral("vault-import-%1").arg(++m_mangaRequestSequence);
         m_mangaRequests.insert(request, groups);
-        QTimer::singleShot(0, this, [this, request, title] {
+        QTimer::singleShot(0, this, [this, request, title, volume] {
             if (!m_mangaRequests.contains(request)) return;
-            if (m_importMangaCatalogue) {
+            if (volume || m_importMangaCatalogue) {
                 QTimer::singleShot(12'000, this, [this, request] { finishImportMangaCatalogue(request, {}); });
-                m_importMangaCatalogue(request, title);
+                if (volume) matchImportMangaVolumes(request);
+                else m_importMangaCatalogue(request, title);
             } else {
                 finishImportMangaCatalogue(request, {});
             }
@@ -2288,6 +2352,7 @@ void VaultLibrary::matchImportManga()
 
 void VaultLibrary::finishImportMangaCatalogue(const QString& request, const QVariantList& chapters)
 {
+    m_waitingVolumeQueries.remove(request);
     const auto groups = m_mangaRequests.take(request);
     if (groups.isEmpty()) return;
     QHash<double, int> chapterCounts;
@@ -2327,11 +2392,16 @@ void VaultLibrary::finishImportMangaCatalogue(const QString& request, const QVar
             && localLast * 10 >= chapters.size() * 9 && localLast * 10 <= chapters.size() * 11
             && wholeChapters * 10 >= localLast * 9 && overlap * 2 >= wholeChapters;
         const auto key = group.value(QStringLiteral("key")).toString();
-        if ((overlap >= 2 && overlap * 3 >= localNumbers.size() * 2) || continuousRun) {
+        const bool volume = key.startsWith(VaultInterpretation::mangaVolumePrefix);
+        const bool matched = volume ? !localNumbers.isEmpty() && overlap == localNumbers.size()
+            : (overlap >= 2 && overlap * 3 >= localNumbers.size() * 2) || continuousRun;
+        if (matched) {
             m_approvedManga.append(key);
-            if (m_importedMangaCatalogues.size() >= 32)
-                m_importedMangaCatalogues.erase(m_importedMangaCatalogues.begin());
-            m_importedMangaCatalogues.insert(key, chapters);
+            if (!volume) {
+                if (m_importedMangaCatalogues.size() >= 32)
+                    m_importedMangaCatalogues.erase(m_importedMangaCatalogues.begin());
+                m_importedMangaCatalogues.insert(key, chapters);
+            }
         } else {
             group.insert(QStringLiteral("count"), files.size());
             group.insert(QStringLiteral("hasCatalogue"), !chapters.isEmpty());

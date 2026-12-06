@@ -43,7 +43,9 @@ public:
     bool defersComicArchives() const { return m_deferComicArchives; }
     static bool comicArchive(const QString& path, const QString& indexedKind = {});
     static QString numberedMangaKey(const QString& path);
+    static QString mangaImportArchiveKey(const QString& path);
     static bool mangaChapterArchive(const QString& path, const QString& groupKey = {});
+    static bool mangaArchive(const QString& path, const QString& groupKey);
     static bool deferredComicArchive(const QString& path, const QString& indexedKind = {},
                                      const QString& groupKey = {});
 

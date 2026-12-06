@@ -1593,6 +1593,8 @@ int main(int argc, char *argv[]) {
                                     catalogVaultDir + QStringLiteral("/tankoban_remote_v1.json"));
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("TankobanCatalog"), tankobanCatalog);
+    vaultLibrary->setImportMangaVolumeCatalogues(malCatalog,
+        [tankobanCatalog](int malId) { return tankobanCatalog->volumes(malId); });
     auto* imdbCatalog = new ImdbCatalog(contentApiConfigured ? QString() : imdbRes.path, &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("ImdbCatalog"), imdbCatalog);
     vaultLibrary->setImdbCatalog(imdbCatalog);

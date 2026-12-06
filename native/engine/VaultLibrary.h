@@ -38,6 +38,7 @@ class VaultThumbnailer;
 class VaultPosterFetcher;
 class VaultArtworkResolver;
 class ImdbCatalog;
+class MalCatalog;
 
 class VaultLibrary : public QObject {
     Q_OBJECT
@@ -113,6 +114,7 @@ public:
     void setImportMangaCatalogue(std::function<void(const QString&, const QString&)> lookup)
     { m_importMangaCatalogue = std::move(lookup); }
     void finishImportMangaCatalogue(const QString& request, const QVariantList& chapters);
+    void setImportMangaVolumeCatalogues(MalCatalog* mal, std::function<QVariantList(int)> tankobanVolumes);
     Q_INVOKABLE void confirmMangaReview(const QStringList& selected);
     Q_INVOKABLE QVariantList importedMangaCatalogue(const QString& key) const
     { return m_importedMangaCatalogues.value(key); }
@@ -412,6 +414,7 @@ private:
                              bool findManga = true);
     void scanFolderProgress(int done, int total, const QString& folder);
     void matchImportManga();
+    void matchImportMangaVolumes(const QString& request);
     void clearMangaImport();
     void applyImportDuplicateChoice();
     void finishDuplicateImportIfDone();
@@ -471,6 +474,9 @@ private:
     QVariantList m_mangaReview;
     QMap<QString, QVariantList> m_mangaLookups;
     QHash<QString, QVariantList> m_mangaRequests;
+    QHash<QString, QString> m_waitingVolumeQueries;
+    QPointer<MalCatalog> m_mangaVolumeMal;
+    std::function<QVariantList(int)> m_tankobanImportVolumes;
     QHash<QString, QVariantList> m_importedMangaCatalogues;
     QStringList m_approvedManga;
     std::function<void(const QString&, const QString&)> m_importMangaCatalogue;

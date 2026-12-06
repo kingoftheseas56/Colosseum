@@ -72,6 +72,8 @@ Item {
     property var service: null
     property var progress: null
     property var downloader: null
+    property var vaultVolumeSources: ({})
+    property bool vaultFilesAvailable: false
     // Arc 19: page-owned foreground intent mirrored into the volume action bar.
     property string pendingReadVolumeId: ""
     property bool synopsisExpanded: false
@@ -86,6 +88,7 @@ Item {
     signal sourcesRequested(var context)
     signal batchRequested(var numbers, string label)
     signal chapterModeRequested()
+    signal vaultFilesRequested()
 
     Theme { id: theme }
 
@@ -134,6 +137,9 @@ Item {
                                         : pageScroll.height - sharedHeader.height
             anchors.leftMargin: 0; anchors.rightMargin: 0; anchors.topMargin: 0; anchors.bottomMargin: 0
             MangaTankobanLibrary {
+                vaultVolumeSources: root.vaultVolumeSources
+                vaultFilesAvailable: root.vaultFilesAvailable
+                onVaultFilesRequested: root.vaultFilesRequested()
                 id: tankLib
                 objectName: "readingRoomLibrary"
                 actionBarHost: root.scrollsContent ? actionHost : null

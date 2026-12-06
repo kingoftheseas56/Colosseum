@@ -299,10 +299,10 @@ FocusScope {
         // A continuous local archive sequence cannot safely use labels from
         // a provider that restarted numbering between arcs.
         if (repeats && String(series.seriesKey || "").startsWith("manga::")) indexed.clear()
-        return (series.items || []).filter(file => !!file.chapterNumber).map(file => {
+        return (series.items || []).filter(file => !!file.chapterNumber || !!file.volumeNumber).map(file => {
             const number = Number(file.chapterNumber)
             const chapter = !file.chapterEnd && indexed.get(number)
-            const label = file.chapterEnd
+            const label = file.volumeNumber ? qsTr("Volume %1").arg(file.volumeNumber) : file.chapterEnd
                 ? qsTr("Chapters %1–%2").arg(file.chapterNumber).arg(file.chapterEnd)
                 : qsTr("Chapter %1").arg(file.chapterNumber)
             return Object.assign({}, file, {title: chapter || label, kind: "comic",
@@ -943,7 +943,7 @@ FocusScope {
         VaultKindView {
             kind: "comic"
             title: root.currentManga ? root.currentManga.title : qsTr("Manga")
-            subtitle: qsTr("Local chapters")
+            subtitle: root.currentMangaKey.startsWith("manga::volumes::") ? qsTr("Local volumes") : qsTr("Local chapters")
             preserveInputOrder: true
             hideAllowed: false
             rows: root.mangaChapterRows(root.currentManga, root.mangaCatalogueRows)

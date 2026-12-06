@@ -13,8 +13,10 @@ Item {
     property var manga
     property var downloader
     property bool tankoyomiEnabled: false
+    property bool chapterCatalogueEnabled: true
     readonly property string lookupKey: groupKey.length && seriesId.length && seriesTitle.length
         ? groupKey + "|" + seriesId + "|" + seriesTitle : ""
+    readonly property string chapterLookupKey: chapterCatalogueEnabled ? lookupKey : ""
     property string requestId: ""
     property string providerSeriesId: ""
     property var catalogue: []
@@ -33,18 +35,19 @@ Item {
             file.identityId === seriesId && !file.identitySuppressed)
     }
     readonly property var chapters: Grouping.withVaultChapterSources(catalogue, files)
+    readonly property var volumes: Grouping.vaultVolumeSources(files)
     signal localChapterRequested(string path)
     signal onlineChapterRequested(string chapterId, string label)
     signal setupRequested()
 
-    onLookupKeyChanged: {
+    onChapterLookupKeyChanged: {
         requestId = ""
         catalogue = []
         providerSeriesId = ""
         error = ""
         loading = false
         picker.close()
-        if (lookupKey.length) lookupTimer.restart()
+        if (chapterLookupKey.length) lookupTimer.restart()
         else lookupTimer.stop()
     }
     Timer {

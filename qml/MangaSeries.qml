@@ -24,10 +24,11 @@ Item {
     property string vaultMangaGroupKey: ""
     property var vaultLibraryRef: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
     readonly property bool fromVault: vaultMangaGroupKey.length > 0
+    readonly property bool fromVaultVolumes: vaultMangaGroupKey.startsWith("manga::volumes::")
     readonly property var chapterRows: fromVault ? vaultSources.chapters : chaptersModel
     signal vaultChapterRequested(string path)
     signal vaultFilesRequested()
-    onFromVaultChanged: if (fromVault) chapterMode = true
+    onVaultMangaGroupKeyChanged: if (fromVault) chapterMode = !fromVaultVolumes
 
     VaultMangaSources {
         id: vaultSources
@@ -40,6 +41,7 @@ Item {
         manga: page.mangaEngineRef
         downloader: page.downloadsRef
         tankoyomiEnabled: page.tankoyomiEnabled
+        chapterCatalogueEnabled: !page.fromVaultVolumes || page.chapterMode
         onLocalChapterRequested: path => page.vaultChapterRequested(path)
         onOnlineChapterRequested: (id, label) => page._readChapter(id, label)
         onSetupRequested: page.openExtensionsRequested()
@@ -293,7 +295,7 @@ Item {
     // Reading history owns the reopen mode; live progress never changes this visit's selection.
     function _restoreReadingMode() {
         if (page.fromVault) {
-            page.chapterMode = true
+            page.chapterMode = !page.fromVaultVolumes
             return
         }
         if (!page.seriesId.length || !page.progressRef || typeof page.progressRef.get !== "function") return
@@ -824,6 +826,12 @@ Item {
     function _readVolume(volumeId) {
         var id = String(volumeId || "")
         if (!id.length) return
+        const local = readingRoom.library.localSourceFor(page._volumeRow(id))
+        if (local) {
+            page._invalidateReadIntent()
+            page.vaultChapterRequested(local)
+            return
+        }
         var state = page._volumeState(id)
         if (state === "ready") {
             page._invalidateReadIntent()
@@ -1322,6 +1330,9 @@ Item {
         service: page.tankobanVolumesRef
         progress: page.progressRef
         pendingReadVolumeId: page.pendingReadVolumeId
+        vaultVolumeSources: vaultSources.volumes
+        vaultFilesAvailable: page.fromVaultVolumes
+        onVaultFilesRequested: page.vaultFilesRequested()
         collectionEntry: page.collectionEntry()
         chapterLanguages: page.chapterLanguages
         onBackRequested: { page._invalidateReadIntent(); page.backRequested() }

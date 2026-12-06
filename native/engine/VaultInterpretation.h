@@ -31,6 +31,14 @@ struct ChapterFolder {
 inline constexpr QLatin1StringView chapterFolderFormat("image-folder");
 ChapterFolder mangaChapterFolder(const QString& path);
 
+inline constexpr QLatin1StringView mangaVolumePrefix("manga::volumes::");
+struct VolumeArchive {
+    QString seriesPath;
+    QString seriesTitle;
+    QString number;
+};
+VolumeArchive mangaVolumeArchive(const QString& path);
+
 // The census supplies already listed siblings. The parser does no media I/O
 // and only changes the derived grouping, preserving canonical file identity.
 void applyGroups(QList<VaultIndex::FileRow>& rows,

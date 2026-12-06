@@ -6,6 +6,9 @@ import "MangaVolumes.js" as Vol
 
 Item {
     id: root
+    property var vaultVolumeSources: ({})
+    property bool vaultFilesAvailable: false
+    signal vaultFilesRequested()
     objectName: "volumeShelf"
     // The reading room may host these same actions outside its scrolling body.
     property Item actionBarHost: null
@@ -123,7 +126,7 @@ Item {
         var total = 0
         var rows = root.volumeRows || []
         for (var i = 0; i < rows.length; i++)
-            if (String(rows[i].state) === "ready") total++
+            if (String(rows[i].state) === "ready" || root.localSourceFor(rows[i])) total++
         return total
     }
 
@@ -143,7 +146,7 @@ Item {
             if (!isFinite(n)) continue
             var live = root.progressByVolume[String(rows[i].id)]
             var state = live ? String(live.state || "downloading") : String(rows[i].state || "none")
-            if (state === "ready" || root._inFlight(state)) out[n] = true
+            if (state === "ready" || root._inFlight(state) || root.localSourceFor(rows[i])) out[n] = true
         }
         return out
     }
@@ -245,6 +248,7 @@ Item {
     // volume is simply available (Get) or already owned (Read) - those two live on the
     // action bar/owned mark, not the caption.
     function stateLineFor(row) {
+        if (root.localSourceFor(row)) return qsTr("My Source")
         var state = root.effectiveState(row)
         if (state === "failed") return "failed"
         if (root._inFlight(state)) {
@@ -252,6 +256,10 @@ Item {
             return (f >= 0 ? (Math.round(f * 100) + "% | ") : "") + "downloading"
         }
         return ""
+    }
+
+    function localSourceFor(row) {
+        return row ? root.vaultVolumeSources[Number(row.number)] || "" : ""
     }
 
     // ------------------------------------------------------------------
@@ -532,6 +540,7 @@ Item {
     readonly property string currentActionLabel: {
         var row = root.currentRow
         if (!row) return ""
+        if (root.localSourceFor(row)) return qsTr("My Source")
         var state = root.effectiveState(row)
         if (root.currentReadIntentActive && root._inFlight(state)) return "Reading when ready"
         if (state === "failed") return "Retry Read"
@@ -571,10 +580,11 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: root.showVolumes ? root.laneHeaderHeight : 0
-        visible: root.showVolumes
+        height: visible ? root.laneHeaderHeight : 0
+        visible: root.showVolumes || root.vaultFilesAvailable
 
         Row {
+            visible: root.showVolumes
             anchors.left: parent.left
             anchors.leftMargin: theme.margin
             anchors.bottom: parent.bottom
@@ -603,8 +613,15 @@ Item {
             anchors.rightMargin: theme.margin
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 13
-            visible: root.volumeRows.length > 0
+            visible: root.volumeRows.length > 0 || root.vaultFilesAvailable
             spacing: 16
+            VaultLibraryButton {
+                objectName: "tankobanBrowseVaultVolumes"
+                visible: root.vaultFilesAvailable
+                text: qsTr("Browse Vault files")
+                quiet: true
+                onClicked: root.vaultFilesRequested()
+            }
             Text {
                 objectName: "volumeDownloadNextAction"
                 visible: root.selecting
@@ -624,6 +641,7 @@ Item {
             }
             Text {
                 objectName: "volumeSelectToggle"
+                visible: root.showVolumes
                 text: root.selecting ? "Done" : "Select"
                 color: selectMa.containsMouse ? theme.ink : theme.inkDim
                 font.family: theme.ui; font.pixelSize: 11; font.letterSpacing: 0.6

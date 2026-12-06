@@ -554,9 +554,47 @@ Item {
         p3pinned.destroy()
     }
 
+    function checkVaultVolumeSources() {
+        var page = makePage("11", "Naruto")
+        var path = "D:/fixtures/Naruto v01.cbz"
+        page.vaultLibraryRef = {
+            revision: 1,
+            shelfItems: function(kind, key) {
+                return kind === "comic" && key === "manga::volumes::fixture"
+                    ? [{ identityId: "mal:11", volumeNumber: "01", path: path }]
+                    : []
+            }
+        }
+        page.vaultMangaGroupKey = "manga::volumes::fixture"
+        page._restoreReadingMode()
+
+        var rows = volService.volumesForSeries("mal:11")
+        ck(!page.chapterMode && rows.length === 72,
+           "Vault volume series must open in Tankoban Mode with the full catalogue")
+        volService.volMap["mal:11"] = rows.map(row => ({
+            id: "fixture-volume-" + row.number, number: row.number, state: "none"
+        }))
+        volService.volumesChanged("mal:11")
+        var shelf = findNamed(page, "readingRoomLibrary", false)
+        ck(shelf !== null, "Vault volume series must show the Tankoban volume shelf")
+        ck(shelf.stateLineFor(page._volumeRow("fixture-volume-1")) === "My Source",
+           "owned volumes must be labelled My Source")
+        ck(shelf.unavailableNumbers[1] && !shelf.unavailableNumbers[2],
+           "download batches must skip owned Vault volumes")
+        var opened = []
+        page.vaultChapterRequested.connect(openedPath => opened.push(openedPath))
+        page._readVolume("fixture-volume-1")
+        ck(opened.length === 1 && opened[0] === path,
+           "My Source must open the owned original CBZ")
+        page._readVolume("fixture-volume-2")
+        ck(opened.length === 1, "unowned catalogue volumes must not open a Vault source")
+        page.destroy()
+    }
+
     function runChecks() {
         try {
             checkAmbiguousMangaTitle()
+            checkVaultVolumeSources()
             if (harness.rebuiltLayout) {
                 harness.runManhwaModeChecks()
                 return

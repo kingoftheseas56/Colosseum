@@ -395,6 +395,33 @@ ChapterFolder mangaChapterFolder(const QString& path)
     return result;
 }
 
+VolumeArchive mangaVolumeArchive(const QString& path)
+{
+    static const QRegularExpression numberedVolume(QStringLiteral(
+        R"((?:^|[\s_.(–—-])(?:volume|vol\.?|v)[\s._#-]*[0-9]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression editionOrRange(QStringLiteral(
+        R"((?:\bomnibus\b|\bbox[ ._-]+set\b|\b[0-9]+[ ._-]+in[ ._-]+[0-9]+\b)|\d+\s*[-–—]\s*(?:(?:volume|vol\.?|v)[ ._-]*)?\d+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QFileInfo file(path);
+    if (VaultKit::kindForFile(path) != VaultKit::MediaKind::Comic) return {};
+    const auto units = readingUnits(path);
+    if (units.volume.toInt() <= 0 || !units.chapter.isEmpty() || !units.issue.isEmpty()
+        || !units.part.isEmpty() || units.special)
+        return {};
+    const auto label = file.completeBaseName();
+    auto markers = numberedVolume.globalMatch(label);
+    if (!markers.hasNext()) return {}; // a numbered parent folder is insufficient evidence
+    const auto marker = markers.next();
+    if (markers.hasNext() || editionOrRange.match(label.mid(marker.capturedStart())).hasMatch()
+        || editionOrRange.match(units.title).hasMatch())
+        return {};
+    const QString title = units.title.isEmpty()
+        ? VaultKit::cleanMediaFolderTitle(file.dir().dirName()) : units.title;
+    if (title.isEmpty() || VaultKit::normalizedTitle(title).isEmpty()) return {};
+    return {file.absolutePath(), title, units.volume};
+}
+
 void applyGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationToken* cancel,
                  const QSet<QString>& preserveComicPaths)
 {

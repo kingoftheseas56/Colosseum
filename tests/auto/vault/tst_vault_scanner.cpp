@@ -107,6 +107,7 @@ private slots:
     void releaseImportDefersArchivesAndPreservesIndexedRows();
     void numberedMangaReviewKeepsPhysicalSeriesSeparate();
     void numberedImageFoldersEnterMangaReviewAsChaptersAndRanges();
+    void numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
     void progressiveRescanDoesNotAdoptAnotherVolume();
@@ -189,6 +190,38 @@ void tst_vault_scanner::numberedImageFoldersEnterMangaReviewAsChaptersAndRanges(
     QCOMPARE(after.size(), 1);
     QCOMPARE(after.constFirst().id, before.constFirst().id);
     QVERIFY(!after.constFirst().away);
+}
+
+void tst_vault_scanner::numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto series = temp.filePath(QStringLiteral("One Piece"));
+    QVERIFY(QDir().mkpath(series));
+    const auto first = writeMediaFile(series, QStringLiteral("One Piece v01.cbz"));
+    const auto fourth = writeMediaFile(series, QStringLiteral("v04.cbz"));
+    QVERIFY(!first.isEmpty() && !fourth.isEmpty());
+    QVERIFY(!writeMediaFile(series, QStringLiteral("One Piece v01-v03.cbz")).isEmpty());
+    QVERIFY(!writeMediaFile(series, QStringLiteral("One Piece Issue 4.cbz")).isEmpty());
+
+    QVariantList review;
+    VaultScanner::buildScan(temp.path(), {}, 1, {}, {}, {}, {}, {}, true, &review);
+    QCOMPARE(review.size(), 1);
+    const auto group = review.constFirst().toMap();
+    const auto key = group.value(QStringLiteral("key")).toString();
+    QCOMPARE(group.value(QStringLiteral("title")).toString(), QStringLiteral("One Piece"));
+    auto numbers = group.value(QStringLiteral("numbers")).toStringList();
+    numbers.sort();
+    QCOMPARE(numbers, QStringList({QStringLiteral("01"), QStringLiteral("04")}));
+
+    const auto result = VaultScanner::buildScan(temp.path(), {}, 1, {},
+        {{key, QStringLiteral("manga")}}, {}, {}, {}, true);
+    QSet<QString> paths;
+    for (const auto& row : result.rows) {
+        QCOMPARE(row.groupKey, key);
+        paths.insert(row.path);
+    }
+    QCOMPARE(paths, QSet<QString>({first, fourth}));
 }
 
 void tst_vault_scanner::shared_book_folder_keeps_individual_title_groups()

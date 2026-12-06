@@ -151,12 +151,19 @@ QMap<QString, QString> applicableKindOverrides(QMap<QString, QString> overrides,
 
 std::atomic<bool> g_storageAccessDenied{false};
 
-QString mangaGroupingKey(const QString& path, const QString& title, const QString& qualifier = {})
+QString mangaGroupingKey(const QString& path, const QString& title, const QString& qualifier = {},
+                         QLatin1StringView prefix = QLatin1StringView("manga::"))
 {
     const auto evidence = QStringList{VaultLocation::normalize(path), title.simplified().toCaseFolded(), qualifier}
         .join(QChar(u'\n'));
-    return QStringLiteral("manga::") + QString::fromLatin1(
+    return QString(prefix) + QString::fromLatin1(
         QCryptographicHash::hash(evidence.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+QString mangaVolumeKey(const VaultInterpretation::VolumeArchive& volume)
+{
+    if (volume.number.isEmpty()) return {};
+    return mangaGroupingKey(volume.seriesPath, volume.seriesTitle, {}, VaultInterpretation::mangaVolumePrefix);
 }
 
 bool isIndexedChapterFolder(const QString& path, const QString& groupKey)
@@ -177,7 +184,9 @@ void reviewNumberedManga(QStringList& files, const QMap<QString, QString>& overr
             return false;
         const auto chapter = folder ? VaultInterpretation::mangaChapterFolder(path)
                                     : VaultInterpretation::ChapterFolder{};
-        const QString key = !folder ? VaultScanner::numberedMangaKey(path)
+        const auto volume = VaultInterpretation::mangaVolumeArchive(path);
+        const bool isVolume = !volume.number.isEmpty();
+        const QString key = !folder ? (isVolume ? mangaVolumeKey(volume) : VaultScanner::numberedMangaKey(path))
             : chapter.chapter.isEmpty() ? QString() : mangaGroupingKey(chapter.seriesPath, chapter.seriesTitle);
         if (key.isEmpty())
             return true;
@@ -188,11 +197,11 @@ void reviewNumberedManga(QStringList& files, const QMap<QString, QString>& overr
             auto& group = groups[key];
             if (group.isEmpty()) {
                 group = {{QStringLiteral("key"), key},
-                         {QStringLiteral("title"), folder ? chapter.seriesTitle : units.title},
-                         {QStringLiteral("folder"), folder ? chapter.seriesPath : info.path()},
+                         {QStringLiteral("title"), folder ? chapter.seriesTitle : isVolume ? volume.seriesTitle : units.title},
+                         {QStringLiteral("folder"), folder ? chapter.seriesPath : isVolume ? volume.seriesPath : info.path()},
                          {QStringLiteral("example"), info.fileName()}};
             }
-            numbers[key].append(folder ? chapter.chapter : units.issue);
+            numbers[key].append(folder ? chapter.chapter : isVolume ? volume.number : units.issue);
         }
         return true;
     });
@@ -244,6 +253,12 @@ QString VaultScanner::numberedMangaKey(const QString& path)
     return mangaGroupingKey(QFileInfo(path).path(), units.title, units.looseIssueQualifier);
 }
 
+QString VaultScanner::mangaImportArchiveKey(const QString& path)
+{
+    const auto volume = VaultInterpretation::mangaVolumeArchive(path);
+    return volume.number.isEmpty() ? numberedMangaKey(path) : mangaVolumeKey(volume);
+}
+
 bool VaultScanner::mangaChapterArchive(const QString& path, const QString& groupKey)
 {
     if (!comicArchive(path))
@@ -258,7 +273,14 @@ bool VaultScanner::mangaChapterArchive(const QString& path, const QString& group
 bool VaultScanner::deferredComicArchive(const QString& path, const QString& indexedKind,
                                        const QString& groupKey)
 {
-    return comicArchive(path, indexedKind) && !mangaChapterArchive(path, groupKey);
+    return comicArchive(path, indexedKind) && !mangaArchive(path, groupKey);
+}
+
+bool VaultScanner::mangaArchive(const QString& path, const QString& groupKey)
+{
+    if (groupKey.startsWith(VaultInterpretation::mangaVolumePrefix))
+        return !VaultInterpretation::mangaVolumeArchive(path).number.isEmpty();
+    return mangaChapterArchive(path, groupKey);
 }
 
 QString VaultScanner::volumeIdentity(const QString& path)
@@ -491,7 +513,7 @@ VaultScanner::RawResult VaultScanner::buildScan(
                 groups[key].append(files);
                 return true;
             }, onEntry, deferComicArchives, [&](const QString& path) {
-                const auto key = numberedMangaKey(path);
+                const auto key = mangaImportArchiveKey(path);
                 return !key.isEmpty() && (mangaCandidates || kindOverrides.value(key) == QLatin1String("manga"));
             });
     }
@@ -726,10 +748,12 @@ VaultScanner::RawResult VaultScanner::buildRows(
             assignVideoGroup(row, loose, mixedByParent.value(fi.absolutePath()), videosByParent.value(fi.absolutePath()));
             assignBookGroup(row);
             if (row.kind == QLatin1String("comic")) {
-                const auto mangaKey = numberedMangaKey(row.path);
+                const auto mangaKey = mangaImportArchiveKey(row.path);
                 if (!mangaKey.isEmpty() && kindOverrides.value(mangaKey) == QLatin1String("manga")) {
                     row.groupKey = mangaKey;
-                    row.groupTitle = VaultInterpretation::readingUnits(row.path).title;
+                    row.groupTitle = mangaKey.startsWith(VaultInterpretation::mangaVolumePrefix)
+                        ? VaultInterpretation::mangaVolumeArchive(row.path).seriesTitle
+                        : VaultInterpretation::readingUnits(row.path).title;
                     row.subtreePath = fi.path();
                     row.subfolder.clear();
                     preserveComicPaths.insert(row.path);
@@ -1237,7 +1261,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 const bool complete = visitDirectories(root, volume, needles, scopePolicy,
                     cancel.get(), publishDirectory, [activity](bool) { ++activity->discovered; },
                     deferComicArchives, [&](const QString& path) {
-                        const auto key = numberedMangaKey(path);
+                        const auto key = mangaImportArchiveKey(path);
                         return !key.isEmpty() && (mangaCandidates || scanOverrides.value(key) == QLatin1String("manga"));
                     }, [activity](const QString& folder) {
                         const QMutexLocker lock(&activity->folderLock);

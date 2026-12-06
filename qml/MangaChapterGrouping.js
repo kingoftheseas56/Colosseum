@@ -96,6 +96,21 @@ function withVaultChapterSources(chapters, files) {
     })
 }
 
+function vaultVolumeSources(files) {
+    const sources = ({})
+    for (const file of files) {
+        const number = numericValue(file.volumeNumber)
+        if (number === null || !Number.isInteger(number) || number < 1 || !file.path) continue
+        if (Object.prototype.hasOwnProperty.call(sources, number)) {
+            sources[number] = ""
+        } else {
+            sources[number] = !file.away && (!file.errorState || file.errorState === "cover-unreadable")
+                ? file.path : ""
+        }
+    }
+    return sources
+}
+
 function stableKey(prefix, chapters) {
     if (!chapters || !chapters.length) return prefix + ":empty"
     return prefix + ":" + String(chapters[0].id) + ":" + String(chapters[chapters.length - 1].id)
