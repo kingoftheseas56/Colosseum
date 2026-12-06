@@ -16,6 +16,9 @@ FocusScope {
     property string currentView: "home"
     property string currentServer: ""
     property string currentMangaKey: ""
+    property string currentMusicKey: ""
+    property var musicCatalogueSource: null
+    readonly property var currentMusic: (adapter.audio || []).find(row => row.seriesKey === currentMusicKey) || null
     property string mangaCatalogueRequest: ""
     property var mangaCatalogueRows: []
     readonly property var currentManga: (adapter.manga || []).find(row => row.seriesKey === currentMangaKey) || null
@@ -71,16 +74,26 @@ FocusScope {
         property bool railExpanded: true
     }
     VaultLibraryAdapter { id: ownedAdapter }
+    VaultMusicSources {
+        id: musicSources
+        source: root.musicCatalogueSource
+        onMatched: (groupKey, album, copies) => {
+            if (root.visible && root.currentView === "musicTracks" && !root.searchViewActive
+                    && root.currentMusic && root.currentMusicKey === groupKey)
+                root.viewWorldRequested({world: "Vinyl", groupKey: groupKey, album: album, copies: copies})
+        }
+    }
     function showView(view, serverId) {
         const nextView = ({ movie: "movies", show: "shows", book: "books" })[view] || view
         if (nextView === "comic" || nextView === "comics") return
         const nextServer = view === "server" ? adapter.providerKey(serverId || "") : ""
         const nextManga = view === "mangaChapters" ? String(serverId || "") : ""
+        const nextMusic = view === "musicTracks" ? String(serverId || "") : ""
         if (nextView === currentView && nextServer === currentServer && nextManga === currentMangaKey
-                && !searchViewActive) return
+                && nextMusic === currentMusicKey && !searchViewActive) return
         viewHistory.push({view: currentView, server: currentServer, mangaKey: currentMangaKey, query: searchQuery,
-                          state: captureViewState(), searchOrigin: searchOrigin})
-        restoreView({view: nextView, server: nextServer, mangaKey: nextManga})
+                          musicKey: currentMusicKey, state: captureViewState(), searchOrigin: searchOrigin})
+        restoreView({view: nextView, server: nextServer, mangaKey: nextManga, musicKey: nextMusic})
     }
     function captureViewState() {
         if (content.status !== Loader.Ready) return null
@@ -103,8 +116,10 @@ FocusScope {
         })
     }
     function restoreView(entry) {
+        musicSources.cancel()
         restoringView = true
         currentMangaKey = entry.mangaKey || ""
+        currentMusicKey = entry.musicKey || ""
         currentView = entry.view
         currentServer = entry.server || ""
         searchOrigin = entry.searchOrigin || null
@@ -116,7 +131,10 @@ FocusScope {
     function updateSearch(query) {
         if (restoringView) return
         const wasSearching = searchViewActive
-        if (!wasSearching && query.trim().length) searchOrigin = captureViewState()
+        if (!wasSearching && query.trim().length) {
+            searchOrigin = captureViewState()
+            musicSources.cancel()
+        }
         searchQuery = query
         if (wasSearching && !searchViewActive) {
             focusView(searchOrigin, false)
@@ -307,6 +325,17 @@ FocusScope {
         }
         const items = row.items || []
         const firstFile = items[0]
+        if (!row.serverId && firstFile && row.nativeKind === "audio" && !row.audiobook) {
+            if (!String(row.seriesKey).startsWith("audio::") && items.length === 1) {
+                openLocalCopy(row)
+                return
+            }
+            showView("musicTracks", row.seriesKey)
+            if (musicCatalogueSource)
+                musicSources.findAlbum(row.seriesKey, row.matchTitle || row.title, row.author,
+                    adapter.call("musicAlbumEvidence", [row.seriesKey], []))
+            return
+        }
         if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
             const identityId = row.identified && row.identity ? row.identity.identityId : ""
             const book = row.nativeKind === "book"
@@ -602,6 +631,7 @@ FocusScope {
                 return root.adapter.empty && !root.libraryStatus.length ? emptyComponent : homeComponent
             if (root.currentView === "server") return serverComponent
             if (root.currentView === "mangaChapters") return mangaChaptersComponent
+            if (root.currentView === "musicTracks") return musicTracksComponent
             if (root.currentView === "match" || root.currentView === "hidden") return listComponent
             return kindComponent
         }
@@ -920,6 +950,23 @@ FocusScope {
             onActivated: chapter => {
                 if (chapter.offline) root.flash(qsTr("Reconnect the drive to open this chapter."))
                 else if (chapter.path) root.openMediaRequested(chapter.path)
+            }
+        }
+    }
+    Component {
+        id: musicTracksComponent
+        VaultKindView {
+            kind: "audio"
+            title: root.currentMusic ? root.currentMusic.title : qsTr("Audio")
+            subtitle: musicSources.busy ? qsTr("Looking up album · Local tracks") : qsTr("Local tracks")
+            preserveInputOrder: true
+            hideAllowed: false
+            rows: (root.currentMusic ? root.currentMusic.items : []).map(file =>
+                Object.assign({}, file, {title: file.displayTitle || file.realName, offline: !!file.away}))
+            onActivated: track => {
+                musicSources.cancel()
+                if (track.offline) root.flash(qsTr("Reconnect the drive to open this track."))
+                else if (track.path) root.openMediaRequested(track.path)
             }
         }
     }

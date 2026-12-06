@@ -22,11 +22,22 @@ Item {
     property bool resumePresentationPending: false
     property string universeMusicTitle: ""
     property int externalDetailReturnDepth: -1
+    property var vaultMusicRoute: null
+    property var vaultMusicLibrary: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    property var availableVaultTracks: ({})
+    readonly property string externalDetailLabel: vaultMusicRoute ? qsTr("Vault") : qsTr("Universe")
     readonly property bool externalDetailAtBoundary: externalDetailReturnDepth >= 0
         && routeStack.length === externalDetailReturnDepth
     readonly property bool externalDetailReturnOnBack: externalDetailAtBoundary
         || (externalDetailReturnDepth >= 0 && !openingAlbum && routeStack.length === externalDetailReturnDepth + 1)
     signal externalDetailBackRequested()
+    signal vaultMusicCopyRequested(string groupKey, string fileId)
+    onExternalDetailReturnDepthChanged: {
+        if (externalDetailReturnDepth < 0) {
+            vaultMusicRoute = null
+            availableVaultTracks = ({})
+        }
+    }
     visible: !resumePresentationPending
     property Item backdrop
     property Item blackBrowseBackdrop
@@ -248,7 +259,7 @@ Item {
     readonly property Item detailTitleBar: detailView === album ? albumTitle : detailView === artist ? artistTitle
         : detailView === song ? songTitle : detailView === homeMix ? mixTitle : null
     readonly property string detailBackLabel: {
-        if (externalDetailReturnOnBack) return qsTr("Universe");
+        if (externalDetailReturnOnBack) return externalDetailLabel;
         const previous = openingAlbum ? pendingAlbumRoute : routeStack[routeStack.length - 1];
         if (!previous) return qsTr("Library");
         if (previous.searchOpen) return qsTr("Search");
@@ -574,6 +585,56 @@ Item {
             return;
         }
         if (openingAlbum) Qt.callLater(root.parkFocus);
+    }
+
+    function openVaultMusicAlbum(groupKey, album, copies) {
+        if (!canEnterVinyl || !session.validAlbum(album)) return false
+        session.cancelBrowse()
+        pendingAlbumRoute = null
+        externalDetailReturnDepth = routeStack.length
+        pushRoute()
+        session.shownEdition = session.normalize(album)
+        session.shownDisc = 0
+        searchSnapshot = null
+        searchOriginCatalogue = null
+        searchOpen = false
+        artistSearchOpen = false
+        vaultMusicRoute = {groupKey: groupKey, albumId: album.id, copies: copies}
+        refreshVaultMusicCopies()
+        page = "album"
+        Qt.callLater(parkFocus)
+        return true
+    }
+
+    function refreshVaultMusicCopies() {
+        const available = {}
+        if (vaultMusicRoute && vaultMusicLibrary) {
+            for (const copy of vaultMusicRoute.copies) {
+                if (vaultMusicLibrary.availableMusicPath(vaultMusicRoute.groupKey, copy.fileId))
+                    available[copy.disc + ":" + copy.index] = copy
+            }
+        }
+        availableVaultTracks = available
+    }
+
+    Connections {
+        target: root.vaultMusicRoute ? root.vaultMusicLibrary : null
+        function onChanged() { root.refreshVaultMusicCopies() }
+    }
+    Connections {
+        target: root.vaultMusicRoute ? Qt.application : null
+        function onStateChanged() {
+            if (Qt.application.state === Qt.ApplicationActive) root.refreshVaultMusicCopies()
+        }
+    }
+
+    function vaultFileIdForTrack(index) {
+        if (!vaultMusicRoute || session.shownEdition.id !== vaultMusicRoute.albumId
+                || routeStack.length !== externalDetailReturnDepth + 1) return ""
+        const disc = session.shownEdition.discNumbers[session.shownDisc]
+        const copy = availableVaultTracks[disc + ":" + index]
+        const track = session.tracks[index]
+        return copy && track && copy.trackId === track.id ? copy.fileId : ""
     }
     // A separate catalogue read lane keeps collection browsing independent of
     // the player, queue, Library, and the session's ordinary browse request.
@@ -1466,6 +1527,7 @@ Item {
         onQueueRequested: if(root.canEnterVinyl)queuePanel.open()
         onProfileGenerationChanged: {
             root.lastHudPlaybackOccurrence = "";
+            if (root.vaultMusicRoute) root.externalDetailReturnDepth = -1;
             root.browseSpinContext=null;
             root.cancelNamedCollectionOpen();root.namedCollectionReturn=null;
             root.feedbackRequest=null;
@@ -1702,7 +1764,7 @@ Item {
     }
     BackAction {
         focusOnPointer: false
-        id:albumBack;objectName:root.fullWindowDetails ? "" : "vinylAlbumBack";x:theme.margin;y:top.y+top.height+24;height:44;label:root.externalDetailReturnOnBack ? qsTr("Universe") : qsTr("Back");visible:!root.fullWindowDetails && root.canEnterVinyl && root.detailView===album;onTriggered:root.goBack();Keys.onReturnPressed:root.goBack();Keys.onEnterPressed:root.goBack()}
+        id:albumBack;objectName:root.fullWindowDetails ? "" : "vinylAlbumBack";x:theme.margin;y:top.y+top.height+24;height:44;label:root.externalDetailReturnOnBack ? root.externalDetailLabel : qsTr("Back");visible:!root.fullWindowDetails && root.canEnterVinyl && root.detailView===album;onTriggered:root.goBack();Keys.onReturnPressed:root.goBack();Keys.onEnterPressed:root.goBack()}
     VinylAlbumPage {
         id:album;x:0;y:root.fullWindowDetails ? 0 : albumBack.y+albumBack.height+8;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
         titleBarHeight: root.fullWindowDetails ? albumTitle.height : 0
@@ -1712,6 +1774,12 @@ Item {
         tankorentEnabled: !!root.albumTorrentService
         downloadedAlbumKeys: root.downloadedAlbumKeys
         downloadedPaths: root.downloadedPaths
+        vaultFileIdForTrack: root.vaultFileIdForTrack
+        onVaultCopyRequested: fileId => {
+            if (!root.vaultMusicRoute) return
+            root.vaultMusicCopyRequested(root.vaultMusicRoute.groupKey, fileId)
+            root.refreshVaultMusicCopies()
+        }
         onTankorentRequested: invoker => root.openAlbumSources(invoker)
         visible:root.canEnterVinyl && root.detailView===album;pageData:session;backdrop:root.chromeBackdrop;artistNavigationEnabled:true;shuffleEnabled:true;saveEnabled:true;scrollbarVisible:false;songNavigationEnabled:true;queueActionsEnabled:true
         onSongRequested: index => {var record=session.shownEdition.sourceAlbum;var flat=index;for(var d=0;d<session.shownDisc;d++)flat+=session.shownEdition.discs[d].length;if(flat>=0)root.showBrowseSong(record,flat,session.shownEditionId);}

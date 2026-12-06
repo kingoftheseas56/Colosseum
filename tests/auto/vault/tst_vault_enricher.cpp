@@ -30,6 +30,7 @@
 #include <QBuffer>
 #include <QFile>
 #include <QImage>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QThreadPool>
@@ -180,6 +181,7 @@ private slots:
     void enrich_refuses_the_real_release_site_junk_image_for_video_group();
     // ── UX-uplift S5: the production-defect pair (durations + local artwork) ──
     void enrich_writes_real_duration_for_seeded_video();
+    void enrich_refreshes_v2_audio_with_tagged_title_and_duration();
     void enrich_adopts_decodable_poster_jpg_as_group_cover();
 };
 
@@ -894,6 +896,48 @@ void tst_vault_enricher::enrich_writes_real_duration_for_seeded_video()
     QVERIFY2(rows.first().durationSec > 0.0, "probed duration must land in the index");
     // The folder holds no conventional artwork, so the cover stays honestly empty.
     QVERIFY(rows.first().coverRef.isEmpty());
+}
+
+void tst_vault_enricher::enrich_refreshes_v2_audio_with_tagged_title_and_duration()
+{
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty() || !QFileInfo(VaultEnricher::findFfprobe()).isAbsolute())
+        QSKIP("The tagged FLAC fixture requires ffmpeg and ffprobe");
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString audio = tmp.filePath(QStringLiteral("03 - Filename.flac"));
+    QProcess fixture;
+    fixture.start(ffmpeg, {"-v", "error", "-f", "lavfi", "-i", "sine=duration=3",
+        "-metadata", "album=Fixture Album", "-metadata", "album_artist=Fixture Artist",
+        "-metadata", "track=3", "-metadata", "title=Embedded Title", audio});
+    QVERIFY(fixture.waitForFinished(10000));
+    QCOMPARE(fixture.exitCode(), 0);
+
+    const QFileInfo file(audio);
+    VaultIndex::FileRow row;
+    row.id = QStringLiteral("vault:audio-fixture");
+    row.kind = QStringLiteral("audio");
+    row.path = audio;
+    row.rootPath = tmp.path();
+    row.subtreePath = audio;
+    row.groupKey = audio;
+    row.realName = file.fileName();
+    row.size = file.size();
+    row.mtimeMs = file.lastModified().toMSecsSinceEpoch();
+    row.metadataSource = QStringLiteral("Audio tags v2");
+
+    VaultIndex index(tmp.filePath(QStringLiteral("i.sqlite")));
+    VaultEnricher enricher(&index, tmp.path());
+    QVERIFY(index.publish({row}));
+    enricher.enrich({row});
+
+    const auto enriched = index.rowForId(row.id);
+    QCOMPARE(enriched.metadataSource, QStringLiteral("Audio tags v3"));
+    QCOMPARE(enriched.embeddedTitle, QStringLiteral("Embedded Title"));
+    QVERIFY(qAbs(enriched.durationSec - 3.0) < 0.05);
+    QVERIFY(enriched.groupKey.startsWith(QLatin1String("audio::")));
+    QCOMPARE(enriched.groupTitle, QStringLiteral("Fixture Album"));
 }
 
 void tst_vault_enricher::enrich_adopts_decodable_poster_jpg_as_group_cover()

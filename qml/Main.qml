@@ -178,6 +178,7 @@ Window {
     }
     property var pendingVinylResume: null
     property var pendingUniverseVinyl: null
+    property var pendingVaultMusic: null
     property int vinylResumeSerial: 0
     property var vinylContinueOpenStates: ({})
     property bool audioHandoffBusy: false
@@ -368,11 +369,14 @@ Window {
                 Qt.callLater(win.applyVinylResume)
                 Qt.callLater(win.applyUniverseVinyl)
                 Qt.callLater(win.applyNamedCollectionVinylOpen)
+                Qt.callLater(win.applyVaultMusic)
             }
         }
         function onHostReadyChanged() {
-            if (win.vinylWorld && win.vinylWorld.hostReady)
+            if (win.vinylWorld && win.vinylWorld.hostReady) {
                 Qt.callLater(win.applyUniverseVinyl)
+                Qt.callLater(win.applyVaultMusic)
+            }
         }
     }
     property var feriaReturnSnapshot: null
@@ -1413,7 +1417,15 @@ Window {
             win.acceptNamedCollectionsRoute(function() { win.openWorld("Vinyl") })
         }
         function onNamedCollectionBackRequested() { win.restoreNamedCollectionsReturn() }
-        function onExternalDetailBackRequested() { win.restoreUniverseFromVinyl() }
+        function onExternalDetailBackRequested() {
+            if (!win.returnToVault("vinyl")) win.restoreUniverseFromVinyl()
+        }
+        function onVaultMusicCopyRequested(groupKey, fileId) {
+            if (!win.vaultReturnIs("vinyl") || !win.vinylProfileActive) return
+            const path = VaultLibrary.availableMusicPath(groupKey, fileId)
+            if (path) win.openLocalMedia([path])
+            else localLaunchToast.flash(qsTr("This track is no longer available from Vault."), false)
+        }
     }
 
     // Escape has one shell entry point. ShellBackPolicy owns precedence; each selected
@@ -1914,6 +1926,19 @@ Window {
             win.openVaultBiblio(identity)
             return
         }
+        if (identity.world === "Vinyl") {
+            if (!win.vinylEnabled || !win.vinylProfileActive || !vaultLayer.open) return
+            win.pendingVaultMusic = identity
+            vaultMusicOpenTimeout.restart()
+            if (!win.vinylWorld) {
+                let added = false
+                for (let i = 0; i < openModes.count; ++i)
+                    if (openModes.get(i).mode === "Vinyl") added = true
+                if (!added) openModes.append({mode: "Vinyl"})
+            }
+            win.applyVaultMusic()
+            return
+        }
         if (!identity.identityId) return
         var source = String(identity.source || "")
         var sid = String(identity.identityId || "")
@@ -1946,6 +1971,24 @@ Window {
             win.openWorld("Biblio")
             win.openBook({ id: sid, title: identity.title || "", synopsis: identity.synopsis || "" })
         }
+    }
+    function applyVaultMusic() {
+        const pending = pendingVaultMusic
+        if (!pending || !vinylWorld || !vinylWorld.hostReady || !vinylWorld.canEnterVinyl) return
+        pendingVaultMusic = null
+        vaultMusicOpenTimeout.stop()
+        if (!vinylProfileActive || !vaultLayer.visible || !vaultLayer.item
+                || vaultLayer.item.currentView !== "musicTracks" || vaultLayer.item.searchViewActive
+                || !vaultLayer.item.currentMusic || vaultLayer.item.currentMusicKey !== pending.groupKey) return
+        if (vinylWorld.openVaultMusicAlbum(pending.groupKey, pending.album, pending.copies)) {
+            win.parkVaultFor("vinyl")
+            win.openWorld("Vinyl")
+        }
+    }
+    Timer {
+        id: vaultMusicOpenTimeout
+        interval: 12000
+        onTriggered: win.pendingVaultMusic = null
     }
     function openVaultBiblio(identity) {
         if (identity.medium === "audio") {
@@ -5915,6 +5958,7 @@ Window {
                         else if (win.hasPendingVinylResume()) win.applyVinylResume()
                         else {item.showHome();win.applyVinylResume()}
                         win.applyNamedCollectionVinylOpen()
+                        Qt.callLater(win.applyVaultMusic)
                         return
                     }
                     item.seriesRequested.connect(win.openSeries)
@@ -6763,6 +6807,9 @@ Window {
     Connections {
         target: typeof VinylLocalSource !== "undefined" ? VinylLocalSource : null
         function onProfileLeaving() {
+            win.pendingVaultMusic = null
+            vaultMusicOpenTimeout.stop()
+            win.returnToVault("vinyl")
             if (essentialInstallDialog.request?.addon.id === "colosseum.vinyl.ytdlp")
                 essentialInstallDialog.close()
             if (win.pendingIdentityRoute && win.pendingIdentityRoute.vinylImport) win.cancelPendingIdentityCeremony()
@@ -6980,6 +7027,11 @@ Window {
         readonly property bool open: active && !returnContext
         visible: open && status === Loader.Ready && !win.immersiveSurfaceOpen
         onActiveChanged: if (!active) returnContext = null
+        onReturnContextChanged: {
+            if ((!returnContext || returnContext.destination !== "vinyl")
+                    && win.vinylWorld && win.vinylWorld.vaultMusicRoute)
+                win.vinylWorld.externalDetailReturnDepth = -1
+        }
         // VaultPage is a large, taskbar-only surface. Spread component creation across
         // frames so opening the folder door does not synchronously block the world underneath.
         // The open/close paths tolerate item being null until onLoaded (see vaultBack()).
@@ -6987,6 +7039,10 @@ Window {
         source: "VaultLibraryPage.qml"
         onLoaded: {
             item.backdrop = wall
+            item.musicCatalogueSource = Qt.binding(function() {
+                return win.vinylEnabled && win.vinylProfileActive && typeof VinylCatalogueSource !== "undefined"
+                    ? VinylCatalogueSource : null
+            })
             item.desktopDockInset = Qt.binding(function() { return taskbar.contentBottomInset })
             item.backRequested.connect(win.closeVaultPage)
             item.addFolderRequested.connect(function() {
@@ -6996,7 +7052,11 @@ Window {
                 else vaultFolderDialog.open()
             })
             if (item.openMediaRequested)                      // Slice 14: folder-view row / preview door → the shared LocalLaunch open path
-                item.openMediaRequested.connect(function(path) { win.openLocalMedia([path]) })
+                item.openMediaRequested.connect(function(path) {
+                    win.pendingVaultMusic = null
+                    vaultMusicOpenTimeout.stop()
+                    win.openLocalMedia([path])
+                })
             item.viewWorldRequested.connect(win.openVaultIdentity)
             item.connectServerRequested.connect(function() { win.openVaultServerConnections() })
             item.minimizeRequested.connect(win.minimizeShell)

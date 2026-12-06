@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../../qml" as App
 
 TestCase {
     id: test
@@ -10,6 +11,17 @@ TestCase {
     Component { id: windowFactory; Window { width: 1280; height: 700; visible: true } }
     SignalSpy { id: songSpy; signalName: "songRequested" }
     SignalSpy { id: windowActionSpy }
+    Component { id: vaultMusicFactory; App.VaultMusicSources {} }
+    Component {
+        id: vaultMusicLibraryFactory
+        QtObject {
+            property var paths: ({first: "/fixture/first.flac", third: "/fixture/third.flac"})
+            signal changed()
+            function availableMusicPath(groupKey, fileId) {
+                return groupKey === "audio::fixture" ? paths[fileId] || "" : ""
+            }
+        }
+    }
     Component {
         id: detailSourceFactory
         QtObject {
@@ -28,6 +40,7 @@ TestCase {
             property var calls: ({})
             property var canceled: []
             signal completed(string lane, int requestId, var data, string error)
+            signal profileLeaving()
             function request(lane: string, operation: string, id: string): int {
                 calls[lane] = {operation: operation, value: id, id: ++serial};
                 return serial;
@@ -95,6 +108,63 @@ TestCase {
         return {id: "detail-album", title: "Fixture album", origin: "local", artists: ["Fixture artist"],
             tracks: [{id: "detail-track", title: "Fixture song", seconds: 20, available: true}]};
     }
+    function test_partialVaultAlbumOpensFullVinylTracklist() {
+        const source = prepareDetailRuntime()
+        const finder = createTemporaryObject(vaultMusicFactory, test, {source: source})
+        const library = createTemporaryObject(vaultMusicLibraryFactory, test)
+        runtime.vaultMusicLibrary = library
+        const groupKey = "audio::fixture"
+        const record = {id: "provider-album", browseId: "ProviderAlbum", title: "Fixture album",
+            origin: "youtube-music", type: "Album", artists: ["Fixture artist"]}
+        const tracks = [
+            {id: "published-first", title: "First", seconds: 31},
+            {id: "published-second", title: "Second", seconds: 32},
+            {id: "published-third", title: "Third", seconds: 33, available: false}
+        ]
+        const opened = createTemporaryObject(spyFactory, test, {target: finder, signalName: "matched"})
+        finder.findAlbum(groupKey, record.title, record.artists[0], [
+            {id: "first", title: "First", disc: 1, number: 1, seconds: 31.3},
+            {id: "third", title: "Third", disc: 1, number: 3, seconds: 33.1}
+        ])
+        const search = source.calls["vault-music"]
+        compare(search.operation, "cataloguePage")
+        source.completed("vault-music", search.id, {query: search.value, kind: "albums",
+            complete: true, records: [record]}, "")
+        const read = source.calls["vault-music"]
+        compare(read.value, record.browseId)
+        source.completed("vault-music", read.id, Object.assign({tracks: tracks}, record), "")
+        compare(opened.count, 1)
+        const [key, edition, copies] = opened.signalArguments[0]
+        verify(runtime.openVaultMusicAlbum(key, edition, copies))
+        compare(runtime.page, "album")
+        compare(runtime.detailBackLabel, "Vault")
+        compare(runtime.session.tracks.map(track => track.title), ["First", "Second", "Third"])
+
+        const first = findChild(runtime, "vinylMySource_0")
+        const missing = findChild(runtime, "vinylMySource_1")
+        const third = findChild(runtime, "vinylMySource_2")
+        verify(first.visible && first.enabled && third.visible && third.enabled)
+        verify(!missing.visible)
+        const local = createTemporaryObject(spyFactory, test, {target: runtime, signalName: "vaultMusicCopyRequested"})
+        mouseClick(third)
+        compare(local.count, 1)
+        compare(local.signalArguments[0][0], groupKey)
+        compare(local.signalArguments[0][1], "third")
+        const ordinary = findChild(runtime, "vinylTrackRow_1")
+        verify(ordinary.visible && ordinary.enabled)
+        mouseClick(ordinary)
+        tryVerify(() => source.calls.play && source.calls.play.value === "published-second")
+        compare(local.count, 1)
+
+        library.paths = {third: "/fixture/third.flac"}
+        library.changed()
+        verify(!first.visible && third.visible)
+        const back = createTemporaryObject(spyFactory, test, {target: runtime, signalName: "externalDetailBackRequested"})
+        verify(runtime.goBack())
+        compare(back.count, 1)
+        compare(runtime.vaultMusicRoute, null)
+    }
+    Component { id: spyFactory; SignalSpy {} }
     function countVisible(object, names) {
         if (!object.visible) return 0;
         return (names.includes(object.objectName) ? 1 : 0)

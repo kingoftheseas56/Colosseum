@@ -351,6 +351,59 @@ TestCase {
         compare(request.vaultMangaGroupKey, "vault-dragon-ball")
     }
 
+    function test_vaultMusicKeepsLocalTracksWhenCatalogueFails() {
+        const library = createTemporaryObject(musicLibraryComponent, suite)
+        const source = createTemporaryObject(musicSourceComponent, suite)
+        model.library = library
+        tryVerify(() => !model.localShelvesUpdating)
+        const album = {id: "audio::fixture", seriesKey: "audio::fixture", title: "Fixture album",
+            author: "Fixture artist", kind: "audio", nativeKind: "audio", items: [
+                {id: "one", displayTitle: "First track", path: "/fixture/first.flac"},
+                {id: "two", displayTitle: "Second track", path: "/fixture/second.flac"}
+            ]}
+        model.audio = [album]
+        page.musicCatalogueSource = source
+        page.showView("audio", "")
+        page.openRow(album)
+        compare(source.serial, 1)
+        compare(page.currentView, "musicTracks")
+        compare(content().rows.length, 2)
+        source.completed("vault-music", source.serial, {}, "Catalogue unavailable")
+        compare(world.count, 0)
+        content().activated(content().rows[1])
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/second.flac")
+        page.handleBack()
+        compare(page.currentView, "audio")
+
+        // One trustworthy position cannot identify an otherwise uncertain edition.
+        library.tracks = library.tracks.slice(0, 1)
+        page.openRow(album)
+        compare(source.serial, 1)
+        content().activated(content().rows[0])
+        compare(playback.signalArguments[1][0], "/fixture/first.flac")
+    }
+    Component {
+        id: musicLibraryComponent
+        QtObject {
+            property var tracks: [
+                {id: "one", title: "First track", disc: 1, number: 1, seconds: 30},
+                {id: "two", title: "Second track", disc: 1, number: 2, seconds: 40}
+            ]
+            function musicAlbumEvidence(groupKey) { return tracks }
+        }
+    }
+    Component {
+        id: musicSourceComponent
+        QtObject {
+            property int serial: 0
+            signal completed(string lane, int id, var data, string error)
+            signal profileLeaving()
+            function request(lane, operation, value, options) { return ++serial }
+            function cancel(lane) {}
+        }
+    }
+
     function test_mangaChaptersKeepLocalPathsAndReviewAmbiguousNumbers() {
         const series = {
             id: "chapter-series", seriesKey: "chapter-series", nativeKind: "comic", kind: "comic",

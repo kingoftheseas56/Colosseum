@@ -71,6 +71,8 @@ Flickable {
     // local release, so its files (downloadedPaths, lower-case, "/") identify it as well.
     property var downloadedAlbumKeys: []
     property var downloadedPaths: []
+    property var vaultFileIdForTrack: null
+    signal vaultCopyRequested(string fileId)
     function downloadedPathKey(path) { return String(path || "").replace(/\\/g, "/").toLowerCase(); }
     function downloadedKey(artist, title) {
         return (String(artist || "") + "|" + String(title || "")).replace(/\s+/g, " ").trim().toLowerCase();
@@ -446,12 +448,15 @@ Flickable {
                 delegate: Item {
                     required property int index
                     width: trackList.width
+                    readonly property string vaultFileId: root.vaultFileIdForTrack
+                        ? root.vaultFileIdForTrack(index) : ""
+                    readonly property real trackActionsX: compactTrackActions ? width - trackActionWidth : trackVisual.width
                     KeyboardAction {
                         id: saveTrackAction
                         pointerFocusTarget: root
                         objectName: "vinylTrackSave_" + parent.index
                         property var personalRow: root.personalRowForTrack(parent.index)
-                        x: (parent.compactTrackActions ? parent.width - parent.trackActionWidth : trackVisual.width) + 8
+                        x: parent.trackActionsX + 8
                         width: 32
                         y: parent.compactTrackActions ? parent.baseTrackHeight + 4 : 0
                         height: parent.compactTrackActions ? 32 : parent.height
@@ -476,7 +481,7 @@ Flickable {
                         pointerFocusTarget: root
                         objectName: "vinylTrackPlaylist_" + parent.index
                         property var personalRow: root.personalRowForTrack(parent.index)
-                        x: (parent.compactTrackActions ? parent.width - parent.trackActionWidth : trackVisual.width) + 48
+                        x: parent.trackActionsX + 48
                         width: 32
                         y: parent.compactTrackActions ? parent.baseTrackHeight + 4 : 0
                         height: parent.compactTrackActions ? 32 : parent.height
@@ -496,12 +501,39 @@ Flickable {
                             color: theme.inkDim
                         }
                     }
+                    KeyboardAction {
+                        id: vaultTrackAction
+                        pointerFocusTarget: root
+                        objectName: "vinylMySource_" + parent.index
+                        visible: parent.vaultFileId.length > 0
+                        enabled: visible
+                        accessibleName: vaultTrackLabel.text
+                        x: parent.trackActionsX + root.personalTrackActionsWidth + 8
+                        y: parent.compactTrackActions ? parent.baseTrackHeight + 4 : (parent.height - height) / 2
+                        width: vaultTrackLabel.implicitWidth + 20
+                        height: 32
+                        onTriggered: root.vaultCopyRequested(parent.vaultFileId)
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 6
+                            border.color: theme.edge
+                            color: parent.interactionActive ? theme.glassTint : "transparent"
+                        }
+                        Text {
+                            id: vaultTrackLabel
+                            anchors.centerIn: parent
+                            text: qsTr("My Source")
+                            color: theme.gold
+                            font.family: theme.ui
+                            font.pixelSize: 12
+                        }
+                    }
                     readonly property real baseTrackHeight: root.height < 600
                         ? (root.pageData.trackArtists(index) ? 58 : 50)
                         : (root.pageData.trackArtists(index) ? 62 : 57)
-                    readonly property bool compactTrackActions: trackList.width < 400
-                        && root.personalTrackActionsVisible
+                    readonly property bool compactTrackActions: trackActionWidth > 0 && trackList.width < 320 + trackActionWidth
                     readonly property real trackActionWidth: root.personalTrackActionsWidth
+                        + (vaultFileId ? vaultTrackAction.width + 8 : 0)
                     height: baseTrackHeight + (compactTrackActions ? 40 : 0)
                     VinylTrackRow {
                         id: trackVisual

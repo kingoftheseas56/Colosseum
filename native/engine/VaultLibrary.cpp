@@ -959,6 +959,45 @@ static bool biblioFileAvailable(const VaultIndex::FileRow& row)
     return file.isFile() && file.isReadable() && file.size() == row.size;
 }
 
+static bool currentVaultMusicFile(const VaultIndex::FileRow& row, const QString& groupKey)
+{
+    if (row.id.isEmpty() || row.groupKey != groupKey || row.kind != QLatin1String("audio")
+        || row.away || !row.errorState.isEmpty() || row.identitySuppressed
+        || VaultInterpretation::isAudiobook(row))
+        return false;
+    const QFileInfo file(row.path);
+    return file.isFile() && file.isReadable() && file.size() == row.size
+        && file.lastModified().toMSecsSinceEpoch() == row.mtimeMs;
+}
+
+QString VaultLibrary::availableMusicPath(const QString& groupKey, const QString& fileId) const
+{
+    if (!m_index || m_index->isPreparingPersonalPaths() || !groupKey.startsWith(QLatin1String("audio::"))
+        || fileId.isEmpty() || (m_config && m_config->isHidden(fileId)))
+        return {};
+    const auto row = m_index->rowForId(fileId);
+    return currentVaultMusicFile(row, groupKey) ? row.path : QString();
+}
+
+QVariantList VaultLibrary::musicAlbumEvidence(const QString& groupKey) const
+{
+    if (!m_index || m_index->isPreparingPersonalPaths() || !groupKey.startsWith(QLatin1String("audio::")))
+        return {};
+    // Vault's numbered audio sort key is produced only when the position is usable.
+    static const QRegularExpression numberedTrack(QStringLiteral(R"(^0/(\d{9})\.0{9}/(\d{9})\.0{9}/)"));
+    QVariantList tracks;
+    for (const auto& row : m_index->rowsForGroup(groupKey)) {
+        const auto slot = numberedTrack.match(row.sortKey);
+        if (!slot.hasMatch() || row.embeddedTitle.isEmpty() || row.durationSec <= 0.0
+            || (m_config && m_config->isHidden(row.id)) || !currentVaultMusicFile(row, groupKey))
+            continue;
+        tracks.append(QVariantMap{{QStringLiteral("id"), row.id}, {QStringLiteral("title"), row.embeddedTitle},
+            {QStringLiteral("seconds"), row.durationSec}, {QStringLiteral("disc"), slot.captured(1).toInt()},
+            {QStringLiteral("number"), slot.captured(2).toInt()}});
+    }
+    return tracks;
+}
+
 QVariantList VaultLibrary::ebookCopies(const QString& identityId, const QString& selectedFileId) const
 {
     if (!m_index || m_index->isPreparingPersonalPaths() || (identityId.isEmpty() && selectedFileId.isEmpty()))

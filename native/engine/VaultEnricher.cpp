@@ -17,6 +17,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
@@ -28,6 +31,7 @@
 #include <QXmlStreamReader>
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -565,8 +569,19 @@ double VaultEnricher::probeDurationSec(const QString& path)
 }
 
 namespace {
-bool probeAudioTags(const QString& ffprobe, const QString& path, VaultInterpretation::AudioTags& facts)
+bool probeAudioTags([[maybe_unused]] const QString& ffprobe, const QString& path, VaultInterpretation::AudioTags& facts,
+                    double& durationSec)
 {
+#ifdef Q_OS_ANDROID
+    const auto context = QNativeInterface::QAndroidApplication::context();
+    const auto source = QJniObject::fromString(path);
+    const auto raw = QJniObject::callStaticObjectMethod("org/colosseum/vault/VaultMediaProbe", "musicTags",
+        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;", context.object(), source.object());
+    const auto tags = QJsonDocument::fromJson(raw.toString().toUtf8()).object();
+    if (tags.isEmpty()) return false;
+    const double seconds = tags.value(QStringLiteral("duration")).toString().toDouble() / 1000.0;
+#else
+    if (ffprobe.isEmpty()) return false;
     QProcess proc;
     proc.setStandardErrorFile(QProcess::nullDevice());
     proc.start(ffprobe, {QStringLiteral("-v"), QStringLiteral("error"),
@@ -575,7 +590,7 @@ bool probeAudioTags(const QString& ffprobe, const QString& path, VaultInterpreta
                          QStringLiteral("-analyzeduration"), QStringLiteral("1000000"),
                          QStringLiteral("-select_streams"), QStringLiteral("a:0"),
                          QStringLiteral("-show_entries"),
-                         QStringLiteral("stream=codec_type:format_tags=title,album,album_artist,albumartist,artist,author,narrator,composer,genre,date,year,language,edition,track,disc"),
+                         QStringLiteral("stream=codec_type:format=duration:format_tags=title,album,album_artist,albumartist,artist,author,narrator,composer,genre,date,year,language,edition,track,disc"),
                          QStringLiteral("-of"), QStringLiteral("json"), path});
     if (!proc.waitForFinished(1500)) {
         proc.kill();
@@ -588,7 +603,11 @@ bool probeAudioTags(const QString& ffprobe, const QString& path, VaultInterpreta
     if (output.size() > 64 * 1024) return false;
     const auto json = QJsonDocument::fromJson(output).object();
     if (json.value(QStringLiteral("streams")).toArray().isEmpty()) return false;
-    const auto tags = json.value(QStringLiteral("format")).toObject().value(QStringLiteral("tags")).toObject();
+    const auto format = json.value(QStringLiteral("format")).toObject();
+    const auto tags = format.value(QStringLiteral("tags")).toObject();
+    const double seconds = format.value(QStringLiteral("duration")).toString().toDouble();
+#endif
+    durationSec = std::isfinite(seconds) && seconds > 0.0 ? seconds : -1.0;
     QHash<QString, QString> values;
     for (auto it = tags.constBegin(); it != tags.constEnd(); ++it) {
         const QString value = it.value().toString().trimmed();
@@ -596,7 +615,8 @@ bool probeAudioTags(const QString& ffprobe, const QString& path, VaultInterpreta
     }
     facts.title = values.value(QStringLiteral("title"));
     facts.album = values.value(QStringLiteral("album"));
-    facts.albumArtist = values.value(QStringLiteral("album_artist"), values.value(QStringLiteral("albumartist")));
+    facts.albumArtist = values.value(QStringLiteral("album_artist"),
+        values.value(QStringLiteral("albumartist"), values.value(QStringLiteral("album artist"))));
     facts.artist = values.value(QStringLiteral("author"), values.value(QStringLiteral("artist")));
     facts.narrator = values.value(QStringLiteral("narrator"), values.value(QStringLiteral("composer")));
     facts.genre = values.value(QStringLiteral("genre"));
@@ -663,7 +683,8 @@ void VaultEnricher::enrichSnapshot(const QList<VaultIndex::FileRow>& rows, quint
     QString ffprobe;
 #ifndef Q_OS_ANDROID
     if (std::any_of(rows.cbegin(), rows.cend(), [](const auto& row) {
-            return row.kind == QLatin1String("audio") && row.metadataSource.isEmpty();
+            return row.kind == QLatin1String("audio")
+                && (row.metadataSource.isEmpty() || row.metadataSource == QLatin1String("Audio tags v2"));
         })) {
         const QString candidate = findFfprobe();
         if (QFileInfo(candidate).isAbsolute()) ffprobe = candidate;
@@ -727,9 +748,10 @@ void VaultEnricher::enrichSnapshot(const QList<VaultIndex::FileRow>& rows, quint
                 applyBookFacts(row, readBookFacts(row.path));
         } else if (row.kind == QLatin1String("audio")) {
             VaultInterpretation::AudioTags tags;
-            if (ffprobe.isEmpty() || !probeAudioTags(ffprobe, row.path, tags))
+            if (!probeAudioTags(ffprobe, row.path, tags, row.durationSec))
                 continue; // The generic file row is already usable.
-            row.metadataSource = QStringLiteral("Audio tags v2");
+            row.embeddedTitle = tags.title;
+            row.metadataSource = QStringLiteral("Audio tags v3");
             audioTags.insert(row.path, std::move(tags));
         }
         enrichedRows.push_back(row);
