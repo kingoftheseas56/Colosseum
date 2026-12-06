@@ -10,6 +10,7 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QDir>
 #include <QUuid>
 #include <QFile>
 #include <QJsonArray>
@@ -105,7 +106,12 @@ bool buildMalFixture(const QString& path, bool ambiguous)
                         "'Manga',8,2014,'','','[]','[]',42,0),"
                         "(16765,'Kingdom','','kingdom','','Manga',8,2006,'','','[]','[]',0,0),"
                         "(1,'Monster','','monster','','Manga',8,1994,'','','[]','[]',18,0),"
-                        "(13,'One Piece','','one piece','','Manga',8,1997,'','','[]','[]',0,0)");
+                        "(13,'One Piece','','one piece','','Manga',8,1997,'','','[]','[]',0,0),"
+                        "(12,'Bleach','Bleach','bleach','bleach','Manga',7.84,2001,'cover-12','','[]','[]',74,705),"
+                        "(11330,'Bleach','','bleach','','One-shot',6.71,2000,'cover-11330','','[]','[]',0,1),"
+                        "(51,'Twin Work','','twin work','','Manga',8,1990,'','','[]','[]',2,15),"
+                        "(52,'Twin Work','','twin work','','Manga',8,1995,'','','[]','[]',5,55),"
+                        "(53,'Twin Work','','twin work','','One-shot',8,1998,'','','[]','[]',0,1)");
                 ok = execSql(q, rows);
                 if (ok && !ambiguous) {
                     ok = execSql(q, QStringLiteral(
@@ -253,6 +259,8 @@ private slots:
     void identityStateRecordsAdoptedAmbiguousNoneAndSuppressed();
     void laptop2MangaCandidatesExcludeTv_data();
     void laptop2MangaCandidatesExcludeTv();
+    void mangaChapterFoldersDisambiguateOneShot_data();
+    void mangaChapterFoldersDisambiguateOneShot();
     void cleanedWorkQueriesKeepEditionsSeparate();
     void walkingDeadRunAmbiguitySurvivesCleanup();
     void emptyCacheSettlesDespiteUnrelatedRequests();
@@ -749,6 +757,90 @@ void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv()
         QCOMPARE(match.candidateIds, QStringList{expected});
         QVERIFY(match.adopted);
         QCOMPARE(match.sourceId, expected);
+    }
+}
+
+void VaultIdentifierTest::mangaChapterFoldersDisambiguateOneShot_data()
+{
+    QTest::addColumn<QString>("title");
+    QTest::addColumn<QStringList>("folders");
+    QTest::addColumn<QString>("unreadable");
+    QTest::addColumn<QString>("expectedId");
+    QTest::addColumn<int>("priorCandidates");
+    QTest::addColumn<int>("expectedAmbiguity");
+
+    const auto bleach = QStringLiteral("bleach");
+    QTest::newRow("persisted-bleach-ambiguity") << bleach
+        << QStringList{QStringLiteral("Bleach 000 Ulquiorra unmasked"),
+                       QStringLiteral("Bleach 001"), QStringLiteral("Bleach 670 - The Perfect Crimson")}
+        << QString() << QStringLiteral("mal:12") << 2 << 0;
+    QTest::newRow("duplicate-and-fractional-chapters") << bleach
+        << QStringList{QStringLiteral("Bleach 1"), QStringLiteral("Bleach 001 - Alternate"),
+                       QStringLiteral("Bleach 1.5 A bonus")}
+        << QString() << QString() << 2 << 2;
+    QTest::newRow("one-readable-chapter") << bleach
+        << QStringList{QStringLiteral("Bleach 1"), QStringLiteral("Bleach 2")}
+        << QStringLiteral("Bleach 2") << QString() << 2 << 2;
+    QTest::newRow("range-label-is-not-whole-chapter-evidence") << bleach
+        << QStringList{QStringLiteral("Bleach 1"), QStringLiteral("Bleach 2-3")}
+        << QString() << QString() << 2 << 2;
+    QTest::newRow("two-serials-remain-ambiguous") << QStringLiteral("Twin Work")
+        << QStringList{QStringLiteral("Twin Work 1"), QStringLiteral("Twin Work 2")}
+        << QString() << QString() << 3 << 2;
+}
+
+void VaultIdentifierTest::mangaChapterFoldersDisambiguateOneShot()
+{
+    QFETCH(QString, title);
+    QFETCH(QStringList, folders);
+    QFETCH(QString, unreadable);
+    QFETCH(QString, expectedId);
+    QFETCH(int, priorCandidates);
+    QFETCH(int, expectedAmbiguity);
+
+    QTemporaryDir dir;
+    const auto groupKey = QStringLiteral("manga::approved-chapter-folders");
+    const auto root = dir.filePath(title == QLatin1String("bleach")
+        ? QStringLiteral("[animerg] bleach  [ch. 001-670 complete] [mangasream] [jrr]") : title);
+    QList<VaultIndex::FileRow> rows;
+    for (const auto& folder : folders) {
+        auto row = fixtureRow(QStringLiteral("vault:") + folder, title);
+        row.rootPath = root;
+        row.subtreePath = root;
+        row.groupKey = groupKey;
+        row.path = QDir(root).filePath(folder);
+        row.realName = folder;
+        row.displayTitle = folder;
+        row.format = QStringLiteral("image-folder");
+        row.progressed = true;
+        row.coverRef = QStringLiteral("page001.png");
+        row.identityState = QStringLiteral("ambiguous");
+        row.identityCandidateCount = priorCandidates;
+        if (folder == unreadable) row.errorState = QStringLiteral("archive-unavailable");
+        QVERIFY(QDir().mkpath(row.path));
+        rows.append(row);
+    }
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    QVERIFY(index.upsertMany(rows));
+    MalCatalog mal(m_malPath);
+    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    QVERIFY(identifier.shouldAutoIdentify(index.rowsForGroup(groupKey)));
+    QCOMPARE(identifier.autoIdentifyExisting(), expectedId.isEmpty() ? 0 : 1);
+
+    const auto persisted = index.rowsForGroup(groupKey);
+    QCOMPARE(persisted.size(), rows.size());
+    for (const auto& row : persisted) {
+        QCOMPARE(row.identityId, expectedId);
+        QCOMPARE(row.identityCandidateCount, expectedAmbiguity);
+        if (!expectedId.isEmpty()) {
+            QCOMPARE(row.identityTitle, QStringLiteral("Bleach"));
+            QCOMPARE(row.identityYear, 2001);
+            QCOMPARE(row.identityState, QStringLiteral("adopted"));
+        }
+        QCOMPARE(row.id, QStringLiteral("vault:") + row.realName);
+        QCOMPARE(row.path, QDir(root).filePath(row.realName));
+        QCOMPARE(row.coverRef, QStringLiteral("page001.png"));
+        QVERIFY(row.progressed);
     }
 }
 

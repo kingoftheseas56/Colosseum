@@ -4,6 +4,7 @@
 #include "ImdbCatalog.h"
 #include "MalCatalog.h"
 #include "VaultIndex.h"
+#include "VaultInterpretation.h"
 #include "VaultKit.h"
 #include "VaultLocation.h"
 #include "MediaTitleNormalization.h"
@@ -72,7 +73,7 @@ QByteArray matchFingerprint(const QList<VaultIndex::FileRow>& rows)
     QDataStream stream(&facts, QIODevice::WriteOnly);
     for (const auto& row : rows) {
         stream << row.id << row.rootPath << row.groupKey << row.groupTitle << row.kind
-               << row.path << row.realName << row.size << row.mtimeMs << row.parsedYear
+               << row.path << row.realName << row.format << row.size << row.mtimeMs << row.parsedYear
                << row.identityId << (row.identityState == QLatin1String("manual"))
                << row.identitySuppressed << row.away << row.errorState;
     }
@@ -110,6 +111,23 @@ bool malMangaCandidate(const QVariantMap& hit)
     // The query is already routed to manga. Verify the returned medium as
     // well, including any stored or malformed remote response.
     return hit.value(QStringLiteral("medium")).toString() == QLatin1String("manga");
+}
+
+bool hasDistinctMangaChapterFolders(const QList<VaultIndex::FileRow>& rows, const QString& title)
+{
+    int firstChapter = 0;
+    for (const auto& row : rows) {
+        if (row.format != VaultInterpretation::chapterFolderFormat || !row.errorState.isEmpty())
+            continue;
+        const auto folder = VaultInterpretation::mangaChapterFolder(row.path);
+        const int number = folder.chapter.toInt();
+        if (number <= 0 || !folder.chapterEnd.isEmpty()
+            || VaultKit::normalizedTitle(folder.seriesTitle) != title)
+            continue;
+        if (firstChapter > 0 && firstChapter != number) return true;
+        firstChapter = number;
+    }
+    return false;
 }
 
 bool eligibleLocation(const VaultIndex::FileRow& row)
@@ -909,6 +927,25 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
                         appendCandidate(QStringLiteral("mal:"), QStringLiteral("mal_id"), hit);
                 }
                 progress.observe(QStringLiteral("mal:"), m_mal->matchByTitleState(norm, lookup.year, medium));
+            }
+        }
+        if (candidates.size() > 1 && groupKey.startsWith(QLatin1String("manga::"))) {
+            // Distinct whole chapters can rule out a one-shot sharing the exact title.
+            // Do not use catalogue chapter totals to choose between serialized works.
+            QStringList oneShots;
+            bool hasSerial = false;
+            for (auto candidate = candidates.cbegin(); candidate != candidates.cend(); ++candidate) {
+                if (!candidate.key().startsWith(QLatin1String("mal:")) || !originalHits.contains(candidate.key()))
+                    continue;
+                const auto type = candidate.value().value(QStringLiteral("type")).toString().toLower();
+                const int chapters = candidate.value().value(QStringLiteral("chapters")).toInt();
+                if (type == QLatin1String("one-shot") && chapters == 1)
+                    oneShots.append(candidate.key());
+                else if (type == QLatin1String("manga") && chapters > 1)
+                    hasSerial = true;
+            }
+            if (hasSerial && !oneShots.isEmpty() && hasDistinctMangaChapterFolders(rows, normalizedTitle)) {
+                for (const auto& oneShot : oneShots) candidates.remove(oneShot);
             }
         }
         match.candidateIds = candidates.keys();
