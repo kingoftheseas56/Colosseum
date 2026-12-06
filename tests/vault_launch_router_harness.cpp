@@ -14,9 +14,11 @@
 // failure + exit(1). Links real libmpv (video validation) + CbzArchive; headless.
 
 #include "engine/LocalLaunch.h"
+#include "engine/CbzArchive.h"
 #include "engine/VaultPageStore.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QString>
@@ -57,6 +59,28 @@ int main(int argc, char** argv)
     const auto comic = LocalLaunch::route(tk + QStringLiteral("/tiny-volume.cbz"));
     check(comic.family == Family::Comic && comic.accepted, "CBZ must route comic + accepted");
     check(comic.vaultId.startsWith(QStringLiteral("vault:")), "accepted comic must carry a vault id");
+
+    QTemporaryDir looseChapter;
+    const auto chapter = looseChapter.filePath(QStringLiteral("Dragon Ball/Chapter 1"));
+    check(looseChapter.isValid() && QDir().mkpath(chapter), "must create a numbered chapter folder");
+    for (const auto& name : {QStringLiteral("page10.png"), QStringLiteral("page2.png")}) {
+        QFile file(QDir(chapter).filePath(name));
+        check(file.open(QIODevice::WriteOnly)
+              && file.write(QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=")) > 0,
+              "must write the PNG chapter fixture");
+    }
+    const auto looseRoute = LocalLaunch::route(chapter);
+    check(looseRoute.family == Family::Comic && looseRoute.accepted
+          && looseRoute.vaultId.startsWith(QStringLiteral("vault:")),
+          "numbered image chapter folder must open through the local comic route");
+    const auto loosePages = VaultPageStore().localPages(chapter);
+    check(loosePages.size() == 2
+          && loosePages.first().toMap().value(QStringLiteral("entry")).toString() == QLatin1String("page2.png")
+          && loosePages.last().toMap().value(QStringLiteral("entry")).toString() == QLatin1String("page10.png"),
+          "comic reader must receive original folder pages in natural order");
+    check(MangaTankoban::ComicArchive::readEntry(chapter, QStringLiteral("page2.png"))
+              .startsWith(QByteArray::fromHex("89504e470d0a1a0a")),
+          "comic reader must be able to load the original page bytes");
 
     const auto corrupt = LocalLaunch::route(vx + QStringLiteral("/corrupt/bad.cbz"));
     check(corrupt.family == Family::Comic && !corrupt.accepted && corrupt.reject == Reject::Corrupt,

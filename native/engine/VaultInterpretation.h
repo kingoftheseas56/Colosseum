@@ -21,6 +21,16 @@ struct ReadingUnits {
 
 ReadingUnits readingUnits(const QString& fileName);
 
+struct ChapterFolder {
+    QString seriesPath;
+    QString seriesTitle;
+    QString chapter;
+    QString chapterEnd;
+};
+
+inline constexpr QLatin1StringView chapterFolderFormat("image-folder");
+ChapterFolder mangaChapterFolder(const QString& path);
+
 // The census supplies already listed siblings. The parser does no media I/O
 // and only changes the derived grouping, preserving canonical file identity.
 void applyGroups(QList<VaultIndex::FileRow>& rows,

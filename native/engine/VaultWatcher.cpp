@@ -3,6 +3,7 @@
 #include "VaultConfig.h"
 #include "VaultIdentity.h"
 #include "VaultIndex.h"
+#include "VaultInterpretation.h"
 #include "VaultKit.h"
 #include "VaultScanner.h"
 
@@ -638,14 +639,17 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
             continue;
         if (!trusted && previousPath != previousPaths.cend() && !previousPath->unverifiedAddition)
             continue;
-        row.id = m_identity->idForFile(row.path, row.size, row.mtimeMs);
+        const bool chapterFolder = row.format == VaultInterpretation::chapterFolderFormat;
+        row.id = chapterFolder ? VaultIdentity::pageFolderId(row.path)
+                               : m_identity->idForFile(row.path, row.size, row.mtimeMs);
         if (row.id.isEmpty() || (!trusted && legacyIds.contains(row.id))) continue;
         currentIds.insert(row.id);
         if (syntheticIds.contains(row.id)) continue;
         const auto old = previous.constFind(row.id);
         if (old != previous.constEnd() && normPath(old->rootPath) == normPath(root)
             && old->groupKey == row.groupKey && old->kind == row.kind
-            && old->groupTitle == row.groupTitle && !old->away)
+            && old->groupTitle == row.groupTitle && !old->away
+            && (!chapterFolder || old->mtimeMs == row.mtimeMs))
             continue; // leave all unchanged durable facts byte-for-byte intact
         toUpsert.append(row);
         if (!trusted && previousPath != previousPaths.cend() && previousPath->id != row.id)
@@ -655,7 +659,7 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
         const QString subtree = slash < 0 ? root : QDir(root).filePath(relative.left(slash));
         const QString law = lawForSubtree(subtree, kindOverrides);
         const QString normSubtree = normPath(subtree);
-        const QString actualKind = VaultKit::kindName(VaultKit::kindForFile(row.path));
+        const QString actualKind = chapterFolder ? row.kind : VaultKit::kindName(VaultKit::kindForFile(row.path));
         if (old == previous.constEnd() && !law.isEmpty() && law != actualKind) {
             auto& acc = newKind[normSubtree][actualKind];
             ++acc.first;

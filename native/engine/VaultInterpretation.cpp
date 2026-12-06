@@ -338,6 +338,63 @@ ReadingUnits readingUnits(const QString& fileName)
     return units;
 }
 
+ChapterFolder mangaChapterFolder(const QString& path)
+{
+    static const QRegularExpression numbered(QStringLiteral(
+        R"(^(?:(.*?\p{L}.*?)[ ._-]+)?([0-9]{1,4}(?:\.[0-9]{1,8})?)(?:\s*[-–]\s*([0-9]{1,4}(?:\.[0-9]{1,8})?))?(?:\s+.+)?$)"));
+    static const QRegularExpression collectionLabel(QStringLiteral(
+        R"(^(?:chapters?|manga|[0-9]+(?:\s*[-–]\s*[0-9]+)?)$)"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression mangaSuffix(QStringLiteral(R"([ ._-]+manga$)"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression nonLetters(QStringLiteral(R"([^\p{L}\p{N}]+)"));
+    const auto seriesTitle = [](const QString& name) {
+        return VaultKit::cleanMediaFolderTitle(name).remove(mangaSuffix).trimmed();
+    };
+    const auto titleKey = [](QString title) { return title.toCaseFolded().remove(nonLetters); };
+
+    const auto units = readingUnits(path + QStringLiteral(".cbz")); // preserve folder names ending in a decimal
+    if (!units.volume.isEmpty() || !units.part.isEmpty() || units.special
+        || (!units.issue.isEmpty() && !units.inferredIssue))
+        return {};
+    ChapterFolder result;
+    QString title = units.title;
+    if (!units.chapter.isEmpty()) {
+        result.chapter = units.chapter;
+        result.chapterEnd = units.chapterEnd;
+    } else {
+        const auto match = numbered.match(QFileInfo(path).fileName());
+        if (!match.hasMatch()) return {};
+        title = match.captured(1);
+        result.chapter = match.captured(2);
+        result.chapterEnd = match.captured(3);
+        const int possibleYear = result.chapter.toInt();
+        if (result.chapter.size() == 4 && possibleYear >= 1900 && possibleYear <= 2099)
+            return {};
+    }
+    if (!result.chapterEnd.isEmpty() && result.chapterEnd.toDouble() <= result.chapter.toDouble())
+        return {};
+
+    QDir parent = QFileInfo(path).dir();
+    while (!parent.isRoot() && collectionLabel.match(parent.dirName()).hasMatch()) {
+        if (!parent.cdUp()) return {};
+    }
+    if (parent.isRoot()) return {};
+    const QString parentTitle = seriesTitle(parent.dirName());
+    result.seriesTitle = title.isEmpty() ? parentTitle : seriesTitle(title);
+    if (result.seriesTitle.isEmpty() || collectionLabel.match(result.seriesTitle).hasMatch())
+        return {};
+    const QString key = titleKey(result.seriesTitle);
+    if (key == titleKey(parentTitle)) {
+        result.seriesTitle = parentTitle;
+        for (QDir ancestor = parent; !ancestor.isRoot() && ancestor.cdUp() && !ancestor.isRoot();) {
+            if (titleKey(seriesTitle(ancestor.dirName())) != key) break;
+            parent = ancestor;
+        }
+    }
+    result.seriesPath = parent.absolutePath();
+    return result;
+}
+
 void applyGroups(QList<VaultIndex::FileRow>& rows, const VaultKit::CancellationToken* cancel,
                  const QSet<QString>& preserveComicPaths)
 {

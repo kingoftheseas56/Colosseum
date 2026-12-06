@@ -1166,12 +1166,18 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
             m.insert(QStringLiteral("seriesKey"), seriesKey);
         }
         if (rowKind == QLatin1String("comic")) {
-            const auto units = VaultInterpretation::readingUnits(path);
-            m.insert(QStringLiteral("comicIssue"), !units.issue.isEmpty());
-            m.insert(QStringLiteral("comicSpecial"), units.special);
-            m.insert(QStringLiteral("chapterNumber"),
-                     units.inferredIssue && seriesKey.startsWith(QLatin1String("manga::")) ? units.issue : units.chapter);
-            m.insert(QStringLiteral("chapterEnd"), units.chapterEnd);
+            if (m.value(QStringLiteral("format")).toString() == VaultInterpretation::chapterFolderFormat) {
+                const auto chapter = VaultInterpretation::mangaChapterFolder(path);
+                m.insert(QStringLiteral("chapterNumber"), chapter.chapter);
+                m.insert(QStringLiteral("chapterEnd"), chapter.chapterEnd);
+            } else {
+                const auto units = VaultInterpretation::readingUnits(path);
+                m.insert(QStringLiteral("comicIssue"), !units.issue.isEmpty());
+                m.insert(QStringLiteral("comicSpecial"), units.special);
+                m.insert(QStringLiteral("chapterNumber"),
+                         units.inferredIssue && seriesKey.startsWith(QLatin1String("manga::")) ? units.issue : units.chapter);
+                m.insert(QStringLiteral("chapterEnd"), units.chapterEnd);
+            }
         }
         const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
         if (kind == QLatin1String("book") && m_bookIdentityDisplay && !identityId.isEmpty()) {

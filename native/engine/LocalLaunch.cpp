@@ -39,12 +39,13 @@ bool canReadComic(const QString& path, MangaTankoban::ComicArchive::Error* error
 {
     const auto pages = MangaTankoban::ComicArchive::imageEntries(path, error);
     if (pages.isEmpty()) return false;
-    if (!MangaTankoban::ComicArchive::isRar(path)) return true;
+    const bool folder = QFileInfo(path).isDir();
+    if (!folder && !MangaTankoban::ComicArchive::isRar(path)) return true;
     const auto data = MangaTankoban::ComicArchive::readEntry(path, pages.first().name, error);
     if (!data.isEmpty()) return true;
     if (error && error->state.isEmpty()) {
         error->state = QStringLiteral("archive-unreadable");
-        error->detail = QStringLiteral("The first RAR comic page could not be read");
+        error->detail = QStringLiteral("The first comic page could not be read");
     }
     return false;
 }
@@ -89,7 +90,8 @@ QString LocalLaunch::rejectName(Reject r)
 bool LocalLaunch::validateComic(const QString& path)
 {
     const QString ext = QFileInfo(sourceFileName(path)).suffix().toLower();
-    return (ext == QLatin1String("cbz") || ext == QLatin1String("cbr")) && canReadComic(path, nullptr);
+    return (QFileInfo(path).isDir() || ext == QLatin1String("cbz") || ext == QLatin1String("cbr"))
+        && canReadComic(path, nullptr);
 }
 
 bool LocalLaunch::validateVideo(const QString& path)
@@ -143,6 +145,18 @@ LocalLaunch::Route LocalLaunch::route(const QString& path)
     if (!fi.exists()) {
         r.reject = Reject::NotFound;
         r.detail = QStringLiteral("file not found");
+        return r;
+    }
+
+    if (fi.isDir()) {
+        if (canReadComic(path, nullptr)) {
+            r.family = Family::Comic;
+            r.accepted = true;
+            r.reject = Reject::None;
+            r.vaultId = VaultIdentity::pageFolderId(path);
+        } else {
+            r.reject = Reject::Unsupported;
+        }
         return r;
     }
 
@@ -247,7 +261,7 @@ QVariantMap LocalLaunch::routeMap(const QString& path, const Route& r) const
     // Identity is a GUI-owned state machine: observeFile() may create aliases,
     // remember a ceremony, and persist identity.json. Keep this small stateful
     // step on the owner thread; only backend admission runs in the worker.
-    if (m_identity && r.accepted) {
+    if (m_identity && r.accepted && !QFileInfo(path).isDir()) {
         const QFileInfo fi(path);
         const QVariantMap identity = m_identity->observeFile(
             path, fi.size(), fi.lastModified().toMSecsSinceEpoch());

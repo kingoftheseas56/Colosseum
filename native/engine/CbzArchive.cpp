@@ -644,6 +644,26 @@ QVector<CbzPageEntry> ComicArchive::imageEntries(const QString& archivePath, Err
     Error unused;
     if (!error) error = &unused;
     *error = {};
+    const QFileInfo source(archivePath);
+    if (source.isDir() && !source.isSymLink() && !source.isJunction()) {
+        const auto files = QDir(archivePath).entryInfoList(QDir::Files | QDir::NoSymLinks | QDir::Readable);
+        QVector<CbzPageEntry> pages;
+        for (const auto& file : files) {
+            if (imageNameAccepted(file.fileName()) && file.size() > 0
+                && quint64(file.size()) <= kMaxEntryUncompressedBytes)
+                pages.append({file.fileName(), quint64(file.size())});
+        }
+        QCollator collator(QLocale(QLocale::English, QLocale::UnitedStates));
+        collator.setNumericMode(true);
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(pages.begin(), pages.end(), [&collator](const auto& a, const auto& b) {
+            const int order = collator.compare(a.name, b.name);
+            return order != 0 ? order < 0 : a.name < b.name;
+        });
+        if (pages.isEmpty())
+            setComicArchiveError(error, QStringLiteral("corrupt"), QStringLiteral("The folder has no readable pages"));
+        return pages;
+    }
     if (isRar(archivePath)) {
         if (QFileInfo(archivePath).isAbsolute()) return rarPageList(archivePath, error).entries;
         setComicArchiveError(error, QStringLiteral("archive-unavailable"),
@@ -666,6 +686,25 @@ QByteArray ComicArchive::readEntry(const QString& archivePath, const QString& en
     Error unused;
     if (!error) error = &unused;
     *error = {};
+    const QFileInfo source(archivePath);
+    if (source.isDir()) {
+        if (!source.isSymLink() && !source.isJunction() && imageNameAccepted(entryName)
+            && !entryName.contains(QLatin1Char('/')) && !entryName.contains(QLatin1Char('\\'))
+            && !entryName.contains(QLatin1Char(':'))) {
+            const QFileInfo page(QDir(archivePath).filePath(entryName));
+            if (page.isFile() && !page.isSymLink() && !page.isHidden()) {
+                QFile file(page.absoluteFilePath());
+                if (file.open(QIODevice::ReadOnly) && file.size() > 0
+                    && quint64(file.size()) <= kMaxEntryUncompressedBytes) {
+                    const auto bytes = file.read(kMaxEntryUncompressedBytes + 1);
+                    if (quint64(bytes.size()) <= kMaxEntryUncompressedBytes && !bytes.isEmpty())
+                        return bytes;
+                }
+            }
+        }
+        setComicArchiveError(error, QStringLiteral("corrupt"), QStringLiteral("The folder page could not be read"));
+        return {};
+    }
     if (!isRar(archivePath)) {
         QString detail;
         const auto bytes = CbzArchive::readEntry(archivePath, entryName, &detail);

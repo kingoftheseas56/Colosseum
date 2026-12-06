@@ -106,6 +106,7 @@ private slots:
     void progressiveImportReportsOnlyNewCopyRelationships();
     void releaseImportDefersArchivesAndPreservesIndexedRows();
     void numberedMangaReviewKeepsPhysicalSeriesSeparate();
+    void numberedImageFoldersEnterMangaReviewAsChaptersAndRanges();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
     void progressiveRescanDoesNotAdoptAnotherVolume();
@@ -135,6 +136,60 @@ private slots:
     void watcher_override_law_raises_card_for_known_kind_arrival();
     void watcher_degraded_flag_on_failed_watch_and_recovers();
 };
+
+void tst_vault_scanner::numberedImageFoldersEnterMangaReviewAsChaptersAndRanges()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto series = temp.filePath(QStringLiteral("Naruto Manga"));
+    const auto bundle = series + QStringLiteral("/001-007");
+    const auto chapter = series + QStringLiteral("/Chapter 8");
+    const auto photos = temp.filePath(QStringLiteral("Photos"));
+    for (const auto& folder : {bundle, chapter, photos}) {
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(!writeMediaFile(folder, QStringLiteral("01.png")).isEmpty());
+        QVERIFY(!writeMediaFile(folder, QStringLiteral("02.png")).isEmpty());
+    }
+
+    QVariantList review;
+    VaultScanner::buildScan(temp.path(), {}, 1, {}, {}, {}, {}, {}, true, &review);
+    QCOMPARE(review.size(), 1);
+    const auto group = review.constFirst().toMap();
+    QCOMPARE(group.value(QStringLiteral("title")).toString(), QStringLiteral("Naruto"));
+    QCOMPARE(group.value(QStringLiteral("numbers")).toStringList(), QStringList({QStringLiteral("001"), QStringLiteral("8")}));
+
+    const auto key = group.value(QStringLiteral("key")).toString();
+    const auto result = VaultScanner::buildScan(temp.path(), {}, 1, {},
+        {{key, QStringLiteral("manga")}}, {}, {}, {}, true);
+    QCOMPARE(result.rows.size(), 2);
+    QSet<QString> paths;
+    for (const auto& row : result.rows) {
+        paths.insert(row.path);
+        QCOMPARE(row.kind, QStringLiteral("comic"));
+        QCOMPARE(row.groupKey, key);
+    }
+    QCOMPARE(paths, QSet<QString>({bundle, chapter}));
+
+    QTemporaryDir state;
+    QVERIFY(state.isValid());
+    VaultIndex index(state.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(state.path());
+    VaultScanner scanner(&index, &identity);
+    scanner.nextGeneration();
+    scanner.applyPublish({result}, scanner.currentGeneration());
+    QCOMPARE(index.itemCount(), 2);
+    const auto before = index.rowsForPath(chapter);
+    QCOMPARE(before.size(), 1);
+    QVERIFY(index.markRootAway(temp.path(), true));
+    VaultWatcher watcher(&index, &identity, nullptr);
+    watcher.setDeferComicArchives(true);
+    watcher.processRoot(temp.path(), {}, {{key, QStringLiteral("manga")}});
+    QCOMPARE(index.itemCount(), 2);
+    const auto after = index.rowsForPath(chapter);
+    QCOMPARE(after.size(), 1);
+    QCOMPARE(after.constFirst().id, before.constFirst().id);
+    QVERIFY(!after.constFirst().away);
+}
 
 void tst_vault_scanner::shared_book_folder_keeps_individual_title_groups()
 {

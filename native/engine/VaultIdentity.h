@@ -37,6 +37,9 @@ public:
     // Pure id helpers.
     static QString normalizePath(const QString& path); // cleanPath (+ toLower on Windows)
     static QString computeId(const QString& path, qint64 size, qint64 mtimeMs);
+    // Directory timestamps change as pages are added. Folder progress follows
+    // the path; regular-file copy and rename heuristics cannot prove a folder match.
+    static QString pageFolderId(const QString& path) { return computeId(path, -1, 0); }
 
     // The id to key this file's progress with, registering it if new. At open
     // time an unknown file is fresh unless its computed id is already an alias
