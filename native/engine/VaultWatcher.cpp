@@ -589,7 +589,7 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
         if (normPath(location.rootPath) != normalizedRoot) continue;
         previousPaths.insert(normPath(location.path), location);
         if (!location.unverifiedAddition) legacyIds.insert(location.id);
-        if (m_deferComicArchives && VaultScanner::deferredComicArchive(location.path, location.kind))
+        if (m_deferComicArchives && VaultScanner::deferredComicArchive(location.path, location.kind, location.groupKey))
             currentIds.insert(location.id);
     }
     const bool anchor = std::any_of(rows.cbegin(), rows.cend(), [&](const auto& row) {
@@ -633,7 +633,8 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
         if (normPath(VaultKit::ownerRootForPath(userRoots, row.path)) != normalizedRoot) continue;
         const auto previousPath = previousPaths.constFind(normPath(row.path));
         if (m_deferComicArchives && previousPath != previousPaths.cend()
-            && VaultScanner::deferredComicArchive(previousPath->path, previousPath->kind))
+            && VaultScanner::deferredComicArchive(previousPath->path, previousPath->kind, previousPath->groupKey)
+            && VaultScanner::deferredComicArchive(row.path, row.kind, row.groupKey))
             continue;
         if (!trusted && previousPath != previousPaths.cend() && !previousPath->unverifiedAddition)
             continue;

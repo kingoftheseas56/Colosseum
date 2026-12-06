@@ -76,6 +76,8 @@ TestCase {
             property bool scanCanCancel: false
             property string scanPhase: "discovering"
             property int scanDone: 0
+            property var mangaReview: []
+            property var confirmedManga: []
             property string scanningRoot: "/private/stories"
             property int stops: 0
             property int retries: 0
@@ -90,6 +92,10 @@ TestCase {
                 confirmed = true
                 cardVisible = false
                 startIndexing(true)
+            }
+            function confirmMangaReview(keys) {
+                confirmedManga = keys
+                mangaReview = []
             }
             function cancelScan() {
                 ++stops
@@ -313,6 +319,26 @@ TestCase {
         mouseClick(lastButton)
         tryCompare(findChild(page, "vaultIdentifyDialog"), "groupKey", "fixture-157")
     }
+    function test_mangaReviewWaitsForImportAndSubmitsSelectedSeries() {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        library.startIndexing(true)
+        library.mangaReview = [{key:"unknown",title:"Unknown series",folder:"/fixture",example:"Unknown 1.cbz",count:2}]
+        const review = findChild(page, "vaultMangaImportReview")
+        verify(!review.opened)
+        library.finishIndexing()
+        tryCompare(review, "opened", true)
+        const choice = findChild(review.contentItem, "vaultMangaReviewSeries")
+        verify(choice !== null)
+        const confirm = findChild(review.contentItem, "vaultConfirmMangaReview")
+        verify(!confirm.enabled)
+        mouseClick(choice)
+        verify(confirm.enabled)
+        mouseClick(confirm)
+        compare(library.confirmedManga, ["unknown"])
+        tryCompare(review, "opened", false)
+    }
+
     function test_mangaChaptersKeepLocalPathsAndReviewAmbiguousNumbers() {
         const series = {
             id: "chapter-series", seriesKey: "chapter-series", nativeKind: "comic", kind: "comic",

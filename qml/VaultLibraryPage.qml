@@ -22,9 +22,15 @@ FocusScope {
     readonly property string mangaCatalogueTitle: currentView === "mangaChapters" && currentManga
         && currentManga.identity && String(currentManga.identity.identityId || "").startsWith("mal:")
         ? String(currentManga.identity.title || currentManga.title || "") : ""
-    readonly property string mangaCatalogueKey: mangaCatalogueTitle.length
+    readonly property string mangaCatalogueKey: currentView === "mangaChapters" && currentManga
         ? currentMangaKey + "|" + mangaCatalogueTitle : ""
     onMangaCatalogueKeyChanged: refreshMangaCatalogue()
+    readonly property bool mangaReviewReady: (adapter.mangaReview || []).length > 0
+        && !adapter.indexing && !folderPicker.active
+    onMangaReviewReadyChanged: {
+        if (mangaReviewReady) Qt.callLater(root.openMangaReview)
+        else if (mangaReview.opened) mangaReview.close()
+    }
     property bool providerConnectionOpen: false
     property string connectionProvider: "jellyfin"
     property Item connectionInvoker: null
@@ -236,12 +242,20 @@ FocusScope {
     }
     function refreshMangaCatalogue() {
         mangaCatalogueRequest = ""
-        mangaCatalogueRows = []
+        mangaCatalogueRows = currentManga && adapter.call
+            ? adapter.call("importedMangaCatalogue", [currentMangaKey], []) : []
+        if (mangaCatalogueRows.length) return
         if (!mangaCatalogueTitle.length || typeof Manga === "undefined" || !Manga.weebChapterCatalogue)
             return
         const id = "vault-chapters|" + Date.now() + "|" + Math.random()
         mangaCatalogueRequest = id
         Manga.weebChapterCatalogue(id, {title: mangaCatalogueTitle})
+    }
+    function openMangaReview() {
+        if (mangaReviewReady && !mangaReview.opened) {
+            mangaReview.selected = []
+            mangaReview.open()
+        }
     }
     Connections {
         target: typeof Manga !== "undefined" ? Manga : null
@@ -253,11 +267,20 @@ FocusScope {
     function mangaChapterRows(series, catalogue) {
         if (!series) return []
         const indexed = new Map()
+        let repeats = false
         for (const chapter of catalogue) {
             const number = Number(chapter.number)
             if (!Number.isFinite(number)) continue
-            indexed.set(number, indexed.has(number) ? "" : String(chapter.name || ""))
+            if (indexed.has(number)) {
+                repeats = true
+                indexed.set(number, "")
+            } else {
+                indexed.set(number, String(chapter.name || ""))
+            }
         }
+        // A continuous local archive sequence cannot safely use labels from
+        // a provider that restarted numbering between arcs.
+        if (repeats && String(series.seriesKey || "").startsWith("manga::")) indexed.clear()
         return (series.items || []).filter(file => !!file.chapterNumber).map(file => {
             const number = Number(file.chapterNumber)
             const chapter = !file.chapterEnd && indexed.get(number)
@@ -468,7 +491,7 @@ FocusScope {
         }
     }
     Keys.onEscapePressed: event => { handleBack(); event.accepted = true }
-    Component.onCompleted: { forceActiveFocus(); Qt.callLater(root.openRoutine) }
+    Component.onCompleted: { forceActiveFocus(); Qt.callLater(root.openRoutine); Qt.callLater(root.openMangaReview) }
     Item {
     anchors.fill: parent
     Rectangle { anchors.fill: parent; color: theme.vaultBackdrop }
@@ -482,7 +505,8 @@ FocusScope {
         y: Math.max(content.y, root.height - height - Math.max(24, root.desktopDockInset + 8))
         width: content.width
         height: Math.max(scanStopSlot.implicitHeight,
-            scanStripStatus.reservedHeight + scanStripProgress.implicitHeight + scanStripStatusColumn.spacing) + 16
+            scanStripStatus.reservedHeight + scanStripProgress.implicitHeight + scanStripStatusColumn.spacing
+            + (scanStripDetail.visible ? scanStripDetail.implicitHeight + scanStripStatusColumn.spacing : 0)) + 16
         visible: root.scanStripVisible
         color: theme.vaultSurface
         border.color: theme.edge
@@ -524,12 +548,29 @@ FocusScope {
                     readonly property real availableWidth: scanStrip.width - 32 - scanStopSlot.implicitWidth - scanStripRow.spacing
                     maximumLineCount: availableWidth < 180 ? 3 : availableWidth < 360 ? 2 : 1
                 }
+                Text {
+                    id: scanStripDetail
+                    Layout.fillWidth: true
+                    visible: root.adapter.indexing && !!root.adapter.library?.scanFolder && text.length > 0
+                    text: {
+                        const folder = root.adapter.indexingFolder || ""
+                        const estimate = root.adapter.indexingEstimate || ""
+                        return estimate ? qsTr("%1 · %2").arg(folder).arg(estimate) : folder
+                    }
+                    color: theme.inkDimmer
+                    font.family: theme.ui
+                    font.pixelSize: theme.vaultSmall
+                    elide: Text.ElideMiddle
+                }
                 VaultScanProgress {
                     id: scanStripProgress
                     objectName: "vaultScanStripProgress"
                     visible: root.adapter.indexing
                     Layout.fillWidth: true
                     Layout.maximumWidth: 360
+                    indeterminate: !(root.adapter.indexingTotal > 0)
+                    to: indeterminate ? 1 : root.adapter.indexingTotal
+                    value: indeterminate ? 0 : root.adapter.indexingDone
                     Accessible.name: root.libraryStatus
                 }
             }
@@ -683,6 +724,83 @@ FocusScope {
         onIdentityChosen: (key, identity) => {
             if (root.adapter.identify({ seriesKey: key }, identity)) close()
             else feedback = "That match could not be applied. Your files have not moved."
+        }
+    }
+    Popup {
+        id: mangaReview
+        objectName: "vaultMangaImportReview"
+        anchors.centerIn: parent
+        width: Math.min(600, root.width - 32)
+        height: Math.min(480, root.height - 32)
+        padding: 20
+        modal: true
+        focus: true
+        closePolicy: Popup.NoAutoClose
+        property var selected: []
+        background: Rectangle { radius: theme.vaultRadius; color: theme.vaultSurface; border.color: theme.edge }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Review manga series")
+                font.family: theme.display
+                font.pixelSize: 24
+                color: theme.ink
+            }
+            Text {
+                Layout.fillWidth: true
+                text: qsTr("Select the series you want Vault to treat as manga.")
+                wrapMode: Text.Wrap
+                color: theme.inkDimmer
+            }
+            ListView {
+                id: mangaReviewList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                model: root.adapter.mangaReview || []
+                delegate: CheckDelegate {
+                    id: seriesChoice
+                    objectName: "vaultMangaReviewSeries"
+                    required property var modelData
+                    width: mangaReviewList.width
+                    text: qsTr("%1 · %Ln archive(s)", "", modelData.count).arg(modelData.title)
+                    Accessible.description: modelData.folder + "\n" + modelData.example
+                    checked: mangaReview.selected.includes(modelData.key)
+                    nextCheckState: function() { return checkState }
+                    onClicked: {
+                        const key = modelData.key
+                        mangaReview.selected = checked ? mangaReview.selected.filter(value => value !== key)
+                            : mangaReview.selected.concat(key)
+                    }
+                    background: Rectangle {
+                        radius: theme.vaultRadius
+                        color: seriesChoice.highlighted || seriesChoice.hovered ? theme.glassHi : theme.glassTint
+                        border.color: seriesChoice.visualFocus ? theme.gold : "transparent"
+                    }
+                    contentItem: Column {
+                        rightPadding: seriesChoice.indicator ? seriesChoice.indicator.width + 12 : 0
+                        Text { width: parent.width - parent.rightPadding; text: seriesChoice.text; color: theme.ink; elide: Text.ElideRight }
+                        Text { width: parent.width - parent.rightPadding; text: seriesChoice.modelData.folder; color: theme.inkDimmer; elide: Text.ElideMiddle }
+                        Text { width: parent.width - parent.rightPadding; text: seriesChoice.modelData.example; color: theme.inkDimmer; elide: Text.ElideRight }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                VaultLibraryButton {
+                    objectName: "vaultSkipMangaReview"
+                    text: qsTr("Skip review")
+                    onClicked: root.adapter.call("confirmMangaReview", [[]], null)
+                }
+                VaultLibraryButton {
+                    objectName: "vaultConfirmMangaReview"
+                    text: qsTr("Import selected as manga")
+                    enabled: mangaReview.selected.length > 0
+                    onClicked: root.adapter.call("confirmMangaReview", [mangaReview.selected], null)
+                }
+            }
         }
     }
     Dialog {

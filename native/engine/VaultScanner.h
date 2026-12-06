@@ -14,6 +14,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QMutex>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -41,8 +42,10 @@ public:
     void setDeferComicArchives(bool defer) { m_deferComicArchives = defer; }
     bool defersComicArchives() const { return m_deferComicArchives; }
     static bool comicArchive(const QString& path, const QString& indexedKind = {});
-    static bool mangaChapterArchive(const QString& path);
-    static bool deferredComicArchive(const QString& path, const QString& indexedKind = {});
+    static QString numberedMangaKey(const QString& path);
+    static bool mangaChapterArchive(const QString& path, const QString& groupKey = {});
+    static bool deferredComicArchive(const QString& path, const QString& indexedKind = {},
+                                     const QString& groupKey = {});
 
     // Android "All files access" switched off: every user root reads as unreadable, so a
     // scan keeps the old rows (away) instead of publishing an empty folder. Process-wide.
@@ -69,7 +72,7 @@ public:
                           const QList<VaultIndex::FileRow>& extraRows,
                           const VaultLocation::PersonalPaths& personal = {},
                           const QStringList& requestedRoots = {},
-                          const QString& syntheticRoot = {});
+                          const QString& syntheticRoot = {}, const QString& mangaReviewRoot = {});
 
     // ── Testable seams (also the internal scan lifecycle) ──
     struct RawResult {
@@ -96,7 +99,8 @@ public:
                                const std::function<void(int, int, const QString&)>& onProgress = {},
                                const VaultLocation::PersonalPaths& personal = {},
                                const std::function<void(bool processing, int files)>& onWork = {},
-                               bool deferComicArchives = false);
+                               bool deferComicArchives = false,
+                               QVariantList* mangaCandidates = nullptr);
     // Deliver a candidate census: dropped if its generation is stale; otherwise
     // emits scanFinished with the confirmation-card model. Does NOT publish — a
     // single root's census must never reach VaultIndex::publish() alone. GUI thread.
@@ -138,6 +142,7 @@ signals:
     void indexPublished(const QString& root, int itemCount);
     void scanBatchPublished(const QList<VaultIndex::FileRow>& rows);
     void importCopiesFound(const QString& root, const QStringList& relationships);
+    void mangaCandidatesFound(const QString& root, const QVariantList& candidates);
 
 private:
     static RawResult buildRows(RawResult result, QMap<QString, QStringList> groups,
@@ -149,6 +154,10 @@ private:
         std::atomic<int> discovered{0};
         std::atomic<int> processed{0};
         std::atomic<bool> processing{false};
+        QMutex folderLock;
+        QString folder;
+        std::atomic<int> folderTotal{0};
+        std::atomic<int> folderDone{0};
     };
     std::shared_ptr<Activity> beginActivity(const QStringList& roots);
     void reportActivity(bool publishing = false);

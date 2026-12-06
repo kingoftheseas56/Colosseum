@@ -44,9 +44,37 @@ QtObject {
     property var shelfArtworkActive: new Set()
     readonly property bool empty: roots.length === 0 && servers.length === 0 && allItems.length === 0 && unmatchedItems.length === 0
     readonly property string indexingPhase: indexing ? (library.scanPhase || "discovering") : ""
+    readonly property string indexingFolder: indexing ? String(library.scanFolder || library.scanningRoot || "") : ""
+    readonly property int indexingDone: indexing ? Number(library.scanFolderDone || 0) : 0
+    readonly property int indexingTotal: indexing ? Number(library.scanFolderTotal || 0) : 0
+    readonly property string timedStage: !indexing ? "" : indexingPhase === "catalogue" ? "catalogue"
+        : indexingTotal > 0 ? "indexing" : indexingPhase
+    readonly property string timingKey: indexing ? timedStage + "|" + indexingFolder : ""
+    property double stageStarted: 0
+    property int stageStartDone: 0
+    property int stageSeconds: 0
+    onTimingKeyChanged: {
+        stageStarted = Date.now()
+        stageStartDone = indexingDone
+        stageSeconds = 0
+    }
+    readonly property string indexingEstimate: {
+        const measured = indexingDone - stageStartDone
+        if (indexingTotal <= indexingDone || stageSeconds < 3 || measured < 2) return ""
+        const seconds = Math.ceil((indexingTotal - indexingDone) * stageSeconds / measured)
+        if (seconds < 60) return qsTr("~%Ln second(s) left", "", seconds)
+        return qsTr("~%Ln minute(s) left", "", Math.ceil(seconds / 60))
+    }
+    readonly property var mangaReview: library && library.mangaReview ? library.mangaReview : []
     readonly property string indexingStatus: {
         if (!indexing) return ""
         if (indexingPhase === "privacy") return qsTr("Applying exclusions")
+        if (indexingPhase === "catalogue")
+            return qsTr("Matching manga series · %L1 of %L2").arg(indexingDone).arg(indexingTotal)
+        if (indexingTotal > 0)
+            return qsTr("Indexing current folder · %L1 of %L2 files").arg(indexingDone).arg(indexingTotal)
+        if (library.scanFolder && library.scanDone > 0)
+            return qsTr("Finding files · %L1 checked").arg(library.scanDone)
         const scanned = displayedScanTitleCount
         if (scanned === 0) return qsTr("Scanning folders…")
         return scanned === 1 ? qsTr("Scanning folders · 1 title ready")
@@ -72,7 +100,10 @@ QtObject {
         interval: 750
         repeat: true
         running: adapter.indexing
-        onTriggered: adapter.displayedScanTitleCount = adapter.readyShelfTitleCount
+        onTriggered: {
+            adapter.displayedScanTitleCount = adapter.readyShelfTitleCount
+            adapter.stageSeconds = Math.max(0, Math.floor((Date.now() - adapter.stageStarted) / 1000))
+        }
     }
     readonly property string status: {
         if (indexingStatus.length) return indexingStatus

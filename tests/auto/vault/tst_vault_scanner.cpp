@@ -105,6 +105,7 @@ private slots:
     void publish_confirmed_async_populates_index();
     void progressiveImportReportsOnlyNewCopyRelationships();
     void releaseImportDefersArchivesAndPreservesIndexedRows();
+    void numberedMangaReviewKeepsPhysicalSeriesSeparate();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
     void progressiveRescanDoesNotAdoptAnotherVolume();
@@ -696,6 +697,71 @@ void tst_vault_scanner::progressiveImportReportsOnlyNewCopyRelationships()
     scanner.publishConfirmed({root}, {}, {}, {});
     QTRY_COMPARE(published.size(), 2);
     QCOMPARE(copies.size(), 1);
+}
+
+void tst_vault_scanner::numberedMangaReviewKeepsPhysicalSeriesSeparate()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto root = tmp.filePath(QStringLiteral("Mixed library"));
+    QVERIFY(QDir().mkpath(root));
+    const QString chapter = writeMediaFile(root, QStringLiteral("Dragon Ball 1.cbz"));
+    const QString fractional = writeMediaFile(root, QStringLiteral("Dragon Ball 104.5.cbz"));
+    const QString other = writeMediaFile(root, QStringLiteral("Other Series 1.cbz"));
+    const QString issue = writeMediaFile(root, QStringLiteral("Dragon Ball Issue 2.cbz"));
+    QVERIFY(!chapter.isEmpty() && !fractional.isEmpty() && !other.isEmpty() && !issue.isEmpty());
+
+    QVariantList candidates;
+    const auto initial = VaultScanner::buildScan(root, {}, 1, {}, {}, {}, {}, {}, true, &candidates);
+    QVERIFY(initial.complete);
+    QVERIFY(initial.rows.isEmpty());
+    QCOMPARE(candidates.size(), 2);
+    const QString key = VaultScanner::numberedMangaKey(chapter);
+    QVERIFY(!key.isEmpty());
+    QCOMPARE(VaultScanner::numberedMangaKey(fractional), key);
+    QVERIFY(VaultScanner::numberedMangaKey(other) != key);
+    QVERIFY(VaultScanner::numberedMangaKey(issue).isEmpty());
+    for (const auto& candidate : candidates) {
+        const auto group = candidate.toMap();
+        if (group.value(QStringLiteral("key")).toString() == key)
+            QVERIFY(group.value(QStringLiteral("numbers")).toStringList().contains(QStringLiteral("104.5")));
+    }
+
+    VaultConfig config(tmp.filePath(QStringLiteral("profile")));
+    QVERIFY(config.approveMangaSeries({key}));
+    VaultConfig reopened(tmp.filePath(QStringLiteral("profile")));
+    QCOMPARE(reopened.kindOverrides().value(key).toString(), QStringLiteral("manga"));
+    candidates.clear();
+    const auto rescanned = VaultScanner::buildScan(root, {}, 2, {},
+        {{key, QStringLiteral("manga")}}, {}, {}, {}, true, &candidates);
+    QCOMPARE(rescanned.rows.size(), 2);
+    QCOMPARE(candidates.size(), 1);
+    for (const auto& row : rescanned.rows) {
+        QCOMPARE(row.groupKey, key);
+        QCOMPARE(row.groupTitle, QStringLiteral("Dragon Ball"));
+        QVERIFY(VaultScanner::mangaChapterArchive(row.path, row.groupKey));
+        QVERIFY(row.path == chapter || row.path == fractional);
+    }
+
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(tmp.path());
+    VaultScanner scanner(&index, &identity);
+    scanner.setDeferComicArchives(true);
+    QSignalSpy review(&scanner, &VaultScanner::mangaCandidatesFound);
+    QSignalSpy published(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {}, {}, {root}, {}, root);
+    QTRY_COMPARE(published.size(), 1);
+    QVERIFY(published.at(0).at(0).toBool());
+    QCOMPARE(review.size(), 1);
+    QCOMPARE(review.at(0).at(1).toList().size(), 2);
+    QVERIFY(index.rowsForPath(chapter).isEmpty());
+
+    scanner.publishConfirmed({root}, {}, {{key, QStringLiteral("manga")}}, {}, {}, {root});
+    QTRY_COMPARE(published.size(), 2);
+    QVERIFY(published.at(1).at(0).toBool());
+    QCOMPARE(index.rowsForPath(chapter).size(), 1);
+    QVERIFY(index.rowsForPath(issue).isEmpty());
+    QCOMPARE(review.size(), 1);
 }
 
 void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()

@@ -1104,7 +1104,7 @@ int main(int argc, char *argv[]) {
     auto *vaultIdentity = new VaultIdentity(vaultDir, &backendServices);
     localLaunch->setIdentity(vaultIdentity);
     auto *vaultScanner = new VaultScanner(vaultIndex, vaultIdentity, &backendServices);
-    vaultScanner->setDeferComicArchives(true); // Admit chapter-labeled manga archives while other comic archives are deferred.
+    vaultScanner->setDeferComicArchives(true); // Admit chapter archives and established manga groups.
     // Slice 15: VaultLibrary OWNS the VaultWatcher (per-root QFileSystemWatcher + debounce);
     // it needs the identity to build arrival rows identical to the census's.
     // Browse-artwork execution plan, Slice 3 part 2: `vaultDir` is reused as-is — the SAME
@@ -1113,6 +1113,17 @@ int main(int argc, char *argv[]) {
     // beside config.json/identity.json/index-v1.sqlite instead of scattering a second cache root.
     auto *vaultLibrary =
         new VaultLibrary(vaultIndex, vaultScanner, vaultConfig, vaultIdentity, vaultDir, &backendServices);
+    vaultLibrary->setImportMangaCatalogue([manga](const QString& request, const QString& title) {
+        manga->weebChapterCatalogue(request, {{QStringLiteral("title"), title}});
+    });
+    QObject::connect(manga, &MangaEngine::weebChapterCatalogueResults, vaultLibrary,
+        [vaultLibrary](const QString& request, const QString&, const QVariantList& chapters) {
+            vaultLibrary->finishImportMangaCatalogue(request, chapters);
+        });
+    QObject::connect(manga, &MangaEngine::weebChapterCatalogueFailed, vaultLibrary,
+        [vaultLibrary](const QString& request, const QString&) {
+            vaultLibrary->finishImportMangaCatalogue(request, {});
+        });
     engine.rootContext()->setContextProperty(QStringLiteral("VaultLibrary"), vaultLibrary);
 #ifdef Q_OS_ANDROID
     // "All files access" off must read as away, never as deleted files: tell the engine at

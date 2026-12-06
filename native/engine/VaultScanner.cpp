@@ -4,6 +4,7 @@
 #include "VaultInterpretation.h"
 
 #include <QDir>
+#include <QCryptographicHash>
 #include <atomic>
 #include <QFile>
 #include <QFileInfo>
@@ -51,7 +52,9 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                       const VaultKit::CancellationToken* cancel,
                       const std::function<bool(const QString&, const QStringList&)>& directoryReady,
                       const std::function<void(bool)>& onEntry = {},
-                      bool deferComicArchives = false)
+                      bool deferComicArchives = false,
+                      const std::function<bool(const QString&)>& admitArchive = {},
+                      const std::function<void(const QString&)>& onDirectory = {})
 {
     struct Scope { QString path; int depth; };
     QList<Scope> pending{{root, 0}};
@@ -69,6 +72,7 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
             continue;
         }
 
+        if (onDirectory) onDirectory(scope.path);
         QStringList media;
         QStringList children;
         std::error_code error;
@@ -92,7 +96,8 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                 children.append(path);
             const auto kind = entry.isFile() ? VaultKit::kindForFile(path) : VaultKit::MediaKind::Unknown;
             const bool recognized = kind != VaultKit::MediaKind::Unknown
-                && (!deferComicArchives || !VaultScanner::deferredComicArchive(path));
+                && (!deferComicArchives || !VaultScanner::deferredComicArchive(path)
+                    || (admitArchive && admitArchive(path)));
             if (recognized) media.append(path);
             if (onEntry) onEntry(recognized);
         }
@@ -134,6 +139,39 @@ QMap<QString, QString> applicableKindOverrides(QMap<QString, QString> overrides,
 }
 
 std::atomic<bool> g_storageAccessDenied{false};
+
+void reviewNumberedManga(QStringList& files, const QMap<QString, QString>& overrides,
+                         QVariantList* candidates)
+{
+    QMap<QString, QVariantMap> groups;
+    QMap<QString, QStringList> numbers;
+    files.removeIf([&](const QString& path) {
+        if (!VaultScanner::deferredComicArchive(path))
+            return false;
+        const QString key = VaultScanner::numberedMangaKey(path);
+        if (key.isEmpty())
+            return true;
+        if (overrides.value(key) == QLatin1String("manga"))
+            return false;
+        if (candidates) {
+            const auto units = VaultInterpretation::readingUnits(path);
+            auto& group = groups[key];
+            if (group.isEmpty()) {
+                group = {{QStringLiteral("key"), key}, {QStringLiteral("title"), units.title},
+                         {QStringLiteral("folder"), QFileInfo(path).path()},
+                         {QStringLiteral("example"), QFileInfo(path).fileName()}};
+            }
+            numbers[key].append(units.issue);
+        }
+        return true;
+    });
+    if (candidates) {
+        for (auto it = groups.begin(); it != groups.end(); ++it) {
+            it->insert(QStringLiteral("numbers"), numbers.value(it.key()));
+            candidates->append(*it);
+        }
+    }
+}
 bool genericFilmTitle(const QString& title)
 {
     static const QRegularExpression generic(QStringLiteral(
@@ -149,18 +187,33 @@ bool VaultScanner::comicArchive(const QString& path, const QString& indexedKind)
     return indexedKind == QLatin1String("comic") || VaultKit::kindForFile(path) == VaultKit::MediaKind::Comic;
 }
 
-bool VaultScanner::mangaChapterArchive(const QString& path)
+QString VaultScanner::numberedMangaKey(const QString& path)
+{
+    if (!comicArchive(path)) return {};
+    const auto units = VaultInterpretation::readingUnits(path);
+    if (!units.inferredIssue || units.title.isEmpty()) return {};
+    const auto parent = VaultLocation::normalize(QFileInfo(path).path());
+    const auto stem = units.title.simplified().toCaseFolded();
+    const auto evidence = QStringList{parent, stem, units.looseIssueQualifier}.join(QChar(u'\n'));
+    return QStringLiteral("manga::") + QString::fromLatin1(
+        QCryptographicHash::hash(evidence.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+bool VaultScanner::mangaChapterArchive(const QString& path, const QString& groupKey)
 {
     if (!comicArchive(path))
         return false;
+    if (groupKey.startsWith(QLatin1String("manga::")))
+        return !numberedMangaKey(path).isEmpty();
     const auto units = VaultInterpretation::readingUnits(path);
     // Chapter releases are distinguishable from issue archives by an explicit chapter marker.
     return !units.chapter.isEmpty() && units.issue.isEmpty();
 }
 
-bool VaultScanner::deferredComicArchive(const QString& path, const QString& indexedKind)
+bool VaultScanner::deferredComicArchive(const QString& path, const QString& indexedKind,
+                                       const QString& groupKey)
 {
-    return comicArchive(path, indexedKind) && !mangaChapterArchive(path);
+    return comicArchive(path, indexedKind) && !mangaChapterArchive(path, groupKey);
 }
 
 QString VaultScanner::volumeIdentity(const QString& path)
@@ -218,7 +271,12 @@ void VaultScanner::reportActivity(bool publishing)
     const bool processing = phase != QLatin1String("discovering");
     const int done = processing ? m_activity->processed.load() : discovered;
     emit scanActivity(root, done, processing ? discovered : 0, phase);
-    emit progress(root, done, processing ? discovered : 0, QString());
+    QString folder;
+    {
+        const QMutexLocker lock(&m_activity->folderLock);
+        folder = m_activity->folder;
+    }
+    emit progress(root, m_activity->folderDone.load(), m_activity->folderTotal.load(), folder);
 }
 
 void VaultScanner::setApplySuspended(bool on)
@@ -330,7 +388,7 @@ VaultScanner::RawResult VaultScanner::buildScan(
     const QMap<QString, QString>& kindOverrides,
     const std::function<void(int, int, const QString&)>& onProgress,
     const VaultLocation::PersonalPaths& personal,
-    const std::function<void(bool, int)>& onWork, bool deferComicArchives)
+    const std::function<void(bool, int)>& onWork, bool deferComicArchives, QVariantList* mangaCandidates)
 {
     RawResult r;
     r.root = root;
@@ -375,18 +433,23 @@ VaultScanner::RawResult VaultScanner::buildScan(
         groups = VaultKit::groupByFirstLevelSubdir({root}, VaultKit::allMediaFilters(), c, needles, onProgress, personal, onEntry);
         if (deferComicArchives) {
             for (auto& paths : groups)
-                paths.removeIf([](const QString& path) { return deferredComicArchive(path); });
+                reviewNumberedManga(paths, kindOverrides, mangaCandidates);
         }
     } else {
         r.complete = visitDirectories(root, r.volume, needles, personal, c,
-            [&](const QString& directory, const QStringList& files) {
+            [&](const QString& directory, QStringList files) {
+                if (deferComicArchives)
+                    reviewNumberedManga(files, kindOverrides, mangaCandidates);
                 if (files.isEmpty()) return true;
                 const QString relative = QDir(root).relativeFilePath(directory);
                 const QString key = relative == QLatin1String(".") ? root + QStringLiteral("::LOOSE")
                     : QDir(root).filePath(relative.section(QLatin1Char('/'), 0, 0));
                 groups[key].append(files);
                 return true;
-            }, onEntry, deferComicArchives);
+            }, onEntry, deferComicArchives, [&](const QString& path) {
+                const auto key = numberedMangaKey(path);
+                return !key.isEmpty() && (mangaCandidates || kindOverrides.value(key) == QLatin1String("manga"));
+            });
     }
     if (onWork) onWork(true, 0);
     return buildRows(std::move(r), std::move(groups), c,
@@ -420,7 +483,8 @@ VaultScanner::RawResult VaultScanner::buildRows(
     for (auto override = kindOverrides.constBegin(); override != kindOverrides.constEnd(); ++override) {
         if (override.key().startsWith(QLatin1String("comic::")))
             comicOverrides.insert(override.key().mid(7), override.value());
-        else physicalOverrides.insert(override.key(), override.value());
+        else if (!override.key().startsWith(QLatin1String("manga::")))
+            physicalOverrides.insert(override.key(), override.value());
     }
     for (auto group = groups.constBegin(); group != groups.constEnd(); ++group) {
         for (const QString& file : group.value()) {
@@ -591,8 +655,18 @@ VaultScanner::RawResult VaultScanner::buildRows(
             row.format = fi.suffix().toLower();
             assignVideoGroup(row, loose, mixedByParent.value(fi.absolutePath()), videosByParent.value(fi.absolutePath()));
             assignBookGroup(row);
-            if (row.kind == QLatin1String("comic") && (fileOverride || !comicScope.isEmpty() || !ov.isEmpty()))
-                preserveComicPaths.insert(row.path);
+            if (row.kind == QLatin1String("comic")) {
+                const auto mangaKey = numberedMangaKey(row.path);
+                if (!mangaKey.isEmpty() && kindOverrides.value(mangaKey) == QLatin1String("manga")) {
+                    row.groupKey = mangaKey;
+                    row.groupTitle = VaultInterpretation::readingUnits(row.path).title;
+                    row.subtreePath = fi.path();
+                    row.subfolder.clear();
+                    preserveComicPaths.insert(row.path);
+                } else if (fileOverride || !comicScope.isEmpty() || !ov.isEmpty()) {
+                    preserveComicPaths.insert(row.path);
+                }
+            }
             r.rows.append(row);
             if (onWork) onWork(true, r.rows.size());
         }
@@ -774,7 +848,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                                     const QList<VaultIndex::FileRow>& extraRows,
                                     const VaultLocation::PersonalPaths& personal,
                                     const QStringList& requestedRoots,
-                                    const QString& syntheticRoot)
+                                    const QString& syntheticRoot, const QString& mangaReviewRoot)
 {
     QStringList targets = requestedRoots.isEmpty() ? confirmedRoots : m_progressiveRoots + requestedRoots;
     targets.removeDuplicates();
@@ -834,7 +908,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         for (qsizetype i = 0; i < rows.size(); ++i) {
             auto& row = rows[i];
             const auto prior = priorPaths.constFind(VaultLocation::normalize(row.path));
-            if (deferComicArchives && prior != priorPaths.cend() && deferredComicArchive(prior->path, prior->kind)) {
+            if (deferComicArchives && prior != priorPaths.cend()
+                && deferredComicArchive(prior->path, prior->kind, prior->groupKey)
+                && deferredComicArchive(row.path, row.kind, row.groupKey)) {
                 row.id.clear();
             } else if (!unverifiedRoot.isEmpty() && prior != priorPaths.cend() && !prior->unverifiedAddition) {
                 row.id.clear(); // pre-existing legacy rows stay intact until a verified bind
@@ -906,10 +982,10 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         return true;
     };
 
-    struct Outcome { bool scanned = false; bool incomplete = false; };
+    struct Outcome { bool scanned = false; bool incomplete = false; QVariantList mangaCandidates; };
     auto* watcher = new QFutureWatcher<Outcome>(this);
     connect(watcher, &QFutureWatcher<Outcome>::finished, this,
-        [this, watcher, generation, cancel, job] {
+        [this, watcher, generation, cancel, job, mangaReviewRoot] {
             const auto outcome = watcher->result();
             watcher->deleteLater();
             if (generation != m_generation) return;
@@ -919,14 +995,18 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             m_scanning = false;
             const bool cancelled = cancel->isCancelled();
             const bool published = !cancelled && !job->failed && !outcome.incomplete;
-            if (published) emit indexPublished(QString(), m_index->itemCount());
+            if (published) {
+                emit indexPublished(QString(), m_index->itemCount());
+                if (!outcome.mangaCandidates.isEmpty())
+                    emit mangaCandidatesFound(mangaReviewRoot, outcome.mangaCandidates);
+            }
             emit publicationFinished(published, cancelled, outcome.scanned);
         });
 
     watcher->setFuture(QtConcurrent::run(&m_scanPool,
         [this, confirmedRoots, targets, requestedRoots, scanIgnore, generation, cancel, kindOverrides,
          personal, activity, extraRows, previous, priorPaths, syntheticRoot, send, publishRows,
-         deferComicArchives] {
+         deferComicArchives, mangaReviewRoot] {
             const auto needles = VaultKit::sanitizeIgnoreNeedles(scanIgnore);
             const auto scanOverrides = applicableKindOverrides(kindOverrides, deferComicArchives);
             QSet<QString> syntheticPaths;
@@ -938,14 +1018,15 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                               const QString& unverifiedRoot = {},
                               const QString& checkedRoot = {}, const QString& checkedVolume = {}) {
                 for (qsizetype first = 0; first < rows.size(); first += scanBatchSize) {
-                    activity->processed += qMin(scanBatchSize, rows.size() - first);
+                    const auto count = qMin(scanBatchSize, rows.size() - first);
                     if (!send([publishRows, verifiedMissing, unverifiedRoot, checkedRoot, checkedVolume,
-                               batch = rows.sliced(first, qMin(scanBatchSize, rows.size() - first))] {
+                               batch = rows.sliced(first, count)] {
                         // The batch may have waited through an immersive session.
                         if (!checkedVolume.isEmpty() && volumeIdentity(checkedRoot) != checkedVolume)
                             return false;
                         return publishRows(batch, verifiedMissing, unverifiedRoot);
                     })) return false;
+                    activity->processed += count;
                 }
                 return true;
             };
@@ -970,6 +1051,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 activity->processing = false;
                 auto scopePolicy = personal;
                 const QString normalized = VaultLocation::normalize(root);
+                auto* mangaCandidates = !mangaReviewRoot.isEmpty()
+                    && normalized == VaultLocation::normalize(mangaReviewRoot) ? &outcome.mangaCandidates : nullptr;
                 for (const QString& other : confirmedRoots) {
                     const QString nested = VaultLocation::normalize(other);
                     if (nested != normalized && VaultLocation::containsPath(normalized, nested))
@@ -1012,26 +1095,29 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 if (!volume.isEmpty()) {
                     for (const auto& old : previous) {
                         if (old.rootPath == root && !scopePolicy.excludes(old.path)
-                            && (!deferComicArchives || !deferredComicArchive(old.path, old.kind))
+                            && (!deferComicArchives || !deferredComicArchive(old.path, old.kind, old.groupKey))
                             && !VaultKit::pathHitsNeedle(old.path, needles))
                             possibleMoves[signature(old.size, old.mtimeMs)].append(old);
                     }
                 }
-                auto publishDirectory = [&](const QString& path, const QStringList& files) {
-                    activity->discovered += files.size();
+                auto publishDirectory = [&](const QString& path, QStringList files) {
+                    if (deferComicArchives)
+                        reviewNumberedManga(files, scanOverrides, mangaCandidates);
+                    activity->folderTotal = files.size();
                     activity->processing = true;
                     if (files.isEmpty()) return true;
                     RawResult result;
                     result.root = root;
                     result.generation = generation;
                     const QString scope = path == root ? root + QStringLiteral("::LOOSE") : path;
-                    auto classified = buildRows(std::move(result), {{scope, files}}, cancel.get(), scanOverrides, {});
+                    auto classified = buildRows(std::move(result), {{scope, files}}, cancel.get(), scanOverrides,
+                        [activity](bool, int done) { activity->folderDone = done; });
                     if (classified.cancelled) return false;
                     for (const auto& file : files) seen.insert(VaultLocation::normalize(file));
                     classified.rows.removeIf([&](const VaultIndex::FileRow& row) {
                         const QString filePath = VaultLocation::normalize(row.path);
                         if (syntheticPaths.contains(filePath)) return true;
-                        if (deferComicArchives && deferredComicArchive(row.path, row.kind)) return true;
+                        if (deferComicArchives && deferredComicArchive(row.path, row.kind, row.groupKey)) return true;
                         if (priorPaths.contains(filePath)) return false;
                         const auto possible = possibleMoves.constFind(signature(row.size, row.mtimeMs));
                         if (possible == possibleMoves.cend()) return false;
@@ -1056,9 +1142,11 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 };
                 if (contentUri) {
                     const auto result = buildScan(root, scanIgnore, generation, cancel, kindOverrides,
-                                                  {}, scopePolicy, {}, deferComicArchives);
+                                                  {}, scopePolicy, {}, deferComicArchives, mangaCandidates);
                     if (!result.cancelled && result.scanned) {
                         activity->discovered += result.rows.size();
+                        activity->folderTotal = result.rows.size();
+                        activity->folderDone = result.rows.size();
                         activity->processing = true;
                         if (!commit(result.rows, {}, root)) return outcome;
                         outcome.scanned = true;
@@ -1066,7 +1154,17 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     continue; // a document provider cannot prove a same-volume absence
                 }
                 const bool complete = visitDirectories(root, volume, needles, scopePolicy,
-                                                       cancel.get(), publishDirectory, {}, deferComicArchives);
+                    cancel.get(), publishDirectory, [activity](bool) { ++activity->discovered; },
+                    deferComicArchives, [&](const QString& path) {
+                        const auto key = numberedMangaKey(path);
+                        return !key.isEmpty() && (mangaCandidates || scanOverrides.value(key) == QLatin1String("manga"));
+                    }, [activity](const QString& folder) {
+                        const QMutexLocker lock(&activity->folderLock);
+                        activity->folder = folder;
+                        activity->folderDone = 0;
+                        activity->folderTotal = 0;
+                        activity->processing = false;
+                    });
                 if (cancel->isCancelled()) break;
                 if (!complete || (!volume.isEmpty() && volumeIdentity(root) != volume)) {
                     outcome.incomplete = true;
@@ -1084,7 +1182,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         || VaultKit::ownerRootForPath(confirmedRoots, old.path) != root) continue;
                     if (scopePolicy.excludes(old.path) || VaultKit::pathHitsNeedle(old.path, needles)) {
                         excluded.append(old);
-                    } else if ((!deferComicArchives || !deferredComicArchive(old.path, old.kind))
+                    } else if ((!deferComicArchives || !deferredComicArchive(old.path, old.kind, old.groupKey))
                                && !seen.contains(VaultLocation::normalize(old.path))
                                && confirmedAbsent(old.path)) {
                         missing.append(old);

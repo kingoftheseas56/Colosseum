@@ -25,6 +25,9 @@ TestCase {
             property bool scanCanCancel: false
             property string scanPhase: "discovering"
             property int scanDone: 0
+            property string scanFolder: ""
+            property int scanFolderDone: 0
+            property int scanFolderTotal: 0
             property int cancelCalls: 0
             property string scanningRoot: "/private/stories"
             property var reads: ({})
@@ -132,6 +135,26 @@ TestCase {
         library.reads = ({}); service.reads = 0
     }
     function noLibraryReads() { compare(Object.keys(library.reads).length,0); compare(service.reads,0) }
+    function test_reportsCurrentFolderAndEstimatesKnownWork() {
+        library.scanning = true
+        library.scanFolder = "/fixture/Dragon Ball"
+        library.scanDone = 12
+        compare(adapter.indexingFolder, "/fixture/Dragon Ball")
+        compare(adapter.indexingStatus, "Finding files · 12 checked")
+        compare(adapter.indexingEstimate, "")
+
+        library.scanFolderTotal = 100
+        library.scanFolderDone = 25
+        adapter.stageSeconds = 10
+        compare(adapter.indexingStatus, "Indexing current folder · 25 of 100 files")
+        verify(adapter.indexingEstimate.includes("30"))
+
+        library.scanFolder = "/fixture/Another series"
+        library.scanFolderDone = 0
+        library.scanFolderTotal = 0
+        compare(adapter.indexingEstimate, "")
+        noLibraryReads()
+    }
     function test_audiobookArtFollowsCatalogueCacheWithoutRescanning() {
         const catalog = createTemporaryObject(audiobookCatalogComponent, suite)
         adapter.audiobookCatalog = catalog

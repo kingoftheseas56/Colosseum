@@ -71,6 +71,7 @@ public:
     // All overrides as {normSubtreePath → kind} — snapshot once on the GUI thread and
     // hand to the off-thread census so a confirm shelves by the user's chip choices.
     Q_INVOKABLE QVariantMap kindOverrides() const;
+    bool approveMangaSeries(const QStringList& series);
 
     // ── scanIgnore needles ──
     Q_INVOKABLE QStringList scanIgnore() const;

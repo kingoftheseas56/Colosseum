@@ -18,13 +18,13 @@ ProgressBar {
         clip: true
         Rectangle {
             id: segment
-            width: Math.max(8, track.width * 0.35)
+            width: progress.indeterminate ? Math.max(8, track.width * 0.35) : track.width * progress.position
             height: track.height
             radius: height / 2
             color: theme.gold
-            x: -width
+            x: progress.indeterminate ? -width : 0
             NumberAnimation on x {
-                running: progress.visible
+                running: progress.visible && progress.indeterminate
                 from: -segment.width
                 to: track.width
                 duration: 1500

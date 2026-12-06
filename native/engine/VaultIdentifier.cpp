@@ -896,7 +896,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
                 candidates.insert(key, hit);
                 if (norm == normalizedTitle) originalHits.insert(key);
             };
-            if (m_comics) {
+            if (m_comics && !groupKey.startsWith(QLatin1String("manga::"))) {
                 for (const QVariant& value : m_comics->exactMatches(query))
                     appendCandidate(QStringLiteral("comics:"), QStringLiteral("gcdId"), value.toMap());
                 progress.observe(QStringLiteral("comics:"), m_comics->exactMatchesState(query));

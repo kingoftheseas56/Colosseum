@@ -328,7 +328,28 @@ QVariantMap VaultConfig::kindOverrides() const
 {
     // Keys are already normalized (setKind stores norm(subtreePath)); the census
     // normalizes its subtree the same way before lookup.
-    return m_doc.value(QStringLiteral("kinds")).toObject().toVariantMap();
+    auto overrides = m_doc.value(QStringLiteral("kinds")).toObject().toVariantMap();
+    const auto manga = m_doc.value(QStringLiteral("mangaSeries")).toObject();
+    for (auto it = manga.constBegin(); it != manga.constEnd(); ++it)
+        if (it.key().startsWith(QLatin1String("manga::")) && it.value().toBool())
+            overrides.insert(it.key(), QStringLiteral("manga"));
+    return overrides;
+}
+
+bool VaultConfig::approveMangaSeries(const QStringList& series)
+{
+    auto approved = m_doc.value(QStringLiteral("mangaSeries")).toObject();
+    for (const auto& key : series)
+        if (key.startsWith(QLatin1String("manga::")))
+            approved.insert(key, true);
+    auto updated = m_doc;
+    updated.insert(QStringLiteral("mangaSeries"), approved);
+    if (!VaultStoreIo::save(m_dir, QStringLiteral("config.json"), updated))
+        return false;
+    m_doc = std::move(updated);
+    ++m_revision;
+    emit changed();
+    return true;
 }
 
 QString VaultConfig::extrasParent(const QString& fileId) const

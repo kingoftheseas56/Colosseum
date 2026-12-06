@@ -19,6 +19,7 @@
 #include <memory>
 #include <functional>
 #include <QHash>
+#include <QMap>
 #include <QPointer>
 #include <QSet>
 #include <QString>
@@ -51,6 +52,10 @@ class VaultLibrary : public QObject {
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
     Q_PROPERTY(QString scanPhase READ scanPhase NOTIFY scanProgressChanged)
+    Q_PROPERTY(QString scanFolder READ scanFolder NOTIFY scanProgressChanged)
+    Q_PROPERTY(int scanFolderDone READ scanFolderDone NOTIFY scanProgressChanged)
+    Q_PROPERTY(int scanFolderTotal READ scanFolderTotal NOTIFY scanProgressChanged)
+    Q_PROPERTY(QVariantList mangaReview READ mangaReview NOTIFY mangaReviewChanged)
     Q_PROPERTY(QVariantMap folderSelection READ folderSelection NOTIFY folderSelectionChanged)
     // ── confirmation card ──
     Q_PROPERTY(QVariantList candidate READ candidate NOTIFY candidateChanged)
@@ -101,6 +106,16 @@ public:
     void setDownloadsRoot(VaultDownloadsRoot* root, const QString& path);
 
     QString scanningRoot() const { return m_scanningRoot; }
+    QString scanFolder() const { return m_scanFolder; }
+    int scanFolderDone() const { return m_scanFolderDone; }
+    int scanFolderTotal() const { return m_scanFolderTotal; }
+    QVariantList mangaReview() const { return m_mangaReview; }
+    void setImportMangaCatalogue(std::function<void(const QString&, const QString&)> lookup)
+    { m_importMangaCatalogue = std::move(lookup); }
+    void finishImportMangaCatalogue(const QString& request, const QVariantList& chapters);
+    Q_INVOKABLE void confirmMangaReview(const QStringList& selected);
+    Q_INVOKABLE QVariantList importedMangaCatalogue(const QString& key) const
+    { return m_importedMangaCatalogues.value(key); }
     int scanDone() const { return m_scanDone; }
     int scanTotal() const { return m_scanTotal; }
     QString scanPhase() const { return m_scanPhase; }
@@ -346,6 +361,7 @@ signals:
     void folderSelectionChanged();
     void firstFolderIndexingChanged();
     void indexingCancelled();
+    void mangaReviewChanged();
     void personalPathsChanging();
     void shelfArtworkDemand(const QStringList& groupKeys);
     void personalPathsChanged();
@@ -390,7 +406,11 @@ private:
     // downloads root (when present + not hidden). Shared by confirmRoot,
     // offerUnconfirmedRoots, and removeDownloadsRoot so every publish path folds
     // the synthetic rows in consistently.
-    void publishAllConfirmed(const QStringList& requestedRoots = {}, const QString& importRoot = {});
+    void publishAllConfirmed(const QStringList& requestedRoots = {}, const QString& importRoot = {},
+                             bool findManga = true);
+    void scanFolderProgress(int done, int total, const QString& folder);
+    void matchImportManga();
+    void clearMangaImport();
     void applyImportDuplicateChoice();
     void finishDuplicateImportIfDone();
     // Slice 18 — add the synthetic downloads root to config (idempotent) when
@@ -432,6 +452,7 @@ private:
     bool m_watcherScanning = false;
     bool m_firstFolderIndexing = false;
     bool m_publishAfterPolicy = false;
+    bool m_findMangaAfterPolicy = true;
     QString m_duplicateImportRoot;
     QSet<QString> m_importCopies;
     QSet<QString> m_checkedImportCopies;
@@ -440,7 +461,20 @@ private:
     std::function<bool(const QString&, const QString&)> m_importCopyProgressGuard;
     bool m_checkingImportDuplicates = false;
     QString m_scanningRoot;
+    QString m_scanFolder;
+    int m_scanFolderDone = 0;
+    int m_scanFolderTotal = 0;
     QString m_scanPhase;
+    QString m_mangaImportRoot;
+    QVariantList m_mangaReview;
+    QMap<QString, QVariantList> m_mangaLookups;
+    QHash<QString, QVariantList> m_mangaRequests;
+    QHash<QString, QVariantList> m_importedMangaCatalogues;
+    QStringList m_approvedManga;
+    std::function<void(const QString&, const QString&)> m_importMangaCatalogue;
+    int m_mangaLookupTotal = 0;
+    int m_mangaLookupsDone = 0;
+    quint64 m_mangaRequestSequence = 0;
     struct FolderCursor;
     std::shared_ptr<FolderCursor> m_folderCursor;
     QString m_selectionRoot;

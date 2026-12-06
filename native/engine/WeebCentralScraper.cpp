@@ -43,7 +43,9 @@ void WeebCentralScraper::search(const QString& query, int /*limit*/)
     q.addQueryItem("display_mode", "Full Display");
     url.setQuery(q);
 
-    auto* reply = m_nam->get(makeRequest(url, true));
+    auto request = makeRequest(url, true);
+    request.setTransferTimeout(8'000);
+    auto* reply = m_nam->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
@@ -201,7 +203,9 @@ void WeebCentralScraper::fetchChapters(const QString& seriesId)
 {
     QUrl url(BASE + "/series/" + seriesId + "/full-chapter-list");
 
-    auto* reply = m_nam->get(makeRequest(url));
+    auto request = makeRequest(url);
+    request.setTransferTimeout(8'000);
+    auto* reply = m_nam->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
