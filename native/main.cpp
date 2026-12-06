@@ -133,6 +133,7 @@
 #include "engine/VaultIndex.h"
 #include "engine/VaultConfig.h"
 #include "engine/VaultIdentity.h"
+#include "engine/VaultKit.h"
 #include "engine/VaultScanner.h"
 #include "engine/VaultLibrary.h"
 #include "engine/VaultIdentifier.h"
@@ -2165,6 +2166,36 @@ int main(int argc, char *argv[]) {
 #endif
     auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
     auto *accountRuntime = new AccountRuntime(&backendServices);
+    auto *vaultProfileStores = accountRuntime->profileStores();
+    QObject::connect(vaultProfileStores, &ProfileStoreRuntime::storesAboutToChange,
+                     vaultLibrary, &VaultLibrary::cancelDuplicateImport);
+    vaultLibrary->setImportCopyProgressGuard([vaultProfileStores](const QString& id, const QString& path) {
+        const auto* progress = vaultProfileStores->progressStore();
+        const auto& profile = vaultProfileStores->activeProfile();
+        if (!progress || !progress->healthy() || profile.kind() == ProfilePaths::Kind::Sealed)
+            return false;
+        for (const auto& kind : {QStringLiteral("video"), QStringLiteral("book"), QStringLiteral("comic"),
+                                 QStringLiteral("manga"), QStringLiteral("audiobook"), QStringLiteral("music")}) {
+            if (!progress->get(kind, id).isEmpty())
+                return false;
+        }
+        if (progress->watchedMark(id) != 0
+            || !progress->get(QStringLiteral("audiobook"), QStringLiteral("vault-audiobook:") + id).isEmpty())
+            return false;
+        if (VaultKit::kindForFile(path) != VaultKit::MediaKind::Book)
+            return true;
+
+        const auto bookKey = BookStores::keyFor(path);
+        BookStores::ScopedStore activeReader;
+        if (profile.kind() != ProfilePaths::Kind::LegacyLocal)
+            activeReader.useProfileRoot(profile.profileRoot());
+        for (const auto& name : {QStringLiteral("progress.json"), QStringLiteral("bookmarks.json"),
+                                 QStringLiteral("annotations.json")}) {
+            if (activeReader.readStore(name).contains(bookKey) || BookStores::readStore(name).contains(bookKey))
+                return false;
+        }
+        return true;
+    });
 #ifdef COLOSSEUM_RATINGS_REVIEWS_TESTING
     std::unique_ptr<ProfilePreferencesStore> ratingsReviewsFixturePreferences;
     std::unique_ptr<RatingsReviewsTaggedFixtureAdapter> ratingsReviewsFixtureA;

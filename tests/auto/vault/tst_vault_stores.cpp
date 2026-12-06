@@ -61,6 +61,8 @@ private slots:
     void identity_changed_content_asks_and_remembers_same_media();
     void identity_changed_content_tolerance_boundary_is_material();
     void identity_copy_asks_and_remembers_separate_state();
+    void verified_import_copy_respects_safety_checks_data();
+    void verified_import_copy_respects_safety_checks();
     void reader2_book_state_migrates_with_identity_alias();
     void reader2_destination_collision_preserves_existing_state();
 
@@ -498,6 +500,72 @@ void tst_vault_stores::identity_copy_asks_and_remembers_separate_state()
         const auto afterReload = reloaded.reconcile({{oldPath, 100, 5}, {copyPath, 100, 5}});
         QCOMPARE(afterReload.ceremonies.size(), 0);
     }
+}
+
+void tst_vault_stores::verified_import_copy_respects_safety_checks_data()
+{
+    QTest::addColumn<QByteArray>("copyBytes");
+    QTest::addColumn<bool>("share");
+    QTest::addColumn<bool>("canShare");
+    QTest::addColumn<bool>("cancelled");
+    QTest::addColumn<bool>("modified");
+    QTest::addColumn<bool>("applied");
+
+    QTest::newRow("identical") << QByteArray("book") << true << true << false << false << true;
+    QTest::newRow("same-size-unrelated") << QByteArray("news") << true << true << false << false << false;
+    QTest::newRow("saved-progress") << QByteArray("book") << true << false << false << false << false;
+    QTest::newRow("cancelled") << QByteArray("book") << true << true << true << false << false;
+    QTest::newRow("changed-after-verification") << QByteArray("book") << true << true << false << true << false;
+    QTest::newRow("keep-separate") << QByteArray("news") << false << false << false << false << true;
+}
+
+void tst_vault_stores::verified_import_copy_respects_safety_checks()
+{
+    QFETCH(QByteArray, copyBytes);
+    QFETCH(bool, share);
+    QFETCH(bool, canShare);
+    QFETCH(bool, cancelled);
+    QFETCH(bool, modified);
+    QFETCH(bool, applied);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto modifiedAt = QDateTime::fromMSecsSinceEpoch(1700000000000LL);
+    const auto seed = [&](const QString& path, const QByteArray& contents) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size()
+            && file.flush() && file.setFileTime(modifiedAt, QFileDevice::FileModificationTime);
+    };
+
+    const auto originalPath = dir.filePath(QStringLiteral("original.epub"));
+    const auto copyPath = dir.filePath(QStringLiteral("copy.epub"));
+    QVERIFY(seed(originalPath, QByteArray("book")));
+    QVERIFY(seed(copyPath, copyBytes));
+
+    VaultIdentity registry(dir.path());
+    const auto originalId = registry.idForFile(originalPath, 4, modifiedAt.toMSecsSinceEpoch());
+    const auto first = registry.observeFiles({{copyPath, 4, modifiedAt.toMSecsSinceEpoch()}}).first();
+    QVERIFY(first.value(QStringLiteral("newImportCopy")).toBool());
+    const auto relationship = first.value(QStringLiteral("relationship")).toString();
+    const auto pending = registry.pendingImportCopy(relationship);
+    QVERIFY(pending.has_value());
+    const auto again = registry.observeFile(copyPath, 4, modifiedAt.toMSecsSinceEpoch());
+    QVERIFY(!again.value(QStringLiteral("newImportCopy")).toBool());
+
+    const std::atomic_bool cancellation(cancelled);
+    QList<VaultIdentity::ImportCopy> verified;
+    if (VaultIdentity::verifyImportCopy(*pending, share, cancellation))
+        verified.append(*pending);
+    if (modified)
+        QVERIFY(seed(copyPath, QByteArray("changed")));
+    const auto choice = share ? QStringLiteral("use-existing-state") : QStringLiteral("separate-copy");
+    const auto resolved = registry.decideVerifiedImportCopies(verified, choice,
+                                                               [canShare](const auto&) { return canShare; });
+    QCOMPARE(resolved.contains(relationship), applied);
+    QCOMPARE(registry.pendingImportCopy(relationship).has_value(), !applied);
+
+    VaultIdentity reopened(dir.path());
+    QCOMPARE(reopened.resolve(pending->copyId), applied && share ? originalId : pending->copyId);
 }
 
 void tst_vault_stores::reader2_book_state_migrates_with_identity_alias()

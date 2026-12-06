@@ -21,10 +21,44 @@ TestCase {
         }
     }
 
+    Component {
+        id: admissionComponent
+        Colosseum.VaultFolderAdmission {
+            anchors.fill: parent
+            property alias testOwner: owner
+            library: QtObject {
+                id: owner
+                property var identityCeremonies: [{
+                    relationship: "fresh-copy", type: "likely-copy", canApplyToRemaining: true
+                }]
+                property bool checkingImportDuplicates: false
+                property string chosenRelationship
+                property string batchChoice
+                property int cancelled: 0
+
+                function decideImportDuplicates(relationship, choice) {
+                    chosenRelationship = relationship
+                    batchChoice = choice
+                    checkingImportDuplicates = true
+                }
+                function cancelDuplicateImport() {
+                    cancelled++
+                    checkingImportDuplicates = false
+                }
+            }
+        }
+    }
+
     SignalSpy {
         id: choiceSpy
         target: dialog
         signalName: "choiceMade"
+    }
+
+    SignalSpy {
+        id: batchSpy
+        target: dialog
+        signalName: "applyToRemainingRequested"
     }
 
     function initTestCase() {
@@ -34,7 +68,7 @@ TestCase {
 
     function cleanup() {
         if (dialog) dialog.close()
-        choiceSpy.clear();pendingOwner=null;cancellations=0
+        choiceSpy.clear();batchSpy.clear();pendingOwner=null;cancellations=0
     }
 
     function openPending(type) {
@@ -74,6 +108,60 @@ TestCase {
         compare(choiceSpy.count, 1)
         compare(choiceSpy.signalArguments[0][0], "changed|old|path")
         compare(choiceSpy.signalArguments[0][1], "same-media")
+    }
+
+    function test_folder_admission_batches_and_can_cancel() {
+        const admission = createTemporaryObject(admissionComponent, test)
+        verify(admission)
+        const prompt = findChild(admission, "vaultIdentityCeremonyDialog")
+        verify(prompt)
+        tryCompare(prompt, "opened", true)
+        const checkbox = findChild(prompt.contentItem, "vaultApplyToRemaining")
+        verify(checkbox.visible)
+        wait(0)
+        mouseClick(checkbox, checkbox.width / 2, checkbox.height / 2)
+        verify(checkbox.checked)
+        prompt.choose("use-existing-state")
+        compare(admission.testOwner.chosenRelationship, "fresh-copy")
+        compare(admission.testOwner.batchChoice, "use-existing-state")
+        verify(admission.testOwner.checkingImportDuplicates)
+        const checking = findChild(admission, "vaultCheckingDuplicates")
+        verify(checking)
+        tryCompare(checking, "opened", true)
+        verify(admission.handleBack())
+        compare(admission.testOwner.cancelled, 1)
+        tryCompare(checking, "opened", false)
+        verify(!prompt.visible)
+    }
+
+    function test_apply_to_remaining_is_opt_in_and_copy_only() {
+        openPending("changed-content")
+        dialog.ceremony = {relationship: "changed", type: "changed-content", canApplyToRemaining: true}
+        const checkbox = findChild(dialog.contentItem, "vaultApplyToRemaining")
+        verify(checkbox !== null)
+        verify(!checkbox.visible)
+
+        dialog.ceremony = {relationship: "copy", type: "likely-copy", canApplyToRemaining: true}
+        verify(checkbox.visible)
+        verify(!checkbox.checked)
+        wait(0)
+        keyClick(Qt.Key_Tab)
+        keyClick(Qt.Key_Tab)
+        verify(checkbox.activeFocus)
+        keyClick(Qt.Key_Space)
+        verify(checkbox.checked)
+        dialog.choose("separate-copy")
+        compare(batchSpy.count, 1)
+        compare(batchSpy.signalArguments[0][0], "copy")
+        compare(batchSpy.signalArguments[0][1], "separate-copy")
+        compare(choiceSpy.count, 0)
+
+        dialog.openCeremony({relationship: "other", type: "likely-copy", canApplyToRemaining: true})
+        tryCompare(dialog, "opened", true)
+        verify(!checkbox.checked)
+        dialog.choose("use-existing-state")
+        compare(batchSpy.count, 1)
+        compare(choiceSpy.count, 1)
     }
 
     function test_likely_copy_dialog_renders_and_emits() {

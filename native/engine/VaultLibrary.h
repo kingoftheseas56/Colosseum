@@ -15,6 +15,7 @@
 #include "VaultLocation.h"
 
 #include <QObject>
+#include <atomic>
 #include <memory>
 #include <functional>
 #include <QHash>
@@ -62,6 +63,7 @@ class VaultLibrary : public QObject {
     Q_PROPERTY(int arrivalTick READ arrivalTick NOTIFY liveArrival)
     Q_PROPERTY(bool immersive READ immersive WRITE setImmersive NOTIFY immersiveChanged)
     Q_PROPERTY(QVariantList identityCeremonies READ identityCeremonies NOTIFY identityCeremoniesChanged)
+    Q_PROPERTY(bool checkingImportDuplicates READ checkingImportDuplicates NOTIFY identityCeremoniesChanged)
 
 public:
     // `cacheDir` (browse-artwork execution plan, Slice 3 part 2) is the SAME VaultStoreIo-managed
@@ -256,6 +258,13 @@ public:
                                     const QString& coverUrl);
     Q_INVOKABLE QVariantList identityCeremonies() const;
     Q_INVOKABLE bool decideIdentityCeremony(const QString& relationship, const QString& choice);
+    Q_INVOKABLE void decideImportDuplicates(const QString& relationship, const QString& choice);
+    Q_INVOKABLE void cancelDuplicateImport();
+    bool checkingImportDuplicates() const { return m_checkingImportDuplicates; }
+    void setImportCopyProgressGuard(std::function<bool(const QString&, const QString&)> guard)
+    {
+        m_importCopyProgressGuard = std::move(guard);
+    }
 
     // Read-only { id -> admissionVerdict } projection for the Vault Continue gate. Re-read from QML
     // through the revision clock (a publish/upsert bumps it); exposes no VaultIndex mutation.
@@ -381,7 +390,9 @@ private:
     // downloads root (when present + not hidden). Shared by confirmRoot,
     // offerUnconfirmedRoots, and removeDownloadsRoot so every publish path folds
     // the synthetic rows in consistently.
-    void publishAllConfirmed(const QStringList& requestedRoots = {});
+    void publishAllConfirmed(const QStringList& requestedRoots = {}, const QString& importRoot = {});
+    void applyImportDuplicateChoice();
+    void finishDuplicateImportIfDone();
     // Slice 18 — add the synthetic downloads root to config (idempotent) when
     // downloads exist and it isn't already present.
     void ensureDownloadsRoot();
@@ -421,6 +432,13 @@ private:
     bool m_watcherScanning = false;
     bool m_firstFolderIndexing = false;
     bool m_publishAfterPolicy = false;
+    QString m_duplicateImportRoot;
+    QSet<QString> m_importCopies;
+    QSet<QString> m_checkedImportCopies;
+    QString m_importDuplicateChoice;
+    std::shared_ptr<std::atomic_bool> m_duplicateImportCancelled;
+    std::function<bool(const QString&, const QString&)> m_importCopyProgressGuard;
+    bool m_checkingImportDuplicates = false;
     QString m_scanningRoot;
     QString m_scanPhase;
     struct FolderCursor;

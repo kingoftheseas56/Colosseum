@@ -5,6 +5,8 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSet>
@@ -402,6 +404,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
                                  copyEntry.id, cid, copyEntry.path, path};
         if (choice.isEmpty()) {
             rememberPending(fields);
+            out.insert(QStringLiteral("newImportCopy"), true);
             const QVariantMap prompt = ceremonyMap(fields);
             for (auto it = prompt.constBegin(); it != prompt.constEnd(); ++it)
                 out.insert(it.key(), it.value());
@@ -452,7 +455,104 @@ bool VaultIdentity::decideFileCeremony(const QString& relationship, const QStrin
     return decideCeremony(relationship, choice);
 }
 
+std::optional<VaultIdentity::ImportCopy> VaultIdentity::pendingImportCopy(const QString& relationship) const
+{
+    const auto fields = m_pending.value(relationship);
+    if (fields.size() < 6 || fields.at(0) != QLatin1String("likely-copy")
+        || m_personalPaths.excludes(fields.at(4)) || m_personalPaths.excludes(fields.at(5)))
+        return std::nullopt;
+
+    const auto original = m_byId.constFind(fields.at(2));
+    const auto copy = m_byId.constFind(fields.at(3));
+    if (original == m_byId.cend() || copy == m_byId.cend() || original == copy
+        || m_alias.contains(copy->id)
+        || normalizePath(original->path) != normalizePath(fields.at(4))
+        || normalizePath(copy->path) != normalizePath(fields.at(5)))
+        return std::nullopt;
+    return ImportCopy{relationship, original->id, copy->id,
+                      {original->path, original->size, original->mtimeMs},
+                      {copy->path, copy->size, copy->mtimeMs}};
+}
+
+namespace {
+bool matchesImportFacts(const VaultIdentity::FileFacts& facts)
+{
+    const QFileInfo info(facts.path);
+    return !VaultLocation::isContentUri(facts.path) && info.isFile() && info.isReadable()
+        && info.size() == facts.size && info.lastModified().toMSecsSinceEpoch() == facts.mtimeMs;
+}
+
+bool sameImportFacts(const VaultIdentity::FileFacts& a, const VaultIdentity::FileFacts& b)
+{
+    return a.path == b.path && a.size == b.size && a.mtimeMs == b.mtimeMs;
+}
+}
+
+bool VaultIdentity::verifyImportCopy(const ImportCopy& pair, bool compareContents,
+                                     const std::atomic_bool& cancelled)
+{
+    if (cancelled.load() || !matchesImportFacts(pair.original) || !matchesImportFacts(pair.copy))
+        return false;
+    if (!compareContents)
+        return true;
+    if (pair.original.size <= 0 || pair.original.size != pair.copy.size
+        || QFileInfo(pair.original.path).suffix().compare(QFileInfo(pair.copy.path).suffix(),
+                                                         Qt::CaseInsensitive) != 0)
+        return false;
+
+    QFile original(pair.original.path), copy(pair.copy.path);
+    if (!original.open(QIODevice::ReadOnly) || !copy.open(QIODevice::ReadOnly))
+        return false;
+    constexpr qint64 chunkSize = 1024 * 1024;
+    qint64 remaining = pair.original.size;
+    while (remaining > 0 && !cancelled.load()) {
+        const qint64 length = qMin(remaining, chunkSize);
+        const QByteArray bytes = original.read(length);
+        const QByteArray copyBytes = copy.read(length);
+        if (bytes.size() != length || bytes != copyBytes)
+            return false;
+        remaining -= length;
+    }
+    return !cancelled.load() && remaining == 0
+        && matchesImportFacts(pair.original) && matchesImportFacts(pair.copy);
+}
+
+QStringList VaultIdentity::decideVerifiedImportCopies(
+    const QList<ImportCopy>& copies, const QString& choice,
+    const std::function<bool(const ImportCopy&)>& canShare)
+{
+    if (choice != QLatin1String("separate-copy") && choice != QLatin1String("use-existing-state"))
+        return {};
+    const bool sharing = choice == QLatin1String("use-existing-state");
+    const bool alreadyDeferred = m_deferPersist;
+    m_deferPersist = true;
+    QStringList applied;
+    for (const auto& pair : copies) {
+        const auto pending = pendingImportCopy(pair.relationship);
+        if (!pending || pending->originalId != pair.originalId || pending->copyId != pair.copyId
+            || !sameImportFacts(pending->original, pair.original)
+            || !sameImportFacts(pending->copy, pair.copy)
+            || !matchesImportFacts(pair.original) || !matchesImportFacts(pair.copy))
+            continue;
+        if (sharing && (m_alias.values().contains(pair.copyId) || !canShare || !canShare(pair)))
+            continue;
+        if (decideCeremony(pair.relationship, choice, true))
+            applied.append(pair.relationship);
+    }
+    m_deferPersist = alreadyDeferred;
+    if (!alreadyDeferred && m_persistPending) {
+        m_persistPending = false;
+        persist();
+    }
+    return applied;
+}
+
 bool VaultIdentity::decideCeremony(const QString& relationship, const QString& choice)
+{
+    return decideCeremony(relationship, choice, false);
+}
+
+bool VaultIdentity::decideCeremony(const QString& relationship, const QString& choice, bool keepOriginalPath)
 {
     const auto it = m_pending.constFind(relationship);
     if (it == m_pending.constEnd() || it->size() < 6
@@ -484,7 +584,7 @@ bool VaultIdentity::decideCeremony(const QString& relationship, const QString& c
         m_alias.insert(newId, oldId);
         if (m_byId.contains(newId) && newId != oldId)
             m_byId.remove(newId);
-        if (m_byId.contains(oldId)) {
+        if (!keepOriginalPath && m_byId.contains(oldId)) {
             m_byId[oldId].path = it->at(5);
             if (candidateSize > 0 || candidateMtime > 0) {
                 m_byId[oldId].size = candidateSize;

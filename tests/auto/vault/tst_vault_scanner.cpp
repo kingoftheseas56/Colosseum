@@ -103,6 +103,7 @@ private slots:
     void generation_guard_drops_stale_publish();
     void scan_root_async_delivers_candidate_only();
     void publish_confirmed_async_populates_index();
+    void progressiveImportReportsOnlyNewCopyRelationships();
     void releaseImportDefersArchivesAndPreservesIndexedRows();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
@@ -646,6 +647,55 @@ void tst_vault_scanner::publish_confirmed_async_populates_index()
     sc.publishConfirmed({mixedRoot()}, {}, {}, {});
     QVERIFY(published.wait(10000));
     QCOMPARE(idx.itemCount(), kExpectedItems);
+}
+
+
+void tst_vault_scanner::progressiveImportReportsOnlyNewCopyRelationships()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = temp.filePath(QStringLiteral("import"));
+    QVERIFY(QDir().mkpath(root));
+    const auto stamp = QDateTime::fromMSecsSinceEpoch(1700000000000LL);
+    const auto seed = [&](const QString& path, const QByteArray& contents) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size()
+            && file.flush() && file.setFileTime(stamp, QFileDevice::FileModificationTime);
+    };
+    const auto priorOriginal = temp.filePath(QStringLiteral("old.epub"));
+    const auto currentOriginal = temp.filePath(QStringLiteral("original.epub"));
+    const auto priorCopy = QDir(root).filePath(QStringLiteral("old copy.epub"));
+    const auto currentCopy = QDir(root).filePath(QStringLiteral("new copy.epub"));
+    QVERIFY(seed(priorOriginal, QByteArray("older")));
+    QVERIFY(seed(priorCopy, QByteArray("older")));
+    QVERIFY(seed(currentOriginal, QByteArray("book")));
+    QVERIFY(seed(currentCopy, QByteArray("book")));
+
+    VaultIndex index(temp.filePath(QStringLiteral("import.sqlite")));
+    VaultIdentity identity(temp.path());
+    const auto mtime = stamp.toMSecsSinceEpoch();
+    identity.idForFile(priorOriginal, 5, mtime);
+    identity.idForFile(currentOriginal, 4, mtime);
+    const auto prior = identity.observeFile(priorCopy, 5, mtime);
+    QVERIFY(prior.value(QStringLiteral("prompt")).toBool());
+    VaultScanner scanner(&index, &identity);
+    QSignalSpy published(&scanner, &VaultScanner::publicationFinished);
+    QSignalSpy copies(&scanner, &VaultScanner::importCopiesFound);
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE(published.size(), 1);
+    QVERIFY(published.at(0).at(0).toBool());
+    QCOMPARE(copies.size(), 1);
+    QCOMPARE(VaultLocation::normalize(copies.at(0).at(0).toString()), VaultLocation::normalize(root));
+    const auto relationships = copies.at(0).at(1).toStringList();
+    QCOMPARE(relationships.size(), 1);
+    QVERIFY(relationships.first() != prior.value(QStringLiteral("relationship")).toString());
+    const auto pending = identity.pendingImportCopy(relationships.first());
+    QVERIFY(pending.has_value());
+    QCOMPARE(VaultLocation::normalize(pending->copy.path), VaultLocation::normalize(currentCopy));
+
+    scanner.publishConfirmed({root}, {}, {}, {});
+    QTRY_COMPARE(published.size(), 2);
+    QCOMPARE(copies.size(), 1);
 }
 
 void tst_vault_scanner::releaseImportDefersArchivesAndPreservesIndexedRows()

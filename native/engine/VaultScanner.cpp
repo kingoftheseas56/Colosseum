@@ -861,6 +861,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             }
         }
         const auto observed = m_identity->observeFiles(unseen);
+        QHash<QString, QStringList> importCopies;
         QList<VaultIndex::ScanLocation> replaced;
         for (qsizetype i = 0; i < unseenIndexes.size(); ++i) {
             auto& row = rows[unseenIndexes.at(i)];
@@ -873,6 +874,9 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             const auto prior = priorPaths.constFind(path);
             if (!row.id.isEmpty() && prior != priorPaths.cend() && row.id != prior->id)
                 replaced.append(prior.value());
+            const auto& observation = observed.at(i);
+            if (!row.id.isEmpty() && observation.value(QStringLiteral("newImportCopy")).toBool())
+                importCopies[row.rootPath].append(observation.value(QStringLiteral("relationship")).toString());
         }
         rows.removeIf([](const VaultIndex::FileRow& row) { return row.id.isEmpty(); });
         if (generation != m_generation || cancel->isCancelled()) return true;
@@ -880,6 +884,10 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
             return false;
         if (!rows.isEmpty())
             emit scanBatchPublished(rows);
+        if (generation == m_generation && !cancel->isCancelled()) {
+            for (auto it = importCopies.cbegin(); it != importCopies.cend(); ++it)
+                emit importCopiesFound(it.key(), it.value());
+        }
         return true;
     };
 

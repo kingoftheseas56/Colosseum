@@ -135,6 +135,7 @@ signals:
     void publicationFinished(bool published, bool cancelled, bool scannedUserRoot);
     void indexPublished(const QString& root, int itemCount);
     void scanBatchPublished(const QList<VaultIndex::FileRow>& rows);
+    void importCopiesFound(const QString& root, const QStringList& relationships);
 
 private:
     static RawResult buildRows(RawResult result, QMap<QString, QStringList> groups,

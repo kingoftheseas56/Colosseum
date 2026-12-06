@@ -24,6 +24,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFuture>
+#include <QFutureWatcher>
 #include <QtConcurrent>
 #include <QFileInfo>
 #include <QMap>
@@ -201,8 +202,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                 return;
             m_publishAfterPolicy = false;
             if (success) {
-                publishAllConfirmed();
+                const auto importRoot = m_duplicateImportRoot;
+                publishAllConfirmed({}, importRoot);
             } else {
+                cancelDuplicateImport();
                 setScanning(false);
                 setFirstFolderIndexing(false);
                 emit indexingFailed();
@@ -234,6 +237,15 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     emit candidateChanged();
                     maybePublishPendingRevives();
                 });
+        connect(m_scanner, &VaultScanner::importCopiesFound, this,
+                [this](const QString& root, const QStringList& relationships) {
+            if (!m_duplicateImportCancelled || normPath(root) != m_duplicateImportRoot)
+                return;
+            for (const auto& relationship : relationships)
+                m_importCopies.insert(relationship);
+            applyImportDuplicateChoice();
+            emit identityCeremoniesChanged();
+        });
         connect(m_scanner, &VaultScanner::publicationFinished, this,
                 [this](bool published, bool cancelled, bool scannedUserRoot) {
                     const bool first = m_firstFolderIndexing;
@@ -241,6 +253,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                         || m_config->markFolderImportComplete();
                     setScanning(false);
                     setFirstFolderIndexing(false);
+                    if (published)
+                        finishDuplicateImportIfDone();
+                    else
+                        cancelDuplicateImport();
                     m_revivalRescanInFlight = false;
                     if (published) {
                         m_pendingReviveRoots.clear();
@@ -293,6 +309,15 @@ QVariantList VaultLibrary::identityCeremonies() const
                 || VaultScanner::comicArchive(row.value(QStringLiteral("newPath")).toString());
         });
     }
+    for (auto& value : ceremonies) {
+        auto row = value.toMap();
+        const auto relationship = row.value(QStringLiteral("relationship")).toString();
+        if (!m_importCopies.contains(relationship))
+            continue;
+        row.insert(QStringLiteral("canApplyToRemaining"), m_identity->pendingImportCopy(relationship).has_value());
+        row.insert(QStringLiteral("bulkNeedsReview"), m_checkedImportCopies.contains(relationship));
+        value = row;
+    }
     return ceremonies;
 }
 
@@ -301,9 +326,111 @@ bool VaultLibrary::decideIdentityCeremony(const QString& relationship, const QSt
     if (!m_identity || (m_index && m_index->isPreparingPersonalPaths()))
         return false;
     const bool accepted = m_identity->decideCeremony(relationship, choice);
-    if (accepted)
+    if (accepted) {
+        m_importCopies.remove(relationship);
+        finishDuplicateImportIfDone();
         emit identityCeremoniesChanged();
+    }
     return accepted;
+}
+
+void VaultLibrary::decideImportDuplicates(const QString& relationship, const QString& choice)
+{
+    if (!m_importCopies.contains(relationship) || !m_identity || m_checkingImportDuplicates
+        || !m_identity->pendingImportCopy(relationship)
+        || (choice != QLatin1String("separate-copy") && choice != QLatin1String("use-existing-state")))
+        return;
+    m_importDuplicateChoice = choice;
+    m_checkedImportCopies.clear();
+    applyImportDuplicateChoice();
+}
+
+void VaultLibrary::cancelDuplicateImport()
+{
+    if (!m_duplicateImportCancelled)
+        return;
+    m_duplicateImportCancelled->store(true);
+    m_duplicateImportCancelled.reset();
+    m_duplicateImportRoot.clear();
+    m_importCopies.clear();
+    m_checkedImportCopies.clear();
+    m_importDuplicateChoice.clear();
+    m_checkingImportDuplicates = false;
+    emit identityCeremoniesChanged();
+}
+
+void VaultLibrary::finishDuplicateImportIfDone()
+{
+    if (!m_scanning && !m_checkingImportDuplicates && m_importCopies.isEmpty())
+        cancelDuplicateImport();
+}
+
+void VaultLibrary::applyImportDuplicateChoice()
+{
+    if (!m_duplicateImportCancelled || m_importDuplicateChoice.isEmpty() || m_checkingImportDuplicates)
+        return;
+
+    QList<VaultIdentity::ImportCopy> pending;
+    constexpr qsizetype batchSize = 16;
+    const auto remaining = m_importCopies - m_checkedImportCopies;
+    for (const auto& relationship : remaining) {
+        m_checkedImportCopies.insert(relationship);
+        if (const auto pair = m_identity->pendingImportCopy(relationship))
+            pending.append(*pair);
+        if (pending.size() == batchSize)
+            break;
+    }
+    if (pending.isEmpty())
+        return;
+
+    const auto cancelled = m_duplicateImportCancelled;
+    const auto choice = m_importDuplicateChoice;
+    const bool sharing = choice == QLatin1String("use-existing-state");
+    auto* check = new QFutureWatcher<QList<VaultIdentity::ImportCopy>>(this);
+    connect(check, &QFutureWatcherBase::finished, this, [this, check, cancelled, choice] {
+        const auto verified = check->result();
+        check->deleteLater();
+        if (cancelled->load())
+            return;
+
+        const auto canShare = [this](const VaultIdentity::ImportCopy& pair) {
+            if (!m_importCopyProgressGuard || immersive() || !m_index)
+                return false;
+            const auto kind = VaultKit::kindForFile(pair.copy.path);
+            if (kind == VaultKit::MediaKind::Unknown)
+                return false;
+            if (kind == VaultKit::MediaKind::Audio) {
+                // One track cannot safely stand in for a whole recording with its own resume state.
+                const auto source = m_index->rowsForPath(pair.original.path);
+                const auto target = m_index->rowsForPath(pair.copy.path);
+                if (source.size() != 1 || target.size() != 1
+                    || VaultInterpretation::isAudiobook(source.first()) != VaultInterpretation::isAudiobook(target.first())
+                    || m_index->rowsForGroup(source.first().groupKey).size() != 1
+                    || m_index->rowsForGroup(target.first().groupKey).size() != 1)
+                    return false;
+            }
+            return m_importCopyProgressGuard(pair.copyId, pair.copy.path);
+        };
+        const auto applied = m_identity->decideVerifiedImportCopies(verified, choice, canShare);
+        for (const auto& relationship : applied)
+            m_importCopies.remove(relationship);
+        m_checkingImportDuplicates = false;
+        applyImportDuplicateChoice();
+        finishDuplicateImportIfDone();
+        emit identityCeremoniesChanged();
+    });
+    m_checkingImportDuplicates = true;
+    check->setFuture(QtConcurrent::run([pending = std::move(pending), cancelled, sharing] {
+        QList<VaultIdentity::ImportCopy> verified;
+        for (const auto& pair : pending) {
+            if (cancelled->load())
+                break;
+            if (VaultIdentity::verifyImportCopy(pair, sharing, *cancelled))
+                verified.append(pair);
+        }
+        return verified;
+    }));
+    emit identityCeremoniesChanged();
 }
 
 void VaultLibrary::setIdentifier(VaultIdentifier* identifier)
@@ -2341,7 +2468,8 @@ bool VaultLibrary::confirmFolderSelection()
     const QString confirmed = m_selectionRoot;
     m_offeredThisRun.insert(confirmed);
     cancelFolderSelection();
-    publishAllConfirmed({confirmed});
+    cancelDuplicateImport();
+    publishAllConfirmed({confirmed}, confirmed);
     return true;
 }
 
@@ -2371,6 +2499,7 @@ void VaultLibrary::cancelFolderSelection()
 
 void VaultLibrary::updatePersonalPaths()
 {
+    cancelDuplicateImport();
     emit personalPathsChanging();
     const auto choices = m_config->personalPaths();
     if (m_scanner && m_scanning)
@@ -2397,6 +2526,7 @@ void VaultLibrary::addFolder(const QString& pathOrUrl)
 
 void VaultLibrary::beginCensus(const QString& path)
 {
+    cancelDuplicateImport();
     // Clear any stale candidate, reset the pill, and kick the off-thread census.
     m_candidate.clear();
     m_candidateRoot.clear();
@@ -2478,10 +2608,17 @@ void VaultLibrary::republishAtBoot()
         publishAllConfirmed();
 }
 
-void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots)
+void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots, const QString& importRoot)
 {
     if (!m_scanner || !m_config)
         return;
+
+    if (importRoot.isEmpty() || importRoot != m_duplicateImportRoot)
+        cancelDuplicateImport();
+    if (!importRoot.isEmpty() && !m_duplicateImportCancelled) {
+        m_duplicateImportRoot = importRoot;
+        m_duplicateImportCancelled = std::make_shared<std::atomic_bool>(false);
+    }
 
     // Plan against all confirmed owners, even for a targeted scan. A parent
     // cannot claim a descendant root just because the latter is not on this run.
@@ -2506,6 +2643,7 @@ void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots)
         setScanning(true);
         // Starts another attempt after a failed check, or joins the active one.
         if (!m_index->setPersonalPaths(m_config->personalPaths())) {
+            cancelDuplicateImport();
             m_publishAfterPolicy = false;
             setScanning(false);
             setFirstFolderIndexing(false);
@@ -2663,6 +2801,7 @@ void VaultLibrary::setStorageAccessGranted(bool granted)
     if (!m_index || !m_config || wasDenied == !granted)
         return;
     if (!granted) {
+        cancelDuplicateImport();
         // Permission off is not "files deleted": keep every row, mark the roots away.
         for (const QVariant& r : m_config->roots()) {
             const QVariantMap m = r.toMap();
@@ -2787,6 +2926,7 @@ void VaultLibrary::dismissCard()
 
 void VaultLibrary::cancelScan()
 {
+    cancelDuplicateImport();
     if (m_publishAfterPolicy) {
         m_publishAfterPolicy = false;
         setScanning(false);

@@ -17,6 +17,10 @@
 #include <QList>
 #include "VaultLocation.h"
 
+#include <atomic>
+#include <functional>
+#include <optional>
+
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -52,6 +56,18 @@ public:
     // Same observations and ambiguity policy as observeFile, with one persistence
     // notification for the bounded batch. Does not approve identity ceremonies.
     QList<QVariantMap> observeFiles(const QList<FileFacts>& files);
+    struct ImportCopy {
+        QString relationship;
+        QString originalId;
+        QString copyId;
+        FileFacts original;
+        FileFacts copy;
+    };
+    std::optional<ImportCopy> pendingImportCopy(const QString& relationship) const;
+    static bool verifyImportCopy(const ImportCopy& pair, bool compareContents,
+                                 const std::atomic_bool& cancelled);
+    QStringList decideVerifiedImportCopies(const QList<ImportCopy>& copies, const QString& choice,
+                                           const std::function<bool(const ImportCopy&)>& canShare);
     struct ReconcileResult {
         // each: [oldId, newComputedId, oldPath, newPath]
         QList<QStringList> migrated;
@@ -100,6 +116,7 @@ private:
                                    const QString& path);
     QVariantMap ceremonyMap(const QStringList& fields) const;
     void rememberPending(const QStringList& fields);
+    bool decideCeremony(const QString& relationship, const QString& choice, bool keepOriginalPath);
 
     QHash<QString, Entry> m_byId;    // canonical id -> current entry
     QHash<QString, QString> m_alias; // computed id -> canonical id

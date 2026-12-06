@@ -3,6 +3,7 @@
 // the ceremony and records the choice in VaultIdentity.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Shapes
 
 Popup {
     id: dialog
@@ -13,31 +14,49 @@ Popup {
     // Escape therefore routes through the owner instead of Popup auto-close silently
     // leaving pendingIdentityRoute / identityCeremonyDismissed out of sync.
     closePolicy: Popup.NoAutoClose
-    width: 520
-    height: 250
+    width: Math.min(520, parent ? parent.width : 520)
+    height: batchAvailable ? 294 : 250
 
     property var ceremony: ({})
+    property bool keepOpenOnChoice: false
+    readonly property string relationship: String(ceremony.relationship || "")
+    readonly property bool batchAvailable: copyCeremony && !!ceremony.canApplyToRemaining
     readonly property bool copyCeremony: String(ceremony.type || "") === "likely-copy"
     property alias sameMediaButton: sameMediaButtonRect
     property alias newMediaButton: newMediaButtonRect
     property alias useExistingStateButton: useExistingStateRect
     property alias separateCopyButton: separateCopyRect
     signal choiceMade(string relationship, string choice)
+    signal applyToRemainingRequested(string relationship, string choice)
     signal cancelRequested()
+
+    onRelationshipChanged: {
+        if (!applyToRemaining) return
+        applyToRemaining.checked = false
+        if (opened) Qt.callLater(focusFirstChoice)
+    }
 
     function openCeremony(value) {
         if (value !== undefined) dialog.ceremony = value || ({})
         dialog.open()
     }
     function choose(choice) {
-        dialog.choiceMade(String(dialog.ceremony.relationship || ""), choice)
-        dialog.close()
+        if (batchAvailable && applyToRemaining.checked)
+            dialog.applyToRemainingRequested(relationship, choice)
+        else
+            dialog.choiceMade(relationship, choice)
+        if (!keepOpenOnChoice)
+            dialog.close()
     }
-    onOpened: Qt.callLater(function() {
-        if (!dialog.opened) return
-        const first = dialog.copyCeremony ? existingKey : sameKey
+    function focusFirstChoice() {
+        if (!opened) return
+        const first = copyCeremony ? existingKey : sameKey
         first.forceActiveFocus(Qt.TabFocusReason)
-    })
+    }
+    onOpened: {
+        applyToRemaining.checked = false
+        Qt.callLater(focusFirstChoice)
+    }
 
     background: Rectangle {
         radius: 16
@@ -61,7 +80,9 @@ Popup {
         Text {
             width: parent.width
             text: dialog.copyCeremony
-                  ? "Choose whether the copy shares the existing progress state."
+                  ? (dialog.ceremony.bulkNeedsReview
+                     ? qsTr("Choose how to handle this copy individually.")
+                     : qsTr("Choose whether the copy shares the existing progress state."))
                   : "Is this still the same media, or should it start with new state?"
             color: theme.inkDim
             font.family: theme.ui
@@ -76,6 +97,49 @@ Popup {
             font.family: theme.ui
             font.pixelSize: 11
             elide: Text.ElideMiddle
+        }
+        CheckBox {
+            id: applyToRemaining
+            objectName: "vaultApplyToRemaining"
+            visible: dialog.batchAvailable
+            width: parent.width
+            implicitHeight: 34
+            leftPadding: 0
+            spacing: 10
+            text: qsTr("Apply to all remaining duplicates")
+            KeyNavigation.tab: cancelKey
+            KeyNavigation.backtab: separateKey
+            indicator: Rectangle {
+                width: 17; height: 17
+                anchors.verticalCenter: parent.verticalCenter
+                radius: 4
+                color: applyToRemaining.checked ? theme.gold : "transparent"
+                border.color: applyToRemaining.checked || applyToRemaining.visualFocus
+                              ? theme.gold : theme.inkDimmer
+                Shape {
+                    anchors.centerIn: parent
+                    width: 12; height: 12
+                    visible: applyToRemaining.checked
+                    ShapePath {
+                        fillColor: "transparent"
+                        strokeColor: theme.vaultGoldInk
+                        strokeWidth: 1.7
+                        capStyle: ShapePath.RoundCap
+                        joinStyle: ShapePath.RoundJoin
+                        startX: 2; startY: 6
+                        PathLine { x: 5; y: 9 }
+                        PathLine { x: 10; y: 3 }
+                    }
+                }
+            }
+            contentItem: Text {
+                leftPadding: applyToRemaining.indicator.width + applyToRemaining.spacing
+                text: applyToRemaining.text
+                color: theme.ink
+                font.family: theme.ui
+                font.pixelSize: 13
+                verticalAlignment: Text.AlignVCenter
+            }
         }
         Item { width: 1; height: 10 }
         Row {
@@ -152,7 +216,7 @@ Popup {
                     pointerEnabled: false
                     enabled: separateCopyRect.visible
                     accessibleName: "Use separate copy state"
-                    KeyNavigation.tab: cancelKey
+                    KeyNavigation.tab: dialog.batchAvailable ? applyToRemaining : cancelKey
                     KeyNavigation.backtab: existingKey
                     onTriggered: dialog.choose("separate-copy")
                 }
@@ -168,7 +232,8 @@ Popup {
                     anchors.fill: parent
                     accessibleName: "Cancel identity decision"
                     KeyNavigation.tab: dialog.copyCeremony ? existingKey : sameKey
-                    KeyNavigation.backtab: dialog.copyCeremony ? separateKey : newKey
+                    KeyNavigation.backtab: dialog.batchAvailable ? applyToRemaining
+                                           : dialog.copyCeremony ? separateKey : newKey
                     onTriggered: dialog.cancelRequested()
                 }
             }
