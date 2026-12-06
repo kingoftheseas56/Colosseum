@@ -1113,17 +1113,6 @@ int main(int argc, char *argv[]) {
     // beside config.json/identity.json/index-v1.sqlite instead of scattering a second cache root.
     auto *vaultLibrary =
         new VaultLibrary(vaultIndex, vaultScanner, vaultConfig, vaultIdentity, vaultDir, &backendServices);
-    vaultLibrary->setImportMangaCatalogue([manga](const QString& request, const QString& title) {
-        manga->weebChapterCatalogue(request, {{QStringLiteral("title"), title}});
-    });
-    QObject::connect(manga, &MangaEngine::weebChapterCatalogueResults, vaultLibrary,
-        [vaultLibrary](const QString& request, const QString&, const QVariantList& chapters) {
-            vaultLibrary->finishImportMangaCatalogue(request, chapters);
-        });
-    QObject::connect(manga, &MangaEngine::weebChapterCatalogueFailed, vaultLibrary,
-        [vaultLibrary](const QString& request, const QString&) {
-            vaultLibrary->finishImportMangaCatalogue(request, {});
-        });
     engine.rootContext()->setContextProperty(QStringLiteral("VaultLibrary"), vaultLibrary);
 #ifdef Q_OS_ANDROID
     // "All files access" off must read as away, never as deleted files: tell the engine at
@@ -1593,8 +1582,7 @@ int main(int argc, char *argv[]) {
                                     catalogVaultDir + QStringLiteral("/tankoban_remote_v1.json"));
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("TankobanCatalog"), tankobanCatalog);
-    vaultLibrary->setImportMangaVolumeCatalogues(malCatalog,
-        [tankobanCatalog](int malId) { return tankobanCatalog->volumes(malId); });
+    vaultLibrary->setImportMangaIdentityCatalogue(malCatalog);
     auto* imdbCatalog = new ImdbCatalog(contentApiConfigured ? QString() : imdbRes.path, &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("ImdbCatalog"), imdbCatalog);
     vaultLibrary->setImdbCatalog(imdbCatalog);

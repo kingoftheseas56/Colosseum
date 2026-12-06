@@ -576,7 +576,7 @@ void VaultIdentifier::retryNextBookCatalog(quint64 generation)
     QTimer::singleShot(16, this, [this, generation] { retryNextBookCatalog(generation); });
 }
 
-VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool explicitRetry) const
+VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool explicitRetry, bool trackPending) const
 {
     Match match;
     m_pendingGroups.remove(groupKey);
@@ -879,14 +879,16 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
     const auto awaitQueries = [&] {
         if (!progress.waiting.isEmpty()) {
             match.queryOutcome = QueryOutcome::Pending;
-            m_pendingGroups.insert(groupKey, {match.evidenceFingerprint, progress.waiting});
+            if (trackPending)
+                m_pendingGroups.insert(groupKey, {match.evidenceFingerprint, progress.waiting});
             return true;
         }
         if (progress.failed || progress.unavailable) {
             match.queryOutcome = progress.failed ? QueryOutcome::Failed : QueryOutcome::Unavailable;
             PendingGroup pending{match.evidenceFingerprint, {}};
             if (progress.failed) pending.retryAfter = QDeadlineTimer(30'000);
-            m_pendingGroups.insert(groupKey, pending);
+            if (trackPending)
+                m_pendingGroups.insert(groupKey, pending);
             return true;
         }
         return false;

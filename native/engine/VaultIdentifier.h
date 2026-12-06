@@ -80,7 +80,7 @@ public:
         std::function<bool(const BiblioIdentityCandidate&)> retain = {});
     void retryBookCatalog();
 
-    Match matchGroup(const QString& groupKey, bool explicitRetry = false) const;
+    Match matchGroup(const QString& groupKey, bool explicitRetry = false, bool trackPending = true) const;
     // Apply the same certainty gate to every existing group. The caller owns scheduling;
     // this method is a synchronous, testable pass over the current index snapshot.
     int autoIdentifyExisting();

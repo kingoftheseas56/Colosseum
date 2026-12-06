@@ -111,13 +111,8 @@ public:
     int scanFolderDone() const { return m_scanFolderDone; }
     int scanFolderTotal() const { return m_scanFolderTotal; }
     QVariantList mangaReview() const { return m_mangaReview; }
-    void setImportMangaCatalogue(std::function<void(const QString&, const QString&)> lookup)
-    { m_importMangaCatalogue = std::move(lookup); }
-    void finishImportMangaCatalogue(const QString& request, const QVariantList& chapters);
-    void setImportMangaVolumeCatalogues(MalCatalog* mal, std::function<QVariantList(int)> tankobanVolumes);
+    void setImportMangaIdentityCatalogue(MalCatalog* catalogue);
     Q_INVOKABLE void confirmMangaReview(const QStringList& selected);
-    Q_INVOKABLE QVariantList importedMangaCatalogue(const QString& key) const
-    { return m_importedMangaCatalogues.value(key); }
     int scanDone() const { return m_scanDone; }
     int scanTotal() const { return m_scanTotal; }
     QString scanPhase() const { return m_scanPhase; }
@@ -410,11 +405,10 @@ private:
     // downloads root (when present + not hidden). Shared by confirmRoot,
     // offerUnconfirmedRoots, and removeDownloadsRoot so every publish path folds
     // the synthetic rows in consistently.
-    void publishAllConfirmed(const QStringList& requestedRoots = {}, const QString& importRoot = {},
-                             bool findManga = true);
+    void publishAllConfirmed(const QStringList& requestedRoots = {}, const QString& importRoot = {});
     void scanFolderProgress(int done, int total, const QString& folder);
     void matchImportManga();
-    void matchImportMangaVolumes(const QString& request);
+    void identifyImportedManga(quint64 request, bool timedOut = false);
     void clearMangaImport();
     void applyImportDuplicateChoice();
     void finishDuplicateImportIfDone();
@@ -457,7 +451,6 @@ private:
     bool m_watcherScanning = false;
     bool m_firstFolderIndexing = false;
     bool m_publishAfterPolicy = false;
-    bool m_findMangaAfterPolicy = true;
     QString m_duplicateImportRoot;
     QSet<QString> m_importCopies;
     QSet<QString> m_checkedImportCopies;
@@ -472,14 +465,10 @@ private:
     QString m_scanPhase;
     QString m_mangaImportRoot;
     QVariantList m_mangaReview;
-    QMap<QString, QVariantList> m_mangaLookups;
-    QHash<QString, QVariantList> m_mangaRequests;
-    QHash<QString, QString> m_waitingVolumeQueries;
-    QPointer<MalCatalog> m_mangaVolumeMal;
-    std::function<QVariantList(int)> m_tankobanImportVolumes;
-    QHash<QString, QVariantList> m_importedMangaCatalogues;
+    QVariantList m_mangaLookups;
+    QHash<quint64, QVariantMap> m_mangaRequests;
+    QPointer<MalCatalog> m_mangaIdentityCatalogue;
     QStringList m_approvedManga;
-    std::function<void(const QString&, const QString&)> m_importMangaCatalogue;
     int m_mangaLookupTotal = 0;
     int m_mangaLookupsDone = 0;
     quint64 m_mangaRequestSequence = 0;

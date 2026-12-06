@@ -98,7 +98,7 @@ Popup {
             })
             return
         }
-        var comicRows = (typeof ComicsCatalog !== "undefined" && CatalogDelivery.available(ComicsCatalog))
+        var comicRows = (dialog.kind !== "manga" && typeof ComicsCatalog !== "undefined" && CatalogDelivery.available(ComicsCatalog))
             ? ComicsCatalog.search(text, 20) : []
         if (comicRows.length) { setRows(comicRows, "COMICS"); return }
         var malRows = (typeof MalCatalog !== "undefined" && CatalogDelivery.available(MalCatalog))

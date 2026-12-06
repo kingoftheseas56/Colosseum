@@ -19,15 +19,15 @@ FocusScope {
     property string currentMusicKey: ""
     property var musicCatalogueSource: null
     readonly property var currentMusic: (adapter.audio || []).find(row => row.seriesKey === currentMusicKey) || null
-    property string mangaCatalogueRequest: ""
-    property var mangaCatalogueRows: []
+    property string pendingMangaCatalogue: ""
+    property var mangaMatchQueue: []
     readonly property var currentManga: (adapter.manga || []).find(row => row.seriesKey === currentMangaKey) || null
-    readonly property string mangaCatalogueTitle: currentView === "mangaChapters" && currentManga
-        && currentManga.identity && String(currentManga.identity.identityId || "").startsWith("mal:")
-        ? String(currentManga.identity.title || currentManga.title || "") : ""
-    readonly property string mangaCatalogueKey: currentView === "mangaChapters" && currentManga
-        ? currentMangaKey + "|" + mangaCatalogueTitle : ""
-    onMangaCatalogueKeyChanged: refreshMangaCatalogue()
+    readonly property bool pendingMangaCatalogueReady: visible && currentView === "mangaChapters"
+        && pendingMangaCatalogue.length > 0 && pendingMangaCatalogue === currentMangaKey
+        && !adapter.library?.immersive && /^mal:[1-9][0-9]*$/.test(String(currentManga?.identity?.identityId || ""))
+    onPendingMangaCatalogueReadyChanged: {
+        if (pendingMangaCatalogueReady) Qt.callLater(root.openPendingMangaCatalogue)
+    }
     readonly property bool mangaReviewReady: (adapter.mangaReview || []).length > 0
         && !adapter.indexing && !folderPicker.active
     onMangaReviewReadyChanged: {
@@ -258,16 +258,12 @@ FocusScope {
             entry = viewHistory.pop()
         restoreView(entry || {view: "home", server: ""})
     }
-    function refreshMangaCatalogue() {
-        mangaCatalogueRequest = ""
-        mangaCatalogueRows = currentManga && adapter.call
-            ? adapter.call("importedMangaCatalogue", [currentMangaKey], []) : []
-        if (mangaCatalogueRows.length) return
-        if (!mangaCatalogueTitle.length || typeof Manga === "undefined" || !Manga.weebChapterCatalogue)
-            return
-        const id = "vault-chapters|" + Date.now() + "|" + Math.random()
-        mangaCatalogueRequest = id
-        Manga.weebChapterCatalogue(id, {title: mangaCatalogueTitle})
+    function openPendingMangaCatalogue() {
+        if (!pendingMangaCatalogueReady) return
+        const series = currentManga
+        pendingMangaCatalogue = ""
+        backToPreviousView()
+        openRow(series)
     }
     function openMangaReview() {
         if (mangaReviewReady && !mangaReview.opened) {
@@ -275,37 +271,27 @@ FocusScope {
             mangaReview.open()
         }
     }
-    Connections {
-        target: typeof Manga !== "undefined" ? Manga : null
-        ignoreUnknownSignals: true
-        function onWeebChapterCatalogueResults(id, sourceSeriesId, chapters) {
-            if (id === root.mangaCatalogueRequest) root.mangaCatalogueRows = chapters
-        }
+    function matchReviewedManga() {
+        mangaMatchQueue = adapter.mangaReview.filter(row => mangaReview.selected.includes(row.key))
+        adapter.call("confirmMangaReview", [[]], null)
+        Qt.callLater(root.openNextMangaMatch)
     }
-    function mangaChapterRows(series, catalogue) {
+    function openNextMangaMatch() {
+        if (!mangaMatchQueue.length) return
+        const series = mangaMatchQueue[0]
+        mangaMatchQueue = mangaMatchQueue.slice(1)
+        identifyDialog.groupKey = series.key
+        identifyDialog.titleText = series.title
+        identifyDialog.kind = "manga"
+        identifyDialog.open()
+    }
+    function mangaChapterRows(series) {
         if (!series) return []
-        const indexed = new Map()
-        let repeats = false
-        for (const chapter of catalogue) {
-            const number = Number(chapter.number)
-            if (!Number.isFinite(number)) continue
-            if (indexed.has(number)) {
-                repeats = true
-                indexed.set(number, "")
-            } else {
-                indexed.set(number, String(chapter.name || ""))
-            }
-        }
-        // A continuous local archive sequence cannot safely use labels from
-        // a provider that restarted numbering between arcs.
-        if (repeats && String(series.seriesKey || "").startsWith("manga::")) indexed.clear()
         return (series.items || []).filter(file => !!file.chapterNumber || !!file.volumeNumber).map(file => {
-            const number = Number(file.chapterNumber)
-            const chapter = !file.chapterEnd && indexed.get(number)
             const label = file.volumeNumber ? qsTr("Volume %1").arg(file.volumeNumber) : file.chapterEnd
                 ? qsTr("Chapters %1–%2").arg(file.chapterNumber).arg(file.chapterEnd)
                 : qsTr("Chapter %1").arg(file.chapterNumber)
-            return Object.assign({}, file, {title: chapter || label, kind: "comic",
+            return Object.assign({}, file, {title: label, kind: "comic",
                 cover: file.coverUrl || series.cover, poster: file.coverUrl || series.cover,
                 offline: !!file.away})
         })
@@ -320,6 +306,7 @@ FocusScope {
                 }))
             } else {
                 showView("mangaChapters", row.seriesKey)
+                pendingMangaCatalogue = adapter.indexing ? row.seriesKey : ""
             }
             return
         }
@@ -758,6 +745,7 @@ FocusScope {
     }
     VaultIdentifyDialog {
         id: identifyDialog; anchors.centerIn: parent; z: 30
+        onClosed: if (root.mangaMatchQueue.length) Qt.callLater(root.openNextMangaMatch)
         onIdentityChosen: (key, identity) => {
             if (root.adapter.identify({ seriesKey: key }, identity)) close()
             else feedback = "That match could not be applied. Your files have not moved."
@@ -786,7 +774,7 @@ FocusScope {
             }
             Text {
                 Layout.fillWidth: true
-                text: qsTr("Select the series you want Vault to treat as manga.")
+                text: qsTr("Vault couldn't confirm these series. Select the ones you want to match to a catalogue.")
                 wrapMode: Text.Wrap
                 color: theme.inkDimmer
             }
@@ -802,7 +790,7 @@ FocusScope {
                     objectName: "vaultMangaReviewSeries"
                     required property var modelData
                     width: mangaReviewList.width
-                    text: qsTr("%1 · %Ln archive(s)", "", modelData.count).arg(modelData.title)
+                    text: qsTr("%1 · %Ln local item(s)", "", modelData.count).arg(modelData.title)
                     Accessible.description: modelData.folder + "\n" + modelData.example
                     checked: mangaReview.selected.includes(modelData.key)
                     nextCheckState: function() { return checkState }
@@ -828,14 +816,14 @@ FocusScope {
                 Layout.alignment: Qt.AlignRight
                 VaultLibraryButton {
                     objectName: "vaultSkipMangaReview"
-                    text: qsTr("Skip review")
+                    text: qsTr("Keep local")
                     onClicked: root.adapter.call("confirmMangaReview", [[]], null)
                 }
                 VaultLibraryButton {
                     objectName: "vaultConfirmMangaReview"
-                    text: qsTr("Import selected as manga")
+                    text: qsTr("Match selected")
                     enabled: mangaReview.selected.length > 0
-                    onClicked: root.adapter.call("confirmMangaReview", [mangaReview.selected], null)
+                    onClicked: root.matchReviewedManga()
                 }
             }
         }
@@ -946,7 +934,7 @@ FocusScope {
             subtitle: root.currentMangaKey.startsWith("manga::volumes::") ? qsTr("Local volumes") : qsTr("Local chapters")
             preserveInputOrder: true
             hideAllowed: false
-            rows: root.mangaChapterRows(root.currentManga, root.mangaCatalogueRows)
+            rows: root.mangaChapterRows(root.currentManga)
             onActivated: chapter => {
                 if (chapter.offline) root.flash(qsTr("Reconnect the drive to open this chapter."))
                 else if (chapter.path) root.openMediaRequested(chapter.path)

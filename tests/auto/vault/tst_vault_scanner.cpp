@@ -107,6 +107,7 @@ private slots:
     void releaseImportDefersArchivesAndPreservesIndexedRows();
     void numberedMangaReviewKeepsPhysicalSeriesSeparate();
     void numberedImageFoldersEnterMangaReviewAsChaptersAndRanges();
+    void imageChapterImportPublishesTheFirstAndBatchesTheRest();
     void numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
@@ -153,15 +154,13 @@ void tst_vault_scanner::numberedImageFoldersEnterMangaReviewAsChaptersAndRanges(
     }
 
     QVariantList review;
-    VaultScanner::buildScan(temp.path(), {}, 1, {}, {}, {}, {}, {}, true, &review);
+    const auto result = VaultScanner::buildScan(temp.path(), {}, 1, {}, {}, {}, {}, {}, true, &review);
     QCOMPARE(review.size(), 1);
     const auto group = review.constFirst().toMap();
     QCOMPARE(group.value(QStringLiteral("title")).toString(), QStringLiteral("Naruto"));
     QCOMPARE(group.value(QStringLiteral("numbers")).toStringList(), QStringList({QStringLiteral("001"), QStringLiteral("8")}));
 
     const auto key = group.value(QStringLiteral("key")).toString();
-    const auto result = VaultScanner::buildScan(temp.path(), {}, 1, {},
-        {{key, QStringLiteral("manga")}}, {}, {}, {}, true);
     QCOMPARE(result.rows.size(), 2);
     QSet<QString> paths;
     for (const auto& row : result.rows) {
@@ -184,12 +183,45 @@ void tst_vault_scanner::numberedImageFoldersEnterMangaReviewAsChaptersAndRanges(
     QVERIFY(index.markRootAway(temp.path(), true));
     VaultWatcher watcher(&index, &identity, nullptr);
     watcher.setDeferComicArchives(true);
-    watcher.processRoot(temp.path(), {}, {{key, QStringLiteral("manga")}});
+    watcher.processRoot(temp.path(), {}, {});
     QCOMPARE(index.itemCount(), 2);
     const auto after = index.rowsForPath(chapter);
     QCOMPARE(after.size(), 1);
     QCOMPARE(after.constFirst().id, before.constFirst().id);
     QVERIFY(!after.constFirst().away);
+}
+
+void tst_vault_scanner::imageChapterImportPublishesTheFirstAndBatchesTheRest()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = temp.filePath(QStringLiteral("Bleach"));
+    constexpr int chapterCount = 16;
+    for (int chapter = 1; chapter <= chapterCount; ++chapter) {
+        const auto path = root + QStringLiteral("/Chapter %1").arg(chapter);
+        QVERIFY(QDir().mkpath(path));
+        QVERIFY(!writeMediaFile(path, QStringLiteral("01.png")).isEmpty());
+    }
+    VaultIndex index(temp.filePath(QStringLiteral("index.sqlite")));
+    VaultIdentity identity(temp.path());
+    VaultScanner scanner(&index, &identity);
+    scanner.setDeferComicArchives(true);
+    QList<qsizetype> batches;
+    connect(&scanner, &VaultScanner::scanBatchPublished, this, [&](const QList<VaultIndex::FileRow>& rows) {
+        batches.append(rows.size());
+    });
+    QSignalSpy progress(&scanner, &VaultScanner::progress);
+    QSignalSpy published(&scanner, &VaultScanner::publicationFinished);
+    scanner.publishConfirmed({root}, {}, {}, {}, {}, {root}, {}, root);
+    QTRY_COMPARE(published.size(), 1);
+    QVERIFY(published.first().at(0).toBool());
+    QCOMPARE(index.itemCount(), chapterCount);
+    QVERIFY(!batches.isEmpty());
+    QCOMPARE(batches.first(), 1);
+    QVERIFY(batches.size() < chapterCount);
+    QVERIFY(!progress.isEmpty());
+    QCOMPARE(progress.last().at(1).toInt(), chapterCount);
+    QCOMPARE(progress.last().at(2).toInt(), chapterCount);
 }
 
 void tst_vault_scanner::numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes()
@@ -205,7 +237,7 @@ void tst_vault_scanner::numberedMangaVolumesEnterReviewWithoutBundlingMultipleVo
     QVERIFY(!writeMediaFile(series, QStringLiteral("One Piece Issue 4.cbz")).isEmpty());
 
     QVariantList review;
-    VaultScanner::buildScan(temp.path(), {}, 1, {}, {}, {}, {}, {}, true, &review);
+    const auto result = VaultScanner::buildScan(temp.path(), {}, 1, {}, {}, {}, {}, {}, true, &review);
     QCOMPARE(review.size(), 1);
     const auto group = review.constFirst().toMap();
     const auto key = group.value(QStringLiteral("key")).toString();
@@ -214,8 +246,6 @@ void tst_vault_scanner::numberedMangaVolumesEnterReviewWithoutBundlingMultipleVo
     numbers.sort();
     QCOMPARE(numbers, QStringList({QStringLiteral("01"), QStringLiteral("04")}));
 
-    const auto result = VaultScanner::buildScan(temp.path(), {}, 1, {},
-        {{key, QStringLiteral("manga")}}, {}, {}, {}, true);
     QSet<QString> paths;
     for (const auto& row : result.rows) {
         QCOMPARE(row.groupKey, key);
@@ -802,7 +832,7 @@ void tst_vault_scanner::numberedMangaReviewKeepsPhysicalSeriesSeparate()
     QVariantList candidates;
     const auto initial = VaultScanner::buildScan(root, {}, 1, {}, {}, {}, {}, {}, true, &candidates);
     QVERIFY(initial.complete);
-    QVERIFY(initial.rows.isEmpty());
+    QCOMPARE(initial.rows.size(), 3);
     QCOMPARE(candidates.size(), 2);
     const QString key = VaultScanner::numberedMangaKey(chapter);
     QVERIFY(!key.isEmpty());
@@ -822,13 +852,11 @@ void tst_vault_scanner::numberedMangaReviewKeepsPhysicalSeriesSeparate()
     candidates.clear();
     const auto rescanned = VaultScanner::buildScan(root, {}, 2, {},
         {{key, QStringLiteral("manga")}}, {}, {}, {}, true, &candidates);
-    QCOMPARE(rescanned.rows.size(), 2);
+    QCOMPARE(rescanned.rows.size(), 3);
     QCOMPARE(candidates.size(), 1);
     for (const auto& row : rescanned.rows) {
-        QCOMPARE(row.groupKey, key);
-        QCOMPARE(row.groupTitle, QStringLiteral("Dragon Ball"));
+        QCOMPARE(row.groupKey, VaultScanner::numberedMangaKey(row.path));
         QVERIFY(VaultScanner::mangaChapterArchive(row.path, row.groupKey));
-        QVERIFY(row.path == chapter || row.path == fractional);
     }
 
     VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
@@ -837,17 +865,23 @@ void tst_vault_scanner::numberedMangaReviewKeepsPhysicalSeriesSeparate()
     scanner.setDeferComicArchives(true);
     QSignalSpy review(&scanner, &VaultScanner::mangaCandidatesFound);
     QSignalSpy published(&scanner, &VaultScanner::publicationFinished);
+    connect(&scanner, &VaultScanner::mangaCandidatesFound, &scanner, [&] {
+        QCOMPARE(index.rowsForPath(chapter).size(), 1);
+        QCOMPARE(index.rowsForPath(issue).size(), 0);
+    });
     scanner.publishConfirmed({root}, {}, {}, {}, {}, {root}, {}, root);
     QTRY_COMPARE(published.size(), 1);
     QVERIFY(published.at(0).at(0).toBool());
     QCOMPARE(review.size(), 1);
     QCOMPARE(review.at(0).at(1).toList().size(), 2);
-    QVERIFY(index.rowsForPath(chapter).isEmpty());
+    QCOMPARE(index.rowsForPath(chapter).size(), 1);
+    const auto id = index.rowsForPath(chapter).first().id;
 
-    scanner.publishConfirmed({root}, {}, {{key, QStringLiteral("manga")}}, {}, {}, {root});
+    scanner.publishConfirmed({root}, {}, {}, {}, {}, {root});
     QTRY_COMPARE(published.size(), 2);
     QVERIFY(published.at(1).at(0).toBool());
     QCOMPARE(index.rowsForPath(chapter).size(), 1);
+    QCOMPARE(index.rowsForPath(chapter).first().id, id);
     QVERIFY(index.rowsForPath(issue).isEmpty());
     QCOMPARE(review.size(), 1);
 }

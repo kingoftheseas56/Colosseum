@@ -335,8 +335,12 @@ TestCase {
         mouseClick(choice)
         verify(confirm.enabled)
         mouseClick(confirm)
-        compare(library.confirmedManga, ["unknown"])
+        compare(library.confirmedManga, [])
         tryCompare(review, "opened", false)
+        const matching = findChild(page, "vaultIdentifyDialog")
+        tryCompare(matching, "opened", true)
+        compare(matching.groupKey, "unknown")
+        compare(matching.kind, "manga")
     }
 
     function test_matchedMangaOpensTankobanWithItsVaultGroup() {
@@ -349,6 +353,28 @@ TestCase {
         compare(request.world, "Tankoban")
         compare(request.identityId, "mal:42")
         compare(request.vaultMangaGroupKey, "vault-dragon-ball")
+    }
+
+    function test_pendingMangaOpensTankobanWhenItsSeriesIsIdentified() {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        library.startIndexing(true)
+        const local = {seriesKey:"vault-bleach", title:"Bleach", nativeKind:"comic", items:[]}
+        model.manga = [local]
+        page.showView("manga", "")
+        page.openRow(local)
+        compare(page.currentView, "mangaChapters")
+        compare(world.count, 0)
+
+        model.manga = [Object.assign({}, local, {identity:{identityId:"mal:12", title:"Bleach"}})]
+        tryCompare(world, "count", 1)
+        compare(world.signalArguments[0][0].vaultMangaGroupKey, "vault-bleach")
+        compare(page.currentView, "manga")
+
+        page.showView("mangaChapters", "vault-bleach")
+        wait(0)
+        compare(world.count, 1)
+        compare(page.currentView, "mangaChapters")
     }
 
     function test_vaultMusicKeepsLocalTracksWhenCatalogueFails() {
@@ -404,7 +430,7 @@ TestCase {
         }
     }
 
-    function test_mangaChaptersKeepLocalPathsAndReviewAmbiguousNumbers() {
+    function test_mangaChaptersKeepLocalPathsAndNumbers() {
         const series = {
             id: "chapter-series", seriesKey: "chapter-series", nativeKind: "comic", kind: "comic",
             title: "Local Manga",
@@ -419,12 +445,8 @@ TestCase {
         compare(content().rows.length, 1)
         page.openRow(series)
         tryCompare(page, "currentView", "mangaChapters")
-        page.mangaCatalogueRows = [
-            {number: 2, name: "S1 – Chapter 2"}, {number: 2, name: "S2 – Chapter 2"},
-            {number: 9.5, name: "Episode 9.5"}
-        ]
         compare(content().rows[0].title, "Chapter 2")
-        compare(content().rows[1].title, "Episode 9.5")
+        compare(content().rows[1].title, "Chapter 9.5")
         compare(content().rows[1].path, "/fixture/next.cbz")
         compare(content().rows[2].title, "Chapters 10–12")
         content().activated(content().rows[1])

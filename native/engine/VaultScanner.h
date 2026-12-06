@@ -44,6 +44,8 @@ public:
     static bool comicArchive(const QString& path, const QString& indexedKind = {});
     static QString numberedMangaKey(const QString& path);
     static QString mangaImportArchiveKey(const QString& path);
+    static void retainLocalMangaSeries(QMap<QString, QString>& overrides,
+                                       const QList<VaultIndex::ScanLocation>& indexed);
     static bool mangaChapterArchive(const QString& path, const QString& groupKey = {});
     static bool mangaArchive(const QString& path, const QString& groupKey);
     static bool deferredComicArchive(const QString& path, const QString& indexedKind = {},
@@ -160,6 +162,8 @@ private:
         QString folder;
         std::atomic<int> folderTotal{0};
         std::atomic<int> folderDone{0};
+        std::atomic<int> chapterFoldersDone{0};
+        std::atomic<int> chapterFoldersTotal{0};
     };
     std::shared_ptr<Activity> beginActivity(const QStringList& roots);
     void reportActivity(bool publishing = false);

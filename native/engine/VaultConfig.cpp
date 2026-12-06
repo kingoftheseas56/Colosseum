@@ -336,6 +336,11 @@ QVariantMap VaultConfig::kindOverrides() const
     return overrides;
 }
 
+bool VaultConfig::isMangaSeriesApproved(const QString& key) const
+{
+    return m_doc.value(QStringLiteral("mangaSeries")).toObject().value(key).toBool();
+}
+
 bool VaultConfig::approveMangaSeries(const QStringList& series)
 {
     auto approved = m_doc.value(QStringLiteral("mangaSeries")).toObject();

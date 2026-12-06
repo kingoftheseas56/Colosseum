@@ -48,8 +48,10 @@ QtObject {
     readonly property int indexingDone: indexing ? Number(library.scanFolderDone || 0) : 0
     readonly property int indexingTotal: indexing ? Number(library.scanFolderTotal || 0) : 0
     readonly property string timedStage: !indexing ? "" : indexingPhase === "catalogue" ? "catalogue"
+        : indexingPhase === "manga-folders" ? "manga-folders"
         : indexingTotal > 0 ? "indexing" : indexingPhase
-    readonly property string timingKey: indexing ? timedStage + "|" + indexingFolder : ""
+    readonly property string timingKey: indexing ? timedStage + "|"
+        + (indexingPhase === "manga-folders" ? library.scanningRoot : indexingFolder) : ""
     property double stageStarted: 0
     property int stageStartDone: 0
     property int stageSeconds: 0
@@ -71,6 +73,9 @@ QtObject {
         if (indexingPhase === "privacy") return qsTr("Applying exclusions")
         if (indexingPhase === "catalogue")
             return qsTr("Matching manga series · %L1 of %L2").arg(indexingDone).arg(indexingTotal)
+        if (indexingPhase === "manga-folders")
+            return indexingTotal > 0 ? qsTr("Checking chapter folders · %L1 of %L2").arg(indexingDone).arg(indexingTotal)
+                : qsTr("Checking chapter folders · %Ln checked", "", indexingDone)
         if (indexingTotal > 0)
             return qsTr("Indexing current folder · %L1 of %L2 files").arg(indexingDone).arg(indexingTotal)
         if (library.scanFolder && library.scanDone > 0)

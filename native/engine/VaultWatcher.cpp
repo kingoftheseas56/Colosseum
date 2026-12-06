@@ -479,6 +479,7 @@ void VaultWatcher::flushPending()
     }
     if (root.isEmpty())
         return;
+    VaultScanner::retainLocalMangaSeries(overrides, m_index->scanLocations());
     if (!m_watched.contains(root))
         watchRoot(root);
 
@@ -569,6 +570,7 @@ VaultWatcher::Landing VaultWatcher::processRoot(const QString& root,
     QMap<QString, QString> overrides;
     for (auto it = kindOverrides.constBegin(); it != kindOverrides.constEnd(); ++it)
         overrides.insert(it.key(), it.value().toString());
+    VaultScanner::retainLocalMangaSeries(overrides, m_index->scanLocations());
     // One census implementation owns grouping, actual-kind admission and overrides.
     const auto personal = m_config ? m_config->personalPaths() : VaultLocation::PersonalPaths{};
     const auto scan = VaultScanner::buildScan(root, scanIgnore, 0, {}, overrides, {}, personal, {},
