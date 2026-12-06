@@ -259,6 +259,7 @@ private slots:
     void identityStateRecordsAdoptedAmbiguousNoneAndSuppressed();
     void laptop2MangaCandidatesExcludeTv_data();
     void laptop2MangaCandidatesExcludeTv();
+    void mangaVolumeSetIgnoresArchiveReleaseYear();
     void mangaChapterFoldersDisambiguateOneShot_data();
     void mangaChapterFoldersDisambiguateOneShot();
     void cleanedWorkQueriesKeepEditionsSeparate();
@@ -757,6 +758,37 @@ void VaultIdentifierTest::laptop2MangaCandidatesExcludeTv()
         QCOMPARE(match.candidateIds, QStringList{expected});
         QVERIFY(match.adopted);
         QCOMPARE(match.sourceId, expected);
+    }
+}
+
+void VaultIdentifierTest::mangaVolumeSetIgnoresArchiveReleaseYear()
+{
+    QTemporaryDir dir;
+    VaultIndex index(dir.filePath(QStringLiteral("index.sqlite")));
+    auto first = fixtureRow(QStringLiteral("vault:one-piece-v61"), QStringLiteral("One Piece"));
+    first.groupKey = QStringLiteral("manga::volumes::one-piece");
+    first.subtreePath += QStringLiteral(" (v01-v77) (2003-2016) (Digital)");
+    first.realName = QStringLiteral("One Piece v61 (2012) (Digital).cbz");
+    first.path = first.subtreePath + QLatin1Char('/') + first.realName;
+    first.format = QStringLiteral("cbz");
+    first.parsedYear = 2003;
+    first.progressed = true;
+    auto second = first;
+    second.id = QStringLiteral("vault:one-piece-v62");
+    second.realName = QStringLiteral("One Piece v62 (2012) (Digital).cbz");
+    second.path = second.subtreePath + QLatin1Char('/') + second.realName;
+    QVERIFY(index.upsertMany({first, second}));
+
+    MalCatalog mal(m_malPath);
+    VaultIdentifier identifier(&index, nullptr, &mal, nullptr);
+    QCOMPARE(identifier.autoIdentifyExisting(), 1);
+    const auto rows = index.rowsForGroup(first.groupKey);
+    QCOMPARE(rows.size(), 2);
+    for (const auto& row : rows) {
+        QCOMPARE(row.identityId, QStringLiteral("mal:13"));
+        QCOMPARE(row.identityYear, 1997);
+        QCOMPARE(row.parsedYear, 2003);
+        QVERIFY(row.progressed);
     }
 }
 

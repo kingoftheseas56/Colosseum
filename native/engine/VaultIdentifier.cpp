@@ -899,6 +899,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
 
     if (row.kind == QLatin1String("comic")) {
         if (!m_comics && !m_mal) return match;
+        // A dated volume or collected release can be newer than the start of the series.
+        const int seriesYear = groupKey.startsWith(VaultInterpretation::mangaVolumePrefix) ? 0 : lookup.year;
         QHash<QString, QVariantMap> candidates;
         QSet<QString> originalHits;
         const auto queries = comicWorkQueries(title, QFileInfo(row.subtreePath).fileName());
@@ -921,12 +923,12 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             }
             if (m_mal) {
                 const QString medium = QStringLiteral("manga");
-                for (const QVariant& value : m_mal->matchByTitle(norm, lookup.year, medium)) {
+                for (const QVariant& value : m_mal->matchByTitle(norm, seriesYear, medium)) {
                     const auto hit = value.toMap();
                     if (malMangaCandidate(hit))
                         appendCandidate(QStringLiteral("mal:"), QStringLiteral("mal_id"), hit);
                 }
-                progress.observe(QStringLiteral("mal:"), m_mal->matchByTitleState(norm, lookup.year, medium));
+                progress.observe(QStringLiteral("mal:"), m_mal->matchByTitleState(norm, seriesYear, medium));
             }
         }
         if (candidates.size() > 1 && groupKey.startsWith(QLatin1String("manga::"))) {
