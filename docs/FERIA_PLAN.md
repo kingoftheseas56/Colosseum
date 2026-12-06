@@ -6,6 +6,8 @@ Hemanth's words are quoted. A later dated decision replaces an earlier one; sugg
 
 **2026-12-06 release decision.** Feria is on standby. Colosseum 1.7.0 release builds must set `COLOSSEUM_FERIA_IN_APP=OFF`. Research continues toward an easier, maintainable way to deliver Feria securely.
 
+**2026-12-06, route rejected.** Opening each site in the user's own Edge/Chrome as an app window, with a companion extension, was proposed and rejected: "not a fan of the route. customisation was the entire reason for feria." Feria keeps its own window so Colosseum owns the customisation. Research notes (including which provider terms forbid altering their pages, which applies to any engine) are in the Brotherhood mission folder `Loop-Missions/feria-app-mode-spike-20261206/results/`.
+
 ## 1. What Feria is
 
 There are two things called Feria (Hemanth, 2026-12-05):
