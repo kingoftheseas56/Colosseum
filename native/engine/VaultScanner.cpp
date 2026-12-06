@@ -183,8 +183,10 @@ void reviewNumberedManga(QStringList& files, QMap<QString, QString>& overrides,
     files.removeIf([&](const QString& path) {
         const QFileInfo info(path);
         const bool folder = VaultKit::kindForFile(path) == VaultKit::MediaKind::Unknown && info.isDir();
-        if (!folder && (!deferComicArchives || !VaultScanner::deferredComicArchive(path)))
+        if (!folder && (!deferComicArchives || !VaultScanner::comicArchive(path)))
             return false;
+        const auto units = folder ? VaultInterpretation::ReadingUnits{} : VaultInterpretation::readingUnits(path);
+        const bool explicitChapter = !units.chapter.isEmpty() && units.issue.isEmpty();
         const auto chapter = folder ? VaultInterpretation::mangaChapterFolder(path)
                                     : VaultInterpretation::ChapterFolder{};
         const auto volume = VaultInterpretation::mangaVolumeArchive(path);
@@ -192,11 +194,10 @@ void reviewNumberedManga(QStringList& files, QMap<QString, QString>& overrides,
         const QString key = !folder ? (isVolume ? mangaVolumeKey(volume) : VaultScanner::numberedMangaKey(path))
             : chapter.chapter.isEmpty() ? QString() : mangaGroupingKey(chapter.seriesPath, chapter.seriesTitle);
         if (key.isEmpty())
-            return true;
+            return folder || !explicitChapter;
         if (overrides.value(key) == QLatin1String("manga"))
             return false;
         if (candidates) {
-            const auto units = VaultInterpretation::readingUnits(path);
             auto& group = groups[key];
             if (group.isEmpty()) {
                 group = {{QStringLiteral("key"), key},
@@ -204,9 +205,12 @@ void reviewNumberedManga(QStringList& files, QMap<QString, QString>& overrides,
                          {QStringLiteral("folder"), folder ? chapter.seriesPath : isVolume ? volume.seriesPath : info.path()},
                          {QStringLiteral("example"), info.fileName()}};
             }
-            numbers[key].append(folder ? chapter.chapter : isVolume ? volume.number : units.issue);
+            const auto number = explicitChapter ? units.chapter : units.issue;
+            numbers[key].append(folder ? chapter.chapter : isVolume ? volume.number : number);
             overrides.insert(key, QStringLiteral("manga-local"));
         }
+        if (explicitChapter && !overrides.contains(key))
+            overrides.insert(key, QStringLiteral("manga-local"));
         return !overrides.contains(key);
     });
     if (candidates) {
@@ -253,8 +257,16 @@ QString VaultScanner::numberedMangaKey(const QString& path)
 {
     if (!comicArchive(path)) return {};
     const auto units = VaultInterpretation::readingUnits(path);
-    if (!units.inferredIssue || units.title.isEmpty()) return {};
-    return mangaGroupingKey(QFileInfo(path).path(), units.title, units.looseIssueQualifier);
+    if (units.title.isEmpty()) return {};
+    const QFileInfo file(path);
+    if (units.inferredIssue)
+        return mangaGroupingKey(file.path(), units.title, units.looseIssueQualifier);
+    if (units.chapter.isEmpty() || !units.issue.isEmpty() || !units.part.isEmpty() || units.special)
+        return {};
+    const auto series = VaultKit::cleanMediaFolderTitle(file.dir().dirName());
+    const auto normalized = VaultKit::normalizedTitle(series);
+    if (normalized.isEmpty() || normalized != VaultKit::normalizedTitle(units.title)) return {};
+    return mangaGroupingKey(file.path(), series);
 }
 
 QString VaultScanner::mangaImportArchiveKey(const QString& path)
@@ -394,7 +406,8 @@ void VaultScanner::reportActivity(bool publishing)
     const int index = m_activity->rootIndex.load();
     const int chapterDone = m_activity->chapterFoldersDone.load();
     const int chapterTotal = m_activity->chapterFoldersTotal.load();
-    const bool chapters = chapterTotal > 0 || chapterDone > 0;
+    // A numbered folder name alone is not a chapter; wait for a folder that held pages.
+    const bool chapters = chapterDone > 0;
     const QString phase = chapters ? QStringLiteral("manga-folders")
         : publishing ? QStringLiteral("publishing")
         : m_activity->processing.load() ? QStringLiteral("processing") : QStringLiteral("discovering");
@@ -1296,7 +1309,6 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 auto publishDirectory = [&](const QString& path, QStringList files) {
                     reviewNumberedManga(files, scanOverrides, mangaCandidates, deferComicArchives);
                     const auto normalizedPath = VaultLocation::normalize(path);
-                    if (chapterDirectories.contains(normalizedPath)) ++activity->chapterFoldersDone;
                     const auto oldFolder = priorPaths.constFind(normalizedPath);
                     if (oldFolder != priorPaths.cend() && isIndexedChapterFolder(oldFolder->path, oldFolder->groupKey)
                         && !files.contains(path))
@@ -1346,7 +1358,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                             return row.format == VaultInterpretation::chapterFolderFormat;
                         });
                     if (chapterOnly) {
-                        if (chapterDirectories.isEmpty()) ++activity->chapterFoldersDone;
+                        // Count chapter progress only once a folder's contents prove it is a chapter.
+                        ++activity->chapterFoldersDone;
                         // Make the series visible at the first chapter. Coalesce later rows
                         // to keep the index and shelf from rebuilding for every chapter folder.
                         chapterBatch.append(classified.rows);

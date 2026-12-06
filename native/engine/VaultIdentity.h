@@ -15,6 +15,8 @@
 
 #include <QHash>
 #include <QList>
+#include <QPair>
+#include <QSet>
 #include "VaultLocation.h"
 
 #include <atomic>
@@ -131,5 +133,14 @@ private:
     bool m_recoverUnresolvedCandidates = false;
     bool m_deferPersist = false;
     bool m_persistPending = false;
+    // Built once per observeFiles() batch so each file looks up its path and
+    // size/mtime peers directly instead of rescanning every known entry.
+    // Lists hold candidate ids only; callers recheck the live entry.
+    struct BatchLookup {
+        QHash<QString, QSet<QString>> byPath;
+        QHash<QPair<qint64, qint64>, QSet<QString>> bySignature;
+    };
+    std::optional<BatchLookup> m_batch;
+    void noteBatchEntry(const Entry& entry);
     QString m_dir;
 };

@@ -205,16 +205,29 @@ QList<QVariantMap> VaultIdentity::observeFiles(const QList<FileFacts>& files)
 {
     const bool alreadyDeferred = m_deferPersist;
     m_deferPersist = true;
+    const bool ownsBatch = !m_batch.has_value() && files.size() > 1;
+    if (ownsBatch) {
+        m_batch.emplace();
+        for (const Entry& e : std::as_const(m_byId)) noteBatchEntry(e);
+    }
     QList<QVariantMap> results;
     results.reserve(files.size());
     for (const auto& file : files)
         results.append(observeFile(file.path, file.size, file.mtimeMs));
+    if (ownsBatch) m_batch.reset();
     m_deferPersist = alreadyDeferred;
     if (!alreadyDeferred && m_persistPending) {
         m_persistPending = false;
         persist();
     }
     return results;
+}
+
+void VaultIdentity::noteBatchEntry(const Entry& entry)
+{
+    if (!m_batch) return;
+    m_batch->byPath[normalizePath(entry.path)].insert(entry.id);
+    m_batch->bySignature[{entry.size, entry.mtimeMs}].insert(entry.id);
 }
 
 QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 mtimeMs)
@@ -329,21 +342,31 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
             return out;
         }
         m_byId[cid].path = path;
+        noteBatchEntry(m_byId.value(cid));
         return out;
     }
 
     const QString normalized = normalizePath(path);
     Entry pathEntry;
     bool hasPathEntry = false;
-    for (const Entry& e : m_byId) {
-        if (normalizePath(e.path) == normalized && e.id != cid) {
-            pathEntry = e;
-            hasPathEntry = true;
-            break;
+    const auto matchesPath = [&](const Entry& e) {
+        if (normalizePath(e.path) != normalized || e.id == cid) return false;
+        pathEntry = e;
+        hasPathEntry = true;
+        return true;
+    };
+    if (m_batch) {
+        for (const QString& id : m_batch->byPath.value(normalized)) {
+            const auto it = m_byId.constFind(id);
+            if (it != m_byId.cend() && matchesPath(*it)) break;
         }
+    } else {
+        for (const Entry& e : std::as_const(m_byId))
+            if (matchesPath(e)) break;
     }
     auto registerFresh = [&]() {
         m_byId.insert(cid, Entry{cid, path, size, mtimeMs});
+        noteBatchEntry(m_byId.value(cid));
     };
     if (hasPathEntry) {
         if (pathEntry.size == size && withinMtimeTolerance(pathEntry.mtimeMs, mtimeMs)) {
@@ -351,6 +374,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
             m_byId[pathEntry.id].path = path;
             m_byId[pathEntry.id].size = size;
             m_byId[pathEntry.id].mtimeMs = mtimeMs;
+            noteBatchEntry(m_byId.value(pathEntry.id));
             persist();
             out[QStringLiteral("id")] = pathEntry.id;
             return out;
@@ -362,6 +386,7 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
             m_alias.insert(cid, pathEntry.id);
             m_byId[pathEntry.id].size = size;
             m_byId[pathEntry.id].mtimeMs = mtimeMs;
+            noteBatchEntry(m_byId.value(pathEntry.id));
             persist();
             out[QStringLiteral("id")] = pathEntry.id;
             return out;
@@ -381,13 +406,21 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
 
     Entry copyEntry;
     int copyMatches = 0;
-    for (const Entry& e : m_byId) {
-        if (e.id == cid || m_personalPaths.excludes(e.path) || normalizePath(e.path) == normalized)
-            continue;
-        if (e.size == size && e.mtimeMs == mtimeMs && QFileInfo(e.path).exists()) {
+    const auto countCopy = [&](const Entry& e) {
+        if (e.size != size || e.mtimeMs != mtimeMs || e.id == cid) return;
+        if (m_personalPaths.excludes(e.path) || normalizePath(e.path) == normalized) return;
+        if (QFileInfo(e.path).exists()) {
             copyEntry = e;
             ++copyMatches;
         }
+    };
+    if (m_batch) {
+        for (const QString& id : m_batch->bySignature.value({size, mtimeMs})) {
+            const auto it = m_byId.constFind(id);
+            if (it != m_byId.cend()) countCopy(*it);
+        }
+    } else {
+        for (const Entry& e : std::as_const(m_byId)) countCopy(e);
     }
     if (copyMatches == 1) {
         const QString relationship = relationshipKey(QStringLiteral("likely-copy"),

@@ -280,10 +280,13 @@ QString comicScope(const VaultIndex::FileRow& row, const ReadingUnits& units)
 ReadingUnits readingUnits(const QString& fileName)
 {
     static const QRegularExpression expression(QStringLiteral(
-        R"((?:^|[\s_.(–—-])(?:(volume|vol\.?|v|chapter|ch\.?|c|issue|#|part|pt\.?|specials?|sp)[\s._#-]*)([0-9]{1,8}(?:\.[0-9]{1,8})?)(?:\s*[-–]\s*([0-9]{1,8}(?:\.[0-9]{1,8})?))?(?![\w]|\.[0-9]))"),
+        R"((?:^|[\s_.(–—-])(?:(volume|vol\.?|v|chapter|ch\.?|c|issue|#|part|pt\.?|specials?|sp)[\s._#-]*)([0-9]{1,8}(?:\.[0-9]{1,8})?)(?:\s*[-–]\s*([0-9]{1,8}(?:\.[0-9]{1,8})?))?(?![^\W_]|\.[0-9]))"),
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression trailingSeparators(QStringLiteral(R"([\s_.(–—-]+$)"));
     static const QRegularExpression leadingRelease(QStringLiteral(R"(^(?:\[[^\]]+\]\s*)+)"));
+    static const QRegularExpression chapterRevision(QStringLiteral(
+        R"(((?:^|[\s_.(–—-])(?:chapter|ch\.?|c)[\s._#-]*[0-9]{1,8}(?:\.[0-9]{1,8})?)v[0-9]{1,3}(?=$|[\s_.(\[]))"),
+        QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression bareIssue(QStringLiteral(
         R"(^(.+?)[\s_.–—-]+([0-9]{1,4}(?:\.[0-9]{1,8})?)\s*((?:\([^()]*\)\s*|\[[^\[\]]*\]\s*)*)$)"));
     static const QRegularExpression namedSpecial(QStringLiteral(
@@ -292,6 +295,7 @@ ReadingUnits readingUnits(const QString& fileName)
     QString stem = QFileInfo(fileName).completeBaseName();
     stem.remove(leadingRelease);
     stem = stem.trimmed();
+    stem.replace(chapterRevision, QStringLiteral("\\1"));
     ReadingUnits units;
     auto matches = expression.globalMatch(stem);
     qsizetype firstUnit = stem.size();

@@ -110,6 +110,7 @@ private slots:
     void numberedImageFoldersEnterMangaReviewAsChaptersAndRanges();
     void imageChapterImportPublishesTheFirstAndBatchesTheRest();
     void numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes();
+    void chapterArchivesWithVolumeContextStayInOneSeries();
     void activeImportCommitsOpenableRowsAndResumesAfterCancellation();
     void progressiveRescanKeepsOldRowsUntilHealthyCoverage();
     void progressiveRescanDoesNotAdoptAnotherVolume();
@@ -258,6 +259,41 @@ void tst_vault_scanner::imageChapterImportPublishesTheFirstAndBatchesTheRest()
     }
     QVERIFY(sawPartial && totalKnown);
     QCOMPARE(lastDone, chapterCount);
+}
+
+void tst_vault_scanner::chapterArchivesWithVolumeContextStayInOneSeries()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto series = temp.filePath(QStringLiteral("Boku Dake ga Inai Machi"));
+    const auto unrelated = temp.filePath(QStringLiteral("Another Series"));
+    QVERIFY(QDir().mkpath(series) && QDir().mkpath(unrelated));
+    const auto folder = QStringLiteral("Boku dake ga Inai Machi_");
+    const auto simple = writeMediaFile(series, folder + QStringLiteral("c01.cbz"));
+    const auto volume = writeMediaFile(series, folder + QStringLiteral("c16_v03.cbz"));
+    const auto revised = writeMediaFile(series, folder + QStringLiteral("c34v2_v06.cbz"));
+    const auto misplaced = writeMediaFile(unrelated, folder + QStringLiteral("c20_v04.cbz"));
+    for (const auto& file : {simple, volume, revised, misplaced}) QVERIFY(!file.isEmpty());
+    const auto key = VaultScanner::numberedMangaKey(simple);
+    QVERIFY(key.startsWith(QLatin1String("manga::")));
+    QCOMPARE(VaultScanner::mangaImportArchiveKey(volume), key);
+    QCOMPARE(VaultScanner::mangaImportArchiveKey(revised), key);
+    QVERIFY(VaultScanner::numberedMangaKey(misplaced).isEmpty());
+    QCOMPARE(VaultInterpretation::readingUnits(volume).chapter, QStringLiteral("16"));
+    const auto repaired = VaultInterpretation::readingUnits(revised);
+    QCOMPARE(repaired.chapter, QStringLiteral("34"));
+    QCOMPARE(repaired.volume, QStringLiteral("06"));
+    QVERIFY(VaultInterpretation::mangaVolumeArchive(revised).number.isEmpty());
+
+    QVariantList review;
+    const auto result = VaultScanner::buildScan(series, {}, 1, {}, {}, {}, {}, {}, true, &review);
+    QCOMPARE(review.size(), 1);
+    const auto candidate = review.constFirst().toMap();
+    QCOMPARE(candidate.value(QStringLiteral("title")).toString().toCaseFolded(),
+             QStringLiteral("boku dake ga inai machi"));
+    QCOMPARE(candidate.value(QStringLiteral("numbers")).toStringList().size(), 3);
+    QCOMPARE(result.rows.size(), 3);
+    for (const auto& row : result.rows) QCOMPARE(row.groupKey, key);
 }
 
 void tst_vault_scanner::numberedMangaVolumesEnterReviewWithoutBundlingMultipleVolumes()
