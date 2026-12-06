@@ -333,6 +333,19 @@ QVariantList VaultLibrary::identityCeremonies() const
     if (!m_identity || (m_index && m_index->isPreparingPersonalPaths()))
         return {};
     auto ceremonies = m_identity->pendingCeremonies();
+    // Ask only about files inside a current Vault folder. Questions left over from a
+    // folder that was removed stay saved and come back if that folder is added again.
+    QStringList rootPaths;
+    if (m_config) {
+        for (const auto& value : m_config->roots())
+            rootPaths.append(VaultLocation::normalize(value.toMap().value(QStringLiteral("path")).toString()));
+    }
+    ceremonies.removeIf([&rootPaths](const QVariant& value) {
+        const auto path = VaultLocation::normalize(value.toMap().value(QStringLiteral("newPath")).toString());
+        if (VaultLocation::isContentUri(path)) return false; // Android document URIs don't nest by prefix
+        return std::none_of(rootPaths.cbegin(), rootPaths.cend(),
+                            [&path](const QString& root) { return VaultLocation::containsPath(root, path); });
+    });
     if (m_scanner && m_scanner->defersComicArchives()) {
         const auto overrides = m_config ? m_config->kindOverrides() : QVariantMap{};
         ceremonies.removeIf([&overrides](const QVariant& value) {

@@ -304,7 +304,18 @@ QVariantMap VaultIdentity::observeFile(const QString& path, qint64 size, qint64 
         // Older registries saved the candidate entry but dropped its pending
         // ceremony. A known computed ID alone cannot approve such a candidate.
         // Also reconstruct conservatively when a pending row was malformed.
-        QStringList ids = m_recoverUnresolvedCandidates ? m_byId.keys() : QStringList{};
+        // Only entries sharing this path or this size/mtime can be "changed" or a "copy";
+        // inside a batch, take just those instead of sorting every known id per file.
+        QStringList ids;
+        if (m_recoverUnresolvedCandidates) {
+            if (m_batch) {
+                QSet<QString> nearby = m_batch->byPath.value(normalizePath(path));
+                nearby.unite(m_batch->bySignature.value({size, mtimeMs}));
+                ids = QStringList(nearby.cbegin(), nearby.cend());
+            } else {
+                ids = m_byId.keys();
+            }
+        }
         ids.sort();
         for (const auto& otherId : ids) {
             if (otherId == cid) continue;
