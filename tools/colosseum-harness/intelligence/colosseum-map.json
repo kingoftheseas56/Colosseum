@@ -90,7 +90,6 @@
     "Host probe and graphical reviewer executables are not registered ordinary CTests; map their scripts as checks.",
     "Literal-name fragment checker does not expand foreach-generated names for feria_playback, feria_resume, feria_resume_repairs, feria_connectors and feria_youtube_music; script paths in checks preserve discoverability.",
     "PorticoWebBridge is built/context-exposed but pinned exact-name grep outside native/feria found architecture documentation only, not an active QML consumer.",
-    "No app launch, build, live feed, WebView2 install/SDK or Lanista execution performed.",
     "The pinned tests/home_servers/CMakeLists.txt registers home_server_store and home_server_service via foreach(surface store service) and add_test(NAME home_server_${surface} ...). check_fragment.py only recognizes literal NAME tokens. Both real tests are documented and their sources mapped, but omitted from ctests until checker/harness resolves CMake variable registrations.",
     "No dedicated home-server or DLNA Lanista scenario was found by pinned path/content search; no device, live server or runtime checks were performed.",
     "DLNA native service is absent from Android; generic non-Windows network selection is weaker than Windows default-route policy. Mapping is source-only and does not claim shipping or interoperability on Linux/macOS.",
@@ -154,7 +153,6 @@
     "The bridge launcher is PowerShell only (start_bridge.ps1).",
     "harness/verification.py, harness/journeys.py and native/tools/lanista-mcp/server.py assume native/build-msvc and Windows .exe names.",
     "Desktop control is Windows only and fetches an unpinned 'windows-mcp' package through 'uv tool run' on Python 3.13.",
-    "qa/ tooling assumes the maintainer's machine layout (night-qa.ps1 defaults to Desktop\\ChatGPT-WebView2).",
     "context-for-task fails closed with MAP_STALE, so front-door discovery only works if the map is kept fresh."
   ],
   "domains": [
@@ -18571,7 +18569,6 @@
         "qml/feria/FeriaWorld.qml",
         "qml/feria/FeriaSessionDeck.qml",
         "qml/feria/FeriaQtWebEngine.qml",
-        "qml/feria/FeriaWebView2.qml",
         "native/feria/FeriaBrowserPolicy.cpp",
         "native/feria/FeriaBrowserOperations.cpp",
         "native/feria/FeriaBrowserRuntime.cpp",
@@ -18740,7 +18737,7 @@
       "platform_constraints": [
         "Desktop only: Main.qml excludes Android before loading Feria QML.",
         "Requires FeriaLiveEnabled; source-build default COLOSSEUM_FERIA_IN_APP is ON, but Windows installer smoke and Linux DEB release workflows set it OFF (Coming Soon).",
-        "QtWebEngine and WebView2 adapters do not necessarily expose equivalent page services."
+        "Qt WebEngine is the only engine (WebView2 removed 2026-12-06)."
       ],
       "relations": [
         "feria-world",
@@ -18780,16 +18777,12 @@
         "qml/feria/FeriaFullSizeHost.qml",
         "qml/feria/FeriaCloseConsent.qml",
         "qml/feria/FeriaCloseController.qml",
-        "qml/feria/FeriaWebView2CloseController.qml",
-        "qml/feria/FeriaQtWebEngine.qml",
-        "qml/feria/FeriaWebView2.qml"
+        "qml/feria/FeriaQtWebEngine.qml"
       ],
       "entry_points": [
         "qml/feria/FeriaSessionDeck.qml",
         "qml/feria/FeriaQtWebEngine.qml",
-        "qml/feria/FeriaWebView2.qml",
-        "qml/feria/FeriaCloseController.qml",
-        "qml/feria/FeriaWebView2CloseController.qml"
+        "qml/feria/FeriaCloseController.qml"
       ],
       "qml_files": [
         "qml/feria/FeriaSessionDeck.qml",
@@ -18797,9 +18790,7 @@
         "qml/feria/FeriaFullSizeHost.qml",
         "qml/feria/FeriaCloseConsent.qml",
         "qml/feria/FeriaCloseController.qml",
-        "qml/feria/FeriaWebView2CloseController.qml",
-        "qml/feria/FeriaQtWebEngine.qml",
-        "qml/feria/FeriaWebView2.qml"
+        "qml/feria/FeriaQtWebEngine.qml"
       ],
       "host": {
         "path": "qml/Main.qml",
@@ -18845,18 +18836,6 @@
           ]
         },
         {
-          "name": "FeriaWebView2",
-          "path": "qml/feria/FeriaWebView2.qml",
-          "confidence": "observed",
-          "responsibility": "WebView2 adapter selected per saved engine identity.",
-          "provenance": [
-            {
-              "path": "qml/feria/FeriaWebView2.qml",
-              "contains": "objectName: \"feriaWebView2\""
-            }
-          ]
-        },
-        {
           "name": "FeriaCloseController",
           "path": "qml/feria/FeriaCloseController.qml",
           "confidence": "observed",
@@ -18864,17 +18843,6 @@
           "provenance": [
             {
               "path": "qml/feria/FeriaCloseController.qml"
-            }
-          ]
-        },
-        {
-          "name": "FeriaWebView2CloseController",
-          "path": "qml/feria/FeriaWebView2CloseController.qml",
-          "confidence": "observed",
-          "responsibility": "WebView2-specific consented close adapter.",
-          "provenance": [
-            {
-              "path": "qml/feria/FeriaWebView2CloseController.qml"
             }
           ]
         },
@@ -18947,8 +18915,6 @@
         "tests/feria_runtime_probe/tst_Runtime.qml",
         "tests/feria_runtime_journey/run_journeys.py",
         "tests/feria_session_probe/tst_RetainedSessions.qml",
-        "tests/feria_webview2_close_probe/run.py",
-        "tests/feria_webview2_integration/run_integration.py",
         "tests/feria_host_probe/FeriaSessionRetentionSmoke.qml",
         "tests/feria_tab_restore_test.mjs",
         "tests/feria_shell_quit_test.mjs",
@@ -18987,7 +18953,7 @@
       "platform_constraints": [
         "Desktop only: Main.qml excludes Android before loading Feria QML.",
         "Requires FeriaLiveEnabled; source-build default COLOSSEUM_FERIA_IN_APP is ON, but Windows installer smoke and Linux DEB release workflows set it OFF (Coming Soon).",
-        "Deck imports QtWebEngine; WebView2 view is string-loaded only when the selected engine is available."
+        "Deck imports QtWebEngine, the only engine since 2026-12-06."
       ],
       "relations": [
         "shell",
@@ -18998,7 +18964,7 @@
       ],
       "known_constraints": [
         "SessionStore is the single open-activity registry; one view per activity, immutable engine/profile binding, view retirement before profile release.",
-        "Unavailable WebView2 keeps its saved partition closed; do not silently substitute QtWebEngine.",
+        "Spaces saved under the retired webview2 engine reopen in Qt WebEngine (SessionStore.h).",
         "Consent is not proof of close completion; native runtime and close controllers own lifecycle fencing.",
         "Graphical retained-engine and shutdown probes are explicit reviewer paths, not ordinary registered headless CTests."
       ]
@@ -19036,7 +19002,6 @@
       "feature_status": "Integrated in master; desktop development/qualification route, release-gated Coming Soon.",
       "related_files": [
         "qml/feria/FeriaQtWebEngine.qml",
-        "qml/feria/FeriaWebView2.qml",
         "qml/feria/FeriaSessionDeck.qml",
         "qml/feria/FeriaWorld.qml",
         "native/feria/FeriaAccountStore.cpp"
@@ -19233,7 +19198,7 @@
           "name": "FeriaBrowserPolicy",
           "path": "native/feria/FeriaBrowserPolicy.cpp",
           "confidence": "observed",
-          "responsibility": "Shared URL/omnibox policy, cookie scope/cleanup, geometry, runtime ownership and optional WebView2 registration.",
+          "responsibility": "Shared URL/omnibox policy, cookie scope/cleanup, geometry, runtime ownership.",
           "provenance": [
             {
               "path": "native/feria/FeriaBrowserPolicy.h",
@@ -19393,160 +19358,8 @@
       "relations": [
         "shell",
         "account-sync",
-        "feria-native-webview2",
         "feria-native-account",
         "feria-native-discovery"
-      ]
-    },
-    {
-      "id": "feria-native-webview2",
-      "display_name": "Feria Windows WebView2 provider host",
-      "aliases": [
-        "native child window",
-        "provider host",
-        "FeriaHostItem",
-        "WebView2 close",
-        "provider sign-out",
-        "browser geometry",
-        "native focus",
-        "renderer loss",
-        "cookie clearing"
-      ],
-      "source_roots": [
-        "native/feria/provider-host"
-      ],
-      "entry_points": [
-        "native/feria/provider-host/FeriaHostItem.cpp",
-        "native/feria/provider-host/FeriaProviderHost.cpp",
-        "native/feria/FeriaBrowserPolicy.cpp",
-        "qml/feria/FeriaWebView2.qml"
-      ],
-      "related_files": [
-        "native/feria/CMakeLists.txt",
-        "native/feria/FeriaBrowserOperations.cpp",
-        "qml/feria/FeriaWebView2CloseController.qml",
-        "qml/feria/FeriaSessionDeck.qml",
-        "tests/feria_host_probe/CMakeLists.txt",
-        "tests/feria_host_probe/main.cpp",
-        "tests/feria_host_probe/Main.qml",
-        "tests/feria_host_probe/browser_main.cpp",
-        "tests/feria_host_probe/ProviderSmoke.qml",
-        "tests/feria_host_probe/BrowserSmoke.qml",
-        "tests/feria_host_probe/FeriaBrowserNavSmoke.qml",
-        "tests/feria_host_probe/FeriaChromeSmoke.qml",
-        "tests/feria_host_probe/FeriaSignOutSmoke.qml",
-        "tests/feria_webview2_close_probe",
-        "tests/feria_webview2_integration"
-      ],
-      "feature_status": "Optional Windows engine implementation; package/runtime availability not verified.",
-      "owners": [
-        {
-          "name": "FeriaProviderHost",
-          "path": "native/feria/provider-host/FeriaProviderHost.cpp",
-          "confidence": "observed",
-          "responsibility": "WebView2 controller, navigation correlation, site data/cookie clearing, renderer failure and retained dialog deferrals.",
-          "provenance": [
-            {
-              "path": "native/feria/provider-host/FeriaProviderHost.h",
-              "contains": "void requestClose(const QString &operationId);"
-            }
-          ]
-        },
-        {
-          "name": "FeriaHostItem",
-          "path": "native/feria/provider-host/FeriaHostItem.cpp",
-          "confidence": "observed",
-          "responsibility": "QQuickItem wrapper for native geometry, suppression, focus, navigation and consent callbacks.",
-          "provenance": [
-            {
-              "path": "native/feria/provider-host/FeriaHostItem.h",
-              "contains": "Q_INVOKABLE void returnToQml();"
-            }
-          ]
-        },
-        {
-          "name": "FeriaBrowserPolicy registration",
-          "path": "native/feria/FeriaBrowserPolicy.cpp",
-          "confidence": "observed",
-          "responsibility": "Registers native host QML type if built with WebView2.",
-          "provenance": [
-            {
-              "path": "native/feria/FeriaBrowserPolicy.cpp",
-              "contains": "qmlRegisterType<FeriaHostItem>"
-            }
-          ]
-        },
-        {
-          "name": "Feria WebView2 build gate",
-          "path": "native/feria/CMakeLists.txt",
-          "confidence": "observed",
-          "responsibility": "Adds provider host only when the Windows WebView2 SDK target exists.",
-          "provenance": [
-            {
-              "path": "native/feria/CMakeLists.txt",
-              "contains": "if(TARGET unofficial::webview2::webview2)"
-            }
-          ]
-        },
-        {
-          "name": "Feria host probe",
-          "path": "tests/feria_host_probe/CMakeLists.txt",
-          "confidence": "observed",
-          "responsibility": "Windows host probe uses provider source and test controls; browser harness links feria_discovery.",
-          "provenance": [
-            {
-              "path": "tests/feria_host_probe/CMakeLists.txt",
-              "contains": "add_executable(feria_host_probe"
-            }
-          ]
-        }
-      ],
-      "ctests": [],
-      "checks": [
-        "tests/feria_host_probe/browser_smoke_test.py",
-        "tests/feria_host_probe/browser_toolbar_test.py",
-        "tests/feria_host_probe/feria_navigation_smoke_test.py",
-        "tests/feria_webview2_close_probe/run.py",
-        "tests/feria_webview2_integration/run_integration.py",
-        "tests/feria_provider_web_compat_test.mjs"
-      ],
-      "lanista_scenarios": [],
-      "context": [
-        {
-          "scope": "repo",
-          "path": "docs/feria-browser-engine-contract-v1.md",
-          "role": "contract"
-        },
-        {
-          "scope": "repo",
-          "path": "docs/feria-browser-website-interaction-set-3.md",
-          "role": "contract"
-        },
-        {
-          "scope": "repo",
-          "path": "docs/feria-browser-release-readiness-set-7.md",
-          "role": "contract"
-        }
-      ],
-      "platform_constraints": [
-        "WIN32 and unofficial::webview2::webview2 required; FERIA_HAS_WEBVIEW2 is target-specific. Host/browser probes are SDK-gated, not ordinary CTests.",
-        "Engine deck checks WebView2 availability; do not infer silent QtWebEngine fallback.",
-        "Trusted click input is test-gated; process-failure simulation is FERIA_TEST_CONTROLS-only."
-      ],
-      "known_constraints": [
-        "Stay completes native deferral without Accept; Leave requires correlated internal navigation and verified departure, not simply dialog acceptance or timer.",
-        "External unload consent never deletes a space. Invalidation/process loss must drain retained native requests."
-      ],
-      "host": {
-        "path": "qml/Main.qml",
-        "anchor": "setSource(\"feria/FeriaSessionDeck.qml\", {",
-        "route": "nested",
-        "note": "Shell loads deck; selected WebView2 wrapper uses FeriaHostItem."
-      },
-      "relations": [
-        "feria-native-runtime",
-        "feria-native-account",
-        "shell"
       ]
     },
     {
@@ -19700,7 +19513,6 @@
         "account-sync",
         "shell",
         "feria-native-runtime",
-        "feria-native-webview2",
         "feria-native-discovery"
       ]
     },
