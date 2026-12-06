@@ -108,3 +108,10 @@ each touches different files; do not stop, warn, or ask for a worktree because a
 - Inspect the final diff for the files changed.
 - Keep authored, inspected, built, tested, runtime-verified, committed, pushed, and released states distinct.
 - State exactly what was verified and any material gap.
+
+## Proof before "done"
+Before telling Hemanth a code change is done, show him the Harness proof report (Hemanth, 2026-12-06).
+- Consult with `--record-run` (see Start with the Harness), edit, then `python harness.py verify --run-id RUN_ID --run`.
+- Then run `python harness.py completion --run-id RUN_ID --proof`. MCP clients call `colosseum_completion` with `run_id` and `proof: true`.
+- Put its **Proven** and **Not proven** lines in your report as returned, in plain words. Never describe more as working than the report proves. A `PARTIAL`, `NOT RUN`, `STALE` or `FAILED` check stays exactly that.
+- If no run was recorded, or the Harness is unavailable, say "No Harness proof for this change" and give the reason.
