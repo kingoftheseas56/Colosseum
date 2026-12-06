@@ -510,11 +510,18 @@ bool refreshIndexedAudiobookGroups(VaultIndex& index, const QSet<QString>& synth
     applyAudioGroups(rows);
     QList<VaultIndex::FileRow> changed;
     for (qsizetype i = 0; i < rows.size(); ++i) {
-        const auto& row = rows.at(i);
+        auto& row = rows[i];
         const auto& prior = priorRows.at(i);
+#ifndef Q_OS_ANDROID
+        // The old desktop tag pass required a genre and album artist. Give
+        // tracks it left loose one pass under the updated album rules.
+        if (row.metadataSource == QLatin1String("Audio tags")
+            && row.groupKey == row.path && !isAudiobook(row))
+            row.metadataSource.clear();
+#endif
         if (row.groupKey != prior.groupKey || row.groupTitle != prior.groupTitle
             || row.subtreePath != prior.subtreePath || row.subfolder != prior.subfolder
-            || row.sortKey != prior.sortKey)
+            || row.sortKey != prior.sortKey || row.metadataSource != prior.metadataSource)
             changed.append(row);
     }
     return changed.isEmpty() || index.upsertMany(changed);
@@ -522,6 +529,8 @@ bool refreshIndexedAudiobookGroups(VaultIndex& index, const QSet<QString>& synth
 
 void applyAudioTags(QList<VaultIndex::FileRow>& rows, const QHash<QString, AudioTags>& tags)
 {
+    static const QRegularExpression spokenGenre(QStringLiteral(
+        R"((?:^|[;,/])\s*(?:speech|spoken[ ._-]+word|podcasts?|lectures?|narration|radio[ ._-]+drama)\s*(?:$|[;,/]))"));
     for (auto& row : rows) {
         if (row.kind != QLatin1String("audio")) continue;
         const auto tag = tags.constFind(row.path);
@@ -538,11 +547,14 @@ void applyAudioTags(QList<VaultIndex::FileRow>& rows, const QHash<QString, Audio
         const QString genre = folded(tag->genre);
         const bool book = genre.contains(QLatin1String("audiobook"))
             || genre.contains(QLatin1String("audio book"));
-        const bool music = !book && !genre.isEmpty() && genre != QLatin1String("speech")
-            && genre != QLatin1String("spoken word") && genre != QLatin1String("podcast")
-            && genre != QLatin1String("lecture") && genre != QLatin1String("other");
+        const bool taggedPosition = track.number > 0 && (!namedTrack || namedTrack == track.number);
+        const bool hasGenre = !genre.isEmpty() && genre != QLatin1String("other") && genre != QLatin1String("unknown");
+        const bool music = !book && !spokenGenre.match(genre).hasMatch()
+            && (hasGenre || (taggedPosition && !audiobookMarker(scope)));
         const QString title = (tag->album.isEmpty() && book ? tag->title : tag->album).trimmed();
-        const QString credit = (book && tag->albumArtist.isEmpty() ? tag->artist : tag->albumArtist).trimmed();
+        const QString albumArtist = tag->albumArtist.trimmed();
+        const QString credit = albumArtist.isEmpty() && (book || taggedPosition)
+            ? tag->artist.trimmed() : albumArtist;
         if (!tag->title.trimmed().isEmpty()) row.displayTitle = tag->title.trimmed();
         if (row.groupKey.startsWith(audiobookPrefix) && row.subtreePath != row.path) {
             // Tags arrive incrementally. Keep the chapter sequence intact when
@@ -550,10 +562,11 @@ void applyAudioTags(QList<VaultIndex::FileRow>& rows, const QHash<QString, Audio
             if (book && !credit.isEmpty()) row.author = credit;
             continue;
         }
-        if (!book && file.suffix().compare(QLatin1String("m4b"), Qt::CaseInsensitive) == 0)
+        if (!book && isAudiobook(row))
             continue;
         if (title.isEmpty() || credit.isEmpty() || (!music && !book)) {
-            if (!row.displayTitle.isEmpty()) row.groupTitle = row.displayTitle;
+            if (row.groupKey == row.path && !row.displayTitle.isEmpty())
+                row.groupTitle = row.displayTitle;
             continue;
         }
         const QString role = book ? QStringLiteral("book") : QStringLiteral("album");

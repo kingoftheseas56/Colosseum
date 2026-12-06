@@ -729,7 +729,7 @@ void VaultEnricher::enrichSnapshot(const QList<VaultIndex::FileRow>& rows, quint
             VaultInterpretation::AudioTags tags;
             if (ffprobe.isEmpty() || !probeAudioTags(ffprobe, row.path, tags))
                 continue; // The generic file row is already usable.
-            row.metadataSource = QStringLiteral("Audio tags");
+            row.metadataSource = QStringLiteral("Audio tags v2");
             audioTags.insert(row.path, std::move(tags));
         }
         enrichedRows.push_back(row);

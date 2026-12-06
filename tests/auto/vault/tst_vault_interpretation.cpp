@@ -33,6 +33,8 @@ private slots:
     void audioWorkEvidenceDistinguishesAReleaseFromItsBook();
     void audioTagsGroupWithinDiscNeighborhood();
     void audioTagsAbstainOnWeakOrConflictingEvidence();
+    void musicAlbumsAcceptNumberedArtistTagsWithoutGenre();
+    void legacyLooseAudioCanBeEnrichedAgainWithoutChangingFileFacts();
 };
 
 void VaultInterpretationTest::readingUnitsAreIndependent()
@@ -371,6 +373,60 @@ void VaultInterpretationTest::audioTagsAbstainOnWeakOrConflictingEvidence()
     QCOMPARE(rows[2].groupKey, standalone);
     QVERIFY(VaultInterpretation::isAudiobook(rows[0]));
     QVERIFY(VaultInterpretation::isAudiobook(rows[2]));
+}
+
+void VaultInterpretationTest::musicAlbumsAcceptNumberedArtistTagsWithoutGenre()
+{
+    QList rows{file("Release/02 Second.flac", "audio"), file("Release/01 First.flac", "audio"),
+               file("Alternate Copy/01 First.flac", "audio"), file("Release/03 Spoken.mp3", "audio"),
+               file("Release/04 Uncertain.mp3", "audio"),
+               file("Audiobooks/Recording/01 Narration.mp3", "audio")};
+    QHash<QString, VaultInterpretation::AudioTags> tags;
+    for (const auto& row : rows) {
+        auto& tag = tags[row.path];
+        tag.album = "Example Release";
+        tag.artist = "Example Artist";
+        tag.track = row.realName.left(2);
+    }
+    tags[rows[3].path].genre = "Spoken-Word";
+    tags[rows[4].path].track.clear();
+    VaultInterpretation::applyGroups(rows);
+    VaultInterpretation::applyAudioTags(rows, tags);
+
+    QCOMPARE(rows[0].groupTitle, QStringLiteral("Example Release"));
+    QCOMPARE(rows[0].author, QStringLiteral("Example Artist"));
+    QCOMPARE(rows[0].groupKey, rows[1].groupKey);
+    QVERIFY(rows[1].sortKey < rows[0].sortKey);
+    QCOMPARE(rows[2].groupTitle, rows[0].groupTitle);
+    QVERIFY(rows[2].groupKey != rows[0].groupKey);
+    QCOMPARE(rows[3].groupKey, rows[3].path);
+    QCOMPARE(rows[4].groupKey, rows[4].path);
+    QCOMPARE(rows[5].groupKey, rows[5].path);
+}
+
+void VaultInterpretationTest::legacyLooseAudioCanBeEnrichedAgainWithoutChangingFileFacts()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    VaultIndex index(directory.filePath("index.sqlite"));
+    QList rows{file("Release/01 First.flac", "audio"), file("Book/A Book.m4b", "audio"),
+               file("downloads/02 Second.flac", "audio")};
+    for (auto& row : rows)
+        row.metadataSource = QStringLiteral("Audio tags");
+    rows[0].displayTitle = "Tagged title";
+    rows[0].progressed = true;
+    rows[2].rootPath = "/vault/downloads";
+    VaultInterpretation::applyGroups(rows);
+    QVERIFY(index.upsertMany(rows));
+
+    QVERIFY(VaultInterpretation::refreshIndexedAudiobookGroups(index, {QStringLiteral("/vault/downloads")}));
+    const auto refreshed = index.rowForId(rows[0].id);
+    QCOMPARE(refreshed.id, rows[0].id);
+    QCOMPARE(refreshed.displayTitle, QStringLiteral("Tagged title"));
+    QVERIFY(refreshed.progressed);
+    QVERIFY(refreshed.metadataSource.isEmpty());
+    QCOMPARE(index.rowForId(rows[1].id).metadataSource, QStringLiteral("Audio tags"));
+    QCOMPARE(index.rowForId(rows[2].id).metadataSource, QStringLiteral("Audio tags"));
 }
 
 QTEST_GUILESS_MAIN(VaultInterpretationTest)
