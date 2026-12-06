@@ -227,6 +227,27 @@ class CheckEvidenceTests(unittest.TestCase):
         self.assertEqual(candidate["registration"]["state"], "registered")
         self.assertNotIn('"PASSED"', json.dumps(result))
 
+    def test_relevance_ranks_late_script_by_live_handler_and_fixture_before_budget(self):
+        self.write("tests/test_parcel_inventory.ps1", 'Write-Host "inventory"')
+        self.write("tests/test_opaque.ps1", '$fixture = "parcel_route.qml"')
+        self.write("tests/parcel_route.qml",
+                   "Item { function exercise() { page.launchParcel(); ck(!opened); } }")
+        checks = [f"colosseum.qml.unrelated_{i}" for i in range(7)]
+        checks += ["tests/test_parcel_inventory.ps1", "tests/test_opaque.ps1"]
+        before = copy.deepcopy(checks)
+        result = explain_checks(self.root, "launch parcel and guard opened state", checks,
+                                max_candidates=1, source_anchors=[
+                                    {"role": "declaration", "scope": "outside-map",
+                                     "path": "qml/ParcelDoor.qml", "symbol": "launchParcel"}
+                                ])
+        candidate = self.candidate(result)
+        self.assertEqual(candidate["selector"], "tests/test_opaque.ps1")
+        self.assertEqual(candidate["relevance"]["matchedSymbols"], ["launchParcel"])
+        self.assertIn("tests/parcel_route.qml", candidate["relevance"]["inspectedPaths"])
+        self.assertEqual(candidate["assertions"], [])
+        self.assertEqual(checks, before)
+        self.assertEqual(result["omittedChecks"], 8)
+
     def test_candidate_limit_reports_omitted_checks(self):
         selected = []
         for index in range(3):

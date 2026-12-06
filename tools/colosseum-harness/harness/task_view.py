@@ -120,10 +120,12 @@ def project_task_context(payload: JsonObject) -> JsonObject:
 
     root = Path(repo["root"])
     task = data.get("task")
+    source = locate_source_anchors(root, task, payload)
     return compact_task_context(
         payload,
-        source_evidence=locate_source_anchors(root, task, payload),
-        check_evidence=explain_checks(root, task, data.get("verification", [])),
+        source_evidence=source,
+        check_evidence=explain_checks(root, task, data.get("verification", []),
+                                      source_anchors=source["anchors"]),
     )
 
 

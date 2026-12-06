@@ -14,8 +14,12 @@ from typing import Any
 
 from . import verification
 from .repo import HarnessError
+from .source_anchors import _tokens
 
 _MAX_SOURCE_BYTES = 128 * 1024
+_RANK_MAX_FILES = 64
+_RANK_MAX_BYTES = 2 * 1024 * 1024
+_RANK_SUFFIXES = {".qml", ".js", ".mjs", ".cpp", ".cc", ".cxx", ".py", ".ps1", ".json", ".sh"}
 _VINYL_PATH = "tests/qml/tst_vinyl_live_artist.qml"
 _VINYL_CASE = "test_onlinePlayUsesOnlyAdmittedExactSongsAndPreservesAlbumFallback"
 _NON_CODE = re.compile(
@@ -272,7 +276,95 @@ def _explain(root: Path, task: str, selected: dict[str, Any], selector: str) -> 
     return row
 
 
-def explain_checks(root: Path, task: str, selected_checks: list[dict[str, Any] | str], *, max_candidates: int = 3) -> dict[str, Any]:
+def _rank_checks(root: Path, task: str, checks: list[tuple[dict[str, Any], str]],
+                 anchors: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str, dict[str, Any]]]:
+    """Cheap name ranking plus bounded lexical inspection; never resolve or run every check."""
+    terms = _tokens(task)
+    symbols = {a["symbol"] for a in anchors if a.get("role") == "declaration"
+               and isinstance(a.get("symbol"), str) and _tokens(a["symbol"]) & terms}
+    files = {Path(a["path"]).name for a in anchors if a.get("role") == "declaration"
+             and isinstance(a.get("path"), str)}
+    cache: dict[Path, str] = {}
+    files_read = bytes_read = 0
+
+    def read(path: Path | None) -> str:
+        nonlocal files_read, bytes_read
+        if path is None or path.suffix.lower() not in _RANK_SUFFIXES or not path.is_file():
+            return ""
+        if path in cache:
+            return cache[path]
+        if files_read >= _RANK_MAX_FILES or bytes_read >= _RANK_MAX_BYTES:
+            return ""
+        try:
+            remaining = min(_MAX_SOURCE_BYTES, _RANK_MAX_BYTES - bytes_read)
+            if path.stat().st_size > remaining:
+                return ""
+            files_read += 1
+            with path.open("rb") as handle:
+                raw = handle.read(remaining)
+            bytes_read += len(raw)
+            cache[path] = raw.decode("utf-8-sig")
+        except (OSError, UnicodeError):
+            cache[path] = ""
+        return cache[path]
+
+    initial = []
+    for index, (selected, selector) in enumerate(checks):
+        label = " ".join(str(x) for x in (selector, selected.get("testPath", ""),
+                                          selected.get("path", ""), selected.get("testCase", "")))
+        name_hits = _tokens(label) & terms
+        initial.append((index, selected, selector, label, name_hits))
+    initial.sort(key=lambda item: (-len(item[4]), item[0]))
+    ranked = []
+    for index, selected, selector, label, name_hits in initial:
+        candidates = []
+        for raw in (selected.get("testPath"), selected.get("path"), selector):
+            if isinstance(raw, str) and Path(raw).suffix.lower() in _RANK_SUFFIXES:
+                path = _within(root, raw)
+                if path is not None and path not in candidates:
+                    candidates.append(path)
+        match = re.fullmatch(r"colosseum\.qml\.([A-Za-z0-9_]+)", selector)
+        if match:
+            path = _within(root, f"tests/qml/tst_{match.group(1)}.qml")
+            if path is not None and path not in candidates:
+                candidates.append(path)
+        evidence_paths = []
+        texts = [label]
+        for path in candidates:
+            source = read(path)
+            if not source:
+                continue
+            evidence_paths.append(path.relative_to(root).as_posix())
+            texts.append(source)
+            # A script can name a sibling fixture. Read literal QML references
+            # for relevance only; do not infer execution or a configured binding.
+            if path.suffix.lower() in {".ps1", ".py", ".sh"}:
+                for raw in sorted(set(re.findall(r"""["']([^"'\n]+\.qml)["']""", source))):
+                    for possible in (path.parent / raw, root / raw):
+                        ref = _within(root, str(possible))
+                        if ref is None or (root / "tests") not in ref.parents:
+                            continue
+                        fixture = read(ref)
+                        if fixture:
+                            evidence_paths.append(ref.relative_to(root).as_posix())
+                            texts.append(fixture)
+                            break
+        combined = "\n".join(texts)
+        symbol_hits = sorted(symbol for symbol in symbols
+                             if re.search(r"(?<![\w$])" + re.escape(symbol) + r"(?![\w$])", combined))
+        file_hits = sorted(name for name in files if name.casefold() in combined.casefold())
+        source_hits = sorted(_tokens(combined) & terms)
+        relevance = {"matchedSymbols": symbol_hits, "matchedAnchorFiles": file_hits,
+                     "matchedNameTerms": sorted(name_hits), "matchedTaskTerms": source_hits,
+                     "inspectedPaths": sorted(set(evidence_paths))}
+        score = (len(symbol_hits), len(file_hits), len(name_hits), len(source_hits))
+        ranked.append((score, index, selected, selector, relevance))
+    ranked.sort(key=lambda item: (tuple(-v for v in item[0]), item[1]))
+    return [(selected, selector, relevance) for _, _, selected, selector, relevance in ranked]
+
+
+def explain_checks(root: Path, task: str, selected_checks: list[dict[str, Any] | str], *,
+                   max_candidates: int = 3, source_anchors: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Explain at most five existing selections, without altering or executing them.
 
     Pass the routed context's task and verification list, or explicit resolved
@@ -294,11 +386,22 @@ def explain_checks(root: Path, task: str, selected_checks: list[dict[str, Any] |
         if not isinstance(selector, str) or not selector.strip():
             raise ValueError("each selected check needs a selector, name or path")
         checks.append((selected, selector.strip()))
+    ranked = _rank_checks(root, task, checks, source_anchors or [])
+    candidates = []
+    for selected, selector, relevance in ranked[:max_candidates]:
+        row = _explain(root, task, selected, selector)
+        row["relevance"] = relevance
+        if row["testPath"] is None and selector in relevance["inspectedPaths"]:
+            row["testPath"] = selector
+            row["evidenceType"] = "source-candidate"
+            row["explanation"] = ("Selected source is relevant by lexical inspection; "
+                                  "this helper does not explain its assertion semantics or execute it.")
+        candidates.append(row)
     return {"schemaVersion": 1, "stage": "source-inspection", "executed": False,
-            "candidates": [_explain(root, task, selected, selector)
-                           for selected, selector in checks[:max_candidates]],
+            "candidates": candidates,
             "omittedChecks": max(0, len(checks) - max_candidates),
             "limitations": [
+                "Candidate order uses task terms, source anchors and bounded lexical source inspection; relevance is not semantic proof.",
                 "QML test-function assertions only; no full JavaScript/CMake interpretation or catalogue scan.",
                 "Candidates describe source and registration, not execution results or completion readiness.",
                 "The caller owns the existing check selection; this helper never adds a gate or runs a check.",

@@ -273,6 +273,51 @@ class SourceAnchorTests(unittest.TestCase):
         self.assertTrue(result["routingAmbiguous"])
         self.assertEqual(result["knownConstraints"], self.context["knownConstraints"])
 
+    def test_outside_map_handler_beats_weak_world_name_and_keeps_map_unchanged(self):
+        self.write("qml/Nebula.qml", "Item { function listParcels() { inspectParcel(); } }")
+        self.write("qml/ParcelDoor.qml", "Item { function launchParcel() { deliverParcel(); } }")
+        self.write("vendor/ParcelDoor.qml", "Item { function launchParcel() { wrong(); } }")
+        self.write("native/build-debug/ParcelDoor.qml", "Item { function launchParcel() { wrong(); } }")
+        self.write("third_party/ParcelDoor.qml", "Item { function launchParcel() { wrong(); } }")
+        before = deepcopy(self.context)
+        result = self.locate("How does launch parcel work?")
+        found = self.named(result, "launchParcel")
+        self.assertEqual([a["path"] for a in found], ["qml/ParcelDoor.qml"])
+        self.assertEqual(found[0]["scope"], "outside-map")
+        self.assertEqual(self.context, before)
+        self.assertTrue(result["scope"]["fallback"]["triggered"])
+        self.assertIn("OUTSIDE_MAP_ANCHOR", {gap["code"] for gap in result["gaps"]})
+
+    def test_fallback_finds_cpp_and_js_definitions_not_calls(self):
+        self.write("native/ParcelDoor.cpp",
+                   "void Door::launchParcel(int id) { deliverParcel(id); }\n"
+                   "void Door::launchParcel(int id);\n")
+        self.write("qml/ParcelRoute.js", "const sendParcel = (id) => { deliverParcel(id); };")
+        self.write("qml/Decoy.qml", "Item { function helper() { launchParcel(4); } }")
+        result = self.locate("Find \`launchParcel\` and \`sendParcel\`")
+        self.assertEqual(self.named(result, "Door::launchParcel")[0]["path"], "native/ParcelDoor.cpp")
+        self.assertEqual(self.named(result, "sendParcel")[0]["path"], "qml/ParcelRoute.js")
+        self.assertFalse(self.named(result, "launchParcel"))
+        self.assertNotIn("SYMBOL_NOT_LOCATED", {gap["code"] for gap in result["gaps"]})
+
+    def test_fallback_obeys_independent_file_and_byte_budgets(self):
+        for index in range(8):
+            self.write(f"qml/Launch{index}.qml", "Item { function launchParcel() { } }")
+        with patch("harness.source_anchors.FALLBACK_MAX_FILES", 2), \
+             patch("harness.source_anchors.FALLBACK_MAX_BYTES", 90):
+            result = self.locate("Find \`launchParcel\`")
+        scope = result["scope"]["fallback"]
+        self.assertLessEqual(scope["filesRead"], 2)
+        self.assertLessEqual(scope["bytesRead"], 90)
+        self.assertTrue(scope["budgetExhausted"])
+        self.assertIn("FALLBACK_BUDGET_EXHAUSTED", {gap["code"] for gap in result["gaps"]})
+
+    def test_strong_mapped_declaration_does_not_scan_outside_map(self):
+        self.write("qml/ParcelDoor.qml", "Item { function activateParcel() { } }")
+        result = self.locate("activate parcel")
+        self.assertFalse(result["scope"]["fallback"]["triggered"])
+        self.assertNotIn("qml/ParcelDoor.qml", [a["path"] for a in result["anchors"]])
+
     def test_no_implicit_root_or_invalid_input_fallback(self):
         with self.assertRaises(HarnessError):
             self.locate("")

@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 import hashlib
 import math
+import os
 from pathlib import Path
 import re
 from typing import Any
@@ -19,6 +20,14 @@ from .repo import HarnessError, normalize_repo_paths
 
 MAX_FILES = 32
 MAX_FILE_BYTES = 512 * 1024
+FALLBACK_MAX_FILES = 192
+FALLBACK_MAX_BYTES = 16 * 1024 * 1024
+FALLBACK_MAX_DIRECTORIES = 256
+_LIVE_SUFFIXES = {".qml", ".js", ".mjs", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh"}
+_SKIP_DIRS = {"vendor", "vendors", "thirdparty", "third-party", "third_party",
+              "3rdparty", "3rd-party", "3rd_party", "external", "externals",
+              "deps", "dependencies", "node_modules", "out", "dist", "target",
+              "tests", "test", "tools", "assets", "docs", "generated", "__pycache__"}
 _TOKEN = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|[0-9]+")
 _STOP = set("a an and are as at be by can code differ different do does for from how "
             "in into is it its locate of on or return source task than that the their "
@@ -36,8 +45,19 @@ _DECL = re.compile(
     r"\s*(?::\s*[\w.<>]+)?\s*\{|"
     r"(?<![\w$.])(?P<handler>(?:[A-Za-z_$][\w$]*\.)?on[A-Z][\w$]*)\s*:"
 )
+# Conservative lexical definitions: require a body, never a prototype or call.
+_CPP_DECL = re.compile(
+    r"(?m)^[ \t]*(?:(?:[\w:<>&*~,]+\s+)+)?"
+    r"(?P<function>(?:[A-Za-z_]\w*::)+[~A-Za-z_]\w*|[A-Za-z_]\w*)"
+    r"\s*\([^;{}]*?\)\s*(?:(?:const|noexcept|override|final|&|&&)\s*)*"
+    r"(?:->\s*[\w:<>&* ]+\s*)?\{"
+)
+_JS_DECL = re.compile(
+    r"\b(?:const|let|var)\s+(?P<function>[A-Za-z_$][\w$]*)\s*=\s*"
+    r"(?:async\s+)?(?:function\s*\([^)]*\)|(?:\([^)]*\)|[\w$]+)\s*=>)\s*\{"
+)
 _COMPONENT = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\s*\{")
-_IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*")
+_IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*(?:(?:\.|::)[A-Za-z_$][\w$]*)*")
 
 
 def _tokens(text: str) -> set[str]:
@@ -45,6 +65,10 @@ def _tokens(text: str) -> set[str]:
     words = {_WORDS.get(word, word) for word in words}
     return {word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss")
             else word for word in words if word not in _STOP and len(word) > 2}
+
+
+def _leaf(symbol: str) -> str:
+    return re.split(r"::|\.", symbol)[-1]
 
 
 def _blank(text: str) -> str:
@@ -61,14 +85,20 @@ def _views(text: str) -> tuple[str, str]:
             _LEXEME.sub(lambda match: replace(match, True), text))
 
 
-def _declarations(structure: str) -> list[dict[str, Any]]:
+def _declarations(structure: str, suffix: str = ".qml") -> list[dict[str, Any]]:
     spans = []
-    for match in _DECL.finditer(structure):
+    patterns = (_DECL, _JS_DECL) if suffix in {".qml", ".js", ".mjs"} else (_CPP_DECL,)
+    matches = sorted((m for pattern in patterns for m in pattern.finditer(structure)),
+                     key=lambda m: m.start())
+    for match in matches:
+        symbol = match.groupdict().get("function") or match.groupdict().get("handler")
+        if symbol in {"if", "for", "while", "switch", "catch", "else", "return"}:
+            continue
         start = match.start()
         line_end = structure.find("\n", match.end())
         if line_end < 0:
             line_end = len(structure)
-        if match["function"]:
+        if match.groupdict().get("function"):
             opening = match.end() - 1
         else:
             block = re.match(
@@ -84,7 +114,7 @@ def _declarations(structure: str) -> list[dict[str, Any]]:
                 if depth == 0:
                     end = index + 1
                     break
-        spans.append({"symbol": match["function"] or match["handler"],
+        spans.append({"symbol": symbol,
                       "start": start, "end": end,
                       "line": structure.count("\n", 0, start) + 1,
                       "column": start - structure.rfind("\n", 0, start),
@@ -102,7 +132,9 @@ def locate_source_anchors(
     """Accept context_for_task's data (or its CLI envelope); return JSON-safe evidence.
 
     Read at most MAX_FILES mapped files and one hop of same-directory QML
-    component references in total. Exact requested symbols and all alternatives
+    component references. When task terms have no strong declaration-name match,
+    a separate bounded live-source scan can recover outside-map definitions.
+    Exact requested symbols and all alternatives
     to selected ambiguous symbols can exceed max_anchors. Lines are 1-based.
     """
     root = Path(root).resolve()
@@ -146,6 +178,12 @@ def locate_source_anchors(
              for value in re.findall(r"`([^`]+)`", task)}
     exact = {value for value in exact if _IDENTIFIER.fullmatch(value)}
     exact.update(re.findall(r"\b([a-z_$][\w$]*[A-Z_][\w$]*)\s*\(", task))
+
+    def symbol_matches(symbol: str | None, requested: str) -> bool:
+        return bool(symbol and (symbol == requested or _leaf(symbol) == requested))
+
+    def is_exact(symbol: str | None) -> bool:
+        return any(symbol_matches(symbol, requested) for requested in exact)
 
     def add_path(raw: Any, domain_id: str, reason: str) -> str | None:
         if not isinstance(raw, str) or not raw.strip():
@@ -250,6 +288,97 @@ def locate_source_anchors(
                 add_path(relative, domain_id, "component referenced by " + path)
             read_source(relative)
 
+    mapped_paths = list(sources)
+    mapped_parsed = len(sources)
+    fallback = {"triggered": False, "filesRead": 0, "bytesRead": 0,
+                "directoriesVisited": 0, "paths": [], "budgetExhausted": False,
+                "maxFiles": FALLBACK_MAX_FILES, "maxBytes": FALLBACK_MAX_BYTES,
+                "maxDirectories": FALLBACK_MAX_DIRECTORIES}
+    outside_paths: set[str] = set()
+    mapped_names = [span["symbol"] for path, source in sources.items()
+                    if requests[path]["reasons"] != {"mapped host"}
+                    for span in source["spans"]]
+    # A single shared noun such as a world name (or a generic verb such as
+    # "download") is weak evidence for a multi-term request. Exact identifiers
+    # are stronger; if any is missing, look beyond the current map.
+    strong = any(len(_tokens(_leaf(name)) & query) >= min(2, len(query))
+                 for name in mapped_names) if query else False
+    needs_fallback = any(not any(symbol_matches(name, requested) for name in mapped_names)
+                         for requested in exact) or (bool(query) and not strong and not exact)
+    if needs_fallback:
+        fallback["triggered"] = True
+        gaps.append({"code": "MAPPED_NAME_MATCH_WEAK",
+                     "reason": "No strong mapped declaration-name match, or a requested identifier is missing; bounded outside-map search attempted."})
+        paths = []
+        for directory, dirs, files in os.walk(root, followlinks=False):
+            if fallback["directoriesVisited"] >= FALLBACK_MAX_DIRECTORIES:
+                fallback["budgetExhausted"] = True
+                break
+            fallback["directoriesVisited"] += 1
+            dirs[:] = sorted((name for name in dirs
+                             if not name.startswith(".") and name.casefold() not in _SKIP_DIRS
+                             and not name.casefold().startswith(("build", "cmake-build"))
+                             and not (Path(directory) / name).is_symlink()),
+                             key=lambda name: (name.casefold() not in {"qml", "native", "src"}, name.casefold()))
+            for name in files:
+                candidate = Path(directory) / name
+                if candidate.suffix.lower() not in _LIVE_SUFFIXES or candidate.is_symlink():
+                    continue
+                relative = candidate.relative_to(root).as_posix()
+                if relative not in requests and relative not in attempted:
+                    paths.append(relative)
+        paths.sort(key=lambda path: (-len(_tokens(Path(path).stem) & query),
+                                    -len(_tokens(path) & query),
+                                    Path(path).suffix.lower() not in {".qml", ".js", ".mjs"}, path))
+        for path in paths:
+            if fallback["filesRead"] >= FALLBACK_MAX_FILES or fallback["bytesRead"] >= FALLBACK_MAX_BYTES:
+                fallback["budgetExhausted"] = True
+                break
+            candidate = root / path
+            try:
+                candidate.resolve().relative_to(root)
+                remaining = FALLBACK_MAX_BYTES - fallback["bytesRead"]
+                if candidate.stat().st_size > min(MAX_FILE_BYTES, remaining):
+                    continue
+                fallback["filesRead"] += 1
+                with candidate.open("rb") as handle:
+                    raw = handle.read(min(MAX_FILE_BYTES + 1, remaining))
+                fallback["bytesRead"] += len(raw)
+                if len(raw) > MAX_FILE_BYTES or len(raw) >= remaining:
+                    fallback["budgetExhausted"] = True
+                    continue
+                text = raw.decode("utf-8-sig")
+            except (OSError, UnicodeError, ValueError):
+                continue
+            if "\0" in text:
+                continue
+            suffix = candidate.suffix.lower()
+            patterns = (_DECL, _JS_DECL) if suffix in {".qml", ".js", ".mjs"} else (_CPP_DECL,)
+            def relevant(name: str) -> bool:
+                return bool(is_exact(name) or _tokens(_leaf(name)) & query)
+            # Cheap raw prefilter before masking or parsing a full source file.
+            if not any(relevant(m.groupdict().get("function") or m.groupdict().get("handler") or "")
+                       for pattern in patterns for m in pattern.finditer(text)):
+                continue
+            code, structure = _views(text)
+            uncertain = any(re.search(r"[{}]|\bfunction\b|\bon[A-Z]\w*\s*:", match[0])
+                            for match in _SLASH_PAIR.finditer(structure))
+            if uncertain:
+                continue
+            spans = [span for span in _declarations(structure, suffix)
+                     if relevant(span["symbol"])]
+            if not spans:
+                continue
+            outside_paths.add(path)
+            fallback["paths"].append(path)
+            requests[path] = {"domains": set(), "reasons": {"outside-map"}}
+            sources[path] = {"text": text, "code": code, "structure": structure,
+                             "lines": text.splitlines(), "sha256": hashlib.sha256(raw).hexdigest(),
+                             "uncertain": False, "spans": spans}
+        if fallback["budgetExhausted"]:
+            gaps.append({"code": "FALLBACK_BUDGET_EXHAUSTED",
+                         "reason": "Outside-map search is bounded; other definitions may exist."})
+
     def anchor(path: str, span: dict[str, Any], role: str, reason: str,
                evidence_line: int | None = None) -> dict[str, Any]:
         source = sources[path]
@@ -261,6 +390,7 @@ def locate_source_anchors(
             "path": path, "symbol": span.get("symbol"), "line": span["line"],
             "column": span.get("column", 1), "endLine": span["endLine"], "role": role, "reason": reason,
             "domainIds": sorted(requests[path]["domains"]),
+            "scope": "outside-map" if path in outside_paths else "mapped",
             "evidenceKind": "source-declaration" if span.get("symbol") or role == "host" else "source-match",
             "sha256": source["sha256"],
             "excerpt": [{"line": line, "text": source["lines"][line - 1][:260]}
@@ -301,9 +431,9 @@ def locate_source_anchors(
         for span in source["spans"]:
             body = source["code"][span["start"]:span["end"]]
             hits = _tokens(body) & query
-            if hits or span["symbol"] in exact:
+            if hits or is_exact(span["symbol"]):
                 candidates.append({"path": path, **span, "hits": hits,
-                                   "nameHits": _tokens(span["symbol"]) & query})
+                                   "nameHits": _tokens(_leaf(span["symbol"])) & query})
         if not source["spans"] and Path(path).suffix.lower() not in {".qml", ".js", ".mjs"}:
             for number, line in enumerate(source["code"].splitlines(), 1):
                 hits = _tokens(line) & query
@@ -315,18 +445,36 @@ def locate_source_anchors(
                for word, count in frequency.items()}
     for item in candidates:
         item["score"] = sum(weights[word] for word in item["hits"]) + 2 * sum(weights[word] for word in item["nameHits"])
-    candidates.sort(key=lambda item: (item["symbol"] not in exact, -len(item["hits"]), -item["score"],
-                                      item["path"], item["line"]))
+    if fallback["triggered"]:
+        # Prefer names and file names that identify the requested route, rather
+        # than long unrelated bodies with incidental task words.
+        def name_rank(item: dict[str, Any]) -> tuple:
+            name = _tokens(_leaf(item["symbol"] or ""))
+            return (not is_exact(item["symbol"]), -len(item["nameHits"]),
+                    -len(_tokens(Path(item["path"]).stem) & query),
+                    len(name - query), -len(item["hits"]), -item["score"],
+                    item["path"], item["line"])
+        candidates.sort(key=name_rank)
+        # When one defining file has a strong action-name match, nearby named
+        # declarations are more useful than similarly named getters in unrelated
+        # worlds. Keep exact matches and multi-term names ahead of this affinity.
+        leading_path = candidates[0]["path"] if candidates and len(candidates[0]["nameHits"]) >= 2 else None
+        candidates.sort(key=lambda item: (
+            not is_exact(item["symbol"]), not bool(item["nameHits"]),
+            -len(item["nameHits"]), item["path"] != leading_path, *name_rank(item)))
+    else:
+        candidates.sort(key=lambda item: (not is_exact(item["symbol"]), -len(item["hits"]), -item["score"],
+                                          item["path"], item["line"]))
     by_symbol: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for path, source in sources.items():
         for span in source["spans"]:
             by_symbol[span["symbol"]].append({"path": path, **span})
     for symbol in sorted(exact):
-        if not by_symbol[symbol]:
+        if not any(symbol_matches(name, symbol) for name in by_symbol):
             gaps.append({"code": "SYMBOL_NOT_LOCATED", "symbol": symbol,
-                         "reason": "No QML/JavaScript declaration in the inspected scope; not a checkout-wide absence claim."})
+                         "reason": "No matching declaration in the inspected scope; not a checkout-wide absence claim."})
     selected = candidates[:max(0, max_anchors - len(anchors))]
-    selected.extend(item for item in candidates if item["symbol"] in exact and item not in selected)
+    selected.extend(item for item in candidates if is_exact(item["symbol"]) and item not in selected)
     selected_symbols = {item["symbol"] for item in selected if item["symbol"]}
     for symbol in sorted(selected_symbols):
         alternatives = by_symbol[symbol]
@@ -348,8 +496,10 @@ def locate_source_anchors(
         focus = max(body_lines or [item["line"]],
                     key=lambda number: sum(weights.get(word, 1) for word in _tokens(lines[number - 1]) & query))
         hits = sorted(item.get("hits", _tokens(source["code"][item.get("start", 0):item.get("end", 0)]) & query))
-        reason = ("Exact requested declaration." if item["symbol"] in exact
+        reason = ("Exact requested declaration." if is_exact(item["symbol"])
                   else "Lexical match: " + ", ".join(hits) + ". Read the span for conditional routes.")
+        if path in outside_paths:
+            reason = "outside-map: " + reason
         anchors.append(anchor(path, item, "declaration" if item["symbol"] else "match", reason, focus))
     unique = {(item["path"], item["line"], item["column"], item["role"]): item for item in anchors}
     result["anchors"] = list(unique.values())
@@ -360,9 +510,16 @@ def locate_source_anchors(
                      "reason": "Other lexical matches remain; action/surface/platform coverage is not exhaustive."})
     if not candidates:
         gaps.append({"code": "NO_RELEVANT_DECLARATION", "reason": "No task-matching declaration in the inspected scope."})
-    result["scope"] = {"filesRead": files_read, "filesParsed": len(sources),
-                       "readAttempts": read_attempts, "paths": list(sources),
-                       "maxFiles": MAX_FILES, "maxFileBytes": MAX_FILE_BYTES, "componentHops": 1}
+    recovered = sorted({item["path"] for item in result["anchors"] if item["path"] in outside_paths})
+    fallback["matchingFiles"] = len(fallback["paths"])
+    fallback["paths"] = recovered
+    if recovered:
+        gaps.append({"code": "OUTSIDE_MAP_ANCHOR", "paths": recovered,
+                     "reason": "Current source definitions were found beyond the mapped scope; map coverage needs review."})
+    result["scope"] = {"filesRead": files_read, "filesParsed": mapped_parsed,
+                       "readAttempts": read_attempts, "paths": mapped_paths,
+                       "maxFiles": MAX_FILES, "maxFileBytes": MAX_FILE_BYTES, "componentHops": 1,
+                       "fallback": fallback}
     result["selection"] = {"requestedBudget": max_anchors, "anchorCount": len(result["anchors"]),
                            "matchingCandidates": len(candidates), "omittedCandidates": omitted}
     return result

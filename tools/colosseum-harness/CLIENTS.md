@@ -34,6 +34,15 @@ launcher from the client project directory or an ancestor of the client's workin
 Hooks do the same, so starting in a nested source folder does not depend on a hardcoded checkout path.
 The Python launcher resolves root and map paths explicitly and runs with that root as its cwd.
 
+For Codex, `codex mcp get colosseum-harness` confirms effective registration;
+it does not prove a tool call. A fresh read-only `codex exec` may discover all eight
+tools but reject invocation with `MCP tool call requires approval, but approval policy is never`.
+Project trust and the 30-second startup timeout do not grant tool approval. Ask the
+owner to approve the specific `colosseum_context_for_task` tool if necessary, or use
+the local CLI. The context tool can record consultations when a session is supplied;
+do not broadly auto-approve the server or mark the tool unconditionally read-only.
+The repository does not change the user's Codex approval configuration.
+
 ## Opt-in compact task context
 
 This pilot is experimental; the detailed response remains the default. For bounded
@@ -50,8 +59,17 @@ Use the same launcher and project MCP registration.
 
 Source declarations and quoted assertions are candidates, not executed proof. Check
 registration, missing source, unresolved routes, lexical ambiguities, and freshness
-warnings remain explicit. Source reads are bounded, so use native search when the
-returned scope or ranking misses a relevant implementation or test.
+warnings remain explicit. If mapped declarations have no strong task-name match or
+an explicitly requested identifier is missing, compact lookup searches live QML,
+C++ and JavaScript beyond the map. It excludes build/vendor/third-party trees and
+limits the fallback to 192 files, 16 MiB and 256 directories (512 KiB per file).
+Fallback definitions are labeled `outside-map`; the scope and any exhausted budget
+are reported. This is a lexical search, not an exhaustive call graph. Candidate
+checks are ranked before the presentation limit using task terms, current source
+anchors and bounded source inspection (64 files, 2 MiB); literal fixture references
+may help ranking but do not establish execution or registration. The underlying
+verification plan is unchanged. Use native search when the returned scope or ranking
+misses a relevant implementation or test.
 
 Repeat without `--compact`, or with `compact: false`, for the full routing and
 freshness inventories. Prefer a sessionless query when retrieving extra detail so
