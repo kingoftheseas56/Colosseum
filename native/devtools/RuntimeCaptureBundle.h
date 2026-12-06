@@ -17,10 +17,20 @@ QJsonObject manifest(QQuickWindow *window, const QVariantMap &context,
 QJsonObject safeContext(const QVariantMap &context);
 QString diaryText(const QJsonArray &events, qint64 relativeToMs);
 QImage labeledImage(const QImage &image, const QJsonObject &scene);
+
+struct SavedPaths {
+    QString media;
+    QString manifest;
+    QString diary;
+
+    // GUI thread only, after the bundle has been published.
+    void copyToClipboard() const;
+};
+
 // These functions own only their newly generated paths and run off the GUI thread.
 // A manifest is published last and acts as the complete-bundle marker.
-QString saveScreenshot(const QImage &image, QJsonObject metadata,
-                       const QString &picturesDirectory);
-bool saveVideo(const QString &temporaryVideo, const QString &destination,
-               QJsonObject metadata, QString *error = nullptr);
+SavedPaths saveScreenshot(const QImage &image, QJsonObject metadata,
+                          const QString &picturesDirectory);
+SavedPaths saveVideo(const QString &temporaryVideo, const QString &destination,
+                     QJsonObject metadata, QString *error = nullptr);
 }

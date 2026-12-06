@@ -1,5 +1,4 @@
 #include "DockScreenshot.h"
-#include "RuntimeCaptureBundle.h"
 #include <QFutureWatcher>
 #include <QCoreApplication>
 #include <QSettings>
@@ -27,7 +26,13 @@ QJsonObject DockScreenshot::status() const {
         {QStringLiteral("mode"),m_mode},{QStringLiteral("capturePath"),m_lastPath},
         {QStringLiteral("error"),m_error}};
 }
+bool DockScreenshot::capture(QQuickWindow *window, const QVariantMap &context) {
+    return capture(window, context, QStringLiteral("bug"), true);
+}
 bool DockScreenshot::capture(QQuickWindow *window, const QVariantMap &context, const QString &mode) {
+    return capture(window, context, mode, false);
+}
+bool DockScreenshot::capture(QQuickWindow *window, const QVariantMap &context, const QString &mode, bool copyPaths) {
     if (m_pending) return false;
     m_error.clear();
     if (!RuntimeCaptureBundle::allowMode(mode,&m_error,window) || !window || !window->isExposed()) {
@@ -46,13 +51,16 @@ bool DockScreenshot::capture(QQuickWindow *window, const QVariantMap &context, c
     m_captureId = metadata.value(QStringLiteral("captureId")).toString();
     m_mode = mode; m_pending = true; m_lastPath.clear();
     emit captureStateChanged();
-    auto *watcher = new QFutureWatcher<QString>(this);
-    connect(watcher,&QFutureWatcher<QString>::finished,this,[this,watcher] {
-        m_lastPath = watcher->result();
+    auto *watcher = new QFutureWatcher<RuntimeCaptureBundle::SavedPaths>(this);
+    connect(watcher,&QFutureWatcherBase::finished,this,[this,watcher,copyPaths] {
+        const auto paths = watcher->result();
+        m_lastPath = paths.manifest;
         watcher->deleteLater();
+        const bool saved = !m_lastPath.isEmpty();
+        if (!saved) m_error = tr("Could not save the capture bundle");
+        else if (copyPaths) paths.copyToClipboard();
         m_pending = false;
-        if (m_lastPath.isEmpty()) m_error = tr("Could not save the capture bundle");
-        emit captureStateChanged(); emit finished(!m_lastPath.isEmpty());
+        emit captureStateChanged(); emit finished(saved);
     });
     m_future = QtConcurrent::run([image,metadata,pictures] {
         return RuntimeCaptureBundle::saveScreenshot(image,metadata,pictures);

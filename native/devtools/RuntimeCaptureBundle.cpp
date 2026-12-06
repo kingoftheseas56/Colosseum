@@ -2,12 +2,14 @@
 #include "LanistaEventLog.h"
 #include "RuntimeIntrospection.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJSValue>
 #include <QMetaObject>
@@ -210,8 +212,19 @@ QImage RuntimeCaptureBundle::labeledImage(const QImage &image, const QJsonObject
     return labeled;
 }
 
-QString RuntimeCaptureBundle::saveScreenshot(const QImage &image, QJsonObject metadata,
-                                              const QString &picturesDirectory) {
+void RuntimeCaptureBundle::SavedPaths::copyToClipboard() const {
+    const auto nativePath = [](const QString &path) {
+        return QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
+    };
+    QStringList paths{nativePath(media), nativePath(manifest)};
+    if (!diary.isEmpty())
+        paths.append(nativePath(diary));
+    if (auto *clipboard = QGuiApplication::clipboard())
+        clipboard->setText(paths.join(u'\n'));
+}
+
+RuntimeCaptureBundle::SavedPaths RuntimeCaptureBundle::saveScreenshot(
+    const QImage &image, QJsonObject metadata, const QString &picturesDirectory) {
     if (image.isNull() || picturesDirectory.isEmpty()) return {};
     stripMarketingDebugData(metadata);
     const QDir parent(QDir(picturesDirectory).filePath(QStringLiteral("Colosseum")));
@@ -220,42 +233,48 @@ QString RuntimeCaptureBundle::saveScreenshot(const QImage &image, QJsonObject me
     if (!staging.isValid()) return {};
     const auto path = [&](const QString &file) { return QDir(staging.path()).filePath(file); };
     QJsonArray artifacts;
-    if (!writeImage(path(QStringLiteral("screenshot.png")),image)) return {};
-    artifacts.append(artifact(path(QStringLiteral("screenshot.png")),QStringLiteral("screenshot")));
+    const QString imageName = QStringLiteral("screenshot.png");
+    const QString diaryName = QStringLiteral("diary.txt");
+    const QString manifestName = QStringLiteral("capture.json");
+    if (!writeImage(path(imageName),image)) return {};
+    artifacts.append(artifact(path(imageName),QStringLiteral("screenshot")));
     metadata.insert(QStringLiteral("image"), QJsonObject{{QStringLiteral("width"),image.width()},
         {QStringLiteral("height"),image.height()},{QStringLiteral("coordinateSpace"),QStringLiteral("image-pixels")}});
-    if (metadata.value(QStringLiteral("mode")).toString() == QLatin1String("bug")) {
+    const bool bug = metadata.value(QStringLiteral("mode")).toString() == QLatin1String("bug");
+    if (bug) {
         if (!writeImage(path(QStringLiteral("labeled.png")),labeledImage(image,metadata.value(QStringLiteral("scene")).toObject())))
             return {};
         artifacts.append(artifact(path(QStringLiteral("labeled.png")),QStringLiteral("labeled")));
         const auto diary = metadata.value(QStringLiteral("diary")).toObject();
-        if (!writeBytes(path(QStringLiteral("diary.txt")),diaryText(diary.value(QStringLiteral("events")).toArray(),
+        if (!writeBytes(path(diaryName),diaryText(diary.value(QStringLiteral("events")).toArray(),
             qint64(diary.value(QStringLiteral("relativeToMs")).toDouble())).toUtf8())) return {};
-        artifacts.append(artifact(path(QStringLiteral("diary.txt")),QStringLiteral("diary")));
+        artifacts.append(artifact(path(diaryName),QStringLiteral("diary")));
     }
     for (const auto &entry : artifacts) if (entry.toObject().isEmpty()) return {};
     metadata.insert(QStringLiteral("artifacts"),artifacts);
-    if (!writeBytes(path(QStringLiteral("capture.json")),QJsonDocument(metadata).toJson(QJsonDocument::Indented))) return {};
+    if (!writeBytes(path(manifestName),QJsonDocument(metadata).toJson(QJsonDocument::Indented))) return {};
     const QString name = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))
         + QLatin1Char('-') + metadata.value(QStringLiteral("captureId")).toString();
     const QString destination = parent.filePath(name);
     if (!QDir().rename(staging.path(),destination)) return {};
     staging.setAutoRemove(false);
-    return QDir(destination).filePath(QStringLiteral("capture.json"));
+    const QDir published(destination);
+    return {published.filePath(imageName), published.filePath(manifestName),
+            bug ? published.filePath(diaryName) : QString()};
 }
 
-bool RuntimeCaptureBundle::saveVideo(const QString &temporaryVideo, const QString &destination,
-                                     QJsonObject metadata, QString *error) {
+RuntimeCaptureBundle::SavedPaths RuntimeCaptureBundle::saveVideo(
+    const QString &temporaryVideo, const QString &destination, QJsonObject metadata, QString *error) {
     stripMarketingDebugData(metadata);
     const QString manifestPath = destination + QStringLiteral(".capture.json");
     const QString diaryPath = destination + QStringLiteral(".diary.txt");
     if (QFile::exists(destination) || QFile::exists(manifestPath) || QFile::exists(diaryPath)) {
         if (error) *error = QStringLiteral("Capture destination already exists");
-        return false;
+        return {};
     }
     QJsonArray artifacts;
     const auto video = artifact(temporaryVideo,QStringLiteral("video"),QFileInfo(destination).fileName());
-    if (video.isEmpty()) { if (error) *error = QStringLiteral("Could not hash completed video"); return false; }
+    if (video.isEmpty()) { if (error) *error = QStringLiteral("Could not hash completed video"); return {}; }
     artifacts.append(video);
     const bool bug = metadata.value(QStringLiteral("mode")).toString() == QLatin1String("bug");
     if (bug) {
@@ -263,10 +282,10 @@ bool RuntimeCaptureBundle::saveVideo(const QString &temporaryVideo, const QStrin
         if (!writeBytes(diaryPath,diaryText(diary.value(QStringLiteral("events")).toArray(),
             qint64(diary.value(QStringLiteral("relativeToMs")).toDouble())).toUtf8())) {
             if (error) *error = QStringLiteral("Could not save video diary");
-            return false;
+            return {};
         }
         const auto entry = artifact(diaryPath,QStringLiteral("diary"));
-        if (entry.isEmpty()) { QFile::remove(diaryPath); return false; }
+        if (entry.isEmpty()) { QFile::remove(diaryPath); return {}; }
         artifacts.append(entry);
     }
     metadata.insert(QStringLiteral("artifacts"),artifacts);
@@ -274,13 +293,13 @@ bool RuntimeCaptureBundle::saveVideo(const QString &temporaryVideo, const QStrin
     if (!QFile::rename(temporaryVideo,destination)) {
         if (bug) QFile::remove(diaryPath);
         if (error) *error = QStringLiteral("Could not publish video");
-        return false;
+        return {};
     }
     if (!writeBytes(manifestPath,QJsonDocument(metadata).toJson(QJsonDocument::Indented))) {
         QFile::remove(destination);
         if (bug) QFile::remove(diaryPath);
         if (error) *error = QStringLiteral("Could not publish video capture manifest");
-        return false;
+        return {};
     }
-    return true;
+    return {destination, manifestPath, bug ? diaryPath : QString()};
 }

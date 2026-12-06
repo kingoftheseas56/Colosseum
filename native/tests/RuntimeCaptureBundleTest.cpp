@@ -1,5 +1,6 @@
 #include "../devtools/RuntimeCaptureBundle.h"
 #include "../devtools/LanistaEventLog.h"
+#include <QClipboard>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -27,7 +28,8 @@ private slots:
     void bugBundlePublishesCompleteHashes() {
         QTemporaryDir folder; QVERIFY(folder.isValid());
         QImage image(200,120,QImage::Format_RGB32); image.fill(Qt::black);
-        const QString manifest=RuntimeCaptureBundle::saveScreenshot(image,fixture(QStringLiteral("bug")),folder.path());
+        const auto paths=RuntimeCaptureBundle::saveScreenshot(image,fixture(QStringLiteral("bug")),folder.path());
+        const QString manifest=paths.manifest;
         QVERIFY(!manifest.isEmpty());
         const auto data=readJson(manifest);
         QCOMPARE(data.value(QStringLiteral("artifacts")).toArray().size(),3);
@@ -43,6 +45,13 @@ private slots:
         const QStringList temporary=QDir(QDir(folder.path()).filePath(QStringLiteral("Colosseum")))
             .entryList({QStringLiteral(".capture-*")},QDir::Dirs|QDir::Hidden|QDir::NoDotAndDotDot);
         QVERIFY(temporary.isEmpty());
+        const QDir output(QFileInfo(manifest).absolutePath());
+        paths.copyToClipboard();
+        const QStringList expected{
+            QDir::toNativeSeparators(output.filePath(QStringLiteral("screenshot.png"))),
+            QDir::toNativeSeparators(output.filePath(QStringLiteral("capture.json"))),
+            QDir::toNativeSeparators(output.filePath(QStringLiteral("diary.txt")))};
+        QCOMPARE(QGuiApplication::clipboard()->text().split(u'\n'), expected);
     }
     void bugDiaryExportsSiteOpenTiming() {
         auto &diary = LanistaEventLog::diary();
@@ -68,8 +77,10 @@ private slots:
     void marketingDoesNotExportDebugData() {
         QTemporaryDir folder; QVERIFY(folder.isValid());
         QImage image(200,120,QImage::Format_RGB32); image.fill(Qt::black);
-        const QString manifest=RuntimeCaptureBundle::saveScreenshot(image,fixture(QStringLiteral("marketing")),folder.path());
+        const auto paths=RuntimeCaptureBundle::saveScreenshot(image,fixture(QStringLiteral("marketing")),folder.path());
+        const QString manifest=paths.manifest;
         QVERIFY(!manifest.isEmpty());
+        QVERIFY(paths.diary.isEmpty());
         const auto data=readJson(manifest);
         QVERIFY(!data.contains(QStringLiteral("diary")));
         QVERIFY(!data.contains(QStringLiteral("context")));
@@ -99,9 +110,30 @@ private slots:
         { QFile file(from); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("source"); }
         { QFile file(to); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("keep-me"); }
         QString error;
-        QVERIFY(!RuntimeCaptureBundle::saveVideo(from,to,fixture(QStringLiteral("bug")),&error));
+        QVERIFY(RuntimeCaptureBundle::saveVideo(from,to,fixture(QStringLiteral("bug")),&error).manifest.isEmpty());
         QFile file(to); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),QByteArray("keep-me"));
         QVERIFY(QFile::exists(from));
+    }
+    void videoClipboardContainsPublishedPaths() {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const QString source = folder.filePath(QStringLiteral("temporary.mp4"));
+        const QString destination = folder.filePath(QStringLiteral("saved clip.mp4"));
+        {
+            QFile file(source);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("encoded video"), qint64(13));
+        }
+        const auto paths = RuntimeCaptureBundle::saveVideo(source, destination, fixture(QStringLiteral("bug")));
+        QVERIFY(!paths.manifest.isEmpty());
+        const QStringList expected{
+            QDir::toNativeSeparators(destination),
+            QDir::toNativeSeparators(destination + QStringLiteral(".capture.json")),
+            QDir::toNativeSeparators(destination + QStringLiteral(".diary.txt"))};
+        for (const QString &path : expected)
+            QVERIFY(QFileInfo(path).isFile());
+        paths.copyToClipboard();
+        QCOMPARE(QGuiApplication::clipboard()->text().split(u'\n'), expected);
     }
     void contextOmitsNonRouteValues() {
         const auto context=RuntimeCaptureBundle::safeContext({

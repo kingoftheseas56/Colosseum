@@ -1,6 +1,5 @@
 #include "DockVideoRecorder.h"
 #include "ProcessLoopbackAudio.h"
-#include "RuntimeCaptureBundle.h"
 #include "RuntimeIntrospection.h"
 #include "LanistaEventLog.h"
 #include <QtConcurrentRun>
@@ -153,10 +152,16 @@ void DockVideoRecorder::toggle(QQuickWindow *window, const QVariantMap &context)
     if (m_state == Recording)
         stop();
     else if (m_state == Idle && m_showOnDock)
-        begin(window,context,QStringLiteral("bug"));
+        begin(window, context, QStringLiteral("bug"), true);
 }
 
 bool DockVideoRecorder::begin(QQuickWindow *window, const QVariantMap &context, const QString &mode)
+{
+    return begin(window, context, mode, false);
+}
+
+bool DockVideoRecorder::begin(QQuickWindow *window, const QVariantMap &context, const QString &mode,
+                              bool copyPaths)
 {
     if (m_state != Idle) return false;
     m_error.clear();
@@ -199,6 +204,7 @@ bool DockVideoRecorder::begin(QQuickWindow *window, const QVariantMap &context, 
     m_manifest.insert(QStringLiteral("recordingId"),m_recordingId);
     m_manifest.insert(QStringLiteral("captureRequestedAt"),m_manifest.value(QStringLiteral("capturedAt")));
     m_mode = mode;
+    m_copyPaths = copyPaths;
     m_captureWindow = window;
     m_startedMs = -1;
     m_endedMs = -1;
@@ -347,14 +353,19 @@ void DockVideoRecorder::encoderFinished(int exitCode, QProcess::ExitStatus statu
     m_audioThread.quit();
     const auto metadata = m_manifest;
     const auto destination = m_output;
-    m_finalizeWatcher = new QFutureWatcher<bool>(this);
-    connect(m_finalizeWatcher,&QFutureWatcher<bool>::finished,this,[this] {
-        const bool saved = m_finalizeWatcher->result();
+    m_finalizeWatcher = new QFutureWatcher<RuntimeCaptureBundle::SavedPaths>(this);
+    connect(m_finalizeWatcher,&QFutureWatcherBase::finished,this,[this] {
+        const auto paths = m_finalizeWatcher->result();
         m_finalizeWatcher->deleteLater();
         m_finalizeWatcher = nullptr;
+        const bool saved = !paths.manifest.isEmpty();
+        if (saved) {
+            m_lastCapturePath = paths.manifest;
+            if (m_copyPaths) paths.copyToClipboard();
+        } else {
+            m_error = tr("Could not publish the video capture bundle");
+        }
         m_finalizing = false;
-        if (saved) m_lastCapturePath = m_output + QStringLiteral(".capture.json");
-        else m_error = tr("Could not publish the video capture bundle");
         cleanup(saved);
     });
     m_finalizeWatcher->setFuture(QtConcurrent::run([temporary,destination,metadata] {

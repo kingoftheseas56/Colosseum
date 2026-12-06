@@ -9,6 +9,7 @@
 #include <QVariantMap>
 #include <QFutureWatcher>
 #include <memory>
+#include "RuntimeCaptureBundle.h"
 
 class QQuickWindow;
 class QTemporaryDir;
@@ -39,6 +40,7 @@ signals:
     void finished(bool saved, const QString &error);
 private:
     enum State { Idle, Starting, Recording, Stopping, Cleaning };
+    bool begin(QQuickWindow *window, const QVariantMap &context, const QString &mode, bool copyPaths);
     void setState(State state);
     void startEncoder(const QString &pipe);
     void readProgress();
@@ -54,7 +56,7 @@ private:
     QTimer m_timeout, m_diaryTimer;
     std::unique_ptr<QTemporaryDir> m_staging;
     QPointer<QQuickWindow> m_captureWindow;
-    QFutureWatcher<bool> *m_finalizeWatcher = nullptr;
+    QFutureWatcher<RuntimeCaptureBundle::SavedPaths> *m_finalizeWatcher = nullptr;
     QString m_output, m_encoder, m_error, m_mode, m_recordingId, m_lastCapturePath;
     QByteArray m_progress;
     QJsonObject m_manifest;
@@ -64,4 +66,5 @@ private:
     void keepComposition(bool keep);
     qint64 m_startedMs = -1, m_endedMs = -1, m_endSeq = -1, m_lastSeq = 0;
     bool m_hasFrames = false, m_saved = false, m_finalizing = false, m_diaryTruncated = false;
+    bool m_copyPaths = false;
 };
