@@ -122,8 +122,9 @@ Item {
     }
 
     // Chapter mode is the Manhwa default and a sibling choice for other publications.
-    // It uses the enabled Tankoyomi provider chain.
+    // Enabled sources supply readable chapters. Weeb Central supplies the English catalogue before setup.
     property bool chapterMode: false
+    property bool chapterCatalogueOnly: false
     property var chapterLanguages: []
     property string selectedChapterLanguage: "en"
     // A configured default owns the initial selection. Once the user chooses a
@@ -141,7 +142,7 @@ Item {
     property string pendingReadChapterError: ""
     property bool _usingLiveReader: false
     property bool chapterReadLive: false
-    readonly property bool chapterCanReadLive: page.tankoyomiEnabled && !!page.downloadsRef
+    readonly property bool chapterCanReadLive: page.tankoyomiEnabled && !page.chapterCatalogueOnly && !!page.downloadsRef
         && typeof page.downloadsRef.startLive === "function"
     onChapterModeChanged: page.chapterReadLive = false
     property bool _readerAtLast: false
@@ -335,7 +336,8 @@ Item {
     function _refreshChapterLanguages() {
         var rows = (page.mangaEngineRef && page.mangaEngineRef.chapterLanguages)
             ? (page.mangaEngineRef.chapterLanguages() || []) : []
-        page.chapterLanguages = rows.length ? rows : [{ "code": "en", "label": "English", "providerCount": 1 }]
+        page.chapterLanguages = rows.some(row => row.code === "en") ? rows
+            : [{ "code": "en", "label": "English", "providerCount": 0 }].concat(rows)
         if (page._chapterLanguageExplicit && page._chapterLanguageAvailable(page.selectedChapterLanguage))
             return
         page._chapterLanguageExplicit = false
@@ -352,7 +354,7 @@ Item {
         if (defaultMember !== undefined && defaultMember !== null) {
             var configured = page._configuredChapterLanguage()
             page.selectedChapterLanguage = page._chapterLanguageAvailable(configured)
-                ? configured : ""
+                ? configured : (!configured.length ? "en" : "")
             return
         }
         // Bare QML harnesses without a Manga bridge retain their English default.
@@ -405,13 +407,18 @@ Item {
 
     function _loadChapterCatalogue(force) {
         if (!page.chapterMode) return
-        if (!page.tankoyomiEnabled) {
-            page._chapterRequestGeneration += 1
-            page._chapterRequestId = ""
+        const bridge = page.mangaEngineRef
+        const providers = bridge && typeof bridge.chapterProviders === "function"
+            ? (bridge.chapterProviders(page.selectedChapterLanguage) || []) : null
+        const metadataOnly = page.selectedChapterLanguage === "en"
+            && (!page.tankoyomiEnabled || (providers && !providers.some(row => row.enabled === true)))
+        page.chapterCatalogueOnly = metadataOnly
+        if (!metadataOnly && !page.tankoyomiEnabled) {
+            page._invalidateChapterRequest()
             page.chapterSourceSeriesId = ""
             page.chaptersModel = []
             page.chaptersLoading = false
-            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
+            page.chaptersError = qsTr("Set up Tankoyomi for chapters in this language.")
             return
         }
         if (!page._chapterLanguageAvailable(page.selectedChapterLanguage)) {
@@ -424,7 +431,7 @@ Item {
             return
         }
         if (!force && page.chaptersModel.length && page.chapterSourceSeriesId.length) return
-        if (!page.mangaEngineRef || !page.mangaEngineRef.chapterCatalogueForProfile) {
+        if (!bridge || (metadataOnly ? !bridge.weebChapterCatalogue : !bridge.chapterCatalogueForProfile)) {
             page.chaptersError = "Chapter source is unavailable."
             page.chaptersLoading = false
             return
@@ -441,7 +448,10 @@ Item {
             aliases: page.sourceSearchAliases,
             requiredTitleMarkers: page.sourceRequiredMarkers
         }
-        page.mangaEngineRef.chapterCatalogueForProfile(page._chapterRequestId, profile, page.selectedChapterLanguage)
+        if (metadataOnly)
+            bridge.weebChapterCatalogue(page._chapterRequestId, profile)
+        else
+            bridge.chapterCatalogueForProfile(page._chapterRequestId, profile, page.selectedChapterLanguage)
     }
 
     function _handleTankoyomiEnabledChanged() {
@@ -455,12 +465,7 @@ Item {
         page.chapterSourceSeriesId = ""
         page.chaptersModel = []
         page.chaptersError = ""
-        if (enabled) {
-            page._loadChapterCatalogue(true)
-        } else {
-            page.chaptersLoading = false
-            page.chaptersError = qsTr("Tankoyomi is needed to load online chapters.")
-        }
+        page._loadChapterCatalogue(true)
     }
 
     function _enterChapterMode() {
@@ -475,7 +480,6 @@ Item {
 
     function requestChapterMode() {
         page._enterChapterMode()
-        if (!page.tankoyomiEnabled && !page.chaptersModel.length) chapterSeriesView.requestExtensions()
     }
 
     function _enterTankobanMode() {
@@ -526,6 +530,10 @@ Item {
         page._clearPendingChapterRead()
         if (String(st.state || "none") === "done") {
             page._openChapter(id, label, atLast)
+            return
+        }
+        if (!page.tankoyomiEnabled || page.chapterCatalogueOnly) {
+            chapterSeriesView.requestExtensions()
             return
         }
         page.pendingReadChapterId = id
@@ -910,6 +918,14 @@ Item {
             page.chaptersModel = rows || []
             page.chaptersLoading = false
             page.chaptersError = ""
+        }
+        function onWeebChapterCatalogueResults(requestId, sourceSeriesId, rows) {
+            if (!page.chapterCatalogueOnly) return
+            onChapterCatalogueResults(requestId, sourceSeriesId, rows)
+        }
+        function onWeebChapterCatalogueFailed(requestId, message) {
+            if (!page.chapterCatalogueOnly) return
+            onChapterCatalogueFailed(requestId, message)
         }
         function onChapterCatalogueFailed(requestId, message) {
             if (String(requestId) !== page._chapterRequestId || !page.chapterMode) return
@@ -1326,7 +1342,7 @@ Item {
         continueChapterReady: page.savedChapterReady
         loading: page.chaptersLoading
         errorText: page.chaptersError
-        sourceEnabled: page.tankoyomiEnabled
+        sourceEnabled: page.tankoyomiEnabled && !page.chapterCatalogueOnly
         onBackRequested: { page._clearPendingChapterRead(); page.backRequested() }
         onMinimizeRequested: page.minimizeRequested()
         onFullscreenRequested: page.fullscreenRequested()

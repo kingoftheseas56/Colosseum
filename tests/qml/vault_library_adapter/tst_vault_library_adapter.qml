@@ -32,6 +32,7 @@ TestCase {
             property string movieCover: suite.cover
             property bool movieAway: false
             property bool audiobookEnabled: false
+            property bool mangaEnabled: false
             function cancelScan() { ++cancelCalls }
             function count(name) { reads[name] = (reads[name] || 0) + 1 }
             function rootsDetail() { count("roots"); return [{path:"/fixture",fileCount:2,itemCount:2,available:true}] }
@@ -41,6 +42,8 @@ TestCase {
                     count("requestedComic")
                     return [{key:"comic",kind:"comic",title:"An indexed comic"}]
                 }
+                if (kind === "manga")
+                    return mangaEnabled ? [{key:"manga",kind:"comic",title:"A local manga"}] : []
                 return kind === "video" ? [{key:"film",kind:"video",identityId:"imdb:tt1234",identSource:"IMDB",identityTitle:movieTitle,identityType:"movie",identityYear:2020,coverUrl:movieCover,synopsis:"Synopsis"}]
                     : kind === "book" ? [{key:"book",kind:"book",identityId:"book:1",identityTitle:"A book",coverUrl:suite.cover}]
                     : kind === "audio" && audiobookEnabled
@@ -161,9 +164,12 @@ TestCase {
         compare(reopened.audiobooks[0].cover, suite.alternateCover)
     }
     function test_deferredComicsStayOutOfSearchAndHidden() {
+        library.mangaEnabled = true
         library.changed()
-        tryCompare(library.reads, "series", 3)
+        tryVerify(() => adapter.manga.length === 1)
+        compare(library.reads.series, 4)
         compare(library.reads.requestedComic, undefined)
+        compare(adapter.search("local manga", "all", "").length, 1)
         compare(adapter.search("comic", "all", "").length, 0)
         compare(adapter.hiddenItems.length, 0)
         compare(adapter.unmatchedItems.length, 0)
@@ -274,7 +280,7 @@ TestCase {
         library.movieTitle="Updated film"
         for(let i=0;i<20;++i) library.changed()
         tryVerify(function() { return adapter.movies[0].title === "Updated film" })
-        compare(library.reads.roots,1); compare(library.reads.series,3)
+        compare(library.reads.roots,1); compare(library.reads.series,4)
         compare(library.reads.shelfItems,2)
         compare(library.reads.seasons,undefined)
         compare(library.reads.presentation,undefined)

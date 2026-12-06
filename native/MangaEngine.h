@@ -24,6 +24,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSet>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -181,6 +182,83 @@ public:
             query.requiredTitleMarkers.append(marker.toString());
         m_tankoyomi->fetchCatalogue(requestId, query, language);
     }
+    Q_INVOKABLE void weebChapterCatalogue(const QString &requestId, const QVariantMap &profile) {
+        TankoyomiSeriesQuery query;
+        query.title = profile.value(QStringLiteral("title")).toString().trimmed();
+        query.discoveryTitle = profile.value(QStringLiteral("discoveryTitle")).toString().trimmed();
+        for (const auto &alias : profile.value(QStringLiteral("aliases")).toList())
+            query.aliases.append(alias.toString());
+        for (const auto &marker : profile.value(QStringLiteral("requiredTitleMarkers")).toList())
+            query.requiredTitleMarkers.append(marker.toString());
+        const QString searchTitle = query.discoveryTitle.isEmpty() ? query.title : query.discoveryTitle;
+        if (searchTitle.isEmpty()) {
+            emit weebChapterCatalogueFailed(requestId, tr("Series title unavailable."));
+            return;
+        }
+
+        auto *lookup = new WeebCentralScraper(m_nam, this);
+        const auto fail = [this, lookup, requestId](const QString &) {
+            lookup->deleteLater();
+            emit weebChapterCatalogueFailed(requestId, tr("Couldn't load the Weeb Central chapter catalogue."));
+        };
+        connect(lookup, &MangaScraper::errorOccurred, lookup, fail);
+        connect(lookup, &MangaScraper::searchFinished, lookup,
+                [this, lookup, query, requestId, fail](const QList<MangaResult> &results) {
+            QVariantList candidates;
+            for (const auto &result : results)
+                candidates.append(QVariantMap{{QStringLiteral("id"), result.id},
+                                             {QStringLiteral("title"), result.title}});
+            const auto matched = TankoyomiSeriesMatcher::match(query, candidates, {QStringLiteral("official")});
+            const auto sourceSeries = matched.row.value(QStringLiteral("id")).toString();
+            static const QRegularExpression seriesIdPattern(QStringLiteral("^[0-9A-Z]{26}$"));
+            if (!matched.accepted || !seriesIdPattern.match(sourceSeries).hasMatch()) {
+                fail({});
+                return;
+            }
+
+            connect(lookup, &MangaScraper::chaptersReady, lookup,
+                    [this, lookup, requestId, sourceSeries, fail](const QList<ChapterInfo> &chapters) {
+                if (chapters.isEmpty()) {
+                    fail({});
+                    return;
+                }
+                QVariantList rows;
+                QSet<QString> seen;
+                int order = 0;
+                for (const auto &chapter : chapters) {
+                    if (seen.contains(chapter.id)) continue;
+                    seen.insert(chapter.id);
+                    // Reconstruct the existing Tankoyomi provider payload for download/resume
+                    // lookups. The corrected season/number are display metadata, outside the ID.
+                    static const QRegularExpression legacyNumber(QStringLiteral(R"((\d+(?:\.\d+)?))"));
+                    const auto number = legacyNumber.match(chapter.name);
+                    const QVariantMap providerChapter{
+                        {QStringLiteral("id"), chapter.id},
+                        {QStringLiteral("title"), chapter.name},
+                        {QStringLiteral("number"), number.hasMatch() ? QVariant(number.captured(1).toDouble())
+                                                                     : QVariant()},
+                        {QStringLiteral("url"), QStringLiteral("https://weebcentral.com/chapters/") + chapter.id},
+                        {QStringLiteral("source"), QStringLiteral("weebcentral")},
+                        {QStringLiteral("language"), QStringLiteral("en")}
+                    };
+                    rows.append(QVariantMap{
+                        {QStringLiteral("id"), TankoyomiIdentity::qualifyChapter(QStringLiteral("en"),
+                                                                                QStringLiteral("weebcentral"),
+                                                                                providerChapter)},
+                        {QStringLiteral("providerChapterId"), chapter.id},
+                        {QStringLiteral("name"), chapter.name},
+                        {QStringLiteral("number"), chapter.chapterNumber},
+                        {QStringLiteral("season"), chapter.season},
+                        {QStringLiteral("rawOrder"), order++}
+                    });
+                }
+                lookup->deleteLater();
+                emit weebChapterCatalogueResults(requestId, sourceSeries, rows);
+            });
+            lookup->fetchChapters(sourceSeries);
+        });
+        lookup->search(searchTitle);
+    }
     // Reader: page images for a chapter. pages() = flat (long-strip/single/double);
     // pagesPaired() = MangaPlus facing-pairs (pageGroup set). Result → pagesResult.
     Q_INVOKABLE void pages(const QString &chapterId) {
@@ -336,6 +414,9 @@ signals:
     void chapterCatalogueResults(const QString &requestId, const QString &sourceSeriesId,
                                  const QVariantList &chapters);
     void chapterCatalogueFailed(const QString &requestId, const QString &message);
+    void weebChapterCatalogueResults(const QString &requestId, const QString &sourceSeriesId,
+                                     const QVariantList &chapters);
+    void weebChapterCatalogueFailed(const QString &requestId, const QString &message);
     void chapterConfigurationChanged();
     void liveReadingChanged();
     void pagesResult(const QVariantList &pages);

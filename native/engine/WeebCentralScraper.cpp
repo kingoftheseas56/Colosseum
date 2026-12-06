@@ -224,7 +224,9 @@ QList<ChapterInfo> WeebCentralScraper::parseChaptersHtml(const QString& html, co
         R"RE(<a\s+href="(?:https?://[^/"]+)?/chapters/([^"]+)"[^>]*>\s*(.*?)\s*</a>)RE",
         QRegularExpression::DotMatchesEverythingOption);
 
-    static QRegularExpression numRe(R"((\d+(?:\.\d+)?))", QRegularExpression::NoPatternOption);
+    static const QRegularExpression seasonRe(QStringLiteral(R"(\b(?:season\s*|s)(\d+)\s*[-–:]\s*)"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression numRe(QStringLiteral(R"((\d+(?:\.\d+)?))"));
 
     // Smoke 2026-05-15 P0-S2a: pre-fix the strip-tags regex `<[^>]*>` removed
     // tag delimiters but left ALL text nodes between tags intact. The chapter
@@ -298,8 +300,9 @@ QList<ChapterInfo> WeebCentralScraper::parseChaptersHtml(const QString& html, co
         // (5) Collapse whitespace + trim in one shot.
         ch.name = rawInner.simplified();
 
-        // Extract chapter number from name
-        auto nm = numRe.match(ch.name);
+        const auto season = seasonRe.match(ch.name);
+        if (season.hasMatch()) ch.season = season.captured(1).toInt();
+        const auto nm = numRe.match(ch.name, season.hasMatch() ? season.capturedEnd() : 0);
         if (nm.hasMatch())
             ch.chapterNumber = nm.captured(1).toDouble();
 
@@ -307,9 +310,9 @@ QList<ChapterInfo> WeebCentralScraper::parseChaptersHtml(const QString& html, co
             chapters.append(ch);
     }
 
-    // Sort ascending by chapter number
-    std::sort(chapters.begin(), chapters.end(), [](const ChapterInfo& a, const ChapterInfo& b) {
-        return a.chapterNumber < b.chapterNumber;
+    // Sort by season, then chapter number.
+    std::stable_sort(chapters.begin(), chapters.end(), [](const ChapterInfo& a, const ChapterInfo& b) {
+        return a.season != b.season ? a.season < b.season : a.chapterNumber < b.chapterNumber;
     });
 
     return chapters;

@@ -92,7 +92,7 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                 children.append(path);
             const auto kind = entry.isFile() ? VaultKit::kindForFile(path) : VaultKit::MediaKind::Unknown;
             const bool recognized = kind != VaultKit::MediaKind::Unknown
-                && (!deferComicArchives || kind != VaultKit::MediaKind::Comic);
+                && (!deferComicArchives || !VaultScanner::deferredComicArchive(path));
             if (recognized) media.append(path);
             if (onEntry) onEntry(recognized);
         }
@@ -147,6 +147,20 @@ bool VaultScanner::storageAccessDenied() { return g_storageAccessDenied.load(); 
 bool VaultScanner::comicArchive(const QString& path, const QString& indexedKind)
 {
     return indexedKind == QLatin1String("comic") || VaultKit::kindForFile(path) == VaultKit::MediaKind::Comic;
+}
+
+bool VaultScanner::mangaChapterArchive(const QString& path)
+{
+    if (!comicArchive(path))
+        return false;
+    const auto units = VaultInterpretation::readingUnits(path);
+    // Chapter releases are distinguishable from issue archives by an explicit chapter marker.
+    return !units.chapter.isEmpty() && units.issue.isEmpty();
+}
+
+bool VaultScanner::deferredComicArchive(const QString& path, const QString& indexedKind)
+{
+    return comicArchive(path, indexedKind) && !mangaChapterArchive(path);
 }
 
 QString VaultScanner::volumeIdentity(const QString& path)
@@ -358,10 +372,11 @@ VaultScanner::RawResult VaultScanner::buildScan(
     QMap<QString, QStringList> groups;
     r.volume = volumeIdentity(root);
     if (VaultLocation::isContentUri(root)) {
-        const auto filters = deferComicArchives
-            ? VaultKit::bookFilters() + VaultKit::videoFilters() + VaultKit::audioFilters()
-            : VaultKit::allMediaFilters();
-        groups = VaultKit::groupByFirstLevelSubdir({root}, filters, c, needles, onProgress, personal, onEntry);
+        groups = VaultKit::groupByFirstLevelSubdir({root}, VaultKit::allMediaFilters(), c, needles, onProgress, personal, onEntry);
+        if (deferComicArchives) {
+            for (auto& paths : groups)
+                paths.removeIf([](const QString& path) { return deferredComicArchive(path); });
+        }
     } else {
         r.complete = visitDirectories(root, r.volume, needles, personal, c,
             [&](const QString& directory, const QStringList& files) {
@@ -819,7 +834,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
         for (qsizetype i = 0; i < rows.size(); ++i) {
             auto& row = rows[i];
             const auto prior = priorPaths.constFind(VaultLocation::normalize(row.path));
-            if (deferComicArchives && prior != priorPaths.cend() && comicArchive(prior->path, prior->kind)) {
+            if (deferComicArchives && prior != priorPaths.cend() && deferredComicArchive(prior->path, prior->kind)) {
                 row.id.clear();
             } else if (!unverifiedRoot.isEmpty() && prior != priorPaths.cend() && !prior->unverifiedAddition) {
                 row.id.clear(); // pre-existing legacy rows stay intact until a verified bind
@@ -997,7 +1012,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 if (!volume.isEmpty()) {
                     for (const auto& old : previous) {
                         if (old.rootPath == root && !scopePolicy.excludes(old.path)
-                            && (!deferComicArchives || !comicArchive(old.path, old.kind))
+                            && (!deferComicArchives || !deferredComicArchive(old.path, old.kind))
                             && !VaultKit::pathHitsNeedle(old.path, needles))
                             possibleMoves[signature(old.size, old.mtimeMs)].append(old);
                     }
@@ -1016,7 +1031,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     classified.rows.removeIf([&](const VaultIndex::FileRow& row) {
                         const QString filePath = VaultLocation::normalize(row.path);
                         if (syntheticPaths.contains(filePath)) return true;
-                        if (deferComicArchives && comicArchive(row.path, row.kind)) return true;
+                        if (deferComicArchives && deferredComicArchive(row.path, row.kind)) return true;
                         if (priorPaths.contains(filePath)) return false;
                         const auto possible = possibleMoves.constFind(signature(row.size, row.mtimeMs));
                         if (possible == possibleMoves.cend()) return false;
@@ -1069,7 +1084,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                         || VaultKit::ownerRootForPath(confirmedRoots, old.path) != root) continue;
                     if (scopePolicy.excludes(old.path) || VaultKit::pathHitsNeedle(old.path, needles)) {
                         excluded.append(old);
-                    } else if ((!deferComicArchives || !comicArchive(old.path, old.kind))
+                    } else if ((!deferComicArchives || !deferredComicArchive(old.path, old.kind))
                                && !seen.contains(VaultLocation::normalize(old.path))
                                && confirmedAbsent(old.path)) {
                         missing.append(old);
@@ -1108,7 +1123,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 QList<VaultIndex::FileRow> synthetic;
                 for (const auto& row : extraRows)
                     if (!personal.excludesPhysical(row.path)
-                        && (!deferComicArchives || !comicArchive(row.path, row.kind))) synthetic.append(row);
+                        && (!deferComicArchives || !deferredComicArchive(row.path, row.kind))) synthetic.append(row);
                 activity->discovered += synthetic.size();
                 activity->processing = true;
                 if (!commit(synthetic)) return outcome;

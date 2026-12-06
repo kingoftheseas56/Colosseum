@@ -16,6 +16,7 @@ QtObject {
     property var books: []
     property var audio: []
     property var audiobooks: []
+    property var manga: []
     property var continueItems: []
     property var heroItems: []
     property var unmatchedItems: []
@@ -27,14 +28,14 @@ QtObject {
     readonly property var providers: providerProjection()
     property var allItems: []
     property var counts: ({ movies: movies.length, shows: shows.length, books: books.length,
-                              audio: audio.length, audiobooks: audiobooks.length,
+                              audio: audio.length, audiobooks: audiobooks.length, manga: manga.length,
                               unmatched: unmatchedItems.length, hidden: hiddenItems.length })
     readonly property bool indexing: !!(library && library.scanning)
     readonly property bool firstFolderIndexing: indexing && !!library.firstFolderIndexing
     readonly property bool indexingCancellable: indexing && !!library.scanCanCancel
     readonly property bool localShelvesUpdating: projectionBuild !== null || !!(metadataTimer && metadataTimer.running)
     readonly property bool busy: localShelvesUpdating || indexing || shelfArtworkChecking || !!(homeServers && homeServers.busy)
-    readonly property int readyShelfTitleCount: movies.length + shows.length + books.length + audiobooks.length + audio.length
+    readonly property int readyShelfTitleCount: movies.length + shows.length + books.length + audiobooks.length + audio.length + manga.length
     readonly property string shelfArtworkStatus: shelfArtworkChecking ? qsTr("Preparing artwork…") : ""
     property bool shelfArtworkChecking: false
     readonly property size shelfArtworkSize: Qt.size(280, 420)
@@ -210,7 +211,7 @@ QtObject {
         })
         var projectedAdmission = call("admissionById", [], {})
         var groups = []
-        ;["video", "book", "audio"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
+        ;["video", "book", "audio", "manga"].forEach(function(kind) { groups = groups.concat(call("series", [kind], [])) })
         if (scanPreviewPending) {
             const newGroups = [], changedArt = [], currentGroups = []
             for (const group of groups) {
@@ -222,7 +223,7 @@ QtObject {
             }
             groups = changedArt.concat(newGroups, currentGroups)
         }
-        var hidden = call("hiddenSeries", [], []).filter(group => group.kind !== "comic")
+        var hidden = call("hiddenSeries", [], []).filter(group => group.kind !== "comic" || group.mangaChapters)
         if (!sourceIsCurrent(source, revision, generation)) { metadataTimer.start(); return }
         roots = projectedRoots; admission = projectedAdmission
         projectionBuild = {source:source, revision:revision, generation:generation,
@@ -267,7 +268,7 @@ QtObject {
             if (hidden) build.hiddenRows.push(row)
             else {
                 build.local.push(row)
-                if (!row.identified && row.kind !== "audio") build.unmatched.push(row)
+                if (!row.identified && row.kind !== "audio" && row.kind !== "comic") build.unmatched.push(row)
             }
             if (Date.now() >= deadline) { ++build.cursor; break }
         }
@@ -345,12 +346,13 @@ QtObject {
         shelfArtworkTimer.start()
     }
     function publishReadyShelves() {
-        const shelves = {movies: [], shows: [], books: [], audiobooks: [], audio: []}
+        const shelves = {movies: [], shows: [], books: [], audiobooks: [], audio: [], manga: []}
         const pending = new Set()
         const previous = new Map(movies.concat(shows, books, audiobooks).map(row => [row.id, row]))
         for (const plan of shelfArtworkPlans) {
             if (!plan.shelf) {
                 if (plan.row.kind === "audio") shelves.audio.push(plan.row)
+                if (plan.row.kind === "comic") shelves.manga.push(plan.row)
                 continue
             }
             let cover = ""
@@ -547,6 +549,7 @@ QtObject {
         if (kind === "book" || kind === "books") return books
         if (kind === "audio") return audio
         if (kind === "audiobooks") return audiobooks
+        if (kind === "manga") return manga
         if (kind === "hidden") return hiddenItems
         if (kind === "unmatched" || kind === "needs-match") return unmatchedItems
         return allItems

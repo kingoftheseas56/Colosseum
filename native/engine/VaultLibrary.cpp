@@ -305,8 +305,8 @@ QVariantList VaultLibrary::identityCeremonies() const
     if (m_scanner && m_scanner->defersComicArchives()) {
         ceremonies.removeIf([](const QVariant& value) {
             const auto row = value.toMap();
-            return VaultScanner::comicArchive(row.value(QStringLiteral("oldPath")).toString())
-                || VaultScanner::comicArchive(row.value(QStringLiteral("newPath")).toString());
+            return VaultScanner::deferredComicArchive(row.value(QStringLiteral("oldPath")).toString())
+                || VaultScanner::deferredComicArchive(row.value(QStringLiteral("newPath")).toString());
         });
     }
     for (auto& value : ceremonies) {
@@ -543,14 +543,20 @@ void VaultLibrary::runAutoIdentifySlice()
         return;
     }
     if (!m_autoIdentifyKeysReady) {
-        QStringList kinds = {QStringLiteral("video"), QStringLiteral("book")};
-        if (!m_scanner || !m_scanner->defersComicArchives())
-            kinds.append(QStringLiteral("comic"));
+        const QStringList kinds = {QStringLiteral("video"), QStringLiteral("book"), QStringLiteral("comic")};
         for (const QString& kind : kinds) {
             for (const QVariant& value : m_index->groupsForKind(kind)) {
                 const QString key = value.toMap().value(QStringLiteral("groupKey")).toString();
-                if (!key.isEmpty() && !m_autoIdentifyKeys.contains(key))
-                    m_autoIdentifyKeys.append(key);
+                if (key.isEmpty() || m_autoIdentifyKeys.contains(key))
+                    continue;
+                if (kind == QLatin1String("comic") && m_scanner && m_scanner->defersComicArchives()) {
+                    const auto files = m_index->rowsForGroup(key);
+                    if (std::none_of(files.cbegin(), files.cend(), [](const auto& file) {
+                            return VaultScanner::mangaChapterArchive(file.path);
+                        }))
+                        continue;
+                }
+                m_autoIdentifyKeys.append(key);
             }
         }
         m_autoIdentifyKeysReady = true;
@@ -669,19 +675,22 @@ void VaultLibrary::setImdbCatalog(ImdbCatalog* catalog)
 QVariantList VaultLibrary::series(const QString& kind) const
 {
     const bool deferComicArchives = m_scanner && m_scanner->defersComicArchives();
+    const bool mangaView = kind == QLatin1String("manga");
     if (!m_index || (deferComicArchives && kind == QLatin1String("comic")))
         return {};
+    const auto indexKind = mangaView ? QStringLiteral("comic") : kind;
     // groupsForKind → [{groupKey, subtreePath, groupTitle, kind, count}]. Normalize to the
     // shelf's series shape { key, title, kind, count, subtreePath } (key == groupKey).
-    const QVariantList groups = m_index->groupsForKind(kind);
-    const auto kindRows = m_index->rowsForKind(kind);
+    const QVariantList groups = m_index->groupsForKind(indexKind);
+    const auto kindRows = m_index->rowsForKind(indexKind);
     const int configRevision = m_config ? m_config->revision() : -1;
     const bool countSupplemental = kind == QLatin1String("video")
         && (m_supplementalRevision != m_revision || m_supplementalConfigRevision != configRevision);
     if (countSupplemental) m_supplementalCounts.clear();
     QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
     for (const auto& row : kindRows) {
-        if (deferComicArchives && VaultScanner::comicArchive(row.path, row.kind))
+        if ((mangaView && !VaultScanner::mangaChapterArchive(row.path))
+            || (deferComicArchives && VaultScanner::deferredComicArchive(row.path, row.kind)))
             continue;
         rowsByGroup[row.groupKey].append(row);
         if (countSupplemental && m_config && !m_config->isHidden(row.id)) {
@@ -699,7 +708,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
         const QVariantMap m = g.toMap();
         const QString groupKey = m.value(QStringLiteral("groupKey")).toString();
         const QList<VaultIndex::FileRow> groupRows = rowsByGroup.value(groupKey);
-        if (deferComicArchives && groupRows.isEmpty()) continue;
+        if ((mangaView || deferComicArchives) && groupRows.isEmpty()) continue;
         bool allHidden = !groupRows.isEmpty();
         if (m_config) {
             for (const VaultIndex::FileRow& row : groupRows) {
@@ -1045,7 +1054,7 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
     if (m_scanner && m_scanner->defersComicArchives()) {
         rows.removeIf([](const QVariant& value) {
             const auto file = value.toMap();
-            return VaultScanner::comicArchive(file.value(QStringLiteral("path")).toString(),
+            return VaultScanner::deferredComicArchive(file.value(QStringLiteral("path")).toString(),
                                               file.value(QStringLiteral("kind")).toString());
         });
     }
@@ -1092,6 +1101,8 @@ QVariantList VaultLibrary::projectItems(const QString& kind, const QString& seri
             const auto units = VaultInterpretation::readingUnits(path);
             m.insert(QStringLiteral("comicIssue"), !units.issue.isEmpty());
             m.insert(QStringLiteral("comicSpecial"), units.special);
+            m.insert(QStringLiteral("chapterNumber"), units.chapter);
+            m.insert(QStringLiteral("chapterEnd"), units.chapterEnd);
         }
         const QString identityTitle = m.value(QStringLiteral("identityTitle")).toString();
         if (kind == QLatin1String("book") && m_bookIdentityDisplay && !identityId.isEmpty()) {
@@ -1123,11 +1134,10 @@ QVariantList VaultLibrary::hiddenSeries() const
         return out;
     const bool deferComicArchives = m_scanner && m_scanner->defersComicArchives();
     for (const QString& kind : {QStringLiteral("comic"), QStringLiteral("book"), QStringLiteral("video"), QStringLiteral("audio")}) {
-        if (deferComicArchives && kind == QLatin1String("comic")) continue;
         const QVariantList groups = m_index->groupsForKind(kind);
         QHash<QString, QList<VaultIndex::FileRow>> rowsByGroup;
         for (const auto& row : m_index->rowsForKind(kind)) {
-            if (deferComicArchives && VaultScanner::comicArchive(row.path, row.kind))
+            if (deferComicArchives && VaultScanner::deferredComicArchive(row.path, row.kind))
                 continue;
             rowsByGroup[row.groupKey].append(row);
         }
@@ -1152,6 +1162,8 @@ QVariantList VaultLibrary::hiddenSeries() const
             s.insert(QStringLiteral("title"), identityTitle.isEmpty()
                      ? group.value(QStringLiteral("groupTitle")) : identityTitle);
             s.insert(QStringLiteral("kind"), kind);
+            if (kind == QLatin1String("comic") && deferComicArchives)
+                s.insert(QStringLiteral("mangaChapters"), true);
             s.insert(QStringLiteral("count"), rows.size());
             s.insert(QStringLiteral("awayCount"), group.value(QStringLiteral("awayCount")));
             s.insert(QStringLiteral("errorCount"), group.value(QStringLiteral("errorCount")));
@@ -1587,7 +1599,7 @@ QVariantList VaultLibrary::rootsDetail() const
             = m_index ? m_index->rowsForRoot(path) : QList<VaultIndex::FileRow>();
         if (m_scanner && m_scanner->defersComicArchives()) {
             rootRows.removeIf([](const VaultIndex::FileRow& file) {
-                return VaultScanner::comicArchive(file.path, file.kind);
+                return VaultScanner::deferredComicArchive(file.path, file.kind);
             });
         }
         const bool accessOff = VaultScanner::storageAccessDenied()

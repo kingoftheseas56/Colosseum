@@ -15,6 +15,16 @@ FocusScope {
     property var sidebarSettings: ownedSidebarSettings
     property string currentView: "home"
     property string currentServer: ""
+    property string currentMangaKey: ""
+    property string mangaCatalogueRequest: ""
+    property var mangaCatalogueRows: []
+    readonly property var currentManga: (adapter.manga || []).find(row => row.seriesKey === currentMangaKey) || null
+    readonly property string mangaCatalogueTitle: currentView === "mangaChapters" && currentManga
+        && currentManga.identity && String(currentManga.identity.identityId || "").startsWith("mal:")
+        ? String(currentManga.identity.title || currentManga.title || "") : ""
+    readonly property string mangaCatalogueKey: mangaCatalogueTitle.length
+        ? currentMangaKey + "|" + mangaCatalogueTitle : ""
+    onMangaCatalogueKeyChanged: refreshMangaCatalogue()
     property bool providerConnectionOpen: false
     property string connectionProvider: "jellyfin"
     property Item connectionInvoker: null
@@ -57,12 +67,14 @@ FocusScope {
     VaultLibraryAdapter { id: ownedAdapter }
     function showView(view, serverId) {
         const nextView = ({ movie: "movies", show: "shows", book: "books" })[view] || view
-        if (nextView === "comic" || nextView === "comics" || nextView === "manga") return
+        if (nextView === "comic" || nextView === "comics") return
         const nextServer = view === "server" ? adapter.providerKey(serverId || "") : ""
-        if (nextView === currentView && nextServer === currentServer && !searchViewActive) return
-        viewHistory.push({view: currentView, server: currentServer, query: searchQuery,
+        const nextManga = view === "mangaChapters" ? String(serverId || "") : ""
+        if (nextView === currentView && nextServer === currentServer && nextManga === currentMangaKey
+                && !searchViewActive) return
+        viewHistory.push({view: currentView, server: currentServer, mangaKey: currentMangaKey, query: searchQuery,
                           state: captureViewState(), searchOrigin: searchOrigin})
-        restoreView({view: nextView, server: nextServer})
+        restoreView({view: nextView, server: nextServer, mangaKey: nextManga})
     }
     function captureViewState() {
         if (content.status !== Loader.Ready) return null
@@ -86,8 +98,9 @@ FocusScope {
     }
     function restoreView(entry) {
         restoringView = true
+        currentMangaKey = entry.mangaKey || ""
         currentView = entry.view
-        currentServer = entry.server
+        currentServer = entry.server || ""
         searchOrigin = entry.searchOrigin || null
         searchQuery = bar.query = entry.query || ""
         restoringView = false
@@ -221,8 +234,47 @@ FocusScope {
             entry = viewHistory.pop()
         restoreView(entry || {view: "home", server: ""})
     }
+    function refreshMangaCatalogue() {
+        mangaCatalogueRequest = ""
+        mangaCatalogueRows = []
+        if (!mangaCatalogueTitle.length || typeof Manga === "undefined" || !Manga.weebChapterCatalogue)
+            return
+        const id = "vault-chapters|" + Date.now() + "|" + Math.random()
+        mangaCatalogueRequest = id
+        Manga.weebChapterCatalogue(id, {title: mangaCatalogueTitle})
+    }
+    Connections {
+        target: typeof Manga !== "undefined" ? Manga : null
+        ignoreUnknownSignals: true
+        function onWeebChapterCatalogueResults(id, sourceSeriesId, chapters) {
+            if (id === root.mangaCatalogueRequest) root.mangaCatalogueRows = chapters
+        }
+    }
+    function mangaChapterRows(series, catalogue) {
+        if (!series) return []
+        const indexed = new Map()
+        for (const chapter of catalogue) {
+            const number = Number(chapter.number)
+            if (!Number.isFinite(number)) continue
+            indexed.set(number, indexed.has(number) ? "" : String(chapter.name || ""))
+        }
+        return (series.items || []).filter(file => !!file.chapterNumber).map(file => {
+            const number = Number(file.chapterNumber)
+            const chapter = !file.chapterEnd && indexed.get(number)
+            const label = file.chapterEnd
+                ? qsTr("Chapters %1–%2").arg(file.chapterNumber).arg(file.chapterEnd)
+                : qsTr("Chapter %1").arg(file.chapterNumber)
+            return Object.assign({}, file, {title: chapter || label, kind: "comic",
+                cover: file.coverUrl || series.cover, poster: file.coverUrl || series.cover,
+                offline: !!file.away})
+        })
+    }
     function openRow(row, listen = false) {
-        if (!row || row.nativeKind === "comic" || row.kind === "comic") return
+        if (!row) return
+        if (row.nativeKind === "comic") {
+            showView("mangaChapters", row.seriesKey)
+            return
+        }
         const items = row.items || []
         const firstFile = items[0]
         if (!row.serverId && firstFile && (row.nativeKind === "book" || row.nativeKind === "audio")) {
@@ -289,7 +341,12 @@ FocusScope {
         return first
     }
     function playRow(row) {
-        if (!row || row.nativeKind === "comic" || row.kind === "comic") return
+        if (!row) return
+        if (row.nativeKind === "comic") {
+            if (row.resumePath && !row.resumeOffline) openMediaRequested(row.resumePath)
+            else openRow(row)
+            return
+        }
         const resuming = Data.canResume(row)
         if (row.serverId) {
             if (resuming) resumeRow(row)
@@ -334,8 +391,8 @@ FocusScope {
         openLocalCopy(row)
     }
     function resumeRow(row) {
-        if (row && (row.nativeKind === "comic" || row.kind === "comic")) return
         if (!row || row.offline) { openRow(row); return }
+        if (row.nativeKind === "comic") { playRow(row); return }
         if (!row.serverId && row.nativeKind === "audio") {
             if (row.audiobook) playRow(row)
             else openRow(row)
@@ -496,6 +553,7 @@ FocusScope {
             if (root.currentView === "home")
                 return root.adapter.empty && !root.libraryStatus.length ? emptyComponent : homeComponent
             if (root.currentView === "server") return serverComponent
+            if (root.currentView === "mangaChapters") return mangaChaptersComponent
             if (root.currentView === "match" || root.currentView === "hidden") return listComponent
             return kindComponent
         }
@@ -718,11 +776,26 @@ FocusScope {
     Component {
         id: kindComponent
         VaultKindView {
-            kind: ({ movies: "movie", shows: "show", books: "book", audiobooks: "audiobooks", audio: "audio" })[root.currentView] || "movie"
-            title: ({ movies: "Movies", shows: "Shows", books: "Books", audiobooks: qsTr("Audiobooks"), audio: qsTr("Audio") })[root.currentView] || "Library"
+            kind: ({ movies: "movie", shows: "show", books: "book", manga: "manga", audiobooks: "audiobooks", audio: "audio" })[root.currentView] || "movie"
+            title: ({ movies: "Movies", shows: "Shows", books: "Books", manga: qsTr("Manga"), audiobooks: qsTr("Audiobooks"), audio: qsTr("Audio") })[root.currentView] || "Library"
             rows: root.adapter.rowsForKind(kind)
             onActivated: row => root.openRow(row)
             onHideRequested: row => root.adapter.hide(row)
+        }
+    }
+    Component {
+        id: mangaChaptersComponent
+        VaultKindView {
+            kind: "comic"
+            title: root.currentManga ? root.currentManga.title : qsTr("Manga")
+            subtitle: qsTr("Local chapters")
+            preserveInputOrder: true
+            hideAllowed: false
+            rows: root.mangaChapterRows(root.currentManga, root.mangaCatalogueRows)
+            onActivated: chapter => {
+                if (chapter.offline) root.flash(qsTr("Reconnect the drive to open this chapter."))
+                else if (chapter.path) root.openMediaRequested(chapter.path)
+            }
         }
     }
     Component {

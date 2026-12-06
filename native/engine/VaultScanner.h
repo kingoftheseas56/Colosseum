@@ -41,6 +41,8 @@ public:
     void setDeferComicArchives(bool defer) { m_deferComicArchives = defer; }
     bool defersComicArchives() const { return m_deferComicArchives; }
     static bool comicArchive(const QString& path, const QString& indexedKind = {});
+    static bool mangaChapterArchive(const QString& path);
+    static bool deferredComicArchive(const QString& path, const QString& indexedKind = {});
 
     // Android "All files access" switched off: every user root reads as unreadable, so a
     // scan keeps the old rows (away) instead of publishing an empty folder. Process-wide.

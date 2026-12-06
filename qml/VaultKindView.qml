@@ -10,6 +10,8 @@ Item {
     property string title: "Movies"
     property string subtitle: ""
     property var rows: []
+    property bool preserveInputOrder: false
+    property bool hideAllowed: true
     property string sortMode: "Title"
     property string filterMode: "All"
     property string genreMode: "All"
@@ -30,6 +32,7 @@ Item {
     readonly property var displayedRows: {
         let result = rows.filter(row => filterMode === "All" || (filterMode === "In progress" ? Number(row.progressFraction || 0) > 0 && !row.completed : row.completed === true))
         if (videoKind && genreMode !== "All") result = result.filter(row => VaultData.videoGenres(row.genres).indexOf(genreMode) >= 0)
+        if (preserveInputOrder) return result
         return result.slice().sort((a, b) => sortMode === "Year" ? Number(b.year || 0) - Number(a.year || 0) : String(a.title || "").localeCompare(String(b.title || "")))
     }
     function captureNavigation() {
@@ -67,7 +70,7 @@ Item {
     Timer { id: demandTimer; interval: 60; onTriggered: view.prioritizeVisibleArtwork() }
     Theme { id: theme }
     Text { id: heading; text: view.title; color: theme.ink; font.family: theme.display; font.pixelSize: 40 }
-    Text { y: 53; width: parent.width; text: view.subtitle || (view.rows.length + (view.rows.length === 1 ? " title" : " titles") + (view.kind === "book" ? " · opens in Biblio’s reader" : view.kind === "comic" ? " · opens in Tankoban’s reader" : view.kind === "audiobooks" ? qsTr(" · opens in Biblio") : view.kind === "audio" ? "" : " · opens in Theatre")); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
+    Text { y: 53; width: parent.width; text: view.subtitle || (view.rows.length + (view.rows.length === 1 ? " title" : " titles") + (view.kind === "book" ? " · opens in Biblio’s reader" : (view.kind === "comic" || view.kind === "manga") ? " · opens in Tankoban’s reader" : view.kind === "audiobooks" ? qsTr(" · opens in Biblio") : view.kind === "audio" ? "" : " · opens in Theatre")); color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight }
     Row {
         y: 80; spacing: 12
         DiscoverPicker {
@@ -104,6 +107,7 @@ Item {
             id: sortPicker
             objectName: "vaultKindSortPicker"
             automationName: "vaultKindSort"
+            visible: !view.preserveInputOrder
             width: 130
             label: qsTr("Sort titles")
             actionAccessibleName: qsTr("Sort titles")
@@ -139,7 +143,7 @@ Item {
             visible: !row.shelfArtworkSize || artworkReady
             readonly property var row: item || ({})
             visualProfile: grid.visualProfile
-            showAuthorAtRest: view.kind === "book" || view.kind === "comic"
+            showAuthorAtRest: view.kind === "book" || view.kind === "comic" || view.kind === "manga"
             revealOnFocus: showAuthorAtRest
             showRating: VaultData.imdbRating(row) > 0
             hoverSourceText: showRating ? qsTr("IMDb") : ""
@@ -150,7 +154,7 @@ Item {
             completed: row.completed === true
             progressFraction: Number(row.progressFraction || 0)
             dimmed: row.dimmed === true || row.offline === true
-            contextActionText: "Hide from Vault"
+            contextActionText: view.hideAllowed ? qsTr("Hide from Vault") : ""
             onActivated: row => {
                 grid.forceActiveFocus()
                 grid.keyboardMode = false

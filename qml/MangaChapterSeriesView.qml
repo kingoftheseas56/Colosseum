@@ -310,6 +310,7 @@ Item {
                             anchors.verticalCenter: root.phoneNarrow ? undefined : parent.verticalCenter
                             anchors.top: root.phoneNarrow ? parent.top : undefined
                             anchors.topMargin: root.phoneNarrow ? 76 : 0
+                            visible: root.sourceEnabled
                             width: batchLabel.implicitWidth + 28
                             height: root.phoneNarrow ? 44 : 30; radius: 8
                             color: batchMouse.containsMouse ? theme.glassHi : theme.glassTint
@@ -362,7 +363,7 @@ Item {
                                     row.dlDone = Number(st.done || 0); row.dlTotal = Number(st.total || 0)
                                 }
                                 function requestThumb() {
-                                    if (root.downloader && row.chapterId.length)
+                                    if (root.sourceEnabled && root.downloader && row.chapterId.length)
                                         root.downloader.fetchThumb(root.sourceSeriesId.length ? root.sourceSeriesId : root.seriesId, row.chapterId)
                                 }
                                 function download() {
@@ -426,14 +427,15 @@ Item {
                                     : row.dlState === "done" ? "Downloaded"
                                             : row.dlState === "queued" ? "Queued…"
                                             : row.dlState === "downloading" ? (row.dlTotal > 0 ? ("Downloading " + Math.round(row.dlDone / row.dlTotal * 100) + "%") : "Downloading…")
-                                            : row.dlState === "error" ? "Failed · Retry" : "Available"
+                                            : row.dlState === "error" ? "Failed · Retry"
+                                            : root.sourceEnabled ? "Available" : qsTr("Set up a source to read")
                                         color: row.dlState === "done" ? theme.gold : (row.dlState === "error" ? "#e6a3a3" : theme.inkDimmer)
                                         font.family: theme.ui; font.pixelSize: 12
                                     }
                                 }
                                 Item {
                                     id: trailing
-                                    visible: !root.readLive
+                                    visible: !root.readLive && (root.sourceEnabled || row.dlState === "done")
                                     anchors.right: parent.right; anchors.rightMargin: root.phoneNarrow ? 12 : 22
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: root.phoneNarrow ? 44 : 38

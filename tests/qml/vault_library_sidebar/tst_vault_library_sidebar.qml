@@ -160,7 +160,7 @@ TestCase {
             verify(!!navItems, "Navigation items exist")
             compare(navigation.interactive, navigation.contentHeight > navigation.height)
             if (data.height >= 672) verify(!navigation.interactive, "Normal and short windows need no scrolling")
-            for(const key of ["home","movies","shows","books","audiobooks","match"]) {
+            for(const key of ["home","movies","shows","books","manga","audiobooks","match"]) {
                 const item=findChild(page,"vaultNav_"+key)
                 verify(!!item, "Missing navigation row: "+key)
                 verify(item.visible, "Navigation row is visible: "+key)
@@ -271,7 +271,7 @@ TestCase {
                 const top=action.mapToItem(page,0,0).y
                 verify(top+action.height <= dock.y,"Action stays above dock")
             }
-            const keys=["home","movies","shows","books","audiobooks","match","provider_jellyfin","provider_emby","provider_plex"]
+            const keys=["home","movies","shows","books","manga","audiobooks","match","provider_jellyfin","provider_emby","provider_plex"]
             // Focus every row via the real arrow chain.
             findChild(page,"vaultSidebarToggle").forceActiveFocus(Qt.TabFocusReason)
             for(const key of keys) {

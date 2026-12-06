@@ -123,6 +123,7 @@ Item {
 
     component FakeMangaEngine: QtObject {
         property int catalogueCalls: 0
+        property int weebCatalogueCalls: 0
         property string lastLanguage: ""
         property var lastProfile: null
         // Match MangaEngine's Q_PROPERTY shape. The production bridge exposes
@@ -131,6 +132,11 @@ Item {
         signal chapterConfigurationChanged()
         signal chapterCatalogueResults(string requestId, string sourceSeriesId, var rows)
         signal chapterCatalogueFailed(string requestId, string message)
+        signal weebChapterCatalogueResults(string requestId, string sourceSeriesId, var rows)
+        signal weebChapterCatalogueFailed(string requestId, string message)
+        function weebChapterCatalogue(requestId, profile) {
+            weebCatalogueCalls++
+        }
         signal pagesResult(var rows)
         signal engineError(string message)
         function chapterLanguages() {
@@ -747,9 +753,12 @@ Item {
             ck(p6c.tankoyomiEnabled === false, "case6c: page must observe Tankoyomi disabled")
             ck(fakeMangaEngine.catalogueCalls === 0,
                "case6c: disabled Tankoyomi must make zero provider calls")
-            ck(p6c.chaptersLoading === false, "case6c: disabled Tankoyomi must not hang loading")
-            ck(p6c.chaptersError.indexOf("Tankoyomi") >= 0,
-               "case6c: disabled state must name Tankoyomi honestly")
+            ck(p6c.chapterCatalogueOnly && fakeMangaEngine.weebCatalogueCalls > 0,
+               "case6c: English chapter metadata loads independently of Tankoyomi")
+            fakeMangaEngine.weebChapterCatalogueResults(p6c._chapterRequestId, "weeb-series",
+                                                        [{id:"catalogue-chapter", number: 1}])
+            ck(!p6c.chaptersLoading && p6c.chaptersModel.length === 1,
+               "case6c: chapter metadata appears before source setup")
 
             fakeExtensions.setTankoyomiEnabled(true)
             ck(p6c.tankoyomiEnabled === true, "case6d: page must observe Tankoyomi enabled")
@@ -762,8 +771,8 @@ Item {
             var requestBeforeDisable = p6c._chapterRequestId
             var callsBeforeDisable = fakeMangaEngine.catalogueCalls
             fakeExtensions.setTankoyomiEnabled(false)
-            ck(p6c._chapterRequestId === "",
-               "case6d.1: disabling Tankoyomi must invalidate the active request id")
+            ck(p6c.chapterCatalogueOnly && p6c._chapterRequestId !== requestBeforeDisable,
+               "case6d.1: disabling Tankoyomi switches to a fresh metadata request")
             ck(p6c.chaptersModel.length === 0 && p6c.chapterSourceSeriesId === "",
                "case6d.1: disabling Tankoyomi must clear stale Chapter Mode results")
             ck(fakeMangaEngine.catalogueCalls === callsBeforeDisable,

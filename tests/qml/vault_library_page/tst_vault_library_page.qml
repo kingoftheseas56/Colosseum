@@ -313,6 +313,36 @@ TestCase {
         mouseClick(lastButton)
         tryCompare(findChild(page, "vaultIdentifyDialog"), "groupKey", "fixture-157")
     }
+    function test_mangaChaptersKeepLocalPathsAndReviewAmbiguousNumbers() {
+        const series = {
+            id: "chapter-series", seriesKey: "chapter-series", nativeKind: "comic", kind: "comic",
+            title: "Local Manga",
+            items: [
+                {id: "first", path: "/fixture/first.cbz", chapterNumber: "2"},
+                {id: "next", path: "/fixture/next.cbz", chapterNumber: "9.5"},
+                {id: "collection", path: "/fixture/collection.cbz", chapterNumber: "10", chapterEnd: "12"}
+            ]
+        }
+        model.manga = [series]
+        page.showView("manga", "")
+        compare(content().rows.length, 1)
+        page.openRow(series)
+        tryCompare(page, "currentView", "mangaChapters")
+        page.mangaCatalogueRows = [
+            {number: 2, name: "S1 – Chapter 2"}, {number: 2, name: "S2 – Chapter 2"},
+            {number: 9.5, name: "Episode 9.5"}
+        ]
+        compare(content().rows[0].title, "Chapter 2")
+        compare(content().rows[1].title, "Episode 9.5")
+        compare(content().rows[1].path, "/fixture/next.cbz")
+        compare(content().rows[2].title, "Chapters 10–12")
+        content().activated(content().rows[1])
+        compare(playback.count, 1)
+        compare(playback.signalArguments[0][0], "/fixture/next.cbz")
+        page.handleBack()
+        compare(page.currentView, "manga")
+    }
+
     function test_navigationAllViewsAndEscape() {
         compare(page.currentView,"home")
         compare(content().heroRows[0].title,"Dunkirk")
