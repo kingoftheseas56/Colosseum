@@ -17,6 +17,8 @@ import xml.etree.ElementTree as ET
 
 from .repo import HarnessError, dirty_paths, norm, normalize_repo_paths, repo_snapshot, run
 from .intelligence import inspect_map, load_map, map_basis, map_freshness
+from .runtime import executable as runtime_executable
+from runtime_check import metadata as runtime_metadata, SKIP_EXIT
 
 SCRIPT_SUFFIXES = {".ps1", ".py", ".mjs", ".js"}
 
@@ -123,12 +125,84 @@ def find_ctest_runner(root: Path) -> str | None:
     return None
 
 
+def is_runtime_check(path: str | Path) -> bool:
+    p = Path(str(path).replace("\\", "/"))
+    return p.parent.as_posix() == "tests/runtime" and p.name.startswith("check_") and p.suffix == ".py"
+
+
+def configure_runtime(root: Path, item: dict[str, Any], *, build_dir=None, desktop=False):
+    if item.get("kind") != "runtime":
+        return item
+    exe = runtime_executable(root, build_dir)
+    # Rebuild the argv from the immutable base; never inherit desktop permission.
+    item["argv"] = list(item["runtimeArgv"])
+    if build_dir is not None:
+        item["argv"] += ["--build-dir", str(build_dir)]
+    if desktop:
+        item["argv"].append("--desktop")
+    item["registration"]["exe"] = str(exe)
+    reason = None
+    if item["registration"]["mode"] == "desktop" and not desktop:
+        reason = "Desktop runtime check requires explicit --desktop"
+    elif not item["runnerAvailable"]:
+        reason = "Runtime check wrapper is missing"
+    elif os.name != "nt":
+        reason = "Windows named-pipe runtime is not qualified on this platform"
+    elif not exe.is_file():
+        reason = f"Built app not found: {exe}; use --build-dir or COLOSSEUM_BUILD_DIR"
+    item["canRun"] = not reason
+    if reason:
+        item["error"] = {"code": "RUNTIME_UNAVAILABLE", "message": reason}
+    else:
+        item.pop("error", None)
+    return item
+
+
+def resolve_runtime(root: Path, selector: str, reasons=None):
+    query = norm(selector)
+    directory = root / "tests/runtime"
+    matches = [p for p in directory.glob("check_*.py") if p.is_file()
+               and query in {norm(p.relative_to(root).as_posix()), p.name.casefold(),
+                             p.stem.casefold(), p.stem.removeprefix("check_").casefold()}]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise HarnessError("TEST_AMBIGUOUS", f"Multiple runtime checks match: {selector}")
+    path = matches[0]
+    if path.resolve().parent != directory.resolve() or root not in path.resolve().parents:
+        raise HarnessError("TEST_OUTSIDE_REPO", f"Runtime check escapes repository: {path}")
+    try:
+        info = runtime_metadata(path)
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise HarnessError("RUNTIME_CHECK_INVALID", f"Invalid runtime check: {path}", str(exc)) from exc
+    rel = path.relative_to(root).as_posix()
+    runner = root / "tools/colosseum-harness/runtime_check.py"
+    argv = [sys.executable, str(runner), "--root", str(root), "--check", str(path)]
+    inputs = ["tools/colosseum-harness/runtime_check.py",
+              "tools/colosseum-harness/harness/runtime.py",
+              "tools/colosseum-harness/harness/runtime_process.py"]
+    inputs += sorted(p.relative_to(root).as_posix() for p in directory.glob("*.py")
+                     if p.is_file() and not p.name.startswith("check_"))
+    item = {
+        "kind": "runtime", "name": path.stem, "path": rel, "argv": argv,
+        "runtimeArgv": argv, "runtimeInputs": inputs, "selectedTests": [rel],
+        "registration": {"kind": "runtime-check", "exists": True, "mode": info["MODE"],
+                         "domains": list(info["DOMAINS"]), "env": info["ENV"]},
+        "runnerAvailable": runner.is_file(), "canRun": runner.is_file(),
+        "selectionReasons": reasons or [{"kind": "direct-selector", "selector": selector}],
+    }
+    return configure_runtime(root, item)
+
+
 def resolve_test(root: Path, selector: str,
                  selection_reasons: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     root = root.resolve()
     query = norm(selector)
     reasons = list(selection_reasons or [])
     matches: list[dict[str, Any]] = []
+    runtime = resolve_runtime(root, selector, reasons)
+    if runtime is not None:
+        return runtime
     if query == "harness-unit-suite":
         tests = root / "tools" / "colosseum-harness" / "tests"
         members = sorted(p.relative_to(root).as_posix() for p in tests.glob("test_*.py"))
@@ -229,8 +303,12 @@ def resolve_test(root: Path, selector: str,
 def _execution_sources(root: Path, item: dict[str, Any]) -> list[dict[str, Any]]:
     paths = {str(r["path"]) for r in item.get("selectionReasons", []) if isinstance(r, dict) and r.get("path")}
     paths.update(path for path in item.get("scopePaths", []) if isinstance(path, str))
-    if item.get("kind") in {"script", "python-unittest", "python-pytest"}:
+    if item.get("kind") in {"script", "python-unittest", "python-pytest", "runtime"}:
         paths.update(item.get("selectedTests", []))
+    if item.get("kind") == "runtime":
+        paths.update(item.get("runtimeInputs", []))
+        paths.add(item["registration"]["exe"])
+        paths.add(str(Path(item["registration"]["exe"]).parent / "qml-build.manifest"))
     if item.get("kind") == "journey" and isinstance(item.get("path"), str):
         paths.add(item["path"])
     if item.get("kind") == "ctest":
@@ -291,6 +369,46 @@ def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
             "stdout": "", "stderr": ""})
     data["durationSeconds"] = round(time.monotonic() - started, 6)
     data["sourceStable"] = before == _execution_sources(root, item)
+    if item.get("kind") == "runtime" and data.get("status") == "PASSED":
+        output = data.get("stdout", "")
+        marker = "RUNTIME_CHECK_PASSED " + item["name"]
+        lines = output.splitlines()
+        sessions = [line.removeprefix("RUNTIME_SESSION ") for line in lines
+                    if line.startswith("RUNTIME_SESSION ")]
+        try:
+            identity = json.loads(sessions[0]) if len(sessions) == 1 else {}
+            pid = identity.get("pid")
+            by_path = {row["path"]: row["sha256"] for row in before}
+            exe = item["registration"]["exe"]
+            manifest = Path(exe).parent / "qml-build.manifest"
+            session_valid = (type(pid) is int and pid > 0 and
+                identity.get("exe") == exe and
+                bool(re.fullmatch(r"[a-f0-9]{64}", identity.get("exeSha256", ""))) and
+                identity["exeSha256"] == by_path.get(exe) and
+                bool(re.fullmatch(r"[a-f0-9]{64}", identity.get("qmlManifestSha256", ""))) and
+                identity["qmlManifestSha256"] == by_path.get(str(manifest)) and
+                bool(re.fullmatch(r"[a-f0-9]{64}", identity.get("qmlTreeSha256", ""))) and
+                manifest.read_text(encoding="utf-8").splitlines() ==
+                    ["schema=1", f"qmlTreeSha256={identity['qmlTreeSha256']}"] and
+                identity.get("mode") == item["registration"]["mode"] and
+                bool(re.fullmatch(r"harness-[a-f0-9]{32}", identity.get("tag", ""))) and
+                identity.get("pipe") == "ColosseumLanista-" + identity["tag"] and
+                identity.get("focusSeams") == item["registration"].get("env", {}).get("COLOSSEUM_AUTOMATION_FOCUS_SEAMS", "0") and
+                bool(identity.get("appDataRoot")) and bool(identity.get("cacheRoot")))
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            session_valid = False
+            pid = None
+        if (not session_valid or marker not in lines or
+                f"RUNTIME_TEARDOWN pid={pid} exited=true profiles_removed=true" not in lines or
+                "RUNTIME_TEARDOWN_INCOMPLETE " in data.get("stderr", "")):
+            data.update({"status": "INCOMPLETE", "error": {"code": "RUNTIME_EXECUTION_UNPROVEN",
+                         "message": "Runtime check did not report a completed owned session."}})
+    if item.get("kind") == "runtime" and data.get("exitCode") == SKIP_EXIT:
+        data.update({"status": "SKIPPED", "error": {"code": "RUNTIME_SKIPPED",
+                     "message": next((line for line in data.get("stdout", "").splitlines()
+                                      if line.startswith("RUNTIME_CHECK_SKIPPED")), "Runtime prerequisite missing.")}})
+    if item.get("kind") == "runtime" and data.get("status") == "FAILED":
+        data["error"] = {"code": "RUNTIME_CHECK_FAILED", "message": data.get("stderr", "").strip().splitlines()[-1] if data.get("stderr", "").strip() else "Runtime check failed; inspect saved logs."}
     if not data["sourceStable"]:
         data.update({"status": "INVALIDATED", "error": {"code": "SOURCE_CHANGED_DURING_CHECK",
                     "message": "A selected source or check file changed while verification ran."}})
@@ -374,7 +492,7 @@ def verify_plan(
                 "kind": "harness-contract", "path": path,
                 "because": "Harness and agent-front-door changes run the Harness unit suite.",
             })
-        if p.name.startswith("test_") and p.suffix.lower() in SCRIPT_SUFFIXES:
+        if is_runtime_check(path) or (p.name.startswith("test_") and p.suffix.lower() in SCRIPT_SUFFIXES):
             choose(
                 p.stem,
                 {
@@ -466,8 +584,8 @@ def verify_plan(
                                         continue
                                     check_path = Path(check)
                                     if (
-                                        check_path.name.startswith("test_")
-                                        and check_path.suffix.lower() in SCRIPT_SUFFIXES
+                                        is_runtime_check(check) or (check_path.name.startswith("test_")
+                                        and check_path.suffix.lower() in SCRIPT_SUFFIXES)
                                     ):
                                         choose(
                                             check,
@@ -555,8 +673,8 @@ def verify_plan(
                             continue
                         check_path = Path(check)
                         if (
-                            check_path.name.startswith("test_")
-                            and check_path.suffix.lower() in SCRIPT_SUFFIXES
+                            is_runtime_check(check) or (check_path.name.startswith("test_")
+                            and check_path.suffix.lower() in SCRIPT_SUFFIXES)
                         ):
                             choose(
                                 check,

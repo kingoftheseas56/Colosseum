@@ -190,10 +190,12 @@ def prepare_run_verification(
         raise HarnessError("RUN_MAP_CHANGED", "Map changed since consultation; consult again before verifying.")
     check_paths: set[str] = set()
     for item in plan:
-        if item.get("kind") in {"script", "python-unittest", "python-pytest"}:
+        if item.get("kind") in {"script", "python-unittest", "python-pytest", "runtime"}:
             for path in item.get("selectedTests", []):
                 if isinstance(path, str):
                     check_paths.add(path)
+        if item.get("kind") == "runtime":
+            check_paths.update(item.get("runtimeInputs", []))
         path = item.get("path")
         if isinstance(path, str) and path and (root / path).is_file():
             check_paths.add(path)

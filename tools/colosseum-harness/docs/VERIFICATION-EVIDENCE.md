@@ -86,3 +86,17 @@ Run-bound journey results must be genuine `execute` results persisted with their
 ## Test inventory boundary
 
 The slice-25 audit contains 584 source-declared CTest assignments and 764 unregistered candidate entrypoints. These are inventories across configurations, not a claim that 584 tests can run in one checkout or that the 764 candidates are dead code. The planner never converts that inventory into fabricated runnable coverage.
+
+### Disposable application checks
+
+Mapped runtime checks are ordinary selected checks with kind `runtime`.
+Execution inputs include check source, runner, process-tree owner, helpers,
+executable and QML build manifest. The runner compares the actual QML tree
+with the manifest before launch and after teardown; the session records the
+fingerprint and hashes. This is QML binding, not native build provenance.
+Hashed stdout/stderr record the private session identity and owned-job teardown;
+a pass requires a matching PID/session and successful cleanup.
+Exit 77 is SKIPPED; unavailable prerequisites are BLOCKED; neither can
+establish a pass. Zero exit without pass and teardown markers is
+INCOMPLETE. No runtime check bypasses the existing completion gate,
+including build provenance, production journey and desktop evidence.

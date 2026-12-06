@@ -65,6 +65,14 @@ def build_parser() -> argparse.ArgumentParser:
     test_p = sub.add_parser("test", parents=[common], add_help=True)
     test_p.add_argument("selector")
     add_execution_mode(test_p)
+    test_p.add_argument("--build-dir")
+    test_p.add_argument("--desktop", action="store_true")
+    check_p = sub.add_parser("check", parents=[common], add_help=True)
+    check_p.add_argument("selector")
+    add_execution_mode(check_p)
+    check_p.set_defaults(dry_run=False)
+    check_p.add_argument("--build-dir")
+    check_p.add_argument("--desktop", action="store_true")
 
     sub.add_parser("journeys", parents=[common], add_help=True)
     journey_p = sub.add_parser("journey", parents=[common], add_help=True)
@@ -81,6 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify_p.add_argument("--path", dest="paths", action="append")
     verify_p.add_argument("--run-id")
     add_execution_mode(verify_p)
+    verify_p.add_argument("--build-dir")
+    verify_p.add_argument("--desktop", action="store_true")
     return parser
 
 def command_text(argv: Any) -> str:
@@ -110,6 +120,10 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
 
     if not payload.get("ok"):
         error = payload.get("error", {}) if isinstance(payload.get("error"), dict) else {}
+        if command in {"test", "check"} and isinstance(data.get("error"), dict):
+            error = data["error"]
+        if command in {"test", "check"} and data.get("status"):
+            print(f"status: {data['status']}", file=sys.stderr)
         print(
             f"{command}: {error.get('code', 'ERROR')}: {error.get('message', '')}",
             file=sys.stderr,
@@ -209,7 +223,7 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
         for journey in data.get("frozenJourneys", []):
             if isinstance(journey, dict):
                 print(f"frozen journey: {journey.get('name')} ({journey.get('path')})")
-    elif command == "test":
+    elif command in {"test", "check"}:
         print(f"selected: {', '.join(data.get('selectedTests', []))}")
         print(f"kind: {data.get('kind')}")
         print(f"dry-run: {data.get('dryRun')}")
@@ -220,7 +234,7 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
         print(f"command: {command_text(data.get('argv'))}")
         if data.get("dryRun") is False and "exitCode" in data:
             exit_code = data.get("exitCode")
-            outcome = "passed" if exit_code == 0 else "failed"
+            outcome = data.get("status") or ("passed" if exit_code == 0 else "failed")
             print(f"result: exit={exit_code} ({outcome})")
             summary = runner_summary_line(str(data.get("stdout") or ""))
             if summary:

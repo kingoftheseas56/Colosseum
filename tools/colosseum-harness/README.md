@@ -137,3 +137,53 @@ map and refuses to label stale routing authoritative.
 For a fresh but unmapped explicit file, local consultation records `CONSULTED_WITH_GAPS` and
 permits only that requested scope. It returns no invented owner or check. Verification gaps
 still block completion; read-only remote queries cannot issue this authorization.
+
+## Runtime checks (Windows)
+
+From the repo root with a built `native/build-msvc/colosseum.exe`:
+
+```powershell
+python harness.py check home_boot
+python harness.py check home_scroll --build-dir native/build-msvc
+python harness.py check recorder_fullscreen --desktop
+python harness.py verify --path qml/HomeWidgetCarousel.qml --dry-run
+python harness.py verify --path qml/HomeWidgetCarousel.qml --run
+```
+
+Use `COLOSSEUM_BUILD_DIR` for the build override and `COLOSSEUM_RUNTIME_PATH`
+for semicolon-separated DLL directories. Set Qt plugin/QML import paths if
+needed by the build. The runner checks the build's qml-build.manifest against
+the source-tree QML before launch, and records both hashes; this is not proof
+of native source provenance. It uses a private pipe, fresh tagged profile, and
+a Windows kill-on-close job that owns the complete process tree.
+Offscreen checks use Qt offscreen/software. Automation focus seams default
+to off; only a check that needs them may opt in with literal ENV metadata.
+Only desktop-declared checks with `--desktop` may open a real desktop window.
+
+### Write a check
+
+Create `tests/runtime/check_my_feature.py`:
+
+```python
+MODE = "offscreen"  # or "desktop"
+DOMAINS = ("page-home",)  # existing map section IDs
+# Optional, for keyboard navigation tests only:
+# ENV = {"COLOSSEUM_AUTOMATION_FOCUS_SEAMS": "1"}
+
+def check(app):
+    app.wait_for("homePageFlickable", "visible", True)
+```
+
+Use `home_common.home_ready(app)` for fresh-profile Home onboarding. The
+wrapper owns launch and teardown. Use `ask`, `ping`, `wait_for`, `click`,
+`scroll`, `snapshot`, and `wait_until`. Assert observed changes after input;
+never use fixed sleeps as completion signals. Raise
+`harness.runtime.RuntimeUnavailable` for missing capabilities, such as
+a recorder command absent from ping. A skip is not a pass.
+
+Run `python tools/colosseum-harness/sync_runtime_checks.py` after adding
+checks. It regenerates map links from DOMAINS without changing provenance.
+Run by stem without `check_`, three times against the intended build, and
+run the harness unittest suite. Checks use ordinary verification receipts
+and hashed logs, without bypassing build provenance, journey or desktop
+evidence requirements.

@@ -35,7 +35,7 @@ from harness.journeys import (
 )
 from harness.verification import (
     SCRIPT_SUFFIXES, discover_built_ctest_registry, discover_ctest_names,
-    discover_scripts, execute, find_ctest_runner, resolve_test, script_runner, verify_plan,
+    discover_scripts, execute, find_ctest_runner, resolve_test, script_runner, verify_plan, configure_runtime,
 )
 from harness.context import (
     AUTHORITY_EXCERPT_MAX_BYTES, AUTHORITY_EXCERPT_MAX_LINES,
@@ -64,6 +64,8 @@ def verify_run_receipt(
     run_id: str,
     *,
     dry_run: bool,
+    build_dir=None,
+    desktop=False,
 ) -> dict[str, Any]:
     receipt_path = _run_receipt_path(root, run_id)
     receipt = load_run_receipt(receipt_path)
@@ -97,7 +99,7 @@ def verify_run_receipt(
         if not isinstance(spec, dict) or not isinstance(spec.get("selector"), str):
             raise HarnessError("RUN_RECEIPT_INVALID", f"Run has an invalid frozen check: {receipt_path}")
         selector = spec["selector"]
-        item = resolve_test(root, selector)
+        item = configure_runtime(root, resolve_test(root, selector), build_dir=build_dir, desktop=desktop)
         expected_kind = spec.get("kind")
         expected_name = spec.get("name")
         expected_tests = spec.get("selectedTests")
@@ -533,8 +535,12 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 "path": receipt["runtime"]["manifestPath"],
             }],
         )
-    if command == "test":
+    if command in {"test", "check"}:
         item = resolve_test(root, ns.selector)
+        if command == "check" and item.get("kind") != "runtime":
+            raise HarnessError("RUNTIME_CHECK_REQUIRED", "check selects only tests/runtime/check_*.py")
+        configure_runtime(root, item, build_dir=getattr(ns, "build_dir", None),
+                          desktop=getattr(ns, "desktop", False))
         data = execute(root, item, ns.dry_run)
         ok = execution_ok(data, ns.dry_run)
         return envelope(
@@ -614,7 +620,8 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                     "RUN_VERIFY_SCOPE_FIXED",
                     "--run-id uses the verification scope frozen in run.json; do not pass --path.",
                 )
-            return verify_run_receipt(root, run_id, dry_run=ns.dry_run)
+            return verify_run_receipt(root, run_id, dry_run=ns.dry_run,
+                                      build_dir=getattr(ns, "build_dir", None), desktop=getattr(ns, "desktop", False))
         if requested_paths is None and repo_snapshot(root).get("dirtyKnown") is False:
             raise HarnessError("SOURCE_DIFF_UNAVAILABLE", "Source archives require explicit --path values for verification.")
         plan, warnings = verify_plan(
@@ -681,6 +688,8 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
         ok = True
         for item in plan:
             item["scopePaths"] = changed_paths
+            configure_runtime(root, item, build_dir=getattr(ns, "build_dir", None),
+                              desktop=getattr(ns, "desktop", False))
             data = execute(root, item, ns.dry_run)
             results.append(data)
             ok = ok and execution_ok(data, ns.dry_run)

@@ -4820,7 +4820,9 @@
       ],
       "checks": [
         "tests/test_home_hidden_work_contract.ps1",
-        "tests/qml/tst_arc74_continue_surfaces.qml"
+        "tests/qml/tst_arc74_continue_surfaces.qml",
+        "tests/runtime/check_home_boot.py",
+        "tests/runtime/check_home_scroll.py"
       ],
       "lanista_scenarios": [
         "tests/lanista_scenarios/app_home.json",
@@ -26850,7 +26852,8 @@
         "tests/test_lanista_mcp_forensics.py",
         "tests/test_lanista_structural_contract.py",
         "tests/vinyl_test_profile_controller_harness.cpp",
-        "tests/collections_runtime/collections_fixture_contract_test.cpp"
+        "tests/collections_runtime/collections_fixture_contract_test.cpp",
+        "tests/runtime/check_recorder_fullscreen.py"
       ],
       "lanista_scenarios": [
         "tests/lanista_scenarios/self_smoke.json",
