@@ -13,6 +13,7 @@
 // a folder selection before the confirmed roots are scanned and published.
 
 #include "VaultLocation.h"
+#include "VaultKit.h"
 
 #include <QObject>
 #include <atomic>
@@ -152,6 +153,8 @@ public:
     Q_INVOKABLE QVariantList audiobookCopiesForTitle(const QString& title) const;
     Q_INVOKABLE QVariantList musicAlbumEvidence(const QString& groupKey) const;
     Q_INVOKABLE QString availableMusicPath(const QString& groupKey, const QString& fileId) const;
+    Q_INVOKABLE void requestTheatreCatalogue(const QString& identity);
+    Q_INVOKABLE void receiveTheatreCatalogue(const QString& imdb, const QVariantList& videos);
     Q_INVOKABLE QVariantMap shelfEpisode(const QString& seriesKey, const QString& id) const;
     void refreshBookCatalog();
     Q_INVOKABLE bool attachExtrasToShow(const QString& groupKey, const QString& showGroupKey);
@@ -356,6 +359,7 @@ public:
     void onRootAvailabilityChanged(const QString& root, bool available);
 
 signals:
+    void theatreCatalogueRequested(const QString& imdb);
     void changed();
     void scanningChanged();
     void titleScanProgressChanged();
@@ -425,6 +429,14 @@ private:
     void maybePublishPendingRevives();
     void scheduleAutoIdentify();
     void runAutoIdentifySlice();
+    void installTheatreCatalogue(const QString& identity, VaultKit::EpisodeCatalogue catalogue);
+    QVariantMap catalogueEpisode(const QString& identity, const QString& path, const QString& showTitle) const;
+    QHash<QString, QHash<QString, QVariantMap>> m_fileEpisodes;
+    QString m_episodeCacheDir;
+    QHash<QString, VaultKit::EpisodeCatalogue> m_episodeCatalogues;
+    QSet<QString> m_requestedCatalogues;
+    QSet<QString> m_failedCatalogues;
+    QSet<QString> m_folderShowsPending;
     // Files inside Extras/Bonus/Featurettes folders under an identified title are filed as that
     // title's extras through VaultConfig (the same owner as the manual verb); runs after each pass.
     void fileFolderExtras();

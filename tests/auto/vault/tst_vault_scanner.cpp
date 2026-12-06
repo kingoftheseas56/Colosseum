@@ -83,6 +83,7 @@ private:
 private slots:
     void real_release_names_keep_nested_shows_separate();
     void real_episode_numbering_is_recognized();
+    void seasonFolderUsesTheatreCatalogueOrder();
     void watcher_preserves_overlapping_download_identity();
     void build_scan_produces_expected_census();
     void shared_book_folder_keeps_individual_title_groups();
@@ -427,6 +428,36 @@ void tst_vault_scanner::watcher_book_arrivals_match_scanner_groups()
     QCOMPARE(index.rowsForPath(first).first().groupKey, previous.first().groupKey);
     QVERIFY(index.rowsForPath(first).first().groupKey != index.rowsForPath(second).first().groupKey);
     QCOMPARE(watcher.processRoot(root, {}, {}).landedCount, 0);
+}
+
+void tst_vault_scanner::seasonFolderUsesTheatreCatalogueOrder()
+{
+    QTemporaryDir tmp;
+    const auto root = tmp.filePath(QStringLiteral("(1992 - 1995) Batman - The Animated Series"));
+    const auto season = root + QStringLiteral("/Episodes/Season 1");
+    QVERIFY(QDir().mkpath(season));
+    const auto file = writeMediaFile(season, QStringLiteral("02. Christmas with the Joker.avi"));
+    const auto scan = VaultScanner::buildScan(root, {}, 1, nullptr);
+    QCOMPARE(scan.rows.size(), 1);
+    QCOMPARE(scan.rows.first().groupKey, root);
+    QCOMPARE(scan.rows.first().parsedYear, 1992);
+    const QString id = QStringLiteral("tt0103359");
+    auto video = [&](int episode, QString title) {
+        return QVariantMap{{"id", id + QStringLiteral(":1:") + QString::number(episode)},
+                           {"season", 1}, {"episode", episode}, {"name", title}};
+    };
+    const auto catalogue = VaultKit::EpisodeCatalogue::fromVideos(id, {
+        video(2, "On Leather Wings"), video(38, "Christmas with the Joker"),
+        video(1, "Pilot"), video(3, "Pilot"),
+        QVariantMap{{"id", "tt999:1:4"}, {"season", 1}, {"episode", 4}, {"name", "Other work"}}
+    });
+    const auto show = QStringLiteral("Batman: The Animated Series");
+    QCOMPARE(catalogue.matchFile(file, show).value("episode").toInt(), 38);
+    QCOMPARE(catalogue.matchFile("01. On Leather Wings.avi", show).value("episode").toInt(), 2);
+    QVERIFY(catalogue.matchFile("01. Pilot.avi", show).isEmpty());
+    QVERIFY(catalogue.matchFile("02. Other work.avi", show).isEmpty());
+    QVERIFY(catalogue.matchFile("S01E02 - Christmas with the Joker.avi", show).isEmpty());
+    QVERIFY(catalogue.matchFile("Other Show S01E02.avi", show).isEmpty());
 }
 
 void tst_vault_scanner::real_episode_numbering_is_recognized()

@@ -974,6 +974,8 @@ Item {
                                         page.moreLikeCards = cards || []
                                     })
             sourceVideos = meta.videos || [];
+            if (mediaType === "series" && typeof VaultLibrary !== "undefined" && VaultLibrary.receiveTheatreCatalogue)
+                VaultLibrary.receiveTheatreCatalogue(String(meta.id || ""), sourceVideos);
             page.rebuildAnimeOrder();
             page.onMetaLoaded();
             loading = false;

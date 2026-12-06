@@ -25,6 +25,8 @@
 #include <QString>
 #include <QStringList>
 #include <QMap>
+#include <QHash>
+#include <QVariant>
 #include <QList>
 #include <atomic>
 #include <functional>
@@ -162,6 +164,16 @@ struct SeasonEpisode {
 
 // One shared filename/folder/sibling interpretation for census, arrivals,
 // browse and identification. No disk walk; callers supply immediate siblings.
+// A season directory establishes the work independently of individual episode numbers.
+QString seasonSeriesRoot(const QString& filePath);
+QString seasonSeriesTitle(const QString& root);
+// A unique catalogue title may resolve a release in a different episode order.
+struct EpisodeCatalogue {
+    QHash<QString, QString> byTitle;
+    QHash<QString, QString> bySlot;
+    static EpisodeCatalogue fromVideos(const QString& imdb, const QVariantList& videos);
+    QVariantMap matchFile(const QString& path, const QString& showTitle) const;
+};
 struct VideoEpisodeContext {
     SeasonEpisode number;
     QString title;

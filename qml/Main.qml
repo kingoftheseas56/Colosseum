@@ -7066,6 +7066,15 @@ Window {
         }
     }
 
+    Connections {
+        target: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+        function onTheatreCatalogueRequested(imdb) {
+            TheatreApi.loadMeta("series", imdb, function(meta) {
+                VaultLibrary.receiveTheatreCatalogue(imdb, meta && meta.id === imdb ? (meta.videos || []) : [])
+            })
+        }
+    }
+
     // Slice 15: the live-shelf watcher defers its upserts while an immersive surface
     // (player/reader) is open — "no watcher activity during playback beyond the debounce
     // accumulating" (behavior to preserve). The gate is C++ state (VaultLibrary.immersive);

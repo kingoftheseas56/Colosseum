@@ -294,6 +294,9 @@ QtObject {
             var detail = group.kind === "video" && !useShelfItems ? call("presentationDetail", [group.key], {}) : {}
             if (!buildIsCurrent(build)) { rejectBuild(build); return }
             var row = Data.normalize(group, files, structure, hidden, detail, useShelfItems)
+            row.awaitingTheatreCatalogue = group.awaitingTheatreCatalogue === true
+            if (!hidden && row.kind === "show" && row.identified)
+                call("requestTheatreCatalogue", [row.identity.identityId], null)
             row.supplementalCount = Number(group.supplementalCount) || 0
             if (!hidden && row.audiobook && files.length) {
                 const first = files[0]
@@ -307,7 +310,7 @@ QtObject {
             if (hidden) build.hiddenRows.push(row)
             else {
                 build.local.push(row)
-                if (!row.identified && row.kind !== "audio" && row.kind !== "comic") build.unmatched.push(row)
+                if ((!row.identified || row.awaitingTheatreCatalogue) && row.kind !== "audio" && row.kind !== "comic") build.unmatched.push(row)
             }
             if (Date.now() >= deadline) { ++build.cursor; break }
         }
@@ -354,7 +357,7 @@ QtObject {
         shelfArtworkPlans = rows.map(row => {
             const existing = previous.get(row.id)
             if (existing && existing.row === row) return existing
-            const shelf = row.audiobook ? "audiobooks" : shelves[row.kind]
+            const shelf = row.awaitingTheatreCatalogue ? "" : row.audiobook ? "audiobooks" : shelves[row.kind]
             const alternatives = (row.coverCandidates || []).concat((row.copies || []).map(copy => copy.coverUrl))
             return {row: row, shelf: shelf, sources: shelf ? PosterPolicy.candidates(row.cover, alternatives) : [],
                 display: null}

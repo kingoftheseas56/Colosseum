@@ -349,6 +349,12 @@ QString bookFingerprint(const QList<VaultIndex::FileRow>& rows)
 
 // A corrupt old coarse group must be regrouped by a controlled scan before any
 // whole-group mutation can overwrite unrelated titles or manual decisions.
+bool seasonFolderMember(const VaultIndex::FileRow& row)
+{
+    const auto root = VaultKit::seasonSeriesRoot(row.path);
+    return !root.isEmpty() && VaultLocation::normalize(root) == VaultLocation::normalize(row.groupKey);
+}
+
 bool safeGroupAction(const QList<VaultIndex::FileRow>& rows)
 {
     QSet<QString> identities, kinds, filmTitles, episodeTitles, unnamedShows, filmFolders;
@@ -362,6 +368,10 @@ bool safeGroupAction(const QList<VaultIndex::FileRow>& rows)
         kinds.insert(row.kind);
         if (!row.identityId.isEmpty()) identities.insert(row.identityId);
         if (row.kind != QLatin1String("video")) continue;
+        if (seasonFolderMember(row)) {
+            episodeTitles.insert(VaultKit::normalizedTitle(row.groupTitle));
+            continue;
+        }
         const auto context = VaultKit::videoEpisodeContext(row.path, siblingPaths);
         const QString episode = context.title;
         if (context.number.matched && !episode.isEmpty()) episodeTitles.insert(VaultKit::normalizedTitle(episode));
@@ -599,7 +609,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             || candidate.groupTitle.trimmed() != groupTitle || !eligibleLocation(candidate))
             return match;
         if (candidate.kind == QLatin1String("video")
-            && !VaultKit::videoEpisodeContext(candidate.path, siblingPaths).number.matched) {
+            && !seasonFolderMember(candidate) && !VaultKit::videoEpisodeContext(candidate.path, siblingPaths).number.matched) {
             if (candidate.parsedYear > 0) videoYears.insert(candidate.parsedYear);
             const int year = VaultKit::parsedTitleYear(QFileInfo(candidate.realName).completeBaseName());
             if (year > 0) videoYears.insert(year);
@@ -839,7 +849,8 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
     if (row.kind == QLatin1String("video")) {
         if (!junkClipReason(row).isEmpty()) return match;
         const auto context = VaultKit::videoEpisodeContext(row.path, siblingPaths);
-        const bool episode = context.number.matched;
+        const bool folderShow = seasonFolderMember(row);
+        const bool episode = folderShow || context.number.matched;
         if (!episode) {
             const QString rawFile = QFileInfo(row.realName).completeBaseName();
             const auto fileLookup = lookupTitle(rawFile);
@@ -867,7 +878,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
                     lookup.year = folderLookup.year;
             }
         } else {
-            if (!context.title.isEmpty()) lookup = lookupTitle(context.title);
+            if (!folderShow && !context.title.isEmpty()) lookup = lookupTitle(context.title);
             applyLookupYear(lookup, row);
         }
     } else applyLookupYear(lookup, row);
@@ -1008,7 +1019,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         int lastAbsoluteEpisode = 0;
         for (const auto& member : rows) {
             const auto episode = VaultKit::videoEpisodeContext(member.path, siblingPaths).number;
-            episodesOnly = episodesOnly && episode.matched;
+            episodesOnly = episodesOnly && (seasonFolderMember(member) || episode.matched);
             if (episode.matched && episode.absolute)
                 lastAbsoluteEpisode = qMax(lastAbsoluteEpisode, episode.episode);
         }
@@ -1038,7 +1049,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             QVariantList retry;
             bool anyEpisode = false;
             for (const auto& member : rows)
-                anyEpisode = anyEpisode || VaultKit::videoEpisodeContext(member.path, siblingPaths).number.matched;
+                anyEpisode = anyEpisode || seasonFolderMember(member) || VaultKit::videoEpisodeContext(member.path, siblingPaths).number.matched;
             if (episodesOnly && lookup.year > 0) {
                 // "X-Men The Animated Series (1992 - 1997)": the folder names the show plus a
                 // generic descriptor; the descriptor is not part of the catalogue title.

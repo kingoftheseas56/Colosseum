@@ -500,6 +500,14 @@ void VaultScanner::assignVideoGroup(VaultIndex::FileRow& row, bool loose, bool m
         row.parsedYear = VaultKit::parsedTitleYear(QFileInfo(row.realName).completeBaseName());
         return;
     }
+    const auto seriesRoot = VaultKit::seasonSeriesRoot(row.path);
+    if (!seriesRoot.isEmpty()) {
+        row.groupKey = row.subtreePath = seriesRoot;
+        row.groupTitle = VaultKit::seasonSeriesTitle(seriesRoot);
+        row.subfolder = subfolderOf(seriesRoot, row.path);
+        row.parsedYear = VaultKit::parsedTitleYear(QFileInfo(seriesRoot).fileName());
+        return;
+    }
     const auto context = VaultKit::videoEpisodeContext(row.path, siblings);
     Q_UNUSED(loose);
     if (context.number.matched) {
