@@ -8,7 +8,10 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from .backend import BackendError, HarnessBackend, ReadOnlyBackend, require_session, require_value
+from .backend import (
+    BackendError, HarnessBackend, ReadOnlyBackend, is_completion_verdict,
+    require_run_id, require_session, require_value,
+)
 
 JsonObject = dict[str, Any]
 SERVER_NAME = "colosseum-agent-bridge"
@@ -44,7 +47,10 @@ def build_server(backend: HarnessBackend, *, read_only: bool = False) -> MCPServ
             raise ToolError(str(exc)) from exc
         if not isinstance(result, dict):
             raise ToolError("Colosseum harness backend returned a non-object result")
-        if result.get("ok") is False:
+        completion_verdict = is_completion_verdict(result, operation, arguments)
+        if operation == "completion" and not completion_verdict:
+            raise ToolError("Colosseum completion returned an invalid verdict")
+        if result.get("ok") is False and not completion_verdict:
             raise ToolError("Colosseum harness backend reported failure: "
                             + json.dumps(result, ensure_ascii=False, sort_keys=True))
         if read_only:
@@ -71,6 +77,17 @@ def build_server(backend: HarnessBackend, *, read_only: bool = False) -> MCPServ
     async def colosseum_doctor() -> JsonObject:
         """Report portable capability tiers and actionable setup or freshness gaps."""
         return await invoke("doctor")
+
+    @mcp.tool(annotations=annotation(True))
+    async def colosseum_completion(run_id: str, proof: bool = False) -> JsonObject:
+        """Read a frozen run's completion verdict; proof adds a check evidence report."""
+        try:
+            arguments = ["--run-id", require_run_id(run_id)]
+        except BackendError as exc:
+            raise ToolError(str(exc)) from exc
+        if proof:
+            arguments.append("--proof")
+        return await invoke("completion", arguments)
 
     @mcp.tool(annotations=annotation(True))
     async def colosseum_inspect(target: str) -> JsonObject:

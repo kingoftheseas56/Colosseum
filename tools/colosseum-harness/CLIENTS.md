@@ -35,7 +35,7 @@ Hooks do the same, so starting in a nested source folder does not depend on a ha
 The Python launcher resolves root and map paths explicitly and runs with that root as its cwd.
 
 For Codex, `codex mcp get colosseum-harness` confirms effective registration;
-it does not prove a tool call. A fresh read-only `codex exec` may discover all eight
+it does not prove a tool call. A fresh read-only `codex exec` may discover all nine
 tools but reject invocation with `MCP tool call requires approval, but approval policy is never`.
 Project trust and the 30-second startup timeout do not grant tool approval. Ask the
 owner to approve the specific `colosseum_context_for_task` tool if necessary, or use
@@ -79,6 +79,24 @@ diagnostics and any completed consultation in an error envelope.
 HTTP remains read-only in both views: sessions are rejected, context cannot authorize
 edits, and test/journey/verify operations remain forced to dry-run. Compact presentation
 does not change receipt scope or completion readiness.
+
+## Opt-in completion proof
+
+Read an existing scoped run without executing checks or changing its receipt:
+
+```sh
+python harness.py completion --run-id <run_id> --proof --json
+```
+
+Omit `--json` for text; omit `--proof` for the existing completion response.
+For MCP, call `colosseum_completion` with `run_id` and optional `proof: true`.
+A blocked run returns its structured completion verdict, including its blockers
+and optional proof report; invalid or unavailable receipts remain errors. The
+CLI preserves exit 2 for a blocked completion. This ninth tool is read-only in
+both transports and does not authorize edits or execute checks.
+
+The proof report distinguishes validated frozen checks from the broader claims
+they do not establish. Completion readiness remains the gate's own verdict.
 
 ## Consultation gate
 

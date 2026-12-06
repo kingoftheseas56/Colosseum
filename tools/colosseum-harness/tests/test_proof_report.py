@@ -247,26 +247,121 @@ class ProofReportTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()) as output:
                 colosseum_cli.emit(baseline, False)
             self.assertNotIn("Proven:", output.getvalue())
-            # The lead applies the CLI patch after reviewing the occupied files.
-            # This test exercises the opt-in branch when it is integrated.
-            if "--proof" in parser._subparsers._group_actions[0].choices["completion"].format_help():
-                proof = colosseum_cli.dispatch(parser.parse_args(
-                    ["completion", "--run-id", receipt["runId"], "--proof", "--json"]))
-                self.assertEqual(proof["data"]["proofReport"]["checks"][0]["status"], "PROVEN")
-                self.assertEqual({k: v for k, v in proof["data"].items() if k != "proofReport"},
-                                 baseline["data"])
-                with redirect_stdout(io.StringIO()) as output:
-                    colosseum_cli.emit(proof, False)
-                self.assertIn("Proven:", output.getvalue())
-                receipt["evidenceLevel"] = "runtime"
-                receipts._write_run_receipt(path, receipt)
-                blocked = colosseum_cli.dispatch(parser.parse_args(
-                    ["completion", "--run-id", receipt["runId"], "--proof", "--json"]))
-                self.assertFalse(blocked["ok"])
-                self.assertFalse(blocked["data"]["completionReady"])
-                self.assertTrue(blocked["data"]["completionBlockers"])
-                self.assertEqual(blocked["data"]["proofReport"]["checks"][0]["status"], "PROVEN")
+            self.assertIn("--proof", parser._subparsers._group_actions[0].choices["completion"].format_help())
+            proof = colosseum_cli.dispatch(parser.parse_args(
+                ["completion", "--run-id", receipt["runId"], "--proof", "--json"]))
+            self.assertEqual(proof["data"]["proofReport"]["checks"][0]["status"], "PROVEN")
+            self.assertEqual({k: v for k, v in proof["data"].items() if k != "proofReport"},
+                             baseline["data"])
+            with redirect_stdout(io.StringIO()) as output:
+                colosseum_cli.emit(proof, False)
+            self.assertIn("Proven:", output.getvalue())
+            receipt["evidenceLevel"] = "runtime"
+            receipts._write_run_receipt(path, receipt)
+            blocked = colosseum_cli.dispatch(parser.parse_args(
+                ["completion", "--run-id", receipt["runId"], "--proof", "--json"]))
+            self.assertFalse(blocked["ok"])
+            self.assertFalse(blocked["data"]["completionReady"])
+            self.assertTrue(blocked["data"]["completionBlockers"])
+            self.assertEqual(blocked["data"]["proofReport"]["checks"][0]["status"], "PROVEN")
         self.assertEqual(receipts.load_run_receipt(path), receipt)
+
+
+    def public_cli_prefix(self):
+        return (sys.executable, "-B", str(Path(__file__).resolve().parents[3] / "harness.py"),
+                "--root", str(self.root))
+
+    def test_public_cli_completion_fixture(self):
+        from harness.repo import repo_snapshot
+        receipt, path, item = self.make()
+        self.assertEqual(self.execute(receipt, item)["status"], "PASSED")
+        for level in ("static", "runtime"):
+            with self.subTest(level=level):
+                receipt["evidenceLevel"] = level
+                receipts._write_run_receipt(path, receipt)
+                before = path.read_bytes()
+                blockers = evidence.run_completion_blockers(receipt)
+                ready = not blockers
+                self.assertEqual(ready, level == "static")
+                args = (*self.public_cli_prefix(), "completion", "--run-id", receipt["runId"])
+                def invoke(*flags):
+                    result = subprocess.run((*args, *flags), capture_output=True, timeout=30)
+                    self.assertEqual(result.returncode, 0 if ready else 2, result.stderr)
+                    return result
+                default = invoke("--json")
+                expected = {"ok": ready, "command": "completion", "repo": repo_snapshot(self.root),
+                            "data": {"runId": receipt["runId"], "completionReady": ready,
+                                     "completionBlockers": blockers,
+                                     "completionLevel": level if ready else None},
+                            "evidence": [], "warnings": []}
+                self.assertEqual(default.stdout, (json.dumps(expected, indent=2, ensure_ascii=True)
+                                                  + "\n").replace("\n", os.linesep).encode())
+                self.assertEqual(default.stderr, b"")
+                plain = invoke()
+                if ready:
+                    self.assertEqual(plain.stdout, ("completion: OK\ncompletionReady: True\nlevel: static\n"
+                                                   ).replace("\n", os.linesep).encode())
+                    self.assertEqual(plain.stderr, b"")
+                else:
+                    self.assertEqual(plain.stdout, b"")
+                    self.assertEqual(plain.stderr, ("completion: ERROR: \n"
+                                                   ).replace("\n", os.linesep).encode())
+                proof = json.loads(invoke("--proof", "--json").stdout)
+                report = proof["data"].pop("proofReport")
+                self.assertEqual(proof, expected)
+                self.assertEqual(report["runId"], receipt["runId"])
+                self.assertEqual(report["checks"][0]["status"], "PROVEN")
+                proof_text = invoke("--proof")
+                displayed = proof_text.stdout if ready else proof_text.stderr
+                self.assertIn(b"PROVEN: tests/test_alpha.py", displayed)
+                self.assertIn(b"Proven:", displayed)
+                if not ready:
+                    self.assertIn(b"completionReady: False", displayed)
+                    self.assertIn(b"blocker: RUN_BUILD_UNBOUND", displayed)
+                self.assertEqual(path.read_bytes(), before)
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "MCP SDK not installed in this interpreter")
+    def test_public_mcp_stdio_completion_fixture(self):
+        from mcp import Client, StdioServerParameters
+        receipt, path, item = self.make()
+        self.assertEqual(self.execute(receipt, item)["status"], "PASSED")
+        bridge = Path(__file__).resolve().parents[1] / "agent_bridge"
+        params = StdioServerParameters(
+            command=sys.executable, args=["-B", "-m", "colosseum_agent_bridge"],
+            env={"PYTHONPATH": str(bridge / "src"), "PYTHONDONTWRITEBYTECODE": "1",
+                 "COLOSSEUM_HARNESS_COMMAND_JSON": json.dumps(self.public_cli_prefix()),
+                 "COLOSSEUM_HARNESS_TIMEOUT_SECONDS": "30"},
+            cwd=str(bridge),
+        )
+        async def exercise():
+            async with Client(params) as client:
+                tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+                self.assertEqual(len(tools), 9)
+                self.assertTrue(tools["colosseum_completion"].annotations.read_only_hint)
+                for level in ("static", "runtime"):
+                    receipt["evidenceLevel"] = level
+                    receipts._write_run_receipt(path, receipt)
+                    before = path.read_bytes()
+                    cli = subprocess.run((*self.public_cli_prefix(), "completion", "--run-id",
+                                          receipt["runId"], "--proof", "--json"),
+                                         capture_output=True, timeout=30)
+                    self.assertEqual(cli.returncode, 0 if level == "static" else 2)
+                    expected = json.loads(cli.stdout)
+                    default = await client.call_tool("colosseum_completion", {"run_id": receipt["runId"]})
+                    result = await client.call_tool("colosseum_completion",
+                                                    {"run_id": receipt["runId"], "proof": True})
+                    self.assertFalse(default.is_error)
+                    self.assertFalse(result.is_error)
+                    self.assertEqual(result.structured_content, expected)
+                    self.assertEqual(expected["ok"], level == "static")
+                    self.assertEqual(expected["data"]["proofReport"]["checks"][0]["status"], "PROVEN")
+                    expected["data"].pop("proofReport")
+                    self.assertEqual(default.structured_content, expected)
+                    self.assertEqual(path.read_bytes(), before)
+                missing = await client.call_tool("colosseum_completion",
+                                                 {"run_id": "run_" + "0" * 32, "proof": True})
+                self.assertTrue(missing.is_error)
+        asyncio.run(exercise())
 
 
 if __name__ == "__main__":

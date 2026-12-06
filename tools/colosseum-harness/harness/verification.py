@@ -300,6 +300,27 @@ def resolve_test(root: Path, selector: str,
     return matches[0]
 
 
+def ctest_build_identity(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Identify the configured tree, configuration and complete generated registry."""
+    if item.get("kind") != "ctest":
+        return None
+    registration = item.get("registration", {})
+    if not registration.get("buildDirectory"):
+        # Low-level producers may be used to inspect an outcome without a
+        # configured registry; such evidence cannot satisfy the run gate.
+        return None
+    build = Path(registration["buildDirectory"]).resolve()
+    registry = []
+    for path in sorted(build.rglob("CTestTestfile.cmake")):
+        if path.is_file():
+            registry.append({"path": path.relative_to(build).as_posix(),
+                             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+    argv = item["argv"]
+    return {"buildDirectory": str(build),
+            "configuration": argv[argv.index("-C") + 1] if "-C" in argv else None,
+            "registry": registry}
+
+
 def _execution_sources(root: Path, item: dict[str, Any]) -> list[dict[str, Any]]:
     paths = {str(r["path"]) for r in item.get("selectionReasons", []) if isinstance(r, dict) and r.get("path")}
     paths.update(path for path in item.get("scopePaths", []) if isinstance(path, str))
@@ -324,6 +345,7 @@ def _execution_sources(root: Path, item: dict[str, Any]) -> list[dict[str, Any]]
 
 
 def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
+    root = root.resolve()
     data = dict(item)
     data.update({"dryRun": dry_run, "executed": False, "status": "PLANNED" if dry_run else "BLOCKED"})
     if dry_run:
@@ -350,8 +372,11 @@ def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
     elif item.get("kind") == "python-pytest":
         argv.extend(["--junitxml", str(junit)])
     before = _execution_sources(root, item)
+    build_before = ctest_build_identity(item)
     started = time.monotonic()
     data.update({"startedAt": datetime.now(timezone.utc).isoformat(), "inputSource": before,
+                 "executionRoot": str(root), "executionEnvironment": dict(item.get("environment", {})),
+                 "executionBuild": build_before,
                  "executed": True, "executionArgv": argv})
     try:
         if item.get("environment"):
@@ -368,7 +393,8 @@ def execute(root: Path, item: dict[str, Any], dry_run: bool) -> dict[str, Any]:
             "code": getattr(exc, "code", "CHECK_EXECUTION_ERROR"), "message": str(exc)},
             "stdout": "", "stderr": ""})
     data["durationSeconds"] = round(time.monotonic() - started, 6)
-    data["sourceStable"] = before == _execution_sources(root, item)
+    data["sourceStable"] = (before == _execution_sources(root, item)
+                            and build_before == ctest_build_identity(item))
     if item.get("kind") == "runtime" and data.get("status") == "PASSED":
         output = data.get("stdout", "")
         marker = "RUNTIME_CHECK_PASSED " + item["name"]

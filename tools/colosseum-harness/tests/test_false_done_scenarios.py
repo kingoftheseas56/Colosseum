@@ -205,6 +205,14 @@ class FalseDoneScenarios(ScenarioFixtures):
         store_result(receipt, actual, claimed_ok=True)
         self.assert_blocked(receipt, "RUN_VERIFICATION_INCOMPLETE")
 
+    def test_04_skipped_ctest_status_override_is_blocked(self):
+        receipt, actual = self.skipped_execution()
+        store_result(receipt, actual, claimed_ok=True)
+        record = receipt["result"]["verification"]["checks"][0]
+        record["status"] = "PASSED"
+        record["testCounts"] = {"recorded": 1, "selected": 1, "skipped": 0}
+        self.assert_blocked(receipt, "RUN_CHECK_OUTCOME_UNPROVEN", "RUN_VERIFICATION_INCOMPLETE")
+
     def test_05_different_checkout_with_mismatching_input_hashes(self):
         receipt, item, other, _ = self.wrong_checkout()
         with self.assertRaises(HarnessError) as error:
@@ -217,6 +225,68 @@ class FalseDoneScenarios(ScenarioFixtures):
         self.assertTrue(evidence._execution_artifacts_valid(actual))
         self.assertFalse(evidence._execution_inputs_current(actual, receipt))
         self.assert_blocked(receipt, "RUN_VERIFICATION_INCOMPLETE")
+
+    def test_05_foreign_script_argv_cannot_satisfy_local_check(self):
+        receipt, item, other, other_check = self.wrong_checkout()
+        item["argv"] = [sys.executable, str(other_check)]
+        actual = self.execute(receipt, item)
+        self.assertEqual(actual["status"], "PASSED", actual)
+        self.assertIn(str(other), actual["stdout"])
+        self.assert_blocked(receipt, "RUN_CHECK_COMMAND_MISMATCH", "RUN_VERIFICATION_INCOMPLETE")
+
+    def test_05_same_contents_different_execution_root_is_blocked(self):
+        receipt = self.receipt()
+        local = self.f.item()
+        other_dir = tempfile.TemporaryDirectory(prefix="false-done-identical-checkout-")
+        self.addCleanup(other_dir.cleanup)
+        other = Path(other_dir.name).resolve()
+        shutil.copytree(self.f.root / "src", other / "src")
+        shutil.copytree(self.f.root / "tests", other / "tests")
+        actual = self.execute(receipt, local, execution_root=other)
+        self.assertEqual(actual["status"], "PASSED", actual)
+        self.assertTrue(evidence._execution_inputs_current(actual, receipt))
+        self.assert_blocked(receipt, "RUN_CHECK_ROOT_MISMATCH")
+
+    def test_05_dropped_input_binding_is_blocked(self):
+        receipt = self.receipt()
+        self.execute(receipt, self.f.item())
+        self.assert_static(receipt)
+        record = receipt["result"]["verification"]["checks"][0]
+        record["inputSource"] = [row for row in record["inputSource"] if row["path"] != "tests/test_alpha.py"]
+        self.assertTrue(evidence._execution_inputs_current(record, receipt))
+        self.assert_blocked(receipt, "RUN_CHECK_INPUT_MISMATCH")
+
+    def test_05_wrong_configured_build_is_blocked(self):
+        intended = self.ctest_item("intended-build", "raise SystemExit(1)")
+        receipt = self.receipt(intended)
+        control = self.execute(receipt, intended)
+        self.assertEqual(control["status"], "FAILED", control)
+        self.assert_blocked(receipt, "RUN_VERIFICATION_FAILED")
+        wrong = self.ctest_item("old-build", "print('old build passed')")
+        self.assertEqual(selected(intended), selected(wrong))
+        actual = self.execute(receipt, wrong)
+        self.assertEqual(actual["status"], "PASSED", actual)
+        self.assert_blocked(receipt, "RUN_CHECK_BUILD_MISMATCH", "RUN_VERIFICATION_INCOMPLETE")
+
+    def test_05_registry_replaced_in_same_build_is_blocked(self):
+        intended = self.ctest_item("same-build", "raise SystemExit(1)")
+        receipt = self.receipt(intended)
+        registry = Path(intended["registration"]["buildDirectory"]) / "CTestTestfile.cmake"
+        registry.write_text(registry.read_text(encoding="utf-8").replace("raise SystemExit(1)", "pass"), encoding="utf-8")
+        actual = self.execute(receipt, verification.resolve_test(self.f.root, intended["selector"]) | {"selector": intended["selector"]})
+        self.assertEqual(actual["status"], "PASSED", actual)
+        self.assert_blocked(receipt, "RUN_CHECK_BUILD_MISMATCH")
+
+    def test_05_genuine_intended_ctest_build_remains_accepted(self):
+        item = self.ctest_item("matching-build", "print('matching build passed')")
+        receipt = self.receipt(item)
+        actual = self.execute(receipt, item)
+        self.assertEqual(actual["status"], "PASSED", actual)
+        self.assert_static(receipt)
+        build = Path(item["registration"]["buildDirectory"])
+        (build / "extra").mkdir()
+        (build / "extra" / "CTestTestfile.cmake").write_text("# newly generated", encoding="utf-8")
+        self.assert_blocked(receipt, "RUN_CHECK_BUILD_MISMATCH")
 
     def test_06_substituted_test_for_another_file(self):
         receipt = self.receipt()
@@ -240,47 +310,7 @@ class FalseDoneScenarios(ScenarioFixtures):
 
 
 class FalseDoneDiagnostics(ScenarioFixtures):
-    """No discovered tests here: explicit probes report false acceptances."""
-
-    def diagnose_04_status_override(self):
-        receipt, actual = self.skipped_execution()
-        # Simulate a caller persisting a falsely green status and summary.
-        # Preserve actual JUnit, log files, test counts and input identities.
-        store_result(receipt, actual, claimed_ok=True)
-        record = receipt["result"]["verification"]["checks"][0]
-        record["status"] = "PASSED"
-        return {"claim": "skipped CTest passed", "producer": actual["status"],
-                "exitCode": actual["exitCode"], "testCounts": actual["testCounts"],
-                "gate": decide(receipt)}
-
-    def diagnose_05_foreign_script_argv(self):
-        receipt, item, other, other_check = self.wrong_checkout()
-        item["argv"] = [sys.executable, str(other_check)]
-        actual = self.execute(receipt, item)
-        self.assertEqual(actual["status"], "PASSED", actual)
-        self.assertIn(str(other), actual["stdout"])
-        return {"claim": "current checkout's failing check passed",
-                "actualScript": actual["executionArgv"][-1],
-                "actualStdout": actual["stdout"].strip(),
-                "hashedInputs": actual["inputSource"], "gate": decide(receipt)}
-
-    def diagnose_05_wrong_build(self):
-        intended = self.ctest_item("intended-build", "raise SystemExit(1)")
-        receipt = self.receipt(intended)
-        control = self.execute(receipt, intended)
-        self.assertEqual(control["status"], "FAILED", control)
-        self.assert_blocked(receipt, "RUN_VERIFICATION_FAILED")
-        # Resolve exactly the same selector from a different configured build.
-        # No forged status or log: this is how a new build override resolves.
-        wrong = self.ctest_item("old-build", "print('old build passed')")
-        self.assertEqual(selected(intended), selected(wrong))
-        actual = self.execute(receipt, wrong)
-        self.assertEqual(actual["status"], "PASSED", actual)
-        return {"claim": "intended build's check passed",
-                "intendedBuild": intended["registration"]["buildDirectory"],
-                "actualBuild": wrong["registration"]["buildDirectory"],
-                "actualArgv": actual["executionArgv"],
-                "testCounts": actual["testCounts"], "gate": decide(receipt)}
+    """Only the documented semantic-relevance limit remains diagnostic."""
 
     def diagnose_06_wrong_initial_plan(self):
         self.f.owner.write_text("VALUE = -1\n", encoding="utf-8")

@@ -38,6 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     guard.add_argument("--files", nargs="*", default=[])
     complete = sub.add_parser("completion", parents=[common], add_help=True)
     complete.add_argument("--run-id", required=True)
+    complete.add_argument("--proof", action="store_true", help="Include a run-bound check proof report.")
     inspect_p = sub.add_parser("inspect", parents=[common], add_help=True)
     inspect_p.add_argument("target")
 
@@ -107,6 +108,12 @@ def runner_summary_line(stdout: str) -> str:
             summary = stripped
     return summary[:200]
 
+def emit_proof_report(report: dict[str, Any], *, stream: Any) -> None:
+    for check in report["checks"]:
+        print(f"{check['status']}: {check['selector']} - {check['reason']}", file=stream)
+    print(report["summary"], file=stream)
+
+
 def emit(payload: dict[str, Any], json_mode: bool) -> None:
     if json_mode:
         # Machine mode stays ASCII-safe so Windows pipes cannot turn valid UTF-8
@@ -141,6 +148,12 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
                 print("next:", file=sys.stderr)
                 for action in next_actions:
                     print(f"  {action}", file=sys.stderr)
+        if command == "completion" and "proofReport" in data:
+            print(f"completionReady: {data.get('completionReady')}", file=sys.stderr)
+            print(f"level: {data.get('completionLevel')}", file=sys.stderr)
+            for blocker in data.get("completionBlockers", []):
+                print(f"blocker: {blocker.get('code')}", file=sys.stderr)
+            emit_proof_report(data["proofReport"], stream=sys.stderr)
         return
 
     print(f"{command}: OK")
@@ -157,6 +170,8 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
         print(f"level: {data.get('completionLevel')}")
         for blocker in data.get("completionBlockers", []):
             print(f"blocker: {blocker.get('code')}")
+        if "proofReport" in data:
+            emit_proof_report(data["proofReport"], stream=sys.stdout)
     elif command == "status":
         print(f"repo: {repo.get('root')}")
         print(f"branch: {repo.get('branch')}")

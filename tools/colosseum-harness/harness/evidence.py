@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import xml.etree.ElementTree as ET
 import shutil
 import subprocess
 import sys
@@ -83,6 +84,7 @@ def _persisted_execution_result(result: dict[str, Any]) -> dict[str, Any]:
             "exitCode", "dryRun", "executed", "status", "sourceStable",
             "runId", "snapshotId", "startedAt", "durationSeconds",
             "inputSource", "evidenceFiles", "testCounts", "error", "executionArgv",
+            "executionRoot", "executionEnvironment", "executionBuild",
         )
         if key in result
     }
@@ -148,6 +150,14 @@ def _snapshot_blockers(receipt: dict[str, Any]) -> list[dict[str, Any]]:
     plan_sha = hashlib.sha256(json.dumps(frozen, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if plan_sha != snapshot.get("planSha256"):
         blockers.append(_completion_blocker("RUN_VERIFY_PLAN_CHANGED", "Frozen check selection changed after the snapshot."))
+    planned = receipt.get("verification", {}).get("plannedChecks")
+    bindings = snapshot.get("checkBindings")
+    for value, key in ((planned, "plannedChecksSha256"), (bindings, "checkBindingsSha256")):
+        digest = hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if not isinstance(value, list) or not isinstance(frozen, list) or len(value) != len(frozen) or digest != snapshot.get(key):
+            blockers.append(_completion_blocker("RUN_CHECK_PLAN_UNBOUND",
+                "The original command/build plan or post-edit input binding is missing or changed; consult and verify again."))
+            break
     return blockers
 
 
@@ -165,6 +175,36 @@ def _execution_artifacts_valid(execution: dict[str, Any]) -> bool:
         except (KeyError, TypeError, OSError):
             return False
     return True
+
+
+def _execution_outcome_valid(execution: dict[str, Any]) -> bool:
+    """Re-read preserved outcomes; a green receipt status is not a test result."""
+    kind = execution.get("kind")
+    if kind not in {"ctest", "python-pytest", "python-unittest"}:
+        return True
+    if not _execution_artifacts_valid(execution):
+        return False
+    try:
+        files = execution["evidenceFiles"]
+        logs = {row["kind"]: Path(row["path"]) for row in files}
+        if len(logs) != len(files):
+            return False
+        if kind in {"ctest", "python-pytest"}:
+            key = "ctest-junit" if kind == "ctest" else "pytest-junit"
+            cases = ET.parse(logs[key]).getroot().findall(".//testcase")
+            if kind == "ctest" and (len(cases) != 1 or cases[0].get("name") != execution.get("name")):
+                return False
+            return bool(cases) and all(
+                case.find(tag) is None for case in cases for tag in ("skipped", "failure", "error")
+            )
+        output = "\n".join(logs[key].read_text(encoding="utf-8", errors="replace")
+                           for key in ("stdout", "stderr"))
+        counts = re.findall(r"(?m)^Ran (\d+) tests?\b", output)
+        return (len(counts) == 1 and int(counts[0]) > 0
+                and bool(re.search(r"(?m)^OK\s*$", output))
+                and not re.search(r"\b(?:skipped|failures|errors|expected failures|unexpected successes)=[1-9]\d*", output))
+    except (KeyError, TypeError, ValueError, OSError, ET.ParseError):
+        return False
 
 
 def _execution_inputs_current(execution: dict[str, Any], receipt: dict[str, Any]) -> bool:
@@ -186,6 +226,68 @@ def _execution_inputs_current(execution: dict[str, Any], receipt: dict[str, Any]
     return True
 
 
+def _check_binding_blockers(execution: dict[str, Any], receipt: dict[str, Any]) -> list[dict[str, Any]]:
+    """Compare producer identity against the independently frozen check binding."""
+    snapshot = receipt.get("verificationSnapshot") or {}
+    bindings = snapshot.get("checkBindings")
+    selector = execution.get("selector")
+    matching = [b for b in bindings if isinstance(b, dict) and b.get("selector") == selector] if isinstance(bindings, list) else []
+    if len(matching) != 1:
+        return [_completion_blocker("RUN_CHECK_PLAN_UNBOUND", "No unique frozen execution binding.", selector=selector)]
+    binding = matching[0]
+    blockers = []
+    def block(code, message):
+        blockers.append(_completion_blocker(code, message, selector=selector))
+    if execution.get("executionRoot") != binding.get("executionRoot"):
+        block("RUN_CHECK_ROOT_MISMATCH", "Check executed in a different repository root.")
+    if execution.get("inputSource") != binding.get("inputSource"):
+        block("RUN_CHECK_INPUT_MISMATCH", "Execution inputs differ from the frozen scope and check inputs.")
+    if binding.get("kind") == "ctest":
+        build = binding.get("executionBuild")
+        valid = (isinstance(build, dict) and bool(build.get("registry"))
+                 and binding.get("buildDrift") is False and execution.get("executionBuild") == build)
+        if valid:
+            try:
+                directory = Path(build["buildDirectory"])
+                current = [{"path": p.relative_to(directory).as_posix(),
+                            "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                           for p in sorted(directory.rglob("CTestTestfile.cmake")) if p.is_file()]
+                valid = current == build["registry"]
+            except (OSError, TypeError, KeyError, ValueError):
+                valid = False
+        if not valid:
+            block("RUN_CHECK_BUILD_MISMATCH", "CTest build directory, configuration or generated registry differs from the consultation.")
+    try:
+        argv = list(binding["argv"])
+        files = execution["evidenceFiles"]
+        logs = {row["kind"]: Path(row["path"]).resolve() for row in files}
+        directory = logs["stdout"].parent
+        root = Path(binding["executionRoot"]).resolve()
+        valid_logs = (len(logs) == len(files)
+                      and directory.parent == (root / "artifacts/harness-checks").resolve()
+                      and re.fullmatch(r"check_[0-9a-f]{32}", directory.name) is not None
+                      and all(p.parent == directory for p in logs.values())
+                      and logs["stdout"].name == "stdout.txt" and logs["stderr"].name == "stderr.txt")
+        for row in files:
+            if row["kind"] in {"stdout", "stderr"}:
+                valid_logs = valid_logs and (row["sha256"] == execution.get(row["kind"] + "Sha256")
+                                             and row["bytes"] == execution.get(row["kind"] + "Bytes"))
+        if binding["kind"] in {"ctest", "python-pytest"}:
+            kind = binding["kind"]
+            key = "ctest-junit" if kind == "ctest" else "pytest-junit"
+            junit = directory / "junit.xml"
+            valid_logs = valid_logs and logs.get(key) == junit
+            argv.extend(["--output-junit" if kind == "ctest" else "--junitxml", str(junit)])
+        valid_command = (valid_logs and execution.get("argv") == binding["argv"]
+                         and execution.get("executionArgv") == argv
+                         and execution.get("executionEnvironment") == binding["executionEnvironment"])
+    except (KeyError, TypeError, OSError, ValueError):
+        valid_command = False
+    if not valid_command:
+        block("RUN_CHECK_COMMAND_MISMATCH", "Executed command, arguments, environment overrides or evidence directory differ from the frozen check.")
+    return blockers
+
+
 def _execution_passed(execution: Any, receipt: dict[str, Any]) -> bool:
     snapshot = receipt.get("verificationSnapshot") or {}
     return (isinstance(execution, dict)
@@ -198,7 +300,9 @@ def _execution_passed(execution: Any, receipt: dict[str, Any]) -> bool:
             and type(execution.get("exitCode")) is int
             and execution["exitCode"] == 0
             and _execution_artifacts_valid(execution)
-            and _execution_inputs_current(execution, receipt))
+            and _execution_inputs_current(execution, receipt)
+            and (execution.get("kind") == "journey" or (
+                not _check_binding_blockers(execution, receipt) and _execution_outcome_valid(execution))))
 
 
 def _capture_bound(artifact: Any, receipt: dict[str, Any]) -> bool:
@@ -447,12 +551,21 @@ def run_completion_blockers(receipt: dict[str, Any]) -> list[dict[str, Any]]:
         verification_complete = isinstance(recorded, list) and len(recorded) == len(frozen_checks)
         if verification_complete:
             for expected, actual in zip(frozen_checks, recorded):
+                if isinstance(actual, dict) and actual.get("executed") is True:
+                    binding_blockers = _check_binding_blockers(actual, receipt)
+                    blockers.extend(binding_blockers)
+                    if binding_blockers:
+                        verification_complete = False
+                if isinstance(actual, dict) and not _execution_outcome_valid(actual):
+                    blockers.append(_completion_blocker("RUN_CHECK_OUTCOME_UNPROVEN",
+                        "Preserved test outcome does not establish a passing selected case or suite.",
+                        selector=actual.get("selector")))
+                    verification_complete = False
                 if (not isinstance(expected, dict) or expected.get("kind") == "blocked"
                         or expected.get("canRun") is False or not _execution_passed(actual, receipt)
                         or any(key in expected and actual.get(key) != expected[key]
                                for key in ("selector", "kind", "name", "path", "selectedTests"))):
                     verification_complete = False
-                    break
     if not verification_complete:
         code = ("RUN_VERIFICATION_FAILED" if isinstance(verification_result, dict)
                 and verification_result.get("ok") is False else "RUN_VERIFICATION_INCOMPLETE")

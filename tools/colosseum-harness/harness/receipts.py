@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import difflib
 import hashlib
 import json
@@ -16,6 +17,65 @@ from typing import Any
 
 from .repo import HarnessError, envelope, normalize_repo_paths, repo_snapshot
 from .evidence import apply_run_completion_gate, load_lanista_session_manifest
+from . import verification as checks
+
+
+def _freeze_check(root: Path, spec: dict[str, Any]) -> dict[str, Any] | None:
+    """Resolve the selected check at consultation, before later overrides can drift."""
+    if not isinstance(spec, dict) or spec.get("kind") == "blocked":
+        return None
+    try:
+        item = checks.resolve_test(root, spec["selector"])
+        if any(key in spec and item.get(key) != spec[key]
+               for key in ("kind", "name", "path", "selectedTests")):
+            return None
+        item["selector"] = spec["selector"]
+        return {"item": item, "build": checks.ctest_build_identity(item)}
+    except (HarnessError, OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _snapshot_check_bindings(root: Path, receipt: dict[str, Any],
+                             plan: list[dict[str, Any]], paths: list[str]) -> list[Any]:
+    """Bind current input bytes to the previously selected command and build."""
+    frozen = receipt["verification"].get("plannedChecks")
+    selected = receipt["verification"].get("selectedChecks", [])
+    if not isinstance(frozen, list) or len(frozen) != len(selected):
+        return []
+    bindings = []
+    for index, entry in enumerate(frozen):
+        if not isinstance(entry, dict):
+            bindings.append(None)
+            continue
+        item = copy.deepcopy(entry["item"])
+        requested = plan[index] if index < len(plan) else {}
+        if item["kind"] == "runtime":
+            # These two existing CLI options are deliberately chosen at verify time.
+            # Reconstruct the wrapper command; never inherit arbitrary argv.
+            argv = requested.get("argv", [])
+            build_dir = argv[argv.index("--build-dir") + 1] if "--build-dir" in argv and argv.index("--build-dir") + 1 < len(argv) else None
+            checks.configure_runtime(root, item, build_dir=build_dir, desktop="--desktop" in argv)
+        # The scope and resolved inputs are mandatory. Additional explicit
+        # selection-reason paths are permitted and frozen at verification time.
+        item["scopePaths"] = paths
+        item["selectionReasons"] = requested.get("selectionReasons", [])
+        build = checks.ctest_build_identity(item)
+        bindings.append({
+            "selector": item["selector"],
+            "kind": item["kind"],
+            "argv": item["argv"],
+            "executionRoot": str(root),
+            "executionEnvironment": dict(item.get("environment", {})),
+            "inputSource": checks._execution_sources(root, item),
+            "executionBuild": entry["build"],
+            "buildDrift": build != entry["build"],
+        })
+    return bindings
+
 
 def _run_source_identity(root: Path, relative_path: str) -> dict[str, Any]:
     root = root.resolve()
@@ -79,7 +139,7 @@ def create_run_receipt(
         "schema": "colosseum.harness.run.v1",
         "runId": run_id,
         "evidenceLevel": evidence_level,
-        "evidencePolicyVersion": 2,
+        "evidencePolicyVersion": 3,
         "createdAt": datetime.now(timezone.utc).isoformat(),
         "verificationSnapshot": None,
         "task": task.strip(),
@@ -96,6 +156,7 @@ def create_run_receipt(
         },
         "verification": {
             "selectedChecks": selected_checks,
+            "plannedChecks": [_freeze_check(root.resolve(), spec) for spec in selected_checks],
             "selectedJourneys": list(selected_journeys or []),
             "warnings": list(warnings),
         },
@@ -212,7 +273,10 @@ def prepare_run_verification(
         "checkSource": [_run_source_identity(root, path) for path in sorted(check_paths)],
         "mapSha256": map_sha,
         "planSha256": plan_sha,
+        "plannedChecksSha256": _digest(receipt["verification"].get("plannedChecks")),
+        "checkBindings": _snapshot_check_bindings(root, receipt, plan, paths),
     }
+    snapshot["checkBindingsSha256"] = _digest(snapshot["checkBindings"])
     snapshot["sourceSha256"] = hashlib.sha256(
         json.dumps(snapshot["source"], sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

@@ -319,10 +319,13 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
         if receipt.get("runId") != ns.run_id or receipt.get("repo", {}).get("root") != str(root.resolve()):
             raise HarnessError("RUN_RECEIPT_INVALID", "Run identity mismatch.")
         blockers = run_completion_blockers(receipt)
-        return envelope(command, root, data={"runId": ns.run_id,
-                        "completionReady": not blockers, "completionBlockers": blockers,
-                        "completionLevel": receipt.get("evidenceLevel", "runtime") if not blockers else None},
-                        ok=not blockers)
+        data = {"runId": ns.run_id, "completionReady": not blockers,
+                "completionBlockers": blockers,
+                "completionLevel": receipt.get("evidenceLevel", "runtime") if not blockers else None}
+        if getattr(ns, "proof", False):
+            from harness.proof_report import build_proof_report
+            data["proofReport"] = build_proof_report(root, receipt)
+        return envelope(command, root, data=data, ok=not blockers)
     if command == "status":
         snapshot = repo_snapshot(root)
         tracked = [row for row in snapshot["dirty"] if not row.startswith("??")]

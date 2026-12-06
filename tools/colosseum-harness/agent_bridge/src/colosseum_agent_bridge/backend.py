@@ -4,13 +4,14 @@ import asyncio
 import json
 import math
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
 JsonObject = dict[str, Any]
 
 ALLOWED_OPERATIONS = frozenset(
-    {"status", "doctor", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
+    {"status", "doctor", "inspect", "context-for-task", "test", "journeys", "journey", "verify", "completion"}
 )
 
 
@@ -43,7 +44,7 @@ class JsonCliBackend:
         if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
             raise BackendError("backend timeout must be greater than zero")
 
-        if self.read_only:
+        if self.read_only or operation == "completion":
             arguments = read_only_arguments(operation, arguments)
         argv = (*self.command_prefix, operation, *arguments, "--json")
         child_env = os.environ.copy()
@@ -79,7 +80,9 @@ class JsonCliBackend:
         stderr_text = stderr.decode("utf-8", errors="replace").strip()
         payload = _decode_json_object(stdout_text)
 
-        if process.returncode != 0:
+        completion_verdict = is_completion_verdict(payload, operation, arguments)
+        if process.returncode != 0 and not (
+                process.returncode == 2 and completion_verdict and payload["ok"] is False):
             detail = _failure_detail(payload, stderr_text, stdout_text)
             raise BackendError(
                 f"Colosseum harness exited {process.returncode}: {detail}"
@@ -90,7 +93,10 @@ class JsonCliBackend:
                 f"Colosseum harness did not return a JSON object: {detail}"
             )
 
-        if payload.get("ok") is False:
+        if operation == "completion" and (
+                not completion_verdict or process.returncode != (0 if payload["ok"] else 2)):
+            raise BackendError("Colosseum completion returned an invalid verdict")
+        if payload.get("ok") is False and not completion_verdict:
             raise BackendError(
                 "Colosseum harness reported failure: "
                 + json.dumps(payload, ensure_ascii=False, sort_keys=True)
@@ -174,6 +180,31 @@ def require_value(value: str, label: str) -> str:
     return value
 
 
+def require_run_id(value: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"run_[0-9a-f]{32}", value):
+        raise BackendError("run_id must be an exact Harness run identifier")
+    return value
+
+
+def is_completion_verdict(payload: Any, operation: str, arguments: Sequence[str]) -> bool:
+    """A blocked completion is a valid read-only verdict, not a transport error."""
+    if operation != "completion" or not isinstance(payload, dict):
+        return False
+    data = payload.get("data")
+    return (payload.get("command") == "completion" and "error" not in payload
+            and type(payload.get("ok")) is bool and isinstance(data, dict)
+            and len(arguments) >= 2 and arguments[0] == "--run-id"
+            and data.get("runId") == arguments[1]
+            and data.get("completionReady") is payload["ok"]
+            and isinstance(data.get("completionBlockers"), list)
+            and bool(data["completionBlockers"]) is not payload["ok"]
+            and (data.get("completionLevel") in ("static", "runtime") if payload["ok"]
+                 else data.get("completionLevel") is None)
+            and (isinstance(data.get("proofReport"), dict)
+                 and data["proofReport"].get("runId") == arguments[1]
+                 if "--proof" in arguments else "proofReport" not in data))
+
+
 def read_only_arguments(operation: str, arguments: Sequence[str]) -> tuple[str, ...]:
     """Enforce an allowlist independently of MCP annotations."""
     args = list(arguments)
@@ -183,6 +214,12 @@ def read_only_arguments(operation: str, arguments: Sequence[str]) -> tuple[str, 
         if args:
             raise BackendError(f"{operation} takes no arguments")
         return ()
+    if operation == "completion":
+        if (len(args) not in (2, 3) or args[0] != "--run-id"
+                or (len(args) == 3 and args[2] != "--proof")):
+            raise BackendError("completion accepts only --run-id and optional --proof")
+        require_run_id(args[1])
+        return tuple(args)
     if operation == "inspect":
         if len(args) != 1:
             raise BackendError("inspect requires exactly one target")

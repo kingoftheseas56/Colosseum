@@ -35,9 +35,11 @@ Statuses include `PLANNED`, `BLOCKED`, `PASSED`, `FAILED`, `ERROR`, `INCOMPLETE`
 
 The initial run receipt records the source seen when the agent consulted the Harness. Intended edits can occur afterward.
 
+It also independently resolves each selected check and freezes its runner and arguments, and, for CTest, the absolute configured build directory, configuration and SHA-256 of every generated registry file. A change to the intended registry or a different build requires a fresh consultation. Runtime wrapper options explicitly selected at verification time are reconstructed from the original resolved wrapper. They do not permit arbitrary substitute commands.
+
 Immediately before real verification, `prepare_run_verification(root, receipt, plan)` freezes the edited scope, selected check files, and runtime journey scenario files. It creates a new `verificationSnapshot.snapshotId`, captures source and map hashes, and clears previous results. Each execution must carry the receipt `runId`, this `snapshotId`, and the scoped paths.
 
-Completion rechecks current source, test files, configured registry inputs, map bytes, frozen selection, and preserved logs. Editing any of them after a successful check invalidates the result. Changing the map after consultation requires a fresh consultation because the old check selection may no longer be appropriate.
+Completion rechecks current source, test files, configured registry inputs, map bytes, frozen selection, and preserved logs. The gate additionally compares the actual execution root, command (including its fresh JUnit output path), explicit environment overrides and complete recorded input hashes with the frozen binding. It independently rereads selected-case JUnit or unittest logs, so a persisted PASS status or fabricated summary counts cannot turn a skip into proof. Specific blockers are RUN_CHECK_OUTCOME_UNPROVEN, RUN_CHECK_COMMAND_MISMATCH, RUN_CHECK_ROOT_MISMATCH, RUN_CHECK_INPUT_MISMATCH, RUN_CHECK_BUILD_MISMATCH and RUN_CHECK_PLAN_UNBOUND. Receipts predating policy version 3 lack this identity and must be consulted and verified again. Editing any of them after a successful check invalidates the result. Changing the map after consultation requires a fresh consultation because the old check selection may no longer be appropriate.
 
 The CLI integration calls the helper once per real receipt verification and stores the same snapshot ID on `result.verification`. Run-bound journey execution uses that same snapshot ID. Planning never refreshes or writes a receipt.
 

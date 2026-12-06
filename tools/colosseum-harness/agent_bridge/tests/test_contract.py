@@ -68,6 +68,7 @@ def test_lists_exact_tools_and_required_optional_arguments() -> None:
     assert set(tools) == {
         "colosseum_status",
         "colosseum_doctor",
+        "colosseum_completion",
         "colosseum_inspect",
         "colosseum_context_for_task",
         "colosseum_test",
@@ -75,6 +76,11 @@ def test_lists_exact_tools_and_required_optional_arguments() -> None:
         "colosseum_journey",
         "colosseum_verify",
     }
+
+    completion_schema = tools["colosseum_completion"].input_schema
+    assert completion_schema["required"] == ["run_id"]
+    assert completion_schema["properties"]["proof"]["default"] is False
+    assert tools["colosseum_completion"].annotations.read_only_hint is True
 
     inspect_schema = tools["colosseum_inspect"].input_schema
     assert inspect_schema["required"] == ["target"]
@@ -353,7 +359,7 @@ def test_stdio_server_starts_calls_and_stops_cleanly() -> None:
             return listed, result
 
     listed, result = run(scenario())
-    assert len(listed.tools) == 8
+    assert len(listed.tools) == 9
     assert result.is_error is False
     assert result.structured_content is not None
     assert result.structured_content["command"] == "status"

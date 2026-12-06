@@ -3,6 +3,33 @@
   "source": "generated from MCPServer registration",
   "tools": [
     {
+      "description": "Read a frozen run's completion verdict; proof adds a check evidence report.",
+      "inputSchema": {
+        "properties": {
+          "proof": {
+            "default": false,
+            "title": "Proof",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "colosseum_completionArguments",
+        "type": "object"
+      },
+      "name": "colosseum_completion",
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "colosseum_completionDictOutput",
+        "type": "object"
+      }
+    },
+    {
       "description": "Return task context; compact adds source/check evidence. A local session records consultation.",
       "inputSchema": {
         "properties": {

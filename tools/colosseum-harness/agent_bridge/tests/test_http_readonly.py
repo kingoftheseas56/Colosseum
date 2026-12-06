@@ -39,6 +39,9 @@ class RecordingBackend:
     ("status", (), ()),
     ("doctor", (), ()),
     ("journeys", (), ()),
+    ("completion", ("--run-id", "run_" + "a" * 32), ("--run-id", "run_" + "a" * 32)),
+    ("completion", ("--run-id", "run_" + "a" * 32, "--proof"),
+     ("--run-id", "run_" + "a" * 32, "--proof")),
     ("inspect", ("qml/Main.qml",), ("qml/Main.qml",)),
     ("context-for-task", ("Fix playback", "--path", "qml/Main.qml"),
      ("Fix playback", "--path", "qml/Main.qml", "--read-only")),
@@ -54,6 +57,10 @@ def test_backend_read_only_allowlist(operation, args, expected):
 @pytest.mark.parametrize("operation,args", [
     ("run-start", ("task",)),
     ("status", ("--run",)),
+    ("completion", ("--run-id", "--proof")),
+    ("completion", ("--run-id", "run_" + "a" * 32, "--root", "other")),
+    ("completion", ("--run-id", "run_" + "a" * 32, "--run")),
+    ("completion", ("--run-id", "../outside")),
     ("inspect", ("--run",)),
     ("test", ("--help",)),
     ("test", ("safe", "--run=1")),
@@ -74,7 +81,7 @@ def test_read_only_mcp_enforces_policy_with_nested_values_and_local_session():
     async def scenario():
         async with Client(build_server(backend, read_only=True)) as client:
             listed = await client.list_tools()
-            assert len(listed.tools) == 8
+            assert len(listed.tools) == 9
             assert all(tool.annotations.read_only_hint for tool in listed.tools)
             for tool, payload in (
                 ("colosseum_test", {"selector": "reader2", "dry_run": False}),
@@ -191,7 +198,7 @@ def test_real_http_roundtrip_never_runs_remote_execution(tmp_path):
         async def scenario():
             async with Client(url) as client:
                 listed = await client.list_tools()
-                assert len(listed.tools) == 8
+                assert len(listed.tools) == 9
                 cases = [
                     ("colosseum_status", {}, "status", ["--json"]),
                     ("colosseum_doctor", {}, "doctor", ["--json"]),
