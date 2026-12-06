@@ -22,6 +22,29 @@ Item {
     objectName: "mangaSeriesPage"
     property Item backdrop
     property string seriesTitle: ""
+    property string vaultMangaGroupKey: ""
+    property var vaultLibraryRef: typeof VaultLibrary !== "undefined" ? VaultLibrary : null
+    readonly property bool fromVault: vaultMangaGroupKey.length > 0
+    readonly property var chapterRows: fromVault ? vaultSources.chapters : chaptersModel
+    signal vaultChapterRequested(string path)
+    signal vaultFilesRequested()
+    onFromVaultChanged: if (fromVault) chapterMode = true
+
+    VaultMangaSources {
+        id: vaultSources
+        anchors.fill: parent
+        groupKey: page.vaultMangaGroupKey
+        seriesId: page.fromVault && page.malId.length ? "mal:" + page.malId : ""
+        seriesTitle: page.seriesTitle
+        aliases: page.sourceSearchAliases
+        library: page.vaultLibraryRef
+        manga: page.mangaEngineRef
+        downloader: page.downloadsRef
+        tankoyomiEnabled: page.tankoyomiEnabled
+        onLocalChapterRequested: path => page.vaultChapterRequested(path)
+        onOnlineChapterRequested: (id, label) => page._readChapter(id, label)
+        onSetupRequested: page.openExtensionsRequested()
+    }
     signal backRequested()
     signal minimizeRequested()
     signal fullscreenRequested()
@@ -162,7 +185,8 @@ Item {
     property string pendingReadChapterError: ""
     property bool _usingLiveReader: false
     property bool chapterReadLive: false
-    readonly property bool chapterCanReadLive: page.tankoyomiEnabled && !!page.downloadsRef
+    readonly property bool chapterCanReadLive: !!page.downloadsRef
+        && (page.fromVault ? vaultSources.onlineEnabled : page.tankoyomiEnabled)
         && typeof page.downloadsRef.startLive === "function"
     onChapterModeChanged: page.chapterReadLive = false
     property bool _readerAtLast: false
@@ -294,6 +318,7 @@ Item {
     property bool _chapterForced: false
     onChapterOnlyChanged: Qt.callLater(page._applyChapterOnly)
     function _applyChapterOnly() {
+        if (page.fromVault) return
         if (page.chapterOnly && !page.chapterMode) {
             page._chapterForced = true
             page._enterChapterMode()
@@ -305,6 +330,10 @@ Item {
 
     // Reading history owns the reopen mode; live progress never changes this visit's selection.
     function _restoreReadingMode() {
+        if (page.fromVault) {
+            page.chapterMode = true
+            return
+        }
         if (!page.seriesId.length || !page.progressRef || typeof page.progressRef.get !== "function") return
         var chapter = page.progressRef.get("manga", page.seriesId) || ({})
         var volume = page.progressRef.get("tankoban", page.seriesId) || ({})
@@ -338,8 +367,8 @@ Item {
 
     function _chapterLabelById(chapterId) {
         var id = String(chapterId || "")
-        for (var i = 0; i < page.chaptersModel.length; ++i) {
-            var row = page.chaptersModel[i] || ({})
+        for (var i = 0; i < page.chapterRows.length; ++i) {
+            var row = page.chapterRows[i] || ({})
             if (String(row.id || "") !== id) continue
             return String(row.name || row.label || ("Chapter " + (row.number || "")))
         }
@@ -443,7 +472,7 @@ Item {
     }
 
     function _loadChapterCatalogue(force) {
-        if (!page.chapterMode) return
+        if (!page.chapterMode || page.fromVault) return
         if (!page.tankoyomiEnabled) {
             page._chapterRequestGeneration += 1
             page._chapterRequestId = ""
@@ -514,7 +543,7 @@ Item {
 
     function requestChapterMode() {
         page._enterChapterMode()
-        if (!page.tankoyomiEnabled && !page.chaptersModel.length) chapterList.requestExtensions()
+        if (!page.fromVault && !page.tankoyomiEnabled && !page.chaptersModel.length) chapterList.requestExtensions()
     }
 
     function _enterTankobanMode() {
@@ -1585,7 +1614,7 @@ Item {
             Rectangle {
                 id: languageSelector
                 objectName: "mangaLanguageSelector"
-                visible: page.chapterMode
+                visible: page.chapterMode && !page.fromVault
                 width: parent.width
                 height: 40
                 radius: 20
@@ -1636,7 +1665,7 @@ Item {
             Button {
                 id: languageSettingsShortcut
                 objectName: "mangaLanguageSettingsShortcut"
-                visible: page.chapterMode
+                visible: page.chapterMode && !page.fromVault
                 enabled: visible
                 width: parent.width; height: 32
                 hoverEnabled: true
@@ -1697,19 +1726,24 @@ Item {
             anchors.fill: parent
             visible: page.chapterMode
             seriesId: page.seriesId
-            sourceSeriesId: page.chapterSourceSeriesId
+            sourceSeriesId: page.fromVault ? vaultSources.providerSeriesId : page.chapterSourceSeriesId
             seriesTitle: page.seriesTitle
-            chapters: page.chaptersModel
+            chapters: page.chapterRows
+            vaultFilesAvailable: page.fromVault
+            onVaultFilesRequested: page.vaultFilesRequested()
             downloader: page.downloadsRef
             pendingReadChapterId: page.pendingReadChapterId
             pendingReadChapterError: page.pendingReadChapterError
             readModeAvailable: page.chapterCanReadLive
             readLive: page.chapterReadLive
             onReadModeRequested: (live) => page._selectChapterReadMode(live)
-            loading: page.chaptersLoading
-            errorText: page.chaptersError
-            sourceEnabled: page.tankoyomiEnabled
-            onReadChapterRequested: (chapterId, chapterLabel) => page._readChapter(chapterId, chapterLabel)
+            loading: page.fromVault ? vaultSources.loading : page.chaptersLoading
+            errorText: page.fromVault ? vaultSources.error : page.chaptersError
+            sourceEnabled: page.fromVault ? vaultSources.onlineEnabled : page.tankoyomiEnabled
+            onReadChapterRequested: (chapterId, chapterLabel) => {
+                if (page.fromVault) vaultSources.selectChapter(chapterId, chapterLabel)
+                else page._readChapter(chapterId, chapterLabel)
+            }
             onOpenExtensionsRequested: page.openExtensionsRequested()
         }
     }
@@ -1793,7 +1827,7 @@ Item {
         pageStore: page.openEntryKind === "tankoban"
                    ? ((typeof TankobanVolumes !== "undefined") ? TankobanVolumes : null)
                    : (page._usingLiveReader ? livePageStoreLoader.item : null)
-        chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chaptersModel
+        chapters: page.openEntryKind === "tankoban" ? page.tankobanReaderEntries : page.chapterRows
         chapterId: page.openChapterId
         chapterLabel: page.openChapterLabel
         openAtLast: page._readerAtLast

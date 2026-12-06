@@ -30,6 +30,8 @@ Item {
     property bool loading: false
     property string errorText: ""
     property bool sourceEnabled: true
+    property bool vaultFilesAvailable: false
+    signal vaultFilesRequested()
     readonly property bool extensionGateVisible: !root.sourceEnabled
 
     // Same paging contract as MangaChapterSeriesView (numeric windows of ten, never volumes).
@@ -276,6 +278,7 @@ Item {
 
             Rectangle {
                 visible: root.activeChapters.length > 0 && root.downloader !== null
+                         && (!root.vaultFilesAvailable || root.sourceEnabled)
                 height: 36
                 width: dlPageText.implicitWidth + 32
                 radius: 18
@@ -402,6 +405,16 @@ Item {
             y: 10
             width: scroll.width
             spacing: 0
+
+            VaultLibraryButton {
+                objectName: "tankobanBrowseVaultFiles"
+                x: theme.margin
+                visible: root.vaultFilesAvailable
+                height: visible ? implicitHeight : 0
+                text: qsTr("Browse Vault files")
+                quiet: true
+                onClicked: root.vaultFilesRequested()
+            }
 
             Repeater {
                 id: chapterRepeater
@@ -531,11 +544,12 @@ Item {
                             text: row.chapterId === root.pendingReadChapterId
                                     ? (root.pendingReadChapterError.length
                                         ? qsTr("Could not open · select the chapter to retry") : qsTr("Opening…"))
+                                    : row.modelData.vaultSource ? qsTr("My Source")
                                     : row.dlState === "done" ? "Downloaded"
                                 : row.dlState === "queued" ? "Queued…"
                                 : row.dlState === "downloading" ? (row.dlTotal > 0 ? ("Downloading " + Math.round(row.dlDone / row.dlTotal * 100) + "%") : "Downloading…")
                                 : row.dlState === "error" ? "Failed · press the retry button" : ""
-                            color: row.dlState === "done" ? theme.gold : (row.dlState === "error" ? "#e6a3a3" : theme.inkDimmer)
+                            color: row.modelData.vaultSource || row.dlState === "done" ? theme.gold : (row.dlState === "error" ? "#e6a3a3" : theme.inkDimmer)
                             font.family: theme.ui; font.pixelSize: 12
                         }
                     }
@@ -583,6 +597,7 @@ Item {
                     Item {
                         id: trailing
                         visible: !root.readLive
+                                 && (!root.vaultFilesAvailable || root.sourceEnabled || row.dlState === "done")
                         anchors.right: parent.right; anchors.rightMargin: theme.margin + 16
                         anchors.verticalCenter: parent.verticalCenter
                         width: 40; height: 40

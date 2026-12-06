@@ -52,6 +52,8 @@ Item {
     property bool loading: false
     property string errorText: ""
     property bool sourceEnabled: true
+    property bool vaultFilesAvailable: false
+    signal vaultFilesRequested()
     property bool allowTankobanMode: true
     readonly property bool extensionGateVisible: !root.sourceEnabled
 
@@ -269,6 +271,15 @@ Item {
                 }
             }
 
+            VaultLibraryButton {
+                objectName: "tankobanBrowseVaultFiles"
+                x: theme.margin
+                visible: root.vaultFilesAvailable
+                height: visible ? implicitHeight : 0
+                text: qsTr("Browse Vault files")
+                quiet: true
+                onClicked: root.vaultFilesRequested()
+            }
             Item {
                 width: parent.width
                 height: ledger.height + 54
@@ -424,12 +435,13 @@ Item {
                                         text: row.chapterId === root.pendingReadChapterId
                                     ? (root.pendingReadChapterError.length
                                         ? qsTr("Could not open · select the chapter to retry") : qsTr("Opening…"))
+                                    : row.modelData.vaultSource ? qsTr("My Source")
                                     : row.dlState === "done" ? "Downloaded"
                                             : row.dlState === "queued" ? "Queued…"
                                             : row.dlState === "downloading" ? (row.dlTotal > 0 ? ("Downloading " + Math.round(row.dlDone / row.dlTotal * 100) + "%") : "Downloading…")
                                             : row.dlState === "error" ? "Failed · Retry"
                                             : root.sourceEnabled ? "Available" : qsTr("Set up a source to read")
-                                        color: row.dlState === "done" ? theme.gold : (row.dlState === "error" ? "#e6a3a3" : theme.inkDimmer)
+                                        color: row.modelData.vaultSource || row.dlState === "done" ? theme.gold : (row.dlState === "error" ? "#e6a3a3" : theme.inkDimmer)
                                         font.family: theme.ui; font.pixelSize: 12
                                     }
                                 }

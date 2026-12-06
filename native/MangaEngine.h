@@ -249,6 +249,7 @@ public:
                         {QStringLiteral("name"), chapter.name},
                         {QStringLiteral("number"), chapter.chapterNumber},
                         {QStringLiteral("season"), chapter.season},
+                        {QStringLiteral("cataloguePosition"), chapter.cataloguePosition},
                         {QStringLiteral("rawOrder"), order++}
                     });
                 }

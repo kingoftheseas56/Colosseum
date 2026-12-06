@@ -339,6 +339,18 @@ TestCase {
         tryCompare(review, "opened", false)
     }
 
+    function test_matchedMangaOpensTankobanWithItsVaultGroup() {
+        page.openRow({
+            seriesKey: "vault-dragon-ball", title: "Dragon Ball", nativeKind: "comic",
+            identity: { identityId: "mal:42", title: "Dragon Ball", source: "MAL" }
+        })
+        compare(world.count, 1)
+        const request = world.signalArguments[0][0]
+        compare(request.world, "Tankoban")
+        compare(request.identityId, "mal:42")
+        compare(request.vaultMangaGroupKey, "vault-dragon-ball")
+    }
+
     function test_mangaChaptersKeepLocalPathsAndReviewAmbiguousNumbers() {
         const series = {
             id: "chapter-series", seriesKey: "chapter-series", nativeKind: "comic", kind: "comic",

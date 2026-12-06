@@ -274,6 +274,7 @@ QList<ChapterInfo> WeebCentralScraper::parseChaptersHtml(const QString& html, co
         ch.id     = m.captured(1);
         ch.url    = "/chapters/" + ch.id;
         ch.source = source;
+        ch.cataloguePosition = chapters.size();
 
         QString rawInner = m.captured(2);
 

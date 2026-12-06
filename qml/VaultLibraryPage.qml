@@ -295,7 +295,14 @@ FocusScope {
     function openRow(row, listen = false) {
         if (!row) return
         if (row.nativeKind === "comic") {
-            showView("mangaChapters", row.seriesKey)
+            const identity = row.identity || ({})
+            if (/^mal:[1-9][0-9]*$/.test(String(identity.identityId || ""))) {
+                viewWorldRequested(Object.assign({}, identity, {
+                    world: "Tankoban", vaultMangaGroupKey: row.seriesKey, vaultMangaTitle: row.title
+                }))
+            } else {
+                showView("mangaChapters", row.seriesKey)
+            }
             return
         }
         const items = row.items || []

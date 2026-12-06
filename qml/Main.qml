@@ -1918,6 +1918,16 @@ Window {
         var source = String(identity.source || "")
         var sid = String(identity.identityId || "")
         if (identity.world === "Tankoban") {
+            const mal = win.canonicalMalId(sid)
+            if (identity.vaultMangaGroupKey && mal) {
+                win.parkVaultFor("tankoban")
+                win.openWorld("Tankoban")
+                win.openSeries(identity.title || identity.vaultMangaTitle, mal, {
+                    vaultMangaGroupKey: identity.vaultMangaGroupKey,
+                    sourceSearchAliases: identity.vaultMangaTitle ? [identity.vaultMangaTitle] : []
+                })
+                return
+            }
             win.closeVaultPage()
             win.openWorld("Tankoban")
             if (source === "COMICS")
@@ -2080,12 +2090,15 @@ Window {
         seriesLayer.sourceSearchTitle = ""
         seriesLayer.sourceSearchAliases = []
         seriesLayer.sourceRequiredMarkers = []
+        seriesLayer.vaultMangaGroupKey = ""
         if (seriesLayer.active && seriesLayer.item) {
             seriesLayer.item.malId = ""
             seriesLayer.item.seriesIdOverride = ""
             seriesLayer.item.sourceSearchTitle = ""
             seriesLayer.item.sourceSearchAliases = []
             seriesLayer.item.sourceRequiredMarkers = []
+            if (seriesLayer.item.vaultMangaGroupKey !== undefined)
+                seriesLayer.item.vaultMangaGroupKey = ""
         }
     }
     function applySeriesEditionProfile(profile, fallbackMalId) {
@@ -2096,12 +2109,15 @@ Window {
         seriesLayer.sourceSearchTitle = String(p.sourceSearchTitle || "")
         seriesLayer.sourceSearchAliases = p.sourceSearchAliases || []
         seriesLayer.sourceRequiredMarkers = p.sourceRequiredMarkers || []
+        seriesLayer.vaultMangaGroupKey = String(p.vaultMangaGroupKey || "")
         if (seriesLayer.active && seriesLayer.item) {
             seriesLayer.item.malId = seriesLayer.malId
             seriesLayer.item.seriesIdOverride = seriesLayer.seriesIdOverride
             seriesLayer.item.sourceSearchTitle = seriesLayer.sourceSearchTitle
             seriesLayer.item.sourceSearchAliases = seriesLayer.sourceSearchAliases
             seriesLayer.item.sourceRequiredMarkers = seriesLayer.sourceRequiredMarkers
+            if (seriesLayer.item.vaultMangaGroupKey !== undefined)
+                seriesLayer.item.vaultMangaGroupKey = seriesLayer.vaultMangaGroupKey
         }
     }
     // Only canonical MAL series keys may cross into the remote catalogue seam.
@@ -2189,6 +2205,8 @@ Window {
     function closeSeries(returnToPicker) {
         const pick = win.takeDockPickDetail(seriesLayer, returnToPicker)
         seriesLayer.active = false
+        if (returnToPicker !== false && win.returnToVault("tankoban")) return
+        if (win.vaultReturnIs("tankoban")) vaultLayer.active = false
         if (!win.finishDockPickDetail(seriesLayer, pick))
             win.restoreNamedCollectionsReturn()
     }
@@ -6179,7 +6197,7 @@ Window {
         readonly property string dockPickAction: "series"
         readonly property var dockPickFields: ["title", "malId", "seriesIdOverride", "sourceSearchTitle",
             "sourceSearchAliases", "sourceRequiredMarkers", "resumeSeriesId", "requestedVolumeNumber",
-            "legacyWeebCentral", "exactCollectionReference"]
+            "legacyWeebCentral", "exactCollectionReference", "vaultMangaGroupKey"]
         onActiveChanged: if (!active) {
             featuredRead = null
             dockPickReturn = null
@@ -6196,6 +6214,7 @@ Window {
         property string sourceSearchTitle: ""
         property var sourceSearchAliases: []
         property var sourceRequiredMarkers: []
+        property string vaultMangaGroupKey: ""
         property string resumeSeriesId: ""    // Continue resume: jump straight to this chapter…
         property string resumeChapterId: ""   //   …in this series (set seriesId BEFORE the chapter)
         property string resumeVolumeId: ""    // Tankoban resume: open this VOLUME (Mode ON) instead
@@ -6215,6 +6234,7 @@ Window {
             if (item.sourceRequiredMarkers !== undefined) item.sourceRequiredMarkers = seriesLayer.sourceRequiredMarkers
             if (item.requestedVolumeNumber !== undefined)
                 item.requestedVolumeNumber = seriesLayer.requestedVolumeNumber
+            if (item.vaultMangaGroupKey !== undefined) item.vaultMangaGroupKey = seriesLayer.vaultMangaGroupKey
             item.seriesTitle = seriesLayer.title
             if (seriesLayer.resumeSeriesId) item.seriesId = seriesLayer.resumeSeriesId
             if (seriesLayer.resumeChapterId) {
@@ -6223,6 +6243,15 @@ Window {
             }
             if (seriesLayer.resumeVolumeId) item.resumeTankobanVolume(seriesLayer.resumeVolumeId)
             item.backRequested.connect(win.closeSeries)
+            if (item.vaultChapterRequested)
+                item.vaultChapterRequested.connect(function(path) { win.openLocalMedia([path]) })
+            if (item.vaultFilesRequested)
+                item.vaultFilesRequested.connect(function() {
+                    const key = seriesLayer.vaultMangaGroupKey
+                    win.closeSeries()
+                    if (key.length && vaultLayer.open && vaultLayer.item)
+                        vaultLayer.item.showView("mangaChapters", key)
+                })
             if (item.malMatchSelected)
                 item.malMatchSelected.connect(function(id) { seriesLayer.malId = id })
             item.minimizeRequested.connect(win.minimizeShell)
@@ -6251,7 +6280,8 @@ Window {
                     win.openSearch()
                 })
             if (item.backLabel !== undefined)
-                item.backLabel = Qt.binding(function() { return worldStack.current.length ? worldStack.current : "Home" })
+                item.backLabel = Qt.binding(function() { return win.vaultReturnIs("tankoban") ? qsTr("Vault")
+                    : worldStack.current.length ? worldStack.current : "Home" })
         }
     }
 

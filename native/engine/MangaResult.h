@@ -24,6 +24,7 @@ struct ChapterInfo {
     QString source;
     int     season = 0;
     bool    isVolumeScanned = false;  // WeebCentral violet tick: chapter is from a volume scan
+    int     cataloguePosition = -1;  // original provider order before numeric sorting
 };
 Q_DECLARE_METATYPE(ChapterInfo)
 

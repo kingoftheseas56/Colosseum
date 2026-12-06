@@ -27,6 +27,75 @@ function chapterToken(chapter) {
     return label.length ? label : "?"
 }
 
+function vaultSequentialRows(chapters) {
+    const positions = new Set(chapters.map(row => row.cataloguePosition))
+    if (positions.size !== chapters.length || !chapters.every(row =>
+            Number.isInteger(row.cataloguePosition) && row.cataloguePosition >= 0))
+        return null
+    const ordered = chapters.slice().sort((a, b) => b.cataloguePosition - a.cataloguePosition)
+    const sections = new Set()
+    const projected = []
+    let section = ""
+    let offset = 0
+    let whole = 0
+    let previous = 0
+    for (const row of ordered) {
+        const label = /^(.+\S)\s+(\d+(?:\.\d+)?)$/.exec(String(row.name || ""))
+        const number = numericValue(row.number)
+        if (!label || number === null || number !== Number(label[2]))
+            return null
+        const next = label[1].trim().toLowerCase()
+        if (section !== next) {
+            if (sections.has(next) || number !== 1 || previous !== whole)
+                return null
+            sections.add(next)
+            section = next
+            offset += whole
+            whole = 0
+            previous = 0
+        }
+        if (number <= previous || number >= whole + 2)
+            return null
+        if (Number.isInteger(number)) {
+            if (number !== whole + 1) return null
+            whole = number
+        } else if (Math.floor(number) !== whole) {
+            return null
+        }
+        previous = number
+        // Shift only the integer part so fractional chapter tokens stay exact.
+        const token = label[2].split(".")
+        const continuous = String(offset + Number(token[0])) + (token.length > 1 ? "." + token[1] : "")
+        projected.push(Object.assign({}, row, { number: Number(continuous) }))
+    }
+    return sections.size > 1 && previous === whole ? projected : null
+}
+
+function withVaultChapterSources(chapters, files) {
+    const numbers = new Set()
+    let repeats = false
+    for (const row of chapters) {
+        const number = numericValue(row.number)
+        if (number === null) continue
+        if (numbers.has(number)) repeats = true
+        numbers.add(number)
+    }
+    // A provider may restart at 1 for a named arc. Only use continuous
+    // numbering when every arc's source order and chapters prove the offsets.
+    const catalogue = repeats ? vaultSequentialRows(chapters) : chapters
+    if (!catalogue) return chapters
+    const local = new Map()
+    for (const file of files) {
+        const number = numericValue(file.chapterNumber)
+        if (number === null || file.chapterEnd || file.away || !file.path) continue
+        local.set(number, local.has(number) ? null : file)
+    }
+    return catalogue.map(row => {
+        const match = local.get(numericValue(row.number))
+        return match ? Object.assign({}, row, { vaultSource: match }) : row
+    })
+}
+
 function stableKey(prefix, chapters) {
     if (!chapters || !chapters.length) return prefix + ":empty"
     return prefix + ":" + String(chapters[0].id) + ":" + String(chapters[chapters.length - 1].id)

@@ -82,6 +82,33 @@ Item {
         check(mismatch.mode === "generic", "identity mismatch must fall back")
         check(mismatch.reason === "identity-mismatch", "identity mismatch reason")
 
+        var partial = Grouping.withVaultChapterSources(chapters, [
+            { path: "/vault/chapter1.cbz", chapterNumber: "1" },
+            { path: "/vault/chapter2.cbz", chapterNumber: "2", away: true },
+            { path: "/vault/chapters3-4.cbz", chapterNumber: "3", chapterEnd: "4" }
+        ])
+        check(partial.length === chapters.length, "Vault holdings must leave the full catalogue visible")
+        check(partial[0].vaultSource.path === "/vault/chapter1.cbz", "only the owned chapter gets My Source")
+        check(!partial[1].vaultSource && !partial[2].vaultSource, "away files and bundles must not be attached")
+
+        var split = [
+            { id: "old-1", number: 1, name: "Series 1", cataloguePosition: 4 },
+            { id: "new-1", number: 1, name: "Series Next 1", cataloguePosition: 2 },
+            { id: "old-2", number: 2, name: "Series 2", cataloguePosition: 3 },
+            { id: "new-1.5", number: 1.5, name: "Series Next 1.5", cataloguePosition: 1 },
+            { id: "new-2", number: 2, name: "Series Next 2", cataloguePosition: 0 }
+        ]
+        var joined = Grouping.withVaultChapterSources(split, [
+            { path: "/vault/3.cbz", chapterNumber: "3" },
+            { path: "/vault/3.5.cbz", chapterNumber: "3.5" }
+        ])
+        check(joined[2].id === "new-1" && joined[2].vaultSource.path === "/vault/3.cbz", "complete restart uses continuous numbering")
+        check(joined[3].id === "new-1.5" && joined[3].vaultSource.path === "/vault/3.5.cbz", "decimal survives the arc offset")
+        check(!joined[0].vaultSource && !joined[4].vaultSource, "missing chapters keep no false local sources")
+        split[3].cataloguePosition = -1
+        var uncertain = Grouping.withVaultChapterSources(split, [{path: "/vault/1.cbz", chapterNumber: "1"}])
+        check(!uncertain.some(row => row.vaultSource), "an unverified reset must leave file associations empty")
+
         console.log("MANGA_CHAPTER_GROUPING_OK")
         Qt.exit(0)
     }
