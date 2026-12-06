@@ -29,6 +29,7 @@ python harness.py context-for-task "describe the change" --path qml/Main.qml --s
 - Tributes are separate stylized franchise experiences, not a sixth world and not a replacement for the structured Universe surface.
 - Core local use must not depend on third-party accounts or services. External providers, trackers, and accounts are optional enhancements.
 - Colosseum owns canonical state for identity, library, history, progress, and preferences; external services may enrich or synchronize it but do not silently become authority.
+- **Vault catalogue and My Source.** Open a matched title or release from Vault in its existing media detail page. Show the complete catalogue for the matched title or edition, including episodes, chapters, or tracks missing from the local collection. Vault adds **My Source** only where an available file matches the exact catalogue entry. Keep other entries visible with their normal source options where available. Keep local files browsable and playable when the match is uncertain or the catalogue is unavailable, and preserve existing file identity and user progress when linking sources.
 - Prefer local-first behavior and graceful cached/offline operation where practical.
 - Keep providers replaceable and medium-aware rather than allowing one provider to define the product architecture.
 - Deploy only actual configurable, independently updatable addon systems, such as Tankoyomi and Tankorent, through Workers. A source enable/disable toggle alone does not make a built-in integration a deployable addon.
