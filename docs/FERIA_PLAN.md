@@ -4,6 +4,8 @@
 
 Hemanth's words are quoted. A later dated decision replaces an earlier one; suggestions, prototypes and worker reports do not become decisions or release claims merely by being recorded. Change this document when Hemanth decides otherwise, recording the date. Evidence snapshot: master and locally tracked origin/master e77b53cf4c2a950f80ed73480ac939dfaca1d712, 2026-12-06; no builds or runtime tests in this handoff.
 
+**2026-12-06 release decision.** Feria is on standby. Colosseum 1.7.0 release builds must set `COLOSSEUM_FERIA_IN_APP=OFF`. Research continues toward an easier, maintainable way to deliver Feria securely.
+
 ## 1. What Feria is
 
 There are two things called Feria (Hemanth, 2026-12-05):
