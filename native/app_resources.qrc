@@ -4,6 +4,5 @@
     <file alias="tankoban/manga_uploader_trust.json">torrent/manga_uploader_trust.json</file>
     <file alias="tankorent/comics_uploader_trust.json">torrent/comics_uploader_trust.json</file>
     <file alias="ratings-reviews/title-identities-v1.json">../data/title-identities-v1.json</file>
-    <file alias="vault/match_episodes.py">../scripts/vault/match_episodes.py</file>
 </qresource>
 </RCC>

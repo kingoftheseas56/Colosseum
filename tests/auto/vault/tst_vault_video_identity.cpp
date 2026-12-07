@@ -493,6 +493,39 @@ class VideoIdentityTest : public QObject
                 filmGroups.insert(r.groupKey);
         QCOMPARE(filmGroups.size(), 6);
     }
+    void extendConfirmedSeriesPreservesFileIdentityAndRespectsSuppression()
+    {
+        QTemporaryDir d;
+        VaultIndex index(d.filePath("index.sqlite"));
+        const auto anchorPath = touch(d.path(), "A Programme/Season 1/A Programme S01E01.mkv");
+        const auto nextPath = touch(d.path(), "A Programme/Season 2/A Programme S02E01.mkv");
+        auto first = row(anchorPath, "A Programme", 0);
+        auto next = row(nextPath, "A Programme", 0);
+        VaultScanner::assignVideoGroup(first, false, false, {anchorPath, nextPath});
+        VaultScanner::assignVideoGroup(next, false, false, {anchorPath, nextPath});
+        QCOMPARE(first.groupKey, next.groupKey);
+        first.identityId = "imdb:tt7";
+        first.identityTitle = "A Programme";
+        first.identitySource = "IMDB";
+        first.identityType = "series";
+        first.identityState = "adopted";
+        first.identityWorld = "Theatre";
+        VaultIdentifier identifier(&index, nullptr, nullptr, nullptr);
+
+        next.identitySuppressed = true;
+        QVERIFY(index.publish({first, next}));
+        QVERIFY(!identifier.extendConfirmedSeries(first.groupKey, first.identityId));
+        QVERIFY(index.rowsForGroup(first.groupKey).last().identityId.isEmpty());
+
+        next.identitySuppressed = false;
+        QVERIFY(index.publish({first, next}));
+        QVERIFY(identifier.extendConfirmedSeries(first.groupKey, first.identityId));
+        const auto resolved = index.rowsForGroup(first.groupKey);
+        QCOMPARE(resolved.size(), 2);
+        QCOMPARE(resolved.last().id, next.id);
+        QCOMPARE(resolved.last().identityId, first.identityId);
+    }
+
     void inheritedShowTitleDropsSeasonAndReleaseGroup()
     {
         QTemporaryDir d;

@@ -7,6 +7,7 @@
 #include "VaultIdentity.h"
 #include "VaultWatcher.h"
 #include "VaultDownloadsRoot.h"
+#include "VaultEpisodeMatcher.h"
 #include "ComicCoverId.h"
 #include "VaultIdentifier.h"
 #include "VaultInterpretation.h"
@@ -23,8 +24,8 @@
 #include "DownloadMediaPaths.h"
 
 #include <QCollator>
-#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDataStream>
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
@@ -33,7 +34,6 @@
 #include <QtConcurrent>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
 #include <QMetaMethod>
@@ -44,7 +44,6 @@
 #include <QTimer>
 #include <QUrl>
 #include <algorithm>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -181,69 +180,27 @@ static bool filterHasAnyPredicate(const QVariantMap& filter)
         || !filter.value(QStringLiteral("presence")).toString().isEmpty();
 }
 
-static QString vaultEpisodePython()
-{
-#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
-    return {};
-#elif defined(Q_OS_WIN)
-    const auto relative = QStringLiteral("scripts/vinyl/runtime/python.exe");
-#else
-    const auto relative = QStringLiteral("scripts/vinyl/runtime/bin/python3");
-#endif
-#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
-    const QFileInfo file(QDir(QCoreApplication::applicationDirPath()).filePath(relative));
-    return file.isFile() && file.isExecutable() ? file.absoluteFilePath() : QString();
-#endif
-}
-
 using EpisodeMatches = QHash<QString, QVariantMap>;
 
-static std::optional<EpisodeMatches> matchEpisodesInPython(const QString& python, const QByteArray& request,
-                                                         const QString& imdb, const QString& title,
-                                                         const QStringList& paths,
-                                                         const VaultKit::EpisodeCatalogue& catalogue)
+static EpisodeMatches matchAdditionalEpisodes(const QString& imdb, const QString& title,
+                                              const QStringList& paths,
+                                              const VaultKit::EpisodeCatalogue& catalogue)
 {
-    QFile script(QStringLiteral(":/vault/match_episodes.py"));
-    if (!script.open(QIODevice::ReadOnly)) return std::nullopt;
-    const auto source = script.readAll();
-    // The launcher reads exactly the trusted resource before the JSON data.
-    // This avoids writing the helper to disk or expanding the Windows command line.
-    const auto launcher = QStringLiteral(
-        "import sys; stream = sys.stdin.buffer; "
-        "exec(compile(stream.read(int(stream.readline())), 'vault/match_episodes.py', 'exec'))");
-    QProcess worker;
-    worker.start(python, {QStringLiteral("-I"), QStringLiteral("-B"), QStringLiteral("-X"),
-                          QStringLiteral("utf8"), QStringLiteral("-c"), launcher});
-    if (!worker.waitForStarted(2000)) return std::nullopt;
-    const QByteArray input = QByteArray::number(source.size()) + '\n' + source + request;
-    if (worker.write(input) != input.size()) {
-        worker.kill();
-        worker.waitForFinished(1000);
-        return std::nullopt;
-    }
-    worker.closeWriteChannel();
-    if (!worker.waitForFinished(8000)) {
-        worker.kill();
-        worker.waitForFinished(1000);
-        return std::nullopt;
-    }
-    if (worker.exitStatus() != QProcess::NormalExit || worker.exitCode() != 0) return std::nullopt;
-    const auto reply = QJsonDocument::fromJson(worker.readAllStandardOutput());
-    const auto decisions = reply.array();
-    if (!reply.isArray() || decisions.size() != paths.size()) return std::nullopt;
+    const auto decisions = VaultEpisodeMatcher::matchEpisodes(paths, imdb, title, catalogue.videos);
+    if (decisions.size() != paths.size()) return {};
 
     EpisodeMatches extra;
-    const auto prefix = imdb + QLatin1Char(':');
     for (qsizetype i = 0; i < paths.size(); ++i) {
-        if (decisions.at(i).isNull()) continue;
-        const auto id = decisions.at(i).toString();
-        const auto slot = id.mid(prefix.size());
-        if (!id.startsWith(prefix) || catalogue.bySlot.value(slot).isEmpty()) return std::nullopt;
-        // Native links that already have a definite title/slot remain stable.
-        if (!catalogue.matchFile(paths.at(i), title).isEmpty()) continue;
-        const auto parts = slot.split(QLatin1Char(':'));
-        extra.insert(paths.at(i), {{QStringLiteral("season"), parts.at(0).toInt()},
-                                   {QStringLiteral("episode"), parts.at(1).toInt()}});
+        const auto& episode = decisions.at(i);
+        if (!episode.matched) continue;
+        const auto slot = QString::number(episode.season) + QLatin1Char(':') + QString::number(episode.episode);
+        if (catalogue.bySlot.value(slot).isEmpty()) return {};
+
+        // Keep unambiguous matches already made by the catalogue's direct parser.
+        const auto& path = paths.at(i);
+        if (!catalogue.matchFile(path, title).isEmpty()) continue;
+        extra.insert(path, {{QStringLiteral("season"), episode.season},
+                            {QStringLiteral("episode"), episode.episode}});
     }
     return extra;
 }
@@ -273,7 +230,6 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
     // browseArtResolved(rowKey) signal (see its own doc in VaultLibrary.h) rather than touching
     // m_revision/changed() — a resolved thumbnail must not force every OTHER revision-gated
     // projection to redo its own work.
-    m_episodePython = vaultEpisodePython();
     m_episodeCacheDir = QDir(cacheDir).filePath(QStringLiteral("theatre-episodes"));
     m_thumbnailer = new VaultThumbnailer(cacheDir, this);
     m_posterFetcher = new VaultPosterFetcher(cacheDir, this);
@@ -861,7 +817,7 @@ void VaultLibrary::installTheatreCatalogue(const QString& identity, VaultKit::Ep
     // A refreshed catalogue invalidates cached decisions. Explicit imports match in
     // bounded batches after the show is presented. Other callers resolve on demand.
     m_fileEpisodes.remove(identity);
-    m_pythonEpisodes.removeIf([&identity](decltype(m_pythonEpisodes)::iterator match) {
+    m_episodeMatches.removeIf([&identity](decltype(m_episodeMatches)::iterator match) {
         return match.value().identity == identity;
     });
     m_episodeCatalogues.insert(identity, std::move(catalogue));
@@ -884,7 +840,7 @@ QStringList VaultLibrary::episodeMatchPaths(const QString& group, const QString&
 
 void VaultLibrary::queueEpisodeMatch(const QString& group, const QString& identity)
 {
-    if (m_episodePython.isEmpty() || group.isEmpty() || !m_episodeCatalogues.contains(identity)) return;
+    if (group.isEmpty() || !m_episodeCatalogues.contains(identity)) return;
     if (m_episodeMatchQueue.contains(group)) {
         m_episodeMatchQueue[group] = identity;
         return;
@@ -907,7 +863,7 @@ void VaultLibrary::runEpisodeMatch()
     QString title;
     const auto paths = episodeMatchPaths(group, identity, &title);
     if (paths.isEmpty() || title.isEmpty() || catalogue.videos.isEmpty()) {
-        if (m_pythonEpisodes.remove(group)) {
+        if (m_episodeMatches.remove(group)) {
             ++m_revision;
             emit changed();
         }
@@ -915,23 +871,21 @@ void VaultLibrary::runEpisodeMatch()
         return;
     }
 
-    const auto imdb = identity.mid(5);
-    const QJsonObject series{{QStringLiteral("id"), imdb}, {QStringLiteral("name"), title},
-                             {QStringLiteral("videos"), QJsonArray::fromVariantList(catalogue.videos)}};
-    const auto request = QJsonDocument(QJsonObject{{QStringLiteral("series"), series},
-        {QStringLiteral("paths"), QJsonArray::fromStringList(paths)}}).toJson(QJsonDocument::Compact);
-    const auto fingerprint = QCryptographicHash::hash(request, QCryptographicHash::Sha256);
-    const auto previous = m_pythonEpisodes.constFind(group);
-    if (previous != m_pythonEpisodes.cend() && previous->fingerprint == fingerprint) {
+    QByteArray batchFacts;
+    QDataStream stream(&batchFacts, QIODevice::WriteOnly);
+    stream << identity << title << paths << catalogue.videos;
+    const auto fingerprint = QCryptographicHash::hash(batchFacts, QCryptographicHash::Sha256);
+    const auto previous = m_episodeMatches.constFind(group);
+    if (previous != m_episodeMatches.cend() && previous->fingerprint == fingerprint) {
         QTimer::singleShot(0, this, &VaultLibrary::runEpisodeMatch);
         return;
     }
 
     m_runningEpisodeMatch = group;
-    auto* watcher = new QFutureWatcher<std::optional<EpisodeMatches>>(this);
+    auto* watcher = new QFutureWatcher<EpisodeMatches>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, group, identity, paths, title,
                                                          videos = catalogue.videos, fingerprint] {
-        const auto result = watcher->result();
+        const auto extra = watcher->result();
         watcher->deleteLater();
         m_runningEpisodeMatch.clear();
         QString currentTitle;
@@ -939,14 +893,10 @@ void VaultLibrary::runEpisodeMatch()
         const auto currentPaths = episodeMatchPaths(group, identity, &currentTitle);
         if (current != m_episodeCatalogues.cend() && current->videos == videos
             && currentPaths == paths && currentTitle == title) {
-            const auto extra = result.value_or(EpisodeMatches{});
-            const auto previous = m_pythonEpisodes.constFind(group);
-            const bool changedMatches = previous == m_pythonEpisodes.cend() ? !extra.isEmpty() : previous->extra != extra;
-            m_pythonEpisodes.insert(group, {identity, fingerprint, extra, result.has_value()});
-            if (result)
-                qInfo() << "Vault Python episode matcher:" << identity << paths.size() << "files," << extra.size() << "additional links";
-            else
-                qWarning() << "Vault Python episode matcher unavailable for" << identity << "using native matches";
+            const auto previous = m_episodeMatches.constFind(group);
+            const bool changedMatches = previous == m_episodeMatches.cend() ? !extra.isEmpty() : previous->extra != extra;
+            m_episodeMatches.insert(group, {identity, fingerprint, extra});
+            qInfo() << "Vault episode matcher:" << identity << paths.size() << "files," << extra.size() << "additional links";
             if (changedMatches) {
                 ++m_revision;
                 emit changed();
@@ -957,16 +907,16 @@ void VaultLibrary::runEpisodeMatch()
         }
         QTimer::singleShot(0, this, &VaultLibrary::runEpisodeMatch);
     });
-    watcher->setFuture(QtConcurrent::run(matchEpisodesInPython, m_episodePython, request, imdb, title, paths, catalogue));
+    watcher->setFuture(QtConcurrent::run(matchAdditionalEpisodes, identity.mid(5), title, paths, catalogue));
 }
 
 QVariantMap VaultLibrary::catalogueEpisode(const QString& identity, const QString& path, const QString& showTitle,
                                           const QString& groupKey) const
 {
-    const auto python = m_pythonEpisodes.constFind(groupKey);
-    if (python != m_pythonEpisodes.cend() && python->identity == identity) {
-        const auto extra = python->extra.constFind(path);
-        if (extra != python->extra.cend()) return *extra;
+    const auto batch = m_episodeMatches.constFind(groupKey);
+    if (batch != m_episodeMatches.cend() && batch->identity == identity) {
+        const auto extra = batch->extra.constFind(path);
+        if (extra != batch->extra.cend()) return *extra;
     }
     const auto files = m_fileEpisodes.constFind(identity);
     if (files != m_fileEpisodes.cend()) {
@@ -996,7 +946,7 @@ void VaultLibrary::receiveTheatreCatalogue(const QString& imdb, const QVariantLi
     const auto compact = QJsonArray::fromVariantList(catalogue.videos);
     installTheatreCatalogue(identity, std::move(catalogue));
     VaultStoreIo::save(m_episodeCacheDir, imdb + QStringLiteral(".json"), {{QStringLiteral("videos"), compact}});
-    if (m_index && !m_episodePython.isEmpty()) {
+    if (m_index) {
         QSet<QString> groups;
         for (const auto& row : m_index->rowsForIdentity(identity)) {
             if (row.kind == QLatin1String("video") && !row.away
@@ -2820,7 +2770,6 @@ QVariantMap VaultLibrary::folderScan() const
 void VaultLibrary::beginFolderScan(const QString& root, bool rescan)
 {
     ++m_folderScanSerial;
-    m_pythonEpisodes.removeIf([](decltype(m_pythonEpisodes)::iterator batch) { return !batch.value().workerSucceeded; });
     m_folderScanRoot = root;
     m_folderScanRescan = rescan;
     m_showTimer->stop();
@@ -2927,14 +2876,9 @@ void VaultLibrary::advanceImportShow()
                 return row.rootPath == m_folderScanRoot && !row.away && !m_config->isHidden(row.id)
                     && row.identityId.isEmpty() && !row.identitySuppressed;
             })) {
-            // A rescan can add files to an already identified series. Confirm that
-            // the complete group still resolves to that same title before linking.
-            const auto match = m_identifier->matchGroup(show.key, false, false);
-            if (match.queryOutcome == VaultIdentifier::QueryOutcome::Pending && !m_showDeadline.hasExpired()) {
-                m_showTimer->start(250);
-                return;
-            }
-            if (match.adopted && match.sourceId == show.identity && m_identifier->applyGroup(show.key, match))
+            // Rescans can add episodes to the known local series. Reuse its
+            // confirmed title only if the complete group still agrees.
+            if (m_identifier->extendConfirmedSeries(show.key, show.identity))
                 rows = m_index->rowsForGroup(show.key);
         }
         for (const auto& row : rows) {

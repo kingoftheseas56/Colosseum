@@ -96,6 +96,7 @@ public:
     // Empty means not junk; otherwise the size-and-shape reason for reversible filing.
     static QString junkClipReason(const VaultIndex::FileRow& row);
     bool applyGroup(const QString& groupKey, const Match& match);
+    bool extendConfirmedSeries(const QString& groupKey, const QString& identity);
     // Explicit manual selection: bypasses the auto-certainty matcher but retains the
     // same decorate-only write, preserving every file id and progress field.
     bool identifyGroupWith(const QString& groupKey, const Match& match);

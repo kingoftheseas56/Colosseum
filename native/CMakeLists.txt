@@ -990,6 +990,7 @@ target_sources(colosseum PRIVATE
         engine/VaultInterpretation.cpp
         engine/VaultInterpretation.h
         engine/VaultLibrary.cpp        # thin QML read-model over VaultIndex — the Vault presentation seam (Slice 10)
+        engine/VaultEpisodeMatcher.cpp
         engine/VaultLibrary.h
         engine/VaultBrowseAway.cpp     # browse-projection away propagation + offline fallback (browse-face execution plan Slice 6)
         engine/VaultBrowseAway.h
@@ -2870,6 +2871,7 @@ add_executable(lanista_harness
     engine/VaultForensics.cpp
     engine/VaultForensics.h
     engine/VaultLibrary.cpp
+    engine/VaultEpisodeMatcher.cpp
     engine/VaultLibrary.h
     engine/VaultCacheKey.h
     engine/VaultThumbnailer.cpp

@@ -1277,6 +1277,40 @@ bool VaultIdentifier::applyGroup(const QString& groupKey, const Match& match)
     return saved;
 }
 
+bool VaultIdentifier::extendConfirmedSeries(const QString& groupKey, const QString& identity)
+{
+    if (!m_index || groupKey.isEmpty() || !identity.startsWith(QLatin1String("imdb:tt"))) return false;
+    const auto rows = m_index->rowsForGroup(groupKey);
+    const auto source = std::find_if(rows.cbegin(), rows.cend(), [&](const auto& row) {
+        return row.identityId == identity && row.identitySource == QLatin1String("IMDB")
+            && !row.identitySuppressed
+            && (row.identityType == QLatin1String("series") || row.identityType == QLatin1String("mini"));
+    });
+    if (source == rows.cend() || std::any_of(rows.cbegin(), rows.cend(), [&](const auto& row) {
+            return row.kind != QLatin1String("video") || row.groupTitle != source->groupTitle
+                || !eligibleLocation(row) || (!row.identityId.isEmpty() && row.identityId != identity);
+        })) return false;
+
+    // Reuse the existing show's metadata. applyGroup still checks the episode
+    // layout, manual choices and suppression before decorating the new rows.
+    Match match;
+    match.adopted = true;
+    match.source = source->identitySource;
+    match.sourceId = identity;
+    match.title = source->identityTitle;
+    match.type = source->identityType;
+    match.synopsis = source->identitySynopsis;
+    match.coverUrl = source->identityCoverUrl;
+    match.world = source->identityWorld;
+    match.year = source->identityYear;
+    match.rating = source->identityRating;
+    match.genres = source->identityGenres;
+    match.evidenceFingerprint = matchFingerprint(rows);
+    match.catalogueGeneration = m_catalogueGeneration;
+    match.correctionRevision = m_correctionRevisions.value(groupKey);
+    return applyGroup(groupKey, match);
+}
+
 bool VaultIdentifier::identifyGroupWith(const QString& groupKey, const Match& match)
 {
     Match chosen = match;

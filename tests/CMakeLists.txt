@@ -1036,6 +1036,20 @@ set_tests_properties(colosseum.qttest.tankoban_chapter_migration PROPERTIES
 # and the threaded scanRoot()/buffered-rescan wrapper. Composes VaultKit +
 # VaultIdentity + VaultIndex. Qt6::Concurrent for the pool; Qt6::Sql for the index;
 # fixtures via VAULT_FIXTURES_DIR. GUILESS; QTemporaryDir index+identity per run.
+add_executable(tst_vault_episode_matcher
+    auto/vault/tst_vault_episode_matcher.cpp
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultEpisodeMatcher.cpp"
+)
+target_include_directories(tst_vault_episode_matcher PRIVATE "${COLOSSEUM_NATIVE_DIR}")
+target_link_libraries(tst_vault_episode_matcher PRIVATE Qt6::Core Qt6::Test)
+set_target_properties(tst_vault_episode_matcher PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")
+add_custom_command(TARGET tst_vault_episode_matcher POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:Qt6::Test>" "${CMAKE_CURRENT_BINARY_DIR}/..")
+add_test(NAME colosseum.qttest.vault_episode_matcher COMMAND tst_vault_episode_matcher)
+set_tests_properties(colosseum.qttest.vault_episode_matcher PROPERTIES TIMEOUT 30 LABELS "unit;vault")
+
 add_executable(tst_vault_scanner
     auto/vault/tst_vault_scanner.cpp
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultScanner.cpp"
@@ -1583,6 +1597,7 @@ add_executable(tst_vault_forensics
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultForensics.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultForensics.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultLibrary.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultEpisodeMatcher.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultLibrary.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultCacheKey.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultThumbnailer.cpp"
@@ -1780,6 +1795,7 @@ add_executable(tst_window_set_state
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultForensics.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultForensics.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultLibrary.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultEpisodeMatcher.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultLibrary.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultCacheKey.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultThumbnailer.cpp"
@@ -1869,6 +1885,7 @@ add_executable(tst_player1_selftest_bridge
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultForensics.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultForensics.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultLibrary.cpp"
+    "${COLOSSEUM_NATIVE_DIR}/engine/VaultEpisodeMatcher.cpp"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultLibrary.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultCacheKey.h"
     "${COLOSSEUM_NATIVE_DIR}/engine/VaultThumbnailer.cpp"
@@ -6349,9 +6366,6 @@ endif()
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
-    add_test(NAME colosseum.py.vault_episode_matcher
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/auto/vault/test_episode_matcher.py")
-    set_tests_properties(colosseum.py.vault_episode_matcher PROPERTIES TIMEOUT 30 LABELS "unit;vault")
     add_test(NAME colosseum.py.runtime_source_index
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_runtime_source_index.py")
     add_test(NAME colosseum.py.runtime_build_identity
