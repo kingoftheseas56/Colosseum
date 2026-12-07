@@ -34,6 +34,7 @@ struct Episode {
 struct Catalogue {
     QHash<Slot, qsizetype> slotCounts;
     QMultiHash<QString, Slot> titles;
+    QHash<Slot, QString> titlesBySlot;
     QMap<int, QList<Episode>> regularSeasons;
 };
 
@@ -49,6 +50,7 @@ struct Numbering {
 
 struct FileEvidence {
     QString folder;
+    QString stem;
     std::optional<Label> label;
     QList<Slot> titleMatches;
 };
@@ -66,6 +68,22 @@ QString titleKey(const QString& title)
         .replace(separators, QStringLiteral(" ")).simplified();
 }
 
+QString corroboratingTitleKey(const QString& title)
+{
+    static const QRegularExpression part(QStringLiteral(
+        R"((?i)(?<![\p{L}\p{N}])(?:part\s+(one|two|three|four|five|[1-9])\)?|\(([1-9])\))\s*\z)"));
+    static const QStringList words{QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three"),
+                                   QStringLiteral("four"), QStringLiteral("five")};
+    auto name = title;
+    name.remove(QLatin1Char('\'')).remove(QChar(u'’'));
+    const auto suffix = part.match(name);
+    if (!suffix.hasMatch()) return titleKey(name);
+    const auto number = suffix.capturedLength(1) ? suffix.captured(1) : suffix.captured(2);
+    const auto word = words.indexOf(number.toCaseFolded());
+    return titleKey(name.left(suffix.capturedStart())) + QStringLiteral(" part ")
+        + (word >= 0 ? QString::number(word + 1) : number);
+}
+
 std::optional<int> filenameNumber(const QString& digits)
 {
     int number = 0;
@@ -77,7 +95,7 @@ std::optional<int> filenameNumber(const QString& digits)
     return number;
 }
 
-QStringList slotTitles(QString tail, const QString& series)
+QStringList slotTitles(QString tail, const QString& series, QString (*key)(const QString&) = titleKey)
 {
     static const QRegularExpression ordinal(QStringLiteral(R"(^\s*[-._ ]*#\d+\b)"), unicode);
     static const QRegularExpression surroundingPunctuation(QStringLiteral(R"(^[ ._-]+|[ ._-]+$)"));
@@ -105,24 +123,28 @@ QStringList slotTitles(QString tail, const QString& series)
     shortened.remove(ripper).remove(edition);
 
     QStringList titles;
-    const auto original = titleKey(tail);
-    const auto simplified = titleKey(shortened);
+    const auto original = key(tail);
+    const auto simplified = key(shortened);
     if (!original.isEmpty()) titles.append(original);
     if (!simplified.isEmpty() && simplified != original) titles.append(simplified);
     return titles;
 }
 
-std::optional<Label> episodeLabel(QString stem, const QString& series, const QRegularExpression& namedNumber)
+QString releaseStem(QString stem)
 {
     static const QRegularExpression releaseHead(QStringLiteral(R"(^(?:\s*\[[^\[\]]+\])+\s*)"), unicode);
+    return stem.remove(releaseHead);
+}
+
+std::optional<Label> episodeLabel(QString stem, const QString& series, const QRegularExpression& namedNumber)
+{
     static const QRegularExpression ova(QStringLiteral(R"((?i)\bOVA\b)"), unicode);
     static const QRegularExpression ovaTail(QStringLiteral(R"((?i)\s*\(OVA\)\s*$)"), unicode);
     static const QRegularExpression numberedTitle(QStringLiteral(
         R"((?i)\AEpisode\s+(\d+(?:\.\d+)?)\s*[-–]\s*(.+)\z)"), unicode);
     static const QRegularExpression ordinalTitle(QStringLiteral(R"(^\d+\s*[.-]\s+(.+))"), unicode);
 
-    QString cleaned = stem;
-    cleaned.remove(releaseHead);
+    const auto cleaned = releaseStem(stem);
     const auto mark = VaultEpisodeFilename::findSlot(cleaned);
     if (mark.hasMatch()) {
         if (VaultEpisodeFilename::hasAdditionalSlot(cleaned, mark))
@@ -184,7 +206,10 @@ Catalogue indexCatalogue(const QString& imdb, const QVariantList& videos)
         auto name = entry.value(QStringLiteral("name")).toString();
         if (name.isEmpty()) name = entry.value(QStringLiteral("title")).toString();
         const auto key = titleKey(name);
-        if (!key.isEmpty()) catalogue.titles.insert(key, slot);
+        if (!key.isEmpty()) {
+            catalogue.titles.insert(key, slot);
+            catalogue.titlesBySlot.insert(slot, name);
+        }
 
         if (*season > 0) {
             auto date = entry.value(QStringLiteral("released")).toString();
@@ -207,6 +232,50 @@ QList<Slot> titleMatches(const Label& label, const QMultiHash<QString, Slot>& ti
         if (!hits.isEmpty()) return hits;
     }
     return {};
+}
+
+std::optional<Slot> corroboratedSlot(const FileEvidence& file, const QString& series, const Catalogue& catalogue)
+{
+    static const QRegularExpression compact(QStringLiteral(
+        R"(\A(.+?)[ ._-]+([1-9])([0-9]{2})[ ._-]+(.+)\z)"));
+    static const QRegularExpression chapter(QStringLiteral(
+        R"((?i)\bchapter\s+(?:[ivxlcdm]+|[0-9]+)\s*:\s*(.+)\z)"), unicode);
+    static const QRegularExpression nonEpisode(QStringLiteral(
+        R"((?i)\b(?:ova|oad|special|sample|trailer|commentary|creditless|preview|recap|featurette)\b)"), unicode);
+    static const QRegularExpression extraNumber(QStringLiteral(
+        R"((?i)\A[ ._–—-]*(?:[0-9]|(?:&|and|to|e(?:p(?:isode)?)?)\s*[0-9]))"));
+
+    const auto stem = releaseStem(file.stem);
+    const auto explicitSlot = VaultEpisodeFilename::findSlot(stem);
+    Slot slot;
+    QString tail;
+    if (explicitSlot.hasMatch()) {
+        // The existing parser already checks the show prefix, extra slots, and OVA labels.
+        if (!file.label || !file.label->season || !file.label->number) return std::nullopt;
+        slot = {*file.label->season, *file.label->number};
+        tail = stem.mid(explicitSlot.capturedEnd());
+    } else {
+        const auto code = compact.match(stem);
+        if (!code.hasMatch() || series.isEmpty() || titleKey(code.captured(1)) != series) return std::nullopt;
+        slot = {code.captured(2).toInt(), code.captured(3).toInt()};
+        tail = code.captured(4);
+    }
+    if (slot.first < 1 || slot.second < 1 || catalogue.slotCounts.value(slot) != 1
+        || nonEpisode.match(tail).hasMatch() || extraNumber.match(tail).hasMatch())
+        return std::nullopt;
+
+    // A known full title elsewhere in this season is a conflict, even if the
+    // requested slot's chapter subtitle could also match after normalization.
+    const auto exact = titleMatches({slotTitles(tail, series), slot.first, slot.second}, catalogue.titles);
+    if (!exact.isEmpty() && !exact.contains(slot)) return std::nullopt;
+    const auto fileTitles = slotTitles(tail, series, corroboratingTitleKey);
+    const auto title = catalogue.titlesBySlot.value(slot);
+    if (title.isEmpty()) return std::nullopt;
+    if (fileTitles.contains(corroboratingTitleKey(title))) return slot;
+
+    const auto chapterTitle = chapter.match(title);
+    if (chapterTitle.hasMatch() && fileTitles.contains(corroboratingTitleKey(chapterTitle.captured(1)))) return slot;
+    return std::nullopt;
 }
 
 Numbering seasonOrder(QMap<int, QList<Episode>> seasons)
@@ -330,9 +399,9 @@ QList<VaultKit::SeasonEpisode> matchEpisodes(const QStringList& paths, const QSt
         auto stem = info.fileName();
         const auto extension = stem.lastIndexOf(QLatin1Char('.'));
         if (extension > 0 && extension + 1 < stem.size()) stem.truncate(extension);
-        auto label = episodeLabel(std::move(stem), series, namedNumber);
+        auto label = episodeLabel(stem, series, namedNumber);
         auto hits = label ? titleMatches(*label, catalogue.titles) : QList<Slot>();
-        files.append({info.path(), std::move(label), std::move(hits)});
+        files.append({info.path(), std::move(stem), std::move(label), std::move(hits)});
     }
 
     const auto order = seasonOrder(catalogue.regularSeasons);
@@ -340,7 +409,9 @@ QList<VaultKit::SeasonEpisode> matchEpisodes(const QStringList& paths, const QSt
     const auto absolute = catalogue.regularSeasons.size() > 1 && hasCompleteNamedSequence(files, order.episodes)
         ? order.episodes : QList<Episode>();
     for (qsizetype i = 0; i < paths.size(); ++i) {
-        const auto slot = candidate(files.at(fileIndices.value(paths.at(i))), catalogue, continued, absolute);
+        const auto& file = files.at(fileIndices.value(paths.at(i)));
+        auto slot = candidate(file, catalogue, continued, absolute);
+        if (!slot) slot = corroboratedSlot(file, series, catalogue);
         if (slot && catalogue.slotCounts.value(*slot) == 1)
             decisions[i] = {true, slot->first, slot->second, false};
     }

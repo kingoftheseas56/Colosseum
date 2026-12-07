@@ -75,6 +75,56 @@ private slots:
         QCOMPARE(decisions(paths), expected);
     }
 
+    void compactEpisodeCodesRequireAgreeingTitles()
+    {
+        auto videos = catalogue();
+        videos.append(episode(1, 3, QStringLiteral("Kevin's Big Score"), 7));
+        const QStringList paths{
+            QStringLiteral("Example Show/Example Show - 103 - Kevins Big Score.avi"),
+            QStringLiteral("Example Show/Example Show - 103 - Kevins Big Score.mkv"),
+            QStringLiteral("Example Show/Example Show 202 - Rain [Release].mkv"),
+            QStringLiteral("Example Show/Example Show - 103 - Departure.avi"),
+            QStringLiteral("Example Show/Example Show 103.avi"),
+            QStringLiteral("Example Show/Other Show 103 - Kevins Big Score.avi"),
+            QStringLiteral("Example Show/Example Show 103 & 104 - Kevins Big Score.avi"),
+            QStringLiteral("Example Show/Example Show 103-104 - Kevins Big Score.avi"),
+            QStringLiteral("Example Show/Example Show 103 - Kevins Big Score (OVA).avi"),
+            QStringLiteral("Example Show/Example Show 2020 - Rain.avi"),
+            QStringLiteral("Example Show/Example Show 720p - Rain.avi"),
+            QStringLiteral("Example Show/Example Show 1920x1080 - Rain.avi"),
+        };
+        QStringList expected{QStringLiteral("1:3"), QStringLiteral("1:3"), QStringLiteral("2:2")};
+        expected.append(QStringList(9, QString()));
+        QCOMPARE(decisions(paths, videos), expected);
+    }
+
+    void catalogueTitleFormsRequireAnAgreeingExplicitSlot()
+    {
+        const QVariantList videos{
+            episode(1, 1, QStringLiteral("Arc of Storms, Chapter I: The First Storm"), 1),
+            episode(1, 2, QStringLiteral("The Second Storm (1)"), 2),
+            episode(1, 3, QStringLiteral("The Second Storm (2)"), 3),
+            episode(1, 4, QStringLiteral("The First Storm"), 4),
+            episode(1, 5, QStringLiteral("Annual Story (2020)"), 6),
+            episode(2, 1, QStringLiteral("Arc of Rain, Chapter I: The First Rain"), 5),
+        };
+        const QStringList paths{
+            QStringLiteral("Example Show/S02E01 - The First Rain.mkv"),
+            QStringLiteral("Example Show/S01E02 - The Second Storm, Part One.mkv"),
+            QStringLiteral("Example Show/S01E03 - The Second Storm (Part 2).mkv"),
+            QStringLiteral("Example Show/S01E03 - The Second Storm, Part One.mkv"),
+            QStringLiteral("Example Show/S01E01 - The First Storm.mkv"),
+            QStringLiteral("Example Show/S02E01-02 - The First Rain.mkv"),
+            QStringLiteral("Example Show/S01E05 - Annual Story Part 2020.mkv"),
+            QStringLiteral("Example Show/The First Rain.mkv"),
+        };
+        const QStringList expected{
+            QStringLiteral("2:1"), QStringLiteral("1:2"), QStringLiteral("1:3"),
+            QString(), QString(), QString(), QString(), QString(),
+        };
+        QCOMPARE(decisions(paths, videos), expected);
+    }
+
     void videoTagsAreNotEpisodeMarkers()
     {
         const QStringList paths{
