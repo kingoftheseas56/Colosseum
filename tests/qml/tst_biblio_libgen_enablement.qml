@@ -20,6 +20,8 @@ TestCase {
         App.EssentialInstallDialog { id: prompt; registry: extensions }
     }
     property int searches: 0
+    property var lastLibgenQuery: []
+    property var routedBook: null
     property var callbacks: []
     property var originalSearch
     property var audioCallbacks: []
@@ -63,12 +65,16 @@ TestCase {
     QtObject {
         id: torrents
         property int searches: 0
+        property var lastQuery: []
         property int downloads: 0
         property string state: "none"
         signal resultsReady(var rows)
         signal searchFinished()
         signal finished(string infoHash, string path)
-        function search(title, author) { searches++ }
+        function search(title, author) {
+            lastQuery = [title, author]
+            searches++
+        }
         function download(id, title, author) { downloads++ }
         function statusOf(id) { return { state: state } }
         function downloadedBooks() { return [] }
@@ -283,6 +289,7 @@ TestCase {
         originalHash = Abb.fetchInfoHash
         Abb.fetchInfoHash = function(slug, done) { suite.hashCallbacks = suite.hashCallbacks.concat([done]) }
         BiblioApi.searchLibgen = function(title, author, done) {
+            suite.lastLibgenQuery = [title, author]
             suite.searches++
             suite.callbacks = suite.callbacks.concat([done])
         }
@@ -301,6 +308,7 @@ TestCase {
         extensions.installUrl = ""
         extensions.setRows([])
         searches = 0; callbacks = []; audioCallbacks = []; audioSearches = 0; hashCallbacks = []
+        lastLibgenQuery = []; routedBook = null; torrents.lastQuery = []
         books.downloads = 0; books.deletions = 0; books.state = "none"
         torrents.searches = 0; torrents.downloads = 0; torrents.state = "none"
         audiobooks.downloads = 0; audiobooks.downloadedKey = ""
@@ -712,6 +720,25 @@ TestCase {
         })
         verify(item !== null)
         compare(searches, 1)
+    }
+    function test_bound_route_searches_for_the_current_book() {
+        enable(true)
+        const item = createTemporaryObject(pageComponent, suite, {
+            extensionsRef: extensions, booksRef: books, bookTorrentsRef: torrents,
+            collectionRef: null, progressRef: null
+        })
+        verify(item !== null)
+
+        routedBook = {title: "A Court of Thorns and Roses", author: "Sarah J. Maas"}
+        item.book = Qt.binding(() => suite.routedBook)
+        compare(lastLibgenQuery, ["A Court of Thorns and Roses", "Sarah J. Maas"])
+        compare(torrents.lastQuery, ["A Court of Thorns and Roses", "Sarah J. Maas"])
+
+        routedBook = {title: "Harry Potter and the Chamber of Secrets", author: "J.K. Rowling"}
+        compare(lastLibgenQuery, ["Harry Potter and the Chamber of Secrets", "J.K. Rowling"])
+        compare(torrents.lastQuery, ["Harry Potter and the Chamber of Secrets", "J.K. Rowling"])
+        compare(searches, 2)
+        compare(torrents.searches, 2)
     }
     function test_explicit_failure_surfaces_reason_for_current_title() {
         enable(true)

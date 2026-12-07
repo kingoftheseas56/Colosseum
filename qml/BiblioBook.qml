@@ -237,7 +237,12 @@ Item {
     // ── editions: live LibGen search for this book (recreates TB2's scraper) ──
     property var appleDetails: null
     property var cancelAppleLookup: null
-    readonly property var bookDetails: appleDetails || book || ({})
+    readonly property var bookDetails: currentBookDetails()
+
+    // Source lookups may run before QML refreshes the bookDetails binding.
+    function currentBookDetails() {
+        return detail.appleDetails || detail.book || ({})
+    }
 
     function loadPinnedAppleDetails() {
         if (cancelAppleLookup) cancelAppleLookup()
@@ -336,7 +341,8 @@ Item {
         detail.edLoading = false
         if (!detail.libgenEnabled || !detail.book || !detail.book.title) return
         detail.edLoading = true
-        BiblioApi.searchLibgen(detail.bookDetails.title, detail.bookDetails.author, function(eds) {
+        const queryBook = detail.currentBookDetails()
+        BiblioApi.searchLibgen(queryBook.title, queryBook.author, function(eds) {
             if (gen !== detail.libgenGeneration || !detail.libgenEnabled) return
             detail.editions = eds
             detail.edLoading = false
@@ -356,7 +362,8 @@ Item {
             return
         }
         detail.torLoading = true
-        service.search(detail.bookDetails.title, detail.bookDetails.author || "")
+        const queryBook = detail.currentBookDetails()
+        service.search(queryBook.title, queryBook.author || "")
     }
     Connections {
         target: detail.bookTorrentsRef
