@@ -11,6 +11,7 @@ FocusScope {
     property string displayPath: ""
     property string volume: ""
     property string outcome: ""
+    property bool rescan: false
     property var titleScans: ({})
     property var titles: []
     property var selectedTitle: null
@@ -30,7 +31,7 @@ FocusScope {
     readonly property string heading: selectedTitle ? qsTr("Files kept local")
         : outcome === "failed" ? qsTr("Indexing could not finish")
         : outcome === "cancelled" ? qsTr("Indexing stopped")
-        : scanning || cataloguePending ? qsTr("Indexing") : qsTr("Folder added")
+        : scanning || cataloguePending ? qsTr("Indexing") : rescan ? qsTr("Folder indexed") : qsTr("Folder added")
     readonly property string sourceLabel: volume || source.name || folder
     readonly property int fileCount: Number(source.fileCount ?? titles.reduce((count, title) => count + title.count, 0))
     signal titleRequested(var title)

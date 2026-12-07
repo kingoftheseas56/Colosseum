@@ -4,6 +4,7 @@ import QtQuick.Controls
 Item {
     id: root
     property var library: null
+    property bool reviewEnabled: true
     property bool ceremonyDismissed: false
     readonly property bool checkingDuplicates: !!(library && library.checkingImportDuplicates)
     readonly property bool cardVisible: !!(library && library.cardVisible)
@@ -21,7 +22,7 @@ Item {
         ceremonyDismissed = true
     }
     Component.onDestruction: {
-        if (library && typeof library.cancelDuplicateImport === "function")
+        if (reviewEnabled && library && typeof library.cancelDuplicateImport === "function")
             library.cancelDuplicateImport()
     }
     function handleBack() {
@@ -31,7 +32,7 @@ Item {
         return false
     }
     VaultConfirmCard {
-        objectName: "vaultCard"; anchors.fill: parent; visible: root.cardVisible
+        objectName: "vaultCard"; anchors.fill: parent; visible: root.reviewEnabled && root.cardVisible
         offerComicKind: false
         model: root.library ? root.library.candidate || [] : []
         rootPath: root.library ? root.library.candidateRoot || "" : ""
@@ -41,7 +42,7 @@ Item {
     VaultIdentityCeremonyDialog {
         id: ceremony; anchors.centerIn: parent
         keepOpenOnChoice: true
-        visible: !root.selection.root && !root.checkingDuplicates
+        visible: root.reviewEnabled && !root.selection.root && !root.checkingDuplicates
                  && root.ceremonies.length > 0 && !root.ceremonyDismissed
         ceremony: root.ceremonies.length ? root.ceremonies[0] : ({})
         onChoiceMade: (relationship, choice) => {
@@ -59,7 +60,7 @@ Item {
         modal: true
         focus: true
         closePolicy: Popup.NoAutoClose
-        visible: root.checkingDuplicates
+        visible: root.reviewEnabled && root.checkingDuplicates
         width: Math.min(360, root.width)
         padding: 22
         VaultTheme { id: theme }

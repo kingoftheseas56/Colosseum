@@ -209,7 +209,8 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
             m_publishAfterPolicy = false;
             if (success) {
                 const auto importRoot = m_duplicateImportRoot;
-                publishAllConfirmed(importRoot.isEmpty() ? QStringList{} : QStringList{importRoot}, importRoot);
+                const auto root = importRoot.isEmpty() ? m_folderScanRoot : importRoot;
+                publishAllConfirmed(root.isEmpty() ? QStringList{} : QStringList{root}, importRoot);
             } else {
                 cancelDuplicateImport();
                 setScanning(false);
@@ -226,6 +227,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         connect(m_identity, &VaultIdentity::changed, this,
                 &VaultLibrary::identityCeremoniesChanged);
     }
+    connect(this, &VaultLibrary::indexingFailed, this, [this] {
+        if (!m_scanning) finishFolderScan();
+    });
+    connect(this, &VaultLibrary::indexingCancelled, this, &VaultLibrary::finishFolderScan);
     if (m_scanner) {
         connect(m_scanner, &VaultScanner::titleProgressChanged, this, [this](const QVariantMap& changes) {
             if (!m_scanning) return;
@@ -233,6 +238,12 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
             emit titleScanProgressChanged();
         });
         connect(m_scanner, &VaultScanner::scanActivity, this, &VaultLibrary::setScanActivity);
+        connect(m_scanner, &VaultScanner::activeTitleChanged, this, [this](const QVariantMap& title) {
+            if (m_folderScanRoot != title.value(QStringLiteral("root")).toString()
+                || m_folderScanCurrent == title) return;
+            m_folderScanCurrent = title;
+            emit folderScanChanged();
+        });
         connect(m_scanner, &VaultScanner::progress, this,
                 [this](const QString&, int done, int total, const QString& folder) {
             scanFolderProgress(done, total, folder);
@@ -244,13 +255,16 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     m_folderShowsPending.insert(row.groupKey);
             }
         });
-        connect(m_scanner, &VaultScanner::titlesIndexed, this, [this](const QStringList& keys) {
+        connect(m_scanner, &VaultScanner::titlesIndexed, this, [this](const QStringList& keys, const QString& root) {
+            const bool presented = root == m_folderScanRoot && !root.isEmpty();
             for (const auto& key : keys) {
                 m_titleScanProgress.remove(key);
                 if (m_identifier && m_folderShowsPending.remove(key))
                     tryAutoIdentifyGroup(key, false);
+                if (presented) finishFolderScanTitle(key);
             }
             emit titleScanProgressChanged();
+            if (presented) emit folderScanChanged();
         });
         connect(m_scanner, &VaultScanner::mangaCandidatesFound, this,
                 [this](const QString& root, const QVariantList& groups) {
@@ -733,6 +747,7 @@ void VaultLibrary::receiveTheatreCatalogue(const QString& imdb, const QVariantLi
         m_failedCatalogues.insert(identity);
         ++m_revision;
         emit changed();
+        settleFolderScanCatalogue(identity);
         return;
     }
     m_failedCatalogues.remove(identity);
@@ -750,6 +765,7 @@ void VaultLibrary::receiveTheatreCatalogue(const QString& imdb, const QVariantLi
     VaultStoreIo::save(m_episodeCacheDir, imdb + QStringLiteral(".json"), {{QStringLiteral("videos"), compact}});
     ++m_revision;
     emit changed();
+    settleFolderScanCatalogue(identity);
 }
 
 void VaultLibrary::fileFolderExtras()
@@ -2059,6 +2075,23 @@ QVariantList VaultLibrary::searchLibrary(const QString& query, int limit) const
 // (a sibling-collapsed virtual show sentinel, an unscanned folder) returns empty — honest.
 QVariantList VaultLibrary::folderImportTitles(const QString& path) const
 {
+    return summarizeImportTitles(normPath(path));
+}
+
+QVariantMap VaultLibrary::folderScanTitle(const QString& key, bool withArtwork) const
+{
+    if (m_folderScanRoot.isEmpty() || key.isEmpty()) return {};
+    // The live card only needs one published file for art and the canonical name.
+    // Count catalogue matches across the group only when that title has finished.
+    const auto samplePath = withArtwork && m_folderScanCurrent.value(QStringLiteral("key")).toString() == key
+        && !m_folderScanFinishedTitles.contains(key) && !m_folderScanCatalogues.contains(key)
+        ? m_folderScanCurrent.value(QStringLiteral("samplePath")).toString() : QString();
+    return summarizeImportTitles(m_folderScanRoot, key, withArtwork, samplePath).value(0).toMap();
+}
+
+QVariantList VaultLibrary::summarizeImportTitles(const QString& path, const QString& key, bool withArtwork,
+                                                  const QString& samplePath) const
+{
     if (!m_index || !m_config || path.isEmpty() || !m_config->isRootConfirmed(path))
         return {};
     struct Title {
@@ -2073,10 +2106,17 @@ QVariantList VaultLibrary::folderImportTitles(const QString& path) const
         bool away = true;
     };
     QMap<QString, Title> titles;
-    for (const auto& row : m_index->rowsForRoot(normPath(path))) {
-        if (m_config->isHidden(row.id) || (m_scanner && m_scanner->defersComicArchives()
+    const auto rows = !samplePath.isEmpty() ? m_index->rowsForPath(samplePath)
+        : key.isEmpty() ? m_index->rowsForRoot(path) : m_index->rowsForGroup(key);
+    const VaultIndex::FileRow* artwork = nullptr;
+    for (const auto& row : rows) {
+        if (row.rootPath != path || (!key.isEmpty() && row.groupKey != key)
+            || m_config->isHidden(row.id) || (m_scanner && m_scanner->defersComicArchives()
             && VaultScanner::deferredComicArchive(row.path, row.kind, row.groupKey)))
             continue;
+        if (withArtwork && !row.away && (!artwork || (!row.identitySuppressed && !row.identityCoverUrl.isEmpty()
+                && (artwork->identitySuppressed || artwork->identityCoverUrl.isEmpty()))))
+            artwork = &row;
         auto& title = titles[row.groupKey];
         ++title.count;
         title.away &= row.away;
@@ -2105,7 +2145,7 @@ QVariantList VaultLibrary::folderImportTitles(const QString& path) const
     QVariantList result;
     for (auto it = titles.cbegin(); it != titles.cend(); ++it) {
         const auto& title = it.value();
-        result.append(QVariantMap{{QStringLiteral("key"), it.key()}, {QStringLiteral("title"), title.name},
+        QVariantMap entry{{QStringLiteral("key"), it.key()}, {QStringLiteral("title"), title.name},
             {QStringLiteral("kind"), title.kind}, {QStringLiteral("identityId"), title.identity},
             {QStringLiteral("show"), title.show}, {QStringLiteral("audiobook"), title.audiobook},
             {QStringLiteral("count"), title.count}, {QStringLiteral("away"), title.away},
@@ -2113,7 +2153,34 @@ QVariantList VaultLibrary::folderImportTitles(const QString& path) const
             {QStringLiteral("waitingForCatalogue"), title.show && title.identity.startsWith(QLatin1String("imdb:tt"))
                 && !m_episodeCatalogues.contains(title.identity) && !m_failedCatalogues.contains(title.identity)},
             {QStringLiteral("theatreReady"), title.show ? m_episodeCatalogues.contains(title.identity)
-                : title.kind == QLatin1String("video") && !title.identity.isEmpty()}});
+                : title.kind == QLatin1String("video") && !title.identity.isEmpty()}};
+        if (artwork && m_artworkResolver) {
+            QString cover;
+            if (artwork->kind == QLatin1String("video")) {
+                cover = resolveVideoLeafCoverRef({*artwork}, m_artworkResolver, key);
+                if (title.identity.startsWith(QLatin1String("imdb:tt")))
+                    entry.insert(QStringLiteral("backdrop"), QStringLiteral("https://live.metahub.space/background/medium/")
+                                 + title.identity.mid(5) + QStringLiteral("/img"));
+            } else {
+                VaultArtworkResolver::RowFacts facts;
+                facts.rowKey = key;
+                facts.kind = artwork->kind;
+                if (!artwork->identitySuppressed) {
+                    facts.identityId = artwork->identityId;
+                    facts.posterUrl = artwork->identityCoverUrl;
+                }
+                if (!artwork->coverRef.isEmpty() && facts.posterUrl.isEmpty()) {
+                    const auto provider = artwork->kind == QLatin1String("book")
+                        ? QStringLiteral("vaultbookcover") : QStringLiteral("comiccover");
+                    if (artwork->kind == QLatin1String("book") || artwork->kind == QLatin1String("comic"))
+                        facts.localRef = QStringLiteral("image://") + provider + QLatin1Char('/')
+                            + Colosseum::buildComicCoverId(artwork->path, artwork->coverRef);
+                }
+                cover = m_artworkResolver->resolve(facts);
+            }
+            entry.insert(QStringLiteral("cover"), cover);
+        }
+        result.append(entry);
     }
     return result;
 }
@@ -2480,6 +2547,90 @@ bool VaultLibrary::revealInExplorer(const QString& path) const
 #endif
 }
 
+QVariantMap VaultLibrary::folderScan() const
+{
+    if (m_folderScanRoot.isEmpty()) return {};
+    QVariantMap title = m_folderScanCurrent;
+    if (!m_scanning && !m_folderScanCatalogues.isEmpty()) {
+        const auto key = m_folderScanCatalogues.firstKey();
+        if (title.value(QStringLiteral("key")).toString() != key)
+            title = {{QStringLiteral("key"), key}};
+    } else if (m_scanning && !m_publicationPending && !m_mangaRequests.isEmpty()) {
+        const auto request = std::min_element(m_mangaRequests.keyBegin(), m_mangaRequests.keyEnd());
+        title = m_mangaRequests.value(*request);
+    }
+    const auto key = title.value(QStringLiteral("key")).toString();
+    return {{QStringLiteral("root"), m_folderScanRoot}, {QStringLiteral("title"), title},
+            {QStringLiteral("rescan"), m_folderScanRescan},
+            {QStringLiteral("recentKey"), m_folderScanRecent},
+            {QStringLiteral("catalogue"), m_folderScanCatalogues.contains(key)},
+            {QStringLiteral("finished"), m_folderScanFinishedTitles.contains(key)}};
+}
+
+void VaultLibrary::beginFolderScan(const QString& root, bool rescan)
+{
+    ++m_folderScanSerial;
+    m_folderScanRoot = root;
+    m_folderScanRescan = rescan;
+    m_folderScanCurrent.clear();
+    m_folderScanRecent.clear();
+    m_folderScanFinishedTitles.clear();
+    m_folderScanCatalogues.clear();
+    scanFolderProgress(0, 0, {});
+    setScanActivity(root, 0, 0, QStringLiteral("discovering"));
+    emit folderScanChanged();
+}
+
+void VaultLibrary::finishFolderScan()
+{
+    if (m_folderScanRoot.isEmpty()) return;
+    m_folderScanRoot.clear();
+    m_folderScanCurrent.clear();
+    m_folderScanRecent.clear();
+    m_folderScanFinishedTitles.clear();
+    m_folderScanCatalogues.clear();
+    emit folderScanChanged();
+}
+
+void VaultLibrary::finishFolderScanTitle(const QString& key)
+{
+    const auto rows = m_index->rowsForGroup(key);
+    for (const auto& row : rows) {
+        const auto& identity = row.identityId;
+        if (row.rootPath != m_folderScanRoot || row.away || row.identitySuppressed
+            || (row.identityType != QLatin1String("series") && row.identityType != QLatin1String("mini"))
+            || !m_requestedCatalogues.contains(identity) || m_episodeCatalogues.contains(identity)
+            || m_failedCatalogues.contains(identity))
+            continue;
+        if (m_folderScanCatalogues.contains(key)) return;
+        m_folderScanCatalogues.insert(key, identity);
+        // A stalled provider must not keep Vault behind the loading screen.
+        QTimer::singleShot(12'000, this, [this, identity, serial = m_folderScanSerial] {
+            if (serial != m_folderScanSerial || !m_folderScanCatalogues.values().contains(identity)) return;
+            m_failedCatalogues.insert(identity);
+            ++m_revision;
+            emit changed();
+            settleFolderScanCatalogue(identity);
+        });
+        return;
+    }
+    m_folderScanFinishedTitles.insert(key);
+    m_folderScanRecent = key;
+}
+
+void VaultLibrary::settleFolderScanCatalogue(const QString& identity)
+{
+    const auto keys = m_folderScanCatalogues.keys(identity);
+    if (keys.isEmpty()) return;
+    for (const auto& key : keys) {
+        m_folderScanCatalogues.remove(key);
+        m_folderScanFinishedTitles.insert(key);
+        m_folderScanRecent = key;
+    }
+    if (!m_scanning && m_folderScanCatalogues.isEmpty()) finishFolderScan();
+    else emit folderScanChanged();
+}
+
 void VaultLibrary::setScanning(bool scanning)
 {
     if (m_scanning == scanning)
@@ -2492,6 +2643,10 @@ void VaultLibrary::setScanning(bool scanning)
     if (m_watcher) m_watcher->setPublishing(scanning);
     emit scanningChanged();
     emit scanProgressChanged();
+    if (!scanning && !m_folderScanRoot.isEmpty()) {
+        if (m_folderScanCatalogues.isEmpty()) finishFolderScan();
+        else emit folderScanChanged();
+    }
 }
 
 void VaultLibrary::setScanActivity(const QString& root, int done, int total, const QString& phase)
@@ -2552,7 +2707,10 @@ void VaultLibrary::matchImportManga()
         QTimer::singleShot(0, this, [this, request] { identifyImportedManga(request); });
         QTimer::singleShot(12'000, this, [this, request] { identifyImportedManga(request, true); });
     }
-    if (!m_mangaRequests.isEmpty()) return;
+    if (!m_mangaRequests.isEmpty()) {
+        if (!m_publicationPending && !m_folderScanRoot.isEmpty()) emit folderScanChanged();
+        return;
+    }
 
     if (m_publicationPending) return;
     setScanning(false);
@@ -2586,6 +2744,8 @@ void VaultLibrary::identifyImportedManga(quint64 request, bool timedOut)
     }
     m_titleScanProgress.remove(key);
     emit titleScanProgressChanged();
+    if (!m_folderScanRoot.isEmpty() && m_mangaImportRoot == m_folderScanRoot)
+        finishFolderScanTitle(key);
     m_mangaRequests.remove(request);
     ++m_mangaLookupsDone;
     matchImportManga();
@@ -2933,6 +3093,7 @@ bool VaultLibrary::confirmFolderSelection()
         emit folderSelectionChanged();
         return false;
     }
+    const bool rescan = m_config->isRootConfirmed(m_selectionRoot);
     if (!m_config->applyFolderSelection(m_selectionRoot, m_selectionDraft, m_selectionRootLocation)) {
         m_selectionError = tr("Vault could not save these choices. Try again.");
         emit folderSelectionChanged();
@@ -2943,6 +3104,7 @@ bool VaultLibrary::confirmFolderSelection()
     m_offeredThisRun.insert(confirmed);
     cancelFolderSelection();
     cancelDuplicateImport();
+    beginFolderScan(confirmed, rescan);
     emit folderImportStarted(confirmed, location.value(QStringLiteral("nativePath")).toString(),
                              location.value(QStringLiteral("volume")).toString());
     publishAllConfirmed({confirmed}, confirmed);
@@ -3160,14 +3322,14 @@ void VaultLibrary::publishAllConfirmed(const QStringList& requestedRoots, const 
 
     // Clear the pill's scan counts so the brief shelving pass shows "Scanning …", not the
     // last census's stale "N of M".
-    setScanActivity(confirmed.value(0), 0, 0, QStringLiteral("discovering"));
+    setScanActivity(requestedRoots.value(0, confirmed.value(0)), 0, 0, QStringLiteral("discovering"));
     scanFolderProgress(0, 0, {});
     setScanning(true); // shelving
     if (m_watcher)
         m_watcher->refresh();
     const auto personal = m_index ? m_index->personalPaths() : m_config->personalPaths();
     m_scanner->publishConfirmed(confirmed, m_config->scanIgnore(), overrides, extraRows, personal,
-                                requestedRoots, m_downloadsRootPath, importRoot);
+                                requestedRoots, m_downloadsRootPath, importRoot, m_folderScanRoot);
 }
 
 void VaultLibrary::ensureDownloadsRoot()
@@ -3312,7 +3474,7 @@ void VaultLibrary::rescanDegradedRoots()
         return;
     if (VaultScanner::storageAccessDenied())
         return; // access is off: roots stay away until it is granted again
-    if (m_scanning || cardVisible())
+    if (m_scanning || !m_folderScanRoot.isEmpty() || cardVisible())
         return; // never interrupt a live scan or a card already up
 
     // Re-arm the watches first (a transient failure may already be gone — QFSW limits
@@ -3348,19 +3510,24 @@ void VaultLibrary::rescanDegradedRoots()
     publishAllConfirmed();
 }
 
-void VaultLibrary::rescanRoot(const QString& path)
+bool VaultLibrary::rescanRoot(const QString& path, bool showProgress)
 {
-    if (!m_scanner || !m_config)
-        return;
+    if (!m_scanner || !m_config || (showProgress && (scanning() || !m_folderScanRoot.isEmpty())))
+        return false;
     // Only a KNOWN, publishable root: confirmed or synthetic, not hidden. A stray path is
     // a no-op — this is a rail verb, not an add-folder side channel.
     const QString n = normPath(path);
     if (!m_config->hasRoot(n) || m_config->isRootHidden(n)
         || !(m_config->isRootConfirmed(n) || m_config->isSyntheticRoot(n))) {
-        return;
+        return false;
+    }
+    if (showProgress) {
+        beginFolderScan(n, true);
+        emit folderImportStarted(n, {}, {});
     }
     // A rail rescan visits only the requested owner; its siblings stay published.
     publishAllConfirmed({n});
+    return true;
 }
 
 void VaultLibrary::forgetRoot(const QString& path)

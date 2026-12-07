@@ -674,8 +674,7 @@ QtObject {
         if (busy) return false
         var rootPath = path || (roots.length ? roots[0].path : "")
         if (!rootPath) return false
-        // Native rescanRoot republishes the union of all roots, not only the supplied root.
-        call("rescanRoot", [rootPath], null); return true
+        return call("rescanRoot", [rootPath, true], false) !== false
     }
     function groupAction(method, row) {
         if (!row || row.serverId) return false

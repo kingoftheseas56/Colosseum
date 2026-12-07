@@ -54,6 +54,7 @@ class VaultLibrary : public QObject {
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
     Q_PROPERTY(QVariantMap titleScanProgress READ titleScanProgress NOTIFY titleScanProgressChanged)
+    Q_PROPERTY(QVariantMap folderScan READ folderScan NOTIFY folderScanChanged)
     Q_PROPERTY(QString scanPhase READ scanPhase NOTIFY scanProgressChanged)
     Q_PROPERTY(QString scanFolder READ scanFolder NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanFolderDone READ scanFolderDone NOTIFY scanProgressChanged)
@@ -118,6 +119,7 @@ public:
     int scanDone() const { return m_scanDone; }
     int scanTotal() const { return m_scanTotal; }
     QVariantMap titleScanProgress() const { return m_titleScanProgress; }
+    QVariantMap folderScan() const;
     QString scanPhase() const { return m_scanPhase; }
     QVariantMap folderSelection() const;
 
@@ -222,6 +224,7 @@ public:
     // 512-dir over-budget class — both state the rescan-on-open consequence).
     Q_INVOKABLE QVariantList rootsDetail() const;
     Q_INVOKABLE QVariantList folderImportTitles(const QString& path) const;
+    Q_INVOKABLE QVariantMap folderScanTitle(const QString& key, bool withArtwork) const;
     Q_INVOKABLE QVariantList folderImportLocalFiles(const QString& path, const QString& groupKey) const;
     // recentArrivals(limit): the newest-mtime index groups, most-recent first — the carousel's
     // data source once Slice 5 wires it. Row shape mirrors browseAt's film/show rows.
@@ -340,7 +343,7 @@ public:
     // roots (VaultScanner's whole-index replace law), so a rescan of one root can never
     // wipe a sibling root's rows. A path that is not a known, non-hidden, confirmed-or-
     // synthetic root is a no-op (never a scan of an arbitrary folder).
-    Q_INVOKABLE void rescanRoot(const QString& path);
+    Q_INVOKABLE bool rescanRoot(const QString& path, bool showProgress = false);
     // Remove a USER root entirely: config row gone (VaultConfig::removeRootCompletely(),
     // documented at VaultConfig.h as awaiting exactly this affordance), rows dropped by
     // the union republish that follows. Files on disk are NEVER touched. Forgetting the
@@ -365,6 +368,7 @@ signals:
     void changed();
     void scanningChanged();
     void titleScanProgressChanged();
+    void folderScanChanged();
     void folderImportStarted(const QString& path, const QString& displayPath, const QString& volume);
     void scanProgressChanged();
     void candidateChanged();
@@ -400,6 +404,12 @@ private:
     QVariantList projectItems(const QString& kind, const QString& seriesKey, bool shelf) const;
     std::function<QVariantMap(const QString&, const QString&)> m_bookIdentityDisplay;
     void setScanning(bool scanning);
+    void beginFolderScan(const QString& root, bool rescan);
+    void finishFolderScan();
+    void finishFolderScanTitle(const QString& key);
+    void settleFolderScanCatalogue(const QString& identity);
+    QVariantList summarizeImportTitles(const QString& root, const QString& key = {}, bool withArtwork = false,
+                                       const QString& samplePath = {}) const;
     void tryAutoIdentifyGroup(const QString& groupKey, bool standaloneVideoOnly);
     void scheduleProgressiveVideoMatch();
     void runProgressiveVideoMatch();
@@ -482,6 +492,13 @@ private:
     int m_scanFolderDone = 0;
     int m_scanFolderTotal = 0;
     QVariantMap m_titleScanProgress;
+    QString m_folderScanRoot;
+    bool m_folderScanRescan = false;
+    quint64 m_folderScanSerial = 0;
+    QVariantMap m_folderScanCurrent;
+    QString m_folderScanRecent;
+    QSet<QString> m_folderScanFinishedTitles;
+    QMap<QString, QString> m_folderScanCatalogues;
     QString m_scanPhase;
     QString m_mangaImportRoot;
     QVariantList m_mangaReview;

@@ -11,6 +11,7 @@ FocusScope {
     objectName: "vaultPage"
     property Item backdrop: null
     property real desktopDockInset: 0
+    property bool reducedMotion: false
     property var adapter: ownedAdapter
     property var sidebarSettings: ownedSidebarSettings
     property string currentView: "home"
@@ -23,6 +24,9 @@ FocusScope {
     property string importDisplayPath: ""
     property string importVolume: ""
     property string importOutcome: ""
+    property bool importRescan: false
+    readonly property var folderScan: adapter.library?.folderScan || ({})
+    readonly property bool scanScreenActive: !!folderScan.root
     property var musicCatalogueSource: null
     readonly property var currentMusic: (adapter.audio || []).find(row => row.seriesKey === currentMusicKey) || null
     property string pendingMangaCatalogue: ""
@@ -35,8 +39,8 @@ FocusScope {
     onPendingMangaCatalogueReadyChanged: {
         if (pendingMangaCatalogueReady) Qt.callLater(root.openPendingMangaCatalogue)
     }
-    readonly property bool mangaReviewReady: (adapter.mangaReview || []).length > 0
-        && !adapter.indexing && !folderPicker.active
+    readonly property bool mangaReviewReady: visible && !scanScreenActive
+        && (adapter.mangaReview || []).length > 0 && !adapter.indexing && !folderPicker.active
     onMangaReviewReadyChanged: {
         if (mangaReviewReady) Qt.callLater(root.openMangaReview)
         else if (mangaReview.opened) mangaReview.close()
@@ -91,7 +95,7 @@ FocusScope {
         folderChosen(path)
         adapter.addFolder(path)
     }
-    function showFolderImport(path, displayPath, volume) {
+    function showFolderImport(path, displayPath, volume, rescan = false) {
         if (importRoot !== path) {
             importDisplayPath = displayPath || path
             importVolume = volume || ""
@@ -101,7 +105,13 @@ FocusScope {
         }
         importRoot = path
         importOutcome = ""
+        importRescan = rescan
         showView("import", "")
+    }
+    function showScanResults(path, displayPath, volume) {
+        const source = adapter.roots.find(row => row.path === path)
+        sources.open = false
+        showFolderImport(path, displayPath || source?.displayPath, volume || source?.volume, !!folderScan.rescan)
     }
     function openImportTitle(title) {
         const row = adapter.allItems.find(entry => entry.seriesKey === title.key
@@ -148,7 +158,7 @@ FocusScope {
     function focusView(state, takeFocus = true) {
         const generation = ++viewGeneration
         Qt.callLater(function() {
-            if (generation !== viewGeneration || content.status !== Loader.Ready) return
+            if (generation !== viewGeneration || scanScreenActive || content.status !== Loader.Ready) return
             const item = content.item
             if (item.restoreNavigation) item.restoreNavigation(state, takeFocus)
             else if (item as Flickable) {
@@ -191,7 +201,9 @@ FocusScope {
     function restoreNavigationFocus() {
         Qt.callLater(function() {
             if (!root.visible) return
-            if (navigationFocus && navigationFocus.visible && navigationFocus.enabled)
+            if (root.scanScreenActive) {
+                if (scanScreen.status === Loader.Ready) scanScreen.item.takeFocus()
+            } else if (navigationFocus && navigationFocus.visible && navigationFocus.enabled)
                 navigationFocus.forceActiveFocus(Qt.BacktabFocusReason)
             else if (content.status === Loader.Ready && !content.item.activeFocus)
                 content.item.forceActiveFocus(Qt.BacktabFocusReason)
@@ -223,7 +235,7 @@ FocusScope {
             if (root.currentView === "server" && !root.selectedServer.connected) root.backToPreviousView()
         }
     }
-    function openSearch() { bar.focusSearch() }
+    function openSearch() { if (!scanScreenActive) bar.focusSearch() }
     function leaveSearchView() { bar.query = "" }
     // ── Android: All files access card, folder chooser, away and recovery ──
     // androidAddStep is "" | "access" | "chooser". Everything below is a no-op on desktop.
@@ -253,7 +265,7 @@ FocusScope {
     // Skipped while a player/reader is open, while a scan or a card is up, and while access is off.
     function rescanOnReturn() {
         const lib = root.adapter.library
-        if (!androidHost || !lib || lib.immersive || lib.scanning || admission.modalOpen
+        if (!androidHost || !lib || lib.immersive || lib.scanning || scanScreenActive || admission.modalOpen
                 || root.androidAddStep !== "" || !androidAccessGranted()
                 || typeof lib.rootsDetail !== "function") return
         const roots = lib.rootsDetail()
@@ -275,6 +287,7 @@ FocusScope {
         function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) root.onAppForeground() }
     }
     function handleBack() {
+        if (scanScreenActive) { backRequested(); return }
         if (desktopChoosing) {
             if (!(androidChooser.item && androidChooser.item.handleBack())) desktopChoosing = false
             return
@@ -571,9 +584,16 @@ FocusScope {
         }
     }
     Keys.onEscapePressed: event => { handleBack(); event.accepted = true }
-    Component.onCompleted: { forceActiveFocus(); Qt.callLater(root.openRoutine); Qt.callLater(root.openMangaReview) }
+    Component.onCompleted: {
+        if (scanScreenActive) showScanResults(folderScan.root, "", "")
+        else forceActiveFocus()
+        Qt.callLater(root.openRoutine)
+        Qt.callLater(root.openMangaReview)
+    }
     Item {
     anchors.fill: parent
+    visible: !root.scanScreenActive
+    enabled: visible
     Rectangle { anchors.fill: parent; color: theme.vaultBackdrop }
     ShaderEffectSource { anchors.fill: parent; sourceItem: root.backdrop; live: true; hideSource: false }
     Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: theme.vaultVeilTop } GradientStop { position: 1; color: theme.vaultVeilBottom } } }
@@ -581,6 +601,7 @@ FocusScope {
     Loader {
         id: content
         objectName: "vaultLibraryContent"
+        active: !root.scanScreenActive
         x: sidebar.x + sidebar.width + (theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
         y: theme.vaultSidebarTop
         width: Math.max(240, root.width - x - theme.vaultContentRight)
@@ -623,7 +644,8 @@ FocusScope {
         onActiveChanged: {
             if (!active)
                 Qt.callLater(function() {
-                    if (!folderPicker.active && content.item) content.item.forceActiveFocus(Qt.OtherFocusReason)
+                    if (!root.scanScreenActive && !folderPicker.active && content.status === Loader.Ready)
+                        content.item.forceActiveFocus(Qt.OtherFocusReason)
                 })
         }
     }
@@ -659,7 +681,6 @@ FocusScope {
         onCloseRequested: root.closeRequested()
         onAccepted: if (root.searchRows.length) root.openRow(root.searchRows[0])
     }
-    }
     VaultStorageSheet {
         id: sources; anchors.fill: parent; z: 20; adapter: root.adapter
         onAddFolderRequested: { sources.close(); root.addFolderRequested() }
@@ -668,13 +689,14 @@ FocusScope {
         onViewFolderRequested: path => {
             sources.close()
             const source = root.adapter.roots.find(row => row.path === path)
-            root.showFolderImport(path, source?.displayPath, source?.volume)
+            root.showFolderImport(path, source?.displayPath, source?.volume, true)
         }
         onEditFolderRequested: path => {
             sources.close()
             const source = root.adapter.roots.find(row => row.path === path)
             root.adapter.library.openFolderSelection(source?.displayPath || path)
         }
+    }
     }
     Loader {
         id: providerConnection
@@ -692,7 +714,7 @@ FocusScope {
     Connections {
         target: root.adapter.library
         ignoreUnknownSignals: true
-        function onFolderImportStarted(path, displayPath, volume) { root.showFolderImport(path, displayPath, volume) }
+        function onFolderImportStarted(path, displayPath, volume) { root.showScanResults(path, displayPath, volume) }
         function onIndexingFailed() {
             if (root.importRoot === root.adapter.library?.scanningRoot || root.currentView === "import")
                 root.importOutcome = "failed"
@@ -709,7 +731,29 @@ FocusScope {
             extrasDialog.sourceRow = null
         }
     }
-    VaultFolderAdmission { id: admission; anchors.fill: parent; z: 25; library: root.adapter.library || null }
+    VaultFolderAdmission {
+        id: admission
+        anchors.fill: parent
+        z: 25
+        library: root.adapter.library || null
+        reviewEnabled: root.visible && !root.scanScreenActive
+    }
+    Loader {
+        id: scanScreen
+        anchors.fill: parent
+        z: 30
+        active: root.scanScreenActive
+        sourceComponent: VaultScanPresentation {
+            adapter: root.adapter
+            scan: root.folderScan
+            displayPath: root.importDisplayPath || root.folderScan.root || ""
+            sourceLabel: root.importVolume || root.adapter.roots.find(row => row.path === root.folderScan.root)?.name || ""
+            dockInset: root.desktopDockInset
+            reducedMotion: root.reducedMotion
+            onLeaveRequested: root.backRequested()
+        }
+    }
+    onScanScreenActiveChanged: if (!scanScreenActive && visible) restoreNavigationFocus()
     Loader {
         id: androidChooser
         objectName: "vaultAndroidChooserLoader"
@@ -741,11 +785,12 @@ FocusScope {
             displayPath: root.importDisplayPath
             volume: root.importVolume
             outcome: root.importOutcome
+            rescan: root.importRescan
             titleScans: root.titleScans
             onTitleRequested: title => root.openImportTitle(title)
             onFileRequested: path => root.openMediaRequested(path)
             onSourcesRequested: sources.show(content.item)
-            onRetryRequested: if (root.adapter.rescan(root.importRoot)) root.importOutcome = ""
+            onRetryRequested: root.adapter.rescan(root.importRoot)
         }
     }
     Loader {
@@ -877,7 +922,7 @@ FocusScope {
         }
     }
     Rectangle {
-        visible: root.notice.length > 0; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 24; z: 40
+        visible: root.notice.length > 0 && !root.scanScreenActive; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 24; z: 40
         width: Math.min(parent.width - 48, noticeText.implicitWidth + 32); height: noticeText.implicitHeight + 24; radius: 12; color: theme.vaultSurface; border.color: theme.edge
         Text { id: noticeText; anchors.fill: parent; anchors.margins: 12; text: root.notice; color: theme.ink; font.family: theme.ui; font.pixelSize: theme.vaultBody; wrapMode: Text.Wrap }
     }

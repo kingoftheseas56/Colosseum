@@ -1885,6 +1885,8 @@ Window {
         win.cancelCatalogueRoute()
         // These worlds are not available in this release, including through indirect callers.
         var requestedWorld = String(medium || "").trim().toLowerCase()
+        if ((requestedWorld === "feria" && win.feriaComingSoon !== false) || (requestedWorld === "vinyl" && !win.vinylEnabled)) return
+        if (vaultLayer.showingFolderScan) win.closeVaultPage()
         if (requestedWorld === "home" || requestedWorld === "universes") {
             universeOpening.cancel()
             universeLayer.active = false
@@ -1895,7 +1897,6 @@ Window {
                 })
             return
         }
-        if ((requestedWorld === "feria" && win.feriaComingSoon !== false) || (requestedWorld === "vinyl" && !win.vinylEnabled)) return
         if (medium !== "Vinyl") {
             win.pendingUniverseVinyl = null
             universeLayer.parkedForVinyl = false
@@ -4829,6 +4830,7 @@ Window {
     }
     function openDockPick(medium, entry, returnState) {
         if (!entry || !entry.title || !returnState) return
+        if (vaultLayer.showingFolderScan) win.closeVaultPage()
         const raw = entry.raw || entry
         const intent = { state: returnState, world: worldStack.current,
                          profile: win.namedCollectionsProfileGeneration, showExplicit: contentPreferences.showExplicit }
@@ -7025,6 +7027,7 @@ Window {
         active: false
         property var returnContext: null
         readonly property bool open: active && !returnContext
+        readonly property bool showingFolderScan: open && typeof VaultLibrary !== "undefined" && !!VaultLibrary.folderScan.root
         visible: open && status === Loader.Ready && !win.immersiveSurfaceOpen
         onActiveChanged: if (!active) returnContext = null
         onReturnContextChanged: {
@@ -7043,7 +7046,10 @@ Window {
                 return win.vinylEnabled && win.vinylProfileActive && typeof VinylCatalogueSource !== "undefined"
                     ? VinylCatalogueSource : null
             })
-            item.desktopDockInset = Qt.binding(function() { return taskbar.contentBottomInset })
+            item.desktopDockInset = Qt.binding(function() {
+                return win.androidHost && !win.desktopPresentation ? win.browseBottomInset : taskbar.contentBottomInset
+            })
+            item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
             item.backRequested.connect(win.closeVaultPage)
             item.addFolderRequested.connect(function() {
                 if (win.androidHost) item.beginAndroidAddFolder()

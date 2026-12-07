@@ -71,6 +71,7 @@ TestCase {
             property var candidate: [{ subtreePath: "/private/stories", groupTitle: "Stories", kind: "book", count: 2 }]
             property string candidateRoot: "/private/stories"
             property var titleScanProgress: ({})
+            property var folderScan: ({})
             property bool confirmed: false
             property bool scanning: false
             property bool firstFolderIndexing: false
@@ -82,6 +83,14 @@ TestCase {
             property string scanningRoot: "/private/stories"
             property int stops: 0
             property int retries: 0
+            property int duplicateCancels: 0
+            function cancelDuplicateImport() { duplicateCancels++ }
+            function folderScanTitle(key, withArtwork) {
+                return key === "series" ? {title:"The Wire", count:13, linked:12, local:1,
+                    show:true, kind:"video", theatreReady:true, cover:withArtwork ? suite.shelfCover : ""}
+                    : {title:"Dunkirk", kind:"video", count:1, theatreReady:true}
+            }
+            function folderImportTitles() { return [] }
             function startIndexing(first) {
                 firstFolderIndexing = first
                 scanPhase = "discovering"
@@ -162,6 +171,7 @@ TestCase {
     SignalSpy { id: world; signalName:"viewWorldRequested" }
     SignalSpy { id: addFolder; signalName:"addFolderRequested" }
     SignalSpy { id: connect; signalName:"connectServerRequested" }
+    SignalSpy { id: left; signalName:"backRequested" }
     Component {
         id: localVideoLibrary
         QtObject {
@@ -574,6 +584,43 @@ TestCase {
         library.finishIndexing()
         compare(page.vaultState, "populated")
         compare(content(), home)
+    }
+    function test_foregroundScanReplacesVaultAndSurvivesLeaving() {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        model.roots = [{name:"TV", path:library.scanningRoot, displayPath:"D:/TV", volume:"Seagate"}]
+        left.target = page
+        left.clear()
+        library.startIndexing(true)
+        library.folderScan = {root:library.scanningRoot}
+        tryVerify(() => findChild(page, "vaultScanOpening")?.visible)
+        verify(!findChild(page, "vaultHeader").visible)
+        verify(!findChild(page, "vaultsourcesTile").visible)
+
+        library.scanPhase = "processing"
+        library.titleScanProgress = {"series": {done:5, total:13, seconds:3}}
+        library.folderScan = {root:library.scanningRoot, title:{key:"series", file:"Ep.05.mkv"}}
+        tryCompare(findChild(page, "vaultScanTitle"), "text", "The Wire")
+        compare(findChild(page, "vaultScanFile").text, "Ep.05.mkv")
+        verify(findChild(page, "vaultScanPhase").text.includes("38%"))
+        mouseClick(findChild(page, "vaultLeaveScan"))
+        compare(left.count, 1)
+        left.target = null
+        page.destroy()
+        wait(0)
+        compare(library.duplicateCancels, 0)
+        verify(library.scanning)
+
+        library.folderScan = {root:library.scanningRoot, recentKey:"series", title:{key:"film", file:"Dunkirk.mkv"}}
+        page = createTemporaryObject(pageComponent, suite, {adapter:model})
+        tryCompare(findChild(page, "vaultScanTitle"), "text", "Dunkirk")
+        compare(findChild(page, "vaultScanRecentlyIndexed").text, "Just indexed · The Wire")
+        verify(!findChild(page, "vaultHeader").visible)
+        library.finishIndexing()
+        verify(!findChild(page, "vaultHeader").visible)
+        library.folderScan = {}
+        tryCompare(findChild(page, "vaultHeader"), "visible", true)
+        compare(page.currentView, "import")
     }
     function test_scanCancellationAndFailedRetry() {
         clearLibrary()

@@ -129,10 +129,8 @@ FocusScope {
             Text {
                 objectName: "vaultSourcesSubtitle"
                 Layout.fillWidth: true
-                visible: !root.pendingSource
-                text: root.editingIgnore
-                      ? qsTr("One pattern per line. Matching files stay outside your library.")
-                      : qsTr("Manage the folders and servers Vault uses.")
+                visible: root.editingIgnore
+                text: qsTr("One pattern per line. Matching files stay outside your library.")
                 wrapMode: Text.Wrap
                 color: theme.inkDimmer
                 font.family: theme.ui
@@ -168,7 +166,7 @@ FocusScope {
 
             Text {
                 visible: !root.editingIgnore && !root.pendingSource
-                text: qsTr("Folders on this PC")
+                text: qsTr("Local folders")
                 color: theme.ink
                 font.family: theme.ui
                 font.pixelSize: theme.vaultBody
@@ -191,16 +189,29 @@ FocusScope {
                     required property var modelData
                     width: folders.width - (folderBar.policy === ScrollBar.AlwaysOn ? folderBar.width : 0)
                     height: details.implicitHeight + 24
-                    radius: theme.vaultControlRadius
-                    color: theme.vaultImportPanel
-                    border.color: theme.vaultImportEdge
+                    color: "transparent"
 
                     ColumnLayout {
                         id: details
                         x: 12; y: 12
                         width: parent.width - 24
                         spacing: 8
-                        SourceIdentity { Layout.fillWidth: true; sourceData: folder.modelData }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            SourceIdentity { Layout.fillWidth: true; sourceData: folder.modelData }
+                            VaultLibraryButton {
+                                id: actionsButton
+                                objectName: "vaultSourcesFolderActions"
+                                readonly property Menu actionMenu: actions
+                                text: qsTr("Actions")
+                                accessibleName: qsTr("Actions for %1").arg(folder.modelData.name)
+                                matte: true
+                                quiet: true
+                                centerContent: true
+                                selected: actionMenu.opened
+                                onClicked: actionMenu.open()
+                            }
+                        }
                         Text {
                             objectName: "vaultSourcesStatusText"
                             Layout.fillWidth: true
@@ -223,25 +234,6 @@ FocusScope {
                                 onClicked: root.viewFolderRequested(folder.modelData.path)
                             }
                             VaultLibraryButton {
-                                objectName: "vaultSourcesEditFolder"
-                                matte: true
-                                text: qsTr("Edit included files")
-                                implicitHeight: 34
-                                visible: !folder.modelData.synthetic && !!root.adapter.library
-                                         && typeof root.adapter.library.openFolderSelection === "function"
-                                enabled: !root.adapter.busy && !folder.modelData.offline
-                                onClicked: root.editFolderRequested(folder.modelData.path)
-                            }
-                            VaultLibraryButton {
-                                objectName: "vaultSourcesRescan"
-                                matte: true
-                                quiet: true
-                                text: qsTr("Rescan")
-                                implicitHeight: 34
-                                enabled: !root.adapter.busy && !folder.modelData.accessOff
-                                onClicked: root.adapter.rescan(folder.modelData.path)
-                            }
-                            VaultLibraryButton {
                                 objectName: "vaultSourcesAllowAccess"
                                 matte: true
                                 text: qsTr("Allow access again")
@@ -250,19 +242,54 @@ FocusScope {
                                 visible: !!folder.modelData.accessOff
                                 onClicked: root.allowAccessRequested()
                             }
-                            VaultLibraryButton {
-                                id: forgetButton
-                                objectName: "vaultSourcesForget"
-                                text: qsTr("Remove from Vault")
-                                matte: true
-                                quiet: true
-                                implicitHeight: 34
-                                onClicked: {
-                                    root.confirmationInvoker = forgetButton
-                                    root.pendingSource = { name: folder.modelData.name, path: folder.modelData.path }
-                                    root.restoreFocus(cancelButton)
-                                }
+                        }
+                    }
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        color: theme.vaultImportEdge
+                    }
+                    Menu {
+                        id: actions
+                        objectName: "vaultSourcesActionsMenu"
+                        parent: actionsButton
+                        x: actionsButton.width - width
+                        y: actionsButton.height
+                        width: 206
+                        padding: 5
+                        popupType: Popup.Item
+                        background: Rectangle {
+                            radius: theme.vaultControlRadius
+                            color: theme.vaultImportPanel
+                            border.color: theme.vaultImportEdge
+                        }
+                        FolderAction {
+                            objectName: "vaultSourcesRescan"
+                            text: qsTr("Rescan folder")
+                            enabled: !root.adapter.busy && !folder.modelData.accessOff
+                            onTriggered: root.adapter.rescan(folder.modelData.path)
+                        }
+                        FolderAction {
+                            objectName: "vaultSourcesEditFolder"
+                            text: qsTr("Edit included files")
+                            visible: !folder.modelData.synthetic
+                                && typeof root.adapter.library?.openFolderSelection === "function"
+                            enabled: !root.adapter.busy && !folder.modelData.offline
+                            onTriggered: root.editFolderRequested(folder.modelData.path)
+                        }
+                        FolderAction {
+                            objectName: "vaultSourcesForget"
+                            text: qsTr("Remove from Vault")
+                            onTriggered: {
+                                root.confirmationInvoker = actionsButton
+                                root.pendingSource = { name: folder.modelData.name, path: folder.modelData.path }
+                                root.restoreFocus(cancelButton)
                             }
+                        }
+                        Connections {
+                            target: root
+                            function onOpenChanged() { if (!root.open) actions.close() }
                         }
                     }
                 }
@@ -375,6 +402,27 @@ FocusScope {
                 }
                 Item { Layout.fillHeight: true }
             }
+        }
+    }
+
+    component FolderAction: MenuItem {
+        id: action
+        implicitHeight: 36
+        leftPadding: 10
+        rightPadding: 10
+        contentItem: Text {
+            text: action.text
+            textFormat: Text.PlainText
+            font.family: theme.ui
+            font.pixelSize: theme.vaultBody
+            color: action.enabled ? theme.ink : theme.inkDimmer
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            radius: theme.vaultControlRadius
+            color: action.highlighted || action.activeFocus ? theme.vaultImportInset : "transparent"
+            border.color: action.visualFocus ? theme.vaultImportBrass : "transparent"
         }
     }
 

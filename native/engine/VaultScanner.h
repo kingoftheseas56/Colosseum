@@ -77,7 +77,8 @@ public:
                           const QList<VaultIndex::FileRow>& extraRows,
                           const VaultLocation::PersonalPaths& personal = {},
                           const QStringList& requestedRoots = {},
-                          const QString& syntheticRoot = {}, const QString& mangaReviewRoot = {});
+                          const QString& syntheticRoot = {}, const QString& mangaReviewRoot = {},
+                          const QString& presentedRoot = {});
 
     // ── Testable seams (also the internal scan lifecycle) ──
     struct RawResult {
@@ -148,14 +149,15 @@ signals:
     void indexPublished(const QString& root, int itemCount);
     void scanBatchPublished(const QList<VaultIndex::FileRow>& rows);
     void importCopiesFound(const QString& root, const QStringList& relationships);
-    void titlesIndexed(const QStringList& keys);
+    void titlesIndexed(const QStringList& keys, const QString& root);
+    void activeTitleChanged(const QVariantMap& title);
     void mangaCandidatesFound(const QString& root, const QVariantList& candidates);
 
 private:
     static RawResult buildRows(RawResult result, QMap<QString, QStringList> groups,
                                const VaultKit::CancellationToken* cancel,
                                const QMap<QString, QString>& kindOverrides,
-                               const std::function<void(bool, int)>& onWork);
+                               const std::function<void(int, const VaultIndex::FileRow&)>& onRow);
     struct Activity {
         std::atomic<int> rootIndex{0};
         std::atomic<int> discovered{0};
@@ -169,6 +171,12 @@ private:
         void updateTitle(const QString& key, const TitleCount& title);
         void finishTitleDiscovery();
         void advanceTitles(const QHash<QString, int>& counts, bool completed);
+        QString presentedRoot;
+        QString sampledKey;
+        QString firstSamplePath;
+        QElapsedTimer sampleAge;
+        QVariantMap titleSample;
+        void sampleTitle(const VaultIndex::FileRow& row);
         QMutex folderLock;
         QString folder;
         std::atomic<int> folderTotal{0};
