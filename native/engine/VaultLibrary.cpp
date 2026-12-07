@@ -312,7 +312,19 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                 [this](const QString&, int done, int total, const QString& folder) {
             scanFolderProgress(done, total, folder);
         });
-        connect(m_scanner, &VaultScanner::scanBatchPublished, this, [this](const QList<VaultIndex::FileRow>& rows) {
+        const auto enqueueImportShow = [this](const VaultIndex::FileRow& row) {
+            ImportShow show;
+            show.key = row.groupKey;
+            show.title = row.groupTitle;
+            show.sample = row.path;
+            m_importShowKeys.insert(show.key);
+            m_importShows.append(show);
+            if (m_importShows.size() == 1) {
+                emit folderScanChanged();
+                m_showTimer->start(0);
+            }
+        };
+        connect(m_scanner, &VaultScanner::scanBatchPublished, this, [this, enqueueImportShow](const QList<VaultIndex::FileRow>& rows) {
             for (const auto& row : rows) {
                 if (row.kind != QLatin1String("video") || row.groupKey.isEmpty()) continue;
                 const bool season = normPath(VaultKit::seasonSeriesRoot(row.path)) == normPath(row.groupKey);
@@ -320,27 +332,31 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     if (m_importShowKeys.contains(row.groupKey)) continue;
                     if (!season && !VaultKit::parseEpisodeNumber(row.realName).matched
                         && !row.groupKey.contains(QLatin1String("::show::"))) continue;
-                    ImportShow show;
-                    show.key = row.groupKey;
-                    show.title = row.groupTitle;
-                    show.sample = row.path;
-                    m_importShowKeys.insert(show.key);
-                    m_importShows.append(show);
-                    if (m_importShows.size() == 1) {
-                        emit folderScanChanged();
-                        m_showTimer->start(0);
-                    }
+                    enqueueImportShow(row);
                 } else if (season) {
                     m_folderShowsPending.insert(row.groupKey);
                 }
             }
         });
-        connect(m_scanner, &VaultScanner::titlesIndexed, this, [this](const QStringList& keys, const QString& root) {
+        connect(m_scanner, &VaultScanner::titlesIndexed, this, [this, enqueueImportShow](const QStringList& keys, const QString& root) {
             const bool presented = root == m_folderScanRoot && !root.isEmpty();
             for (const auto& key : keys) {
                 m_titleScanProgress.remove(key);
                 if (m_identifier && m_folderShowsPending.remove(key))
                     tryAutoIdentifyGroup(key, false);
+                if (presented && m_folderScanRescan && !m_importShowKeys.contains(key) && m_index) {
+                    // The watcher may have saved the file already. An unchanged scan
+                    // still completes the title, but emits no scanBatchPublished for it.
+                    const auto group = m_index->rowsForGroup(key);
+                    const auto arrival = std::find_if(group.cbegin(), group.cend(), [this](const auto& row) {
+                        return row.rootPath == m_folderScanRoot && !row.away && !row.identitySuppressed
+                            && row.identityId.isEmpty() && hasLocalEpisodeLayout(row) && !m_config->isHidden(row.id);
+                    });
+                    if (arrival != group.cend() && std::any_of(group.cbegin(), group.cend(), [this](const auto& row) {
+                            return row.rootPath == m_folderScanRoot && !row.away && hasConfirmedVideoSeries(row);
+                        }))
+                        enqueueImportShow(*arrival);
+                }
                 if (presented && m_importShowKeys.contains(key)) {
                     for (auto& show : m_importShows)
                         if (show.key == key) { show.listed = true; break; }
