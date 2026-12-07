@@ -150,7 +150,15 @@ Item {
     }
     function initializeWindow(windowModeObj) {
         if (host.preview.enabled) {
-            host.window.flags = Qt.Window
+            // Keep the native title bar for moving the window, but omit maximize.
+            let flags = Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint
+                        | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint
+            if (Qt.platform.os === "windows")
+                flags |= Qt.MSWindowsFixedSizeDialogHint
+            host.window.flags = flags
+            // Apply the same bounds to every new window, including on live reload.
+            host.window.minimumWidth = host.window.maximumWidth = host.preview.width
+            host.window.minimumHeight = host.window.maximumHeight = host.preview.height
             host.window.width = host.preview.width
             host.window.height = host.preview.height
             host.window.showNormal()

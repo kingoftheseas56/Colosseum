@@ -153,8 +153,8 @@ TestCase {
             host.shell.launchArguments = args
             verify(host.phonePreviewActive)
             verify(host.shell.initializeWindow(null))
-            tryCompare(host, "width", 924)
-            tryCompare(host, "height", 413)
+            compareFixedSize(host, 924, 413)
+            compareToAndroid(host, 924, 413)
             verify(host.shell.openPreviewStartPage())
             compare(host.openedRoute, "vault")
             host.destroy()
@@ -170,16 +170,26 @@ TestCase {
             compare(host.metrics[key], android[key], key)
     }
 
-    function test_preview_starts_windowed_and_resize_updates_flags() {
+    function compareFixedSize(host, width, height) {
+        tryCompare(host, "width", width)
+        tryCompare(host, "height", height)
+        compare(host.minimumWidth, width)
+        compare(host.maximumWidth, width)
+        compare(host.minimumHeight, height)
+        compare(host.maximumHeight, height)
+    }
+
+    function test_preview_starts_windowed_at_fixed_size() {
         const host = createTemporaryObject(fixture, suite)
         verify(host)
         host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait"]
         verify(host.shell.initializeWindow(null))
-        wait(20)  // Let the platform report back the integer-pixel window geometry.
-        compare(host.visibility, Window.Windowed)
+        tryCompare(host, "visibility", Window.Windowed)
         compare(host.flags & Qt.FramelessWindowHint, 0)
-        compare(host.width, 390)
-        compare(host.height, 844)
+        compare(host.flags & Qt.WindowMaximizeButtonHint, 0)
+        if (Qt.platform.os === "windows")
+            verify(host.flags & Qt.MSWindowsFixedSizeDialogHint)
+        compareFixedSize(host, 390, 844)
         console.info("390x844 logical, device pixel ratio:", host.windowDpr)
         verify(host.phonePreviewActive)
         verify(host.androidHost)
@@ -188,17 +198,6 @@ TestCase {
         verify(host.narrowPortrait)
         verify(!host.shell.phonePresentation)
         compareToAndroid(host, 390, 844)
-
-        host.width = 844
-        host.height = 390
-        tryCompare(host, "narrowPortrait", false)
-        tryCompare(host.metrics, "shortAndroid", true)
-        compareToAndroid(host, host.width, host.height)
-
-        host.width = 413
-        host.height = 924
-        tryCompare(host, "narrowPortrait", true)
-        compareToAndroid(host, host.width, host.height)
     }
 
     function test_oneplus_startup_size() {
@@ -206,9 +205,7 @@ TestCase {
         verify(host)
         host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait", "--phone-size=413x924"]
         verify(host.shell.initializeWindow(null))
-        wait(20)
-        compare(host.width, 413)
-        compare(host.height, 924)
+        compareFixedSize(host, 413, 924)
         console.info("413x924 logical, device pixel ratio:", host.windowDpr)
         verify(host.narrowPortrait)
         compareToAndroid(host, 413, 924)
@@ -225,6 +222,8 @@ TestCase {
         compare(host.flags & Qt.FramelessWindowHint, Qt.FramelessWindowHint)
         compare(host.width, 390)
         compare(host.height, 844)
+        verify(host.minimumWidth < host.width && host.maximumWidth > host.width)
+        verify(host.minimumHeight < host.height && host.maximumHeight > host.height)
         verify(!host.phonePreviewActive)
         verify(!host.androidHost)
         verify(host.desktopPresentation)

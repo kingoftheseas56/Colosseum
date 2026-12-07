@@ -1,6 +1,6 @@
 .pragma library
 
-// Startup size only. AdaptiveLayout uses the live viewport after the window is shown.
+// Launch options for the fixed preview viewport.
 function parse(args, platform) {
     let orientation = ""
     let startPage = ""
