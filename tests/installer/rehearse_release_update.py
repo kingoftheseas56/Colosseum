@@ -537,9 +537,17 @@ def exercise_windows_vault(app, stage):
     click('vaultAddThisFolder')
     click('vaultConfirmFolderSelection')
     imported = import_state(1)
-    shutil.copyfile(fixture_root / 'tankoban/tiny-volume.cbz', source / 'Test Comic.cbz')
     click('vaultsourcesTile')
-    click('vaultSourcesRescan')
+    wait_for(app.call, 'vaultSourcesViewFolder', ready_to_click)
+    items = app.call('dump-ui', {'root': 'vaultSourcesFolderList',
+                                'maxDepth': 8, 'maxItems': 200})['items']
+    # Downloads can also have a Rescan button. Only the imported folder
+    # has its own View in library action beside that button.
+    folder_action = next(item for item in items if item['objectName'] == 'vaultSourcesViewFolder')
+    rescan = next(item for item in items if item['objectName'] == 'vaultSourcesRescan'
+                  and item['parentHandle'] == folder_action['parentHandle'])
+    shutil.copyfile(fixture_root / 'tankoban/tiny-volume.cbz', source / 'Test Comic.cbz')
+    app.call('ui-click', {'target': rescan['handle']})
     click('vaultSourcesClose')
     rescanned = import_state(2)
     (stage / 'windows-vault-import.json').write_text(json.dumps({
