@@ -181,6 +181,11 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
     m_episodeCacheDir = QDir(cacheDir).filePath(QStringLiteral("theatre-episodes"));
     m_thumbnailer = new VaultThumbnailer(cacheDir, this);
     m_posterFetcher = new VaultPosterFetcher(cacheDir, this);
+    connect(m_posterFetcher, &VaultPosterFetcher::posterReady, this, [this](const QString& identity, const QString& path) {
+        if (m_importShows.isEmpty() || m_importShows.first().identity != identity) return;
+        m_importShows.first().cover = QUrl::fromLocalFile(path).toString();
+        emit folderScanChanged();
+    });
     m_artworkResolver = new VaultArtworkResolver(m_thumbnailer, m_posterFetcher, this);
     connect(m_artworkResolver, &VaultArtworkResolver::artResolved, this,
             &VaultLibrary::browseArtResolved);
@@ -244,6 +249,10 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         connect(m_scanner, &VaultScanner::activeTitleChanged, this, [this](const QVariantMap& title) {
             if (m_folderScanRoot != title.value(QStringLiteral("root")).toString()
                 || m_folderScanCurrent == title) return;
+            if (title.value("kind") == QLatin1String("video")
+                && (!VaultKit::seasonSeriesRoot(title.value("samplePath").toString()).isEmpty()
+                    || VaultKit::parseEpisodeNumber(title.value("file").toString()).matched
+                    || title.value("key").toString().contains(QLatin1String("::show::")))) return;
             m_folderScanCurrent = title;
             emit folderScanChanged();
         });
@@ -2680,12 +2689,12 @@ void VaultLibrary::advanceImportShow()
                                            || sample.identityType == QLatin1String("mini"))) {
             show.identity = sample.identityId;
             show.title = sample.identityTitle;
-            show.cover = resolveVideoLeafCoverRef({sample}, m_artworkResolver, show.key);
-            if (show.cover.isEmpty()) show.cover = sample.identityCoverUrl;
+            const auto cached = m_posterFetcher->requestPoster(show.identity, sample.identityCoverUrl, true);
+            show.cover = cached.isEmpty() ? QString() : QUrl::fromLocalFile(cached).toString();
         }
         show.phase = show.identity.isEmpty() ? ShowPhase::Files : ShowPhase::Poster;
         // An absent poster or an unmounted Vault page must not stall local importing.
-        m_showTimer->start(show.phase == ShowPhase::Poster ? 4000 : 0);
+        m_showTimer->start(show.phase == ShowPhase::Poster ? 8000 : 0);
         emit folderScanChanged();
         return;
     }

@@ -40,13 +40,15 @@ FocusScope {
     readonly property string detail: showPhase ? (scan.file || displayPath || sourceLabel) : finished ? resultText(titleFacts)
         : matching ? (displayPath || sourceLabel)
         : activity.file || (library?.scanningRoot === scan?.root ? library?.scanFolder : "") || displayPath
-    property var titleFacts: ({})
+    readonly property var titleFacts: showPhase ? {title: activity.title, cover: scan.showCover, kind: "video", show: true} : localFacts
+    property var localFacts: ({})
     property var recentFacts: ({})
     Theme { id: theme }
 
     function takeFocus() { leave.forceActiveFocus(Qt.OtherFocusReason) }
     function refreshTitle() {
-        titleFacts = showPhase ? {title: activity.title, cover: scan.showCover, kind: "video", show: true} : titleKey ? adapter.call("folderScanTitle", [titleKey, true], {}) : {}
+        if (showPhase) return
+        localFacts = titleKey ? adapter.call("folderScanTitle", [titleKey, true], {}) : {}
     }
     function mediaLabel() {
         switch (titleFacts.kind || activity.kind) {
@@ -77,7 +79,7 @@ FocusScope {
             return !matching && !finished && done > 0
                 ? (done === 1 ? qsTr("1 file indexed") : qsTr("%Ln files indexed", "", done)) : ""
         const count = qsTr("%L1 of %L2 files · %L3%").arg(done).arg(total).arg(Math.floor(100 * done / total))
-        const seconds = Number(titleProgress.seconds) || 0
+        const seconds = showPhase ? 0 : Number(titleProgress.seconds) || 0
         if (!seconds) return count
         const minutes = Math.ceil(seconds / 60)
         const remaining = seconds === 1 ? qsTr("About 1 second left for this title")
@@ -87,7 +89,7 @@ FocusScope {
         return qsTr("%1 · %2").arg(count).arg(remaining)
     }
 
-    onScanChanged: if (scan?.showPhase) refreshTitle()
+    onShowPhaseChanged: if (!showPhase) refreshTitle()
     onTitleKeyChanged: refreshTitle()
     onFinishedChanged: if (finished) refreshTitle()
     onRecentKeyChanged: recentFacts = recentKey ? adapter.call("folderScanTitle", [recentKey, false], {}) : {}
@@ -100,7 +102,7 @@ FocusScope {
         ignoreUnknownSignals: true
         function onChanged() { if (page.visible && !page.finished && !refresh.running) refresh.start() }
         function onBrowseArtworkReady(key, coverUrl) {
-            if (key === page.titleKey) page.titleFacts = Object.assign({}, page.titleFacts, {cover: coverUrl})
+            if (!page.showPhase && key === page.titleKey) page.localFacts = Object.assign({}, page.localFacts, {cover: coverUrl})
         }
     }
     Timer { id: refresh; interval: 220; onTriggered: page.refreshTitle() }
