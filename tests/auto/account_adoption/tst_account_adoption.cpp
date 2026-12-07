@@ -466,6 +466,7 @@ class tst_account_adoption : public QObject {
     Q_OBJECT
 
 private slots:
+    void largeStremioJournalSurvivesSignIn();
     void namedCollectionsFollowFirstAccountAndRestart();
     void namedCollectionsSnapshotPreservesOpaqueBytes();
     void namedCollectionsMergeIntoExistingAccountWithoutRetryDuplication();
@@ -510,6 +511,69 @@ private slots:
     void stremioCredentialTransferRetriesBeforeSourceRetirement();
     void migrationSuspensionStopsWhenTrackerCloseCannotBePersisted();
 };
+
+void tst_account_adoption::largeStremioJournalSurvivesSignIn() {
+    AdoptionFixture fixture;
+    const ProfilePaths localPaths = ProfilePaths::localOnly(fixture.appDataRoot);
+    const ProfilePaths accountPaths = fixture.accountPaths();
+    QJsonObject baselines;
+    for (int index = 0; index < 20000; ++index) {
+        baselines.insert(QStringLiteral("library:movie:tt%1").arg(index), QJsonObject{
+            {QStringLiteral("inLibrary"), true},
+            {QStringLiteral("digest"), QString(64, QLatin1Char('a'))}});
+    }
+    QJsonObject journal{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("profileId"), localPaths.profileId()},
+        {QStringLiteral("bindingGeneration"), QStringLiteral("7")},
+        {QStringLiteral("accountId"), QStringLiteral("stremio-account-a")},
+        {QStringLiteral("displayName"), QStringLiteral("Fixture Viewer")},
+        {QStringLiteral("acknowledgedBaselines"), baselines},
+        {QStringLiteral("importRedoReceipts"), QJsonArray{}},
+        {QStringLiteral("intentionalMembershipDifferences"), QJsonArray{}},
+        {QStringLiteral("lastSuccessAtMs"), QStringLiteral("1720000040000")},
+        {QStringLiteral("firstMergeComplete"), true},
+        {QStringLiteral("reconnectRequired"), false},
+        {QStringLiteral("pendingIntents"), QJsonArray{}}};
+    // Seed the journal as its owning store does, independently of snapshot I/O.
+    const QByteArray payload = QJsonDocument(journal).toJson(QJsonDocument::Compact);
+    QVERIFY(payload.size() > 1024 * 1024);
+    QVERIFY(QDir().mkpath(localPaths.profileRoot()));
+    QFile sourceFile(localPaths.stremioSyncStatePath());
+    QVERIFY(sourceFile.open(QIODevice::WriteOnly));
+    QCOMPARE(sourceFile.write(payload), payload.size());
+    sourceFile.close();
+
+    QString error;
+    const auto localStorage = LegacyPersonalStateStorage::forProfile(localPaths, &error);
+    QVERIFY2(localStorage.has_value(), qPrintable(error));
+    const auto before = localStorage->capture(&error);
+    QVERIFY2(before.has_value(), qPrintable(error));
+    QCOMPARE(before->stremioState.value(QStringLiteral("acknowledgedBaselines")).toObject(), baselines);
+    {
+        ProfileStoreRuntime runtime(fixture.legacy, fixture.appDataRoot);
+        QVERIFY2(runtime.activateLocalOnlyProfile(&error), qPrintable(error));
+        FirstAccountProfileCoordinator coordinator(&runtime, fixture.appDataRoot);
+        QVERIFY2(coordinator.prepareAccountSession(QString::fromLatin1(kAccountA), &error), qPrintable(error));
+        QCOMPARE(runtime.activeProfile().profileId(), accountPaths.profileId());
+    }
+
+    journal.insert(QStringLiteral("profileId"), accountPaths.profileId());
+    QFile adoptedFile(accountPaths.stremioSyncStatePath());
+    QVERIFY(adoptedFile.open(QIODevice::ReadOnly));
+    QCOMPARE(QJsonDocument::fromJson(adoptedFile.readAll()).object(), journal);
+    adoptedFile.close();
+    {
+        ProfileStoreRuntime runtime(fixture.legacy, fixture.appDataRoot);
+        FirstAccountProfileCoordinator coordinator(&runtime, fixture.appDataRoot);
+        QVERIFY2(coordinator.prepareRememberedAccount(QString::fromLatin1(kAccountA), &error), qPrintable(error));
+        const auto storage = LegacyPersonalStateStorage::forProfile(accountPaths, &error);
+        QVERIFY2(storage.has_value(), qPrintable(error));
+        const auto after = storage->capture(&error);
+        QVERIFY2(after.has_value(), qPrintable(error));
+        QCOMPARE(after->semanticDigest(), before->semanticDigest());
+    }
+}
 
 void tst_account_adoption::namedCollectionsFollowFirstAccountAndRestart() {
     AdoptionFixture fixture;

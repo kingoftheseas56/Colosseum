@@ -22,7 +22,6 @@
 
 namespace {
 constexpr int kSnapshotVersion = 7;
-constexpr qsizetype kMaximumPrivateStateBytes = 1024 * 1024;
 constexpr qsizetype kMaximumNamedCollectionsBytes = 8 * 1024 * 1024;
 constexpr qsizetype kMaximumTheatreExtensions = 512;
 
@@ -82,10 +81,12 @@ bool readJsonFile(const QString &path, QJsonObject *object, QString *error) {
             *error = QStringLiteral("Could not open device-private profile state.");
         return false;
     }
-    const QByteArray payload = file.read(kMaximumPrivateStateBytes + 1);
-    if (payload.size() > kMaximumPrivateStateBytes) {
+    // Match the owning Stremio and extension stores: these local journals grow
+    // with the library and must survive profile handoff without truncation.
+    const QByteArray payload = file.readAll();
+    if (file.error() != QFileDevice::NoError) {
         if (error)
-            *error = QStringLiteral("Device-private profile state is too large.");
+            *error = QStringLiteral("Could not read complete device-private profile state.");
         return false;
     }
     QJsonParseError parseError;
@@ -106,11 +107,6 @@ bool writeJsonFile(const QString &path, const QJsonObject &object, QString *erro
         return false;
     }
     const QByteArray payload = QJsonDocument(object).toJson(QJsonDocument::Compact);
-    if (payload.size() > kMaximumPrivateStateBytes) {
-        if (error)
-            *error = QStringLiteral("Device-private profile state is too large.");
-        return false;
-    }
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)
         || file.write(payload) != payload.size()
