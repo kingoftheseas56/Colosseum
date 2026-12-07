@@ -14,6 +14,9 @@ FocusScope {
     property bool reducedMotion: false
     property var adapter: ownedAdapter
     property var sidebarSettings: ownedSidebarSettings
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
+    property bool portraitRailExpanded: false
+    onNarrowPortraitChanged: if (!narrowPortrait) portraitRailExpanded = false
     property string currentView: "home"
     property string currentServer: ""
     property string currentMangaKey: ""
@@ -602,9 +605,11 @@ FocusScope {
         id: content
         objectName: "vaultLibraryContent"
         active: !root.scanScreenActive
-        x: sidebar.x + sidebar.width + (theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
+        x: sidebar.x + (root.narrowPortrait ? sidebar.collapsedWidth + 12
+            : sidebar.width + theme.vaultContentLeft - theme.vaultSidebarInset - theme.vaultSidebarWidth)
         y: theme.vaultSidebarTop
-        width: Math.max(240, root.width - x - theme.vaultContentRight)
+        width: root.narrowPortrait ? Math.max(0, root.width - x - 18)
+            : Math.max(240, root.width - x - theme.vaultContentRight)
         height: Math.max(0, root.height - y)
         visible: !folderPicker.active && !desktopChoosing && root.androidAddStep !== "chooser"
         sourceComponent: {
@@ -649,11 +654,17 @@ FocusScope {
                 })
         }
     }
+    MouseArea {
+        anchors.fill: sidebar
+        z: sidebar.z
+        visible: root.narrowPortrait && sidebar.width > sidebar.collapsedWidth && sidebar.enabled
+    }
     VaultLibrarySidebar {
         id: sidebar
         x: theme.vaultSidebarInset; y: bar.y + bar.height
         height: Math.max(0, root.height - y - (root.desktopDockInset > 0 ? root.desktopDockInset + 8 : 4))
-        expanded: root.sidebarSettings.railExpanded
+        z: root.narrowPortrait ? 1 : 0
+        expanded: root.narrowPortrait ? root.portraitRailExpanded : root.sidebarSettings.railExpanded
         matte: root.matteImport
         enabled: !folderPicker.active && !desktopChoosing && root.androidAddStep === ""
         backdrop: root.backdrop; counts: root.adapter.counts; servers: root.adapter.providers; currentView: root.currentView; currentServer: root.currentServer
@@ -664,7 +675,10 @@ FocusScope {
         onSelected: (view, serverId) => view === "server" ? root.selectProvider(serverId) : root.showView(view, serverId)
         onSourcesRequested: sources.show(sidebar)
         onAddFolderRequested: root.addFolderRequested()
-        onToggleRequested: root.sidebarSettings.railExpanded = !root.sidebarSettings.railExpanded
+        onToggleRequested: {
+            if (root.narrowPortrait) root.portraitRailExpanded = !root.portraitRailExpanded
+            else root.sidebarSettings.railExpanded = !root.sidebarSettings.railExpanded
+        }
         onRescanRequested: { if (!root.adapter.rescan()) sources.show(sidebar) }
     }
     VaultLibraryBar {
@@ -1060,9 +1074,16 @@ FocusScope {
             Glass {
                 anchors.left: parent.left; anchors.right: parent.right; y: 28; height: Math.min(360, parent.height - 32); backdrop: root.backdrop; radius: theme.vaultRadius
                 Column {
-                    anchors.centerIn: parent; width: parent.width - 80; spacing: 18
+                    anchors.centerIn: parent
+                    width: root.narrowPortrait ? Math.max(0, parent.width - 28) : parent.width - 80
+                    spacing: 18
                     Text { objectName: "vaultEmptyHeading"; text: qsTr("A place for your stories"); width: parent.width; color: theme.ink; font.family: theme.display; font.pixelSize: theme.vaultPageTitle; wrapMode: Text.Wrap }
-                    Row { spacing: 10; VaultLibraryButton { text: "Add a folder"; primary: true; onClicked: root.addFolderRequested() } VaultLibraryButton { text: "Connect a server"; onClicked: root.connectServerRequested() } }
+                    Flow {
+                        width: root.narrowPortrait ? parent.width : undefined
+                        spacing: 10
+                        VaultLibraryButton { text: "Add a folder"; primary: true; onClicked: root.addFolderRequested() }
+                        VaultLibraryButton { text: "Connect a server"; onClicked: root.connectServerRequested() }
+                    }
                 }
                 DropArea { anchors.fill: parent; onDropped: drop => { if (drop.hasUrls) { root.addFolderRequested(); drop.acceptProposedAction() } } }
             }

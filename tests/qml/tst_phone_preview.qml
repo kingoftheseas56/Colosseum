@@ -101,6 +101,17 @@ TestCase {
     }
 
     Component {
+        id: vaultLibrary
+        App.VaultLibraryPage {
+            anchors.fill: parent
+            adapter: App.VaultLibraryAdapter { library: null; progressStore: null; homeServers: null }
+            sidebarSettings: QtObject { property bool railExpanded: true }
+            property int addFolderCalls: 0
+            onAddFolderRequested: ++addFolderCalls
+        }
+    }
+
+    Component {
         id: bootSplash
         App.BootSplash { skipWarmup: true; visible: false }
     }
@@ -405,5 +416,53 @@ TestCase {
         const last = findChild(dock, "theatreTabDock_library")
         verify(first && last)
         compare(first.width, last.width)
+    }
+
+    function test_vault_portrait_sidebar_overlays_stable_content() {
+        const host = createTemporaryObject(fixture, suite)
+        verify(host)
+        host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait"]
+        verify(host.shell.initializeWindow(null))
+        verify(host.desktopPresentation && host.narrowPortrait)
+        const page = createTemporaryObject(vaultLibrary, host.contentItem)
+        verify(page)
+        tryCompare(page, "width", 390)
+        const rail = findChild(page, "vaultLibrarySidebar")
+        const pane = findChild(page, "vaultLibraryContent")
+        const toggle = findChild(page, "vaultSidebarToggle")
+        verify(rail && pane && toggle)
+        tryCompare(rail, "width", rail.collapsedWidth)
+        compare(rail.expanded, false)
+        const contentX = pane.x
+        const contentWidth = pane.width
+        const content = pane.item
+        const heading = findChild(pane, "vaultEmptyHeading")
+        verify(heading)
+        const actions = heading.parent.children[1]
+        const add = actions.children.find(item => item.text === "Add a folder")
+        const connect = actions.children.find(item => item.text === "Connect a server")
+        verify(add && connect)
+        tryVerify(() => connect.y >= add.y + add.height)
+        verify(connect.mapToItem(pane, connect.width, 0).x <= pane.width)
+        add.clicked()
+        compare(page.addFolderCalls, 1)
+        host.requestActivate()
+        toggle.forceActiveFocus(Qt.TabFocusReason)
+        tryCompare(toggle, "activeFocus", true)
+        keyClick(Qt.Key_Return)
+        tryCompare(rail, "expanded", true)
+        tryVerify(() => rail.x + rail.width > pane.x)
+        const navLabel = findChild(rail, "vaultNav_booksLabel")
+        verify(navLabel && navLabel.visible)
+        compare(pane.x, contentX)
+        compare(pane.width, contentWidth)
+        compare(pane.item, content)
+        compare(page.sidebarSettings.railExpanded, true)
+        keyClick(Qt.Key_Return)
+        tryCompare(rail, "expanded", false)
+        tryCompare(rail, "width", rail.collapsedWidth)
+        compare(pane.x, contentX)
+        compare(pane.width, contentWidth)
+        compare(page.sidebarSettings.railExpanded, true)
     }
 }
