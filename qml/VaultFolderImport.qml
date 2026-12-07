@@ -119,10 +119,14 @@ FocusScope {
                 color: theme.ink
                 wrapMode: Text.Wrap
             }
-            ImportButton {
+            VaultLibraryButton {
                 id: sourcesButton
                 objectName: "vaultImportSources"
                 text: qsTr("Sources")
+                coolPalette: true
+                centerContent: true
+                implicitWidth: implicitContentWidth + 20
+                implicitHeight: Qt.platform.os === "android" ? 44 : 30
                 onClicked: page.sourcesRequested()
             }
         }

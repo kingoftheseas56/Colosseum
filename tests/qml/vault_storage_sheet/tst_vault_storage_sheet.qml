@@ -11,7 +11,7 @@ TestCase {
     when: windowShown
 
     property color backingColor: "#ffffff"
-    App.Theme { id: theme }
+    App.VaultTheme { id: theme }
     Rectangle {
         id: testBackdrop
         objectName: "vaultStorageTestBackdrop"
@@ -99,11 +99,11 @@ TestCase {
         verify(panel.x >= 0 && panel.x + panel.width <= 1280)
         verify(panel.y + panel.height <= 720)
         compare(surface.color.a, 1)
-        compare(surface.color, theme.vaultImportBase)
+        compare(surface.color, theme.background)
         compare(title.color, theme.ink)
         compare(subtitle.color, theme.inkDimmer)
         compare(pathText.color, theme.inkDim)
-        compare(statusText.color, theme.vaultImportMuted)
+        compare(statusText.color, theme.inkDim)
         compare(pathText.text, longPath)
         compare(pathText.elide, Text.ElideMiddle)
         verify(pathText.implicitWidth > pathText.width)
