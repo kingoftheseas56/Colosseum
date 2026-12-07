@@ -1,4 +1,6 @@
 #include "VaultKit.h"
+
+#include "VaultEpisodeFilename.h"
 #include "MediaTitleNormalization.h"
 #include "VaultLocation.h"
 
@@ -614,6 +616,7 @@ static QString episodeTitleKey(QString name)
 EpisodeCatalogue EpisodeCatalogue::fromVideos(const QString& imdb, const QVariantList& videos)
 {
     EpisodeCatalogue catalogue;
+    QHash<QString, qsizetype> slotCounts;
     for (const auto& video : videos) {
         const auto row = video.toMap();
         bool validSeason = false, validEpisode = false;
@@ -625,13 +628,13 @@ EpisodeCatalogue EpisodeCatalogue::fromVideos(const QString& imdb, const QVarian
         QString name = row.value(QStringLiteral("name")).toString();
         if (name.isEmpty()) name = row.value(QStringLiteral("title")).toString();
         const auto key = episodeTitleKey(name);
-        if (key.isEmpty()) continue;
-        auto addUnique = [](QHash<QString, QString>& map, const QString& from, const QString& to) {
-            if (!map.contains(from)) map.insert(from, to);
-            else if (map.value(from) != to) map[from].clear();
-        };
-        addUnique(catalogue.byTitle, key, slot);
-        addUnique(catalogue.bySlot, slot, key);
+        ++slotCounts[slot];
+        if (!key.isEmpty()) {
+            auto title = catalogue.byTitle.find(key);
+            if (title == catalogue.byTitle.end()) catalogue.byTitle.insert(key, slot);
+            else if (title.value() != slot) title.value().clear();
+            catalogue.bySlot.insert(slot, key);
+        }
         QVariantMap entry{{QStringLiteral("id"), row.value(QStringLiteral("id"))},
                           {QStringLiteral("name"), name}, {QStringLiteral("season"), season},
                           {QStringLiteral("episode"), episode}};
@@ -641,6 +644,8 @@ EpisodeCatalogue EpisodeCatalogue::fromVideos(const QString& imdb, const QVarian
         }
         catalogue.videos.append(entry);
     }
+    for (auto slot = catalogue.bySlot.begin(); slot != catalogue.bySlot.end(); ++slot)
+        if (slotCounts.value(slot.key()) > 1) slot.value().clear();
     return catalogue;
 }
 
@@ -648,20 +653,20 @@ QVariantMap EpisodeCatalogue::matchFile(const QString& path, const QString& show
 {
     QString name = QFileInfo(path).completeBaseName();
     static const QRegularExpression ordinal(QStringLiteral("^\\s*\\d{1,4}\\s*[._-]+\\s*"));
-    static const QRegularExpression explicitSlot(QStringLiteral(
-        "(?i)(?:^|[ ._-]+)(?:s(?:eason[ ._-]+)?(\\d{1,3})[ ._-]*e(?:pisode[ ._-]+)?(\\d{1,4})|(\\d{1,3})x(\\d{1,4}))(?=$|[ ._-])"));
-    const auto marker = explicitSlot.match(name);
+    const auto marker = VaultEpisodeFilename::findSlot(name);
     QString slot;
     if (marker.hasMatch()) {
+        if (VaultEpisodeFilename::hasAdditionalSlot(name, marker)) return {};
         const auto prefix = episodeTitleKey(name.left(marker.capturedStart()));
         if (!prefix.isEmpty() && prefix != episodeTitleKey(showTitle)) return {};
         const int first = marker.captured(1).isEmpty() ? 3 : 1;
-        slot = QString::number(marker.captured(first).toInt()) + QLatin1Char(':')
-            + QString::number(marker.captured(first + 1).toInt());
+        bool validSeason = false, validEpisode = false;
+        const int season = marker.captured(first).toInt(&validSeason);
+        const int episode = marker.captured(first + 1).toInt(&validEpisode);
+        if (!validSeason || !validEpisode) return {};
+        slot = QString::number(season) + QLatin1Char(':') + QString::number(episode);
         QString suffix = name.mid(marker.capturedEnd());
-        static const QRegularExpression quality(QStringLiteral(
-            "(?i)(?:^|[ ._-])(?:2160p|1080[pi]|720p|480p|blu[ .-]?ray|web[ ._-]?dl|remastered|x26[45])(?:$|[ ._-])"));
-        const auto release = quality.match(suffix);
+        const auto release = VaultEpisodeFilename::findReleaseTag(suffix);
         if (release.hasMatch()) suffix.truncate(release.capturedStart());
         const QString title = episodeTitleKey(suffix);
         if (!title.isEmpty() && bySlot.value(slot) != title) return {};

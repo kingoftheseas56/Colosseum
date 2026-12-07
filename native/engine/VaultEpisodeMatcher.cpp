@@ -1,5 +1,7 @@
 #include "VaultEpisodeMatcher.h"
 
+#include "VaultEpisodeFilename.h"
+
 #include <QDate>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -82,8 +84,6 @@ QStringList slotTitles(QString tail, const QString& series)
     static const QRegularExpression showSeparator(QStringLiteral(R"(\s+[-–—]\s+)"), unicode);
     static const QRegularExpression releaseTags(QStringLiteral(R"((?:\s*(?:\[[^\[\]]+\]|\{[^{}]+\}))+\s*$)"),
                                                 unicode);
-    static const QRegularExpression quality(QStringLiteral(
-        R"((?i)(?<![a-z0-9])(?:2160p|1080[pi]|720p|480p|blu[ .-]?ray|web[ ._-]?dl|webrip)\b)"), unicode);
     static const QRegularExpression ripper(QStringLiteral(R"((?i)\s+-\s+by\s+\S+\s*$)"), unicode);
     static const QRegularExpression edition(QStringLiteral(
         R"((?i)\s*\((?:uncensored|dual audio|english|subbed|dubbed)\)\s*$)"), unicode);
@@ -97,8 +97,11 @@ QStringList slotTitles(QString tail, const QString& series)
 
     QString shortened = tail;
     shortened.remove(releaseTags);
-    const auto qualityTag = quality.match(shortened);
-    if (qualityTag.hasMatch()) shortened.truncate(qualityTag.capturedStart());
+    const auto qualityTag = VaultEpisodeFilename::findReleaseTag(shortened);
+    if (qualityTag.hasMatch()) {
+        shortened.truncate(qualityTag.capturedStart());
+        if (titleKey(shortened).isEmpty()) return {};
+    }
     shortened.remove(ripper).remove(edition);
 
     QStringList titles;
@@ -112,10 +115,6 @@ QStringList slotTitles(QString tail, const QString& series)
 std::optional<Label> episodeLabel(QString stem, const QString& series, const QRegularExpression& namedNumber)
 {
     static const QRegularExpression releaseHead(QStringLiteral(R"(^(?:\s*\[[^\[\]]+\])+\s*)"), unicode);
-    static const QRegularExpression slot(QStringLiteral(
-        R"((?i)(?<![a-z0-9])(?:s(?:eason[ ._-]+)?(\d+)[ ,._-]*e(?:pisode[ ._-]+)?(\d+)|(\d+)x(\d+))(?!\d))"),
-        unicode);
-    static const QRegularExpression moreEpisodes(QStringLiteral(R"(^[ ._-]*[eExX]\d+)"), unicode);
     static const QRegularExpression ova(QStringLiteral(R"((?i)\bOVA\b)"), unicode);
     static const QRegularExpression ovaTail(QStringLiteral(R"((?i)\s*\(OVA\)\s*$)"), unicode);
     static const QRegularExpression numberedTitle(QStringLiteral(
@@ -124,11 +123,11 @@ std::optional<Label> episodeLabel(QString stem, const QString& series, const QRe
 
     QString cleaned = stem;
     cleaned.remove(releaseHead);
-    const auto mark = slot.match(cleaned);
+    const auto mark = VaultEpisodeFilename::findSlot(cleaned);
     if (mark.hasMatch()) {
-        const auto suffix = cleaned.mid(mark.capturedEnd());
-        if (slot.match(cleaned, mark.capturedEnd()).hasMatch() || moreEpisodes.match(suffix).hasMatch())
+        if (VaultEpisodeFilename::hasAdditionalSlot(cleaned, mark))
             return std::nullopt;
+        const auto suffix = cleaned.mid(mark.capturedEnd());
         const auto prefix = titleKey(cleaned.left(mark.capturedStart()));
         if (!prefix.isEmpty() && prefix != series) return std::nullopt;
 

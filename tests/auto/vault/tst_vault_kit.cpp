@@ -69,6 +69,7 @@ private slots:
     // ── Qualified release year, preserving leading numeric title words ──
     void parsed_year_data();
     void parsed_year();
+    void catalogueRejectsAmbiguousEpisode();
     void season_episode_data();
     void season_episode();
     void season_like_climb_collapses_seasons_but_not_embedded();
@@ -298,6 +299,27 @@ void tst_vault_kit::parsed_year()
     QFETCH(QString, raw);
     QFETCH(int, year);
     QCOMPARE(parsedTitleYear(raw), year);
+}
+
+void tst_vault_kit::catalogueRejectsAmbiguousEpisode()
+{
+    const auto first = QVariantMap{{"id", "tt1:1:1"}, {"season", 1}, {"episode", 1}, {"name", "Departure"}};
+    const auto second = QVariantMap{{"id", "tt1:1:2"}, {"season", 1}, {"episode", 2}, {"name", "Arrival"}};
+    const auto special = QVariantMap{{"id", "tt1:0:1"}, {"season", 0}, {"episode", 1}, {"name", "Special"}};
+    const auto show = QStringLiteral("Example Show");
+    const auto catalogue = EpisodeCatalogue::fromVideos(QStringLiteral("tt1"), {first, second, special});
+    QVERIFY(catalogue.matchFile("Example Show S9999999999E01.mkv", show).isEmpty());
+    QCOMPARE(catalogue.matchFile("Example Show S00E01.mkv", show).value("episode").toInt(), 1);
+
+    QVERIFY(catalogue.matchFile("Example Show S01E01 1080p S01E02.mkv", show).isEmpty());
+    QVERIFY(catalogue.matchFile("Example Show S01E01E02.mkv", show).isEmpty());
+    QCOMPARE(catalogue.matchFile("Example.Show.S01E01.x264.mkv", show).value("episode").toInt(), 1);
+    QCOMPARE(catalogue.matchFile("Example Show S01E01 1920x1080.mkv", show).value("episode").toInt(), 1);
+
+    const auto duplicate = EpisodeCatalogue::fromVideos(QStringLiteral("tt1"), {first, first, second});
+    QVERIFY(duplicate.matchFile("Example Show S01E01.mkv", show).isEmpty());
+    QVERIFY(duplicate.matchFile("Departure.mkv", show).isEmpty());
+    QCOMPARE(duplicate.matchFile("Example Show S01E02.mkv", show).value("episode").toInt(), 2);
 }
 
 void tst_vault_kit::season_episode_data()

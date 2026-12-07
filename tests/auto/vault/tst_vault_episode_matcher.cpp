@@ -75,6 +75,16 @@ private slots:
         QCOMPARE(decisions(paths), expected);
     }
 
+    void videoTagsAreNotEpisodeMarkers()
+    {
+        const QStringList paths{
+            QStringLiteral("Example.Show.S01E01.x264.mkv"),
+            QStringLiteral("Example Show S01E01 1920x1080.mkv"),
+            QStringLiteral("Example Show S01E01 1080p S01E02.mkv"),
+        };
+        QCOMPARE(decisions(paths), (QStringList{QStringLiteral("1:1"), QStringLiteral("1:1"), QString()}));
+    }
+
     void continuedSeasonNumberingRequiresTwoTitleWitnesses()
     {
         const QString folder = QStringLiteral("Example Show/Season 2/");

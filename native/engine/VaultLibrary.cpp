@@ -194,7 +194,7 @@ static EpisodeMatches matchAdditionalEpisodes(const QString& imdb, const QString
         const auto& episode = decisions.at(i);
         if (!episode.matched) continue;
         const auto slot = QString::number(episode.season) + QLatin1Char(':') + QString::number(episode.episode);
-        if (catalogue.bySlot.value(slot).isEmpty()) return {};
+        if (catalogue.bySlot.value(slot).isEmpty()) continue;
 
         // Keep unambiguous matches already made by the catalogue's direct parser.
         const auto& path = paths.at(i);
