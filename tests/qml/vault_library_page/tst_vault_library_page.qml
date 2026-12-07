@@ -624,6 +624,38 @@ TestCase {
         tryCompare(findChild(page, "vaultHeader"), "visible", true)
         compare(page.currentView, "import")
     }
+    function test_scanTitleStaysPutWhenCopyChangesHeight() {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        library.startIndexing(true)
+        const scan = {root: library.scanningRoot, showPhase: "files", fileTotal: 13,
+                      fileDone: 5, title: {key: "film", title: "Dunkirk"}}
+        library.folderScan = scan
+        tryVerify(() => findChild(page, "vaultScanTitle")?.visible)
+        const title = findChild(page, "vaultScanTitle")
+        const phase = findChild(page, "vaultScanPhase")
+        const progress = findChild(page, "vaultScanTitleProgress")
+        const position = item => item.mapToItem(page, 0, 0).y
+        tryCompare(title, "lineCount", 1)
+        wait(0)
+        const titleTop = position(title)
+        const phaseTop = position(phase)
+        const progressTop = position(progress)
+
+        const longTitle = "Justice League: Crisis on Two Earths"
+        library.folderScan = Object.assign({}, scan, {
+            title: {key: "film", title: longTitle},
+            recentKey: "series", fileDone: 0, fileTotal: 0
+        })
+        tryCompare(title, "text", longTitle)
+        tryCompare(title, "lineCount", 2)
+        compare(findChild(page, "vaultScanRecentlyIndexed").text, "Just indexed · The Wire")
+        wait(0)
+        compare(position(title), titleTop)
+        compare(position(phase), phaseTop)
+        compare(position(progress), progressTop)
+    }
+
     function test_foregroundShowUsesItsPosterThenBackdrop() {
         const library = createTemporaryObject(scanLibraryComponent, suite)
         model.library = library

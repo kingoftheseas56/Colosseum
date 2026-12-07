@@ -46,6 +46,11 @@ FocusScope {
     property var localFacts: ({})
     property var recentFacts: ({})
     Theme { id: theme }
+    FontMetrics {
+        id: captionMetrics
+        font.family: theme.ui
+        font.pixelSize: theme.vaultCaption
+    }
 
     function takeFocus() { leave.forceActiveFocus(Qt.OtherFocusReason) }
     function refreshTitle() {
@@ -253,9 +258,11 @@ FocusScope {
             maximumLineCount: 2
             elide: Text.ElideRight
         }
+        // Reserve the active scene's text rows so wrapping cannot lift the heading.
         Text {
             Layout.fillWidth: true
-            visible: !!page.sceneTitle && text.length > 0
+            Layout.preferredHeight: Math.ceil(captionMetrics.lineSpacing)
+            visible: !!page.sceneTitle
             text: page.mediaLabel()
             textFormat: Text.PlainText
             font.family: theme.ui
@@ -266,13 +273,16 @@ FocusScope {
             elide: Text.ElideRight
         }
         Text {
+            id: title
             objectName: "vaultScanTitle"
             Layout.fillWidth: true
+            Layout.preferredHeight: Math.ceil(titleMetrics.lineSpacing * maximumLineCount)
             visible: !!page.sceneTitle
             text: page.sceneTitle
             textFormat: Text.PlainText
             font.family: theme.display
             font.pixelSize: Math.max(29, Math.min(page.width * 0.073, page.height * 0.13, 100))
+            FontMetrics { id: titleMetrics; font: title.font }
             color: theme.vaultImportIvory
             wrapMode: Text.Wrap
             maximumLineCount: 2
@@ -285,8 +295,10 @@ FocusScope {
             spacing: page.height < 450 ? 5 : 8
 
             Text {
+                id: phaseLabel
                 objectName: "vaultScanPhase"
                 Layout.fillWidth: true
+                Layout.preferredHeight: Math.ceil(phaseMetrics.lineSpacing * maximumLineCount)
                 text: [page.phase, page.finished ? page.resultText(page.titleFacts) : page.progressText()].filter(Boolean).join(" · ")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
@@ -295,6 +307,7 @@ FocusScope {
                 color: page.finished ? theme.vaultImportReady : theme.vaultImportIvory
                 font.family: theme.ui
                 font.pixelSize: page.compact ? theme.vaultBody : theme.vaultBody + 1
+                FontMetrics { id: phaseMetrics; font: phaseLabel.font }
             }
             VaultScanProgress {
                 objectName: "vaultScanTitleProgress"
@@ -310,7 +323,7 @@ FocusScope {
             Text {
                 objectName: "vaultScanRecentlyIndexed"
                 Layout.fillWidth: true
-                visible: text.length > 0
+                Layout.preferredHeight: Math.ceil(captionMetrics.lineSpacing)
                 text: page.recentFacts.title ? qsTr("Just indexed · %1").arg(page.recentFacts.title) : ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
