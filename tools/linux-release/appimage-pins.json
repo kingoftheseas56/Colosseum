@@ -1,8 +1,8 @@
 {
-  "version": "1.6.0",
-  "application_source_commit": "b100ac11dfcfdb842409eaf7b2d0883505c0eaef",
-  "appdir_run": "47342759297",
-  "appdir_sha256": "8bddba062d6ff616d979eb014439c41c0ff673d51f2356a62953fd4ced13b938",
+  "version": "1.6.1",
+  "application_source_commit": "7e514b31e0a54fa5966932043607cfe752ddfa77",
+  "appdir_run": "47771424879",
+  "appdir_sha256": "5afb3bb8d98eefc1bd2b4b69a4061b9eb252d7f83af6d70f28aee888dd15f291",
   "supported_glibc_floor": "2.39",
   "appimagetool": {
     "version": "1.9.1",
