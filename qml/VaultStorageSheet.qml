@@ -121,6 +121,12 @@ FocusScope {
                 SourceButton {
                     id: closeButton
                     objectName: "vaultSourcesClose"
+                    implicitHeight: Qt.platform.os === "android" ? 44 : 32
+                    implicitWidth: implicitHeight
+                    Layout.minimumWidth: implicitWidth
+                    Layout.minimumHeight: implicitHeight
+                    centerContent: true
+                    quiet: true
                     iconPath: root.pendingSource || root.editingIgnore
                               ? "../assets/icons/lucide/arrow-left.svg" : "../assets/icons/lucide/x.svg"
                     accessibleName: root.pendingSource || root.editingIgnore ? qsTr("Back to sources") : qsTr("Close sources")

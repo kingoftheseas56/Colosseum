@@ -159,10 +159,12 @@ TestCase {
         verify(footer.visible)
         verify(footer.mapToItem(sheet, 0, footer.height).y <= 696)
         verify(panel.y + panel.height <= 696)
-        for (const button of [addFolder, connectServer, close, footer]) {
+        for (const button of [addFolder, connectServer, footer]) {
             verify(button.visible)
             compare(button.background.border.width, 1)
         }
+        verify(close.visible)
+        compare(close.background.border.width, 0)
         const menu = actions.actionMenu
         verify(!menu.opened)
         const rescan = menu.itemAt(0)
