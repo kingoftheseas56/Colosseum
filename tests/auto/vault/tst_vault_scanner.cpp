@@ -84,6 +84,7 @@ private slots:
     void real_release_names_keep_nested_shows_separate();
     void real_episode_numbering_is_recognized();
     void seasonFolderUsesTheatreCatalogueOrder();
+    void groupsNamedEpisodeContainersAndArcFolders();
     void watcher_preserves_overlapping_download_identity();
     void build_scan_produces_expected_census();
     void shared_book_folder_keeps_individual_title_groups();
@@ -458,6 +459,44 @@ void tst_vault_scanner::seasonFolderUsesTheatreCatalogueOrder()
     QVERIFY(catalogue.matchFile("02. Other work.avi", show).isEmpty());
     QVERIFY(catalogue.matchFile("S01E02 - Christmas with the Joker.avi", show).isEmpty());
     QVERIFY(catalogue.matchFile("Other Show S01E02.avi", show).isEmpty());
+}
+
+void tst_vault_scanner::groupsNamedEpisodeContainersAndArcFolders()
+{
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto angel = temp.filePath(QStringLiteral("Angel Beats (Dual Audio)"));
+    const auto episodes = angel + QStringLiteral("/Episodes");
+    const auto hunter = temp.filePath(QStringLiteral("Hunter X Hunter (2011)"));
+    const auto arc1 = hunter + QStringLiteral("/S1-Hunter Exam arc");
+    const auto arc2 = hunter + QStringLiteral("/S2-Zoldyck family arc");
+    QVERIFY(QDir().mkpath(episodes));
+    QVERIFY(QDir().mkpath(arc1));
+    QVERIFY(QDir().mkpath(arc2));
+
+    const auto first = writeMediaFile(episodes, QStringLiteral("Episode 1 - Departure.mkv"));
+    const auto special = writeMediaFile(episodes, QStringLiteral("Episode 4.5 - Stairway to Heaven (OVA).mp4"));
+    const auto hunterFirst = writeMediaFile(arc1, QStringLiteral("Hunter x Hunter 1.mkv"));
+    const auto hunterNext = writeMediaFile(arc2, QStringLiteral("Hunter x Hunter 22.mkv"));
+    const auto unrelated = writeMediaFile(arc2, QStringLiteral("Other Show 1.mkv"));
+    QVERIFY(!first.isEmpty() && !special.isEmpty() && !hunterFirst.isEmpty()
+            && !hunterNext.isEmpty() && !unrelated.isEmpty());
+
+    const auto scan = VaultScanner::buildScan(temp.path(), {}, 1, nullptr);
+    QCOMPARE(scan.rows.size(), 5);
+    for (const auto& row : scan.rows) {
+        if (row.path == first || row.path == special) {
+            QCOMPARE(row.groupKey, angel);
+            QCOMPARE(row.groupTitle, QStringLiteral("Angel Beats"));
+        } else if (row.path == hunterFirst || row.path == hunterNext) {
+            QCOMPARE(row.groupKey, hunter);
+            QCOMPARE(row.groupTitle, QStringLiteral("Hunter X Hunter"));
+            QCOMPARE(row.parsedYear, 2011);
+        } else {
+            QCOMPARE(row.path, unrelated);
+            QVERIFY(row.groupKey != hunter);
+        }
+    }
 }
 
 void tst_vault_scanner::real_episode_numbering_is_recognized()

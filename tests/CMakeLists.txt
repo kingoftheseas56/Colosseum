@@ -6349,6 +6349,9 @@ endif()
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME colosseum.py.vault_episode_matcher
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/auto/vault/test_episode_matcher.py")
+    set_tests_properties(colosseum.py.vault_episode_matcher PROPERTIES TIMEOUT 30 LABELS "unit;vault")
     add_test(NAME colosseum.py.runtime_source_index
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_runtime_source_index.py")
     add_test(NAME colosseum.py.runtime_build_identity

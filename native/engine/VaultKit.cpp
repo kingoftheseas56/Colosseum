@@ -567,12 +567,28 @@ bool isSeasonLikeDirName(const QString& dirName)
 
 QString seasonSeriesRoot(const QString& filePath)
 {
-    QDir dir = QFileInfo(filePath).absoluteDir();
+    const QFileInfo file(filePath);
+    QDir dir = file.absoluteDir();
     static const QRegularExpression season(QStringLiteral("(?i)^(?:season\\s*|s)\\d{1,3}$"));
-    if (!season.match(dir.dirName()).hasMatch() || !dir.cdUp()) return {};
-    if (dir.dirName().compare(QStringLiteral("Episodes"), Qt::CaseInsensitive) == 0 && !dir.cdUp()) return {};
+    static const QRegularExpression arc(QStringLiteral("(?i)^(?:season\\s*|s)\\d{1,3}[ ._-]+.+\\barc$"));
+    static const QRegularExpression genericEpisode(QStringLiteral("(?i)^episode\\s+\\d{1,4}(?:\\.\\d+)?\\s*[-–.]\\s*\\S"));
+    const bool arcFolder = arc.match(dir.dirName()).hasMatch();
+    const auto episodes = QStringLiteral("Episodes");
+    const bool episodeFolder = dir.dirName().compare(episodes, Qt::CaseInsensitive) == 0;
+    if (!season.match(dir.dirName()).hasMatch() && !arcFolder
+        && !(episodeFolder && genericEpisode.match(file.completeBaseName()).hasMatch())) return {};
+    if (!dir.cdUp()) return {};
+    if (!episodeFolder && dir.dirName().compare(episodes, Qt::CaseInsensitive) == 0 && !dir.cdUp()) return {};
     static const QRegularExpression container(QStringLiteral("(?i)^(?:tv shows|shows|series|seasons|episodes|downloads|anime|cartoons|movies|videos)$"));
     if (dir.isRoot() || container.match(dir.dirName()).hasMatch() || isSeasonLikeDirName(dir.dirName())) return {};
+    if (arcFolder) {
+        // An arc name describes the release layout. Require the filename to name the
+        // same show and supply its own ordinal. The arc number isn't a Theatre season.
+        static const QRegularExpression ordinal(QStringLiteral("^(.*\\S)[ ._-]+\\d{1,4}$"));
+        const auto matched = ordinal.match(file.completeBaseName());
+        const auto title = normalizedTitle(seasonSeriesTitle(dir.absolutePath()));
+        if (!matched.hasMatch() || title.isEmpty() || normalizedTitle(matched.captured(1)) != title) return {};
+    }
     return dir.absolutePath();
 }
 
@@ -582,7 +598,8 @@ QString seasonSeriesTitle(const QString& root)
     QString name = QFileInfo(root).fileName();
     static const QRegularExpression collectionSuffix(QStringLiteral(
         "(?i)\\s+-\\s+(?:the\\s+)?complete\\s+series(?:\\s|$).*"));
-    return cleanMediaFolderTitle(name.remove(prefix).remove(collectionSuffix));
+    static const QRegularExpression editionSuffix(QStringLiteral("(?i)\\s*\\((?:dual audio|subbed|dubbed)\\)\\s*$"));
+    return cleanMediaFolderTitle(name.remove(prefix).remove(collectionSuffix).remove(editionSuffix));
 }
 
 static QString episodeTitleKey(QString name)
@@ -612,6 +629,14 @@ EpisodeCatalogue EpisodeCatalogue::fromVideos(const QString& imdb, const QVarian
         };
         addUnique(catalogue.byTitle, key, slot);
         addUnique(catalogue.bySlot, slot, key);
+        QVariantMap entry{{QStringLiteral("id"), row.value(QStringLiteral("id"))},
+                          {QStringLiteral("name"), name}, {QStringLiteral("season"), season},
+                          {QStringLiteral("episode"), episode}};
+        for (const auto dateField : {QStringLiteral("released"), QStringLiteral("firstAired")}) {
+            const auto date = row.value(dateField).toString();
+            if (!date.isEmpty()) entry.insert(dateField, date);
+        }
+        catalogue.videos.append(entry);
     }
     return catalogue;
 }

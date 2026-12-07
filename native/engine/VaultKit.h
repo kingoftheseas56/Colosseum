@@ -171,6 +171,7 @@ QString seasonSeriesTitle(const QString& root);
 struct EpisodeCatalogue {
     QHash<QString, QString> byTitle;
     QHash<QString, QString> bySlot;
+    QVariantList videos; // Canonical fields shared by the matcher and the offline catalogue cache.
     static EpisodeCatalogue fromVideos(const QString& imdb, const QVariantList& videos);
     QVariantMap matchFile(const QString& path, const QString& showTitle) const;
 };

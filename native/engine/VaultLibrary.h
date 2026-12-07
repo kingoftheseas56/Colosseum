@@ -464,7 +464,21 @@ private:
     void scheduleAutoIdentify();
     void runAutoIdentifySlice();
     void installTheatreCatalogue(const QString& identity, VaultKit::EpisodeCatalogue catalogue);
-    QVariantMap catalogueEpisode(const QString& identity, const QString& path, const QString& showTitle) const;
+    QVariantMap catalogueEpisode(const QString& identity, const QString& path, const QString& showTitle,
+                                 const QString& groupKey) const;
+    QStringList episodeMatchPaths(const QString& group, const QString& identity, QString* title) const;
+    void queueEpisodeMatch(const QString& group, const QString& identity);
+    void runEpisodeMatch();
+    struct PythonEpisodeBatch {
+        QString identity;
+        QByteArray fingerprint;
+        QHash<QString, QVariantMap> extra;
+        bool workerSucceeded = false;
+    };
+    QString m_episodePython;
+    QString m_runningEpisodeMatch;
+    QMap<QString, QString> m_episodeMatchQueue;
+    QHash<QString, PythonEpisodeBatch> m_pythonEpisodes;
     QHash<QString, QHash<QString, QVariantMap>> m_fileEpisodes;
     QString m_episodeCacheDir;
     QHash<QString, VaultKit::EpisodeCatalogue> m_episodeCatalogues;
