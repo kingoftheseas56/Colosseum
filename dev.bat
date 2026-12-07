@@ -3,9 +3,11 @@ setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
 
 set "COLOSSEUM_DEV_REBUILD="
+set "COLOSSEUM_DEV_BUILD_ONLY="
 if /i "%~1"=="--rebuild" set "COLOSSEUM_DEV_REBUILD=1"
-if not "%~1"=="" if /i not "%~1"=="--rebuild" (
-  echo Usage: dev.bat [--rebuild] 1>&2
+if /i "%~1"=="--build-only" set "COLOSSEUM_DEV_BUILD_ONLY=1"
+if not "%~1"=="" if not defined COLOSSEUM_DEV_REBUILD if not defined COLOSSEUM_DEV_BUILD_ONLY (
+  echo Usage: dev.bat [--build-only ^| --rebuild] 1>&2
   exit /b 2
 )
 
@@ -48,6 +50,7 @@ if errorlevel 1 (
   echo Build failed. Check the output above. 1>&2
   exit /b 1
 )
+if defined COLOSSEUM_DEV_BUILD_ONLY exit /b 0
 
 for /f "tokens=1,* delims==" %%K in ('findstr /b /l /c:"MPVQT_PREFIX:PATH=" /c:"LIBMPV_PREFIX:PATH=" "%DEV_CMAKE_CACHE%"') do if exist "%%L\bin" call :add_to_path "%%L\bin"
 set "COLOSSEUM_DEV=1"
