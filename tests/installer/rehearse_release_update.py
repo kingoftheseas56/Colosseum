@@ -513,6 +513,9 @@ def exercise_windows_vault(app, stage):
         wait_for(app.call, name, ready_to_click)
         app.call('ui-click', {'target': name})
 
+    def onscreen(value):
+        return ready_to_click(value) and value.get('clippedByWindow') is False
+
     def import_state(count):
         wait_for(app.call, 'vaultImportHeading', lambda value: value.get('visible') is True)
         deadline = time.monotonic() + 60
@@ -538,7 +541,7 @@ def exercise_windows_vault(app, stage):
     click('vaultConfirmFolderSelection')
     imported = import_state(1)
     click('vaultsourcesTile')
-    wait_for(app.call, 'vaultSourcesViewFolder', ready_to_click)
+    wait_for(app.call, 'vaultSourcesViewFolder', onscreen)
     items = app.call('dump-ui', {'root': 'vaultSourcesFolderList',
                                 'maxDepth': 8, 'maxItems': 200})['items']
     # Downloads can also have a Rescan button. Only the imported folder
@@ -547,6 +550,7 @@ def exercise_windows_vault(app, stage):
     rescan = next(item for item in items if item['objectName'] == 'vaultSourcesRescan'
                   and item['parentHandle'] == folder_action['parentHandle'])
     shutil.copyfile(fixture_root / 'tankoban/tiny-volume.cbz', source / 'Test Comic.cbz')
+    wait_for(app.call, rescan['handle'], onscreen)
     app.call('ui-click', {'target': rescan['handle']})
     click('vaultSourcesClose')
     rescanned = import_state(2)
