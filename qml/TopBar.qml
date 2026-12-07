@@ -45,6 +45,7 @@ Item {
     property bool lifecycleActive: true
     // Host capability is independent of the desktop-shaped presentation on Android.
     property bool androidHost: Qt.platform.os === "android"
+    readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
     AdaptiveLayout { id: inputMetrics; objectName: "topBarInputMetrics"; androidHost: bar.androidHost; viewportWidth: bar.width }
     readonly property real touchTargetSize: inputMetrics.touchTargetSize
     readonly property real systemGlyphSize: bar.androidHost ? 26 : 22
@@ -250,6 +251,17 @@ Item {
             enabled: !pill.comingSoon
             accessibleName: pill.label + (pill.comingSoon ? ", Coming Soon" : "")
             focusRadius: pill.height / 2
+            onActiveFocusChanged: {
+                if (!activeFocus || !pillsFlick.interactive) return
+                // Tab and directional navigation must reveal clipped pills too.
+                const left = pillsRow.x + pill.x
+                const right = left + pill.width
+                if (left < pillsFlick.contentX || right > pillsFlick.contentX + pillsFlick.width) {
+                    const target = left < pillsFlick.contentX ? left : right - pillsFlick.width
+                    pillsFlick.cancelFlick()
+                    pillsFlick.contentX = Math.max(0, Math.min(target, pillsFlick.contentWidth - pillsFlick.width))
+                }
+            }
             onTriggered: bar.mediumSelected(pill.label)
         }
     }
@@ -338,30 +350,51 @@ Item {
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
-        width: pillsRow.implicitWidth + 14; height: 46
-        Row {
-            id: pillsRow
-            anchors.centerIn: parent
-            spacing: bar.androidHost ? inputMetrics.chromePillGap : 4
-            Pill { label: "Tankoban" }
-            Pill { label: "Biblio" }
-            Pill { label: "Theatre" }
-            Pill {
-                id: vinylPill
-                label: "Vinyl"
-                readonly property bool qualificationEnabled: (typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
-                    || typeof AndroidVinylResolver !== "undefined"
-                comingSoon: !qualificationEnabled
-                objectName: bar.visible && bar.lifecycleActive ? (qualificationEnabled ? "worldPillVinyl" : "modePill_Vinyl") : ""
-                Item {
-                    readonly property bool qualificationEnabled: vinylPill.qualificationEnabled
-                    anchors.fill: parent
-                    objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
-                }
+        // Leave the same 12px gap at either end, including the icons' extended hit areas.
+        width: bar.narrowPortrait ? Math.max(0, Math.min(pillsRow.implicitWidth + 14,
+                                                        systemChrome.x - leftChrome.width - 24))
+                                  : pillsRow.implicitWidth + 14
+        height: 46
+        Flickable {
+            id: pillsFlick
+            anchors.fill: parent
+            contentWidth: bar.narrowPortrait ? Math.max(width, pillsRow.implicitWidth + 14) : width
+            contentHeight: height
+            clip: bar.narrowPortrait
+            interactive: bar.narrowPortrait && contentWidth > width
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            onInteractiveChanged: if (!interactive) {
+                cancelFlick()
+                contentX = 0
             }
-            Pill {
-                label: "Feria"
-                comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
+            Row {
+                id: pillsRow
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: pillsFlick.interactive ? parent.left : undefined
+                anchors.leftMargin: 7
+                anchors.horizontalCenter: pillsFlick.interactive ? undefined : parent.horizontalCenter
+                spacing: bar.androidHost ? inputMetrics.chromePillGap : 4
+                Pill { label: "Tankoban" }
+                Pill { label: "Biblio" }
+                Pill { label: "Theatre" }
+                Pill {
+                    id: vinylPill
+                    label: "Vinyl"
+                    readonly property bool qualificationEnabled: (typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
+                        || typeof AndroidVinylResolver !== "undefined"
+                    comingSoon: !qualificationEnabled
+                    objectName: bar.visible && bar.lifecycleActive ? (qualificationEnabled ? "worldPillVinyl" : "modePill_Vinyl") : ""
+                    Item {
+                        readonly property bool qualificationEnabled: vinylPill.qualificationEnabled
+                        anchors.fill: parent
+                        objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
+                    }
+                }
+                Pill {
+                    label: "Feria"
+                    comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
+                }
             }
         }
     }

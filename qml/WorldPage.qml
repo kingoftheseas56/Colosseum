@@ -167,6 +167,7 @@ Item {
     readonly property real headerOuterMargin: adaptive.headerMargin
     property real headerTopInset: adaptive.topInset
     // Host-owned chrome (the dock, phone tabs) that floats over the bottom of the board.
+    readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
     property real contentBottomInset: 0
     property real contentEndPadding: 0       // Extra scroll room for floating chrome, without clipping the viewport.
     property bool prominentScrollBar: false
@@ -197,9 +198,9 @@ Item {
         var point = item.mapToItem(page, 0, 0)
         if (point.y < 18)
             page.contentY = Math.max(0, page.contentY + point.y - 18)
-        else if (point.y + item.height > page.height - 18)
-            page.contentY = Math.min(Math.max(0, page.contentHeight - page.height),
-                                     page.contentY + point.y + item.height - page.height + 18)
+        else if (point.y + item.height > page.height - page.bottomMargin - 18)
+            page.contentY = Math.min(Math.max(0, page.contentHeight + page.bottomMargin - page.height),
+                                     page.contentY + point.y + item.height - page.height + page.bottomMargin + 18)
     }
     function moveVerticalFocus(forward) {
         const w = world.Window.window
@@ -312,7 +313,9 @@ Item {
         // (Hemanth 2026-11-30: no dark band beside the dock).
         height: Math.max(0, world.height - y)
         contentWidth: width
-        contentHeight: board.implicitHeight + 50 + world.contentEndPadding + world.contentBottomInset
+        bottomMargin: world.narrowPortrait ? world.contentBottomInset : 0
+        contentHeight: board.implicitHeight + 50 + world.contentEndPadding
+            + (world.narrowPortrait ? 0 : world.contentBottomInset)
         clip: true
         pixelAligned: false
         flickableDirection: Flickable.VerticalFlick

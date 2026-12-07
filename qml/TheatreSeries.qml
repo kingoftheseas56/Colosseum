@@ -16,11 +16,12 @@ Item {
         id: touchMetrics
         androidHost: Qt.platform.os === "android" || !!(page.Window.window && page.Window.window.androidHost === true)
     }
-    // Preserve the phone host width gate and also honor the shared portrait override.
-    readonly property bool phoneNarrow: !!(page.Window.window
-        && (page.Window.window.narrowPortrait === true
-            || (page.Window.window.androidHost && page.Window.window.desktopPresentation !== true
-                && page.Window.window.width < 840)))
+    readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
+    // Preserve the legacy phone layout; the Back clearance below uses only the shared switch.
+    readonly property bool phoneNarrow: narrowPortrait || !!(page.Window.window
+        && page.Window.window.androidHost && page.Window.window.desktopPresentation !== true
+        && page.Window.window.width < 840)
+    readonly property real backBandHeight: backBtn.y + backBtn.height + 10
     readonly property int bodyInset: page.phoneNarrow ? 20 : theme.margin
     readonly property int phoneArtHeight: 216
     signal libraryRemovalRequested(var entry)
@@ -1039,12 +1040,12 @@ Item {
     // Desktop retains the existing fade/chrome behaviour.
     Rectangle {
         z: 17
-        visible: page.phoneNarrow && flick.contentY > 32
+        visible: page.narrowPortrait ? flick.contentY > 0 : page.phoneNarrow && flick.contentY > 32
         anchors.top: parent.top
         width: parent.width
-        height: 86
+        height: page.narrowPortrait ? page.backBandHeight : 86
         color: "#08090d"
-        opacity: Math.min(1, Math.max(0, (flick.contentY - 32) / 40))
+        opacity: page.narrowPortrait ? 1 : Math.min(1, Math.max(0, (flick.contentY - 32) / 40))
     }
 
     BackAction {
@@ -1152,6 +1153,7 @@ Item {
             id: pageCol
             width: flick.width
             spacing: 0
+            topPadding: page.narrowPortrait ? page.backBandHeight : 0
 
             Item {
                 id: detailHero
@@ -1921,9 +1923,10 @@ Item {
         // pageCol.height is read too (a plain dependency nudge) so a height change anywhere
         // above the placeholder also re-triggers this binding.
         readonly property real placeholderContentY: (pageCol.height, seasonChromePlaceholder.mapToItem(pageCol, 0, 0).y)
-        // 72px clears the fixed Back/window chrome band (Back sits at y 28, height ~34).
-        readonly property bool pinned: flick.contentY > (placeholderContentY - 72)
-        readonly property real viewportY: Math.max(72, placeholderContentY - flick.contentY)
+        // Pin below the Back band, using the old 72px stop outside portrait.
+        readonly property real pinY: page.narrowPortrait ? page.backBandHeight : 72
+        readonly property bool pinned: flick.contentY > (placeholderContentY - pinY)
+        readonly property real viewportY: Math.max(pinY, placeholderContentY - flick.contentY)
         y: viewportY + (touchMetrics.androidHost ? flick.contentY : 0)
 
         Rectangle {
