@@ -8,6 +8,7 @@ import "OnePieceEastBlueData.js" as EastBlue
 
 FocusScope {
     id: root
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     function visual(path) { return UniverseContent.visual(path, typeof Content !== "undefined" ? Content : null) }
     readonly property int universeContentGeneration: typeof Content !== "undefined" ? (UniverseContent.reload(Content.generation), Content.generation) : 0
 
@@ -484,14 +485,20 @@ FocusScope {
             Button {
                 id: paradiseButton
                 objectName: "eastBlueToParadise"
-                x: 0.8381 * mapStage.width - width
+                readonly property real viewportLeft: mapViewport.contentX - mapStage.x + 4
+                readonly property real viewportTop: mapViewport.contentY - mapStage.y + 4
+                readonly property real chartX: 0.8381 * mapStage.width - width
+                x: root.narrowPortrait ? Math.max(viewportLeft,
+                    Math.min(chartX, viewportLeft + mapViewport.width - width - 8)) : chartX
                 // The design coordinate sits beside Reverse Mountain. At short
                 // viewports the 48 px native hit target would otherwise fall
                 // through the Flickable clip by a few pixels; keep it in the
                 // same mapped lower-right region while clamping its bottom edge.
-                y: Math.min(0.8938 * mapStage.height,
-                            Math.max(0, mapViewport.height - mapStage.y - height))
-                width: 148 * root.zoom
+                y: root.narrowPortrait ? Math.max(viewportTop, Math.min(0.8938 * mapStage.height,
+                    viewportTop + zoomTools.y - mapViewport.y - height - 12))
+                    : Math.min(0.8938 * mapStage.height,
+                               Math.max(0, mapViewport.height - mapStage.y - height))
+                width: root.narrowPortrait ? Math.min(148 * root.zoom, mapViewport.width - 8) : 148 * root.zoom
                 height: 48 * root.zoom
                 text: "TO PARADISE"
                 activeFocusOnTab: true
@@ -529,7 +536,7 @@ FocusScope {
         // Clear of the shell taskbar dock's closed footprint: the dock spans
         // leftEdge..leftEdge+130 with leftEdge clamped to 80, plus a gap. Under it
         // the zoom clicks hit the dock instead of the chart controls.
-        anchors.leftMargin: 218
+        anchors.leftMargin: root.narrowPortrait ? 16 : 218
         anchors.bottomMargin: 30
         spacing: 4
         z: 20
@@ -570,7 +577,7 @@ FocusScope {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 24
-        anchors.rightMargin: root.shellChromeInset
+        anchors.rightMargin: root.narrowPortrait ? 16 : root.shellChromeInset
         width: 116
         height: 48
         z: 30

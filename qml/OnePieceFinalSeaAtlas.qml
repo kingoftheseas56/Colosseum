@@ -9,6 +9,7 @@ import "FinalSeaGeometry.js" as Geometry
 
 FocusScope {
     id: root
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     function resolveContentAsset(path) { root.universeContentGeneration; return UniverseContent.asset(path) }
     readonly property int universeContentGeneration: typeof Content !== "undefined" ? (UniverseContent.reload(Content.generation), Content.generation) : 0
     focus: true
@@ -428,15 +429,17 @@ FocusScope {
         // The visible lower-left station slides right of the shell taskbar dock's
         // closed footprint (leftEdge<=80 + 130 wide + gap); at short viewports the
         // dock otherwise covers the zoom controls.
-        x: Math.max(mapViewport.x + root.controlGeometry.x + 0.0299 * root.controlGeometry.width, 218)
-        y: mapViewport.y + root.controlGeometry.y + 0.8831 * root.controlGeometry.height
+        x: root.narrowPortrait ? 16
+            : Math.max(mapViewport.x + root.controlGeometry.x + 0.0299 * root.controlGeometry.width, 218)
+        y: root.narrowPortrait ? root.height - height - 26
+            : mapViewport.y + root.controlGeometry.y + 0.8831 * root.controlGeometry.height
         spacing: 0
         z: 20
 
         FinalSeaInkButton {
             objectName: "finalSeaZoomOut"
             text: "−"
-            width: Math.max(44, 0.0353 * root.controlGeometry.width)
+            width: root.narrowPortrait ? implicitWidth : Math.max(44, 0.0353 * root.controlGeometry.width)
             height: Math.max(44, 0.0584 * root.controlGeometry.height)
             mapArtwork: false
             fontFamily: root.bodyFamily
@@ -447,7 +450,7 @@ FocusScope {
         FinalSeaInkButton {
             objectName: "finalSeaZoomReset"
             text: Math.round(root.zoom * 100) + "%"
-            width: Math.max(44, 0.0604 * root.controlGeometry.width)
+            width: root.narrowPortrait ? implicitWidth : Math.max(44, 0.0604 * root.controlGeometry.width)
             height: Math.max(44, 0.0584 * root.controlGeometry.height)
             mapArtwork: false
             fontFamily: root.bodyFamily
@@ -458,7 +461,7 @@ FocusScope {
         FinalSeaInkButton {
             objectName: "finalSeaZoomIn"
             text: "+"
-            width: Math.max(44, 0.0359 * root.controlGeometry.width)
+            width: root.narrowPortrait ? implicitWidth : Math.max(44, 0.0359 * root.controlGeometry.width)
             height: Math.max(44, 0.0584 * root.controlGeometry.height)
             mapArtwork: false
             fontFamily: root.bodyFamily
@@ -471,11 +474,13 @@ FocusScope {
     FinalSeaInkButton {
         id: newWorldButton
         objectName: "finalSeaToNewWorld"
-        x: root.mapPoint(0.0299, 0.8055).x
-        y: root.mapPoint(0.0299, 0.8055).y
+        x: root.narrowPortrait ? Geometry.clamp(root.mapPoint(0.0299, 0.8055).x, 16, root.width - width - 16)
+            : root.mapPoint(0.0299, 0.8055).x
+        y: root.narrowPortrait ? Geometry.clamp(root.mapPoint(0.0299, 0.8055).y,
+            mapViewport.y, zoomTools.y - height - 10) : root.mapPoint(0.0299, 0.8055).y
         // The painted plate scales with the chart, but the interactive target keeps
         // the 44 px minimum the FinalSeaInkButton implicit size already promises.
-        width: Math.max(44, 0.1441 * root.stageGeometry.width)
+        width: root.narrowPortrait ? implicitWidth : Math.max(44, 0.1441 * root.stageGeometry.width)
         height: Math.max(44, 0.0616 * root.stageGeometry.height)
         mapArtwork: false
         z: 20
@@ -493,9 +498,9 @@ FocusScope {
     FinalSeaInkButton {
         id: indexButton
         objectName: "finalSeaIndexButton"
-        x: root.mapPoint(0.8439, 0.0372).x
-        y: root.mapPoint(0.8439, 0.0372).y
-        width: Math.max(44, 0.1340 * root.stageGeometry.width)
+        x: root.narrowPortrait ? root.width - width - 16 : root.mapPoint(0.8439, 0.0372).x
+        y: root.narrowPortrait ? 16 : root.mapPoint(0.8439, 0.0372).y
+        width: root.narrowPortrait ? implicitWidth : Math.max(44, 0.1340 * root.stageGeometry.width)
         height: Math.max(44, 0.0574 * root.stageGeometry.height)
         mapArtwork: false
         z: 30

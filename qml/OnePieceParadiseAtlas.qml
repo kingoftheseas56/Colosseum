@@ -10,6 +10,7 @@ import "OnePieceAtlasBadgeLayout.js" as BadgeLayout
 
 FocusScope {
     id: root
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     readonly property int universeContentGeneration: typeof Content !== "undefined" ? (UniverseContent.reload(Content.generation), Content.generation) : 0
     focus: true
     property bool reducedMotion: false
@@ -326,7 +327,7 @@ FocusScope {
             }
             Repeater {
                 id: markerRepeater
-                model: root.markerEntries
+                model: chartLoader.status === Loader.Ready ? root.markerEntries : []
                 delegate: ParadiseMarker {
                     id: seal
                     required property var modelData
@@ -374,7 +375,8 @@ FocusScope {
         id: zoomTools
         objectName: "paradiseZoomTools"
         // Right of the shell taskbar dock's closed footprint (leftEdge<=80 + 130 wide + gap).
-        x: 218; y: root.height - height - 26
+        x: root.narrowPortrait ? 16 : 218
+        y: root.height - height - 26
         spacing: 4
         z: 20
         ParadiseInkButton { objectName: "paradiseZoomOut"; text: "−"; width: 44; fontFamily: root.bodyFamily; reducedMotion: root.reducedMotion; Accessible.name: "Zoom out";
@@ -400,7 +402,7 @@ FocusScope {
         id: newWorldButton
         objectName: "paradiseNewWorld"
         x: root.width - width - 28
-        y: root.height - height - 26
+        y: root.narrowPortrait ? zoomTools.y - height - 10 : root.height - height - 26
         width: 154; height: 50
         z: 20
         text: "TO NEW WORLD"
@@ -416,7 +418,7 @@ FocusScope {
     ParadiseInkButton {
         id: indexButton
         objectName: "paradiseIndexButton"
-        x: Math.max(24, root.width - root.shellChromeInset - width)
+        x: root.narrowPortrait ? root.width - width - 16 : Math.max(24, root.width - root.shellChromeInset - width)
         y: 24
         width: 116; height: 48
         z: 30
