@@ -25,6 +25,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
+#include <optional>
 #include <type_traits>
 
 namespace {
@@ -355,6 +356,47 @@ bool seasonFolderMember(const VaultIndex::FileRow& row)
     return !root.isEmpty() && VaultLocation::normalize(root) == VaultLocation::normalize(row.groupKey);
 }
 
+QString videoSeriesLabelKey(QString title)
+{
+    // Treat case and ordinary word separators as presentation. Keep the
+    // words, editions and other punctuation supplied by the local title.
+    static const QRegularExpression separators(QStringLiteral("[\\s/\\x{2044}\\p{Pd}]+"));
+    return title.replace(separators, QStringLiteral(" ")).trimmed().toCaseFolded();
+}
+
+std::optional<int> videoSeriesVariantYear(const QList<VaultIndex::FileRow>& rows,
+                                          const QStringList& siblingPaths, const QString& groupTitle)
+{
+    const QString key = videoSeriesLabelKey(groupTitle);
+    const QString normalizedTitle = VaultKit::normalizedTitle(groupTitle);
+    if (key.isEmpty() || normalizedTitle.isEmpty()) return std::nullopt;
+
+    int seriesYear = 0;
+    for (const auto& row : rows) {
+        if (videoSeriesLabelKey(row.groupTitle) != key
+            || VaultKit::normalizedTitle(row.groupTitle) != normalizedTitle
+            || row.identityType == QLatin1String("movie"))
+            return std::nullopt;
+
+        const auto context = VaultKit::videoEpisodeContext(row.path, siblingPaths);
+        if (!context.number.matched || context.conflict || videoSeriesLabelKey(context.title) != key
+            || VaultKit::normalizedTitle(context.title) != normalizedTitle)
+            return std::nullopt;
+        const auto folders = QDir::fromNativeSeparators(QFileInfo(row.path).path()).split(QLatin1Char('/'));
+        if (std::any_of(folders.cbegin(), folders.cend(), VaultKit::isExtrasDirName))
+            return std::nullopt;
+
+        const int groupYear = VaultKit::parsedTitleYear(row.groupTitle);
+        const int filenameYear = VaultKit::parsedTitleYear(QFileInfo(row.realName).completeBaseName());
+        for (const int year : {row.parsedYear, groupYear, filenameYear}) {
+            if (year <= 0) continue;
+            if (seriesYear && year != seriesYear) return std::nullopt;
+            seriesYear = year;
+        }
+    }
+    return seriesYear;
+}
+
 bool safeGroupAction(const QList<VaultIndex::FileRow>& rows)
 {
     QSet<QString> identities, kinds, filmTitles, episodeTitles, unnamedShows, filmFolders;
@@ -602,12 +644,11 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
     for (const auto& member : rows) siblingPaths.append(member.path);
     QSet<int> videoYears;
     const QString groupTitle = row.groupTitle.trimmed();
-    for (const VaultIndex::FileRow& candidate : rows) {
-        // Coherence is a group-level contract. A real series keeps one shared
-        // group title while its files may carry different display titles.
-        if (candidate.groupKey != groupKey || candidate.kind != row.kind
-            || candidate.groupTitle.trimmed() != groupTitle || !eligibleLocation(candidate))
+    bool titleVariants = false;
+    for (const auto& candidate : rows) {
+        if (candidate.groupKey != groupKey || candidate.kind != row.kind || !eligibleLocation(candidate))
             return match;
+        titleVariants = titleVariants || candidate.groupTitle.trimmed() != groupTitle;
         if (candidate.kind == QLatin1String("video")
             && !seasonFolderMember(candidate) && !VaultKit::videoEpisodeContext(candidate.path, siblingPaths).number.matched) {
             if (candidate.parsedYear > 0) videoYears.insert(candidate.parsedYear);
@@ -616,6 +657,13 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
         }
     }
     if (videoYears.size() > 1) return match;
+    int seriesVariantYear = 0;
+    if (titleVariants) {
+        if (row.kind != QLatin1String("video")) return match;
+        const auto year = videoSeriesVariantYear(rows, siblingPaths, groupTitle);
+        if (!year) return match;
+        seriesVariantYear = *year;
+    }
     // identitySuppressed records the user's last Un-identify choice so a future
     // rescan stays filename-honest. It must not block this explicit Identify
     // gesture: a deliberate re-identification is allowed to clear that marker.
@@ -882,6 +930,7 @@ VaultIdentifier::Match VaultIdentifier::matchGroup(const QString& groupKey, bool
             applyLookupYear(lookup, row);
         }
     } else applyLookupYear(lookup, row);
+    if (seriesVariantYear > 0) lookup.year = seriesVariantYear;
     const QString normalizedTitle = lookup.normalized;
     if (title.isEmpty() || normalizedTitle.isEmpty())
         return match;
@@ -1287,9 +1336,18 @@ bool VaultIdentifier::extendConfirmedSeries(const QString& groupKey, const QStri
             && (row.identityType == QLatin1String("series") || row.identityType == QLatin1String("mini"));
     });
     if (source == rows.cend() || std::any_of(rows.cbegin(), rows.cend(), [&](const auto& row) {
-            return row.kind != QLatin1String("video") || row.groupTitle != source->groupTitle
-                || !eligibleLocation(row) || (!row.identityId.isEmpty() && row.identityId != identity);
+            return row.kind != QLatin1String("video") || !eligibleLocation(row)
+                || (!row.identityId.isEmpty() && row.identityId != identity);
         })) return false;
+    if (std::any_of(rows.cbegin(), rows.cend(), [&](const auto& row) {
+            return row.groupTitle != source->groupTitle;
+        })) {
+        QStringList siblingPaths;
+        for (const auto& row : rows) siblingPaths.append(row.path);
+        const auto year = videoSeriesVariantYear(rows, siblingPaths, source->groupTitle);
+        if (!year || (*year > 0 && source->identityYear > 0 && *year != source->identityYear))
+            return false;
+    }
 
     // Reuse the existing show's metadata. applyGroup still checks the episode
     // layout, manual choices and suppression before decorating the new rows.

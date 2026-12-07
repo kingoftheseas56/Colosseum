@@ -54,7 +54,9 @@ bool buildImdbDuneFixture(const QString& path)
                     "INSERT INTO title VALUES "
                     "('tt0000001','movie','Dune','dune',1984,0,137,'[\"Sci-Fi\"]',7.1,6000,0,'en',0),"
                     "('tt0000002','movie','Dune','dune',2021,0,155,'[\"Sci-Fi\",\"Adventure\"]',8.1,30000,0,'en',0),"
-                    "('tt0062622','movie','2001: A Space Odyssey','%1',1968,0,149,'[\"Sci-Fi\"]',8.3,30000,0,'en',0)")
+                    "('tt0062622','movie','2001: A Space Odyssey','%1',1968,0,149,'[\"Sci-Fi\"]',8.3,30000,0,'en',0),"
+                    "('tt0000012','series','Atlas Gate Night Watch','atlas gate night watch',2001,0,30,'[]',8.0,100,3,'en',0),"
+                    "('tt0000013','movie','Atlas Gate Night Watch','atlas gate night watch',2001,0,120,'[]',8.0,100,0,'en',0)")
                     .arg(VaultKit::normalizedTitle(QStringLiteral("2001: A Space Odyssey"))));
             }
             db.close();
@@ -251,6 +253,8 @@ private slots:
     void manualChosenCandidateWinsAndPreservesProgress();
     void incoherentGroupTitlesAreRefused();
     void coherentSeriesAllowsDifferentDisplayTitles();
+    void videoSeriesSpellingVariants_data();
+    void videoSeriesSpellingVariants();
     void absentDatabaseNoOpsHonestly();
     void autoPassIdentifiesOnlyCertainEligibleGroups();
     void unidentifyPreservesProgressAndFileId();
@@ -564,6 +568,102 @@ void VaultIdentifierTest::coherentSeriesAllowsDifferentDisplayTitles()
     const VaultIdentifier::Match match = identifier.matchGroup(first.groupKey);
     QVERIFY(match.adopted);
     QCOMPARE(match.title, QStringLiteral("Cowboy Bebop"));
+}
+
+void VaultIdentifierTest::videoSeriesSpellingVariants_data()
+{
+    QTest::addColumn<QString>("secondTitle");
+    QTest::addColumn<QString>("secondName");
+    QTest::addColumn<QString>("secondKind");
+    QTest::addColumn<int>("secondYear");
+    QTest::addColumn<QString>("secondState");
+    QTest::addColumn<bool>("identifies");
+
+    QTest::newRow("equivalent-spelling") << QStringLiteral("Atlas⁄Gate Night Watch")
+        << QStringLiteral("Atlas Gate Night Watch S01E02.mkv") << QStringLiteral("video") << 2001 << QString() << true;
+    QTest::newRow("edition") << QStringLiteral("Atlas Gate Night Watch Extended")
+        << QStringLiteral("Atlas Gate Night Watch S01E02.mkv") << QStringLiteral("video") << 2001 << QString() << false;
+    QTest::newRow("meaningful-punctuation") << QStringLiteral("Atlas+Gate Night Watch")
+        << QStringLiteral("Atlas Gate Night Watch S01E02.mkv") << QStringLiteral("video") << 2001 << QString() << false;
+    QTest::newRow("foreign-show") << QStringLiteral("Atlas Gate Night Watch")
+        << QStringLiteral("Dividing Line S01E02.mkv") << QStringLiteral("video") << 2001 << QString() << false;
+    QTest::newRow("standalone-feature") << QStringLiteral("Atlas Gate Night Watch")
+        << QStringLiteral("A Different Film.mkv") << QStringLiteral("video") << 2001 << QString() << false;
+    QTest::newRow("mixed-medium") << QStringLiteral("Atlas Gate Night Watch")
+        << QStringLiteral("Atlas Gate Night Watch S01E02.cbz") << QStringLiteral("comic") << 2001 << QString() << false;
+    QTest::newRow("conflicting-year") << QStringLiteral("Atlas Gate Night Watch")
+        << QStringLiteral("Atlas Gate Night Watch S01E02.mkv") << QStringLiteral("video") << 2002 << QString() << false;
+    QTest::newRow("manual-member") << QStringLiteral("Atlas Gate Night Watch")
+        << QStringLiteral("Atlas Gate Night Watch S01E02.mkv") << QStringLiteral("video") << 2001 << QStringLiteral("manual") << false;
+    QTest::newRow("suppressed-member") << QStringLiteral("Atlas Gate Night Watch")
+        << QStringLiteral("Atlas Gate Night Watch S01E02.mkv") << QStringLiteral("video") << 2001 << QStringLiteral("suppressed") << false;
+}
+
+void VaultIdentifierTest::videoSeriesSpellingVariants()
+{
+    QFETCH(QString, secondTitle);
+    QFETCH(QString, secondName);
+    QFETCH(QString, secondKind);
+    QFETCH(int, secondYear);
+    QFETCH(QString, secondState);
+    QFETCH(bool, identifies);
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    VaultIndex index(tmp.filePath(QStringLiteral("index.sqlite")));
+    ImdbCatalog imdb(m_imdbDunePath);
+    QVERIFY(index.isOpen());
+    QVERIFY(imdb.ready());
+    VaultIdentifier identifier(&index, nullptr, nullptr, &imdb);
+
+    auto first = fixtureRow(QStringLiteral("vault:atlas-1"), QStringLiteral("ATLAS Gate - Night Watch"));
+    first.kind = QStringLiteral("video");
+    first.groupKey = first.subtreePath = QStringLiteral("D:/vault/Atlas Gate Night Watch");
+    first.realName = QStringLiteral("Atlas Gate Night Watch S01E01.mkv");
+    first.path = first.groupKey + QStringLiteral("/Season 1/") + first.realName;
+    first.displayTitle = QStringLiteral("Departure");
+    first.parsedYear = 2001;
+    first.progressed = true;
+    auto second = first;
+    second.id = QStringLiteral("vault:atlas-2");
+    second.kind = secondKind;
+    second.displayTitle = QStringLiteral("Arrival");
+    second.realName = secondName;
+    second.path = first.groupKey + (secondName == QLatin1String("A Different Film.mkv")
+        ? QStringLiteral("/") : QStringLiteral("/Season 1/")) + second.realName;
+    second.groupTitle = secondTitle;
+    second.parsedYear = secondYear;
+    second.identityState = secondState;
+    second.identitySuppressed = secondState == QLatin1String("suppressed");
+    if (secondState == QLatin1String("manual")) second.identityId = QStringLiteral("imdb:tt0000042");
+    second.progressed = false;
+    QVERIFY(index.publish({first, second}));
+
+    const QString showId = QStringLiteral("imdb:tt0000012");
+    QCOMPARE(identifier.autoIdentifyExisting(), identifies ? 1 : 0);
+    for (const auto& saved : index.rowsForGroup(first.groupKey)) {
+        const auto& original = saved.id == first.id ? first : second;
+        QCOMPARE(saved.identityId, identifies ? showId : original.identityId);
+        QCOMPARE(saved.progressed, original.progressed);
+        QCOMPARE(saved.path, original.path);
+        QCOMPARE(saved.groupTitle, original.groupTitle);
+        QCOMPARE(saved.identitySuppressed, original.identitySuppressed);
+    }
+    if (!identifies) return;
+
+    auto later = second;
+    later.id = QStringLiteral("vault:atlas-3");
+    later.groupTitle = QStringLiteral("Atlas Gate Night Watch");
+    later.realName = QStringLiteral("Atlas Gate Night Watch S01E03.mkv");
+    later.path = first.groupKey + QStringLiteral("/Season 1/") + later.realName;
+    QVERIFY(index.upsert(later));
+    QVERIFY(identifier.extendConfirmedSeries(first.groupKey, showId));
+    const auto saved = index.rowsForGroup(first.groupKey);
+    QCOMPARE(saved.size(), 3);
+    for (const auto& member : saved) {
+        QCOMPARE(member.identityId, showId);
+        QCOMPARE(member.progressed, member.id == first.id);
+    }
 }
 
 void VaultIdentifierTest::absentDatabaseNoOpsHonestly()
