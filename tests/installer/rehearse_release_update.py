@@ -477,6 +477,31 @@ def exercise_vinyl(app, profile, kind, executable):
     raise RuntimeError(f'The selected Vinyl song did not advance its playhead: {bar}, {failed_session}')
 
 
+def verify_windows_book_and_vault_qml(executable, stage):
+    """Verify the enabled production QML inside the upgraded installation."""
+    qml = executable.parents[2] / 'qml'
+    expected = {
+        'Main.qml': 'e27ea9c4ed307f2112190aad3e6d762e5f614fe897cb4af654ea52f7bbadc7d3',
+        'VaultLibraryPage.qml': '3ae69ca4bbd79d223bbebcabf77c6b6a26cc6cd9cc8d879e08181ec487a37d47',
+        'VaultFolderImport.qml': '55d502f78ddbaa83ae13c738dccc090c6d1e434ddaf8912fb11ad6820354e54f',
+        'VaultStorageSheet.qml': '54987333640c521eb05ad73869787122d14a2195e14a273163f382978c0122a9',
+        'BiblioBook.qml': '86e58a1ec23e886c511b843c5e533685c6979336874a97502d6c9c347e6f4346',
+    }
+    actual = {
+        name: hashlib.sha256((qml / name).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+        for name in expected
+    }
+    need(actual == expected, 'Packaged Biblio or Vault QML differs from the approved release source')
+    need(not (qml / 'VaultScanPresentation.qml').exists(),
+         'The Windows package contains the excluded full-screen Vault loading component')
+    (stage / 'windows-packaged-qml.json').write_text(json.dumps({
+        'status': 'PASS',
+        'vault_presentation': 'guided folder import and previous rescan UI',
+        'full_screen_vault_loading_component': False,
+        'normalized_qml_sha256': actual,
+    }, indent=2) + '\n')
+
+
 def exercise(stage, kind):
     if kind == 'android':
         from rehearse_android_upgrade import exercise_android
@@ -544,6 +569,8 @@ def exercise(stage, kind):
                 process = app.launch(executable, 'upgraded')
             updated = app.boot()
             need(installed_version() == f'Colosseum {NEW}', f'The installed app is not the offered {NEW} version')
+            if kind == 'windows':
+                verify_windows_book_and_vault_qml(executable, stage)
             need(Path(updated['appDataRoot']) == profile and sha(state_file) == state_digest,
                  'The update changed the existing profile or its saved state')
             wait_for(app.call, 'accountHost', lambda value: not value.get('visible'))
