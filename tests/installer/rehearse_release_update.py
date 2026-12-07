@@ -549,7 +549,7 @@ def exercise_windows_vault(app, stage):
     folder_action = next(item for item in items if item['objectName'] == 'vaultSourcesViewFolder')
     rescan = next(item for item in items if item['objectName'] == 'vaultSourcesRescan'
                   and item['parentHandle'] == folder_action['parentHandle'])
-    shutil.copyfile(fixture_root / 'tankoban/tiny-volume.cbz', source / 'Test Comic.cbz')
+    shutil.copyfile(fixture_root / 'vault/real/tiny-book.epub', source / 'Second Test Book.epub')
     wait_for(app.call, rescan['handle'], onscreen)
     app.call('ui-click', {'target': rescan['handle']})
     click('vaultSourcesClose')
