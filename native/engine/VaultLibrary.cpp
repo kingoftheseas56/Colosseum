@@ -59,6 +59,23 @@ static QString videoBackdropUrl(const QString& imdbId)
     return QStringLiteral("https://live.metahub.space/background/medium/") + imdbId + QStringLiteral("/img");
 }
 
+static bool hasLocalEpisodeLayout(const VaultIndex::FileRow& row)
+{
+    if (row.kind != QLatin1String("video") || row.groupKey.isEmpty() || row.groupKey == row.path)
+        return false;
+    if (!VaultKit::episodeSeriesTitle(row.realName).isEmpty() || (!row.subfolder.isEmpty()
+        && VaultKit::isSeasonLikeDirName(row.subfolder.section(QLatin1Char('/'), 0, 0))))
+        return true;
+    const auto root = VaultKit::seasonSeriesRoot(row.path);
+    return !root.isEmpty() && normPath(root) == normPath(row.groupKey);
+}
+
+static bool hasConfirmedVideoSeries(const VaultIndex::FileRow& row)
+{
+    return !row.identityId.isEmpty() && !row.identitySuppressed
+        && (row.identityType == QLatin1String("series") || row.identityType == QLatin1String("mini"));
+}
+
 // Browse-artwork execution plan, Slice 3 part 2: an Episode or Clip browse node's OWN `path` IS
 // the video file (VaultKit::planBrowseLevel's loose-video leaf grammar) — never a group's
 // logical group key used by a Film node, so a group lookup cannot answer what the index knows
@@ -1142,14 +1159,10 @@ QVariantList VaultLibrary::series(const QString& kind) const
             s.insert(QStringLiteral("audiobook"),
                      std::any_of(groupRows.cbegin(), groupRows.cend(), VaultInterpretation::isAudiobook));
         if (kind == QLatin1String("video")) {
-            const bool localSeries = std::any_of(groupRows.cbegin(), groupRows.cend(), [](const auto& row) {
-                return row.groupKey != row.path && (!VaultKit::episodeSeriesTitle(row.realName).isEmpty()
-                    || (!row.subfolder.isEmpty()
-                        && VaultKit::isSeasonLikeDirName(row.subfolder.section(QLatin1Char('/'), 0, 0))));
-            });
+            const bool localSeries = std::any_of(groupRows.cbegin(), groupRows.cend(), hasLocalEpisodeLayout);
             const bool folderShow = !groupRows.isEmpty() && !groupKey.isEmpty()
                 && normPath(VaultKit::seasonSeriesRoot(groupRows.first().path)) == normPath(groupKey);
-            s.insert(QStringLiteral("localVideoSeries"), localSeries || folderShow);
+            s.insert(QStringLiteral("localVideoSeries"), localSeries);
             s.insert(QStringLiteral("awaitingTheatreCatalogue"), folderShow
                 && !m_episodeCatalogues.contains(groupRows.first().identityId));
         }
@@ -2348,15 +2361,15 @@ QVariantList VaultLibrary::summarizeImportTitles(const QString& path, const QStr
         if (title.kind.isEmpty()) {
             title.kind = row.kind;
             title.name = row.groupTitle.isEmpty() ? row.realName : row.groupTitle;
-            title.show = row.kind == QLatin1String("video") && row.groupKey != row.path
-                && !VaultKit::seasonSeriesRoot(row.path).isEmpty();
             title.audiobook = VaultInterpretation::isAudiobook(row);
         }
+        if (!title.show && title.identity.isEmpty()) title.show = hasLocalEpisodeLayout(row);
         if (!row.identitySuppressed && !row.identityId.isEmpty()) {
             title.identity = row.identityId;
             if (!row.identityTitle.isEmpty())
                 title.name = row.identityTitle;
-            title.show |= row.identityType == QLatin1String("series") || row.identityType == QLatin1String("mini");
+            if (row.identityType == QLatin1String("movie")) title.show = false;
+            else title.show |= hasConfirmedVideoSeries(row);
         }
         const auto episode = !row.identitySuppressed && row.kind == QLatin1String("video")
             ? catalogueEpisode(row.identityId, row.path, row.identityTitle, row.groupKey) : QVariantMap{};
@@ -2855,7 +2868,8 @@ void VaultLibrary::advanceImportShow()
         }
         const auto rows = m_index->rowsForGroup(show.key);
         if (rows.isEmpty()) { finishImportShow(); return; }
-        auto sample = rows.first();
+        const auto confirmed = std::find_if(rows.cbegin(), rows.cend(), hasConfirmedVideoSeries);
+        auto sample = confirmed == rows.cend() ? rows.first() : *confirmed;
         if (sample.identityId.isEmpty() && m_identifier) {
             const auto match = m_identifier->matchGroup(show.key, false, false);
             if (match.queryOutcome == VaultIdentifier::QueryOutcome::Pending && !m_showDeadline.hasExpired()) {
@@ -2875,8 +2889,7 @@ void VaultLibrary::advanceImportShow()
                 };
             }
         }
-        if (!sample.identitySuppressed && (sample.identityType == QLatin1String("series")
-                                           || sample.identityType == QLatin1String("mini"))) {
+        if (hasConfirmedVideoSeries(sample)) {
             show.identity = sample.identityId;
             show.title = sample.identityTitle;
             const auto cached = m_posterFetcher->requestPoster(show.identity, sample.identityCoverUrl, true);
@@ -2908,7 +2921,22 @@ void VaultLibrary::advanceImportShow()
     if (!show.listed) { emit folderScanChanged(); return; }
     if (!show.prepared) {
         if (show.applyIdentity && !show.applyIdentity()) show.identity.clear();
-        const auto rows = m_index->rowsForGroup(show.key);
+        auto rows = m_index->rowsForGroup(show.key);
+        if (!show.applyIdentity && m_identifier && m_episodeCatalogues.contains(show.identity)
+            && std::any_of(rows.cbegin(), rows.cend(), [this](const auto& row) {
+                return row.rootPath == m_folderScanRoot && !row.away && !m_config->isHidden(row.id)
+                    && row.identityId.isEmpty() && !row.identitySuppressed;
+            })) {
+            // A rescan can add files to an already identified series. Confirm that
+            // the complete group still resolves to that same title before linking.
+            const auto match = m_identifier->matchGroup(show.key, false, false);
+            if (match.queryOutcome == VaultIdentifier::QueryOutcome::Pending && !m_showDeadline.hasExpired()) {
+                m_showTimer->start(250);
+                return;
+            }
+            if (match.adopted && match.sourceId == show.identity && m_identifier->applyGroup(show.key, match))
+                rows = m_index->rowsForGroup(show.key);
+        }
         for (const auto& row : rows) {
             if (row.rootPath != m_folderScanRoot || row.away || m_config->isHidden(row.id)) continue;
             show.paths.append(row.path);
