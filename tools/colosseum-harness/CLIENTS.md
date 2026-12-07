@@ -45,20 +45,10 @@ The repository does not change the user's Codex approval configuration.
 
 ## Cloud-to-native handoff
 
-1. **Assign a bounded outcome.** Give a cloud worker the repository, full base commit, relevant paths, allowed edits and expected result. Independent review, implementation and focused Linux checks can proceed while a native host is busy. Confirm the worker has that commit. If the task depends on uncommitted work, include the scoped patch it needs or keep that part with its owner.
-2. **Check the execution host.** In the cloud task, verify the OS, architecture, dependencies and resources that the check needs. For long jobs, establish the time budget and how to recover outputs. If the task needs a remote target, use a read-only probe from that task to identify the target and checkout. A connector that starts a compiler on a laptop consumes the laptop's CPU, RAM and disk.
-3. **Use the Harness on the matching checkout.** Run the Harness consultation where edits will be made. An HTTP client may request context and preview checks. For executed proof, use the [task, edit, verify, prove procedure](README.md#task-edit-verify-prove) on the host running the check. If the cloud worker cannot reach the target, it can still deliver a patch or findings and the exact commands for the target owner.
-4. **Verify the delivered candidate.** The receiving agent reviews the diff, accounts for changes since the base and verifies the candidate commit or applied patch on the target. Run any outstanding native build, graphical journey or device check required by the task. Record the host, candidate identity, command, result and log or artifact for each check. Mark unrun checks explicitly. Include end-to-end elapsed time when comparing this route with local execution.
-
-Use this handoff when a second host owns part of the work.
-
-```text
-Outcome and allowed paths:
-Repository, base SHA and required local diff:
-Cloud checks and expected evidence:
-Target host, owner and outstanding native checks:
-Return candidate commit or patch, commands, results, evidence paths and elapsed time.
-```
+1. **Delegate from the IDE.** For a suitable real task, select the Cloud environment beneath the current Codex IDE composer and send the next prompt with the outcome, scope and acceptance criteria. Native delegation carries the existing conversation, plan and local source changes. Check what is in scope for transfer, particularly in a shared dirty checkout. Record the base revision. [OpenAI delegation guide](https://learn.chatgpt.com/docs/prompting#cloud-delegation-ide--cloud)
+2. **Do compatible work in Cloud.** Implement, investigate or review there and run the relevant checks its environment supports. Report the findings or diff, commands, results and any checks requiring a native host.
+3. **Review locally.** Inspect the Cloud diff, account for changes since the base, and apply the intended edits to the authorized checkout. Use Colosseum Commander where available to identify the target and run required native checks. Contributors can run the same checks directly on that host.
+4. **Verify the candidate.** Use the [Harness procedure](README.md#task-edit-verify-prove) in the checkout that owns the check. Record which candidate and host produced each result. A Windows build, graphical playback or Android device check belongs on a host with the required toolchain, runtime or device.
 
 ## Opt-in compact task context
 

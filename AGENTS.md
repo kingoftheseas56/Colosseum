@@ -18,7 +18,7 @@ python harness.py context-for-task "describe the change" --path qml/Main.qml --s
 
 ## Cloud and native work
 
-Consider Codex Cloud for independent source work and checks that can run on its verified toolchain. For work spanning hosts, pin the source, assign one owner per outcome, and run platform-specific acceptance on the target host. The [cloud-to-native handoff](tools/colosseum-harness/CLIENTS.md#cloud-to-native-handoff) covers source transfer, Harness access and the evidence to return.
+Use native Codex IDE-to-Cloud delegation for suitable real implementation, investigation, review and Linux-compatible checks. Review the returned diff and use Colosseum Commander, when available, to run required local checks on the target host. Follow the [cloud-to-native handoff](tools/colosseum-harness/CLIENTS.md#cloud-to-native-handoff).
 
 ## Authority
 - Follow the current task and repository contribution requirements first.
