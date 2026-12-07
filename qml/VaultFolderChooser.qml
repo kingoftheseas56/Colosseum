@@ -92,6 +92,15 @@ FocusScope {
     focus: true
     Keys.onEscapePressed: event => { event.accepted = true; chooser.cancelRequested() }
 
+    component NavigationButton: VaultLibraryButton {
+        matte: true
+        centerContent: true
+        Layout.preferredWidth: 38
+        ToolTip.text: accessibleName
+        ToolTip.visible: hovered
+        ToolTip.delay: 450
+    }
+
     // One tappable folder row, in the same style as the Vault folder screen's rows.
     component ChooserRow: Rectangle {
         id: row
@@ -281,9 +290,10 @@ FocusScope {
         RowLayout {
             Layout.fillWidth: true
             visible: chooser.desktop
-            VaultLibraryButton {
-                matte: true
-                text: qsTr("Up")
+            NavigationButton {
+                objectName: "vaultFolderChooserDesktopUp"
+                iconPath: "../assets/icons/lucide/arrow-left.svg"
+                accessibleName: qsTr("Up one folder")
                 enabled: !chooser.atPlaces
                 onClicked: chooser.up()
             }
@@ -305,16 +315,17 @@ FocusScope {
                     radius: theme.vaultControlRadius
                 }
             }
-            VaultLibraryButton {
+            NavigationButton {
                 objectName: "vaultFolderChooserGo"
-                matte: true
-                text: qsTr("Go")
+                iconPath: "../assets/icons/lucide/chevron-right.svg"
+                accessibleName: qsTr("Open folder path")
                 enabled: pathField.text.trim().length > 0
                 onClicked: chooser.goToPath()
             }
-            VaultLibraryButton {
-                matte: true
-                text: qsTr("Drives")
+            NavigationButton {
+                objectName: "vaultFolderChooserDrives"
+                iconPath: "../assets/icons/lucide/folder-open.svg"
+                accessibleName: qsTr("Choose a drive")
                 onClicked: chooser.open("")
             }
         }
