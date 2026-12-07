@@ -110,5 +110,7 @@ jobs:
           path: |
             ${{ runner.temp }}/colosseum-upgrade/*.log
             ${{ runner.temp }}/colosseum-upgrade/upgrade-receipt.json
+            ${{ runner.temp }}/colosseum-upgrade/windows-packaged-qml.json
+            ${{ runner.temp }}/colosseum-upgrade/windows-vault-import.json
             ${{ runner.temp }}/colosseum-upgrade/vinyl-playback-receipt.json
             ${{ runner.temp }}/colosseum-upgrade/vinyl-essentials.png

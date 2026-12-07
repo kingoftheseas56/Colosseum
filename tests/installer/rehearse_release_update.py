@@ -502,6 +502,51 @@ def verify_windows_book_and_vault_qml(executable, stage):
     }, indent=2) + '\n')
 
 
+def exercise_windows_vault(app, stage):
+    """Add and rescan a fixture folder through the installed Vault UI."""
+    fixture_root = Path(__file__).resolve().parents[1] / 'fixtures'
+    source = stage / 'Vault Test Library'
+    source.mkdir()
+    shutil.copyfile(fixture_root / 'vault/real/tiny-book.epub', source / 'Test Book.epub')
+
+    def click(name):
+        wait_for(app.call, name, ready_to_click)
+        app.call('ui-click', {'target': name})
+
+    def import_state(count):
+        wait_for(app.call, 'vaultImportHeading', lambda value: value.get('visible') is True)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            state = app.call('qml-get', {'object': 'vaultFolderImport',
+                                         'props': ['folder', 'fileCount', 'scanning', 'outcome']})['props']
+            need(state['outcome'] not in ('failed', 'cancelled'), f'Vault scan failed: {state}')
+            if not state['scanning'] and state['fileCount'] == count:
+                need(Path(state['folder']).resolve() == source.resolve(), f'Vault selected the wrong folder: {state}')
+                return state
+            time.sleep(0.25)
+        raise RuntimeError(f'Vault import did not reach {count} files: {state}')
+
+    app.call('ui-keypress', {'key': 'Escape'})
+    click('taskbarVaultDoor')
+    click('vaultSidebarAddFolder')
+    field = 'vaultFolderChooserPath'
+    wait_for(app.call, field, ready_to_click)
+    app.call('ui-click', {'target': field})
+    app.call('ui-keypress', {'key': 'Ctrl+A'})
+    app.call('ui-text-input', {'target': field, 'text': source.as_posix()})
+    click('vaultAddThisFolder')
+    click('vaultConfirmFolderSelection')
+    imported = import_state(1)
+    shutil.copyfile(fixture_root / 'tankoban/tiny-volume.cbz', source / 'Test Comic.cbz')
+    click('vaultsourcesTile')
+    click('vaultSourcesRescan')
+    click('vaultSourcesClose')
+    rescanned = import_state(2)
+    (stage / 'windows-vault-import.json').write_text(json.dumps({
+        'status': 'PASS', 'added': imported, 'rescanned': rescanned,
+    }, indent=2) + '\n')
+
+
 def exercise(stage, kind):
     if kind == 'android':
         from rehearse_android_upgrade import exercise_android
@@ -594,6 +639,7 @@ def exercise(stage, kind):
             (stage / 'vinyl-playback-receipt.json').write_text(json.dumps(vinyl, indent=2) + '\n')
             app.quit(process, executable)
         else:
+            exercise_windows_vault(app, stage)
             app.call('ui-keypress', {'key': 'Ctrl+Q'})
     finally:
         if process.poll() is None:
