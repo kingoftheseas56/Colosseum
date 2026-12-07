@@ -14,6 +14,7 @@ Column {
     spacing: 12
     height: implicitHeight
     Theme { id: theme }
+    readonly property bool narrowPortrait: !!(prompt.Window.window && prompt.Window.window.narrowPortrait === true)
 
     Text {
         objectName: prompt.namePrefix + "EmptyText"
@@ -30,8 +31,9 @@ Column {
         objectName: prompt.namePrefix + "ExtensionsRoute"
         visible: prompt.actionVisible
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.max(112, label.implicitWidth + 32)
-        height: prompt.phoneLayout ? 48 : 44
+        readonly property real naturalWidth: Math.max(112, label.implicitWidth + 32)
+        width: prompt.narrowPortrait ? Math.min(prompt.width, naturalWidth) : naturalWidth
+        height: prompt.narrowPortrait ? Math.max(48, label.height + 16) : prompt.phoneLayout ? 48 : 44
         radius: height / 2
         color: keyboard.interactionActive ? theme.glassHi : "transparent"
         border.width: 1
@@ -40,6 +42,9 @@ Column {
             id: label
             objectName: prompt.namePrefix + "ExtensionsLabel"
             anchors.centerIn: parent
+            width: prompt.narrowPortrait ? Math.max(0, action.width - 32) : implicitWidth
+            wrapMode: prompt.narrowPortrait ? Text.Wrap : Text.NoWrap
+            horizontalAlignment: Text.AlignHCenter
             text: prompt.actionLabel || (prompt.androidHost ? qsTr("Extensions") : qsTr("Find sources by adding extensions"))
             color: theme.gold
             font.family: theme.ui

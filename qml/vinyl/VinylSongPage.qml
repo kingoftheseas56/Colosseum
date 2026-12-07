@@ -6,6 +6,7 @@ Item {
     id: root
     objectName: "vinylSongPage"
     required property var pageData
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     property bool artistNavigationEnabled: false
     property string backLabel: "Back"
     property bool browseMode: false
@@ -63,7 +64,7 @@ Item {
     readonly property real readingHeight: Math.max(0, viewportHeight - readingTop - 8)
     readonly property real notesAreaX: stackedReaders ? width / 2 + sideGap / 2
         : (width + centerColumnWidth) / 2 + sideGap
-    readonly property real readerWidth: stackedReaders
+    readonly property real readerWidth: root.narrowPortrait ? Math.max(0, width - 2 * sideInset) : stackedReaders
         ? Math.max(0, (width - 2 * sideInset - sideGap) / 2)
         : Math.max(0, Math.min(380, (width - centerColumnWidth) / 2 - sideInset - sideGap))
     readonly property bool canSavePlayingSong: !!pageData
@@ -76,6 +77,8 @@ Item {
     readonly property bool canEnqueuePlayingSong: !!pageData
         && typeof pageData.enqueuePlayingSong === "function"
         && !!pageData.playingTrack && pageData.playingTrack.available !== false
+    readonly property bool annotationsShown: lyricsShown && !videoShown
+        && (pageData.activeNoteLine >= 0 || notesColumn.hasAutomaticNote)
     signal backRequested
     signal albumRequested
     // The album under the song: the edition itself, or the real album when the
@@ -382,17 +385,17 @@ Item {
             pageData: root.pageData
             showSourceCredit: false
             visible: root.lyricsShown && pageData.hasLyrics && !root.videoShown && width > 0
+                && (!root.narrowPortrait || !root.annotationsShown)
         }
         VinylNotesColumn {
             id: notesColumn
-            x: root.notesAreaX
+            x: root.narrowPortrait ? root.sideInset : root.notesAreaX
             y: root.readingTop - room.y
             width: root.readerWidth
             height: root.readingHeight
             pageData: root.pageData
             inlineAttribution: false
-            visible: root.lyricsShown && !root.videoShown
-                && (pageData.activeNoteLine >= 0 || notesColumn.hasAutomaticNote) && width > 0
+            visible: root.annotationsShown && width > 0
         }
     }
     states: State {

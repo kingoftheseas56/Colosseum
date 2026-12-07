@@ -60,6 +60,7 @@ Item {
     signal syncCenterRequested()
 
     Theme { id: theme }
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
 
     function takeKeyboardFocus() {
         Qt.callLater(function() {
@@ -820,9 +821,11 @@ Item {
                 width: statsScroll.width - root.pageInset * 2
                 spacing: 20
 
-                RowLayout {
+                GridLayout {
+                    columns: root.narrowPortrait ? 1 : 3
                     width: parent.width
-                    spacing: 12
+                    columnSpacing: 12
+                    rowSpacing: 12
                     Column {
                         Layout.fillWidth: true
                         spacing: 4
@@ -841,6 +844,7 @@ Item {
                     }
                     HouseCombo {
                         id: statsWorldFilter
+                        Layout.fillWidth: root.narrowPortrait
                         objectName: "statsWorldFilter"
                         model: [
                             { value: "all", label: "All worlds" },
@@ -855,6 +859,7 @@ Item {
                     }
                     HouseCombo {
                         id: statsCategoryFilter
+                        Layout.fillWidth: root.narrowPortrait
                         objectName: "statsCategoryFilter"
                         implicitWidth: 184
                         model: [

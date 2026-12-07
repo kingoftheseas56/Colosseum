@@ -15,6 +15,7 @@ Flickable {
     property bool shuffleEnabled: true
     property bool saveEnabled: true
     property bool scrollbarVisible: true
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     readonly property int trackCount: pageData.tracks.length
     readonly property var sourceAlbum: pageData && pageData.shownEdition
         ? pageData.shownEdition.sourceAlbum : null
@@ -33,7 +34,7 @@ Flickable {
     readonly property string shownEditionId: pageData.shownEditionId
     readonly property bool discSwitchVisible: pageData.shownEdition.discs.length > 1
     readonly property string currentSectionKey: sidebar.currentIndex >= 0 ? sidebar.visibleRows[sidebar.currentIndex].key : ""
-    readonly property real inset: Math.max(54, (width - 1280) / 2)
+    readonly property real inset: root.narrowPortrait ? 18 : Math.max(54, (width - 1280) / 2)
     readonly property real usable: width - 2 * inset
     readonly property real albumMetadataHeight: albumTitle.height + albumArtist.height
         + albumFacts.height + albumActionsRow.height + albumInfoColumn.spacing * 4
@@ -200,14 +201,15 @@ Flickable {
         visible: !root.opening
         x: root.inset
         width: root.usable
-        height: Math.max(root.height, root.titleBarHeight + Math.max(trackList.height + 30, albumInfoColumn.height + 48))
+        height: Math.max(root.height, root.narrowPortrait ? trackList.y + trackList.height + 6
+            : root.titleBarHeight + Math.max(trackList.height + 30, albumInfoColumn.height + 48))
         Column {
             id: albumInfoColumn
-            y: root.albumDetailsFit
+            y: !root.narrowPortrait && root.albumDetailsFit
                 ? Math.min(Math.max(root.heroContentTop, root.contentY + root.heroContentTop),
                            Math.max(root.heroContentTop, hero.height - height - 20))
                 : root.heroContentTop
-            width: root.usable * 0.4
+            width: root.narrowPortrait ? root.usable : root.usable * 0.4
             spacing: 14
             RoundedPosterImage {
                 objectName: "vinylAlbumCover"
@@ -291,13 +293,13 @@ Flickable {
                     font.pixelSize: 17
                 }
             }
-            Item {
+            Flow {
                 id: albumActionsRow
                 objectName: "vinylAlbumActions"
-                width: parent.width
-                height: Math.max(playAlbum.height, collectionsAction.height, moreActions.height)
-                readonly property int spacing: 8
-                readonly property bool condensedPlay: width < playIcon.implicitWidth + playContent.spacing + playCaption.implicitWidth + 24
+                width: root.narrowPortrait ? parent.width : undefined
+                spacing: 8
+                readonly property bool condensedPlay: !root.narrowPortrait && albumInfoColumn.width
+                    < playIcon.implicitWidth + playContent.spacing + playCaption.implicitWidth + 24
                     + collectionsAction.labeledWidth + moreActions.width + 2 * spacing
 
                 AlbumButton {
@@ -338,10 +340,9 @@ Flickable {
                 CollectionsUi.AddToCollectionsButton {
                     id: collectionsAction
                     objectName: "vinylAlbumAddToCollections"
-                    x: playAlbum.width + albumActionsRow.spacing
                     width: implicitWidth
                     height: playAlbum.height
-                    iconOnly: albumActionsRow.width < 42 + collectionsAction.labeledWidth
+                    iconOnly: !root.narrowPortrait && albumInfoColumn.width < 42 + collectionsAction.labeledWidth
                         + moreActions.width + 2 * albumActionsRow.spacing
                     reference: CollectionsReferences.album(root.pageData)
                     pointerFocusReturnItem: root
@@ -349,7 +350,6 @@ Flickable {
                 AlbumButton {
                     id: moreActions
                     objectName: "vinylAlbumMore"
-                    x: collectionsAction.x + collectionsAction.width + albumActionsRow.spacing
                     width: height
                     accessibleName: qsTr("More album actions")
                     onTriggered: albumMenu.popup(moreActions, 0, moreActions.height + 6)
@@ -416,12 +416,13 @@ Flickable {
         }
         Column {
             id: trackList
-            x: root.usable * 0.46
-            y: root.heroContentTop
-            width: root.usable * 0.54
-            Row {
+            x: root.narrowPortrait ? 0 : root.usable * 0.46
+            y: root.narrowPortrait ? albumInfoColumn.y + albumInfoColumn.height + 22 : root.heroContentTop
+            width: root.narrowPortrait ? root.usable : root.usable * 0.54
+            Flow {
+                width: root.narrowPortrait ? trackList.width : undefined
                 visible: root.discSwitchVisible
-                height: visible ? 42 : 0
+                height: visible ? (root.narrowPortrait ? implicitHeight + 12 : 42) : 0
                 spacing: 14
                 Repeater {
                     model: root.pageData.shownEdition.discs.length

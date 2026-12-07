@@ -75,8 +75,9 @@ Item {
         || !!(detail.Window.window && detail.Window.window.phonePreviewActive === true)
     property real safeAreaLeft: detail.SafeArea.margins.left
     property real safeAreaRight: detail.SafeArea.margins.right
-    readonly property real outerLeftInset: Math.max(layout.outerPageMargin, detail.safeAreaLeft)
-    readonly property real outerRightInset: Math.max(layout.outerPageMargin, detail.safeAreaRight)
+    readonly property bool narrowPortrait: !!(detail.Window.window && detail.Window.window.narrowPortrait === true)
+    readonly property real outerLeftInset: Math.max(narrowPortrait ? 18 : layout.outerPageMargin, safeAreaLeft)
+    readonly property real outerRightInset: Math.max(narrowPortrait ? 18 : layout.outerPageMargin, safeAreaRight)
     AdaptiveLayout {
         id: layout
         androidHost: detail.androidHost
@@ -1071,19 +1072,23 @@ Item {
             objectName: "biblioBookBody"
             x: detail.outerLeftInset
             width: detail.width - detail.outerLeftInset - detail.outerRightInset
-            implicitHeight: Math.max(coverCol.implicitHeight, textCol.implicitHeight) + 36
+            implicitHeight: (detail.narrowPortrait ? textCol.y + textCol.implicitHeight
+                : Math.max(coverCol.implicitHeight, textCol.implicitHeight)) + 36
 
             // ── cover column ──
             Column {
                 id: coverCol
-                width: layout.bookCoverColumnWidth
+                x: detail.narrowPortrait ? (body.width - width) / 2 : 0
+                width: detail.narrowPortrait ? Math.min(body.width, layout.bookCoverColumnWidth)
+                    : layout.bookCoverColumnWidth
                 topPadding: layout.bookCoverTopPadding
                 spacing: layout.bookCoverGap
 
                 // the book as a physical object: soft shadow + cover + spine + page edge
                 Item {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    height: layout.bookCoverHeight(page.height)
+                    height: detail.narrowPortrait ? Math.min(layout.bookCoverHeight(page.height), coverCol.width * 1.5)
+                        : layout.bookCoverHeight(page.height)
                     width: height * 2 / 3
 
                     Rectangle {                       // page edge (right)
@@ -1185,12 +1190,16 @@ Item {
             // ── text column ──
             Column {
                 id: textCol
-                anchors.left: coverCol.right; anchors.leftMargin: layout.bookColumnGap
+                anchors.left: detail.narrowPortrait ? body.left : coverCol.right
+                anchors.leftMargin: detail.narrowPortrait ? 0 : layout.bookColumnGap
                 anchors.right: parent.right
+                y: detail.narrowPortrait ? coverCol.height + 22 : 0
                 topPadding: 18
                 spacing: 0
 
                 Text {                                // eyebrow
+                    width: detail.narrowPortrait ? parent.width : implicitWidth
+                    wrapMode: detail.narrowPortrait ? Text.Wrap : Text.NoWrap
                     text: detail.bookGenreLine.toUpperCase()
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
                     font.weight: Font.DemiBold; font.letterSpacing: 1.8

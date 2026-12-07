@@ -13,6 +13,7 @@ import "WallpaperApi.js" as Wallpapers
 
 Item {
     id: root
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     // Presentation-independent input metrics (PF-01): 48 on Android hosts, 0 on desktop.
     AdaptiveLayout {
         id: inputMetrics
@@ -757,8 +758,8 @@ Item {
 
         Column {
             id: col
-            x: theme.margin
-            width: root.width - theme.margin * 2
+            x: root.narrowPortrait ? 18 : theme.margin
+            width: root.width - x * 2
             topPadding: root.phoneNarrow ? 58 : 14
             spacing: 0
 
@@ -960,8 +961,14 @@ Item {
 
                                 // ---- group header ----
                                 Item {
+                                    id: groupHeader
                                     width: parent.width
-                                    height: 76
+                                    readonly property real captionInset: grp.modelData.single ? 16 : 34
+                                    height: root.narrowPortrait
+                                        ? Math.max(76, (actsRow.height > 0 ? actsRow.y + actsRow.height : metadataBottom) + 12)
+                                        : 76
+                                    readonly property real metadataBottom: numsT.visible ? numsT.y + numsT.height
+                                        : groupCaption.y + groupCaption.height
 
                                     Rectangle { // hairline between groups
                                         visible: grp.index > 0
@@ -980,15 +987,20 @@ Item {
                                     }
                                     Text { // chevron (fold handle) — multi-row groups only
                                         visible: !grp.modelData.single
-                                        x: 26; anchors.verticalCenter: parent.verticalCenter
+                                        x: root.narrowPortrait ? 12 : 26
+                                        anchors.verticalCenter: root.narrowPortrait ? groupCaption.verticalCenter : parent.verticalCenter
                                         text: "›"; color: theme.inkDimmer; font.pixelSize: 18
                                         rotation: grp.open ? 90 : 0
                                         Behavior on rotation { NumberAnimation { duration: 120 } }
                                     }
                                     Column {
-                                        anchors.left: parent.left; anchors.leftMargin: 52
-                                        anchors.right: numsT.left; anchors.rightMargin: 16
-                                        anchors.verticalCenter: parent.verticalCenter
+                                        id: groupCaption
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: root.narrowPortrait ? groupHeader.captionInset : 52
+                                        anchors.right: root.narrowPortrait ? parent.right : numsT.left
+                                        anchors.rightMargin: 16
+                                        anchors.verticalCenter: root.narrowPortrait ? undefined : parent.verticalCenter
+                                        y: root.narrowPortrait ? 12 : 0
                                         spacing: 4
                                         Text {
                                             width: parent.width
@@ -996,7 +1008,8 @@ Item {
                                             text: grp.modelData.title
                                             color: theme.ink; font.family: theme.ui
                                             font.pixelSize: 15; font.weight: Font.DemiBold
-                                            elide: Text.ElideRight
+                                            wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+                                            elide: root.narrowPortrait ? Text.ElideNone : Text.ElideRight
                                         }
                                         Text {
                                             width: parent.width
@@ -1044,14 +1057,21 @@ Item {
                                                     : wn + " · season checkout · " + grp.modelData.count + " episodes";
                                             }
                                             color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
-                                            elide: Text.ElideRight
+                                            wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+                                            elide: root.narrowPortrait ? Text.ElideNone : Text.ElideRight
                                         }
                                     }
                                     Text {
                                         id: numsT
-                                        anchors.right: actsRow.left; anchors.rightMargin: 24
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        horizontalAlignment: Text.AlignRight
+                                        anchors.left: root.narrowPortrait ? parent.left : undefined
+                                        anchors.leftMargin: groupHeader.captionInset
+                                        anchors.right: root.narrowPortrait ? parent.right : actsRow.left
+                                        anchors.rightMargin: root.narrowPortrait ? 16 : 24
+                                        anchors.verticalCenter: root.narrowPortrait ? undefined : parent.verticalCenter
+                                        y: root.narrowPortrait ? groupCaption.y + groupCaption.height + 4 : 0
+                                        visible: !root.narrowPortrait || text.length > 0
+                                        wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+                                        horizontalAlignment: root.narrowPortrait ? Text.AlignLeft : Text.AlignRight
                                         textFormat: Text.StyledText
                                         text: {
                                             var parts = [];
@@ -1071,11 +1091,15 @@ Item {
                                         }
                                         color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12
                                     }
-                                    Row {
+                                    Flow {
                                         id: actsRow
-                                        anchors.right: parent.right; anchors.rightMargin: 26
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 20
+                                        anchors.left: root.narrowPortrait ? parent.left : undefined
+                                        anchors.leftMargin: groupHeader.captionInset
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: root.narrowPortrait ? 16 : 26
+                                        anchors.verticalCenter: root.narrowPortrait ? undefined : parent.verticalCenter
+                                        y: root.narrowPortrait ? groupHeader.metadataBottom + 6 : 0
+                                        spacing: root.narrowPortrait ? 12 : 20
                                         Text {
                                             // Android touch host: glyph unchanged, hit host >= 48 (desktop: implicit size).
                                             width: Math.max(implicitWidth, root.actionTargetSize); height: Math.max(implicitHeight, root.actionTargetSize)

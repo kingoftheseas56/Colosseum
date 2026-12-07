@@ -17,6 +17,7 @@ import "TankobanLibraryApi.js" as Api
 
 Item {
     id: root
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     AdaptiveLayout {
         id: adaptive
         androidHost: Qt.platform.os === "android" || !!(root.Window.window && root.Window.window.androidHost === true)
@@ -182,16 +183,19 @@ Item {
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
         readonly property bool wrapped: adaptive.androidHost
             && width < searchField.width + filterRow.implicitWidth + sortRow.implicitWidth + 2 * adaptive.libraryToolsGap
-        height: wrapped ? searchField.height + sortRow.implicitHeight + adaptive.libraryToolsGap : 44
-        anchors.leftMargin: Math.max(48, theme.margin); anchors.rightMargin: Math.max(38, theme.margin - 10)
+        height: root.narrowPortrait ? sortRow.y + sortRow.height
+            : wrapped ? searchField.height + sortRow.implicitHeight + adaptive.libraryToolsGap : 44
+        anchors.leftMargin: root.narrowPortrait ? 18 : Math.max(48, theme.margin)
+        anchors.rightMargin: root.narrowPortrait ? 18 : Math.max(38, theme.margin - 10)
         anchors.topMargin: 8
 
         // search field (mirrors LibraryPage.qml's searchField shape)
         TextField {
             id: searchField
             anchors.left: parent.left
-            y: toolbar.wrapped ? 0 : (toolbar.height - height) / 2
-            width: 220; height: 38; leftPadding: 16; rightPadding: 16
+            y: root.narrowPortrait || toolbar.wrapped ? 0 : (toolbar.height - height) / 2
+            width: root.narrowPortrait ? toolbar.width : 220
+            height: 38; leftPadding: 16; rightPadding: 16
             placeholderText: "Search your library"; placeholderTextColor: theme.inkDimmer
             color: theme.ink; selectionColor: theme.gold; selectedTextColor: "#111111"
             font.family: theme.ui; font.pixelSize: 14
@@ -204,11 +208,14 @@ Item {
         }
 
         // 3 filter pills: All / In Progress / Downloaded
-        Row {
+        Flow {
             id: filterRow
-            x: toolbar.wrapped ? searchField.x + searchField.width + adaptive.libraryToolsGap
+            width: root.narrowPortrait ? toolbar.width : undefined
+            x: root.narrowPortrait ? 0
+                : toolbar.wrapped ? searchField.x + searchField.width + adaptive.libraryToolsGap
                                : (toolbar.width - width) / 2
-            anchors.verticalCenter: toolbar.wrapped ? searchField.verticalCenter : parent.verticalCenter
+            y: root.narrowPortrait ? searchField.y + searchField.height + adaptive.libraryToolsGap
+                : ((toolbar.wrapped ? searchField.height : toolbar.height) - height) / 2
             spacing: 8
             Repeater {
                 model: [
@@ -225,10 +232,12 @@ Item {
         }
 
         // 3 sort pills: Last Read / Recently Added / A-Z
-        Row {
+        Flow {
             id: sortRow
+            width: root.narrowPortrait ? toolbar.width : undefined
             anchors.right: parent.right
-            y: toolbar.wrapped ? searchField.y + searchField.height + adaptive.libraryToolsGap
+            y: root.narrowPortrait ? filterRow.y + filterRow.height + adaptive.libraryToolsGap
+                : toolbar.wrapped ? searchField.y + searchField.height + adaptive.libraryToolsGap
                                : (toolbar.height - height) / 2
             spacing: 8
             Repeater {
