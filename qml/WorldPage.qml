@@ -155,6 +155,7 @@ Item {
     }
     // Host/layout seam shared by Tankoban, Biblio and Theatre. Writable for desktop viewport tests.
     property bool androidHost: Qt.platform.os === "android"
+        || !!(world.Window.window && world.Window.window.phonePreviewActive === true)
     AdaptiveLayout {
         id: adaptive
         viewportWidth: world.width

@@ -117,7 +117,8 @@ Item {
 
     Settings {
         id: playerSettings
-        location: Qt.resolvedUrl("../player.ini")
+        location: root.Window.window && root.Window.window.phonePreviewActive === true
+            ? root.Window.window.phonePreviewSettingsRoot + "player.ini" : Qt.resolvedUrl("../player.ini")
         category: "transport"
         property int seekStepSeconds: 10
         property bool showSkipButton: true

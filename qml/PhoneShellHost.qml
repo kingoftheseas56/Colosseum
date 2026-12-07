@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Window
 import QtCore
+import "PhonePreview.js" as PhonePreview
 
 Item {
     id: host
@@ -36,13 +37,18 @@ Item {
     // Developer switch: `--phone-shell` (or `--phone-shell=360x700`) simulates an Android
     // host in a plain desktop window. The shared presentation policy still selects the layout;
     // Android readers, playback and IME behaviour require a real device.
+    property var launchArguments: Qt.application.arguments
+    readonly property var preview: PhonePreview.parse(launchArguments, Qt.platform.os)
+    readonly property bool nativeAndroid: Qt.platform.os === "android"
     readonly property string phoneShellArg: {
-        var args = Qt.application.arguments
+        var args = host.launchArguments
         for (var i = 2; i < args.length; ++i)
             if (String(args[i]).indexOf("--phone-shell") === 0) return String(args[i])
         return ""
     }
-    property bool androidHost: Qt.platform.os === "android" || phoneShellArg.length > 0
+    // Existing shared callers use androidHost for Android composition/touch metrics.
+    // Keep nativeAndroid separate for any path that actually requires Android.
+    property bool androidHost: nativeAndroid || preview.enabled || phoneShellArg.length > 0
     readonly property alias desktopPresentation: adaptive.desktopPresentation
     readonly property bool phonePresentation: host.androidHost && !host.desktopPresentation
     AdaptiveLayout {
@@ -126,6 +132,9 @@ Item {
         case "account":    host.accountFlyout.toggleAt(host.window.width - 16, 76); return
         }
     }
+    function openPreviewStartPage() {
+        return PhonePreview.openStartPage(host.window, host.preview.startPage)
+    }
     function enterAndroidStartWorld() {
         if (!host.phonePresentation || host.worldStack.current !== "") return
         if (typeof DevOpenWorld !== "undefined" && ["home", "universes"].includes(String(DevOpenWorld).toLowerCase())) return
@@ -140,6 +149,13 @@ Item {
         if (host.androidHost) androidShellSettings.lastWorld = medium
     }
     function initializeWindow(windowModeObj) {
+        if (host.preview.enabled) {
+            host.window.flags = Qt.Window
+            host.window.width = host.preview.width
+            host.window.height = host.preview.height
+            host.window.showNormal()
+            return true
+        }
         if (host.phoneShellArg.length > 0) {
             var phoneSize = host.phoneShellArg.split("=")[1] || "412x700"
             host.window.flags = Qt.Window
@@ -159,7 +175,7 @@ Item {
     // fixture without that native bridge, preventing a parallel Shortcut delivery.
     Shortcut {
         sequence: "Back"
-        enabled: host.androidHost && !(typeof PlatformRuntime !== "undefined"
+        enabled: host.androidHost && !host.preview.enabled && !(typeof PlatformRuntime !== "undefined"
                                       && PlatformRuntime && PlatformRuntime.systemBackAvailable === true)
         onActivated: host.escapeCommand.invoke("androidBack")
     }
@@ -170,7 +186,7 @@ Item {
     Connections {
         target: host.window
         function onClosing(close) {
-            if (Qt.platform.os !== "android") return
+            if (!host.nativeAndroid) return
             close.accepted = false
             host.escapeCommand.invoke("androidClose")
         }

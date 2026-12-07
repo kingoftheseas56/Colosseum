@@ -145,9 +145,9 @@ Window {
                 state: target && target.paused ? "paused" : "playing" })
         }
     }
-    readonly property QtObject dockScreenshot: typeof DockScreenshot !== "undefined" ? DockScreenshot : null
+    readonly property QtObject dockScreenshot: !win.phonePreviewActive && typeof DockScreenshot !== "undefined" ? DockScreenshot : null
     readonly property QtObject dockVideoRecorder: typeof DockVideoRecorder !== "undefined" ? DockVideoRecorder : null
-    readonly property bool feriaComingSoon: typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled
+    readonly property bool feriaComingSoon: !win.feriaAvailable || typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled
     property bool feriaRuntimeReady: false
     readonly property alias televisionMode: phoneShell.televisionMode
     property var vinylWorld: null
@@ -167,7 +167,7 @@ Window {
         win.syncVinylVideoWindowMode()
     }
     function syncVinylVideoWindowMode() {
-        if (typeof WindowMode === "undefined" || fullscreenTransition.transitioning) return
+        if (win.phonePreviewActive || typeof WindowMode === "undefined" || fullscreenTransition.transitioning) return
         var wanted = vinylVideoFullscreen ? false : vinylVideoReturnWindowed
         if (wanted === null) return
         if (WindowMode.shellWindowed !== wanted) {
@@ -383,7 +383,7 @@ Window {
     // Feria is desktop-only (its deck rides QtWebEngine, which Android does not ship).
     // Every Feria surface below is a string-source Loader gated on this flag, so nothing
     // under qml/feria/ is parsed on Android.
-    readonly property bool feriaAvailable: Qt.platform.os !== "android"
+    readonly property bool feriaAvailable: !phoneShell.nativeAndroid && !win.phonePreviewActive
     readonly property bool worldWarmerEnabled: (typeof DevWorldWarmer !== "undefined") && DevWorldWarmer
     property var pendingIdentityRoute: null
     // The Biblio detail layer is owned by this shell. Keep one route-local
@@ -407,6 +407,10 @@ Window {
     property string wallpaperSource: win.defaultWallpaperSource
     onDefaultWallpaperSourceChanged: Qt.callLater(win.refreshWallpaper)
     property alias androidHost: phoneShell.androidHost
+    readonly property bool phonePreviewActive: phoneShell.preview.enabled
+    // Three older settings files otherwise write beside qml/ regardless of the AppData tag.
+    readonly property string phonePreviewSettingsRoot: phonePreviewActive
+        ? String(StandardPaths.writableLocation(StandardPaths.AppDataLocation)) + "/" : ""
     readonly property real browseBottomInset: win.androidHost ? phoneShell.contentBottomInset : 0
     AdaptiveLayout {
         id: presentationPolicy
@@ -720,14 +724,14 @@ Window {
     // selects them: [views] rebuiltTitlePages=true.
     Settings {
         id: viewSettings
-        location: Qt.resolvedUrl("../views.ini")
+        location: win.phonePreviewActive ? win.phonePreviewSettingsRoot + "views.ini" : Qt.resolvedUrl("../views.ini")
         category: "views"
         property bool rebuiltTitlePages: false
     }
 
     Settings {
         id: wallpaperSettings
-        location: Qt.resolvedUrl("../wallpapers.ini")
+        location: win.phonePreviewActive ? win.phonePreviewSettingsRoot + "wallpapers.ini" : Qt.resolvedUrl("../wallpapers.ini")
         category: "wallpapers"
         property string homePick: ""
         property string tankobanPick: ""
@@ -1564,7 +1568,7 @@ Window {
     readonly property var shellInputMethod: Qt.inputMethod
     function handleEscape() {
         var keyboard = win.shellInputMethod
-        if (win.androidHost && keyboard.visible) {
+        if (win.androidHost && !win.phonePreviewActive && keyboard.visible) {
             keyboard.hide()
             return
         }
@@ -1576,7 +1580,7 @@ Window {
         var action = ShellBackPolicy.actionFor(win.shellEscapeState())
         if (["continueSeeAll", "world", "homeTop"].includes(action) && win.cancelPendingVinylContinueOpen())
             return
-        if (win.androidHost) {
+        if (win.androidHost && !win.phonePreviewActive) {
             if (action === "consume" && !fullscreenTransition.transitioning && !boot.visible
                     && accountHost.requestNuvioSignInBack())
                 return
@@ -1826,7 +1830,7 @@ Window {
     // Topbar fullscreen toggle — the same shell flip as the F11 developer door
     // (WindowModeStore stays the single native authority for the mode).
     function toggleFullscreenShell() {
-        if (typeof WindowMode !== "undefined" && !fullscreenTransition.transitioning)
+        if (!win.phonePreviewActive && typeof WindowMode !== "undefined" && !fullscreenTransition.transitioning)
             fullscreenTransition.begin()
     }
 
@@ -3764,7 +3768,7 @@ Window {
     }
     function closeFeedback() {
         if (feedbackLayer.requestForm && feedbackLayer.item && feedbackLayer.item.sending) return
-        if (win.androidHost && win.shellInputMethod.visible) win.shellInputMethod.hide()
+        if (win.androidHost && !win.phonePreviewActive && win.shellInputMethod.visible) win.shellInputMethod.hide()
         feedbackLayer.active = false
         feedbackLayer.backdrop = null
         const invoker = win.feedbackInvoker
@@ -5732,7 +5736,7 @@ Window {
         id: androidInitialSurfaceReadiness
         interval: 100
         repeat: true
-        running: win.androidHost && !win.androidHomeReadyReported && !win.androidWorldReadyReported
+        running: win.androidHost && !win.phonePreviewActive && !win.androidHomeReadyReported && !win.androidWorldReadyReported
         onTriggered: {
             if (win.androidHomeReadyReported || win.androidWorldReadyReported) return
             if (!win.visible || boot.visible) return
@@ -5837,7 +5841,7 @@ Window {
                     visible: worldLoader.mode === "Vinyl"
                         ? (win.hasPendingVinylResume() || win.hasPendingUniverseVinyl()
                             || (!worldLoader.continuousVinylLoading && worldLoader.status !== Loader.Ready))
-                        : (Qt.platform.os === "android" && worldLoader.status !== Loader.Ready)
+                        : ((phoneShell.nativeAndroid || win.phonePreviewActive) && worldLoader.status !== Loader.Ready)
                     text: {
                         if (worldLoader.mode === "Vinyl" && win.hasPendingVinylResume()) {
                             const title = win.pendingVinylResume.entry && win.pendingVinylResume.entry.title
@@ -7053,7 +7057,7 @@ Window {
             item.reducedMotion = Qt.binding(function() { return win.reducedMotion })
             item.backRequested.connect(win.closeVaultPage)
             item.addFolderRequested.connect(function() {
-                if (win.androidHost) item.beginAndroidAddFolder()
+                if (phoneShell.nativeAndroid || (win.androidHost && !win.phonePreviewActive)) item.beginAndroidAddFolder()
                 else item.desktopChoosing = true
             })
             item.folderChosen.connect(path => { vaultState.lastAddedFolder = path })
@@ -7840,7 +7844,7 @@ Window {
                                             : qsTr("Could not save screenshot"), false)
             }
         }
-        recorderAvailable: !win.runtimeMarketingCapture && win.dockVideoRecorder !== null
+        recorderAvailable: !win.phonePreviewActive && !win.runtimeMarketingCapture && win.dockVideoRecorder !== null
             && (win.dockVideoRecorder.showOnDock || win.dockVideoRecorder.busy)
         recorderRecording: win.dockVideoRecorder !== null && win.dockVideoRecorder.recording
         recorderBusy: win.dockVideoRecorder !== null && win.dockVideoRecorder.busy
@@ -8282,6 +8286,7 @@ Window {
     // ---- OS-style boot loader: prefetch covers, then fade away to reveal the shell with art warm ----
     BootSplash {
         id: boot
+        skipWarmup: win.phonePreviewActive
         prefetchEnabled: BootSplashPrefetchEnabled
         includeVinyl: win.vinylEnabled
         reducedMotion: win.reducedMotion
@@ -8291,7 +8296,10 @@ Window {
         objectName: "bootSplash"
         anchors.fill: parent
         z: 1000
-        onFinished: { phoneShell.enterAndroidStartWorld(); bootFade.start() }
+        onFinished: {
+            if (!phoneShell.openPreviewStartPage()) phoneShell.enterAndroidStartWorld()
+            bootFade.start()
+        }
         NumberAnimation { id: bootFade; target: boot; property: "opacity"; to: 0
             duration: win.reducedMotion ? 0 : 400
             onFinished: boot.visible = false }

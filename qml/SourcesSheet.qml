@@ -94,7 +94,8 @@ Item {
     Settings {
         id: smartPlaySettings
         objectName: "smartPlaySettings"
-        location: Qt.resolvedUrl("../player.ini")
+        location: sheet.Window.window && sheet.Window.window.phonePreviewActive === true
+            ? sheet.Window.window.phonePreviewSettingsRoot + "player.ini" : Qt.resolvedUrl("../player.ini")
         category: "transport"
     }
     property string smartPlayQuality: "1080p"

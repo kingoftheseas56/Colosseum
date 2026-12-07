@@ -72,6 +72,7 @@ Item {
     }
     property Item backdrop
     property bool androidHost: Qt.platform.os === "android"
+        || !!(detail.Window.window && detail.Window.window.phonePreviewActive === true)
     property real safeAreaLeft: detail.SafeArea.margins.left
     property real safeAreaRight: detail.SafeArea.margins.right
     readonly property real outerLeftInset: Math.max(layout.outerPageMargin, detail.safeAreaLeft)

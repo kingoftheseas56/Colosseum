@@ -1,9 +1,11 @@
 // The house window verbs for full-page overlays that cover the shared TopBar.
 import QtQuick
+import QtQuick.Window
 
 Row {
     id: controls
     property bool androidHost: Qt.platform.os === "android"
+        || !!(controls.Window.window && controls.Window.window.phonePreviewActive === true)
     property string objectPrefix: "houseWindow"
     property url quitIcon: Qt.resolvedUrl("../assets/icons/power.svg")
     readonly property bool shellWindowed: typeof WindowMode !== "undefined" && WindowMode.shellWindowed

@@ -393,6 +393,7 @@ Item {
                 }
                 Pill {
                     label: "Feria"
+                    visible: !(bar.Window.window && bar.Window.window.phonePreviewActive === true)
                     comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
                 }
             }

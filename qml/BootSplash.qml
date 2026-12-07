@@ -16,6 +16,7 @@ Rectangle {
     property int done: 0
     property bool prefetchStarted: false
     property bool completed: false
+    property bool skipWarmup: false
     property bool prefetchEnabled: true
     property bool includeVinyl: false
     property bool reducedMotion: false
@@ -63,10 +64,15 @@ Rectangle {
             complete()
     }
 
-    Component.onCompleted: TheatreApi.loadTheatre(function(rows) {
-        apiTimeout.stop()
-        startPrefetch(TheatreApi.imageUrlsFromRows(rows))
-    })
+    Component.onCompleted: {
+        if (skipWarmup)
+            Qt.callLater(complete)
+        else
+            TheatreApi.loadTheatre(function(rows) {
+                apiTimeout.stop()
+                startPrefetch(TheatreApi.imageUrlsFromRows(rows))
+            })
+    }
 
     // hidden prefetchers — same sourceSize the tiles use, so the cached decode is reused 1:1
     Repeater {
@@ -87,7 +93,7 @@ Rectangle {
     }
 
     // If the live catalog stalls, still warm the static catalog and reveal the shell.
-    Timer { id: apiTimeout; interval: 4500; running: true; repeat: false; onTriggered: splash.startPrefetch([]) }
+    Timer { id: apiTimeout; interval: 4500; running: !splash.skipWarmup; repeat: false; onTriggered: splash.startPrefetch([]) }
 
     // hard timeout so boot always completes after the API/catalog prefetch starts
     Timer { id: timeout; interval: 9000; running: false; repeat: false; onTriggered: splash.complete() }

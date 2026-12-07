@@ -1,0 +1,238 @@
+import QtQuick
+import QtQuick.Window
+import QtTest
+import "../../qml" as App
+import "../../qml/PhonePreview.js" as PhonePreview
+
+TestCase {
+    id: suite
+    name: "PhonePreview"
+
+    Component {
+        id: fixture
+        Window {
+            id: host
+            width: 1024
+            height: 768
+            flags: Qt.Window | Qt.FramelessWindowHint
+            property alias shell: shell
+            readonly property alias androidHost: shell.androidHost
+            readonly property alias desktopPresentation: layout.desktopPresentation
+            readonly property alias narrowPortrait: layout.narrowPortrait
+            readonly property alias metrics: layout
+            readonly property bool phonePreviewActive: shell.preview.enabled
+            readonly property var worldDefinitions: []
+            readonly property real windowDpr: Screen.devicePixelRatio
+            property bool vinylEnabled: true
+            property string openedRoute: ""
+            function openWorld(name) { openedRoute = name }
+            function openVaultPage() { openedRoute = "vault" }
+            function openDownloadsPage() { openedRoute = "downloads" }
+            function openNamedCollectionsPage() { openedRoute = "collections" }
+            function openExtensionsPage() { openedRoute = "extensions" }
+            function openHistoryStatsPage() { openedRoute = "historyStats" }
+            function openSyncCenterPage() { openedRoute = "syncCenter" }
+            App.AdaptiveLayout {
+                id: layout
+                androidHost: host.androidHost
+                viewportWidth: host.width
+                viewportHeight: host.height
+            }
+            Item { id: dummy }
+            Flickable { id: dummyPage }
+            Loader { id: dummyLayer; active: false }
+            App.PhoneShellHost {
+                id: shell
+                window: host
+                worldStack: dummy
+                topbar: dummy
+                page: dummyPage
+                contentCol: dummy
+                downloadsLayer: dummyLayer
+                extensionsLayer: dummyLayer
+                historyStatsLayer: dummyLayer
+                syncCenterLayer: dummyLayer
+                stremioPanel: dummy
+                accountFlyout: dummy
+                wall: dummy
+                escapeCommand: QtObject {}
+            }
+        }
+    }
+
+    Component {
+        id: androidReference
+        App.AdaptiveLayout { androidHost: true }
+    }
+
+    Component {
+        id: worldMap
+        App.DockWorldMap {}
+    }
+
+    Component {
+        id: bootSplash
+        App.BootSplash { skipWarmup: true; visible: false }
+    }
+
+    function test_androidWorldMapDoors() {
+        const map = createTemporaryObject(worldMap, suite)
+        verify(map)
+        const vault = map.worlds.find(world => world.key === "vault")
+        const feria = map.worlds.find(world => world.key === "feria")
+        verify(vault && !vault.locked)
+        verify(feria && feria.locked)
+    }
+
+    function test_previewBootDoesNotWaitForCatalogue() {
+        const splash = createTemporaryObject(bootSplash, suite)
+        verify(splash)
+        tryCompare(splash, "completed", true, 500)
+        verify(!splash.prefetchStarted)
+    }
+
+    function test_parse_data() {
+        return [
+            { tag: "none", args: [], platform: "windows", orientation: "", width: 0, height: 0 },
+            { tag: "portrait", args: ["--phone-preview=portrait"], platform: "windows", orientation: "portrait", width: 390, height: 844 },
+            { tag: "landscape", args: ["--phone-preview=landscape"], platform: "windows", orientation: "landscape", width: 844, height: 390 },
+            { tag: "oneplus-portrait", args: ["--phone-size=413x924", "--phone-preview=portrait"], platform: "windows", orientation: "portrait", width: 413, height: 924 },
+            { tag: "oneplus-landscape", args: ["qml/Main.qml", "--phone-preview=landscape", "--phone-size=924x413"], platform: "windows", orientation: "landscape", width: 924, height: 413 },
+            { tag: "malformed-size", args: ["--phone-preview=portrait", "--phone-size=300x40px"], platform: "windows", orientation: "portrait", width: 390, height: 844 },
+            { tag: "oversize", args: ["--phone-preview=portrait", "--phone-size=300x65536"], platform: "windows", orientation: "portrait", width: 390, height: 844 },
+            { tag: "size-alone", args: ["--phone-size=413x924"], platform: "windows", orientation: "", width: 0, height: 0 },
+            { tag: "unknown-orientation", args: ["--phone-preview=auto"], platform: "windows", orientation: "", width: 0, height: 0 },
+            { tag: "android-ignores-preview", args: ["--phone-preview=portrait"], platform: "android", orientation: "", width: 0, height: 0 }
+        ]
+    }
+
+    function test_parse(data) {
+        const options = PhonePreview.parse(["colosseum.exe"].concat(data.args), data.platform)
+        compare(options.enabled, data.orientation !== "")
+        compare(options.orientation, data.orientation)
+        compare(options.width, data.width)
+        compare(options.height, data.height)
+    }
+
+    function test_startPage_data() {
+        return [
+            { tag: "home", route: "home", expected: "Home" },
+            { tag: "tankoban", route: "tankoban", expected: "Tankoban" },
+            { tag: "biblio", route: "Biblio", expected: "Biblio" },
+            { tag: "theatre", route: "THEATRE", expected: "Theatre" },
+            { tag: "universes", route: "universes", expected: "Universes" },
+            { tag: "vinyl", route: "vinyl", expected: "Vinyl" },
+            { tag: "vinyl-unavailable", route: "vinyl", vinylEnabled: false, expected: "" },
+            { tag: "vault", route: "vault", expected: "vault" },
+            { tag: "downloads", route: "downloads", expected: "downloads" },
+            { tag: "collections", route: "collections", expected: "collections" },
+            { tag: "extensions", route: "extensions", expected: "extensions" },
+            { tag: "history", route: "historyStats", expected: "historyStats" },
+            { tag: "sync", route: "syncCenter", expected: "syncCenter" },
+            { tag: "feria-unavailable", route: "feria", expected: "" },
+            { tag: "invalid", route: "typo", expected: "" },
+            { tag: "empty", route: "", expected: "" }
+        ]
+    }
+
+    function test_startPage(data) {
+        const host = createTemporaryObject(fixture, suite, {vinylEnabled: data.vinylEnabled !== false})
+        verify(host)
+        host.shell.launchArguments = ["colosseum.exe", "C:/source checkout/qml/Main.qml",
+                                      "--phone-preview=portrait", "--start-page=" + data.route]
+        compare(host.shell.openPreviewStartPage(), data.expected !== "")
+        compare(host.openedRoute, data.expected)
+    }
+
+    function test_recreatedShellUsesSameArguments() {
+        const args = ["colosseum.exe", "C:/source checkout/qml/Main.qml", "--phone-preview=landscape",
+                      "--phone-size=924x413", "--start-page=vault"]
+        for (let generation = 0; generation < 2; ++generation) {
+            const host = fixture.createObject(suite)
+            verify(host)
+            host.shell.launchArguments = args
+            verify(host.phonePreviewActive)
+            verify(host.shell.initializeWindow(null))
+            tryCompare(host, "width", 924)
+            tryCompare(host, "height", 413)
+            verify(host.shell.openPreviewStartPage())
+            compare(host.openedRoute, "vault")
+            host.destroy()
+            wait(0)
+        }
+    }
+
+    function compareToAndroid(host, width, height) {
+        const android = createTemporaryObject(androidReference, suite, {viewportWidth: width, viewportHeight: height})
+        verify(android)
+        for (const key of ["desktopPresentation", "narrowPortrait", "shortAndroid", "tightAndroidChrome", "compactWelcome",
+                           "phone", "compactChrome", "layoutClass", "headerMargin", "touchTargetSize", "homeHeroHeight"])
+            compare(host.metrics[key], android[key], key)
+    }
+
+    function test_preview_starts_windowed_and_resize_updates_flags() {
+        const host = createTemporaryObject(fixture, suite)
+        verify(host)
+        host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait"]
+        verify(host.shell.initializeWindow(null))
+        wait(20)  // Let the platform report back the integer-pixel window geometry.
+        compare(host.visibility, Window.Windowed)
+        compare(host.flags & Qt.FramelessWindowHint, 0)
+        compare(host.width, 390)
+        compare(host.height, 844)
+        console.info("390x844 logical, device pixel ratio:", host.windowDpr)
+        verify(host.phonePreviewActive)
+        verify(host.androidHost)
+        verify(!host.shell.nativeAndroid)
+        verify(host.desktopPresentation)
+        verify(host.narrowPortrait)
+        verify(!host.shell.phonePresentation)
+        compareToAndroid(host, 390, 844)
+
+        host.width = 844
+        host.height = 390
+        tryCompare(host, "narrowPortrait", false)
+        tryCompare(host.metrics, "shortAndroid", true)
+        compareToAndroid(host, host.width, host.height)
+
+        host.width = 413
+        host.height = 924
+        tryCompare(host, "narrowPortrait", true)
+        compareToAndroid(host, host.width, host.height)
+    }
+
+    function test_oneplus_startup_size() {
+        const host = createTemporaryObject(fixture, suite)
+        verify(host)
+        host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait", "--phone-size=413x924"]
+        verify(host.shell.initializeWindow(null))
+        wait(20)
+        compare(host.width, 413)
+        compare(host.height, 924)
+        console.info("413x924 logical, device pixel ratio:", host.windowDpr)
+        verify(host.narrowPortrait)
+        compareToAndroid(host, 413, 924)
+    }
+
+    function test_no_switch_keeps_desktop_at_phone_size() {
+        const host = createTemporaryObject(fixture, suite, {width: 390, height: 844})
+        verify(host)
+        host.shell.launchArguments = ["colosseum.exe", "--start-page=vault"]
+        verify(!host.shell.openPreviewStartPage())
+        compare(host.openedRoute, "")
+        verify(!host.shell.initializeWindow(null))
+        verify(!host.visible)
+        compare(host.flags & Qt.FramelessWindowHint, Qt.FramelessWindowHint)
+        compare(host.width, 390)
+        compare(host.height, 844)
+        verify(!host.phonePreviewActive)
+        verify(!host.androidHost)
+        verify(host.desktopPresentation)
+        verify(!host.narrowPortrait)
+        verify(!host.metrics.shortAndroid)
+        verify(!host.metrics.tightAndroidChrome)
+        compare(host.metrics.layoutClass, "large-tablet")
+        compare(host.metrics.headerMargin, 54)
+        compare(host.metrics.touchTargetSize, 0)
+    }
+}

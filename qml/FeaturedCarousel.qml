@@ -9,6 +9,7 @@ import QtQuick.Window
 Item {
     id: car
     property bool androidHost: Qt.platform.os === "android"
+        || !!(car.Window.window && car.Window.window.phonePreviewActive === true)
     property var slides: []
     readonly property bool televisionMode: {
         const w = car.Window.window
