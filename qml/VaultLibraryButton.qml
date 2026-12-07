@@ -4,6 +4,7 @@ import QtQuick.Controls
 Button {
     id: control
     property bool primary: false
+    property bool matte: false
     property bool quiet: false
     property bool selected: false
     property bool centerContent: false
@@ -38,7 +39,7 @@ Button {
                 visible: control.text.length > 0
                 text: control.text
                 anchors.verticalCenter: parent.verticalCenter
-                color: control.primary ? skin.vaultGoldInk : skin.ink
+                color: control.primary ? (control.matte ? skin.vaultImportInk : skin.vaultGoldInk) : skin.ink
                 font.family: skin.ui
                 font.pixelSize: skin.vaultBody
                 elide: Text.ElideRight
@@ -47,9 +48,12 @@ Button {
     }
     background: Rectangle {
         radius: skin.vaultControlRadius
-        color: control.primary ? skin.gold : control.down ? skin.glassHi : control.selected || control.hovered ? skin.glassHi : control.quiet ? "transparent" : skin.glassTint
+        color: control.primary ? (control.matte ? skin.vaultImportIvory : skin.gold)
+            : control.matte ? (control.selected || control.hovered || !control.quiet ? skin.vaultImportInset : "transparent")
+            : control.down ? skin.glassHi : control.selected || control.hovered ? skin.glassHi : control.quiet ? "transparent" : skin.glassTint
         border.width: control.visualFocus || !control.quiet ? 1 : 0
-        border.color: control.visualFocus || control.selected ? skin.gold : skin.edge
+        border.color: control.visualFocus || control.selected ? (control.matte ? skin.vaultImportBrass : skin.gold)
+            : control.matte ? skin.vaultImportEdge : skin.edge
         scale: control.down ? 0.97 : 1
         Behavior on color { ColorAnimation { duration: skin.vaultMotionDuration } }
         Behavior on scale { NumberAnimation { duration: skin.vaultMotionDuration; easing.type: Easing.OutCubic } }

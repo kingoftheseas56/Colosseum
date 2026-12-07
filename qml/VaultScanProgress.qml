@@ -6,6 +6,7 @@ ProgressBar {
     padding: 0
     implicitHeight: 6
     indeterminate: true
+    property color accent: theme.gold
 
     Theme { id: theme }
 
@@ -21,7 +22,7 @@ ProgressBar {
             width: progress.indeterminate ? Math.max(8, track.width * 0.35) : track.width * progress.position
             height: track.height
             radius: height / 2
-            color: theme.gold
+            color: progress.accent
             x: progress.indeterminate ? -width : 0
             NumberAnimation on x {
                 running: progress.visible && progress.indeterminate

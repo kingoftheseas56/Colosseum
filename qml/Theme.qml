@@ -66,6 +66,15 @@ QtObject {
     // Vault library: locked desktop composition, shared by its small view components.
     readonly property color vaultSurface: "#1a1b22"
     readonly property color vaultSurfaceHi: "#2c2f3a"
+    readonly property color vaultImportBase: "#121210"
+    readonly property color vaultImportPanel: "#1b1b18"
+    readonly property color vaultImportInset: "#252521"
+    readonly property color vaultImportEdge: "#373630"
+    readonly property color vaultImportMuted: "#b1ada2"
+    readonly property color vaultImportBrass: "#c2aa83"
+    readonly property color vaultImportIvory: "#e5ddce"
+    readonly property color vaultImportInk: "#211e18"
+    readonly property color vaultImportReady: "#a9b7a4"
     readonly property color vaultBackdrop: "#06070b"
     readonly property color vaultScrim: Qt.rgba(0, 0, 0, 0.40)
     readonly property color vaultGoldInk: "#1a1408"

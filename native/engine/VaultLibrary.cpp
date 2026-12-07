@@ -731,6 +731,8 @@ void VaultLibrary::receiveTheatreCatalogue(const QString& imdb, const QVariantLi
     auto catalogue = VaultKit::EpisodeCatalogue::fromVideos(imdb, videos);
     if (catalogue.bySlot.isEmpty()) {
         m_failedCatalogues.insert(identity);
+        ++m_revision;
+        emit changed();
         return;
     }
     m_failedCatalogues.remove(identity);
@@ -1834,9 +1836,12 @@ QVariantList VaultLibrary::rootsDetail() const
         const QString path = m.value(QStringLiteral("path")).toString();
         QVariantMap row;
         row.insert(QStringLiteral("path"), path);
+        const QString displayPath = m.value(QStringLiteral("displayPath")).toString();
+        row.insert(QStringLiteral("displayPath"), displayPath);
+        row.insert(QStringLiteral("volume"), m.value(QStringLiteral("volume")));
         row.insert(QStringLiteral("synthetic"), m.value(QStringLiteral("synthetic")));
         const QString name = VaultLocation::isContentUri(path)
-            ? QString() : QFileInfo(path).fileName();
+            ? QString() : QFileInfo(displayPath.isEmpty() ? path : QDir::fromNativeSeparators(displayPath)).fileName();
         row.insert(QStringLiteral("name"), name.isEmpty() ? path : name);
         auto rootRows
             = m_index ? m_index->rowsForRoot(path) : QList<VaultIndex::FileRow>();
@@ -2052,6 +2057,86 @@ QVariantList VaultLibrary::searchLibrary(const QString& query, int limit) const
 // state, no persistence (the encyclopedia's no-grouping trap — this is per-call, rebuildable
 // from the index rows, which are themselves a rebuildable product). A key that holds no rows
 // (a sibling-collapsed virtual show sentinel, an unscanned folder) returns empty — honest.
+QVariantList VaultLibrary::folderImportTitles(const QString& path) const
+{
+    if (!m_index || !m_config || path.isEmpty() || !m_config->isRootConfirmed(path))
+        return {};
+    struct Title {
+        QString name;
+        QString kind;
+        QString identity;
+        QSet<QString> episodes;
+        int count = 0;
+        int local = 0;
+        bool show = false;
+        bool audiobook = false;
+        bool away = true;
+    };
+    QMap<QString, Title> titles;
+    for (const auto& row : m_index->rowsForRoot(normPath(path))) {
+        if (m_config->isHidden(row.id) || (m_scanner && m_scanner->defersComicArchives()
+            && VaultScanner::deferredComicArchive(row.path, row.kind, row.groupKey)))
+            continue;
+        auto& title = titles[row.groupKey];
+        ++title.count;
+        title.away &= row.away;
+        if (title.kind.isEmpty()) {
+            title.kind = row.kind;
+            title.name = row.groupTitle.isEmpty() ? row.realName : row.groupTitle;
+            title.show = row.kind == QLatin1String("video") && row.groupKey != row.path
+                && !VaultKit::seasonSeriesRoot(row.path).isEmpty();
+            title.audiobook = VaultInterpretation::isAudiobook(row);
+        }
+        if (!row.identitySuppressed && !row.identityId.isEmpty()) {
+            title.identity = row.identityId;
+            if (!row.identityTitle.isEmpty())
+                title.name = row.identityTitle;
+            title.show |= row.identityType == QLatin1String("series") || row.identityType == QLatin1String("mini");
+        }
+        const auto episode = !row.identitySuppressed && row.kind == QLatin1String("video")
+            ? catalogueEpisode(row.identityId, row.path, row.identityTitle) : QVariantMap{};
+        if (!episode.isEmpty())
+            title.episodes.insert(row.identityId + QLatin1Char(':')
+                + QString::number(episode.value(QStringLiteral("season")).toInt()) + QLatin1Char(':')
+                + QString::number(episode.value(QStringLiteral("episode")).toInt()));
+        else
+            ++title.local;
+    }
+    QVariantList result;
+    for (auto it = titles.cbegin(); it != titles.cend(); ++it) {
+        const auto& title = it.value();
+        result.append(QVariantMap{{QStringLiteral("key"), it.key()}, {QStringLiteral("title"), title.name},
+            {QStringLiteral("kind"), title.kind}, {QStringLiteral("identityId"), title.identity},
+            {QStringLiteral("show"), title.show}, {QStringLiteral("audiobook"), title.audiobook},
+            {QStringLiteral("count"), title.count}, {QStringLiteral("away"), title.away},
+            {QStringLiteral("linked"), title.episodes.size()}, {QStringLiteral("local"), title.local},
+            {QStringLiteral("waitingForCatalogue"), title.show && title.identity.startsWith(QLatin1String("imdb:tt"))
+                && !m_episodeCatalogues.contains(title.identity) && !m_failedCatalogues.contains(title.identity)},
+            {QStringLiteral("theatreReady"), title.show ? m_episodeCatalogues.contains(title.identity)
+                : title.kind == QLatin1String("video") && !title.identity.isEmpty()}});
+    }
+    return result;
+}
+
+QVariantList VaultLibrary::folderImportLocalFiles(const QString& path, const QString& groupKey) const
+{
+    QVariantList result;
+    if (!m_index || !m_config || !m_config->isRootConfirmed(path))
+        return result;
+    for (const auto& row : m_index->rowsForGroup(groupKey)) {
+        if (row.rootPath != normPath(path) || m_config->isHidden(row.id) || (m_scanner && m_scanner->defersComicArchives()
+            && VaultScanner::deferredComicArchive(row.path, row.kind, row.groupKey)))
+            continue;
+        if (!row.identitySuppressed && row.kind == QLatin1String("video")
+            && !catalogueEpisode(row.identityId, row.path, row.identityTitle).isEmpty())
+            continue;
+        result.append(QVariantMap{{QStringLiteral("name"), row.realName},
+            {QStringLiteral("path"), row.path}, {QStringLiteral("away"), row.away},
+            {QStringLiteral("error"), row.errorDetail}});
+    }
+    return result;
+}
+
 QVariantMap VaultLibrary::seasonFactsForShow(const QString& showFolderPath) const
 {
     QVariantMap out;
@@ -2600,9 +2685,13 @@ QVariantMap VaultLibrary::folderSelection() const
     };
     const auto excludedCount = std::count_if(m_selectionDraft.directories.cbegin(), m_selectionDraft.directories.cend(), belongsToRoot)
         + std::count_if(m_selectionDraft.files.cbegin(), m_selectionDraft.files.cend(), belongsToRoot);
+    const bool noneIncluded = !m_selectionPersonalView && !m_selectionBusy && m_selectionRootReady
+        && normPath(m_selectionDirectory) == m_selectionRoot && m_selectionPage == 0 && !m_selectionMore
+        && !entries.isEmpty() && includedCount == 0;
     return {{QStringLiteral("root"), m_selectionRoot},
             {QStringLiteral("directory"), m_selectionDirectory},
             {QStringLiteral("location"), m_selectionPersonalView ? m_selectionRootLocation : m_selectionLocation},
+            {QStringLiteral("rootLocation"), m_selectionRootLocation},
             {QStringLiteral("entries"), entries},
             {QStringLiteral("includedCount"), includedCount},
             {QStringLiteral("excludedCount"), excludedCount},
@@ -2611,8 +2700,9 @@ QVariantMap VaultLibrary::folderSelection() const
             {QStringLiteral("more"), m_selectionMore},
             {QStringLiteral("previous"), m_selectionPersonalView ? m_selectionOffset > 0 : m_selectionPage > 0},
             {QStringLiteral("page"), 1 + (m_selectionPersonalView ? m_selectionOffset / kFolderSelectionPageSize : m_selectionPage)},
-            {QStringLiteral("canSave"), !m_selectionDraft.excludes(m_selectionRoot, true)
+            {QStringLiteral("canSave"), !noneIncluded && !m_selectionDraft.excludes(m_selectionRoot, true)
                 && (m_selectionRootReady || m_config->isRootConfirmed(m_selectionRoot))},
+            {QStringLiteral("noneIncluded"), noneIncluded},
             {QStringLiteral("personalView"), m_selectionPersonalView},
             {QStringLiteral("editing"), m_config->isRootConfirmed(m_selectionRoot)},
             {QStringLiteral("error"), m_selectionError}};
@@ -2843,15 +2933,18 @@ bool VaultLibrary::confirmFolderSelection()
         emit folderSelectionChanged();
         return false;
     }
-    if (!m_config->applyFolderSelection(m_selectionRoot, m_selectionDraft)) {
+    if (!m_config->applyFolderSelection(m_selectionRoot, m_selectionDraft, m_selectionRootLocation)) {
         m_selectionError = tr("Vault could not save these choices. Try again.");
         emit folderSelectionChanged();
         return false;
     }
     const QString confirmed = m_selectionRoot;
+    const QVariantMap location = m_selectionRootLocation;
     m_offeredThisRun.insert(confirmed);
     cancelFolderSelection();
     cancelDuplicateImport();
+    emit folderImportStarted(confirmed, location.value(QStringLiteral("nativePath")).toString(),
+                             location.value(QStringLiteral("volume")).toString());
     publishAllConfirmed({confirmed}, confirmed);
     return true;
 }

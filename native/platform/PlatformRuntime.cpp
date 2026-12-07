@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPlatformSurfaceEvent>
+#include <QStorageInfo>
 #include <QWindow>
 #include <cmath>
 
@@ -547,6 +548,19 @@ QVariantList Runtime::storageVolumes() const {
         volume.insert(QStringLiteral("path"), parts.at(1));
         volume.insert(QStringLiteral("removable"), parts.at(2) == QLatin1String("1"));
         volumes.append(volume);
+    }
+#else
+    for (const auto& storage : QStorageInfo::mountedVolumes()) {
+        if (!storage.isValid() || !storage.isReady() || storage.rootPath().isEmpty())
+            continue;
+        const QString path = storage.rootPath();
+        const QString name = storage.name().trimmed();
+        QString label = name.isEmpty() ? path : name;
+#ifdef Q_OS_WIN
+        if (path.size() == 3 && path.at(1) == QLatin1Char(':') && !name.isEmpty())
+            label = QStringLiteral("%1 (%2)").arg(name, path.left(2));
+#endif
+        volumes.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("path"), path}});
     }
 #endif
     return volumes;

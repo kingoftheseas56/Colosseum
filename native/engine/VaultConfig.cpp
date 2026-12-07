@@ -63,6 +63,8 @@ QVariantList VaultConfig::roots() const
         const QJsonObject o = v.toObject();
         QVariantMap m;
         m[QStringLiteral("path")] = o.value(QStringLiteral("path")).toString();
+        m[QStringLiteral("displayPath")] = o.value(QStringLiteral("displayPath")).toString();
+        m[QStringLiteral("volume")] = o.value(QStringLiteral("volume")).toString();
         m[QStringLiteral("confirmed")] = o.value(QStringLiteral("confirmed")).toBool();
         m[QStringLiteral("addedAtMs")] =
             o.value(QStringLiteral("addedAtMs")).toVariant().toLongLong();
@@ -108,7 +110,8 @@ VaultLocation::PersonalPaths VaultConfig::personalPaths() const
     return paths;
 }
 
-bool VaultConfig::applyFolderSelection(const QString& root, const VaultLocation::PersonalPaths& selection)
+bool VaultConfig::applyFolderSelection(const QString& root, const VaultLocation::PersonalPaths& selection,
+                                       const QVariantMap& displayLocation)
 {
     const QString path = norm(root);
     if (!QDir::isAbsolutePath(path) || VaultLocation::isContentUri(path) || isSyntheticRoot(path))
@@ -139,6 +142,11 @@ bool VaultConfig::applyFolderSelection(const QString& root, const VaultLocation:
     QJsonObject entry = i < 0 ? QJsonObject{} : roots.at(i).toObject();
     entry.insert(QStringLiteral("path"), path);
     entry.insert(QStringLiteral("confirmed"), true);
+    const auto display = displayLocation.value(QStringLiteral("nativePath")).toString();
+    if (norm(display) == path) {
+        entry.insert(QStringLiteral("displayPath"), display);
+        entry.insert(QStringLiteral("volume"), displayLocation.value(QStringLiteral("volume")).toString());
+    }
     if (i < 0) {
         entry.insert(QStringLiteral("addedAtMs"), 0);
         roots.append(entry);

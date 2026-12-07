@@ -17,6 +17,12 @@ FocusScope {
     property string currentServer: ""
     property string currentMangaKey: ""
     property string currentMusicKey: ""
+    property bool desktopChoosing: false
+    property string pickerPath: ""
+    property string importRoot: ""
+    property string importDisplayPath: ""
+    property string importVolume: ""
+    property string importOutcome: ""
     property var musicCatalogueSource: null
     readonly property var currentMusic: (adapter.audio || []).find(row => row.seriesKey === currentMusicKey) || null
     property string pendingMangaCatalogue: ""
@@ -49,6 +55,8 @@ FocusScope {
     readonly property string vaultState: adapter.indexing ? "scanning" : adapter.empty ? "empty" : "populated"
     readonly property bool cardVisible: admission.modalOpen
     readonly property bool sourcesOpen: sources.open
+    readonly property bool matteImport: desktopChoosing || androidAddStep === "chooser"
+        || folderPicker.active || currentView === "import" || sources.open
     readonly property bool searchViewActive: searchQuery.trim().length > 0
     readonly property bool hasHomeShelves: (adapter.readyShelfTitleCount ?? itemCount) > 0
         || adapter.heroItems.length > 0 || adapter.continueItems.length > 0
@@ -62,6 +70,7 @@ FocusScope {
     readonly property var selectedServer: adapter.providers.find(s => s.id === currentServer) || ({})
     signal backRequested()
     signal addFolderRequested()
+    signal folderChosen(string path)
     signal openMediaRequested(string path)
     signal viewWorldRequested(var identity)
     signal connectServerRequested()
@@ -75,6 +84,40 @@ FocusScope {
         property bool railExpanded: true
     }
     VaultLibraryAdapter { id: ownedAdapter }
+    function chooseImportFolder(path) {
+        pickerPath = path
+        desktopChoosing = false
+        androidAddStep = ""
+        folderChosen(path)
+        adapter.addFolder(path)
+    }
+    function showFolderImport(path, displayPath, volume) {
+        if (importRoot !== path) {
+            importDisplayPath = displayPath || path
+            importVolume = volume || ""
+        } else if (displayPath) {
+            importDisplayPath = displayPath
+            importVolume = volume || importVolume
+        }
+        importRoot = path
+        importOutcome = ""
+        showView("import", "")
+    }
+    function openImportTitle(title) {
+        const row = adapter.allItems.find(entry => entry.seriesKey === title.key
+            || (entry.copies || []).some(group => group.key === title.key))
+        if (row && (!title.theatreReady || row.identified)) {
+            openRow(row)
+        } else if (title.theatreReady) {
+            viewWorldRequested({world: "Theatre", identityId: title.identityId,
+                title: title.title, type: title.show ? "series" : "movie"})
+        } else {
+            const files = adapter.call("shelfItems", [title.kind, title.key], [])
+            if (files.length)
+                openRow(Data.normalize({key: title.key, kind: title.kind, title: title.title,
+                    audiobook: title.audiobook, mangaChapters: title.kind === "comic"}, files, {}, false, {}, true))
+        }
+    }
     VaultMusicSources {
         id: musicSources
         source: root.musicCatalogueSource
@@ -204,8 +247,7 @@ FocusScope {
         if (androidHost) PlatformRuntime.requestAllFilesAccess()
     }
     function addAndroidFolder(path) {
-        androidAddStep = ""
-        if (root.adapter.library && path) root.adapter.library.addFolder(path)
+        if (path) chooseImportFolder(path)
     }
     // Rescan on open and on return to the foreground: Android's file watching is not relied on.
     // Skipped while a player/reader is open, while a scan or a card is up, and while access is off.
@@ -233,6 +275,10 @@ FocusScope {
         function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive) root.onAppForeground() }
     }
     function handleBack() {
+        if (desktopChoosing) {
+            if (!(androidChooser.item && androidChooser.item.handleBack())) desktopChoosing = false
+            return
+        }
         if (root.androidAddStep !== "") {
             if (!(root.androidAddStep === "chooser" && androidChooser.item && androidChooser.item.handleBack()))
                 root.androidAddStep = ""
@@ -243,6 +289,7 @@ FocusScope {
         if (admission.handleBack()) return
         if (identifyDialog.opened) { identifyDialog.close(); return }
         if (sources.open) { sources.close(); return }
+        if (currentView === "import" && content.item?.handleBack()) return
         if (bar.query.length) {
             const origin = searchOrigin
             bar.query = ""
@@ -538,7 +585,7 @@ FocusScope {
         y: theme.vaultSidebarTop
         width: Math.max(240, root.width - x - theme.vaultContentRight)
         height: Math.max(0, root.height - y)
-        visible: !folderPicker.active
+        visible: !folderPicker.active && !desktopChoosing && root.androidAddStep !== "chooser"
         sourceComponent: {
             if (root.searchViewActive) return searchComponent
             if (root.currentView === "home")
@@ -547,6 +594,7 @@ FocusScope {
             if (root.currentView === "mangaChapters") return mangaChaptersComponent
             if (root.currentView === "musicTracks") return musicTracksComponent
             if (root.currentView === "match" || root.currentView === "hidden") return listComponent
+            if (root.currentView === "import") return importComponent
             return kindComponent
         }
         NumberAnimation { id: viewReveal; target: content; property: "opacity"; from: 0; to: 1; duration: theme.vaultMotionDuration; easing.type: Easing.OutCubic }
@@ -564,6 +612,12 @@ FocusScope {
             backdrop: root.backdrop
             selection: admission.selection
             library: admission.library
+            canChangeFolder: !admission.selection.editing && root.pickerPath.length > 0
+            onChangeFolderRequested: {
+                admission.library.cancelFolderSelection()
+                if (Qt.platform.os === "android") root.beginAndroidAddFolder()
+                else root.desktopChoosing = true
+            }
         }
         onLoaded: item.forceActiveFocus(Qt.OtherFocusReason)
         onActiveChanged: {
@@ -578,7 +632,8 @@ FocusScope {
         x: theme.vaultSidebarInset; y: bar.y + bar.height
         height: Math.max(0, root.height - y - (root.desktopDockInset > 0 ? root.desktopDockInset + 8 : 4))
         expanded: root.sidebarSettings.railExpanded
-        enabled: !folderPicker.active
+        matte: root.matteImport
+        enabled: !folderPicker.active && !desktopChoosing && root.androidAddStep === ""
         backdrop: root.backdrop; counts: root.adapter.counts; servers: root.adapter.providers; currentView: root.currentView; currentServer: root.currentServer
         unmatchedCount: root.adapter.unmatchedItems.length; status: root.libraryStatus || root.adapter.status; busy: root.adapter.busy
         scanning: root.adapter.indexing
@@ -594,7 +649,8 @@ FocusScope {
         id: bar; objectName: "vaultHeader"
         x: 16; y: 12; width: parent.width - 32; z: 10
         backdrop: root.backdrop; contentBackdrop: content
-        searchEnabled: !folderPicker.active
+        matte: root.matteImport
+        searchEnabled: !folderPicker.active && !desktopChoosing && root.androidAddStep === ""
         scrollOffset: content.status === Loader.Ready && (content.item as Flickable) ? (content.item as Flickable).contentY : 0
         onBackRequested: root.handleBack()
         onQueryChanged: root.updateSearch(query)
@@ -609,9 +665,15 @@ FocusScope {
         onAddFolderRequested: { sources.close(); root.addFolderRequested() }
         onAllowAccessRequested: { sources.close(); root.requestAndroidAccess() }
         onConnectServerRequested: root.connectServerRequested()
+        onViewFolderRequested: path => {
+            sources.close()
+            const source = root.adapter.roots.find(row => row.path === path)
+            root.showFolderImport(path, source?.displayPath, source?.volume)
+        }
         onEditFolderRequested: path => {
             sources.close()
-            root.adapter.library.openFolderSelection(path)
+            const source = root.adapter.roots.find(row => row.path === path)
+            root.adapter.library.openFolderSelection(source?.displayPath || path)
         }
     }
     Loader {
@@ -630,8 +692,17 @@ FocusScope {
     Connections {
         target: root.adapter.library
         ignoreUnknownSignals: true
-        function onIndexingFailed() { root.flash(qsTr("Vault could not finish scanning. Select Rescan in Sources to try again.")) }
-        function onIndexingCancelled() { root.flash(qsTr("Scan stopped. Select Rescan in Sources to try again.")) }
+        function onFolderImportStarted(path, displayPath, volume) { root.showFolderImport(path, displayPath, volume) }
+        function onIndexingFailed() {
+            if (root.importRoot === root.adapter.library?.scanningRoot || root.currentView === "import")
+                root.importOutcome = "failed"
+            root.flash(qsTr("Vault could not finish scanning. Select Rescan in Sources to try again."))
+        }
+        function onIndexingCancelled() {
+            if (root.importRoot === root.adapter.library?.scanningRoot || root.currentView === "import")
+                root.importOutcome = "cancelled"
+            root.flash(qsTr("Scan stopped. Select Rescan in Sources to try again."))
+        }
         function onPersonalPathsChanged() {
             extrasDialog.close()
             extrasDialog.show = null
@@ -639,12 +710,10 @@ FocusScope {
         }
     }
     VaultFolderAdmission { id: admission; anchors.fill: parent; z: 25; library: root.adapter.library || null }
-    // Android only: the two pieces that replace the desktop file dialog. Hosted like the
-    // other overlays, so Back and Escape close them through handleBack().
     Loader {
         id: androidChooser
         objectName: "vaultAndroidChooserLoader"
-        active: root.androidAddStep === "chooser"
+        active: root.androidAddStep === "chooser" || root.desktopChoosing
         z: 26
         x: content.x
         // On a short landscape phone the chooser may cover the Vault header (it is modal) to give the list room.
@@ -653,11 +722,31 @@ FocusScope {
         height: Math.max(0, root.height - y - Math.max(24, root.desktopDockInset + 8))
         sourceComponent: VaultFolderChooser {
             backdrop: root.backdrop
-            volumes: PlatformRuntime.storageVolumes()
-            onAddRequested: path => root.addAndroidFolder(path)
-            onCancelRequested: root.androidAddStep = ""
+            desktop: root.desktopChoosing
+            currentPath: root.desktopChoosing ? root.pickerPath : ""
+            volumes: typeof PlatformRuntime !== "undefined" ? PlatformRuntime.storageVolumes() : []
+            onAddRequested: path => root.chooseImportFolder(path)
+            onCancelRequested: {
+                root.androidAddStep = ""
+                root.desktopChoosing = false
+            }
         }
         onLoaded: item.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    Component {
+        id: importComponent
+        VaultFolderImport {
+            adapter: root.adapter
+            folder: root.importRoot
+            displayPath: root.importDisplayPath
+            volume: root.importVolume
+            outcome: root.importOutcome
+            titleScans: root.titleScans
+            onTitleRequested: title => root.openImportTitle(title)
+            onFileRequested: path => root.openMediaRequested(path)
+            onSourcesRequested: sources.show(content.item)
+            onRetryRequested: if (root.adapter.rescan(root.importRoot)) root.importOutcome = ""
+        }
     }
     Loader {
         id: androidAccess

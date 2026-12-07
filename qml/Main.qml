@@ -7046,11 +7046,10 @@ Window {
             item.desktopDockInset = Qt.binding(function() { return taskbar.contentBottomInset })
             item.backRequested.connect(win.closeVaultPage)
             item.addFolderRequested.connect(function() {
-                // Android: the page shows its own access card, then its own folder chooser
-                // (Android's file dialog hands back content:// addresses the Vault cannot scan).
                 if (win.androidHost) item.beginAndroidAddFolder()
-                else vaultFolderDialog.open()
+                else item.desktopChoosing = true
             })
+            item.folderChosen.connect(path => { vaultState.lastAddedFolder = path })
             if (item.openMediaRequested)                      // Slice 14: folder-view row / preview door → the shared LocalLaunch open path
                 item.openMediaRequested.connect(function(path) {
                     win.pendingVaultMusic = null
@@ -8067,17 +8066,6 @@ Window {
         Connections {
             target: (typeof ImdbCatalog !== "undefined") ? ImdbCatalog : null
             function onReadyChanged() { catalogVaultState._readyRev++ }
-        }
-    }
-
-    FolderDialog {
-        id: vaultFolderDialog
-        title: "Add a folder to your Vault"
-        onAccepted: {
-            vaultState.lastAddedFolder = "" + selectedFolder
-            // Open the source selector. Indexing starts after the user confirms what to include.
-            if (typeof VaultLibrary !== "undefined")
-                VaultLibrary.addFolder("" + selectedFolder)
         }
     }
 

@@ -49,7 +49,8 @@ public:
     Q_INVOKABLE void removeRoot(const QString& path);
 
     VaultLocation::PersonalPaths personalPaths() const;
-    bool applyFolderSelection(const QString& root, const VaultLocation::PersonalPaths& selection);
+    bool applyFolderSelection(const QString& root, const VaultLocation::PersonalPaths& selection,
+                              const QVariantMap& displayLocation = {});
     bool hasCompletedFolderImport() const;
     bool markFolderImportComplete();
 

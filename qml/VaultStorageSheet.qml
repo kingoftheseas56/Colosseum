@@ -17,6 +17,7 @@ FocusScope {
     signal allowAccessRequested()
     signal connectServerRequested()
     signal editFolderRequested(string path)
+    signal viewFolderRequested(string path)
 
     Theme { id: theme }
     visible: open || slide.running
@@ -83,8 +84,8 @@ FocusScope {
         height: Math.min(Math.max(0, root.height - y - 24),
                          root.pendingSource ? panelContent.implicitHeight + 40 : root.height)
         radius: theme.vaultRadius
-        color: theme.vaultSurface
-        border.color: theme.edge
+        color: theme.vaultImportBase
+        border.color: theme.vaultImportEdge
         Behavior on x { NumberAnimation { id: slide; duration: theme.vaultMotionDuration; easing.type: Easing.OutCubic } }
         MouseArea { anchors.fill: parent }
 
@@ -93,11 +94,7 @@ FocusScope {
             anchors.fill: parent
             anchors.margins: 1
             radius: panel.radius - 1
-            color: theme.vaultSurface
-            gradient: Gradient {
-                GradientStop { position: 0; color: Qt.lighter(theme.vaultSurfaceHi, 1.12) }
-                GradientStop { position: 1; color: theme.vaultSurface }
-            }
+            color: theme.vaultImportBase
         }
 
         ColumnLayout {
@@ -148,6 +145,7 @@ FocusScope {
                 spacing: 8
                 VaultLibraryButton {
                     objectName: "vaultSourcesAddFolder"
+                    matte: true
                     text: qsTr("Add folder")
                     iconPath: "../assets/icons/lucide/folder-open.svg"
                     primary: true
@@ -155,6 +153,7 @@ FocusScope {
                 }
                 VaultLibraryButton {
                     objectName: "vaultSourcesConnectServer"
+                    matte: true
                     text: qsTr("Connect a server")
                     onClicked: root.connectServerRequested()
                 }
@@ -193,8 +192,8 @@ FocusScope {
                     width: folders.width - (folderBar.policy === ScrollBar.AlwaysOn ? folderBar.width : 0)
                     height: details.implicitHeight + 24
                     radius: theme.vaultControlRadius
-                    color: theme.glassTint
-                    border.color: theme.edge
+                    color: theme.vaultImportPanel
+                    border.color: theme.vaultImportEdge
 
                     ColumnLayout {
                         id: details
@@ -207,7 +206,7 @@ FocusScope {
                             Layout.fillWidth: true
                             text: [folder.modelData.subtitle, folder.modelData.state].filter(Boolean).join(" · ")
                             elide: Text.ElideRight
-                            color: folder.modelData.offline ? theme.gold : theme.inkDim
+                            color: folder.modelData.offline ? theme.vaultImportBrass : theme.vaultImportMuted
                             font.family: theme.ui
                             font.pixelSize: theme.vaultCaption
                         }
@@ -215,7 +214,28 @@ FocusScope {
                             Layout.fillWidth: true
                             spacing: 6
                             VaultLibraryButton {
+                                objectName: "vaultSourcesViewFolder"
+                                matte: true
+                                text: qsTr("View in library")
+                                implicitHeight: 34
+                                visible: !folder.modelData.synthetic && !!root.adapter.library
+                                    && typeof root.adapter.library.folderImportTitles === "function"
+                                onClicked: root.viewFolderRequested(folder.modelData.path)
+                            }
+                            VaultLibraryButton {
+                                objectName: "vaultSourcesEditFolder"
+                                matte: true
+                                text: qsTr("Edit included files")
+                                implicitHeight: 34
+                                visible: !folder.modelData.synthetic && !!root.adapter.library
+                                         && typeof root.adapter.library.openFolderSelection === "function"
+                                enabled: !root.adapter.busy && !folder.modelData.offline
+                                onClicked: root.editFolderRequested(folder.modelData.path)
+                            }
+                            VaultLibraryButton {
                                 objectName: "vaultSourcesRescan"
+                                matte: true
+                                quiet: true
                                 text: qsTr("Rescan")
                                 implicitHeight: 34
                                 enabled: !root.adapter.busy && !folder.modelData.accessOff
@@ -223,6 +243,7 @@ FocusScope {
                             }
                             VaultLibraryButton {
                                 objectName: "vaultSourcesAllowAccess"
+                                matte: true
                                 text: qsTr("Allow access again")
                                 primary: true
                                 implicitHeight: 34
@@ -230,17 +251,11 @@ FocusScope {
                                 onClicked: root.allowAccessRequested()
                             }
                             VaultLibraryButton {
-                                objectName: "vaultSourcesEditFolder"
-                                text: qsTr("Choose files")
-                                implicitHeight: 34
-                                visible: !folder.modelData.synthetic && !!root.adapter.library
-                                         && typeof root.adapter.library.openFolderSelection === "function"
-                                onClicked: root.editFolderRequested(folder.modelData.path)
-                            }
-                            VaultLibraryButton {
                                 id: forgetButton
                                 objectName: "vaultSourcesForget"
-                                text: qsTr("Forget")
+                                text: qsTr("Remove from Vault")
+                                matte: true
+                                quiet: true
                                 implicitHeight: 34
                                 onClicked: {
                                     root.confirmationInvoker = forgetButton
@@ -372,8 +387,8 @@ FocusScope {
             Layout.preferredWidth: 34
             Layout.preferredHeight: 34
             radius: theme.vaultControlRadius
-            color: theme.vaultSurface
-            border.color: theme.edge
+            color: theme.vaultImportInset
+            border.color: theme.vaultImportEdge
             Image {
                 anchors.centerIn: parent
                 source: "../assets/icons/lucide/folder-open.svg"
@@ -395,7 +410,8 @@ FocusScope {
             Text {
                 objectName: identity.pathObjectName
                 Layout.fillWidth: true
-                text: identity.sourceData?.path || ""
+                text: identity.sourceData?.displayPath || identity.sourceData?.path || ""
+                textFormat: Text.PlainText
                 color: theme.inkDim
                 font.family: theme.ui
                 font.pixelSize: theme.vaultSmall

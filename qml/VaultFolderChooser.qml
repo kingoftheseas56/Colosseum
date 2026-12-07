@@ -1,7 +1,4 @@
-// Android only: Colosseum's own folder chooser for the Vault. Storage places first
-// (Internal storage, SD cards, USB drives), then ordinary folders as you tap in, and one
-// "Add this folder" button. Android's own picker is never used: it refuses Download and
-// the top of each storage place. Built from the same pieces as VaultFolderSelection.
+// Select a storage location before the Vault reviews the import scope.
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
@@ -15,6 +12,8 @@ FocusScope {
     // Storage places: [{label, path, removable}]. The page fills it from PlatformRuntime.
     property var volumes: []
     property string currentPath: ""
+    property bool desktop: false
+    property string pathError: ""
     readonly property bool compact: width < 540
     // A landscape phone leaves little height: tighter type and spacing so the folder list gets the room.
     readonly property bool shortHeight: height > 0 && height < 380
@@ -33,21 +32,50 @@ FocusScope {
 
     function volumeFor(path) {
         let best = null
-        for (const v of volumes)
-            if (path === v.path || path.startsWith(v.path + "/"))
+        const windows = Qt.platform.os === "windows"
+        const target = windows ? path.toLowerCase() : path
+        for (const v of volumes) {
+            const mount = windows ? v.path.toLowerCase() : v.path
+            if (target === mount || target.startsWith(mount.endsWith("/") ? mount : mount + "/"))
                 if (!best || v.path.length > best.path.length) best = v
+        }
         return best
     }
-    function hiddenFolder(path) { return /\/Android\/(data|obb)$/.test(path) }
+    function hiddenFolder(path) { return !desktop && /\/Android\/(data|obb)$/.test(path) }
     function urlFor(path) {
-        return Qt.url("file://" + path.split("/").map(encodeURIComponent).join("/"))
+        const encoded = path.split("/").map((part, i) => i === 0 && /^[a-z]:$/i.test(part)
+                                                        ? part : encodeURIComponent(part)).join("/")
+        return Qt.url(path.startsWith("//") ? "file:" + encoded
+                     : path.startsWith("/") ? "file://" + encoded : "file:///" + encoded)
     }
-    function open(path) { currentPath = path }
+    function enteredPath(value) {
+        let path = value.trim().replace(/\\/g, "/")
+        if (/^[a-z]:$/i.test(path)) path += "/"
+        if (!(path.startsWith("/") || /^[a-z]:\//i.test(path))) {
+            pathError = qsTr("Enter the full folder path.")
+            return ""
+        }
+        return path
+    }
+    function open(path) {
+        pathError = ""
+        currentPath = path
+        pathField.text = path
+    }
+    function reviewPath() {
+        const path = desktop && pathField.text !== currentPath ? enteredPath(pathField.text) : currentPath
+        if (path) addRequested(path)
+    }
+    function goToPath() {
+        const path = enteredPath(pathField.text)
+        if (path) open(path)
+    }
     function up() {
         if (atPlaces) return
-        if (volume && currentPath === volume.path) { currentPath = ""; return }
+        if (volume && currentPath === volume.path) { open(""); return }
         const cut = currentPath.lastIndexOf("/")
-        currentPath = cut > 0 ? currentPath.slice(0, cut) : ""
+        open(cut === 2 && /^[a-z]:/i.test(currentPath) ? currentPath.slice(0, 3)
+             : cut > 0 ? currentPath.slice(0, cut) : cut === 0 && currentPath !== "/" ? "/" : "")
     }
     // Back steps up a level first; only the places level closes the chooser.
     function handleBack() {
@@ -57,7 +85,8 @@ FocusScope {
     }
     Component.onCompleted: {
         // A single storage place has nothing to choose between: open straight into it.
-        if (volumes.length === 1) currentPath = volumes[0].path
+        if (currentPath) pathField.text = currentPath
+        else if (!desktop && volumes.length === 1) open(volumes[0].path)
     }
 
     focus: true
@@ -70,11 +99,14 @@ FocusScope {
         signal activated()
         Theme { id: skin }
         radius: skin.vaultControlRadius
-        color: tap.pressed || tap.containsMouse ? skin.glassTint : "transparent"
+        color: tap.pressed || tap.containsMouse || row.activeFocus ? skin.vaultImportInset : "transparent"
+        activeFocusOnTab: true
+        Keys.onReturnPressed: row.activated()
+        Keys.onSpacePressed: row.activated()
         Rectangle {
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
             height: 1
-            color: skin.edge
+            color: skin.vaultImportEdge
             opacity: 0.45
         }
         RowLayout {
@@ -111,6 +143,7 @@ FocusScope {
         }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Open %1").arg(row.entryName)
+        Accessible.onPressAction: row.activated()
     }
 
     Theme { id: theme }
@@ -124,15 +157,11 @@ FocusScope {
         sortField: FolderListModel.Name
     }
 
-    Glass { anchors.fill: parent; backdrop: chooser.backdrop; radius: theme.vaultRadius; scrim: 0.38 }
     Rectangle {
         anchors.fill: parent
         radius: theme.vaultRadius
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(theme.vaultSurfaceHi.r, theme.vaultSurfaceHi.g, theme.vaultSurfaceHi.b, 0.91) }
-            GradientStop { position: 1; color: Qt.rgba(theme.vaultSurface.r, theme.vaultSurface.g, theme.vaultSurface.b, 0.94) }
-        }
-        border.color: theme.edge
+        color: theme.vaultImportBase
+        border.color: theme.vaultImportEdge
     }
 
     ColumnLayout {
@@ -147,7 +176,7 @@ FocusScope {
                 Text {
                     objectName: "vaultFolderChooserTitle"
                     Layout.fillWidth: true
-                    text: qsTr("Add a folder")
+                    text: qsTr("Choose a folder")
                     color: theme.ink
                     font.family: theme.display
                     font.pixelSize: chooser.compact || chooser.shortHeight ? theme.vaultSectionTitle : theme.vaultPageTitle
@@ -155,7 +184,8 @@ FocusScope {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: chooser.atPlaces ? qsTr("Choose where your files are.")
+                    text: chooser.desktop ? qsTr("Browse a drive or paste a folder path.")
+                                           : chooser.atPlaces ? qsTr("Choose where your files are.")
                                            : qsTr("Open folders until you reach the one to add.")
                     color: theme.inkDim
                     font.family: theme.ui
@@ -165,6 +195,7 @@ FocusScope {
             }
             VaultLibraryButton {
                 objectName: "vaultCloseFolderChooser"
+                matte: true
                 Layout.preferredWidth: 38
                 Layout.alignment: Qt.AlignVCenter
                 centerContent: true
@@ -177,9 +208,10 @@ FocusScope {
         }
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            color: theme.vaultSurface
-            border.color: theme.edge
+            Layout.preferredHeight: visible ? 40 : 0
+            visible: !chooser.desktop
+            color: theme.vaultImportPanel
+            border.color: theme.vaultImportEdge
             radius: theme.vaultControlRadius
             objectName: "vaultFolderChooserBreadcrumb"
             Accessible.role: Accessible.StaticText
@@ -246,7 +278,54 @@ FocusScope {
                 }
             }
         }
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.edge }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: chooser.desktop
+            VaultLibraryButton {
+                matte: true
+                text: qsTr("Up")
+                enabled: !chooser.atPlaces
+                onClicked: chooser.up()
+            }
+            TextField {
+                id: pathField
+                objectName: "vaultFolderChooserPath"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Folder path")
+                Accessible.name: placeholderText
+                color: theme.ink
+                placeholderTextColor: theme.vaultImportMuted
+                selectByMouse: true
+                font.family: theme.ui
+                font.pixelSize: theme.vaultBody
+                onAccepted: chooser.goToPath()
+                background: Rectangle {
+                    color: theme.vaultImportPanel
+                    border.color: pathField.activeFocus ? theme.vaultImportBrass : theme.vaultImportEdge
+                    radius: theme.vaultControlRadius
+                }
+            }
+            VaultLibraryButton {
+                objectName: "vaultFolderChooserGo"
+                matte: true
+                text: qsTr("Go")
+                enabled: pathField.text.trim().length > 0
+                onClicked: chooser.goToPath()
+            }
+            VaultLibraryButton {
+                matte: true
+                text: qsTr("Drives")
+                onClicked: chooser.open("")
+            }
+        }
+        Text {
+            visible: chooser.pathError.length > 0
+            text: chooser.pathError
+            color: theme.vaultImportBrass
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+        }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.vaultImportEdge }
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -304,7 +383,7 @@ FocusScope {
                 font.pixelSize: theme.vaultBody
             }
         }
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.edge }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.vaultImportEdge }
         RowLayout {
             Layout.fillWidth: true
             Text {
@@ -321,17 +400,19 @@ FocusScope {
             Item { Layout.fillWidth: true; visible: chooser.compact }
             VaultLibraryButton {
                 objectName: "vaultCancelFolderChooser"
+                matte: true
                 text: qsTr("Cancel")
                 centerContent: true
                 onClicked: chooser.cancelRequested()
             }
             VaultLibraryButton {
                 objectName: "vaultAddThisFolder"
-                text: qsTr("Add this folder")
+                text: qsTr("Review folder")
+                matte: true
                 primary: true
                 centerContent: true
-                enabled: !chooser.atPlaces
-                onClicked: chooser.addRequested(chooser.currentPath)
+                enabled: !chooser.atPlaces || (chooser.desktop && pathField.text.trim().length > 0)
+                onClicked: chooser.reviewPath()
             }
         }
     }

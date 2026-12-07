@@ -11,10 +11,15 @@ FocusScope {
     required property var selection
     required property var library
     property Item backdrop: null
+    property bool choosingExclusions: !!selection.editing
+    property bool canChangeFolder: false
+    signal changeFolderRequested()
     readonly property bool compact: width < 540
     // A landscape phone leaves little height: tighter type and spacing so the file list gets the room.
     readonly property bool shortHeight: height > 0 && height < 380
     readonly property var location: selection.location || ({})
+    readonly property string rootName: selection.rootLocation?.segments?.slice(-1)[0]
+        || String(selection.root || "").split("/").filter(part => part.length).slice(-1)[0] || volumeLabel
     readonly property string displayPath: (selection.personalView ? selection.root : selection.directory) || ""
     readonly property string volumeLabel: location.volume
         || (/^[A-Za-z]:/.test(displayPath) ? displayPath.slice(0, 2).toUpperCase() : "/")
@@ -26,6 +31,7 @@ FocusScope {
     readonly property int scrollGutter: entryBar.width + 4
 
     component PickerButton: VaultLibraryButton {
+        matte: true
         centerContent: true
         padding: 0
     }
@@ -60,20 +66,11 @@ FocusScope {
     ListModel { id: entryModel }
     Theme { id: theme }
 
-    Glass {
-        anchors.fill: parent
-        backdrop: picker.backdrop
-        radius: theme.vaultRadius
-        scrim: 0.38
-    }
     Rectangle {
         anchors.fill: parent
         radius: theme.vaultRadius
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(theme.vaultSurfaceHi.r, theme.vaultSurfaceHi.g, theme.vaultSurfaceHi.b, 0.91) }
-            GradientStop { position: 1; color: Qt.rgba(theme.vaultSurface.r, theme.vaultSurface.g, theme.vaultSurface.b, 0.94) }
-        }
-        border.color: theme.edge
+        color: theme.vaultImportBase
+        border.color: theme.vaultImportEdge
     }
 
     ColumnLayout {
@@ -92,7 +89,7 @@ FocusScope {
                 Text {
                     objectName: "vaultFolderSelectionTitle"
                     Layout.fillWidth: true
-                    text: qsTr("Choose what to index")
+                    text: picker.selection.editing ? qsTr("Edit included files") : qsTr("Review folder")
                     color: theme.ink
                     font.family: theme.display
                     font.pixelSize: picker.compact || picker.shortHeight ? theme.vaultSectionTitle : theme.vaultPageTitle
@@ -100,10 +97,8 @@ FocusScope {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: picker.selection.personalView
-                          ? qsTr("Select an item to include it in Vault.")
-                          : qsTr("Uncheck any files or folders you want Vault to skip.")
-                    color: theme.inkDim
+                    text: picker.rootName
+                    color: theme.vaultImportMuted
                     font.family: theme.ui
                     font.pixelSize: theme.vaultBody
                     wrapMode: Text.Wrap
@@ -122,8 +117,8 @@ FocusScope {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 40
-            color: theme.vaultSurface
-            border.color: theme.edge
+            color: theme.vaultImportPanel
+            border.color: theme.vaultImportEdge
             radius: theme.vaultControlRadius
             objectName: "vaultFolderBreadcrumb"
             Accessible.role: Accessible.StaticText
@@ -137,7 +132,7 @@ FocusScope {
                 spacing: 9
                 VaultAction {
                     objectName: "vaultFolderSelectionUp"
-                    visible: !picker.selection.personalView && !!picker.selection.canGoUp
+                    visible: picker.choosingExclusions && !picker.selection.personalView && !!picker.selection.canGoUp
                     enabled: !picker.selection.busy
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 34
@@ -190,16 +185,46 @@ FocusScope {
                         elide: Text.ElideLeft
                     }
                 }
+                PickerButton {
+                    objectName: "vaultCopyFolderPath"
+                    visible: !!picker.location.nativePath && typeof Clipboard !== "undefined"
+                    text: qsTr("Copy path")
+                    onClicked: Clipboard.copy(picker.location.nativePath)
+                }
             }
         }
         RowLayout {
             Layout.fillWidth: true
+            PickerButton {
+                objectName: "vaultChooseExclusions"
+                text: picker.choosingExclusions ? qsTr("Hide file options") : qsTr("Choose files to exclude")
+                enabled: !!picker.selection.rootLocation?.nativePath || picker.choosingExclusions
+                onClicked: picker.choosingExclusions = !picker.choosingExclusions
+            }
+            Item { Layout.fillWidth: true }
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: !picker.choosingExclusions
+            text: picker.selection.error || (picker.selection.noneIncluded ? qsTr("Include at least one file or folder.")
+                : picker.selection.busy ? qsTr("Opening folder…")
+                : picker.selection.excludedCount > 0
+                ? qsTr("%Ln files or folders excluded", "", picker.selection.excludedCount)
+                : qsTr("All supported files and subfolders"))
+            color: theme.vaultImportMuted
+            font.family: theme.ui
+            font.pixelSize: theme.vaultBody
+            wrapMode: Text.Wrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: picker.choosingExclusions
             spacing: 16
             Rectangle {
                 implicitWidth: views.implicitWidth + 6
                 implicitHeight: views.implicitHeight + 6
                 radius: theme.vaultControlRadius
-                color: theme.vaultSurface
+                color: theme.vaultImportPanel
                 Row {
                     id: views
                     anchors.centerIn: parent
@@ -239,11 +264,12 @@ FocusScope {
                 font.pixelSize: theme.vaultCaption
             }
         }
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.edge }
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.vaultImportEdge }
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: theme.vaultRowHeight
+            Layout.minimumHeight: picker.choosingExclusions ? theme.vaultRowHeight : 0
+            Item { anchors.fill: parent; visible: picker.choosingExclusions
 
             ListView {
                 id: entries
@@ -298,8 +324,8 @@ FocusScope {
                                 width: 17; height: 17
                                 anchors.verticalCenter: parent.verticalCenter
                                 radius: 4
-                                color: include.checked ? theme.gold : "transparent"
-                                border.color: include.checked || include.visualFocus ? theme.gold : theme.inkDimmer
+                                color: include.checked ? theme.vaultImportBrass : "transparent"
+                                border.color: include.checked || include.visualFocus ? theme.vaultImportBrass : theme.inkDimmer
                                 Shape {
                                     anchors.centerIn: parent
                                     width: 12; height: 12
@@ -379,13 +405,14 @@ FocusScope {
                     font.pixelSize: theme.vaultBody
                 }
             }
+            }
         }
         Text {
             Layout.fillWidth: true
-            visible: entries.count > 0 && text.length > 0
-            text: picker.selection.error || ""
+            visible: picker.choosingExclusions && entries.count > 0 && text.length > 0
+            text: picker.selection.error || (picker.selection.noneIncluded ? qsTr("Include at least one file or folder.") : "")
             wrapMode: Text.Wrap
-            color: theme.gold
+            color: theme.vaultImportBrass
             font.family: theme.ui
         }
         Rectangle {
@@ -397,7 +424,7 @@ FocusScope {
         RowLayout {
             id: pagination
             Layout.fillWidth: true
-            visible: !!picker.selection.previous || !!picker.selection.more
+            visible: picker.choosingExclusions && (!!picker.selection.previous || !!picker.selection.more)
             PickerButton {
                 objectName: "vaultFolderSelectionPreviousPage"
                 text: qsTr("Previous")
@@ -424,7 +451,7 @@ FocusScope {
                 Layout.fillWidth: true
                 // Footer note: sized to its text so the folder list above gets the free height.
                 visible: !picker.compact
-                text: qsTr("Excluded files and folders stay on your drive.")
+                text: qsTr("Files stay on your drive.")
                 verticalAlignment: Text.AlignVCenter
                 color: theme.inkDim
                 font.family: theme.ui
@@ -434,12 +461,15 @@ FocusScope {
             Item { Layout.fillWidth: true; visible: picker.compact }
             PickerButton {
                 objectName: "vaultCancelFolderSelection"
-                text: qsTr("Cancel")
-                onClicked: picker.library.cancelFolderSelection()
+                text: picker.canChangeFolder ? qsTr("Back") : qsTr("Cancel")
+                onClicked: {
+                    if (picker.canChangeFolder) picker.changeFolderRequested()
+                    else picker.library.cancelFolderSelection()
+                }
             }
             PickerButton {
                 objectName: "vaultConfirmFolderSelection"
-                text: picker.selection.editing ? qsTr("Save and rescan") : qsTr("Add and index")
+                text: picker.selection.editing ? qsTr("Save and rescan") : qsTr("Add folder")
                 primary: true
                 enabled: !picker.selection.busy && !!picker.selection.canSave
                 onClicked: picker.library.confirmFolderSelection()

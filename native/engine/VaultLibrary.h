@@ -221,6 +221,8 @@ public:
     // and `watcherDegraded` (root-watch registration failure OR the recursive-registration
     // 512-dir over-budget class — both state the rescan-on-open consequence).
     Q_INVOKABLE QVariantList rootsDetail() const;
+    Q_INVOKABLE QVariantList folderImportTitles(const QString& path) const;
+    Q_INVOKABLE QVariantList folderImportLocalFiles(const QString& path, const QString& groupKey) const;
     // recentArrivals(limit): the newest-mtime index groups, most-recent first — the carousel's
     // data source once Slice 5 wires it. Row shape mirrors browseAt's film/show rows.
     Q_INVOKABLE QVariantList recentArrivals(int limit) const;
@@ -363,6 +365,7 @@ signals:
     void changed();
     void scanningChanged();
     void titleScanProgressChanged();
+    void folderImportStarted(const QString& path, const QString& displayPath, const QString& volume);
     void scanProgressChanged();
     void candidateChanged();
     void folderSelectionChanged();

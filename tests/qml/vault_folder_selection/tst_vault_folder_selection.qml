@@ -28,6 +28,8 @@ TestCase {
             const rows = personal ? (comicIncluded ? [] : [folder]) : (directory === root ? [folder] : [file])
             selection = {root: root, directory: directory, personalView: personal,
                          canSave: true, canGoUp: directory !== root, entries: rows,
+                         rootLocation: {volume: "Seagate Backup Plus Drive (D:)",
+                           segments: ["windows back up latest"], nativePath: root},
                          includedCount: rows.filter(row => row.included).length,
                          excludedCount: comicIncluded ? 0 : 1,
                          location: {volume: "Seagate Backup Plus Drive (D:)",
@@ -59,6 +61,7 @@ TestCase {
 
     function init() {
         picker.width = 568
+        picker.choosingExclusions = false
         library.comicIncluded = true
         library.rejectToggle = false
         library.confirmations = 0
@@ -68,12 +71,18 @@ TestCase {
     }
 
     function list() { return findChild(picker, "vaultFolderSelectionEntries") }
+    function showExclusions() {
+        const choose = findChild(picker, "vaultChooseExclusions")
+        mouseClick(choose)
+        tryCompare(list(), "visible", true)
+    }
     function firstRow() {
         tryVerify(() => list().itemAtIndex(0) !== null)
         return list().itemAtIndex(0)
     }
 
     function test_browseExcludeRestoreAndConfirm() {
+        showExclusions()
         compare(findChild(picker, "vaultFolderVolumeLabel").text, "Seagate Backup Plus Drive (D:)")
         compare(findChild(picker, "vaultFolderLocationLabel").text, "windows back up latest")
         const disclosure = findChild(firstRow(), "vaultBrowseFolderEntry")
@@ -111,6 +120,7 @@ TestCase {
     }
 
     function test_escapeCancelsSelection() {
+        showExclusions()
         findChild(firstRow(), "vaultFolderIncludeEntry").forceActiveFocus()
         keyClick(Qt.Key_Escape)
         compare(library.cancellations, 1)
@@ -122,6 +132,7 @@ TestCase {
     }
 
     function test_paginatedLayout(data) {
+        showExclusions()
         picker.width = data.width
         const rows = Array.from({length: 96}, (_, i) => ({
             path: library.root + "/File " + i + ".cbz",
@@ -185,5 +196,13 @@ TestCase {
         fuzzyCompare(last.mapToItem(viewport, 0, last.height).y, viewport.height, 1)
         mouseClick(close)
         compare(library.cancellations, 1)
+    }
+
+    function test_defaultReviewCanAddWithoutOpeningExclusions() {
+        verify(!list().visible)
+        const add = findChild(picker, "vaultConfirmFolderSelection")
+        compare(add.text, "Add folder")
+        mouseClick(add)
+        compare(library.confirmations, 1)
     }
 }

@@ -6,6 +6,7 @@ Item {
     property Item contentBackdrop: null
     property real scrollOffset: 0
     property bool searchEnabled: true
+    property bool matte: false
     property bool androidHost: Qt.platform.os === "android"
     property alias query: searchInput.text
     signal backRequested()
@@ -19,9 +20,16 @@ Item {
     readonly property bool stackedSearch: width < 600
     readonly property real sideWidth: Math.max(headerLeading.width, headerWindowControls.width) + 32
     Glass {
-        objectName: "vaultHeaderGlass"; anchors.fill: parent; backdrop: root.backdrop
+        objectName: "vaultHeaderGlass"; anchors.fill: parent; visible: !root.matte; backdrop: root.backdrop
         contentBackdrop: root.scrollOffset > 1 ? root.contentBackdrop : null
         contentTrack: root.scrollOffset; radius: root.stackedSearch ? 22 : height / 2; scrim: 0.28
+    }
+    Rectangle {
+        visible: root.matte
+        anchors.fill: parent
+        radius: root.stackedSearch ? 22 : height / 2
+        color: theme.vaultImportPanel
+        border.color: theme.vaultImportEdge
     }
     MouseArea { anchors.fill: parent }
     Item {
@@ -55,7 +63,11 @@ Item {
         enabled: root.searchEnabled
         y: root.stackedSearch ? 56 : (root.height - height) / 2
         width: root.stackedSearch ? parent.width - 32 : Math.min(400, parent.width - 2 * root.sideWidth)
-        height: 36; radius: height / 2; color: theme.glassTint; border.width: 1; border.color: searchInput.activeFocus ? theme.gold : theme.edge
+        height: 36; radius: height / 2
+        color: root.matte ? theme.vaultImportInset : theme.glassTint
+        border.width: 1
+        border.color: root.matte ? (searchInput.activeFocus ? theme.vaultImportBrass : theme.vaultImportEdge)
+            : (searchInput.activeFocus ? theme.gold : theme.edge)
         Image { anchors.left: parent.left; anchors.leftMargin: 13; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: "../assets/icons/search.svg"; opacity: 0.7 }
         TextInput {
             id: searchInput; objectName: "vaultBrowseSearchInput"; anchors.fill: parent; anchors.leftMargin: 38; anchors.rightMargin: 36

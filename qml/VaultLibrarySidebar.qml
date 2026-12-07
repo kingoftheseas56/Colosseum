@@ -15,6 +15,7 @@ FocusScope {
     property bool busy: false
     property bool scanning: false
     property bool scanCanCancel: false
+    property bool matte: false
     signal stopRequested()
     property bool expanded: true
     readonly property int collapsedWidth: 62
@@ -51,7 +52,14 @@ FocusScope {
         navArea.contentY = Math.max(0, Math.min(navArea.contentY, navArea.contentHeight - navArea.height))
         if (root.Window.window) revealNavItem(root.Window.window.activeFocusItem)
     }
-    Glass { anchors.fill: parent; backdrop: root.backdrop; radius: theme.vaultRadius; blurMax: 26; scrim: 0.16 }
+    Glass { anchors.fill: parent; visible: !root.matte; backdrop: root.backdrop; radius: theme.vaultRadius; blurMax: 26; scrim: 0.16 }
+    Rectangle {
+        visible: root.matte
+        anchors.fill: parent
+        radius: theme.vaultRadius
+        color: theme.vaultImportBase
+        border.color: theme.vaultImportEdge
+    }
     Item {
         id: header
         objectName: "vaultSidebarHeader"
