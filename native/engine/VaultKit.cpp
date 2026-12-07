@@ -442,7 +442,7 @@ SeasonEpisode parseAbsoluteEpisode(const QString& fileName)
     if (!m.hasMatch()) {
         static const QRegularExpression episodeOnly(
             // E01, plus Jellyfin's "EP01" and "Episode 1" forms.
-            QStringLiteral("(?:^|[._\\s-])(?:E|EP[._\\s]?|Episode[._\\s]?)(\\d{1,4})(?=[._\\s-]|$)"),
+            QStringLiteral("(?:^|[._\\s-])(?:E|EP[._\\s-]?|Episode[._\\s-]?)(\\d{1,4})(?=[._\\s-]|$)"),
             QRegularExpression::CaseInsensitiveOption);
         m = episodeOnly.match(base);
     }
@@ -476,7 +476,7 @@ QString episodeSeriesTitle(const QString& fileName)
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression absoluteToken(
         QStringLiteral("(?:\\s-\\s\\d{2,4}(?=\\s|$|\\[|\\()"
-                       "|(?:^|[._\\s-])(?:E|EP[._\\s]?|Episode[._\\s]?)\\d{1,4}(?=[._\\s-]|$))"),
+                       "|(?:^|[._\\s-])(?:E|EP[._\\s-]?|Episode[._\\s-]?)\\d{1,4}(?=[._\\s-]|$))"),
         QRegularExpression::CaseInsensitiveOption);
     const auto token = (episode.absolute ? absoluteToken : explicitToken).match(base);
     if (!token.hasMatch()) return {};
@@ -571,7 +571,9 @@ QString seasonSeriesRoot(const QString& filePath)
     QDir dir = file.absoluteDir();
     static const QRegularExpression season(QStringLiteral("(?i)^(?:season\\s*|s)\\d{1,3}$"));
     static const QRegularExpression arc(QStringLiteral("(?i)^(?:season\\s*|s)\\d{1,3}[ ._-]+.+\\barc$"));
-    static const QRegularExpression genericEpisode(QStringLiteral("(?i)^episode\\s+\\d{1,4}(?:\\.\\d+)?\\s*[-–.]\\s*\\S"));
+    // A named Episodes directory identifies the format even when files only carry their number and title.
+    static const QRegularExpression genericEpisode(QStringLiteral(
+        "(?i)^(?:episode[ ._-]+\\d{1,4}|\\d{1,3})(?:\\.\\d+)?[ ._–-]+\\S"));
     const bool arcFolder = arc.match(dir.dirName()).hasMatch();
     const auto episodes = QStringLiteral("Episodes");
     const bool episodeFolder = dir.dirName().compare(episodes, Qt::CaseInsensitive) == 0;
@@ -580,7 +582,8 @@ QString seasonSeriesRoot(const QString& filePath)
     if (!dir.cdUp()) return {};
     if (!episodeFolder && dir.dirName().compare(episodes, Qt::CaseInsensitive) == 0 && !dir.cdUp()) return {};
     static const QRegularExpression container(QStringLiteral("(?i)^(?:tv shows|shows|series|seasons|episodes|downloads|anime|cartoons|movies|videos)$"));
-    if (dir.isRoot() || container.match(dir.dirName()).hasMatch() || isSeasonLikeDirName(dir.dirName())) return {};
+    if (dir.isRoot() || container.match(dir.dirName()).hasMatch() || isSeasonLikeDirName(dir.dirName())
+        || isExtrasDirName(dir.dirName())) return {};
     if (arcFolder) {
         // An arc name describes the release layout. Require the filename to name the
         // same show and supply its own ordinal. The arc number isn't a Theatre season.
@@ -683,6 +686,40 @@ QString showRootForEpisodePath(const QString& filePath)
 }
 
 namespace {
+// A folder can reserve one season or bound the explicit seasons in a multi-season release.
+struct SeasonClaim {
+    bool hasClaim = false;
+    int from = 0;
+    int to = 0;
+    bool hasMarkers = false;
+};
+
+static SeasonClaim seasonClaimFromFolderName(const QString& rawName)
+{
+    SeasonClaim c;
+    // A literal range token beats individual-number extraction, so "Season 1-5" is read as the
+    // SPAN 1..5, not the pair {1,5} — the Wire folder's fact hinges on this.
+    static const QRegularExpression rangeRe(QStringLiteral(
+        "(?i)(?:season\\s*|s)(\\d{1,3})\\s*-\\s*(?:season\\s*|s)?(\\d{1,3})\\b"));
+    const auto rm = rangeRe.match(rawName);
+    if (rm.hasMatch()) {
+        c.hasClaim = true;
+        c.hasMarkers = true;
+        c.from = rm.captured(1).toInt();
+        c.to = rm.captured(2).toInt();
+        if (c.from > c.to)
+            std::swap(c.from, c.to);
+        return c;
+    }
+    const auto singles = MediaTitleNormalization::extractSeasonNumbers(rawName);
+    c.hasMarkers = !singles.isEmpty();
+    if (singles.size() == 1) {
+        c.hasClaim = true;
+        c.from = c.to = singles.first();
+    }
+    return c;
+}
+
 QString contextShowTitle(QString raw)
 {
     static const QRegularExpression releaseGroup(QStringLiteral("^(?:\\[[^\\]]+\\]\\s*)+"));
@@ -738,19 +775,16 @@ VideoEpisodeContext videoEpisodeContext(const QString& filePath, const QStringLi
     if (isSampleVideo(filePath)) return out;
     QDir parent = QFileInfo(filePath).absoluteDir();
     QString folderTitle;
-    int closestSeason = 0;
-    bool hasSeasonParent = false;
+    SeasonClaim closestClaim;
     bool namedSeason = false;
     for (;;) {
-        const auto seasons = MediaTitleNormalization::extractSeasonNumbers(parent.dirName());
-        if (!hasSeasonParent && seasons.size() == 1) {
-            closestSeason = seasons.first();
-            hasSeasonParent = true;
-        }
-        const QString title = contextShowTitle(parent.dirName());
-        if (!isSeasonLikeDirName(parent.dirName())) {
-            folderTitle = title;
-            namedSeason = !title.isEmpty() && !seasons.isEmpty();
+        const QString folderName = parent.dirName();
+        const auto claim = seasonClaimFromFolderName(folderName);
+        if (!closestClaim.hasClaim && claim.hasClaim)
+            closestClaim = claim;
+        if (!isSeasonLikeDirName(folderName)) {
+            folderTitle = contextShowTitle(folderName);
+            namedSeason = !folderTitle.isEmpty() && claim.hasMarkers;
             break;
         }
         const QString above = QFileInfo(parent.absolutePath()).absolutePath();
@@ -758,18 +792,21 @@ VideoEpisodeContext videoEpisodeContext(const QString& filePath, const QStringLi
         parent = QDir(above);
     }
     out.root = parent.absolutePath();
+    const bool hasSingleSeason = closestClaim.hasClaim && closestClaim.from == closestClaim.to;
+    const int closestSeason = hasSingleSeason ? closestClaim.from : 0;
     const auto token = contextToken(filePath);
     auto number = parseEpisodeNumber(filePath);
     QString title = episodeSeriesTitle(filePath);
     if (number.matched && (!number.absolute || token.family == 0)) {
-        if (!number.absolute && hasSeasonParent && closestSeason != number.season) {
+        if (!number.absolute && closestClaim.hasClaim
+            && (number.season < closestClaim.from || number.season > closestClaim.to)) {
             out.conflict = true;
             return out;
         }
-        if (title.isEmpty() && !hasSeasonParent && !namedSeason) return out;
+        if (title.isEmpty() && !closestClaim.hasClaim && !namedSeason) return out;
         // Explicit context tokens win over numbers inside an episode title.
         out.number = number;
-        if (out.number.absolute && hasSeasonParent) { out.number.season = closestSeason; out.number.absolute = false; }
+        if (out.number.absolute && hasSingleSeason) { out.number.season = closestSeason; out.number.absolute = false; }
         out.title = title.isEmpty() ? folderTitle : title;
         // Prefer the actual named show ancestor over a flat download container.
         if (!title.isEmpty()) {
@@ -838,35 +875,6 @@ int seasonOrdinalFromDirName(const QString& dirName)
     static const QRegularExpression re(QStringLiteral("(\\d+)"));
     const auto m = re.match(dirName);
     return m.hasMatch() ? m.captured(1).toInt() : 0;
-}
-
-// A folder's own name may CLAIM a season span ("Season 1-5"/"S01-S05", the Wire shape) or a
-// single season ("Loki ... Season 1 S01 ...", one Loki sibling). hasClaim=false means the name
-// says nothing about seasons at all.
-struct SeasonClaim { bool hasClaim = false; int from = 0; int to = 0; };
-
-static SeasonClaim seasonClaimFromFolderName(const QString& rawName)
-{
-    SeasonClaim c;
-    // A literal range token beats individual-number extraction, so "Season 1-5" is read as the
-    // SPAN 1..5, not the pair {1,5} — the Wire folder's fact hinges on this.
-    static const QRegularExpression rangeRe(QStringLiteral(
-        "(?i)(?:season\\s*|s)(\\d{1,3})\\s*-\\s*(?:season\\s*|s)?(\\d{1,3})\\b"));
-    const auto rm = rangeRe.match(rawName);
-    if (rm.hasMatch()) {
-        c.hasClaim = true;
-        c.from = rm.captured(1).toInt();
-        c.to = rm.captured(2).toInt();
-        if (c.from > c.to)
-            std::swap(c.from, c.to);
-        return c;
-    }
-    const QList<int> singles = MediaTitleNormalization::extractSeasonNumbers(rawName); // existing title-cleaner helper
-    if (singles.size() == 1) {
-        c.hasClaim = true;
-        c.from = c.to = singles.first();
-    }
-    return c;
 }
 
 // Strip a trailing " Season N" label the way cleanMediaFolderTitle appends it for a

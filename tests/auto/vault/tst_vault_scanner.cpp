@@ -476,16 +476,17 @@ void tst_vault_scanner::groupsNamedEpisodeContainersAndArcFolders()
 
     const auto first = writeMediaFile(episodes, QStringLiteral("Episode 1 - Departure.mkv"));
     const auto special = writeMediaFile(episodes, QStringLiteral("Episode 4.5 - Stairway to Heaven (OVA).mp4"));
+    const auto numbered = writeMediaFile(episodes, QStringLiteral("2. Next Chapter.avi"));
     const auto hunterFirst = writeMediaFile(arc1, QStringLiteral("Hunter x Hunter 1.mkv"));
     const auto hunterNext = writeMediaFile(arc2, QStringLiteral("Hunter x Hunter 22.mkv"));
     const auto unrelated = writeMediaFile(arc2, QStringLiteral("Other Show 1.mkv"));
-    QVERIFY(!first.isEmpty() && !special.isEmpty() && !hunterFirst.isEmpty()
-            && !hunterNext.isEmpty() && !unrelated.isEmpty());
+    QVERIFY(!first.isEmpty() && !special.isEmpty() && !numbered.isEmpty()
+            && !hunterFirst.isEmpty() && !hunterNext.isEmpty() && !unrelated.isEmpty());
 
     const auto scan = VaultScanner::buildScan(temp.path(), {}, 1, nullptr);
-    QCOMPARE(scan.rows.size(), 5);
+    QCOMPARE(scan.rows.size(), 6);
     for (const auto& row : scan.rows) {
-        if (row.path == first || row.path == special) {
+        if (row.path == first || row.path == special || row.path == numbered) {
             QCOMPARE(row.groupKey, angel);
             QCOMPARE(row.groupTitle, QStringLiteral("Angel Beats"));
         } else if (row.path == hunterFirst || row.path == hunterNext) {
@@ -501,6 +502,24 @@ void tst_vault_scanner::groupsNamedEpisodeContainersAndArcFolders()
 
 void tst_vault_scanner::real_episode_numbering_is_recognized()
 {
+    const auto hyphenated = VaultKit::parseEpisodeNumber(QStringLiteral("Mushishi-Episode-10.mp4"));
+    QVERIFY(hyphenated.matched);
+    QVERIFY(hyphenated.absolute);
+    QCOMPARE(hyphenated.episode, 10);
+    QCOMPARE(VaultKit::episodeSeriesTitle(QStringLiteral("Mushishi-Episode-10.mp4")), QStringLiteral("Mushishi"));
+
+    const auto withinRange = VaultKit::videoEpisodeContext(
+        QStringLiteral("/Shows/Xiaolin Showdown Season 1-3/Xiaolin Showdown S2E01 Days Past.avi"));
+    QVERIFY(withinRange.number.matched);
+    QCOMPARE(withinRange.number.season, 2);
+    const auto outsideRange = VaultKit::videoEpisodeContext(
+        QStringLiteral("/Shows/Xiaolin Showdown Season 1-3/Xiaolin Showdown S4E01 Days Past.avi"));
+    QVERIFY(!outsideRange.number.matched);
+    QVERIFY(outsideRange.conflict);
+    const auto absoluteInRange = VaultKit::videoEpisodeContext(
+        QStringLiteral("/Shows/Xiaolin Showdown Season 1-3/Xiaolin Showdown Episode-13.avi"));
+    QVERIFY(absoluteInRange.number.matched);
+    QVERIFY(absoluteInRange.number.absolute);
     const auto worded = VaultKit::parseEpisodeNumber(
         QStringLiteral("The Sopranos Season 1 Episode 01 - Pilot.avi"));
     QVERIFY(worded.matched);
