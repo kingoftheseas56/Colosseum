@@ -8,6 +8,11 @@ Hemanth's words are quoted. A later dated decision replaces an earlier one; sugg
 
 **2026-12-06, route rejected.** Opening each site in the user's own Edge/Chrome as an app window, with a companion extension, was proposed and rejected: "not a fan of the route. customisation was the entire reason for feria." Feria keeps its own window so Colosseum owns the customisation. Research notes (including which provider terms forbid altering their pages, which applies to any engine) are in the Brotherhood mission folder `Loop-Missions/feria-app-mode-spike-20261206/results/`.
 
+**2026-12-07 research (desk only, not decisions).** Nine Preflight workers looked at engines, TV-OS runtimes, Qt browsers, maintenance and Netflix. Synthesis: `Loop-Missions/feria-browser-research-20261207/SYNTHESIS.md`. Keep Qt WebEngine.
+- Security: Qt WebEngine now ships independently. 6.140.0 is binary-compatible with Qt 6.11, built against 6.11.2+ or with 6.12 prebuilts.
+- Architecture: the missing piece is a small app supervisor, with per-app profiles, lifecycle, permissions, crash recovery, remote input, and a sidebar beside the page. Plasma Bigscreen is the nearest relative.
+- Netflix: open. Leads are castlabs certification of the Qt host (VMP) and Chromium's unwired PlayReady path.
+
 ## 1. What Feria is
 
 There are two things called Feria (Hemanth, 2026-12-05):
