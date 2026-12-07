@@ -594,6 +594,7 @@ TestCase {
         library.startIndexing(true)
         library.folderScan = {root:library.scanningRoot}
         tryVerify(() => findChild(page, "vaultScanOpening")?.visible)
+        compare(findChild(page, "vaultScanOpening").text, "Indexing your library")
         verify(!findChild(page, "vaultHeader").visible)
         verify(!findChild(page, "vaultsourcesTile").visible)
 
@@ -601,8 +602,9 @@ TestCase {
         library.titleScanProgress = {"series": {done:5, total:13, seconds:3}}
         library.folderScan = {root:library.scanningRoot, title:{key:"series", file:"Ep.05.mkv"}}
         tryCompare(findChild(page, "vaultScanTitle"), "text", "The Wire")
-        compare(findChild(page, "vaultScanFile").text, "Ep.05.mkv")
-        verify(findChild(page, "vaultScanPhase").text.includes("38%"))
+        verify(!findChild(page, "vaultScanFile"))
+        compare(findChild(page, "vaultScanPhase").text,
+                "Indexing files · 5 of 13 files · 38% · About 3 seconds left for this title")
         mouseClick(findChild(page, "vaultLeaveScan"))
         compare(left.count, 1)
         left.target = null
@@ -621,6 +623,44 @@ TestCase {
         library.folderScan = {}
         tryCompare(findChild(page, "vaultHeader"), "visible", true)
         compare(page.currentView, "import")
+    }
+    function test_foregroundShowUsesItsPosterThenBackdrop() {
+        const library = createTemporaryObject(scanLibraryComponent, suite)
+        model.library = library
+        library.startIndexing(true)
+        const activity = {key:"series", title:"The Wire"}
+        const fixture = {root:library.scanningRoot, title:activity, file:"Ep.05.mkv",
+                         showCover:suite.shelfCover, showBackdrop:suite.shelfCover}
+        library.folderScan = Object.assign({}, fixture, {showPhase:"identify"})
+        tryVerify(() => findChild(page, "vaultScanOpening")?.visible)
+        const poster = findChild(page, "vaultScanArtwork")
+        const backdrop = findChild(page, "vaultScanBackdrop")
+        compare(poster.source.toString(), "")
+        compare(backdrop.source.toString(), "")
+
+        library.folderScan = Object.assign({}, fixture, {showPhase:"poster", showCover:""})
+        tryCompare(backdrop, "opacity", 1)
+
+        library.folderScan = Object.assign({}, fixture, {showPhase:"poster"})
+        tryCompare(poster, "status", Image.Ready)
+        tryCompare(poster, "opacity", 1)
+        tryCompare(backdrop, "opacity", 0)
+        compare(findChild(page, "vaultScanTitle").text, "The Wire")
+        compare(findChild(page, "vaultScanPhase").text, "Show identified")
+        verify(poster.paintedHeight > page.height * 0.50)
+
+        library.folderScan = Object.assign({}, fixture, {showPhase:"catalogue"})
+        tryCompare(backdrop, "status", Image.Ready)
+        tryCompare(backdrop, "opacity", 1)
+        tryCompare(poster, "opacity", 0)
+        compare(findChild(page, "vaultScanPhase").text, "Loading the Theatre catalogue")
+        verify(!findChild(page, "vaultScanFile"))
+
+        library.folderScan = Object.assign({}, fixture, {showPhase:"files", fileDone:3, fileTotal:13,
+                                                         showBackdrop:"file:///missing/backdrop.jpg"})
+        tryCompare(backdrop, "status", Image.Error)
+        tryCompare(poster, "opacity", 1)
+        compare(findChild(page, "vaultScanPhase").text, "Checking local episodes · 3 of 13 files · 23%")
     }
     function test_scanCancellationAndFailedRetry() {
         clearLibrary()

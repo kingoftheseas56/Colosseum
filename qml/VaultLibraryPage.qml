@@ -746,8 +746,6 @@ FocusScope {
         sourceComponent: VaultScanPresentation {
             adapter: root.adapter
             scan: root.folderScan
-            displayPath: root.importDisplayPath || root.folderScan.root || ""
-            sourceLabel: root.importVolume || root.adapter.roots.find(row => row.path === root.folderScan.root)?.name || ""
             dockInset: root.desktopDockInset
             reducedMotion: root.reducedMotion
             onLeaveRequested: root.backRequested()

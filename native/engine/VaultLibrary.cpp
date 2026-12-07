@@ -54,6 +54,11 @@ static QString normPath(const QString& p)
     return VaultLocation::normalize(p);
 }
 
+static QString videoBackdropUrl(const QString& imdbId)
+{
+    return QStringLiteral("https://live.metahub.space/background/medium/") + imdbId + QStringLiteral("/img");
+}
+
 // Browse-artwork execution plan, Slice 3 part 2: an Episode or Clip browse node's OWN `path` IS
 // the video file (VaultKit::planBrowseLevel's loose-video leaf grammar) — never a group's
 // logical group key used by a Film node, so a group lookup cannot answer what the index knows
@@ -1233,7 +1238,7 @@ QVariantList VaultLibrary::series(const QString& kind) const
                 s.insert(QStringLiteral("identityType"), presentation.value(QStringLiteral("type")));
             }
             // Same public, ID-only artwork endpoints Theatre already uses.
-            s.insert(QStringLiteral("backdropUrl"), QStringLiteral("https://live.metahub.space/background/medium/") + tt + QStringLiteral("/img"));
+            s.insert(QStringLiteral("backdropUrl"), videoBackdropUrl(tt));
             s.insert(QStringLiteral("logoUrl"), QStringLiteral("https://live.metahub.space/logo/medium/") + tt + QStringLiteral("/img"));
         }
         out.append(s);
@@ -2379,8 +2384,7 @@ QVariantList VaultLibrary::summarizeImportTitles(const QString& path, const QStr
             if (artwork->kind == QLatin1String("video")) {
                 cover = resolveVideoLeafCoverRef({*artwork}, m_artworkResolver, key);
                 if (title.identity.startsWith(QLatin1String("imdb:tt")))
-                    entry.insert(QStringLiteral("backdrop"), QStringLiteral("https://live.metahub.space/background/medium/")
-                                 + title.identity.mid(5) + QStringLiteral("/img"));
+                    entry.insert(QStringLiteral("backdrop"), videoBackdropUrl(title.identity.mid(5)));
             } else {
                 VaultArtworkResolver::RowFacts facts;
                 facts.rowKey = key;
@@ -2779,8 +2783,9 @@ QVariantMap VaultLibrary::folderScan() const
         return {{"root", m_folderScanRoot}, {"rescan", m_folderScanRescan}, {"recentKey", m_folderScanRecent},
                 {"title", QVariantMap{{"key", show.key}, {"title", show.title}, {"kind", "video"}}},
                 {"showPhase", phases.at(static_cast<int>(show.phase))}, {"showCover", show.cover},
-                {"fileDone", show.done}, {"fileTotal", show.paths.size()},
-                {"file", show.done < show.paths.size() ? QFileInfo(show.paths.at(show.done)).fileName() : QString()}};
+                {"showBackdrop", show.identity.startsWith(QLatin1String("imdb:tt"))
+                    ? videoBackdropUrl(show.identity.mid(5)) : QString()},
+                {"fileDone", show.done}, {"fileTotal", show.paths.size()}};
     }
     QVariantMap title = m_folderScanCurrent;
     if (!m_scanning && !m_folderScanCatalogues.isEmpty()) {

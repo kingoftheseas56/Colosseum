@@ -7,8 +7,7 @@ FocusScope {
     objectName: "vaultScanPresentation"
     required property var adapter
     required property var scan
-    property string sourceLabel: ""
-    property string displayPath: ""
+    clip: true
     property real dockInset: 0
     property bool reducedMotion: false
     signal leaveRequested()
@@ -21,8 +20,11 @@ FocusScope {
     readonly property string showPhase: scan?.showPhase || ""
     readonly property bool matching: !!titleProgress.matching || scan?.catalogue === true
     readonly property bool finished: scan?.finished === true
+    readonly property bool showingBackdrop: backdrop.status === Image.Ready
+        && (showPhase !== "poster" || poster.status !== Image.Ready)
     readonly property bool compact: width < 620
-    readonly property bool stacked: compact && height >= 500
+    readonly property bool portrait: width < height * 0.85
+    readonly property int gutter: compact ? 20 : Math.min(104, Math.round(width * 0.065))
     readonly property int total: showPhase ? Number(scan.fileTotal) || 0 : Number(titleProgress.total) || 0
     readonly property int done: showPhase ? Number(scan.fileDone) || 0 : Number(titleProgress.done) || 0
     readonly property bool determinate: total > 0 && !matching && !finished && done < total
@@ -37,10 +39,10 @@ FocusScope {
         : library?.scanPhase === "discovering" ? qsTr("Reading folders")
         : total > 0 && done >= total ? qsTr("Saving to Vault")
         : qsTr("Indexing files")
-    readonly property string detail: showPhase ? (scan.file || displayPath || sourceLabel) : finished ? resultText(titleFacts)
-        : matching ? (displayPath || sourceLabel)
-        : activity.file || (library?.scanningRoot === scan?.root ? library?.scanFolder : "") || displayPath
-    readonly property var titleFacts: showPhase ? {title: activity.title, cover: scan.showCover, kind: "video", show: true} : localFacts
+    readonly property var titleFacts: showPhase
+        ? {title: activity.title, cover: scan.showCover, backdrop: scan.showBackdrop, kind: "video", show: true}
+        : localFacts
+    readonly property string sceneTitle: titleKey && showPhase !== "identify" ? titleFacts.title || activity.title || "" : ""
     property var localFacts: ({})
     property var recentFacts: ({})
     Theme { id: theme }
@@ -107,196 +109,203 @@ FocusScope {
     }
     Timer { id: refresh; interval: 220; onTriggered: page.refreshTitle() }
 
-    Rectangle { anchors.fill: parent; color: theme.vaultImportBase }
+    Rectangle { anchors.fill: parent; color: theme.vaultBackdrop }
     Image {
         anchors.fill: parent
-        source: "../assets/wallpaper/colosseum-tide.jpg"
-        sourceSize: Qt.size(1280, 800)
+        source: "../assets/extensions/colosseum-night-cc0-1920x1080.jpg"
+        sourceSize.width: 1600
         asynchronous: true
         fillMode: Image.PreserveAspectCrop
-        opacity: page.titleKey ? 0.13 : 0.27
+        opacity: poster.status === Image.Ready ? 0.28 : 1
+        Behavior on opacity { enabled: !page.reducedMotion; NumberAnimation { duration: 440 } }
         Accessible.ignored: true
     }
     Image {
+        id: backdrop
+        objectName: "vaultScanBackdrop"
         anchors.fill: parent
-        source: page.titleFacts.backdrop || ""
+        source: page.sceneTitle ? page.titleFacts.backdrop || "" : ""
+        sourceSize.width: 1600
         asynchronous: true
-        sourceSize.width: 1440
         fillMode: Image.PreserveAspectCrop
-        opacity: status === Image.Ready ? 0.68 : 0
-        Behavior on opacity { enabled: !page.reducedMotion; NumberAnimation { duration: 420 } }
+        opacity: page.showingBackdrop ? 1 : 0
+        scale: page.reducedMotion ? 1 : 1.04 - 0.04 * opacity
+        Behavior on opacity {
+            enabled: !page.reducedMotion
+            NumberAnimation { duration: 650; easing.type: Easing.OutCubic }
+        }
         Accessible.ignored: true
+    }
+    Image {
+        id: poster
+        objectName: "vaultScanArtwork"
+        anchors.top: parent.top
+        anchors.topMargin: page.portrait ? 52 : Math.round(page.height * 0.067)
+        anchors.horizontalCenter: page.portrait ? parent.horizontalCenter : undefined
+        anchors.right: page.portrait ? undefined : parent.right
+        anchors.rightMargin: Math.round(page.width * 0.09)
+        width: page.portrait ? page.width * 0.9 : page.width * 0.50
+        height: page.portrait ? Math.min(page.height * 0.63, width * 1.44) : page.height * 0.86
+        horizontalAlignment: page.portrait ? Image.AlignHCenter : Image.AlignRight
+        verticalAlignment: Image.AlignTop
+        source: page.sceneTitle ? page.titleFacts.cover || "" : ""
+        sourceSize.height: 1120
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        opacity: status === Image.Ready && !page.showingBackdrop ? 1 : 0
+        transform: Translate { y: page.reducedMotion ? 0 : 10 * (1 - poster.opacity) }
+        Behavior on opacity {
+            enabled: !page.reducedMotion
+            NumberAnimation { duration: 360; easing.type: Easing.OutCubic }
+        }
+        Accessible.ignored: true
+
+        function reportReady() {
+            if (visible && opacity === 1 && status === Image.Ready && page.showPhase === "poster"
+                    && source.toString() === page.titleFacts.cover)
+                page.adapter.call("importShowPosterReady", [page.titleKey], null)
+        }
+        onStatusChanged: reportReady()
+        onOpacityChanged: if (opacity === 1) reportReady()
+        onVisibleChanged: if (visible) reportReady()
+        Connections {
+            target: page
+            function onTitleFactsChanged() { Qt.callLater(poster.reportReady) }
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: !page.portrait
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "#da06090e" }
+            GradientStop { position: 0.34; color: "#8806090e" }
+            GradientStop { position: 0.68; color: "#0806090e" }
+        }
     }
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: "#ad121210" }
-            GradientStop { position: 0.45; color: "#30121210" }
-            GradientStop { position: 1; color: theme.vaultImportBase }
+            GradientStop { position: 0; color: "#8806090e" }
+            GradientStop { position: 0.22; color: "#0006090e" }
+            GradientStop { position: page.portrait ? 0.44 : 0.54; color: "#0006090e" }
+            GradientStop { position: 0.76; color: "#7606090e" }
+            GradientStop { position: 1; color: "#fa06090e" }
+        }
+    }
+
+    RowLayout {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: page.gutter
+        anchors.rightMargin: page.gutter
+        anchors.topMargin: page.height < 450 ? 10 : 24
+
+        VaultLibraryButton {
+            id: leave
+            objectName: "vaultLeaveScan"
+            text: qsTr("Leave Vault")
+            iconPath: "../assets/icons/lucide/arrow-left.svg"
+            matte: true
+            quiet: true
+            onClicked: page.leaveRequested()
+        }
+        Item { Layout.fillWidth: true }
+        VaultLibraryButton {
+            objectName: "vaultStopIndexing"
+            visible: !!page.library?.scanCanCancel
+            text: qsTr("Stop scan")
+            matte: true
+            quiet: true
+            onClicked: page.adapter.cancelScan()
         }
     }
 
     ColumnLayout {
-        anchors.fill: parent
-        anchors.leftMargin: page.compact ? 22 : Math.round(page.width * 0.065)
-        anchors.rightMargin: anchors.leftMargin
-        anchors.topMargin: page.height < 450 ? 12 : 26
-        anchors.bottomMargin: Math.max(20, page.dockInset + 14)
-        spacing: page.height < 450 ? 8 : 14
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: page.gutter
+        anchors.bottomMargin: Math.max(page.height < 450 ? 18 : 36, page.dockInset + 16)
+        width: Math.min(page.width - 2 * page.gutter, page.compact ? page.width : page.width * 0.57, 840)
+        spacing: page.height < 450 ? 5 : 10
 
-        RowLayout {
-            Layout.fillWidth: true
-            VaultLibraryButton {
-                id: leave
-                objectName: "vaultLeaveScan"
-                text: qsTr("Leave Vault")
-                iconPath: "../assets/icons/lucide/arrow-left.svg"
-                matte: true
-                quiet: true
-                onClicked: page.leaveRequested()
-            }
-            Item { Layout.fillWidth: true }
-            VaultLibraryButton {
-                objectName: "vaultStopIndexing"
-                visible: !!page.library?.scanCanCancel
-                text: qsTr("Stop scan")
-                matte: true
-                quiet: true
-                onClicked: page.adapter.cancelScan()
-            }
+        Image {
+            visible: !page.sceneTitle
+            Layout.preferredWidth: Math.min(page.width < 620 ? 275 : 425, parent.width)
+            Layout.preferredHeight: Layout.preferredWidth * 116 / 665
+            source: "../assets/icons/colosseum-wordmark.svg"
+            sourceSize.width: 850
+            fillMode: Image.PreserveAspectFit
+            Accessible.name: qsTr("Colosseum")
         }
-        Item { Layout.fillHeight: true; Layout.minimumHeight: 0 }
+        Text {
+            objectName: "vaultScanOpening"
+            Layout.fillWidth: true
+            visible: !page.sceneTitle
+            text: qsTr("Indexing your library")
+            textFormat: Text.PlainText
+            font.family: theme.display
+            font.pixelSize: page.compact ? 23 : page.height < 450 ? 26 : 34
+            color: theme.vaultImportIvory
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
+        Text {
+            Layout.fillWidth: true
+            visible: !!page.sceneTitle && text.length > 0
+            text: page.mediaLabel()
+            textFormat: Text.PlainText
+            font.family: theme.ui
+            font.weight: Font.DemiBold
+            font.pixelSize: theme.vaultCaption
+            font.letterSpacing: 1
+            color: theme.vaultImportBrass
+            elide: Text.ElideRight
+        }
+        Text {
+            objectName: "vaultScanTitle"
+            Layout.fillWidth: true
+            visible: !!page.sceneTitle
+            text: page.sceneTitle
+            textFormat: Text.PlainText
+            font.family: theme.display
+            font.pixelSize: Math.max(29, Math.min(page.width * 0.073, page.height * 0.13, 100))
+            color: theme.vaultImportIvory
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignHCenter
-            visible: !page.titleKey
-            spacing: 15
-            Image {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.min(300, page.width * 0.7)
-                Layout.preferredHeight: Layout.preferredWidth * 0.175
-                source: "../assets/icons/colosseum-wordmark.svg"
-                sourceSize.width: 600
-                fillMode: Image.PreserveAspectFit
-                Accessible.name: qsTr("Colosseum")
-            }
-            Text {
-                objectName: "vaultScanOpening"
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Scanning %1").arg(page.sourceLabel || qsTr("folder"))
-                textFormat: Text.PlainText
-                font.family: theme.display
-                font.pixelSize: page.compact ? 28 : 40
-                color: theme.vaultImportIvory
-                wrapMode: Text.Wrap
-                elide: Text.ElideRight
-                maximumLineCount: 2
-            }
-        }
-        Item { visible: !page.titleKey; Layout.fillHeight: true; Layout.minimumHeight: 0 }
-        GridLayout {
-            Layout.fillWidth: true
-            visible: !!page.titleKey
-            columns: page.stacked ? 1 : 2
-            columnSpacing: page.compact ? 14 : 28
-            rowSpacing: 16
-            Image {
-                id: poster
-                objectName: "vaultScanArtwork"
-                Layout.row: 0
-                Layout.column: 0
-                Layout.alignment: page.stacked ? Qt.AlignHCenter : Qt.AlignBottom
-                Layout.preferredHeight: Math.min(page.compact ? 188 : 284, page.height * 0.38)
-                Layout.preferredWidth: Layout.preferredHeight * 2 / 3
-                visible: source.toString().length > 0 && status !== Image.Error
-                source: page.titleFacts.cover || ""
-                sourceSize: Qt.size(460, 690)
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-                function reportReady() {
-                    if (visible && opacity === 1 && status === Image.Ready && page.showPhase === "poster"
-                            && source.toString() === page.titleFacts.cover)
-                        page.adapter.call("importShowPosterReady", [page.titleKey], null)
-                }
-                onStatusChanged: reportReady()
-                onOpacityChanged: if (opacity === 1) reportReady()
-                Connections {
-                    target: page
-                    function onTitleFactsChanged() { Qt.callLater(poster.reportReady) }
-                }
-                opacity: status === Image.Ready ? 1 : 0
-                Behavior on opacity { enabled: !page.reducedMotion; NumberAnimation { duration: 360 } }
-                Accessible.ignored: true
-            }
-            ColumnLayout {
-                Layout.row: page.stacked ? 1 : 0
-                Layout.column: page.stacked ? 0 : 1
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignBottom
-                spacing: 7
-                Text {
-                    Layout.fillWidth: true
-                    text: [page.mediaLabel(), page.sourceLabel].filter(Boolean).join(" · ")
-                    textFormat: Text.PlainText
-                    font.family: theme.ui
-                    font.pixelSize: theme.vaultCaption
-                    color: theme.vaultImportBrass
-                    elide: Text.ElideRight
-                }
-                Text {
-                    objectName: "vaultScanTitle"
-                    Layout.fillWidth: true
-                    visible: page.showPhase !== "identify"
-                    text: page.titleFacts.title || page.activity.title || ""
-                    textFormat: Text.PlainText
-                    font.family: theme.display
-                    font.pixelSize: page.compact ? 30 : Math.min(64, page.width * 0.05)
-                    color: theme.vaultImportIvory
-                    wrapMode: Text.Wrap
-                    maximumLineCount: page.height < 480 ? 2 : 3
-                    elide: Text.ElideRight
-                }
-            }
-        }
+            Layout.maximumWidth: 540
+            Layout.topMargin: page.height < 450 ? 1 : 5
+            spacing: page.height < 450 ? 5 : 8
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: page.height < 450 ? 4 : 10
-            spacing: 7
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: theme.vaultImportEdge }
             Text {
                 objectName: "vaultScanPhase"
                 Layout.fillWidth: true
-                text: [page.phase, page.progressText()].filter(Boolean).join(" · ")
+                text: [page.phase, page.finished ? page.resultText(page.titleFacts) : page.progressText()].filter(Boolean).join(" · ")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
                 color: page.finished ? theme.vaultImportReady : theme.vaultImportIvory
                 font.family: theme.ui
-                font.pixelSize: theme.vaultBody
+                font.pixelSize: page.compact ? theme.vaultBody : theme.vaultBody + 1
             }
             VaultScanProgress {
                 objectName: "vaultScanTitleProgress"
                 Layout.fillWidth: true
-                implicitHeight: 3
+                implicitHeight: 4
                 indeterminate: !page.determinate && !page.finished
                 to: Math.max(1, page.total)
                 value: page.finished ? to : page.done
                 accent: page.finished ? theme.vaultImportReady : theme.vaultImportBrass
                 reducedMotion: page.reducedMotion
                 Accessible.name: page.phase
-            }
-            Text {
-                objectName: "vaultScanFile"
-                Layout.fillWidth: true
-                visible: text.length > 0
-                text: page.detail
-                textFormat: Text.PlainText
-                elide: Text.ElideMiddle
-                Accessible.description: text
-                color: theme.vaultImportMuted
-                font.family: theme.ui
-                font.pixelSize: theme.vaultCaption
             }
             Text {
                 objectName: "vaultScanRecentlyIndexed"
