@@ -58,6 +58,8 @@ private:
     QPointer<QQuickWindow> m_captureWindow;
     QFutureWatcher<RuntimeCaptureBundle::SavedPaths> *m_finalizeWatcher = nullptr;
     QString m_output, m_encoder, m_error, m_mode, m_recordingId, m_lastCapturePath;
+    int m_outputWidth = 1280, m_outputHeight = 720;
+    bool m_windowAspect = false;
     QByteArray m_progress;
     QJsonObject m_manifest;
     QJsonArray m_diaryEvents;

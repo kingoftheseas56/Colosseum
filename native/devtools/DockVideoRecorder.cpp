@@ -204,6 +204,19 @@ bool DockVideoRecorder::begin(QQuickWindow *window, const QVariantMap &context, 
     m_manifest.insert(QStringLiteral("recordingId"),m_recordingId);
     m_manifest.insert(QStringLiteral("captureRequestedAt"),m_manifest.value(QStringLiteral("capturedAt")));
     m_mode = mode;
+    const bool marketing = mode == QLatin1String("marketing");
+    m_outputWidth = marketing ? 1920 : 1280;
+    m_outputHeight = marketing ? 1080 : 720;
+    // Choose the frame once, in logical pixels, before asynchronous audio startup.
+    const int width = window->width(), height = window->height();
+    m_windowAspect = !marketing && width > 0 && height > 0
+        && qint64(width) * 9 != qint64(height) * 16;
+    if (m_windowAspect) {
+        const int longSide = 1280;
+        const int shortSide = qMax(2, 2 * qRound((longSide / 2.0) * qMin(width, height) / qMax(width, height)));
+        m_outputWidth = width >= height ? longSide : shortSide;
+        m_outputHeight = width >= height ? shortSide : longSide;
+    }
     m_copyPaths = copyPaths;
     m_captureWindow = window;
     m_startedMs = -1;
@@ -236,12 +249,12 @@ void DockVideoRecorder::startEncoder(const QString &pipe)
         return;
 
     const bool marketing = m_mode == QLatin1String("marketing");
-    const int width=marketing ? 1920 : 1280, height=marketing ? 1080 : 720, fps=marketing ? 60 : 15;
+    const int fps = marketing ? 60 : 15;
     const QString video = QStringLiteral(
         "gfxcapture=hwnd=%1:max_framerate=%2:width=%3:height=%4:"
         "resize_mode=scale_aspect:capture_cursor=0,hwdownload,format=bgra,"
         "scale=%3:%4:force_original_aspect_ratio=decrease,pad=%3:%4:(ow-iw)/2:(oh-ih)/2,format=nv12")
-        .arg(m_window).arg(fps).arg(width).arg(height);
+        .arg(m_window).arg(fps).arg(m_outputWidth).arg(m_outputHeight);
     m_startedMs = LanistaEventLog::diary().nowMs();
     m_lastSeq = qint64(LanistaEventLog::diary().statistics().value(QStringLiteral("newestSeq")).toDouble());
     m_manifest.insert(QStringLiteral("startedAt"),QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
@@ -408,8 +421,9 @@ QJsonObject DockVideoRecorder::status() const
         {QStringLiteral("recordingId"),m_recordingId},{QStringLiteral("recordingReady"),recording()},
         {QStringLiteral("mode"),m_mode},{QStringLiteral("capturePath"),m_lastCapturePath},
         {QStringLiteral("error"),m_error},{QStringLiteral("output"),QJsonObject{
-            {QStringLiteral("width"),marketing ? 1920 : 1280},{QStringLiteral("height"),marketing ? 1080 : 720},
-            {QStringLiteral("fps"),marketing ? 60 : 15},{QStringLiteral("geometryPolicy"),QStringLiteral("fit-and-letterbox")},
+            {QStringLiteral("width"),m_outputWidth},{QStringLiteral("height"),m_outputHeight},
+            {QStringLiteral("fps"),marketing ? 60 : 15},
+            {QStringLiteral("geometryPolicy"),m_windowAspect ? QStringLiteral("window-aspect") : QStringLiteral("fit-and-letterbox")},
             {QStringLiteral("audio"),QStringLiteral("process-loopback")},{QStringLiteral("pointer"),false},
             {QStringLiteral("sizeIsEncodedOutput"),true}}}};
 }
