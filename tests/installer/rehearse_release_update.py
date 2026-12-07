@@ -24,13 +24,13 @@ from packaged_ui import continue_local, open_vinyl, query, ready_to_click, wait_
 
 
 REPO = 'kingoftheseas56/Colosseum'
-OLD, NEW = '1.5.0', '1.6.0'
+OLD, NEW = '1.6.0', '1.6.1'
 FORMATS = {
-    'android': ('Colosseum-Android-{}-arm64-v8a.apk', '725822f15d890b8897e0e8041e40e5aa1f4737adf92e3b280a6e321b3b8bfc9d'),
-    'windows': ('Colosseum-{}-setup.exe', '852d4f20a763fa9afc76f93b1240c3351534723db35f457633e776d54399608e'),
-    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'c445b35a9ba045bfe1d515a95f77b3bc2f94dfa3e2500650bf5bf074dfdebfd4'),
-    'deb': ('Colosseum-{}-linux-amd64.deb', 'e46c34b59a63e9a5dfa19c2e1eb9d1da54d155f92a2a059297bbd1182d57a25f'),
-    'appimage': ('Colosseum-{}-x86_64.AppImage', '4060117ce7059f76ac697a63047165ad167ceaee5bd16dc7f7f13dad378b6b9d'),
+    'android': ('Colosseum-Android-{}-arm64-v8a.apk', '209af86a01e2809ceaa03144ac19a0dfb14a722130c1849df3ec6dc658d025b1'),
+    'windows': ('Colosseum-{}-setup.exe', 'e6185f0856f9dfbbf7119dba231d2d37d192daf553307f155aeb87d3087e0b63'),
+    'macos': ('Colosseum-{}-macOS-arm64.dmg', 'b958a714d0074be11c145a9fbdb181dc74d31a00e8cd4fc816e927203284126b'),
+    'deb': ('Colosseum-{}-linux-amd64.deb', 'cf67b8e6c9d20175fa09ba96b43fc3e7bc6ec2713fb2920f904a2e5c44f0f8cd'),
+    'appimage': ('Colosseum-{}-x86_64.AppImage', '8fb355c5fdefb220b4aab7ae45e84ed6f829eac591bce3765713da5e179346ec'),
 }
 MANIFESTS = [f'colosseum-update-v{schema}.json{extension}'
              for schema in (1, 2) for extension in ('', '.sig')]
@@ -101,7 +101,7 @@ def receive(stage, kind, release_id, source_sha):
                              capture_output=True).stdout)
     need(release.get('draft') and release.get('tag_name') == f'v{NEW}'
          and release.get('target_commitish') == source_sha,
-         'Draft does not name the pinned 1.6.0 source')
+         f'Draft does not name the pinned {NEW} source')
     asset_map = {asset['name']: asset for asset in release['assets']}
     candidate = FORMATS[kind][0].format(NEW)
     metadata = MANIFESTS[:2] if kind == 'windows' else MANIFESTS
@@ -495,7 +495,7 @@ def exercise(stage, kind):
                                  capture_output=True, text=True, timeout=90)
         need(version.returncode == 0, f'Could not read the installed version: {version.stderr.strip()}')
         return version.stdout.strip()
-    need(installed_version() == f'Colosseum {OLD}', 'Prior install did not start as 1.5.0')
+    need(installed_version() == f'Colosseum {OLD}', f'Prior install did not start as {OLD}')
     with private_origin(stage) as ca:
         if sys.platform == 'linux':
             tools = stage / 'browser'
@@ -543,7 +543,7 @@ def exercise(stage, kind):
                 executable = install(kind, new, stage, upgrade=True)
                 process = app.launch(executable, 'upgraded')
             updated = app.boot()
-            need(installed_version() == f'Colosseum {NEW}', 'The installed app is not the offered 1.6.0 version')
+            need(installed_version() == f'Colosseum {NEW}', f'The installed app is not the offered {NEW} version')
             need(Path(updated['appDataRoot']) == profile and sha(state_file) == state_digest,
                  'The update changed the existing profile or its saved state')
             wait_for(app.call, 'accountHost', lambda value: not value.get('visible'))
