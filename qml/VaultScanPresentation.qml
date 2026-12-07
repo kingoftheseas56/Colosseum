@@ -215,11 +215,12 @@ FocusScope {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 function reportReady() {
-                    if (status === Image.Ready && page.showPhase === "poster"
+                    if (visible && opacity === 1 && status === Image.Ready && page.showPhase === "poster"
                             && source.toString() === page.titleFacts.cover)
                         page.adapter.call("importShowPosterReady", [page.titleKey], null)
                 }
                 onStatusChanged: reportReady()
+                onOpacityChanged: if (opacity === 1) reportReady()
                 Connections {
                     target: page
                     function onTitleFactsChanged() { Qt.callLater(poster.reportReady) }
@@ -246,6 +247,7 @@ FocusScope {
                 Text {
                     objectName: "vaultScanTitle"
                     Layout.fillWidth: true
+                    visible: page.showPhase !== "identify"
                     text: page.titleFacts.title || page.activity.title || ""
                     textFormat: Text.PlainText
                     font.family: theme.display
