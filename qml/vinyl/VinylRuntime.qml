@@ -184,6 +184,7 @@ Item {
     property Item shellHudButton: null
     property Item shellHudHost: null
     property bool shellHudOutsideWorld: false
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     readonly property bool hudAtShell: shellHudHost !== null && shellHudOutsideWorld
     signal shellHudSongRequested()
     property bool searchOpen: false
@@ -193,8 +194,10 @@ Item {
     property var searchSnapshot: null
     property var searchOriginCatalogue: null
     readonly property var searchPage: searchLayer.item
-    readonly property real footerMargin: compactPlayerLayout ? 12 : theme.margin
-    readonly property real footerLeft: Math.max(footerMargin, shellDockRight > 0 ? shellDockRight + 12 : 0)
+    readonly property bool playerAboveDock: root.narrowPortrait && bar.slim
+    readonly property real footerMargin: playerAboveDock || compactPlayerLayout ? 12 : theme.margin
+    readonly property real footerLeft: playerAboveDock ? footerMargin
+        : Math.max(footerMargin, shellDockRight > 0 ? shellDockRight + 12 : 0)
     property bool hudOpen: false
     property string lastHudPlaybackOccurrence: ""
     readonly property var hudPendingSong: pendingDiscoverItem && pendingDiscoverItem.fromExplore
@@ -1933,6 +1936,7 @@ Item {
         parent: root.hudAtShell ? root.shellHudHost : root
         x: root.footerLeft
         y: parent.height - height - root.playerBottomMargin
+           - (root.playerAboveDock ? Math.max(root.shellDockBottomExtent, root.contentBottomInset) : 0)
         width: Math.max(0, parent.width - x - root.footerMargin)
         readonly property int transitionDuration: 140
         property real dockProgress: root.hudOpen ? 0 : 1
