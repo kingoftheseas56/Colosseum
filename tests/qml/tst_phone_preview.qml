@@ -25,6 +25,8 @@ TestCase {
             readonly property real windowDpr: Screen.devicePixelRatio
             property bool vinylEnabled: true
             property string openedRoute: ""
+            property alias textInput: textInput
+            function runtimeCaptureContext() { return { surface: "preview test" } }
             function openWorld(name) { openedRoute = name }
             function openVaultPage() { openedRoute = "vault" }
             function openDownloadsPage() { openedRoute = "downloads" }
@@ -39,6 +41,7 @@ TestCase {
                 viewportHeight: host.height
             }
             Item { id: dummy }
+            TextInput { id: textInput; width: 100; height: 30 }
             Flickable { id: dummyPage }
             Loader { id: dummyLayer; active: false }
             App.PhoneShellHost {
@@ -157,6 +160,84 @@ TestCase {
             compareToAndroid(host, 924, 413)
             verify(host.shell.openPreviewStartPage())
             compare(host.openedRoute, "vault")
+            host.destroy()
+            wait(0)
+        }
+    }
+
+    Component {
+        id: captureStub
+        QtObject {
+            property int screenshots: 0
+            property int toggles: 0
+            property bool busy: false
+            property bool recording: false
+            property bool showOnDock: false
+            property Window capturedWindow: null
+            property string capturedSurface: ""
+            function capture(window, context) {
+                capturedWindow = window
+                capturedSurface = context.surface
+                ++screenshots
+            }
+            function toggle(window, context) {
+                if (!recording && !showOnDock) return
+                capturedWindow = window
+                capturedSurface = context.surface
+                recording = !recording
+                busy = recording
+                ++toggles
+            }
+        }
+    }
+
+    function test_captureShortcuts() {
+        const capture = createTemporaryObject(captureStub, suite)
+        verify(capture)
+        for (let generation = 0; generation < 2; ++generation) {
+            const host = createTemporaryObject(fixture, suite)
+            verify(host)
+            host.shell.launchArguments = ["colosseum.exe"]
+            const screenshot = findChild(host.shell, "phonePreviewScreenshotShortcut")
+            const recorder = findChild(host.shell, "phonePreviewRecorderShortcut")
+            verify(screenshot && recorder)
+            host.shell.previewScreenshot = capture
+            host.shell.previewVideoRecorder = capture
+            host.show()
+            host.requestActivate()
+            host.textInput.forceActiveFocus()
+            tryCompare(host.textInput, "activeFocus", true)
+            tryCompare(host, "active", true)
+            verify(!screenshot.enabled && !recorder.enabled)
+            keyClick(Qt.Key_S, Qt.ControlModifier | Qt.ShiftModifier)
+            keyClick(Qt.Key_R, Qt.ControlModifier | Qt.ShiftModifier)
+            compare(capture.screenshots, generation)
+            compare(capture.toggles, 2 * generation)
+
+            host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait"]
+            if (host.shell.nativeAndroid) {
+                verify(!screenshot.enabled && !recorder.enabled)
+                return
+            }
+            compare(screenshot.sequence.toString(), "Ctrl+Shift+S")
+            compare(recorder.sequence.toString(), "Ctrl+Shift+R")
+            for (const shortcut of [screenshot, recorder]) {
+                verify(shortcut.enabled)
+                compare(shortcut.context, Qt.ApplicationShortcut)
+                verify(!shortcut.autoRepeat)
+            }
+            keyClick(Qt.Key_S, Qt.ControlModifier | Qt.ShiftModifier)
+            compare(capture.screenshots, generation + 1)
+            compare(capture.capturedWindow, host)
+            compare(capture.capturedSurface, "preview test")
+            keyClick(Qt.Key_R, Qt.ControlModifier | Qt.ShiftModifier)
+            compare(capture.toggles, 2 * generation + 1)
+            verify(capture.recording)
+            verify(!capture.showOnDock)
+            keyClick(Qt.Key_R, Qt.ControlModifier | Qt.ShiftModifier)
+            compare(capture.toggles, 2 * generation + 2)
+            verify(!capture.recording)
+            verify(!capture.showOnDock)
             host.destroy()
             wait(0)
         }

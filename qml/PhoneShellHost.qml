@@ -27,6 +27,8 @@ Item {
     required property QtObject escapeCommand
     property bool fullWindowPageOpen: false
     property real desktopDockInset: 0
+    property QtObject previewScreenshot: null
+    property QtObject previewVideoRecorder: null
 
     // W07 presentation seam. W02 may expose native UiMode/LEANBACK detection as
     // PlatformRuntime.androidTelevision; until then every existing desktop/phone/tablet path stays false.
@@ -177,6 +179,40 @@ Item {
     function attachHostedItem(item) {
         if (item && item.contentBottomInset !== undefined)
             item.contentBottomInset = Qt.binding(function() { return host.contentBottomInset })
+    }
+
+    // The shortcuts belong to the shell so each reloaded window registers them again.
+    Shortcut {
+        objectName: "phonePreviewScreenshotShortcut"
+        sequence: "Ctrl+Shift+S"
+        context: Qt.ApplicationShortcut
+        autoRepeat: false
+        enabled: host.preview.enabled && host.previewScreenshot !== null
+        onActivated: host.previewScreenshot.capture(host.window, host.window.runtimeCaptureContext())
+    }
+    Shortcut {
+        objectName: "phonePreviewRecorderShortcut"
+        sequence: "Ctrl+Shift+R"
+        context: Qt.ApplicationShortcut
+        autoRepeat: false
+        enabled: host.preview.enabled && host.previewVideoRecorder !== null
+        onActivated: {
+            const recorder = host.previewVideoRecorder
+            if (recorder.busy && !recorder.recording) return
+            const context = host.window.runtimeCaptureContext()
+            if (recorder.recording || recorder.showOnDock) {
+                recorder.toggle(host.window, context)
+                return
+            }
+            // Only toggle() opts into the native clipboard copy on save, but it
+            // checks showOnDock when starting. The preview dock stays gated off.
+            recorder.showOnDock = true
+            try {
+                recorder.toggle(host.window, context)
+            } finally {
+                recorder.showOnDock = false
+            }
+        }
     }
 
     // The native Runtime owns Android Back. Keep this fallback only for a shell

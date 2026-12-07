@@ -6068,6 +6068,8 @@ Window {
     PhoneShellHost {
         id: phoneShell
         window: win
+        previewScreenshot: typeof DockScreenshot !== "undefined" ? DockScreenshot : null
+        previewVideoRecorder: win.applicationQuitPending ? null : win.dockVideoRecorder
         desktopDockInset: taskbar.contentBottomInset
         worldStack: worldStack
         topbar: topbar
@@ -7811,7 +7813,7 @@ Window {
     Connections {
         target: win.dockVideoRecorder
         function onFinished(saved, error) {
-            if (!win.runtimeMarketingCapture)
+            if (!win.phonePreviewActive && !win.runtimeMarketingCapture)
                 localLaunchToast.flash(saved ? qsTr("Video saved to Videos/Colosseum") : error, false)
             if (win.applicationQuitWaitingForRecording) {
                 win.applicationQuitWaitingForRecording = false
@@ -7846,8 +7848,8 @@ Window {
         }
         recorderAvailable: !win.phonePreviewActive && !win.runtimeMarketingCapture && win.dockVideoRecorder !== null
             && (win.dockVideoRecorder.showOnDock || win.dockVideoRecorder.busy)
-        recorderRecording: win.dockVideoRecorder !== null && win.dockVideoRecorder.recording
-        recorderBusy: win.dockVideoRecorder !== null && win.dockVideoRecorder.busy
+        recorderRecording: !win.phonePreviewActive && win.dockVideoRecorder !== null && win.dockVideoRecorder.recording
+        recorderBusy: !win.phonePreviewActive && win.dockVideoRecorder !== null && win.dockVideoRecorder.busy
         onRecorderRequested: {
             if (!win.applicationQuitPending && win.dockVideoRecorder) win.dockVideoRecorder.toggle(win, win.runtimeCaptureContext())
         }
