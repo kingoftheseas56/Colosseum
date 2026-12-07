@@ -2659,6 +2659,66 @@ bool VaultLibrary::identifyGroup(const QString& groupKey)
     return false;
 }
 
+QVariantMap VaultLibrary::videoIdentifyEvidence(const QString& groupKey) const
+{
+    if (!m_index || groupKey.isEmpty())
+        return {{QStringLiteral("conflict"), true}};
+    const auto rows = m_index->rowsForGroup(groupKey, 2);
+    if (rows.isEmpty() || rows.first().kind != QLatin1String("video"))
+        return {{QStringLiteral("conflict"), true}};
+    if (rows.size() == 2 && rows.last().kind != QLatin1String("video"))
+        return {{QStringLiteral("conflict"), true}};
+    const auto& row = rows.first();
+    const QString fileTitle = QFileInfo(row.realName).completeBaseName();
+    const QString folder = QFileInfo(groupKey).fileName();
+    QStringList samplePaths;
+    for (const auto& member : rows)
+        samplePaths.append(member.path);
+    const bool series = hasLocalEpisodeLayout(row) || hasConfirmedVideoSeries(row)
+        || VaultKit::videoEpisodeContext(row.path, samplePaths).number.matched;
+    const QString evidenceType = series ? QStringLiteral("series")
+        : rows.size() == 1 ? QStringLiteral("movie") : QString();
+    const int folderYear = groupKey != row.path ? VaultKit::parsedTitleYear(folder) : 0;
+    int year = 0;
+    if (series) {
+        const QString seriesTitle = VaultKit::normalizedTitle(row.groupTitle);
+        const QString normalizedGroup = normPath(groupKey);
+        const auto folderYearFor = [&](const VaultIndex::FileRow& member) {
+            QDir location = QFileInfo(member.path).dir();
+            QString parent = location.dirName();
+            if (VaultKit::isSeasonLikeDirName(parent))
+                parent = QFileInfo(location.path()).dir().dirName();
+            const int parentYear = VaultKit::parsedTitleYear(parent);
+            if (parentYear > 0 && !seriesTitle.isEmpty() && VaultKit::normalizedTitle(parent) == seriesTitle)
+                return parentYear;
+            return folderYear > 0 && VaultLocation::containsPath(normalizedGroup, normPath(member.path))
+                ? folderYear : 0;
+        };
+        // The display group can span physically distinct releases. Use a
+        // qualified year only when the complete bounded group corroborates it.
+        if (const int expectedYear = folderYearFor(row); expectedYear > 0) {
+            constexpr int groupReadLimit = 65;
+            const auto members = m_index->rowsForGroup(groupKey, groupReadLimit);
+            if (!members.isEmpty() && members.size() < groupReadLimit
+                && std::all_of(members.cbegin(), members.cend(), [&](const VaultIndex::FileRow& member) {
+                       return member.kind == QLatin1String("video") && folderYearFor(member) == expectedYear;
+                   }))
+                year = expectedYear;
+        }
+    } else if (rows.size() == 1) {
+        if (folderYear > 0 && row.parsedYear > 0 && folderYear != row.parsedYear)
+            return {{QStringLiteral("conflict"), true}};
+        year = folderYear > 0 ? folderYear : row.parsedYear;
+    }
+    return {
+        {QStringLiteral("type"), evidenceType},
+        {QStringLiteral("year"), year},
+        {QStringLiteral("folderTitle"), series || (groupKey != row.path && folderYear > 0)
+             ? folder : QString()},
+        {QStringLiteral("fileTitle"), rows.size() == 1 && !series ? fileTitle : QString()}
+    };
+}
+
 bool VaultLibrary::identifyGroupWith(const QString& groupKey,
                                      const QVariantMap& chosenIdentity)
 {

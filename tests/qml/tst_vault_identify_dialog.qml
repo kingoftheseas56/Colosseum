@@ -36,6 +36,7 @@ TestCase {
         wait(40)
     }
     function cleanup() {
+        TheatreApi.resetRequestAdapter()
         chosenSpy.target = null
         if (dialog) dialog.destroy()
         dialog = null
@@ -47,7 +48,7 @@ TestCase {
         var field = findChild(dialog.contentItem, "vaultIdentifyQuery")
         verify(field !== null)
         field.text = "Beta"
-        wait(40)
+        tryVerify(() => dialog.results.length === 1 && dialog.results[0].sourceId === "imdb:ttB")
         var use = findChild(dialog.contentItem, "vaultIdentifyUse_0")
         verify(use !== null)
         mouseClick(use)
@@ -61,6 +62,71 @@ TestCase {
         verify(cancel !== null)
         mouseClick(cancel)
         verify(!dialog.visible)
+        compare(chosenSpy.count, 0)
+    }
+
+    function test_suggestions_are_advisory_and_cancel_emits_no_identity() {
+        var requests = 0
+        TheatreApi.setRequestAdapter(function(url, done) { ++requests; done({ metas: [] }) })
+        dialog.close()
+        tryVerify(() => !dialog.visible)
+        dialog.titleText = "S01E01 - And Then There Were 10"
+        dialog.searchProvider = ({
+            videoCatalog: {
+                available: () => true,
+                search: (text, limit) => [],
+                searchState: (text, limit) => ({}),
+                vaultIdentitySuggestions: (text, evidence) => ({
+                    rows: [{ tt: "tt0760437", title: "Ben 10", type: "series", year: 2005 },
+                           { tt: "tt6148376", title: "Ben 10", type: "series", year: 2016 }]
+                })
+            }
+        })
+        dialog.open()
+        tryCompare(dialog, "feedback", "Did you mean?")
+        compare(dialog.results.length, 2)
+        compare(dialog.results[0].sourceId, "imdb:tt0760437")
+        compare(dialog.results[1].sourceId, "imdb:tt6148376")
+        compare(requests, 0)
+        compare(chosenSpy.count, 0)
+        mouseClick(findChild(dialog.contentItem, "vaultIdentifyCancel"))
+        tryVerify(() => !dialog.visible)
+        compare(chosenSpy.count, 0)
+    }
+
+    function test_explicit_online_search_ignores_callbacks_after_dismissal() {
+        var callbacks = []
+        TheatreApi.setRequestAdapter(function(url, done) { callbacks.push(done) })
+        dialog.close()
+        tryVerify(() => !dialog.visible)
+        dialog.titleText = "Shippuuden"
+        dialog.searchProvider = ({
+            videoCatalog: {
+                available: () => true,
+                search: (text, limit) => [],
+                searchState: (text, limit) => ({}),
+                vaultIdentitySuggestions: (text, evidence) => ({
+                    rows: [{ tt: "tt0988824", title: "Naruto: Shippuden", type: "series" }]
+                })
+            }
+        })
+        dialog.open()
+        tryCompare(dialog, "feedback", "Did you mean?")
+        wait(50)
+        const online = findChild(dialog.contentItem, "vaultIdentifySearchOnline")
+        verify(online && online.visible)
+        mouseClick(online)
+        tryVerify(() => callbacks.length > 0)
+        dialog.close()
+        tryVerify(() => !dialog.visible)
+        dialog.titleText = "New group"
+        dialog.groupKey = "series-2"
+        dialog.searchProvider = provider
+        dialog.open()
+        tryVerify(() => dialog.results.length === 1)
+        for (var i = 0; i < callbacks.length; ++i)
+            callbacks[i]({ metas: [{ id: "ttStale", name: "Old result" }] })
+        compare(dialog.results[0].sourceId, "imdb:ttA")
         compare(chosenSpy.count, 0)
     }
 

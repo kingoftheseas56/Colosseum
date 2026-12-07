@@ -283,6 +283,7 @@ public:
     void setIdentifier(VaultIdentifier* identifier);
     void enqueueProgressiveVideoMatch(const QStringList& groupKeys);
     Q_INVOKABLE bool identifyGroup(const QString& groupKey);
+    Q_INVOKABLE QVariantMap videoIdentifyEvidence(const QString& groupKey) const;
     Q_INVOKABLE bool identifyGroupWith(const QString& groupKey,
                                        const QVariantMap& chosenIdentity);
     Q_INVOKABLE bool unidentifyGroup(const QString& groupKey);

@@ -1190,7 +1190,7 @@ QList<VaultIndex::FileRow> VaultIndex::rowsForRoot(const QString& rootPath) cons
     return out;
 }
 
-QList<VaultIndex::FileRow> VaultIndex::rowsForGroup(const QString& groupKey) const
+QList<VaultIndex::FileRow> VaultIndex::rowsForGroup(const QString& groupKey, int limit) const
 {
     QList<FileRow> out;
     if (!isOpen())
@@ -1204,8 +1204,9 @@ QList<VaultIndex::FileRow> VaultIndex::rowsForGroup(const QString& groupKey) con
         "       , synopsis, metadataSource, identityId, identityTitle, identitySource,"
         " identitySynopsis, identityCoverUrl, identityWorld, identityYear, identitySuppressed,"
         " identityState, identityCandidateCount, parsedYear, identityRating, identityGenres, embeddedTitle, identityType"
-        " FROM files WHERE groupKey = ? ORDER BY sortKey"));
+        " FROM files WHERE groupKey = ? ORDER BY sortKey LIMIT ?"));
     q.addBindValue(groupKey);
+    q.addBindValue(limit);
     if (!q.exec())
         return out;
     while (q.next()) {

@@ -2,6 +2,7 @@
 #include "ImdbCatalog.h"
 
 #include "MediaTitleNormalization.h"
+#include "../third_party/rapidfuzz/rapidfuzz_amalgamated.hpp"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -11,6 +12,7 @@
 #include <QSqlQuery>
 
 #include <algorithm>
+#include <string>
 
 namespace {
 
@@ -399,6 +401,242 @@ QVariantList ImdbCatalog::prefixMatches(const QString& key, int limit) const
     while (q.next())
         rows.append(titleRowToMap(q));
     return rows;
+}
+
+namespace {
+
+constexpr int kVaultCandidateLimit = 64;
+constexpr int kVaultTitleLimit = 256;
+constexpr double kVaultScoreFloor = 80.0;
+
+QString vaultTextKey(const QString& title)
+{
+    static const QRegularExpression marks(QStringLiteral("\\p{M}+"));
+    static const QRegularExpression separators(QStringLiteral("[^\\p{L}\\p{N}]+"));
+    return title.normalized(QString::NormalizationForm_KD).toCaseFolded()
+        .remove(marks).replace(separators, QStringLiteral(" ")).simplified();
+}
+
+std::u32string vaultTitleScalars(const QString& normalized)
+{
+    const auto text = normalized.toUcs4();
+    if (text.size() > kVaultTitleLimit)
+        return {};
+    return {text.cbegin(), text.cend()};
+}
+
+bool containsTitlePhrase(const QString& title, const QString& phrase)
+{
+    return (QLatin1Char(' ') + title + QLatin1Char(' '))
+        .contains(QLatin1Char(' ') + phrase + QLatin1Char(' '));
+}
+
+QString vaultSubtitle(const QString& title)
+{
+    // A spaced release separator or a colon can carry the actual film name,
+    // e.g. "Naruto Shippuuden Movie 6 - Road to Ninja".
+    static const QRegularExpression separator(QStringLiteral("\\s+[-–—]\\s+|:"));
+    const auto parts = title.split(separator, Qt::SkipEmptyParts);
+    if (parts.size() < 2)
+        return {};
+    const QString suffix = vaultTextKey(MediaTitleNormalization::cleanMediaFolderTitle(parts.last()));
+    static const QRegularExpression distinctive(QStringLiteral(
+        "^(?=.*\\p{L})(?:\\p{L}{5,}|\\S+(?: \\S+)+)$"));
+    return distinctive.match(suffix).hasMatch() ? suffix : QString();
+}
+
+QStringList vaultTitleNumbers(QString title, const QString& kind)
+{
+    // Release folders often supply "Movie 1" for the unnumbered first film.
+    // It still affects the full-string score. Other numerals must agree.
+    static const QRegularExpression firstFilm(QStringLiteral("\\bmovie 1$"));
+    if (kind == QLatin1String("movie"))
+        title.remove(firstFilm);
+    static const QRegularExpression number(QStringLiteral("\\b\\d+\\b"));
+    QStringList numbers;
+    auto matches = number.globalMatch(title);
+    while (matches.hasNext())
+        numbers.append(matches.next().captured());
+    return numbers;
+}
+
+} // namespace
+
+QVariantList ImdbCatalog::vaultSuggestionRows(const QString& key, bool exact, int year) const
+{
+    if (key.isEmpty())
+        return {};
+    if (!m_ok) {
+        const auto result = exact ? exactMatches(key, year) : prefixMatches(key, kVaultCandidateLimit);
+        return result.mid(0, kVaultCandidateLimit);
+    }
+
+    QVariantList rows;
+    const auto collect = [&](QStringView from, const QString& name, const QString& norm) {
+        if (rows.size() >= kVaultCandidateLimit)
+            return;
+        QSqlQuery q(m_db);
+        const QString predicate = exact ? norm + QStringLiteral(" = ?")
+            : norm + QStringLiteral(" >= ? AND ") + norm + QStringLiteral(" < ?");
+        q.prepare(QStringLiteral(
+            "SELECT t.tt, t.type, t.title, t.year, t.endYear, t.runtimeMin, t.genres, t.rating, "
+            "t.votes, t.episodes, t.origLang, t.isAnime, %1 FROM %2 WHERE %3 "
+            "AND (? = 0 OR t.year = ?) ORDER BY %4 LIMIT ?").arg(name, from.toString(), predicate, norm));
+        q.addBindValue(key);
+        if (!exact) q.addBindValue(key + QChar(0xFFFF));
+        q.addBindValue(year);
+        q.addBindValue(year);
+        q.addBindValue(kVaultCandidateLimit - rows.size());
+        if (!q.exec())
+            return;
+        while (q.next()) {
+            auto row = titleRowToMap(q);
+            row.insert(QStringLiteral("suggestionName"), q.value(12).toString());
+            rows.append(row);
+        }
+    };
+    collect(u"title t", QStringLiteral("t.title"), QStringLiteral("t.norm_title"));
+    if (m_db.tables().contains(QStringLiteral("title_alias"))) {
+        collect(u"title_alias a JOIN title t ON a.tt = t.tt",
+                QStringLiteral("a.title"), QStringLiteral("a.norm_title"));
+    }
+    return rows;
+}
+
+QVariantMap ImdbCatalog::vaultIdentitySuggestions(const QString& text, const QVariantMap& evidence) const
+{
+    const auto result = [](const QVariantList& rows, bool waiting = false) {
+        return QVariantMap{{QStringLiteral("rows"), rows}, {QStringLiteral("pending"), waiting}};
+    };
+    if (text.isEmpty() || text.size() > kVaultTitleLimit * 2
+        || evidence.value(QStringLiteral("conflict")).toBool())
+        return result({});
+
+    const QString kind = evidence.value(QStringLiteral("type")).toString();
+    const int year = evidence.value(QStringLiteral("year")).toInt();
+    const QString query = evidence.value(QStringLiteral("fileTitle"), text).toString();
+    const QString folder = evidence.value(QStringLiteral("folderTitle")).toString();
+    const auto compatible = [&](const QVariantMap& row) {
+        const QString type = row.value(QStringLiteral("type")).toString();
+        if (type != QLatin1String("movie") && type != QLatin1String("series") && type != QLatin1String("mini"))
+            return false;
+        return (kind.isEmpty() || (kind == QLatin1String("movie") ? type == kind : type != QLatin1String("movie")))
+            && (year <= 0 || row.value(QStringLiteral("year")).toInt() == year);
+    };
+    const auto canonical = [&](const QVariantList& rows, const auto& accepts) {
+        QVariantList out;
+        QSet<QString> ids;
+        for (const auto& value : rows) {
+            auto row = value.toMap();
+            const QString id = row.value(QStringLiteral("tt")).toString();
+            if (!id.startsWith(QLatin1String("tt")) || ids.contains(id) || !compatible(row) || !accepts(row))
+                continue;
+            row.remove(QStringLiteral("suggestionName"));
+            out.append(row);
+            ids.insert(id);
+        }
+        return out;
+    };
+    bool waiting = false;
+    const auto lookup = [&](const QString& key, bool exact) {
+        if (key.isEmpty() || key.size() > kVaultTitleLimit * 2)
+            return QVariantList{};
+        const auto rows = vaultSuggestionRows(key, exact, year);
+        if (!m_ok && !m_remoteReaderForTest) {
+            const QString method = exact ? QStringLiteral("matchByTitle") : QStringLiteral("search");
+            const QVariantList args{key, exact ? year : kVaultCandidateLimit};
+            waiting |= m_remote->queryState(method, args, QVariantList{})
+                .value(QStringLiteral("waiting")).toBool();
+        }
+        return rows;
+    };
+
+    const bool series = kind == QLatin1String("series");
+    const QString title = series && !folder.isEmpty() ? folder : query.isEmpty() ? text : query;
+    if (title.size() > kVaultTitleLimit * 2)
+        return result({});
+    const QString norm = MediaTitleNormalization::normalizedTitle(title);
+    const auto acceptAll = [](const QVariantMap&) { return true; };
+    auto pool = lookup(norm, true);
+    // A full candidate window cannot establish that all tied IDs are present.
+    if (pool.size() >= kVaultCandidateLimit)
+        return result({});
+    auto rows = canonical(pool, acceptAll);
+    if (waiting || !rows.isEmpty())
+        return result(rows, waiting);
+
+    const QString firstWord = norm.section(QLatin1Char(' '), 0, 0);
+    const QString subtitle = series ? QString() : vaultSubtitle(title);
+    if (!subtitle.isEmpty()) {
+        // Exact subtitle evidence outranks the spelling of the franchise
+        // prefix. Check both title orderings and preserve all compatible IDs.
+        const auto bySubtitle = lookup(MediaTitleNormalization::normalizedTitle(subtitle), false);
+        const auto byFranchise = lookup(firstWord + QLatin1Char(' '), false);
+        if (waiting || bySubtitle.size() >= kVaultCandidateLimit || byFranchise.size() >= kVaultCandidateLimit)
+            return result({}, waiting);
+        rows = canonical(bySubtitle + byFranchise, [&](const QVariantMap& row) {
+            const QString canonicalTitle = vaultTextKey(row.value(QStringLiteral("title")).toString());
+            const QString alias = vaultTextKey(row.value(QStringLiteral("suggestionName")).toString());
+            return (containsTitlePhrase(canonicalTitle, firstWord) || containsTitlePhrase(alias, firstWord))
+                && (containsTitlePhrase(canonicalTitle, subtitle) || containsTitlePhrase(alias, subtitle));
+        });
+        return result(rows);
+    }
+
+    const QString folderKey = MediaTitleNormalization::normalizedTitle(folder);
+    if (!folderKey.isEmpty() && folderKey != norm) {
+        pool = lookup(folderKey, true);
+        if (pool.size() >= kVaultCandidateLimit)
+            return result({});
+        rows = canonical(pool, acceptAll);
+        if (waiting || !rows.isEmpty())
+            return result(rows, waiting);
+    }
+
+    const QString queryText = vaultTextKey(MediaTitleNormalization::cleanMediaFolderTitle(title));
+    const auto scorerText = vaultTitleScalars(queryText);
+    if (scorerText.size() < 5 || firstWord.size() < 4)
+        return result({});
+    pool = lookup(firstWord.left(4), false);
+    if (waiting || pool.size() >= kVaultCandidateLimit)
+        return result({}, waiting);
+
+    const rapidfuzz::fuzz::CachedRatio scorer(scorerText);
+    const auto numbers = vaultTitleNumbers(queryText, kind);
+    struct Scored { QVariantMap row; double ratio; };
+    QHash<QString, Scored> best;
+    for (const auto& value : pool) {
+        auto row = value.toMap();
+        const QString id = row.value(QStringLiteral("tt")).toString();
+        if (!id.startsWith(QLatin1String("tt")) || !compatible(row))
+            continue;
+        QString name = row.take(QStringLiteral("suggestionName")).toString();
+        if (name.isEmpty())
+            name = row.value(QStringLiteral("title")).toString();
+        const QString normalized = vaultTextKey(name);
+        if (vaultTitleNumbers(normalized, kind) != numbers)
+            continue;
+        const auto titleScalars = vaultTitleScalars(normalized);
+        if (titleScalars.empty())
+            continue;
+        const double ratio = scorer.similarity(titleScalars, kVaultScoreFloor);
+        const auto old = best.constFind(id);
+        if (ratio >= kVaultScoreFloor && (old == best.cend() || ratio > old->ratio))
+            best.insert(id, {row, ratio});
+    }
+    auto ranked = best.values();
+    std::sort(ranked.begin(), ranked.end(), [](const Scored& left, const Scored& right) {
+        if (left.ratio != right.ratio)
+            return left.ratio > right.ratio;
+        return left.row.value(QStringLiteral("tt")).toString() < right.row.value(QStringLiteral("tt")).toString();
+    });
+    constexpr qsizetype visibleLimit = 5;
+    for (qsizetype i = 0; i < ranked.size(); ++i) {
+        if (i >= visibleLimit && ranked[i].ratio < ranked[visibleLimit - 1].ratio)
+            break;
+        rows.append(ranked[i].row);
+    }
+    return result(rows);
 }
 
 QVariantList ImdbCatalog::matchByTitle(const QString& title, int year) const

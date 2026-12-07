@@ -26,6 +26,10 @@ Popup {
     property var searchProvider: null      // deterministic fixture seam; production uses context catalogues
     property var embeddedIdentity: ({})
     property int searchGeneration: 0
+    property var videoEvidence: ({})
+    property bool showingSuggestions: false
+    property bool onlineSearchStarted: false
+    property bool onlineSearchSelected: false
     signal identityChosen(string groupKey, var identity)
 
     function candidate(source, row) {
@@ -56,7 +60,7 @@ Popup {
         }
     }
 
-    function setRows(rows, source) {
+    function setRows(rows, source, suggested) {
         var out = []
         rows = rows || []
         for (var i = 0; i < rows.length; i++) {
@@ -64,19 +68,51 @@ Popup {
             if (row && row.source && !source) out.push(row)
             else out.push(candidate(source, row))
         }
+        dialog.showingSuggestions = !!suggested
         dialog.results = out
-        dialog.feedback = out.length ? "Choose the identity that matches this folder. Your files stay in place."
-                                       : "No catalogue candidates yet. Try a shorter title."
+        dialog.feedback = suggested ? qsTr("Did you mean?")
+            : out.length ? qsTr("Choose the identity that matches this folder. Your files stay in place.")
+                         : qsTr("No catalogue candidates yet. Try a shorter title.")
     }
 
-    function searchNow() {
+    function searchNow(deferred) {
+        ++dialog.searchGeneration
+        dialog.onlineSearchStarted = false
+        dialog.onlineSearchSelected = false
+        dialog.showingSuggestions = false
+        dialog.results = []
+        remoteIdentifyTimer.stop()
+        if (deferred) {
+            editSearchTimer.restart()
+        } else {
+            editSearchTimer.stop()
+            dialog.refreshSearch()
+        }
+    }
+
+    function openOnlineSearch() {
+        const text = dialog.query.trim()
+        if (dialog.onlineSearchStarted || !dialog.opened || !text) return
+        dialog.onlineSearchStarted = true
+        dialog.showingSuggestions = false
+        dialog.results = []
+        dialog.feedback = qsTr("Searching online…")
+        const generation = dialog.searchGeneration
+        TheatreApi.searchTitle(text, function(rows) {
+            if (dialog.opened && generation === dialog.searchGeneration)
+                dialog.setRows(rows, "IMDB")
+        })
+    }
+
+    function refreshSearch() {
+        if (!dialog.opened || dialog.onlineSearchSelected) return
         var text = String(dialog.query || "").trim()
-        var generation = ++dialog.searchGeneration
+        var generation = dialog.searchGeneration
         if (!text) { dialog.results = []; dialog.feedback = "Type a title to search."; return }
         var provider = dialog.searchProvider
         if (provider && provider.search) {
             var injected = provider.search(text, dialog.kind, function(rows) {
-                if (generation === dialog.searchGeneration) setRows(rows)
+                if (dialog.opened && generation === dialog.searchGeneration) setRows(rows)
             })
             if (injected && injected.length !== undefined && generation === dialog.searchGeneration)
                 setRows(injected)
@@ -89,13 +125,30 @@ Popup {
             return
         }
         if (dialog.kind === "video") {
-            var imdbRows = (typeof ImdbCatalog !== "undefined" && CatalogDelivery.available(ImdbCatalog))
-                ? ImdbCatalog.search(text, 20) : []
+            const catalog = provider && provider.videoCatalog ? provider.videoCatalog
+                : typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null
+            const available = CatalogDelivery.available(catalog)
+            const imdbRows = available ? catalog.search(text, 20) : []
             if (imdbRows.length) { setRows(imdbRows, "IMDB"); return }
-            // Network is deliberately reachable only from this explicit video-miss branch.
-            TheatreApi.searchTitle(text, function(metas) {
-                if (generation === dialog.searchGeneration) setRows(metas, "IMDB")
-            })
+            if (available && !dialog.onlineSearchStarted) {
+                const ordinary = catalog.searchState(text, 20)
+                const evidence = text === dialog.titleText.trim() ? dialog.videoEvidence
+                    : ({ type: dialog.videoEvidence.type || "", year: dialog.videoEvidence.year || 0,
+                         conflict: !!dialog.videoEvidence.conflict })
+                const suggestions = ordinary.waiting ? ({ pending: true })
+                    : catalog.vaultIdentitySuggestions(text, evidence)
+                if (suggestions.pending) {
+                    dialog.showingSuggestions = false
+                    dialog.results = []
+                    dialog.feedback = qsTr("Checking the catalogue…")
+                    return
+                }
+                if (suggestions.rows && suggestions.rows.length) {
+                    dialog.setRows(suggestions.rows, "IMDB", true)
+                    return
+                }
+            }
+            dialog.openOnlineSearch()
             return
         }
         var comicRows = (dialog.kind !== "manga" && typeof ComicsCatalog !== "undefined" && CatalogDelivery.available(ComicsCatalog))
@@ -106,11 +159,17 @@ Popup {
         setRows(malRows, "MAL")
     }
 
-    Timer { id: remoteIdentifyTimer; interval: 75; onTriggered: if (dialog.opened) dialog.searchNow() }
+    Timer {
+        id: remoteIdentifyTimer
+        interval: 75
+        onTriggered: if (!editSearchTimer.running) dialog.refreshSearch()
+    }
+    Timer { id: editSearchTimer; interval: 140; onTriggered: dialog.refreshSearch() }
     Connections {
         target: typeof ImdbCatalog !== "undefined" ? ImdbCatalog : null
         ignoreUnknownSignals: true
         function onRevisionChanged() { if (dialog.opened) remoteIdentifyTimer.restart() }
+        function onReadyChanged() { if (dialog.opened) remoteIdentifyTimer.restart() }
     }
     Connections {
         target: typeof ComicsCatalog !== "undefined" ? ComicsCatalog : null
@@ -123,6 +182,9 @@ Popup {
         function onRevisionChanged() { if (dialog.opened) remoteIdentifyTimer.restart() }
     }
     onOpened: {
+        dialog.videoEvidence = dialog.kind === "video" && typeof VaultLibrary !== "undefined"
+            && typeof VaultLibrary.videoIdentifyEvidence === "function"
+            ? VaultLibrary.videoIdentifyEvidence(dialog.groupKey) : ({})
         dialog.query = dialog.titleText
         dialog.searchNow()
         // Touch: the folder name is already searched, so the results show first; tapping the field opens the keyboard.
@@ -130,6 +192,11 @@ Popup {
             queryField.forceActiveFocus()
             queryField.selectAll()
         }
+    }
+    onAboutToHide: {
+        ++dialog.searchGeneration
+        remoteIdentifyTimer.stop()
+        editSearchTimer.stop()
     }
 
     background: Rectangle {
@@ -162,16 +229,19 @@ Popup {
         width: contentFlick.width - 48
         spacing: 10
         Text {
+            id: identifyHeading
             text: "Identify this Vault folder"
             color: theme.ink; font.family: theme.display; font.pixelSize: 24
         }
         Text {
+            id: folderHeading
             width: parent.width
             text: "Folder: " + (dialog.titleText || "Untitled folder")
             color: theme.gold; font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
             elide: Text.ElideRight
         }
         Text {
+            id: identifyFeedback
             width: parent.width
             text: dialog.feedback || "Search offline catalogues first. Your files stay in place."
             color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12; wrapMode: Text.WordWrap
@@ -187,16 +257,19 @@ Popup {
             KeyNavigation.backtab: cancelKey
             Keys.onEscapePressed: (event) => { dialog.close(); event.accepted = true }
             onTextChanged: {
-                if (dialog.query !== text) dialog.query = text
-                if (dialog.visible) dialog.searchNow()
+                if (dialog.query !== text) {
+                    dialog.query = text
+                    dialog.searchNow(true)
+                }
             }
         }
         ListView {
             id: resultList
             objectName: "vaultIdentifyResults"
             width: parent.width
-            // 315 at the desktop height; with the Android keyboard up, leave room so Cancel stays inside.
-            height: Math.max(60, dialog.height - 48 - 157 - (dialog.keyboardOverlap > 0 ? 32 : 0))
+            height: Math.max(60, contentFlick.height - 48 - identifyHeading.height
+                             - folderHeading.height - identifyFeedback.height - queryField.height
+                             - identifyActions.height - 6 * contentColumn.spacing - 1)
             clip: true
             spacing: 6
             model: dialog.results
@@ -206,7 +279,7 @@ Popup {
                 else if (currentIndex < 0) currentIndex = 0
                 else if (currentIndex >= count) currentIndex = count - 1
             }
-            KeyNavigation.tab: cancelKey
+            KeyNavigation.tab: onlineSearchAction.visible ? onlineSearchAction.keyboardAction : cancelKey
             KeyNavigation.backtab: queryField
             onActiveFocusChanged: if (activeFocus && count > 0 && currentIndex < 0) currentIndex = 0
             Keys.onPressed: (event) => resultKeys.handle(event)
@@ -230,13 +303,14 @@ Popup {
                 border.color: resultList.activeFocus && resultList.currentIndex === index ? theme.inkDim : theme.edge
                 Image {
                     x: 8; y: 7; width: 44; height: 44
-                    source: modelData.coverUrl || ""
+                    source: dialog.showingSuggestions ? "" : modelData.coverUrl || ""
                     fillMode: Image.PreserveAspectCrop
                     visible: source.length > 0
                     asynchronous: true
                 }
                 Column {
-                    x: 62; y: 8; width: parent.width - 172; spacing: 2
+                    x: dialog.showingSuggestions ? 12 : 62
+                    y: 8; width: parent.width - x - 110; spacing: 2
                     Text {
                         width: parent.width
                         text: modelData.title || "Untitled"
@@ -262,8 +336,25 @@ Popup {
         }
         Item { width: 1; height: 1 }
         Row {
+            id: identifyActions
             spacing: 10
             anchors.right: parent.right
+            VaultAction {
+                id: onlineSearchAction
+                objectName: "vaultIdentifySearchOnline"
+                visible: dialog.showingSuggestions
+                width: implicitWidth
+                height: implicitHeight
+                quiet: true
+                text: qsTr("Search online")
+                previousFocus: resultList
+                nextFocus: cancelKey
+                onTriggered: {
+                    dialog.onlineSearchSelected = true
+                    dialog.openOnlineSearch()
+                    queryField.forceActiveFocus()
+                }
+            }
             Rectangle {
                 objectName: "vaultIdentifyCancel"
                 width: cancelText.implicitWidth + 28; height: 36; radius: 9
@@ -276,7 +367,8 @@ Popup {
                     pointerEnabled: false
                     accessibleName: "Cancel Vault identification"
                     KeyNavigation.tab: queryField
-                    KeyNavigation.backtab: resultList.count > 0 ? resultList : queryField
+                    KeyNavigation.backtab: onlineSearchAction.visible ? onlineSearchAction.keyboardAction
+                        : resultList.count > 0 ? resultList : queryField
                     onTriggered: dialog.close()
                 }
             }

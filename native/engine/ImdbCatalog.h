@@ -73,6 +73,9 @@ public:
     // manual Identify may fall through to Cinemeta only when this returns empty.
     Q_INVOKABLE QVariantList search(const QString& text, int limit = 20) const;
     Q_INVOKABLE QVariantMap searchState(const QString& text, int limit = 20) const;
+    // Read-only candidates for Vault's explicit video Identify dialog.
+    Q_INVOKABLE QVariantMap vaultIdentitySuggestions(const QString& text,
+                                                      const QVariantMap& evidence) const;
     // batch facts for live-row filtering: {tt: {rating, votes, isAnime}}
     Q_INVOKABLE QVariantMap titleFacts(const QStringList& ids) const;
     // Exact-query state for titleFacts. SQLite readiness is reported as
@@ -96,6 +99,7 @@ private:
     QVariant remoteRead(const QString& method, const QVariantList& args) const;
     QVariantList exactMatches(const QString& key, int year) const;
     QVariantList prefixMatches(const QString& key, int limit) const;
+    QVariantList vaultSuggestionRows(const QString& key, bool exact, int year) const;
     std::function<QVariant(const QString&, const QVariantList&)> m_remoteReaderForTest;
 
     CatalogRemote* m_remote;

@@ -172,7 +172,7 @@ public:
     // thread, does its file I/O off-thread, then upsertMany()s the enriched rows back.
     QList<FileRow> rowsForKind(const QString& kind) const;
     QList<FileRow> rowsForRoot(const QString& rootPath) const;
-    QList<FileRow> rowsForGroup(const QString& groupKey) const;
+    QList<FileRow> rowsForGroup(const QString& groupKey, int limit = -1) const;
     // Exact-path lookup (browse-artwork execution plan, Slice 3 part 2): an Episode/Clip browse
     // node's OWN key/path is the video file itself (VaultKit::planBrowseLevel's loose-video leaf
     // grammar), never a group's folder-shaped groupKey/subtreePath the way a Film node's is — so
