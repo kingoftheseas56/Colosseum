@@ -33,6 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("status", parents=[common], add_help=True)
     sub.add_parser("doctor", parents=[common], add_help=True)
+    build = sub.add_parser("build", parents=[common], help="Build the Windows desktop app through dev.bat.")
+    add_execution_mode(build)
     guard = sub.add_parser("edit-check", parents=[common], add_help=True)
     guard.add_argument("--session", required=True)
     guard.add_argument("--files", nargs="*", default=[])
@@ -124,6 +126,12 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
     command = str(payload.get("command", "unknown"))
     repo = payload.get("repo", {}) if isinstance(payload.get("repo"), dict) else {}
     data = payload.get("data", {}) if isinstance(payload.get("data"), dict) else {}
+
+    if command == "build" and "command" in data:
+        print(command_text(data["command"]))
+        if "log" in data:
+            print(f"Windows build exit code {data['exitCode']}. Log at {data['log']}")
+        return
 
     if not payload.get("ok"):
         error = payload.get("error", {}) if isinstance(payload.get("error"), dict) else {}

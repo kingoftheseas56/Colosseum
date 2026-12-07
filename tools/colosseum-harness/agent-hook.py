@@ -32,6 +32,15 @@ SHELL_TOOLS = frozenset({
 })
 PATH_KEYS = ("file_path", "path", "absolute_path", "notebook_path", "target_file")
 PATCH_PATH = re.compile(r"^\*\*\* (?:Update File|Add File|Delete File|Move to): (.+)$", re.M)
+DIRECT_DESKTOP_BUILD = re.compile(
+    r'^\s*(?:&\s*)?(?:"[^"]*[\\/]cmake(?:\.exe)?"|cmake(?:\.exe)?)'
+    r'\s+--build\s+[^\r\n;&|]+?\s+--target\s+"?colosseum(?:_runtime_ready)?"?(?=\s|$)',
+    re.I,
+)
+LEGACY_DESKTOP_BUILD = re.compile(
+    r'^\s*(?:(?:&|call)\s+)?(?:"[^"]*[\\/]build-msvc\.bat"|(?:[.\w:/\\-]*[\\/])?build-msvc\.bat)(?=\s|$)',
+    re.I,
+)
 
 
 def session_name(client: str, payload: dict) -> str:
@@ -161,6 +170,16 @@ def evaluate(client: str, payload: dict, root: Path, runner=subprocess.run) -> t
     event = str(payload.get("hook_event_name", ""))
     is_start = event.lower() == "sessionstart"
     try:
+        if not is_start and os.name == "nt" and payload.get("tool_name") in SHELL_TOOLS:
+            values = tool_input(payload)
+            command = values.get("command", values.get("cmd"))
+            cwd = Path(values.get("workdir") or payload.get("cwd") or root)
+            if not cwd.is_absolute():
+                cwd = root / cwd
+            if (isinstance(command, str) and cwd.resolve().is_relative_to(root.resolve())
+                    and (DIRECT_DESKTOP_BUILD.match(command) or LEGACY_DESKTOP_BUILD.match(command))):
+                return decision(client, False,
+                                "Use python harness.py build --run for the Windows desktop app build."), ""
         if not is_start and safe_tool(payload, root):
             return decision(client, True), ""
         session = session_name(client, payload)
@@ -170,7 +189,8 @@ def evaluate(client: str, payload: dict, root: Path, runner=subprocess.run) -> t
             return startup(client,
                 "Start Colosseum engineering with its Harness. Read AGENTS.md, then run: "
                 + command + ". Replace the task description and add known --path values. "
-                "This reads routing and records consultation; it does not run application tests."), ""
+                "This reads routing and records consultation; it does not run application tests. "
+                "For Windows desktop app builds, use python harness.py build --run."), ""
         args = [sys.executable, str(root / "tools/colosseum-harness/run.py"),
                 "--root", str(root), "--json", "edit-check", "--session", session]
         if paths:

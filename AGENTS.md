@@ -52,7 +52,7 @@ Use native Codex IDE-to-Cloud delegation for suitable real implementation, inves
 - Stop when the requested outcome is complete.
 
 ## Windows development builds
-- Use `dev.bat --build-only` by default when compiling the Windows desktop app. Use `dev.bat` when you also need to open it. The launcher uses Ninja, picks up `sccache` from PATH, and prepares Live++ when the SDK is available.
+- Use `python harness.py build --run` by default when compiling the Windows desktop app. It calls `dev.bat --build-only`. Use `dev.bat` when you also need to open the app. The launcher uses Ninja, picks up `sccache` from PATH, and prepares Live++ when the SDK is available.
 - Keep the app open for QML edits and use Live++ for supported C++ function edits. For a change that needs a restart, close the dev instance and run `dev.bat --rebuild`. Use the platform's documented build for CI, releases, non-Windows targets, and focused test targets.
 - Reuse the configured build directory for the checkout. See [Windows development setup](docs/build/windows.md#run-from-the-source-tree) for the SDK and build-directory settings.
 
