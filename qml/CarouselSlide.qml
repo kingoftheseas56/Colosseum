@@ -22,6 +22,7 @@ Item {
         androidHost: Qt.platform.os === "android" || !!(slideRoot.Window.window && slideRoot.Window.window.androidHost === true)
         viewportHeight: slideRoot.Window.window ? slideRoot.Window.window.height : 0
     }
+    readonly property bool narrowPortrait: !!(slideRoot.Window.window && slideRoot.Window.window.narrowPortrait === true)
     signal primaryClicked()
     signal secondaryClicked()
 
@@ -241,9 +242,10 @@ Item {
                 font.pixelSize: slideRoot.compactCopy ? 13 : (slideRoot.televisionMode ? 16 : 14)
                 maximumLineCount: slideRoot.compactCopy ? 2 : 3; elide: Text.ElideRight
                 width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.25 }
-            Row {
+            Flow {
                 id: heroActions
                 objectName: "featuredActions_" + slideRoot.slideIndex
+                width: slideRoot.narrowPortrait ? copyColumn.width : undefined
                 spacing: 10; topPadding: 6
                 Rectangle {
                     radius: slideRoot.televisionMode ? 13 : 11

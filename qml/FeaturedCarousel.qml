@@ -67,6 +67,9 @@ Item {
         desktopPresentation: car.androidHost
             && (!car.Window.window || car.Window.window.desktopPresentation !== false)
     }
+    readonly property bool narrowPortrait: !!(car.Window.window && car.Window.window.narrowPortrait === true)
+    readonly property bool pagerAboveActions: car.narrowPortrait
+        && !car.slideDelegate && car.secondaryLabel.length > 0 && car.searchLabel.length === 0
     implicitHeight: car.televisionMode ? 380 : adaptive.heroHeight
     activeFocusOnTab: car.televisionMode && car.slides.length > 0
     Accessible.role: Accessible.List
@@ -223,8 +226,7 @@ Item {
         // One position binding avoids retaining geometry from the opposite anchor.
         x: car.dotsLeftMargin >= 0 ? car.dotsLeftMargin
             : parent.width - width - car.dotsRightMargin
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: car.dotsBottomMargin
+        y: car.pagerAboveActions ? 16 : parent.height - height - car.dotsBottomMargin
         radius: 999; height: 22; width: dotsRow.implicitWidth + 22
         color: Qt.rgba(0, 0, 0, 0.42)
         Row {

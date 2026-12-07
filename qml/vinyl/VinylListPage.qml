@@ -12,6 +12,7 @@ Item {
     property Flickable pageFlick: null
     property int currentIndex: 0
     property string selectedId: ""
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
     function forceLayout() { grid.forceLayout(); }
     function focusCurrent() {
         var item=cards.itemAt(Math.max(0,Math.min(currentIndex,cards.count-1)));
@@ -56,7 +57,7 @@ Item {
         id: header
         y: 0
         width: parent.width
-        height: 50
+        height: root.narrowPortrait ? Math.max(50, listTitle.y + listTitle.implicitHeight) : 50
         BackAction {
             focusOnPointer: false
             id: listBack
@@ -67,9 +68,11 @@ Item {
             onTriggered: root.backRequested()
         }
         Text {
+            id: listTitle
             x: root.showBack ? 120 : 0
             width: parent.width-x
-            elide: Text.ElideRight
+            wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+            elide: root.narrowPortrait ? Text.ElideNone : Text.ElideRight
             text: root.title
             color: theme.ink
             font.family: theme.display

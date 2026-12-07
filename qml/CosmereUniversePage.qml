@@ -27,6 +27,7 @@ Item {
     signal bookRequested(var book)
 
     Theme { id: theme }
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
 
     readonly property color voidColor: "#070a12"
     readonly property color cognitiveBlue: "#78cfe3"
@@ -229,22 +230,26 @@ Item {
             Item {
                 id: mapSection
                 width: parent.width
-                height: 470
+                height: 470 + headingOverflow
+                readonly property real headingOverflow: root.narrowPortrait ? Math.max(0, mapHeading.height - 60) : 0
 
                 Column {
+                    id: mapHeading
                     x: theme.margin
                     y: 34
                     spacing: 6
                     Text { text: "THE COGNITIVE ATLAS"; color: theme.gold
                            font.family: theme.ui; font.pixelSize: 10; font.letterSpacing: 3 }
                     Text { text: "Six systems. One underlying light."; color: theme.ink
+                           width: root.narrowPortrait ? mapSection.width - 2 * mapHeading.x : undefined
+                           wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
                            font.family: theme.display; font.pixelSize: 31 }
                 }
 
                 Item {
                     id: systemMap
                     anchors.left: parent.left; anchors.right: parent.right
-                    anchors.top: parent.top; anchors.topMargin: 112
+                    anchors.top: parent.top; anchors.topMargin: 112 + mapSection.headingOverflow
                     anchors.bottom: parent.bottom; anchors.bottomMargin: 24
                     anchors.leftMargin: theme.margin; anchors.rightMargin: theme.margin
 
@@ -322,14 +327,21 @@ Item {
             // Starting points answer "where do I begin?"; these ordered rows answer the
             // universe-page contract: everything the house provider can actually open.
             Item {
-                width: parent.width; height: 126
+                id: shelvesHeader
+                width: parent.width
+                height: root.narrowPortrait ? Math.max(126, shelvesHeading.height + 34) : 126
                 Column {
+                    id: shelvesHeading
                     x: theme.margin; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                     Text { text: "THE COMPLETE SHELVES"; color: theme.gold
                            font.family: theme.ui; font.pixelSize: 10; font.letterSpacing: 3 }
                     Text { text: "Every published road through the Cosmere"; color: theme.ink
+                           width: root.narrowPortrait ? shelvesHeader.width - 2 * shelvesHeading.x : undefined
+                           wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
                            font.family: theme.display; font.pixelSize: 31 }
                     Text { text: "Main arcs, novellas, graphic stories, and the books between worlds."
+                           width: root.narrowPortrait ? shelvesHeader.width - 2 * shelvesHeading.x : undefined
+                           wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
                            color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12 }
                 }
             }

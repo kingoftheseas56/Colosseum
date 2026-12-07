@@ -12,6 +12,8 @@ Popup {
     readonly property bool signedIn: controller ? !!controller.signedIn : false
     readonly property bool inRoom: controller ? !!controller.inRoom : false
     readonly property string phase: controller ? String(controller.phase || "idle") : "idle"
+    readonly property bool narrowPortrait: !!(sheet.parent && sheet.parent.Window.window
+        && sheet.parent.Window.window.narrowPortrait === true)
 
     // Polished join-sheet atlas metrics (approved mockup: colosseum-watch-party-polished-mock.html).
     readonly property int atlasHorizontalPadding: 30
@@ -173,7 +175,7 @@ Popup {
             id: headerRow
             objectName: "watchPartyJoinHeader"
             width: parent.width
-            height: 56
+            height: sheet.narrowPortrait ? Math.max(56, headerTitle.implicitHeight) : 56
             spacing: 16
 
             Item {
@@ -211,7 +213,8 @@ Popup {
                 font.pixelSize: 37
                 font.weight: Font.Normal
                 font.letterSpacing: -0.7
-                elide: Text.ElideRight
+                wrapMode: sheet.narrowPortrait ? Text.Wrap : Text.NoWrap
+                elide: sheet.narrowPortrait ? Text.ElideNone : Text.ElideRight
             }
 
             Item {

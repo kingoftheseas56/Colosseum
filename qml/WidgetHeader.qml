@@ -19,6 +19,7 @@ Item {
     width: parent ? parent.width : row.implicitWidth
 
     Theme { id: theme }
+    readonly property bool narrowPortrait: !!(head.Window.window && head.Window.window.narrowPortrait === true)
 
     Row {
         id: row
@@ -28,7 +29,8 @@ Item {
             // Large Android text: the title yields (elides) before it can run under "more".
             width: Math.min(implicitWidth, Math.max(0, head.width - (more.visible ? more.width + head.moreRightInset + 16 : 0)
                                                      - (subText.visible ? subText.implicitWidth + row.spacing : 0)))
-            elide: Text.ElideRight
+            wrapMode: head.narrowPortrait ? Text.Wrap : Text.NoWrap
+            elide: head.narrowPortrait ? Text.ElideNone : Text.ElideRight
             text: head.title; color: theme.ink
             font.family: head.textFamily || theme.display; font.pixelSize: theme.fontSize(22)
             anchors.verticalCenter: parent.verticalCenter

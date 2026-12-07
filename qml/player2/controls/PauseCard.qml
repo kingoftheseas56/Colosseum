@@ -28,6 +28,7 @@ Item {
     // the dock (cross-model review, 2026-07-26).
     readonly property bool tight: card.width < 680
     property bool barTiny: false
+    readonly property bool narrowPortrait: !!(card.Window.window && card.Window.window.narrowPortrait === true)
 
     readonly property color ink: theme ? theme.ink : "#f7f7f5"
     readonly property color inkDim: theme ? theme.inkDim : "#c9c8d0"
@@ -52,7 +53,7 @@ Item {
         // high and too far in on a narrow window.
         anchors.leftMargin: card.barTiny ? 28 : 40
         anchors.bottomMargin: (card.tight ? 116 : 126) + 26   // clears the transport dock
-        width: Math.min(card.width - 80, 520)
+        width: Math.min(card.width - (card.narrowPortrait ? 2 * anchors.leftMargin : 80), 520)
         height: col.implicitHeight + 40
         radius: 12
         color: Qt.rgba(0.04, 0.04, 0.05, 0.72)
