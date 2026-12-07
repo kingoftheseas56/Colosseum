@@ -16,6 +16,10 @@ python harness.py context-for-task "describe the change" --path qml/Main.qml --s
 - Supported agent clients block the first edit until the task has been consulted. A broken or unavailable Harness warns and lets work continue; Colosseum itself never depends on it.
 - `python harness.py doctor` diagnoses setup. Client setup and trust: `tools/colosseum-harness/CLIENTS.md`.
 
+## Cloud and native work
+
+Consider Codex Cloud for independent source work and checks that can run on its verified toolchain. For work spanning hosts, pin the source, assign one owner per outcome, and run platform-specific acceptance on the target host. The [cloud-to-native handoff](tools/colosseum-harness/CLIENTS.md#cloud-to-native-handoff) covers source transfer, Harness access and the evidence to return.
+
 ## Authority
 - Follow the current task and repository contribution requirements first.
 - Use repository files, current source, and documented decisions as shared evidence. Consult relevant documentation, issues, pull requests, or Git history when earlier decisions materially affect the task; do not require private memory integrations.
