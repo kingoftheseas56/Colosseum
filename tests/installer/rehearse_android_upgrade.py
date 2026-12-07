@@ -120,8 +120,10 @@ def exercise_android(stage: Path):
             shell('am', 'set-debug-app', '--persistent', 'com.android.chrome')
             shell("echo 'chrome --disable-fre --no-first-run' > /data/local/tmp/chrome-command-line")
             shell('am', 'force-stop', 'com.android.chrome')
-            shell('wm', 'size', '720x1280')
-            shell('wm', 'density', '220')
+            # The published baseline locks to landscape and needs room for
+            # its entire local-mode sign-in chooser.
+            shell('wm', 'size', '960x1600')
+            shell('wm', 'density', '160')
             adb('install', '-g', old, timeout=180)
             before = package_identity()
             need(before['versionName'] == OLD, 'Android did not install the public baseline')
