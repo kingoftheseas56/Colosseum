@@ -1,10 +1,10 @@
-name: Rehearse the signed Android 1.6.0 upgrade
+name: Rehearse the signed Android 1.6.1 upgrade
 
 on:
   workflow_dispatch:
     inputs:
       draft_release_id:
-        description: Private v1.6.0 release ID with the signed update assets
+        description: Private v1.6.1 release ID with the signed update assets
         required: true
         type: string
       source_sha:
@@ -42,7 +42,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Open the 1.6.0 APK from 1.5.0 and verify an in-place update
+      - name: Open the 1.6.1 APK from 1.6.0 and verify an in-place update
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 31

@@ -130,7 +130,7 @@ def exercise_android(stage: Path):
             sentinel = before['dataDir'] + '/files/colosseum-update-rehearsal'
             need(sentinel == f'/data/user/0/{PACKAGE}/files/colosseum-update-rehearsal',
                  'Unexpected Android profile directory')
-            marker = 'existing-profile-1.5.0'
+            marker = f'existing-profile-{OLD}'
             shell(f'mkdir -p {before["dataDir"]}/files && echo {marker} > {sentinel}')
             wait_for_label(stage, 'update-badge', ('Update available',), click=True)
             wait_for_label(stage, 'download-apk', ('Download APK',), click=True)
@@ -158,7 +158,7 @@ def exercise_android(stage: Path):
             }, indent=2) + '\n')
             wait_for_label(stage, 'vinyl', ('Vinyl',), click=True)
             # The shared tab strip is keyboard-navigable and has no labelled
-            # accessibility nodes for its pills in the 1.6.0 candidate.
+            # accessibility nodes for its pills in the candidate.
             for _ in range(3):
                 if any(node.get('content-desc') == 'Choose category'
                        for node in screen_nodes(stage, 'vinyl-discover-entry')):

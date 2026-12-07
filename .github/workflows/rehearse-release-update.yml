@@ -1,10 +1,10 @@
-name: Rehearse 1.6.0 on published desktop apps
+name: Rehearse 1.6.1 on published desktop apps
 
 on:
   workflow_dispatch:
     inputs:
       draft_release_id:
-        description: Private v1.6.0 draft with the signed manifests and exact packages
+        description: Private v1.6.1 draft with the signed manifests and exact packages
         required: false
         type: string
       source_sha:

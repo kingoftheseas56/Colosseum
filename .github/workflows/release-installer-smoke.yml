@@ -179,7 +179,7 @@ jobs:
           $build = Join-Path $env:GITHUB_WORKSPACE "native\build-msvc"
           $prefix = "$env:QT_ROOT_DIR;$env:MPVQT_ROOT;$env:VCPKG_ROOT/installed/x64-windows"
           $vinylArgs = @('-DCOLOSSEUM_VINYL_IN_APP=OFF')
-          if ($env:VERSION -eq '1.6.0') {
+          if ([version]$env:VERSION -ge [version]'1.6.0') {
             $vinylRuntime = Join-Path $env:RUNNER_TEMP 'colosseum-vinyl-runtime'
             & scripts/vinyl/prepare-runtime.ps1 -Destination $vinylRuntime
             $vinylArgs = @('-DCOLOSSEUM_VINYL_IN_APP=ON', "-DCOLOSSEUM_VINYL_RUNTIME_DIR=$vinylRuntime")
