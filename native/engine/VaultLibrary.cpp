@@ -231,6 +231,9 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         if (!m_scanning) finishFolderScan();
     });
     connect(this, &VaultLibrary::indexingCancelled, this, &VaultLibrary::finishFolderScan);
+    m_showTimer = new QTimer(this);
+    m_showTimer->setSingleShot(true);
+    connect(m_showTimer, &QTimer::timeout, this, &VaultLibrary::advanceImportShow);
     if (m_scanner) {
         connect(m_scanner, &VaultScanner::titleProgressChanged, this, [this](const QVariantMap& changes) {
             if (!m_scanning) return;
@@ -250,9 +253,25 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         });
         connect(m_scanner, &VaultScanner::scanBatchPublished, this, [this](const QList<VaultIndex::FileRow>& rows) {
             for (const auto& row : rows) {
-                if (row.kind == QLatin1String("video") && !m_folderShowsPending.contains(row.groupKey)
-                    && normPath(VaultKit::seasonSeriesRoot(row.path)) == normPath(row.groupKey))
+                if (row.kind != QLatin1String("video") || row.groupKey.isEmpty()) continue;
+                const bool season = normPath(VaultKit::seasonSeriesRoot(row.path)) == normPath(row.groupKey);
+                if (row.rootPath == m_folderScanRoot && !m_folderScanRoot.isEmpty()) {
+                    if (m_importShowKeys.contains(row.groupKey)) continue;
+                    if (!season && !VaultKit::parseEpisodeNumber(row.realName).matched
+                        && !row.groupKey.contains(QLatin1String("::show::"))) continue;
+                    ImportShow show;
+                    show.key = row.groupKey;
+                    show.title = row.groupTitle;
+                    show.sample = row.path;
+                    m_importShowKeys.insert(show.key);
+                    m_importShows.append(show);
+                    if (m_importShows.size() == 1) {
+                        emit folderScanChanged();
+                        m_showTimer->start(0);
+                    }
+                } else if (season) {
                     m_folderShowsPending.insert(row.groupKey);
+                }
             }
         });
         connect(m_scanner, &VaultScanner::titlesIndexed, this, [this](const QStringList& keys, const QString& root) {
@@ -261,7 +280,12 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                 m_titleScanProgress.remove(key);
                 if (m_identifier && m_folderShowsPending.remove(key))
                     tryAutoIdentifyGroup(key, false);
-                if (presented) finishFolderScanTitle(key);
+                if (presented && m_importShowKeys.contains(key)) {
+                    for (auto& show : m_importShows)
+                        if (show.key == key) { show.listed = true; break; }
+                    if (!m_importShows.isEmpty() && m_importShows.first().key == key
+                        && !m_showTimer->isActive()) m_showTimer->start(0);
+                } else if (presented) finishFolderScanTitle(key);
             }
             emit titleScanProgressChanged();
             if (presented) emit folderScanChanged();
@@ -309,6 +333,11 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                     m_publicationPending = false;
                     if (!published) clearMangaImport();
                     const bool matching = published && m_mangaLookupTotal > 0;
+                    // Publication is the final membership boundary for deferred moves and flat groups.
+                    if (published) {
+                        for (auto& show : m_importShows) show.listed = true;
+                        if (!m_importShows.isEmpty() && !m_showTimer->isActive()) m_showTimer->start(0);
+                    } else finishFolderScan();
                     if (!matching) setScanning(false);
                     else {
                         m_titleScanProgress.removeIf([](QVariantMap::iterator entry) {
@@ -673,6 +702,7 @@ void VaultLibrary::runAutoIdentifySlice()
 
 void VaultLibrary::tryAutoIdentifyGroup(const QString& groupKey, bool standaloneVideoOnly)
 {
+    if (m_importShowKeys.contains(groupKey)) return;
     if (groupKey.startsWith(QLatin1String("manga::")) && m_config
         && !m_config->isMangaSeriesApproved(groupKey))
         return;
@@ -717,12 +747,9 @@ void VaultLibrary::requestTheatreCatalogue(const QString& identity)
 
 void VaultLibrary::installTheatreCatalogue(const QString& identity, VaultKit::EpisodeCatalogue catalogue)
 {
-    auto& files = m_fileEpisodes[identity];
-    files.clear();
-    for (const auto& row : m_index->rowsForIdentity(identity)) {
-        if (row.kind == QLatin1String("video") && !row.identitySuppressed)
-            files.insert(row.path, catalogue.matchFile(row.path, row.identityTitle));
-    }
+    // A refreshed catalogue invalidates cached decisions. Explicit imports match in
+    // bounded batches after the show is presented. Other callers resolve on demand.
+    m_fileEpisodes.remove(identity);
     m_episodeCatalogues.insert(identity, std::move(catalogue));
 }
 
@@ -2231,6 +2258,7 @@ QVariantMap VaultLibrary::seasonFactsForShow(const QString& showFolderPath) cons
         const QStringList relParts = row.subfolder.split(QLatin1Char('/'), Qt::SkipEmptyParts);
         const auto catalogue = m_episodeCatalogues.constFind(row.identityId);
         if (!row.identityId.isEmpty() && (catalogue != m_episodeCatalogues.cend()
+            || row.identityType == QLatin1String("series") || row.identityType == QLatin1String("mini")
             || !VaultKit::seasonSeriesRoot(row.path).isEmpty())) {
             const auto match = !row.identitySuppressed && catalogue != m_episodeCatalogues.cend()
                 ? catalogueEpisode(row.identityId, row.path, row.identityTitle) : QVariantMap{};
@@ -2352,7 +2380,8 @@ QVariantMap VaultLibrary::shelfEpisode(const QString& seriesKey, const QString& 
     const auto catalogue = m_episodeCatalogues.constFind(selected->identityId);
     if (catalogue != m_episodeCatalogues.cend())
         return selected->identitySuppressed ? QVariantMap{} : catalogueEpisode(selected->identityId, selected->path, selected->identityTitle);
-    if (!selected->identityId.isEmpty() && !VaultKit::seasonSeriesRoot(selected->path).isEmpty()) return {};
+    if (!selected->identityId.isEmpty() && (selected->identityType == QLatin1String("series")
+        || selected->identityType == QLatin1String("mini") || !VaultKit::seasonSeriesRoot(selected->path).isEmpty())) return {};
     const auto episode = VaultKit::videoEpisodeContext(selected->path, siblings).number;
     if (!episode.matched || episode.episode <= 0)
         return {};
@@ -2550,6 +2579,16 @@ bool VaultLibrary::revealInExplorer(const QString& path) const
 QVariantMap VaultLibrary::folderScan() const
 {
     if (m_folderScanRoot.isEmpty()) return {};
+    if (!m_importShows.isEmpty()) {
+        const auto& show = m_importShows.first();
+        const QStringList phases{QStringLiteral("identify"), QStringLiteral("poster"),
+                                 QStringLiteral("catalogue"), QStringLiteral("files")};
+        return {{"root", m_folderScanRoot}, {"rescan", m_folderScanRescan}, {"recentKey", m_folderScanRecent},
+                {"title", QVariantMap{{"key", show.key}, {"title", show.title}, {"kind", "video"}}},
+                {"showPhase", phases.at(static_cast<int>(show.phase))}, {"showCover", show.cover},
+                {"fileDone", show.done}, {"fileTotal", show.paths.size()},
+                {"file", show.done < show.paths.size() ? QFileInfo(show.paths.at(show.done)).fileName() : QString()}};
+    }
     QVariantMap title = m_folderScanCurrent;
     if (!m_scanning && !m_folderScanCatalogues.isEmpty()) {
         const auto key = m_folderScanCatalogues.firstKey();
@@ -2572,6 +2611,9 @@ void VaultLibrary::beginFolderScan(const QString& root, bool rescan)
     ++m_folderScanSerial;
     m_folderScanRoot = root;
     m_folderScanRescan = rescan;
+    m_showTimer->stop();
+    m_importShows.clear();
+    m_importShowKeys.clear();
     m_folderScanCurrent.clear();
     m_folderScanRecent.clear();
     m_folderScanFinishedTitles.clear();
@@ -2585,11 +2627,121 @@ void VaultLibrary::finishFolderScan()
 {
     if (m_folderScanRoot.isEmpty()) return;
     m_folderScanRoot.clear();
+    m_showTimer->stop();
+    m_importShows.clear();
+    m_importShowKeys.clear();
     m_folderScanCurrent.clear();
     m_folderScanRecent.clear();
     m_folderScanFinishedTitles.clear();
     m_folderScanCatalogues.clear();
     emit folderScanChanged();
+}
+
+void VaultLibrary::importShowPosterReady(const QString& key)
+{
+    if (m_importShows.isEmpty() || m_importShows.first().key != key
+        || m_importShows.first().phase != ShowPhase::Poster) return;
+    // Allow the ready image to paint before a cache hit can advance the screen.
+    m_showTimer->start(32);
+}
+
+void VaultLibrary::advanceImportShow()
+{
+    if (m_importShows.isEmpty()) return;
+    auto& show = m_importShows.first();
+    if (show.phase == ShowPhase::Identify) {
+        if (!show.lookupStarted) {
+            m_showDeadline = QDeadlineTimer(12000);
+            show.lookupStarted = true;
+        }
+        const auto rows = m_index->rowsForGroup(show.key);
+        if (rows.isEmpty()) { finishImportShow(); return; }
+        auto sample = rows.first();
+        if (sample.identityId.isEmpty() && m_identifier) {
+            const auto match = m_identifier->matchGroup(show.key, false, false);
+            if (match.queryOutcome == VaultIdentifier::QueryOutcome::Pending && !m_showDeadline.hasExpired()) {
+                m_showTimer->start(250);
+                return;
+            }
+            if (match.adopted && (match.type == QLatin1String("series") || match.type == QLatin1String("mini"))) {
+                sample.identityId = match.sourceId;
+                sample.identityType = match.type;
+                sample.identityTitle = match.title;
+                sample.identityCoverUrl = match.coverUrl;
+                show.applyIdentity = [this, key = show.key, match] {
+                    if (m_identifier->applyGroup(key, match)) return true;
+                    // More seasons may have arrived during artwork/catalogue retrieval.
+                    const auto full = m_identifier->matchGroup(key, false, false);
+                    return full.adopted && full.sourceId == match.sourceId && m_identifier->applyGroup(key, full);
+                };
+            }
+        }
+        if (!sample.identitySuppressed && (sample.identityType == QLatin1String("series")
+                                           || sample.identityType == QLatin1String("mini"))) {
+            show.identity = sample.identityId;
+            show.title = sample.identityTitle;
+            show.cover = resolveVideoLeafCoverRef({sample}, m_artworkResolver, show.key);
+            if (show.cover.isEmpty()) show.cover = sample.identityCoverUrl;
+        }
+        show.phase = show.identity.isEmpty() ? ShowPhase::Files : ShowPhase::Poster;
+        // An absent poster or an unmounted Vault page must not stall local importing.
+        m_showTimer->start(show.phase == ShowPhase::Poster ? 4000 : 0);
+        emit folderScanChanged();
+        return;
+    }
+    if (show.phase == ShowPhase::Poster) {
+        show.phase = ShowPhase::Catalogue;
+        m_showDeadline = QDeadlineTimer(12000);
+        emit folderScanChanged();
+        requestTheatreCatalogue(show.identity);
+        m_showTimer->start(32);
+        return;
+    }
+    if (show.phase == ShowPhase::Catalogue) {
+        if (!m_episodeCatalogues.contains(show.identity) && !m_failedCatalogues.contains(show.identity)
+            && m_requestedCatalogues.contains(show.identity) && !m_showDeadline.hasExpired()) {
+            m_showTimer->start(100);
+            return;
+        }
+        if (!m_episodeCatalogues.contains(show.identity)) m_failedCatalogues.insert(show.identity);
+        show.phase = ShowPhase::Files;
+    }
+    if (!show.listed) { emit folderScanChanged(); return; }
+    if (!show.prepared) {
+        if (show.applyIdentity && !show.applyIdentity()) show.identity.clear();
+        const auto rows = m_index->rowsForGroup(show.key);
+        for (const auto& row : rows) {
+            if (row.rootPath != m_folderScanRoot || row.away || m_config->isHidden(row.id)) continue;
+            show.paths.append(row.path);
+            if (!show.identity.isEmpty() && row.identityId == show.identity && !row.identitySuppressed)
+                show.eligiblePaths.insert(row.path);
+        }
+        show.prepared = true;
+        emit folderScanChanged();
+        m_showTimer->start(16);
+        return;
+    }
+    const auto catalogue = m_episodeCatalogues.constFind(show.identity);
+    const int end = std::min<int>(show.done + 32, show.paths.size());
+    for (; show.done < end; ++show.done) {
+        const auto& path = show.paths.at(show.done);
+        if (catalogue != m_episodeCatalogues.cend() && show.eligiblePaths.contains(path))
+            m_fileEpisodes[show.identity].insert(path, catalogue->matchFile(path, show.title));
+    }
+    if (show.done == show.paths.size()) finishImportShow();
+    else {
+        emit folderScanChanged();
+        m_showTimer->start(16);
+    }
+}
+
+void VaultLibrary::finishImportShow()
+{
+    m_folderScanRecent = m_importShows.takeFirst().key;
+    m_folderScanFinishedTitles.insert(m_folderScanRecent);
+    if (!m_importShows.isEmpty()) m_showTimer->start(0);
+    emit folderScanChanged();
+    if (m_importShows.isEmpty() && !m_scanning && m_folderScanCatalogues.isEmpty()) finishFolderScan();
 }
 
 void VaultLibrary::finishFolderScanTitle(const QString& key)
@@ -2627,7 +2779,7 @@ void VaultLibrary::settleFolderScanCatalogue(const QString& identity)
         m_folderScanFinishedTitles.insert(key);
         m_folderScanRecent = key;
     }
-    if (!m_scanning && m_folderScanCatalogues.isEmpty()) finishFolderScan();
+    if (!m_scanning && m_folderScanCatalogues.isEmpty() && m_importShows.isEmpty()) finishFolderScan();
     else emit folderScanChanged();
 }
 
@@ -2644,7 +2796,7 @@ void VaultLibrary::setScanning(bool scanning)
     emit scanningChanged();
     emit scanProgressChanged();
     if (!scanning && !m_folderScanRoot.isEmpty()) {
-        if (m_folderScanCatalogues.isEmpty()) finishFolderScan();
+        if (m_folderScanCatalogues.isEmpty() && m_importShows.isEmpty()) finishFolderScan();
         else emit folderScanChanged();
     }
 }

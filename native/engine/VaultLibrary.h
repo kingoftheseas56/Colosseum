@@ -16,6 +16,8 @@
 #include "VaultKit.h"
 
 #include <QObject>
+#include <QDeadlineTimer>
+class QTimer;
 #include <atomic>
 #include <memory>
 #include <functional>
@@ -155,6 +157,7 @@ public:
     Q_INVOKABLE QVariantList audiobookCopiesForTitle(const QString& title) const;
     Q_INVOKABLE QVariantList musicAlbumEvidence(const QString& groupKey) const;
     Q_INVOKABLE QString availableMusicPath(const QString& groupKey, const QString& fileId) const;
+    Q_INVOKABLE void importShowPosterReady(const QString& key);
     Q_INVOKABLE void requestTheatreCatalogue(const QString& identity);
     Q_INVOKABLE void receiveTheatreCatalogue(const QString& imdb, const QVariantList& videos);
     Q_INVOKABLE QVariantMap shelfEpisode(const QString& seriesKey, const QString& id) const;
@@ -406,6 +409,24 @@ private:
     void setScanning(bool scanning);
     void beginFolderScan(const QString& root, bool rescan);
     void finishFolderScan();
+    enum class ShowPhase { Identify, Poster, Catalogue, Files };
+    struct ImportShow {
+        QString key, identity, title, cover, sample;
+        ShowPhase phase = ShowPhase::Identify;
+        bool listed = false;
+        bool lookupStarted = false;
+        bool prepared = false;
+        QStringList paths;
+        QSet<QString> eligiblePaths;
+        std::function<bool()> applyIdentity;
+        int done = 0;
+    };
+    QList<ImportShow> m_importShows;
+    QSet<QString> m_importShowKeys;
+    QTimer* m_showTimer = nullptr;
+    QDeadlineTimer m_showDeadline;
+    void advanceImportShow();
+    void finishImportShow();
     void finishFolderScanTitle(const QString& key);
     void settleFolderScanCatalogue(const QString& identity);
     QVariantList summarizeImportTitles(const QString& root, const QString& key = {}, bool withArtwork = false,

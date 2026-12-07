@@ -18,21 +18,26 @@ FocusScope {
     readonly property string titleKey: activity.key || ""
     readonly property string recentKey: scan?.recentKey === titleKey ? "" : scan?.recentKey || ""
     readonly property var titleProgress: library?.titleScanProgress?.[titleKey] || ({})
+    readonly property string showPhase: scan?.showPhase || ""
     readonly property bool matching: !!titleProgress.matching || scan?.catalogue === true
     readonly property bool finished: scan?.finished === true
     readonly property bool compact: width < 620
     readonly property bool stacked: compact && height >= 500
-    readonly property int total: Number(titleProgress.total) || 0
-    readonly property int done: Number(titleProgress.done) || 0
+    readonly property int total: showPhase ? Number(scan.fileTotal) || 0 : Number(titleProgress.total) || 0
+    readonly property int done: showPhase ? Number(scan.fileDone) || 0 : Number(titleProgress.done) || 0
     readonly property bool determinate: total > 0 && !matching && !finished && done < total
-    readonly property string phase: scan?.catalogue ? qsTr("Loading the Theatre catalogue")
+    readonly property string phase: showPhase === "identify" ? qsTr("Identifying show")
+        : showPhase === "poster" ? qsTr("Show identified")
+        : showPhase === "catalogue" ? qsTr("Loading the Theatre catalogue")
+        : showPhase === "files" ? (total ? qsTr("Checking local episodes") : qsTr("Reading local files"))
+        : scan?.catalogue ? qsTr("Loading the Theatre catalogue")
         : titleProgress.matching ? qsTr("Identifying manga series")
         : finished ? qsTr("Indexing complete")
         : library?.scanPhase === "privacy" ? qsTr("Preparing folder selection")
         : library?.scanPhase === "discovering" ? qsTr("Reading folders")
         : total > 0 && done >= total ? qsTr("Saving to Vault")
         : qsTr("Indexing files")
-    readonly property string detail: finished ? resultText(titleFacts)
+    readonly property string detail: showPhase ? (scan.file || displayPath || sourceLabel) : finished ? resultText(titleFacts)
         : matching ? (displayPath || sourceLabel)
         : activity.file || (library?.scanningRoot === scan?.root ? library?.scanFolder : "") || displayPath
     property var titleFacts: ({})
@@ -41,7 +46,7 @@ FocusScope {
 
     function takeFocus() { leave.forceActiveFocus(Qt.OtherFocusReason) }
     function refreshTitle() {
-        titleFacts = titleKey ? adapter.call("folderScanTitle", [titleKey, true], {}) : {}
+        titleFacts = showPhase ? {title: activity.title, cover: scan.showCover, kind: "video", show: true} : titleKey ? adapter.call("folderScanTitle", [titleKey, true], {}) : {}
     }
     function mediaLabel() {
         switch (titleFacts.kind || activity.kind) {
@@ -82,6 +87,7 @@ FocusScope {
         return qsTr("%1 · %2").arg(count).arg(remaining)
     }
 
+    onScanChanged: if (scan?.showPhase) refreshTitle()
     onTitleKeyChanged: refreshTitle()
     onFinishedChanged: if (finished) refreshTitle()
     onRecentKeyChanged: recentFacts = recentKey ? adapter.call("folderScanTitle", [recentKey, false], {}) : {}
@@ -206,6 +212,16 @@ FocusScope {
                 sourceSize: Qt.size(460, 690)
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
+                function reportReady() {
+                    if (status === Image.Ready && page.showPhase === "poster"
+                            && source.toString() === page.titleFacts.cover)
+                        page.adapter.call("importShowPosterReady", [page.titleKey], null)
+                }
+                onStatusChanged: reportReady()
+                Connections {
+                    target: page
+                    function onTitleFactsChanged() { Qt.callLater(poster.reportReady) }
+                }
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { enabled: !page.reducedMotion; NumberAnimation { duration: 360 } }
                 Accessible.ignored: true
