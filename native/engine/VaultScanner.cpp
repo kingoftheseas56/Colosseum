@@ -1143,6 +1143,8 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                 const bool unchanged = sameGroup && !prior->away && prior->path == row.path
                     && prior->rootPath == row.rootPath && prior->kind == row.kind;
                 row.id = unchanged ? QString() : prior->id;
+                if (unchanged && !m_fileTracePath.isEmpty() && prior.key() == m_fileTracePath)
+                    emit tracedFileReused(prior->id, row.groupKey);
             } else if (row.id.isEmpty()) {
                 unseen.append({row.path, row.size, row.mtimeMs});
                 unseenIndexes.append(i);

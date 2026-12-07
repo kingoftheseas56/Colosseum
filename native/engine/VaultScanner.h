@@ -41,6 +41,7 @@ public:
 
     bool isScanning() const { return m_scanning; }
     void setDeferComicArchives(bool defer) { m_deferComicArchives = defer; }
+    void setFileTracePath(const QString& path) { m_fileTracePath = path; }
     bool defersComicArchives() const { return m_deferComicArchives; }
     static bool comicArchive(const QString& path, const QString& indexedKind = {});
     static QString numberedMangaKey(const QString& path);
@@ -148,6 +149,7 @@ signals:
     void publicationFinished(bool published, bool cancelled, bool scannedUserRoot);
     void indexPublished(const QString& root, int itemCount);
     void scanBatchPublished(const QList<VaultIndex::FileRow>& rows);
+    void tracedFileReused(const QString& fileId, const QString& groupKey);
     void importCopiesFound(const QString& root, const QStringList& relationships);
     void titlesIndexed(const QStringList& keys, const QString& root);
     void activeTitleChanged(const QVariantMap& title);
@@ -191,6 +193,7 @@ private:
     QTimer m_activityTimer;
     QThreadPool m_scanPool;
     VaultIndex* m_index;
+    QString m_fileTracePath;
     VaultIdentity* m_identity;
     enum class DeferredApplyKind { None, Result, Publish };
     bool m_scanning = false;

@@ -209,6 +209,11 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                            VaultIdentity* identity, QString cacheDir, QObject* parent)
     : QObject(parent), m_index(index), m_scanner(scanner), m_config(config), m_identity(identity)
 {
+    const auto tracePath = qEnvironmentVariable("COLOSSEUM_VAULT_TRACE_FILE");
+    if (QDir::isAbsolutePath(tracePath) && VaultKit::kindForFile(tracePath) == VaultKit::MediaKind::Video) {
+        m_fileTracePath = normPath(QDir::fromNativeSeparators(tracePath));
+        m_fileTraceClock.start();
+    }
     // Upgrade derived groups from the available index before the first shelf reads it.
     // The archive contents, catalogue matches and exact file IDs remain intact.
     if (m_index && m_config) {
@@ -292,6 +297,16 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
     m_showTimer->setSingleShot(true);
     connect(m_showTimer, &QTimer::timeout, this, &VaultLibrary::advanceImportShow);
     if (m_scanner) {
+        if (fileTraceEnabled()) {
+            m_scanner->setFileTracePath(m_fileTracePath);
+            connect(m_scanner, &VaultScanner::tracedFileReused, this, [this](const QString& id, const QString& groupKey) {
+                if (!mayCaptureFileTrace() || !VaultLocation::containsPath(m_folderScanRoot, m_fileTracePath))
+                    return;
+                m_fileTraceId = id;
+                m_fileTraceGroup = groupKey;
+                recordFileTrace("rescan", {{"decision", "reused-unchanged-row"}});
+            });
+        }
         connect(m_scanner, &VaultScanner::titleProgressChanged, this, [this](const QVariantMap& changes) {
             if (!m_scanning) return;
             m_titleScanProgress.insert(changes);
@@ -326,6 +341,12 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
         };
         connect(m_scanner, &VaultScanner::scanBatchPublished, this, [this, enqueueImportShow](const QList<VaultIndex::FileRow>& rows) {
             for (const auto& row : rows) {
+                if (fileTraceEnabled() && row.rootPath == m_folderScanRoot && normPath(row.path) == m_fileTracePath
+                    && mayCaptureFileTrace()) {
+                    m_fileTraceId = row.id;
+                    m_fileTraceGroup = row.groupKey;
+                    recordFileTrace("rescan", {{"decision", "published-row"}});
+                }
                 if (row.kind != QLatin1String("video") || row.groupKey.isEmpty()) continue;
                 const bool season = normPath(VaultKit::seasonSeriesRoot(row.path)) == normPath(row.groupKey);
                 if (row.rootPath == m_folderScanRoot && !m_folderScanRoot.isEmpty()) {
@@ -362,7 +383,11 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
                         if (show.key == key) { show.listed = true; break; }
                     if (!m_importShows.isEmpty() && m_importShows.first().key == key
                         && !m_showTimer->isActive()) m_showTimer->start(0);
-                } else if (presented) finishFolderScanTitle(key);
+                } else if (presented) {
+                    if (fileTraceEnabled() && key == m_fileTraceGroup)
+                        recordFileTrace("matching", {{"ran", false}, {"decision", "title-not-queued"}});
+                    finishFolderScanTitle(key);
+                }
             }
             emit titleScanProgressChanged();
             if (presented) emit folderScanChanged();
@@ -448,6 +473,14 @@ VaultLibrary::VaultLibrary(VaultIndex* index, VaultScanner* scanner, VaultConfig
     // VaultLibrary relays landings to the door (arrivalTick/liveArrival) and new-kind arrivals
     // to the one-slice confirmation card (S11 law). Watch the confirmed roots present at boot.
     m_watcher = new VaultWatcher(index, identity, config, this);
+    if (fileTraceEnabled()) {
+        m_watcher->setFileTracePath(m_fileTracePath);
+        connect(m_watcher, &VaultWatcher::tracedFileIndexed, this, [this](const QString& id, const QString& admission) {
+            if (!mayCaptureFileTrace()) return;
+            m_fileTraceId = id;
+            recordFileTrace("discovery", {{"decision", "watcher-indexed"}, {"admission", admission}});
+        });
+    }
     m_watcher->setDeferComicArchives(m_scanner && m_scanner->defersComicArchives());
     connect(m_watcher, &VaultWatcher::landed, this, &VaultLibrary::onWatcherLanded);
     connect(m_watcher, &VaultWatcher::newKindArrival, this, &VaultLibrary::onWatcherNewKind);
@@ -2752,6 +2785,55 @@ bool VaultLibrary::revealInExplorer(const QString& path) const
 #endif
 }
 
+bool VaultLibrary::mayCaptureFileTrace() const
+{
+    return fileTraceEnabled() && m_index && !m_index->isPreparingPersonalPaths()
+        && !m_index->personalPaths().excludesPhysical(m_fileTracePath)
+        && (!m_config || !m_config->personalPaths().excludesPhysical(m_fileTracePath));
+}
+
+QVariantMap VaultLibrary::fileTrace() const
+{
+    if (!mayCaptureFileTrace()) return {{"enabled", false}};
+    return {{"enabled", true}, {"file", QFileInfo(m_fileTracePath).fileName()},
+            {"fileId", m_fileTraceId}, {"events", m_fileTraceEvents}, {"truncated", m_fileTraceTruncated}};
+}
+
+void VaultLibrary::recordFileTrace(const char* stage, QVariantMap event)
+{
+    if (!mayCaptureFileTrace()) return;
+    event.insert("stage", QString::fromLatin1(stage));
+    event.insert("scan", QVariant::fromValue(m_folderScanSerial));
+    event.insert("fileId", m_fileTraceId);
+    if (!m_fileTraceEvents.isEmpty()) {
+        auto previous = m_fileTraceEvents.constLast().toMap();
+        previous.remove("elapsedMs");
+        if (previous == event) return;
+    }
+    if (m_fileTraceEvents.size() >= 32) {
+        m_fileTraceTruncated = true;
+        return;
+    }
+    event.insert("elapsedMs", m_fileTraceClock.elapsed());
+    m_fileTraceEvents.append(event);
+}
+
+void VaultLibrary::recordFileTraceSources(const QString& id, const QVariantMap& context,
+                                         const QStringList& offeredFileIds)
+{
+    if (!mayCaptureFileTrace() || m_fileTraceId.isEmpty() || m_fileTraceShow.isEmpty()) return;
+    QString episodeId = id.startsWith(QLatin1String("imdb:")) ? id : QStringLiteral("imdb:") + id;
+    if (episodeId == m_fileTraceShow) {
+        bool seasonOk = false, episodeOk = false;
+        const int season = context.value("season").toInt(&seasonOk);
+        const int episode = context.value("episode").toInt(&episodeOk);
+        if (!seasonOk || !episodeOk || season < 0 || episode < 1) return;
+        episodeId += QStringLiteral(":%1:%2").arg(season).arg(episode);
+    }
+    if (!episodeId.startsWith(m_fileTraceShow + QLatin1Char(':'))) return;
+    recordFileTrace("sources", {{"episodeId", episodeId}, {"offered", offeredFileIds.contains(m_fileTraceId)}});
+}
+
 QVariantMap VaultLibrary::folderScan() const
 {
     if (m_folderScanRoot.isEmpty()) return {};
@@ -2788,6 +2870,9 @@ void VaultLibrary::beginFolderScan(const QString& root, bool rescan)
     ++m_folderScanSerial;
     m_folderScanRoot = root;
     m_folderScanRescan = rescan;
+    m_fileTraceGroup.clear();
+    if (fileTraceEnabled() && VaultLocation::containsPath(root, m_fileTracePath))
+        recordFileTrace("scan", {{"decision", rescan ? "rescan-started" : "import-started"}});
     m_showTimer->stop();
     m_importShows.clear();
     m_importShowKeys.clear();
@@ -2917,8 +3002,20 @@ void VaultLibrary::advanceImportShow()
     const int end = std::min<int>(show.done + 32, show.paths.size());
     for (; show.done < end; ++show.done) {
         const auto& path = show.paths.at(show.done);
-        if (catalogue != m_episodeCatalogues.cend() && show.eligiblePaths.contains(path))
+        const bool evaluated = catalogue != m_episodeCatalogues.cend() && show.eligiblePaths.contains(path);
+        if (evaluated)
             m_fileEpisodes[show.identity].insert(path, catalogue->matchFile(path, show.title));
+        if (fileTraceEnabled() && normPath(path) == m_fileTracePath && mayCaptureFileTrace()) {
+            m_fileTraceShow = show.identity;
+            const auto match = evaluated ? catalogueEpisode(show.identity, path, show.title, show.key) : QVariantMap{};
+            QVariantMap event{{"ran", evaluated}, {"showId", show.identity},
+                              {"decision", !evaluated ? "file-or-catalogue-ineligible"
+                                            : match.isEmpty() ? "no-exact-episode" : "linked"}};
+            if (!match.isEmpty())
+                event.insert("episodeId", QStringLiteral("%1:%2:%3").arg(show.identity)
+                    .arg(match.value("season").toInt()).arg(match.value("episode").toInt()));
+            recordFileTrace("matching", std::move(event));
+        }
     }
     if (show.done == show.paths.size()) finishImportShow();
     else {

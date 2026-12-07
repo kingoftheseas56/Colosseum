@@ -596,6 +596,10 @@ Item {
     function refreshVaultLocalRows() {
         sheet.vaultLocalRows = sheet.open && sheet.mode === "play"
             ? LocalLibrarySources.sources(sheet.vaultLibraryService, sheet.subType, sheet.subId, sheet.playbackContext) : []
+        if (sheet.open && sheet.mode === "play" && (sheet.subType === "series" || sheet.subType === "tv")
+                && sheet.vaultLibraryService?.fileTraceEnabled)
+            sheet.vaultLibraryService.recordFileTraceSources(sheet.subId, sheet.playbackContext || {},
+                sheet.vaultLocalRows.map(row => row.vaultId))
         // Keep copies selectable and never auto-launch a remote source over them.
         if (sheet.vaultLocalRows.length) {
             sheet.smartPlayCancelled = true

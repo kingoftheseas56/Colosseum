@@ -17,6 +17,7 @@
 
 #include <QObject>
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 class QTimer;
 #include <atomic>
 #include <memory>
@@ -75,6 +76,7 @@ class VaultLibrary : public QObject {
     Q_PROPERTY(bool immersive READ immersive WRITE setImmersive NOTIFY immersiveChanged)
     Q_PROPERTY(QVariantList identityCeremonies READ identityCeremonies NOTIFY identityCeremoniesChanged)
     Q_PROPERTY(bool checkingImportDuplicates READ checkingImportDuplicates NOTIFY identityCeremoniesChanged)
+    Q_PROPERTY(bool fileTraceEnabled READ fileTraceEnabled CONSTANT)
 
 public:
     // `cacheDir` (browse-artwork execution plan, Slice 3 part 2) is the SAME VaultStoreIo-managed
@@ -92,6 +94,11 @@ public:
     // intentionally here, rather than in QML, so an existing stale index is repaired once
     // per process without adding a rescan control to the Vault surface.
     void republishAtBoot();
+
+    bool fileTraceEnabled() const { return !m_fileTracePath.isEmpty(); }
+    QVariantMap fileTrace() const;
+    Q_INVOKABLE void recordFileTraceSources(const QString& id, const QVariantMap& context,
+                                            const QStringList& offeredFileIds);
     // Reuse the catalogue's local/remote presentation truth; no second type cache.
     void setImdbCatalog(ImdbCatalog* catalog);
     // Presentation-only lookup; never feeds catalogue facts back as embedded evidence.
@@ -408,6 +415,16 @@ private:
     std::function<QVariantMap(const QString&, const QString&)> m_bookIdentityDisplay;
     void setScanning(bool scanning);
     void beginFolderScan(const QString& root, bool rescan);
+
+    bool mayCaptureFileTrace() const;
+    void recordFileTrace(const char* stage, QVariantMap event);
+    QString m_fileTracePath;
+    QString m_fileTraceId;
+    QString m_fileTraceGroup;
+    QString m_fileTraceShow;
+    QElapsedTimer m_fileTraceClock;
+    QVariantList m_fileTraceEvents;
+    bool m_fileTraceTruncated = false;
     void finishFolderScan();
     enum class ShowPhase { Identify, Poster, Catalogue, Files };
     struct ImportShow {

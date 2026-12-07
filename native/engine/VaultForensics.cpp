@@ -326,9 +326,11 @@ QVariantMap VaultForensics::query(const QVariantMap& request) const
             buildBrowseScope(key, limit, /*isRootScope=*/false, out, truncated, errors);
         } else if (scope == QLatin1String("identity")) {
             buildIdentity(key, out, errors);
+        } else if (scope == QLatin1String("file-trace")) {
+            out.insert(QStringLiteral("fileTrace"), m_library->fileTrace());
         } else {
             errors.append(clampDiagnostic(QStringLiteral(
-                "unknown scope '%1' — expected summary|root|node|identity").arg(scope)));
+                "unknown scope '%1' — expected summary|root|node|identity|file-trace").arg(scope)));
         }
     }
 

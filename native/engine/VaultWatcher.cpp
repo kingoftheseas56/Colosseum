@@ -679,6 +679,13 @@ VaultWatcher::Landing VaultWatcher::applyRoot(const QString& root, const QVarian
     landing.landedCount = toUpsert.size();
     landing.removedCount = removed;
 
+    if (!m_fileTracePath.isEmpty()) {
+        const auto found = std::find_if(toUpsert.cbegin(), toUpsert.cend(), [this](const auto& row) {
+            return normPath(row.path) == m_fileTracePath;
+        });
+        if (found != toUpsert.cend()) emit tracedFileIndexed(found->id, found->admissionVerdict);
+    }
+
     // One-slice card model per subtree with a new-kind arrival (S11 law: one card at a time —
     // VaultLibrary guards card-while-card/scanning).
     for (auto it = newKind.constBegin(); it != newKind.constEnd(); ++it) {

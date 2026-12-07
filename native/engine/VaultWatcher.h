@@ -58,6 +58,7 @@ public:
     ~VaultWatcher() override;
     void setPublishing(bool publishing);
     void setDeferComicArchives(bool defer) { m_deferComicArchives = defer; }
+    void setFileTracePath(const QString& path) { m_fileTracePath = path; }
 
     bool immersive() const { return m_immersive; }
     void setImmersive(bool on);
@@ -93,6 +94,7 @@ signals:
     void scanActivity(const QString& root, int done, int total, const QString& phase);
     void scanEnded();
     void landed(int count);                                  // a non-empty upsert batch landed
+    void tracedFileIndexed(const QString& fileId, const QString& admissionVerdict);
     void newKindArrival(const QString& root, const QVariantList& slices); // card model, S11 law
     // Root availability is a state transition, not a destructive scan result. The library keeps
     // rows in place while false and clears their away flag when true.
@@ -125,6 +127,7 @@ private:
                           const QVariantMap& kindOverrides) const;
 
     VaultIndex* m_index = nullptr;
+    QString m_fileTracePath;
     VaultIdentity* m_identity = nullptr;
     VaultConfig* m_config = nullptr;
     QFileSystemWatcher* m_watcher = nullptr; // confirmed roots only

@@ -58,7 +58,7 @@ public:
     // narrower case this contract guards is VaultForensics itself outliving that guarantee.
     explicit VaultForensics(VaultLibrary* library, QObject* parent = nullptr);
 
-    // Request keys: "scope" (summary|root|node|identity, required), "key" (QString, scope-
+    // Request keys: "scope" (summary|root|node|identity|file-trace, required), "key" (QString, scope-
     // dependent), "limit" (int, clamped to [kMinLimit,kMaxLimit], default kDefaultLimit).
     // MUST be called on the owner (VaultLibrary's) thread — see the class comment.
     QVariantMap query(const QVariantMap& request) const;
