@@ -16,9 +16,11 @@ Item {
         id: touchMetrics
         androidHost: Qt.platform.os === "android" || !!(page.Window.window && page.Window.window.androidHost === true)
     }
-    // The phone host uses the same width gate as the shared world tab bar.
-    readonly property bool phoneNarrow: !!(page.Window.window && page.Window.window.androidHost && page.Window.window.desktopPresentation !== true
-                                            && page.Window.window.width < 840)
+    // Preserve the phone host width gate and also honor the shared portrait override.
+    readonly property bool phoneNarrow: !!(page.Window.window
+        && (page.Window.window.narrowPortrait === true
+            || (page.Window.window.androidHost && page.Window.window.desktopPresentation !== true
+                && page.Window.window.width < 840)))
     readonly property int bodyInset: page.phoneNarrow ? 20 : theme.margin
     readonly property int phoneArtHeight: 216
     signal libraryRemovalRequested(var entry)

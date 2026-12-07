@@ -32,9 +32,10 @@ Item {
     // slices (5–7) in the running app instead of by eye. dump-ui sees named items only.
     objectName: "sourcesSheet"
     // The host owns the Android-width decision. Standalone/desktop sheets stay unchanged.
-    readonly property bool phoneLayout: sheet.Window.window
-                                     && sheet.Window.window.androidHost && sheet.Window.window.desktopPresentation !== true
-                                     && sheet.Window.window.width < 840
+    readonly property bool phoneLayout: !!(sheet.Window.window
+        && (sheet.Window.window.narrowPortrait === true
+            || (sheet.Window.window.androidHost && sheet.Window.window.desktopPresentation !== true
+                && sheet.Window.window.width < 840)))
     readonly property int dockBottomInset: sheet.Window.window
                                         ? (sheet.Window.window.theatreSourcesDockInset || 0) : 0
 

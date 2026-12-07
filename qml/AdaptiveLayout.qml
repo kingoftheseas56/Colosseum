@@ -16,6 +16,8 @@ QtObject {
         && typeof PlatformRuntime.androidPresentationScale === "number"
         ? PlatformRuntime.androidPresentationScale : 1
 
+    // One shared portrait override; leave desktop and Android landscape presentation unchanged.
+    readonly property bool narrowPortrait: androidHost && viewportWidth > 0 && viewportWidth < 600 && viewportHeight > viewportWidth
     readonly property bool shortAndroid: androidHost && desktopPresentation && viewportHeight > 0 && viewportHeight < 600
     readonly property bool tightAndroidChrome: androidHost && viewportWidth < 900
     readonly property real chromeGap: tightAndroidChrome ? 8 : 18

@@ -416,6 +416,7 @@ Window {
         androidHost: win.androidHost
     }
     readonly property alias desktopPresentation: presentationPolicy.desktopPresentation
+    readonly property alias narrowPortrait: presentationPolicy.narrowPortrait
     readonly property real headerOuterMargin: win.androidHost ? presentationPolicy.headerMargin : theme.margin
     readonly property real outerPageMargin: theme.margin
 
