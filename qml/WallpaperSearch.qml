@@ -8,6 +8,7 @@ import "WallpaperApi.js" as WallpaperApi
 Item {
     id: root
     objectName: "wallpaperSearch"
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait)
 
     Theme { id: theme }
 
@@ -170,9 +171,9 @@ Item {
     Glass {
         id: panel
         backdrop: root.backdrop
-        width: Math.min(520, root.width - 80)
+        width: Math.min(520, root.width - 2 * x)
         height: root.height - 120
-        x: 40
+        x: root.narrowPortrait ? 12 : 40
         y: 60
         radius: 18
 
@@ -445,7 +446,7 @@ Item {
                 Layout.preferredHeight: grid.contentHeight
                 interactive: false
                 clip: false
-                cellWidth: 154
+                cellWidth: root.narrowPortrait ? Math.max(1, Math.floor(width / 2)) : 154
                 cellHeight: 104
                 model: root.results
                 boundsBehavior: Flickable.StopAtBounds
@@ -465,7 +466,7 @@ Item {
                 delegate: Rectangle {
                     id: resultTile
                     required property var modelData
-                    width: 144
+                    width: Math.max(0, grid.cellWidth - 10)
                     height: 92
                     radius: 8
                     color: "#101014"

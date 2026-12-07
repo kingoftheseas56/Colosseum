@@ -31,6 +31,7 @@ FocusScope {
     signal extensionsRequested()
     signal activityRequested()
 
+    readonly property bool narrowPortrait: !!(picker.Window.window && picker.Window.window.narrowPortrait)
     readonly property real inset: Math.min(24, height * .045)
     readonly property real railWidth: Math.min(208, width * .23)
     readonly property var deckPageNames: [
@@ -100,6 +101,12 @@ FocusScope {
         deckPage = state.slide
         artSlide = state.slide
         row.selectPick(state.column, state.key)
+        if (narrowPortrait) Qt.callLater(function() {
+            if (picker.visible && picker.restoredPick === state) {
+                row.forceLayout()
+                row.revealDeck(state.column)
+            }
+        })
         focusColumn = state.column
         focusOnArrival = state.keyboard
         return true
@@ -215,103 +222,123 @@ FocusScope {
 
     Item { id: entryFocus }
 
-    Flickable {
-        id: shortcutRail
+    Item {
+        id: railArea
         x: picker.inset
         y: picker.inset
-        width: picker.railWidth - picker.inset
-        height: picker.height - 2 * picker.inset
-        contentHeight: shortcutColumn.height
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        flickableDirection: Flickable.VerticalFlick
-        interactive: contentHeight > height
+        width: picker.narrowPortrait ? picker.width - 2 * x : picker.railWidth - x
+        height: picker.narrowPortrait ? railHeading.height + shortcutRail.height : picker.height - 2 * y
 
-        Column {
-            id: shortcutColumn
-            width: shortcutRail.width
-            spacing: Math.min(10, picker.height * .018)
+        Text {
+            id: railHeading
+            parent: picker.narrowPortrait ? railArea : shortcutRail.contentItem
+            text: qsTr("Colosseum")
+            font.family: theme.display
+            font.pixelSize: 23
+            color: theme.ink
+            bottomPadding: picker.narrowPortrait ? 8 : Math.min(16, picker.height * .03)
+        }
 
-            Text {
-                id: railHeading
-                text: qsTr("Colosseum")
-                font.family: theme.display
-                font.pixelSize: 23
-                color: theme.ink
-                bottomPadding: Math.min(16, picker.height * .03)
-            }
-            Repeater {
-                id: shortcuts
-                model: [
-                    { key: "media", title: qsTr("Open Media"), icon: "open-media.svg", run: picker.chooseFilesRequested, available: picker.mediaAvailable },
-                    { key: "wallpaper", title: qsTr("Wallpaper"), icon: "comicreader/image.svg", run: picker.wallpaperRequested, available: true },
-                    { key: "watchParty", title: qsTr("Join Watch Party"), icon: "watch-party.svg", run: picker.joinRequested, available: true },
-                    { key: "extensions", title: qsTr("Extensions"), icon: "extensions.svg", run: picker.extensionsRequested, available: true },
-                    { key: "activity", title: picker.activityLabel, icon: "your-colosseum-laurel.svg", run: picker.activityRequested, available: true }
-                ].concat(picker.utilityShortcuts)
-                delegate: Item {
-                    id: shortcut
-                    required property var modelData
-                    width: parent.width
-                    height: Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) /
-                        Math.max(1, shortcuts.count) - shortcutColumn.spacing))
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(43, shortcut.height)
-                        height: width
-                        radius: 12
-                        color: input.interactionActive ? "#2affffff" : "#13ffffff"
-                        Image {
-                            anchors.centerIn: parent
-                            width: 22; height: 22
-                            source: "../assets/icons/" + shortcut.modelData.icon
-                            sourceSize: Qt.size(44, 44)
-                            opacity: shortcut.modelData.available ? 1 : .5
-                        }
+        Flickable {
+            id: shortcutRail
+            objectName: "dockPickerShortcutRail"
+            y: picker.narrowPortrait ? railHeading.height : 0
+            width: railArea.width
+            height: picker.narrowPortrait ? 44 : picker.height - 2 * railArea.y
+            contentWidth: picker.narrowPortrait ? shortcutGrid.implicitWidth : width
+            contentHeight: picker.narrowPortrait ? height : shortcutGrid.y + shortcutGrid.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: picker.narrowPortrait ? Flickable.HorizontalFlick : Flickable.VerticalFlick
+            interactive: picker.narrowPortrait ? contentWidth > width : contentHeight > height
+
+            Grid {
+                id: shortcutGrid
+                y: picker.narrowPortrait ? 0 : railHeading.height + spacing
+                columns: picker.narrowPortrait ? Math.max(1, shortcuts.count) : 1
+                spacing: Math.min(10, picker.height * .018)
+                Repeater {
+                    id: shortcuts
+                    model: [
+                        { key: "media", title: qsTr("Open Media"), icon: "open-media.svg", run: picker.chooseFilesRequested, available: picker.mediaAvailable },
+                        { key: "wallpaper", title: qsTr("Wallpaper"), icon: "comicreader/image.svg", run: picker.wallpaperRequested, available: true },
+                        { key: "watchParty", title: qsTr("Join Watch Party"), icon: "watch-party.svg", run: picker.joinRequested, available: true },
+                        { key: "extensions", title: qsTr("Extensions"), icon: "extensions.svg", run: picker.extensionsRequested, available: true },
+                        { key: "activity", title: picker.activityLabel, icon: "your-colosseum-laurel.svg", run: picker.activityRequested, available: true }
+                    ].concat(picker.utilityShortcuts)
+                    delegate: Item {
+                        id: shortcut
+                        required property var modelData
+                        width: picker.narrowPortrait ? shortcutLabel.x + shortcutLabel.implicitWidth + 12 : shortcutRail.width
+                        height: picker.narrowPortrait ? shortcutRail.height : Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) /
+                            Math.max(1, shortcuts.count) - shortcutGrid.spacing))
                         Rectangle {
-                            width: 7; height: 7; radius: 3.5
-                            anchors.top: parent.top; anchors.right: parent.right
-                            anchors.margins: 3
-                            color: shortcut.modelData.badge ? shortcut.modelData.badge() : "transparent"
-                            visible: color.a > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(43, shortcut.height)
+                            height: width
+                            radius: 12
+                            color: input.interactionActive ? "#2affffff" : "#13ffffff"
+                            Image {
+                                anchors.centerIn: parent
+                                width: 22; height: 22
+                                source: "../assets/icons/" + shortcut.modelData.icon
+                                sourceSize: Qt.size(44, 44)
+                                opacity: shortcut.modelData.available ? 1 : .5
+                            }
+                            Rectangle {
+                                width: 7; height: 7; radius: 3.5
+                                anchors.top: parent.top; anchors.right: parent.right
+                                anchors.margins: 3
+                                color: shortcut.modelData.badge ? shortcut.modelData.badge() : "transparent"
+                                visible: color.a > 0
+                            }
                         }
-                    }
-                    Text {
-                        x: Math.min(43, shortcut.height) + 10
-                        width: Math.max(0, shortcut.width - x)
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: shortcut.modelData.title
-                        color: theme.ink
-                        opacity: shortcut.modelData.available ? 1 : .5
-                        font.family: theme.ui
-                        font.pixelSize: 14
-                        elide: Text.ElideRight
-                    }
-                    KeyboardAction {
-                        id: input
-                        objectName: "dockShortcut_" + shortcut.modelData.key
-                        anchors.fill: parent
-                        enabled: shortcut.modelData.available
-                        contextEnabled: shortcut.modelData.key === "media"
-                        accessibleName: shortcut.modelData.accessibleTitle
-                            ? shortcut.modelData.accessibleTitle() : shortcut.modelData.title
-                        focusOnPointer: false
-                        focusRadius: 12
-                        spaceActivates: true
-                        onTriggered: {
-                            if (shortcut.modelData.utility)
-                                picker.utilityRequested(shortcut.modelData, input)
-                            else
-                                shortcut.modelData.run()
+                        Text {
+                            id: shortcutLabel
+                            x: Math.min(43, shortcut.height) + 10
+                            width: Math.max(0, shortcut.width - x)
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: shortcut.modelData.title
+                            color: theme.ink
+                            opacity: shortcut.modelData.available ? 1 : .5
+                            font.family: theme.ui
+                            font.pixelSize: 14
+                            elide: Text.ElideRight
                         }
-                        onActiveFocusChanged: if (activeFocus) {
-                            if (shortcut.y < shortcutRail.contentY)
-                                shortcutRail.contentY = shortcut.y
-                            else if (shortcut.y + shortcut.height > shortcutRail.contentY + shortcutRail.height)
-                                shortcutRail.contentY = shortcut.y + shortcut.height - shortcutRail.height
+                        KeyboardAction {
+                            id: input
+                            objectName: "dockShortcut_" + shortcut.modelData.key
+                            anchors.fill: parent
+                            enabled: shortcut.modelData.available
+                            contextEnabled: shortcut.modelData.key === "media"
+                            accessibleName: shortcut.modelData.accessibleTitle
+                                ? shortcut.modelData.accessibleTitle() : shortcut.modelData.title
+                            focusOnPointer: false
+                            focusRadius: 12
+                            spaceActivates: true
+                            onTriggered: {
+                                if (shortcut.modelData.utility)
+                                    picker.utilityRequested(shortcut.modelData, input)
+                                else
+                                    shortcut.modelData.run()
+                            }
+                            onActiveFocusChanged: if (activeFocus) {
+                                if (picker.narrowPortrait) {
+                                    if (shortcut.x < shortcutRail.contentX)
+                                        shortcutRail.contentX = shortcut.x
+                                    else if (shortcut.x + shortcut.width > shortcutRail.contentX + shortcutRail.width)
+                                        shortcutRail.contentX = shortcut.x + shortcut.width - shortcutRail.width
+                                } else {
+                                    const top = shortcutGrid.y + shortcut.y
+                                    if (top < shortcutRail.contentY)
+                                        shortcutRail.contentY = top
+                                    else if (top + shortcut.height > shortcutRail.contentY + shortcutRail.height)
+                                        shortcutRail.contentY = top + shortcut.height - shortcutRail.height
+                                }
+                            }
+                            onContextRequested: picker.recentRequested()
+                            Component.onCompleted: if (shortcut.modelData.key === "activity") picker.activityControl = input
                         }
-                        onContextRequested: picker.recentRequested()
-                        Component.onCompleted: if (shortcut.modelData.key === "activity") picker.activityControl = input
                     }
                 }
             }
@@ -319,18 +346,19 @@ FocusScope {
     }
 
     Rectangle {
-        x: picker.railWidth + 9
-        y: picker.inset
-        width: 1
-        height: Math.max(0, picker.height - 2 * y)
+        x: picker.narrowPortrait ? railArea.x : picker.railWidth + 9
+        y: picker.narrowPortrait ? railArea.y + railArea.height + 8 : picker.inset
+        width: picker.narrowPortrait ? railArea.width : 1
+        height: picker.narrowPortrait ? 1 : Math.max(0, picker.height - 2 * y)
         color: "#25ffffff"
     }
 
     Item {
         id: slides
-        x: picker.railWidth + 9
+        x: picker.narrowPortrait ? 0 : picker.railWidth + 9
+        y: picker.narrowPortrait ? railArea.y + railArea.height + 8 : 0
         width: Math.max(0, picker.width - x)
-        height: picker.height
+        height: Math.max(0, picker.height - y)
         clip: true
 
         property real position: picker.showingMap ? 1 : 0
@@ -505,7 +533,8 @@ FocusScope {
         font.family: theme.display
         font.weight: Font.DemiBold
         font.pixelSize: theme.fontSize(Math.round(Math.max(24, Math.min(40, width / 24, widgetArea.height / 13))))
-        fontSizeMode: Text.HorizontalFit
+        wrapMode: picker.narrowPortrait ? Text.WordWrap : Text.NoWrap
+        fontSizeMode: picker.narrowPortrait ? Text.FixedSize : Text.HorizontalFit
         minimumPixelSize: theme.fontSize(16)
         Accessible.role: Accessible.Heading
         Accessible.name: text
@@ -584,19 +613,44 @@ FocusScope {
         }
     }
 
-    component PickRow: Grid {
+    component PickRow: Flickable {
         id: row
         required property int rowIndex
         x: Math.min(12, pageStack.width * .025)
         y: rowIndex * pageStack.height
         width: Math.max(0, pageStack.width - 2 * x)
         height: pageStack.height
-        columns: 3
-        columnSpacing: Math.min(12, width * .025)
+        contentWidth: width
+        contentHeight: deckGrid.implicitHeight
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.DragOverBounds
+        boundsMovement: Flickable.StopAtBounds
+        clip: picker.narrowPortrait
+        interactive: picker.narrowPortrait && contentHeight > height
+        onDragEnded: picker.pageSwipe(-verticalOvershoot)
         visible: picker.deckPage === rowIndex
             || (pageMotion.running && y + pageStack.y < viewport.height && y + pageStack.y + height > 0)
         enabled: picker.deckPage === rowIndex && !pageMotion.running
-        readonly property real cellWidth: Math.max(0, (width - 2 * columnSpacing) / columns)
+
+        function forceLayout() { deckGrid.forceLayout() }
+
+        function revealDeck(index) {
+            const deck = decks.itemAt(index)
+            if (!interactive || !deck)
+                return
+            if (deck.y < contentY)
+                contentY = deck.y
+            else if (deck.y + deck.height > contentY + height)
+                contentY = Math.min(contentHeight - height, deck.y + deck.height - height)
+        }
+
+        function swipeDeck(distance) {
+            if (interactive && ((distance < 0 && !atYEnd) || (distance > 0 && !atYBeginning))) {
+                contentY = Math.max(0, Math.min(contentHeight - height, contentY - distance))
+                return
+            }
+            picker.pageSwipe(distance)
+        }
 
         function selectPick(column, key) {
             const deck = decks.itemAt(column) as DockPickDeck
@@ -618,38 +672,52 @@ FocusScope {
             }
         }
 
-        Repeater {
-            id: decks
-            model: picker.genres.slice(row.rowIndex * 3, row.rowIndex * 3 + 3)
-            delegate: DockPickDeck {
-                id: deck
-                required property int index
-                required property var modelData
-                objectName: "dockDeck_" + modelData.key
-                width: row.cellWidth
-                height: row.height
-                headingExpansion: Math.max(0, pickHeading.height - 28)
-                medium: modelData.name
-                mediumKey: modelData.key
-                entries: picker.entriesFor(modelData.key)
-                logoArt: modelData.key === "universes"
-                reducedMotion: picker.reducedMotion
-                artRadius: {
-                    if (picker.artStage && picker.artSlide === row.rowIndex)
-                        return Math.min(picker.artStage, 2)
-                    const adjacent = picker.artSlide < 2 ? picker.artSlide + 1 : picker.artSlide - 1
-                    if (picker.artStage === 4 && row.rowIndex === adjacent)
-                        return 1
-                    if ((picker.visible && row.visible) || picker.artStage >= 3)
-                        return 0
-                    return -1
+        Grid {
+            id: deckGrid
+            width: row.width
+            columns: picker.narrowPortrait ? 2 : 3
+            columnSpacing: Math.min(12, width * .025)
+            rowSpacing: columnSpacing
+            readonly property real cellWidth: Math.max(0, (width - (columns - 1) * columnSpacing) / columns)
+            readonly property real deckHeight: picker.narrowPortrait
+                ? Math.max(cellWidth + 100, (row.height - rowSpacing) / 2) : row.height
+
+            Repeater {
+                id: decks
+                model: picker.genres.slice(row.rowIndex * 3, row.rowIndex * 3 + 3)
+                delegate: DockPickDeck {
+                    id: deck
+                    required property int index
+                    required property var modelData
+                    objectName: "dockDeck_" + modelData.key
+                    width: deckGrid.cellWidth
+                    height: deckGrid.deckHeight
+                    headingExpansion: Math.max(0, pickHeading.height - 28)
+                    medium: modelData.name
+                    mediumKey: modelData.key
+                    entries: picker.entriesFor(modelData.key)
+                    logoArt: modelData.key === "universes"
+                    reducedMotion: picker.reducedMotion
+                    artRadius: {
+                        if (picker.artStage && picker.artSlide === row.rowIndex)
+                            return Math.min(picker.artStage, 2)
+                        const adjacent = picker.artSlide < 2 ? picker.artSlide + 1 : picker.artSlide - 1
+                        if (picker.artStage === 4 && row.rowIndex === adjacent)
+                            return 1
+                        if ((picker.visible && row.visible) || picker.artStage >= 3)
+                            return 0
+                        return -1
+                    }
+                    onActiveFocusChanged: if (activeFocus) {
+                        picker.focusColumn = index
+                        row.revealDeck(index)
+                    }
+                    onVerticalSwipeRequested: dy => row.swipeDeck(dy)
+                    onOpenRequested: entry => picker.pickRequested(modelData.key, entry, {
+                        medium: modelData.key, entry: entry, key: deck.identity(entry),
+                        slide: row.rowIndex, column: index, keyboard: deck.activeFocus
+                    })
                 }
-                onActiveFocusChanged: if (activeFocus) picker.focusColumn = index
-                onVerticalSwipeRequested: dy => picker.pageSwipe(dy)
-                onOpenRequested: entry => picker.pickRequested(modelData.key, entry, {
-                    medium: modelData.key, entry: entry, key: deck.identity(entry),
-                    slide: row.rowIndex, column: index, keyboard: deck.activeFocus
-                })
             }
         }
     }

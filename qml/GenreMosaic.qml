@@ -15,9 +15,9 @@ Column {
         id: genreKeys
         view: gm
         orientation: "grid"
-        columns: Math.max(1, gm.columns)
+        columns: gm.effectiveColumns
         count: gm.genres.length
-        pageStep: Math.max(1, gm.columns * 2)
+        pageStep: gm.effectiveColumns * 2
         onActivated: (index) => gm.genreClicked(index)
     }
     property string moreLabel: "Explore"
@@ -26,6 +26,8 @@ Column {
     // Optional vertical cover-loading band in mosaic coordinates.
     property var artworkViewport: null
     property int columns: 5
+    readonly property bool narrowPortrait: !!(gm.Window.window && gm.Window.window.narrowPortrait)
+    readonly property int effectiveColumns: Math.max(1, narrowPortrait ? Math.min(columns, 2) : columns)
     property bool navigable: true            // show the header's "Explore ›" affordance
     signal genreClicked(int index)
     signal exploreClicked()                  // tapped "Explore ›" → host opens the full genre index
@@ -48,7 +50,7 @@ Column {
     Grid {
         id: grid
         width: parent.width
-        columns: gm.columns
+        columns: gm.effectiveColumns
         columnSpacing: 16; rowSpacing: 16
         readonly property real cellW: (width - (columns - 1) * columnSpacing) / columns
 

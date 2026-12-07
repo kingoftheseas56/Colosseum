@@ -34,6 +34,7 @@ Item {
     id: browser
 
     property bool androidHost: !!(browser.Window.window && browser.Window.window.androidHost) || Qt.platform.os === "android"
+    readonly property bool narrowPortrait: !!(browser.Window.window && browser.Window.window.narrowPortrait)
     readonly property real headingRightInset: 0
 
     // Same phone gate as the world tab bar: Android, window under 840 wide.
@@ -1111,16 +1112,19 @@ Item {
             readonly property int gapY: mockGrid ? 26 : 14
             // Every gallery wall counts columns the concept's way (fixedGalleryWidth then centres
             // exact-token cards in them); classic keeps its ~146 px stride.
+            readonly property int minimumColumns: browser.narrowPortrait ? 2 : 3
             readonly property int columnCount: browser._galleryPosters
-                ? Math.max(3, Math.floor((parent.width + browser._galleryMetrics.cardGap)
-                                         / (browser.wallPosterWidth + browser._galleryMetrics.cardGap)))
-                : Math.max(3, Math.floor(parent.width / 146))
+                ? Math.max(minimumColumns, Math.floor((parent.width + browser._galleryMetrics.cardGap)
+                                                      / (browser.wallPosterWidth + browser._galleryMetrics.cardGap)))
+                : Math.max(minimumColumns, Math.floor(parent.width / 146))
             cellWidth: mockGrid ? Math.floor((parent.width + gapX) / columnCount)
                 : (browser.fixedGalleryWidth && browser._galleryPosters)
                 // "-14" below is the existing, unchanged delegate-inset convention (see the
                 // delegate's width binding) — adding it back here is what makes the delegate land
                 // on EXACTLY wallPosterWidth, not floor(width/columnCount)'s residual-inflated value.
-                ? (browser.wallPosterWidth + 14)
+                ? (browser.narrowPortrait
+                   ? Math.min(browser.wallPosterWidth + 14, Math.floor(parent.width / columnCount))
+                   : browser.wallPosterWidth + 14)
                 : Math.floor(parent.width / columnCount)
             cellHeight: browser.cardDelegate ? cellWidth - gapX + browser.cardDelegateCaptionHeight + gapY
                 : browser._galleryPosters
