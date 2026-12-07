@@ -914,8 +914,9 @@ void VaultLibrary::runEpisodeMatch()
         m_runningEpisodeMatch.clear();
         QString currentTitle;
         const auto current = m_episodeCatalogues.constFind(identity);
+        const auto currentPaths = episodeMatchPaths(group, identity, &currentTitle);
         if (current != m_episodeCatalogues.cend() && current->videos == videos
-            && episodeMatchPaths(group, identity, &currentTitle) == paths && currentTitle == title) {
+            && currentPaths == paths && currentTitle == title) {
             const auto extra = result.value_or(EpisodeMatches{});
             const auto previous = m_pythonEpisodes.constFind(group);
             const bool changedMatches = previous == m_pythonEpisodes.cend() ? !extra.isEmpty() : previous->extra != extra;
@@ -923,12 +924,13 @@ void VaultLibrary::runEpisodeMatch()
             if (result)
                 qInfo() << "Vault Python episode matcher:" << identity << paths.size() << "files," << extra.size() << "additional links";
             else
-                qWarning() << "Vault Python episode matcher unavailable for" << identity << "; using native matches";
+                qWarning() << "Vault Python episode matcher unavailable for" << identity << "using native matches";
             if (changedMatches) {
                 ++m_revision;
                 emit changed();
             }
-        } else {
+        } else if (!currentPaths.isEmpty() && !m_episodeMatchQueue.contains(group)) {
+            // Keep a newer request if a group was corrected during this job.
             queueEpisodeMatch(group, identity);
         }
         QTimer::singleShot(0, this, &VaultLibrary::runEpisodeMatch);
