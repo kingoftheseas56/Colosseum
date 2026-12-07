@@ -12,6 +12,7 @@ Item {
     AdaptiveLayout {
         id: touchMetrics
         androidHost: Qt.platform.os === "android" || !!(tabs.Window.window && tabs.Window.window.androidHost === true)
+        viewportWidth: tabs.width
     }
 
     required property Item backdrop
@@ -43,6 +44,8 @@ Item {
     focusPolicy: Qt.TabFocus
     readonly property bool compactLayout: width < 600
     readonly property int pillSpacing: compactLayout ? 3 : 6
+    readonly property int pillInset: compactLayout ? 4 : 6
+    readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
 
     function syncKeyboardIndex() {
         for (var i = 0; i < tabs.tabModel.length; ++i) {
@@ -61,7 +64,22 @@ Item {
         tabs.tabRequested(tabs.tabModel[tabs.keyboardIndex].key)
     }
 
+    function revealCurrentPill() {
+        if (!pillViewport.interactive || !tabs.visible) return
+        const pill = pills.itemAt(tabs.keyboardIndex)
+        if (!pill) return
+        const left = pillsRow.x + pill.x
+        const right = left + pill.width
+        if (left >= pillViewport.contentX && right <= pillViewport.contentX + pillViewport.width) return
+        const target = left < pillViewport.contentX ? left : right - pillViewport.width
+        pillViewport.cancelFlick()
+        pillViewport.contentX = Math.max(0, Math.min(target, pillViewport.contentWidth - pillViewport.width))
+    }
+
     onCurrentTabChanged: tabs.syncKeyboardIndex()
+    onTabModelChanged: tabs.syncKeyboardIndex()
+    onKeyboardIndexChanged: if (tabs.narrowPortrait) Qt.callLater(tabs.revealCurrentPill)
+    onVisibleChanged: if (tabs.narrowPortrait && visible) Qt.callLater(tabs.revealCurrentPill)
     Component.onCompleted: tabs.syncKeyboardIndex()
 
     Keys.onPressed: (event) => {
@@ -104,7 +122,8 @@ Item {
         objectName: "worldTabGlass"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(parent.width, (tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length))
+        width: Math.min(parent.width, tabs.narrowPortrait ? pillsRow.implicitWidth + 2 * tabs.pillInset
+            : (tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length))
         height: tabs.compact ? 46 : 54
         backdrop: tabs.backdrop
         track: tabs.track
@@ -117,56 +136,79 @@ Item {
         contentBackdrop: tabs.contentBackdrop
         contentTrack: tabs.contentTrack
 
-        Row {
+        Flickable {
+            id: pillViewport
             anchors.fill: parent
-            anchors.margins: tabs.compactLayout ? 4 : 6
-            spacing: tabs.pillSpacing
+            contentWidth: tabs.narrowPortrait ? Math.max(width, pillsRow.implicitWidth + 2 * tabs.pillInset) : width
+            contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: tabs.narrowPortrait && contentWidth > width
+            clip: interactive
+            onContentWidthChanged: if (tabs.narrowPortrait) Qt.callLater(tabs.revealCurrentPill)
+            onWidthChanged: if (tabs.narrowPortrait) Qt.callLater(tabs.revealCurrentPill)
+            onInteractiveChanged: if (!interactive) {
+                cancelFlick()
+                contentX = 0
+            }
+            Row {
+                id: pillsRow
+                x: tabs.pillInset
+                y: tabs.pillInset
+                width: pillViewport.width - 2 * tabs.pillInset
+                height: pillViewport.height - 2 * tabs.pillInset
+                spacing: tabs.pillSpacing
 
-            Repeater {
-                model: tabs.tabModel
-                delegate: Rectangle {
-                    id: pill
-                    required property var modelData
-                    required property int index
-                    readonly property bool keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
-                    // Per-tab stable identity for Lanista/harness addressing (additive — a name
-                    // changes no behavior). The stem is the owning world's tabPrefix so two worlds
-                    // that share a key (e.g. "library") can't collide under resolveTarget's DFS
-                    // lookup — a hidden pre-warmed world's pill would otherwise shadow the active
-                    // one (observed: Tankoban's worldTab_library ate Biblio's click 2026-08-06).
-                    objectName: tabs.tabPrefix + "_" + (pill.modelData.automationKey || pill.modelData.key)
-                    readonly property bool activeState: pill.modelData.key === tabs.currentTab
+                Repeater {
+                    id: pills
+                    model: tabs.tabModel
+                    delegate: Rectangle {
+                        id: pill
+                        required property var modelData
+                        required property int index
+                        readonly property bool keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
+                        // Per-tab stable identity for Lanista/harness addressing (additive — a name
+                        // changes no behavior). The stem is the owning world's tabPrefix so two worlds
+                        // that share a key (e.g. "library") can't collide under resolveTarget's DFS
+                        // lookup — a hidden pre-warmed world's pill would otherwise shadow the active
+                        // one (observed: Tankoban's worldTab_library ate Biblio's click 2026-08-06).
+                        objectName: tabs.tabPrefix + "_" + (pill.modelData.automationKey || pill.modelData.key)
+                        readonly property bool activeState: pill.modelData.key === tabs.currentTab
 
-                    width: parent ? (parent.width - tabs.pillSpacing * (tabs.tabModel.length - 1)) / Math.max(1, tabs.tabModel.length) : 0
-                    height: parent ? parent.height : 0
-                    radius: tabs.compact ? 11 : 14
-                    color: pill.modelData.key === tabs.currentTab ? theme.gold
-                         : (ma.containsMouse || pill.keyboardFocused) ? theme.edgeSubtle : theme.glassSubtle
-                    border.width: pill.modelData.key === tabs.currentTab ? 0 : 1
-                    border.color: theme.edgeSubtle
+                        width: tabs.narrowPortrait ? Math.max(touchMetrics.touchTargetSize,
+                            pillLabel.implicitWidth + 2 * touchMetrics.chromePillPadding)
+                            : (pillsRow.width - tabs.pillSpacing * (tabs.tabModel.length - 1)) / Math.max(1, tabs.tabModel.length)
+                        height: parent ? parent.height : 0
+                        radius: tabs.compact ? 11 : 14
+                        color: pill.modelData.key === tabs.currentTab ? theme.gold
+                             : (ma.containsMouse || pill.keyboardFocused) ? theme.edgeSubtle : theme.glassSubtle
+                        border.width: pill.modelData.key === tabs.currentTab ? 0 : 1
+                        border.color: theme.edgeSubtle
 
-                    FocusRing { anchors.fill: parent; radius: pill.radius; shown: pill.keyboardFocused }
+                        FocusRing { anchors.fill: parent; radius: pill.radius; shown: pill.keyboardFocused }
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: pill.modelData.label
-                        color: pill.modelData.key === tabs.currentTab ? "#17120a" : theme.ink
-                        font.family: theme.ui
-                        font.pixelSize: tabs.compact ? 13 : 14
-                        font.weight: Font.DemiBold
+                        Text {
+                            id: pillLabel
+                            anchors.centerIn: parent
+                            text: pill.modelData.label
+                            color: pill.modelData.key === tabs.currentTab ? "#17120a" : theme.ink
+                            font.family: theme.ui
+                            font.pixelSize: tabs.compact ? 13 : 14
+                            font.weight: Font.DemiBold
+                        }
+
+                        MouseArea {
+                            id: ma
+                            anchors.fill: parent
+                            anchors.topMargin: -touchMetrics.targetInset(parent.height)
+                            anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
+                        }
+
+                        Behavior on color { ColorAnimation { duration: 140 } }
                     }
-
-                    MouseArea {
-                        id: ma
-                        anchors.fill: parent
-                        anchors.topMargin: -touchMetrics.targetInset(parent.height)
-                        anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
-                    }
-
-                    Behavior on color { ColorAnimation { duration: 140 } }
                 }
             }
         }

@@ -74,6 +74,33 @@ TestCase {
     }
 
     Component {
+        id: tabWorld
+        App.WorldPage {
+            id: world
+            anchors.fill: parent
+            medium: "Theatre"
+            backdrop: parent
+            dockContentLeft: 80
+            tabBarSource: sourceTabs
+            property string requestedTab: "discover"
+            App.WorldTabBar {
+                id: sourceTabs
+                backdrop: world.backdrop
+                currentTab: world.requestedTab
+                tabModel: [
+                    {key: "discover", label: "Discover"},
+                    {key: "movies", label: "Movies"},
+                    {key: "shows", label: "Television Shows"},
+                    {key: "anime", label: "Animated Series"},
+                    {key: "library", label: "Library"}
+                ]
+                onTabRequested: tab => world.requestedTab = tab
+            }
+            Item { height: 1200; width: 1 }
+        }
+    }
+
+    Component {
         id: bootSplash
         App.BootSplash { skipWarmup: true; visible: false }
     }
@@ -314,5 +341,69 @@ TestCase {
         compare(host.metrics.layoutClass, "large-tablet")
         compare(host.metrics.headerMargin, 54)
         compare(host.metrics.touchTargetSize, 0)
+    }
+
+    function openDockedTabs(host) {
+        const world = createTemporaryObject(tabWorld, host.contentItem)
+        verify(world)
+        const page = findChild(world, "theatreWorldScroll")
+        verify(page)
+        tryVerify(() => page.contentHeight > page.height + 220)
+        page.contentY = 220
+        tryVerify(() => world.tabsDocked)
+        return world
+    }
+
+    function test_portrait_tabs_scroll_with_full_labels() {
+        const host = createTemporaryObject(fixture, suite)
+        verify(host)
+        host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait"]
+        verify(host.shell.initializeWindow(null))
+        verify(host.desktopPresentation && host.narrowPortrait)
+        const world = openDockedTabs(host)
+        const dock = world.dockedTabBar
+        compare(dock.x, 0)
+        compare(dock.width, world.width)
+        const first = findChild(dock, "theatreTabDock_discover")
+        const last = findChild(dock, "theatreTabDock_library")
+        verify(first && last)
+        const viewport = first.parent.parent.parent
+        tryVerify(() => viewport.interactive && viewport.contentWidth > viewport.width)
+        for (const tab of world.tabBarSource.tabModel) {
+            const pill = findChild(dock, "theatreTabDock_" + tab.key)
+            const label = pill.children.find(child => child.text === tab.label)
+            verify(label && pill.width > label.implicitWidth, tab.label)
+        }
+        const swipe = Math.round(viewport.width * 0.65)
+        mouseDrag(viewport, swipe + 20, viewport.height / 2, -swipe, 0, Qt.LeftButton)
+        tryCompare(viewport, "moving", false)
+        tryVerify(() => viewport.contentX > 0)
+        viewport.contentX = viewport.contentWidth - viewport.width
+        mouseClick(last)
+        tryCompare(world, "requestedTab", "library")
+        host.requestActivate()
+        dock.forceActiveFocus()
+        tryCompare(dock, "activeFocus", true)
+        keyClick(Qt.Key_Home)
+        tryCompare(world, "requestedTab", "discover")
+        keyClick(Qt.Key_End)
+        tryCompare(world, "requestedTab", "library")
+        tryVerify(() => last.mapToItem(viewport, last.width, 0).x <= viewport.width)
+    }
+
+    function test_landscape_tabs_keep_sidebar_reservation() {
+        const host = createTemporaryObject(fixture, suite)
+        verify(host)
+        host.shell.launchArguments = ["colosseum.exe", "--phone-preview=landscape"]
+        verify(host.shell.initializeWindow(null))
+        verify(host.desktopPresentation && !host.narrowPortrait)
+        const world = openDockedTabs(host)
+        const dock = world.dockedTabBar
+        compare(dock.x, world.outerPageMargin + world.dockContentLeft)
+        compare(dock.width, world.width - 2 * world.outerPageMargin - world.dockContentLeft)
+        const first = findChild(dock, "theatreTabDock_discover")
+        const last = findChild(dock, "theatreTabDock_library")
+        verify(first && last)
+        compare(first.width, last.width)
     }
 }

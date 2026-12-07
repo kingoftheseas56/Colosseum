@@ -405,9 +405,9 @@ Item {
         tabPrefix: world.dockTabPrefix
         compact: true
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
+        anchors.leftMargin: !world.narrowPortrait && world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
             ? world.outerPageMargin : theme.margin) + world.dockContentLeft : 0
-        anchors.rightMargin: world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
+        anchors.rightMargin: !world.narrowPortrait && world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
             ? world.outerPageMargin : theme.margin) : 0
         y: page.y + 4
         visible: world.tabsDocked
