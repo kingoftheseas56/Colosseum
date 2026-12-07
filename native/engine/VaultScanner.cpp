@@ -86,6 +86,7 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
         QStringList media;
         QStringList children;
         bool hasPages = false;
+        bool hasVideo = false;
         bool excludesPages = false;
         std::error_code error;
         bool directoryComplete = true;
@@ -111,6 +112,7 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
                 children.append(path);
             hasPages |= page && entry.isFile() && entry.isReadable();
             const auto kind = entry.isFile() ? VaultKit::kindForFile(path) : VaultKit::MediaKind::Unknown;
+            hasVideo |= kind == VaultKit::MediaKind::Video;
             const bool recognized = kind != VaultKit::MediaKind::Unknown
                 && (!deferComicArchives || !VaultScanner::deferredComicArchive(path)
                     || (admitArchive && admitArchive(path)));
@@ -122,7 +124,9 @@ bool visitDirectories(const QString& root, const QString& volume, const QStringL
             ++errors;
             continue;
         }
-        if (hasPages && !excludesPages && !VaultInterpretation::mangaChapterFolder(scope.path).chapter.isEmpty())
+        // A numbered video folder can contain a poster or release artwork.
+        if (hasPages && !hasVideo && !excludesPages
+            && !VaultInterpretation::mangaChapterFolder(scope.path).chapter.isEmpty())
             media.append(scope.path);
         if (onChildFolders && !children.isEmpty()) onChildFolders(scope.path, children);
         if (!directoryReady(scope.path, media)) return false;
@@ -1326,6 +1330,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
 
                 QSet<QString> seen;
                 QSet<QString> emptyChapterFolders;
+                QSet<QString> videoChapterFolders;
                 QHash<QString, QList<VaultIndex::ScanLocation>> possibleMoves;
                 QList<VaultIndex::FileRow> deferredMoves;
                 QList<VaultIndex::FileRow> chapterBatch;
@@ -1401,8 +1406,15 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     const auto normalizedPath = VaultLocation::normalize(path);
                     const auto oldFolder = priorPaths.constFind(normalizedPath);
                     if (oldFolder != priorPaths.cend() && isIndexedChapterFolder(oldFolder->path, oldFolder->groupKey)
-                        && !files.contains(path))
-                        emptyChapterFolders.insert(VaultLocation::normalize(path));
+                        && !files.contains(path)) {
+                        const bool hasVideo = std::any_of(files.cbegin(), files.cend(), [](const QString& file) {
+                            return VaultKit::kindForFile(file) == VaultKit::MediaKind::Video;
+                        });
+                        if (hasVideo)
+                            videoChapterFolders.insert(normalizedPath);
+                        else
+                            emptyChapterFolders.insert(normalizedPath);
+                    }
                     activity->folderTotal = files.size();
                     activity->processing = true;
                     if (files.isEmpty()) return true;
@@ -1556,12 +1568,14 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     continue;
                 }
 
-                QList<VaultIndex::ScanLocation> missing, excluded;
+                QList<VaultIndex::ScanLocation> missing, excluded, reclassified;
                 for (const auto& old : previous) {
                     if (syntheticPaths.contains(VaultLocation::normalize(old.path))
                         || VaultKit::ownerRootForPath(confirmedRoots, old.path) != root) continue;
                     if (scopePolicy.excludes(old.path) || VaultKit::pathHitsNeedle(old.path, needles)) {
                         excluded.append(old);
+                    } else if (videoChapterFolders.contains(VaultLocation::normalize(old.path))) {
+                        reclassified.append(old);
                     } else if ((!deferComicArchives || !deferredComicArchive(old.path, old.kind, old.groupKey))
                                && !seen.contains(VaultLocation::normalize(old.path))
                                && (emptyChapterFolders.contains(VaultLocation::normalize(old.path))
@@ -1595,6 +1609,7 @@ void VaultScanner::publishConfirmed(const QStringList& confirmedRoots,
                     }
                 }
                 if (!finishLocations(missing, false, root, volume)
+                    || !finishLocations(reclassified, true, root, volume)
                     || !finishLocations(excluded, true)) return outcome;
             }
 
