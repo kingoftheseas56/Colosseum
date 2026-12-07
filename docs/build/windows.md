@@ -64,7 +64,11 @@ A successful compile produces `native/build-msvc/colosseum.exe`.
 
 ## Run from the source tree
 
-For the live-QML development loop, set the same environment that `dev.bat` uses without depending on its machine-specific Qt path:
+Run `.\dev.bat` from the repository root. It rebuilds the `colosseum` target as needed with Ninja, uses `sccache` if it is on PATH, and launches the checkout's QML and JavaScript with reload on save. Set `QT_ROOT` for a different Qt location and `COLOSSEUM_DEV_BUILD_DIR` to reuse another build directory configured for this checkout.
+
+For C++ hot reload, use CMake 3.19 or newer and point `LIVEPP_ROOT` at the licensed Live++ SDK's `LivePP` folder, which contains `API`, `Agent`, and `Broker`. The launcher also finds that folder at `%LOCALAPPDATA%\Live++ 2\SDK\LivePP`. The first Live++ build recompiles the app with debug symbols. Save a C++ function-body edit and press **Ctrl+Alt+F11** to apply it in the running app. If you change a Qt property or signal, change an object layout, or a patch fails, close the app and run `.\dev.bat --rebuild` for an ordinary build and launch with QML reload.
+
+To run the already-built executable with QML reload directly:
 
 ```powershell
 $env:PATH = "$QtRoot\bin;$env:PATH"
