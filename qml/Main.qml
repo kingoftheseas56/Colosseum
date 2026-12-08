@@ -4389,20 +4389,27 @@ Window {
 
     // ---- search: each world supplies its own catalogue to the shared search surface. ----
     function openDockSearch() {
-        if (!win.portraitDockSearch) return
-        if (worldStack.current !== "") {
-            win.openSearch()
-            return
-        }
-        if (!win.guardNamedCollectionsNavigation(function() { win.openDockSearch() }))
-            homeUniverses.focusSearch()
+        if (win.portraitDockSearch) win.openSearch(true)
     }
 
-    function openSearch() {
+    function openSearch(fromDock = false) {
         win.cancelPendingVinylContinueOpen()
-        if (win.guardNamedCollectionsNavigation(function() { win.openSearch() })) return
+        if (win.guardNamedCollectionsNavigation(function() { win.openSearch(fromDock) })) return
         developerToolsLayer.active = false
- win.cancelCatalogueRoute();
+        if (fromDock) {
+            win.parkFeria(true)
+            downloadsLayer.active = false
+            vaultLayer.active = false
+            extensionsLayer.active = false
+            updateLayer.active = false
+            historyStatsLayer.active = false
+            syncCenterLayer.active = false
+            if (worldStack.current === "") {
+                homeUniverses.focusSearch()
+                return
+            }
+        }
+        win.cancelCatalogueRoute()
         win.bookRouteGeneration += 1
         setGuiStallContext("open", "Search")
         var w = worldStack.current
