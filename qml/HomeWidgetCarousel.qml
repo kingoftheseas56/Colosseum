@@ -28,14 +28,20 @@ Item {
     readonly property int widgetCount: widgets.length
     property int currentIndex: 0
     readonly property bool portrait: carousel.Window.window?.narrowPortrait === true
-    // The compact Theatre height sets the minimum. Wider layouts make room for Vinyl's deck.
-    readonly property real widgetHeight: portrait ? Math.max(278, Math.ceil(width / 2 + theme.fontSize(44)))
-        : scene.status === Loader.Ready ? scene.height : (width < 600 ? 235 : 318)
+    // Hold the outgoing height only until the next portrait slide has loaded.
+    property real lastPortraitWidgetHeight: 0
+    readonly property real widgetHeight: scene.status === Loader.Ready ? scene.height
+        : portrait && lastPortraitWidgetHeight > 0 ? lastPortraitWidgetHeight : (width < 600 ? 235 : 318)
 
     implicitHeight: widgetHeight + pager.height
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Home widgets")
     onWidgetCountChanged: if (currentIndex >= widgetCount) currentIndex = 0
+    onWidgetHeightChanged: {
+        if (portrait && scene.status === Loader.Ready && widgetHeight > 0)
+            lastPortraitWidgetHeight = widgetHeight
+    }
+    onPortraitChanged: if (!portrait) lastPortraitWidgetHeight = 0
 
     function selectAdjacent(step: int, moveFocus: bool): void {
         selectPage((currentIndex + step + widgetCount) % widgetCount, moveFocus)
@@ -186,7 +192,7 @@ Item {
             backdrop: carousel.backdrop
             track: carousel.track
             compactPresentation: true
-            portraitHeight: carousel.portrait ? carousel.widgetHeight : 0
+            portraitPresentation: carousel.portrait
             onClicked: carousel.worldRequested("Biblio", "")
             onAudiobookPicked: (book) => carousel.audiobookPicked(book)
             onAudiobookBrowseRequested: carousel.worldRequested("Biblio", "audiobooks")

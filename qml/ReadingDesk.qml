@@ -1,7 +1,6 @@
 // ReadingDesk: Home's two Apple Books chart picks and Biblio entry points.
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import "BiblioApi.js" as BiblioApi
 import "Catalog.js" as Catalog
@@ -20,11 +19,10 @@ Glass {
     property var bookCancel: null
     property var audioCancel: null
     property bool compactPresentation: false
-    property real portraitHeight: 0
-    readonly property bool boundedPortrait: portraitHeight > 0
+    property bool portraitPresentation: false
     readonly property bool compactLayout: width < 640
     readonly property int sideMargin: compactLayout ? 12 : 30
-    readonly property int verticalMargin: boundedPortrait ? 10 : compactLayout || compactPresentation ? 16 : 22
+    readonly property int verticalMargin: portraitPresentation ? 10 : compactLayout || compactPresentation ? 16 : 22
 
     signal clicked()
     signal genrePicked(string name)
@@ -32,8 +30,8 @@ Glass {
     signal audiobookBrowseRequested()
 
     radius: 18
-    implicitHeight: boundedPortrait ? portraitHeight
-        : Math.max(compactLayout || compactPresentation ? 0 : 400, contentViewport.contentHeight)
+    implicitHeight: Math.max(compactLayout || compactPresentation ? 0 : 400,
+                             content.implicitHeight + 2 * verticalMargin)
     height: implicitHeight
 
     Theme { id: theme }
@@ -57,41 +55,15 @@ Glass {
         return chart.length > index && chart[index].c1 ? chart[index].c1 : fallback
     }
 
-    function revealControl(control) {
-        if (!contentViewport.interactive || !control.activeFocus)
-            return
-        const top = control.mapToItem(contentViewport.contentItem, 0, 0).y
-        const bottom = top + control.height
-        if (top < contentViewport.contentY + 4)
-            contentViewport.contentY = Math.max(0, top - 4)
-        else if (bottom > contentViewport.contentY + contentViewport.height - 4)
-            contentViewport.contentY = Math.min(contentViewport.contentHeight - contentViewport.height,
-                                                 bottom + 4 - contentViewport.height)
-    }
-
-    Flickable {
-        id: contentViewport
-        objectName: "biblioHomeWidgetScroll"
-        anchors.fill: parent
-        contentWidth: width
-        contentHeight: content.implicitHeight + 2 * desk.verticalMargin
-        clip: desk.boundedPortrait
-        interactive: desk.boundedPortrait && contentHeight > height
-        flickableDirection: Flickable.VerticalFlick
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: HouseScrollBar { flick: desk.boundedPortrait ? contentViewport : null }
-    }
-
     ColumnLayout {
         id: content
-        parent: contentViewport.contentItem
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.leftMargin: desk.sideMargin
         anchors.rightMargin: desk.sideMargin
         anchors.topMargin: desk.verticalMargin
-        spacing: desk.boundedPortrait ? 2 : 4
+        spacing: desk.portraitPresentation ? 2 : 4
 
         Text {
             Layout.alignment: Qt.AlignHCenter
@@ -101,11 +73,9 @@ Glass {
             color: theme.ink
 
             KeyboardAction {
-                id: openBiblio
                 anchors.fill: parent
                 accessibleName: qsTr("Open Biblio")
                 onTriggered: desk.clicked()
-                onActiveFocusChanged: desk.revealControl(openBiblio)
             }
         }
 
@@ -119,10 +89,10 @@ Glass {
 
         GridLayout {
             Layout.fillWidth: true
-            Layout.topMargin: desk.boundedPortrait ? 2 : 8
+            Layout.topMargin: desk.portraitPresentation ? 2 : 8
             columns: desk.compactLayout ? 2 : 3
             columnSpacing: desk.compactLayout ? 8 : 21
-            rowSpacing: desk.boundedPortrait ? 10 : 15
+            rowSpacing: 15
 
             ChartPick {
                 objectName: "biblioHomeBooks"
@@ -153,12 +123,12 @@ Glass {
             }
 
             ColumnLayout {
+                visible: !desk.portraitPresentation
                 Layout.row: desk.compactLayout ? 1 : 0
                 Layout.column: desk.compactLayout ? 0 : 1
                 Layout.columnSpan: desk.compactLayout ? 2 : 1
                 Layout.fillWidth: false
-                Layout.preferredWidth: desk.boundedPortrait ? Math.max(0, desk.width - 2 * desk.sideMargin)
-                    : desk.compactLayout
+                Layout.preferredWidth: desk.compactLayout
                     ? Math.max(0, Math.min(desk.width - 2 * desk.sideMargin, 320)) : 227
                 Layout.minimumWidth: 0
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
@@ -209,7 +179,6 @@ Glass {
                                 focusRadius: genreChip.radius
                                 accessibleName: qsTr("Explore %1").arg(genreChip.modelData.name)
                                 onTriggered: desk.genrePicked(genreChip.modelData.name)
-                                onActiveFocusChanged: desk.revealControl(genreAction)
                             }
                         }
                     }
@@ -227,14 +196,14 @@ Glass {
         readonly property string displayTitle: fullTitle.replace(/(?:\s+\([^()]+\))+\s*$/, "").trim() || fullTitle
         signal activated()
         signal browseRequested()
-        spacing: desk.boundedPortrait ? 2 : 4
+        spacing: desk.portraitPresentation ? 2 : 4
 
         Item {
             id: artwork
             Layout.fillWidth: true
-            Layout.preferredHeight: desk.boundedPortrait ? 104 : desk.compactLayout ? 132 : 197
+            Layout.preferredHeight: desk.portraitPresentation ? 104 : desk.compactLayout ? 132 : 197
             readonly property real coverWidth: Math.max(0, Math.min(width * (pick.audio ? 0.78 : 0.68),
-                desk.boundedPortrait ? (pick.audio ? 78 : 56)
+                desk.portraitPresentation ? (pick.audio ? 78 : 56)
                     : desk.compactLayout ? (pick.audio ? 94 : 72) : (pick.audio ? 142 : 111)))
 
             Rectangle {
@@ -299,7 +268,7 @@ Glass {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.horizontalCenterOffset: pick.audio ? -width * 0.14 : 0
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: pick.audio ? 12 : desk.boundedPortrait ? 16 : desk.compactLayout ? 24 : 29
+                anchors.bottomMargin: pick.audio ? 12 : desk.portraitPresentation ? 16 : desk.compactLayout ? 24 : 29
                 width: artwork.coverWidth
                 height: pick.audio ? width : width * 1.5
                 radius: 5
@@ -329,14 +298,12 @@ Glass {
             }
 
             KeyboardAction {
-                id: coverAction
                 objectName: pick.audio ? "biblioHomeAudiobookCover" : "biblioHomeBookCover"
                 anchors.fill: parent
                 enabled: !pick.audio || pick.entry !== null
                 accessibleName: pick.audio && pick.entry ? qsTr("Open audiobook %1").arg(pick.entry.title)
                                                          : qsTr("Open Biblio")
                 onTriggered: pick.activated()
-                onActiveFocusChanged: desk.revealControl(coverAction)
             }
         }
 
@@ -356,15 +323,15 @@ Glass {
             objectName: pick.audio ? "biblioHomeAudiobookTitle" : "biblioHomeBookTitle"
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: pick.entry ? (desk.boundedPortrait ? pick.fullTitle : pick.displayTitle)
+            text: pick.entry ? (desk.portraitPresentation ? pick.fullTitle : pick.displayTitle)
                              : pick.loading ? qsTr("Loading chart…")
                                             : pick.audio ? qsTr("Audiobook chart unavailable")
                                                          : qsTr("Ebook chart unavailable")
             Accessible.name: pick.entry ? pick.fullTitle : text
             wrapMode: Text.Wrap
-            elide: desk.boundedPortrait ? Text.ElideNone : Text.ElideRight
+            elide: desk.portraitPresentation ? Text.ElideNone : Text.ElideRight
             Binding on maximumLineCount {
-                when: !desk.boundedPortrait
+                when: !desk.portraitPresentation
                 value: 2
             }
             font.family: theme.display
@@ -377,8 +344,8 @@ Glass {
             horizontalAlignment: Text.AlignHCenter
             visible: text.length > 0
             text: pick.entry && pick.entry.author ? pick.entry.author : ""
-            wrapMode: desk.boundedPortrait ? Text.Wrap : Text.NoWrap
-            elide: desk.boundedPortrait ? Text.ElideNone : Text.ElideRight
+            wrapMode: desk.portraitPresentation ? Text.Wrap : Text.NoWrap
+            elide: desk.portraitPresentation ? Text.ElideNone : Text.ElideRight
             font.family: theme.ui
             font.pixelSize: 12
             color: theme.inkDim
@@ -390,7 +357,7 @@ Glass {
             Layout.topMargin: 3
             implicitWidth: browseLabel.implicitWidth + 18
             implicitHeight: desk.compactLayout ? 44 : 32
-            visible: pick.audio
+            visible: pick.audio && !desk.portraitPresentation
             radius: height / 2
             color: Qt.rgba(0, 0, 0, browseAction.hovered ? 0.26 : 0.15)
             border.width: 1
@@ -412,7 +379,6 @@ Glass {
                 focusRadius: browse.radius
                 accessibleName: browseLabel.text
                 onTriggered: pick.browseRequested()
-                onActiveFocusChanged: desk.revealControl(browseAction)
             }
         }
     }

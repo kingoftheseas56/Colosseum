@@ -394,7 +394,7 @@ Item {
             compare(Array.from(worldSpy.signalArguments[0]), ["Vinyl", ""])
         }
 
-        function test_biblio_long_titles_keep_the_portrait_pager_fixed_data() {
+        function test_biblio_long_titles_fit_the_portrait_carousel_data() {
             return [
                 {tag: "390", width: 390, height: 844},
                 {tag: "413", width: 413, height: 924},
@@ -402,7 +402,7 @@ Item {
             ]
         }
 
-        function test_biblio_long_titles_keep_the_portrait_pager_fixed(data) {
+        function test_biblio_long_titles_fit_the_portrait_carousel(data) {
             let loadBook, loadAudio
             BiblioApi.loadBiblio = done => { loadBook = done }
             BiblioApi.loadAudiobookChart = done => { loadAudio = done }
@@ -414,90 +414,102 @@ Item {
             host.requestActivate()
             const liveCarousel = host.carousel
             const liveScene = findChild(liveCarousel, "homeWidgetScene")
-            const pager = findChild(liveCarousel, "homeWidgetPage_0").parent
+            const firstDot = findChild(liveCarousel, "homeWidgetPage_0")
+            const pager = firstDot.parent
             tryCompare(liveCarousel, "width", data.width - 28)
-            tryCompare(pager, "y", liveCarousel.widgetHeight)
-            tryCompare(host.followingSection, "y", liveCarousel.height + 32)
-            const pagerY = pager.y
-            const followingY = host.followingSection.y
+            function comparePagerToCard() {
+                tryVerify(() => pager.y === liveScene.item.height
+                    && host.followingSection.y === pager.y + pager.height + 32)
+                compare(firstDot.mapToItem(liveCarousel, 0, firstDot.height / 2).y, pager.y + 22)
+            }
             const scenes = ["homeWidgetTankoban", "homeWidgetTheatre", "biblioHomeReadingDesk", "vinylHomeWidget"]
+            const cardHeights = []
             for (const index of [0, 1, 3, 2]) {
                 liveCarousel.selectPage(index, false)
                 tryVerify(() => liveScene.status === Loader.Ready && liveScene.item.objectName === scenes[index])
-                tryCompare(pager, "y", pagerY)
-                tryCompare(host.followingSection, "y", followingY)
-                verify(liveScene.item.height <= pagerY)
+                comparePagerToCard()
+                cardHeights[index] = liveScene.item.height
             }
 
             const desk = liveScene.item
-            const scroll = findChild(desk, "biblioHomeWidgetScroll")
+            compare(findChild(desk, "biblioHomeWidgetScroll"), null)
             const bookTitle = findChild(desk, "biblioHomeBookTitle")
             const audioTitle = findChild(desk, "biblioHomeAudiobookTitle")
             compare(bookTitle.text, "Loading chart…")
             verify(loadBook && loadAudio)
-            const longTitle = "The Calamity Club: A Novel (The Complete Unabridged Recording with Bonus Author Commentary)"
-            loadBook({top: [{title: "Sunrise on the Reaping", author: "Suzanne Collins"}]}, false)
-            loadAudio([{title: longTitle, author: "Kathryn Stockett", audiobookWorkId: "long-chart-book"}], false)
-            tryCompare(audioTitle, "text", longTitle)
-            tryVerify(() => audioTitle.lineCount > 2)
+            const reportedBook = "Sunrise on the Reaping (The Hunger Games)"
+            const reportedAudio = "The Calamity Club: A Novel"
+            loadBook({top: [{title: reportedBook, author: "Suzanne Collins"}]}, false)
+            loadAudio([{title: reportedAudio, author: "Kathryn Stockett", audiobookWorkId: "long-chart-book"}], false)
+            tryCompare(bookTitle, "text", reportedBook)
+            tryCompare(audioTitle, "text", reportedAudio)
+            compare(bookTitle.font.pixelSize, 15)
             compare(audioTitle.font.pixelSize, 15)
-            tryCompare(desk, "height", pagerY)
-            compare(pager.y, pagerY)
-            compare(host.followingSection.y, followingY)
-            verify(scroll.contentHeight > scroll.height)
+            comparePagerToCard()
+            const reportedChartHeight = desk.height
 
+            const bookCover = findChild(desk, "biblioHomeBookCover")
             const audioCover = findChild(desk, "biblioHomeAudiobookCover")
+            const browse = findChild(desk, "biblioHomeBrowseAudiobooks")
+            const genres = [0, 1, 2, 3].map(index => findChild(desk, "biblioHomeGenre_" + index))
+            verify(!browse || !browse.visible)
+            verify(genres.every(genre => !genre || !genre.visible))
+            function insideCard(item) {
+                if (!item || !item.visible)
+                    return false
+                const rect = item.mapToItem(desk, Qt.rect(0, 0, item.width, item.height))
+                return rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= desk.width
+                    && rect.y + rect.height <= desk.height
+            }
+            const parts = [bookCover, audioCover, bookTitle, audioTitle]
+            tryVerify(() => parts.every(insideCard))
+
             audiobookSpy.target = liveCarousel
             mouseClick(audioCover)
             tryCompare(audiobookSpy, "count", 1)
             compare(audiobookSpy.signalArguments[0][0].audiobookWorkId, "long-chart-book")
 
-            const finger = touchEvent(scroll)
-            finger.press(0, scroll, 110, 210).commit()
-            finger.move(0, scroll, 110, 174).commit()
-            finger.move(0, scroll, 110, 90).commit()
-            finger.release(0, scroll, 110, 84).commit()
-            tryVerify(() => scroll.contentY > 24)
-            compare(host.homeViewport.contentY, 0)
-            compare(liveCarousel.currentIndex, 2)
-
             worldSpy.target = liveCarousel
-            const browse = findChild(desk, "biblioHomeBrowseAudiobooks")
-            browse.forceActiveFocus(Qt.TabFocusReason)
-            tryCompare(browse, "activeFocus", true)
+            bookCover.forceActiveFocus(Qt.TabFocusReason)
+            tryCompare(bookCover, "activeFocus", true)
             keyClick(Qt.Key_Return)
             tryCompare(worldSpy, "count", 1)
-            compare(Array.from(worldSpy.signalArguments[0]), ["Biblio", "audiobooks"])
+            compare(Array.from(worldSpy.signalArguments[0]), ["Biblio", ""])
 
-            genreSpy.target = liveCarousel
-            const lastGenre = findChild(desk, "biblioHomeGenre_3")
-            lastGenre.forceActiveFocus(Qt.TabFocusReason)
-            tryVerify(() => {
-                const y = lastGenre.mapToItem(scroll, 0, 0).y
-                return y >= 0 && y + lastGenre.height <= scroll.height
-            })
-            keyClick(Qt.Key_Return)
-            tryCompare(genreSpy, "count", 1)
-            compare(genreSpy.signalArguments[0][0], "Romance")
+            const extendedTitle = reportedAudio + " (The Complete Unabridged Recording with Bonus Author Commentary)"
+            desk.audioChart = [{title: extendedTitle, author: "Kathryn Stockett", audiobookWorkId: "long-chart-book"}]
+            tryCompare(audioTitle, "text", extendedTitle)
+            tryVerify(() => parts.every(insideCard))
+            comparePagerToCard()
 
-            const homeFinger = touchEvent(host.homeViewport)
-            const belowY = host.followingSection.y + 26
-            homeFinger.press(0, host.homeViewport, 110, belowY).commit()
-            homeFinger.move(0, host.homeViewport, 110, belowY - 36).commit()
-            homeFinger.move(0, host.homeViewport, 110, belowY - 110).commit()
-            homeFinger.release(0, host.homeViewport, 110, belowY - 120).commit()
+            const finger = touchEvent(desk)
+            finger.press(0, desk, 110, 210).commit()
+            finger.move(0, desk, 110, 174).commit()
+            finger.move(0, desk, 110, 90).commit()
+            finger.release(0, desk, 110, 84).commit()
             tryVerify(() => host.homeViewport.contentY > 24)
             compare(liveCarousel.currentIndex, 2)
             host.homeViewport.cancelFlick()
             host.homeViewport.contentY = 0
 
-            finger.press(0, scroll, 250, 120).commit()
-            finger.move(0, scroll, 212, 120).commit()
-            finger.move(0, scroll, 110, 120).commit()
-            finger.release(0, scroll, 90, 120).commit()
+            finger.press(0, desk, 250, 120).commit()
+            finger.move(0, desk, 212, 120).commit()
+            finger.move(0, desk, 110, 120).commit()
+            finger.release(0, desk, 90, 120).commit()
             tryCompare(liveCarousel, "currentIndex", 3)
+            tryVerify(() => liveScene.status === Loader.Ready && liveScene.item.objectName === scenes[3])
             compare(host.homeViewport.contentY, 0)
-            compare(host.followingSection.y, followingY)
+            comparePagerToCard()
+            compare(pager.y, cardHeights[3])
+
+            liveCarousel.selectPage(2, false)
+            tryVerify(() => liveScene.status === Loader.Ready && liveScene.item.objectName === scenes[2])
+            loadBook({top: [{title: reportedBook, author: "Suzanne Collins"}]}, false)
+            loadAudio([{title: reportedAudio, author: "Kathryn Stockett"}], false)
+            const returnedTitle = findChild(liveScene.item, "biblioHomeAudiobookTitle")
+            tryCompare(returnedTitle, "text", reportedAudio)
+            tryCompare(liveScene.item, "height", reportedChartHeight)
+            comparePagerToCard()
         }
 
         function test_live_widget_actions_are_forwarded() {
@@ -508,12 +520,16 @@ Item {
             carousel.currentIndex = 2
             const desk = widget(2, "biblioHomeReadingDesk")
             mouseClick(findChild(desk, "biblioHomeAudiobookCover"))
-            mouseClick(findChild(desk, "biblioHomeBrowseAudiobooks"))
-            desk.genrePicked("Fantasy")
+            const browse = findChild(desk, "biblioHomeBrowseAudiobooks")
+            verify(browse && browse.visible)
+            mouseClick(browse)
+            const romance = findChild(desk, "biblioHomeGenre_3")
+            verify(romance && romance.visible)
+            mouseClick(romance)
             compare(worldSpy.signalArguments.map(args => Array.from(args)),
                     [["Tankoban", ""], ["Theatre", ""], ["Biblio", "audiobooks"]])
             compare(audiobookSpy.signalArguments[0][0].audiobookWorkId, "book-fixture")
-            compare(Array.from(genreSpy.signalArguments[0]), ["Fantasy"])
+            compare(Array.from(genreSpy.signalArguments[0]), ["Romance"])
         }
 
         function test_splash_retains_its_scene_order() {
