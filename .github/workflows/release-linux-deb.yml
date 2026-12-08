@@ -28,23 +28,8 @@ on:
         default: ''
         type: string
   push:
-    branches: ['codex/120-linux-deb-closure-20261101']
-    paths:
-      - '.github/workflows/release-linux-deb.yml'
-      - 'native/player/**'
-      - 'qml/PlayerPage.qml'
-      - 'qml/Main.qml'
-      - 'tests/continue_local_detail_routing_test.mjs'
-      - 'tests/player_local_error_retry_test.mjs'
-      - 'tests/theatre_terminal_replay_test.mjs'
-      - 'tools/linux-release/**'
-      - 'scripts/stage_api_content.py'
-      - '.gitattributes'
-      - 'tests/test_linux_release_policy.py'
-      - 'tests/test_linux_installed_player_smoke.py'
-      - 'tests/test_linux_installed_picker_smoke.py'
-      - 'tests/test_vinyl_release_gate.py'
-      - 'tests/test_stage_api_content.py'
+    branches: ['dots/release-1.6.3-linux']
+    paths: ['.github/workflows/release-linux-deb.yml']
 
 permissions:
   contents: read
@@ -56,8 +41,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
-      SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
-      VERSION: ${{ inputs.expected_version || '1.4.0' }}
+      SOURCE_SHA: ${{ inputs.source_sha || 'ad90753db51085d91aa27e3de66c7ea5da839598' }}
+      VERSION: ${{ inputs.expected_version || '1.6.3' }}
       ECM_VERSION: '6.15.0'
       ECM_SHA256: f7cd022095a9e6bdbe5897720a24bfda81d211757b7c08b173061962bf2ee0b2
       MPVQT_VERSION: '1.2.0'
@@ -65,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ inputs.source_sha || 'ad90753db51085d91aa27e3de66c7ea5da839598' }}
       - name: Verify exact application source and receive qualification harness
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -230,7 +215,7 @@ jobs:
     container: ${{ matrix.image }}
     timeout-minutes: 15
     env:
-      VERSION: ${{ inputs.expected_version || '1.4.0' }}
+      VERSION: ${{ inputs.expected_version || '1.6.3' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
@@ -244,7 +229,7 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
           RECEIVE_RUN_ID: ${{ inputs.receive_run_id }}
-          EXPECTED_SOURCE_SHA: ${{ inputs.receive_source_sha || inputs.source_sha || github.sha }}
+          EXPECTED_SOURCE_SHA: ${{ inputs.receive_source_sha || inputs.source_sha || 'ad90753db51085d91aa27e3de66c7ea5da839598' }}
           EXPECTED_DEB_SHA256: ${{ inputs.receive_sha256 }}
           QUALIFICATION_SOURCE_SHA: ${{ github.sha }}
         run: |
