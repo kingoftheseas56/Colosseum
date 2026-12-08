@@ -14,7 +14,7 @@ from packaged_ui import continue_local, query, ready_to_click, wait_for
 from rehearse_release_update import InstalledApp, install, need, sha
 
 OLD, NEW = '1.6.1', '1.6.3'
-SOURCE = 'ad90753db51085d91aa27e3de66c7ea5da839598'
+SOURCE = 'e8312689e0adeb0dee57e0ee8089fd7308b53940'
 BASELINE = {
     'deb': ('Colosseum-1.6.1-linux-amd64.deb', '7e04c1bafc8816fda33f0be2309431bdc4174ef9c242839059f7e9d94b453cc8'),
     'appimage': ('Colosseum-1.6.1-x86_64.AppImage', '7b61dca0606d4bc5545681900c76110a4b2678ce5d67323da670f323967a67c6'),
