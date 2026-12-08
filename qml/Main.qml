@@ -5435,6 +5435,7 @@ Window {
         reducedMotion: win.reducedMotion
         onUpdateClicked: !updateLayer.active ? win.openUpdatePage() : win.closeUpdatePage()
         utilityActionsInPicker: win.desktopPickerUtilities
+        dlnaInPicker: win.pickerDlnaAvailable
         trackersEnabled: true
         trackersActive: syncCenterLayer.active
         onTrackersClicked: win.toggleSyncCenterPage()
@@ -7800,6 +7801,8 @@ Window {
     readonly property int theatreSourcesDockInset: taskbar.visible ? taskbar.closedSize + taskbar.bottomGap : 0
 
     readonly property bool desktopPickerUtilities: !win.androidHost && taskbar.visible && !!taskbar.pickerScene
+    readonly property bool pickerDlnaAvailable: desktopPickerUtilities
+        || (win.narrowPortrait && taskbar.visible && !!taskbar.pickerScene)
 
     Item {
         id: shellVinylHud
@@ -7853,7 +7856,7 @@ Window {
         onRecorderRequested: {
             if (!win.applicationQuitPending && win.dockVideoRecorder) win.dockVideoRecorder.toggle(win, win.runtimeCaptureContext())
         }
-        pickerUtilityShortcuts: !win.desktopPickerUtilities ? [] : [
+        pickerUtilityShortcuts: [
             {
                 key: "sync", title: qsTr("Sync"), icon: "trackers.svg", available: true, utility: true,
                 badge: () => topbar.trackersDotState === "ok" ? "#5fd18b"
@@ -7876,8 +7879,8 @@ Window {
                 key: "developerTools", title: qsTr("Developer Tools"), icon: "settings.svg",
                 available: true, utility: true, run: win.openDeveloperToolsPage
             }
-        ].filter(shortcut => (shortcut.key !== "dlna" || dlnaSharePopup.available)
-                             && (shortcut.key !== "developerTools" || win.dockScreenshot !== null))
+        ].filter(shortcut => shortcut.key === "dlna" ? win.pickerDlnaAvailable && dlnaSharePopup.available
+            : win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null))
         pickerMapSlide: Component {
             DockWorldMap {
                 onWorldRequested: world => {

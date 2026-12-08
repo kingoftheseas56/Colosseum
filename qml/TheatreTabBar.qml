@@ -21,7 +21,7 @@ Item {
     signal tabRequested(string tab)
 
     width: parent ? parent.width : 900
-    height: tabs.televisionMode ? 68 : (tabs.compactLayout ? 54 : 58)
+    height: glass.height + 4
     readonly property bool televisionMode: {
         const w = tabs.Window.window
         return !!(w && w["televisionMode"] === true)
@@ -41,7 +41,10 @@ Item {
     property int keyboardIndex: 0
     focusPolicy: Qt.TabFocus
     readonly property bool compactLayout: width < 600
-    readonly property int pillSpacing: compactLayout ? 3 : 6
+    readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
+    readonly property int pillSpacing: compactLayout && !narrowPortrait ? 3 : 6
+    readonly property int pillInset: compactLayout ? 4 : 6
+    readonly property real portraitPillHeight: Math.max(touchMetrics.touchTargetSize, 42)
 
     function syncKeyboardIndex() {
         for (var i = 0; i < tabs.tabModel.length; ++i) {
@@ -84,10 +87,12 @@ Item {
     }
 
     Glass {
+        id: glass
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(parent.width, tabs.televisionMode ? 880 : 760)
-        height: tabs.televisionMode ? 64 : (tabs.compactLayout ? 50 : 54)
+        height: tabs.narrowPortrait ? pillsFlow.implicitHeight + 2 * tabs.pillInset
+            : (tabs.televisionMode ? 64 : (tabs.compactLayout ? 50 : 54))
         backdrop: tabs.backdrop
         track: tabs.track
         radius: 18
@@ -95,12 +100,22 @@ Item {
         edge: theme.edge
         scrim: 0
 
-        Row {
-            anchors.fill: parent
-            anchors.margins: tabs.compactLayout ? 4 : 6
+        Flow {
+            id: pillsFlow
+            x: tabs.pillInset
+            y: tabs.pillInset
+            width: tabs.narrowPortrait ? availableWidth : glass.width
             spacing: tabs.pillSpacing
+            readonly property real availableWidth: glass.width - 2 * tabs.pillInset
+            readonly property real sparePerPill: {
+                let spare = availableWidth - spacing * (tabs.tabModel.length - 1)
+                for (const child of children)
+                    spare -= child.implicitWidth
+                return Math.max(0, Math.floor(spare / Math.max(1, tabs.tabModel.length)))
+            }
 
             Repeater {
+                id: renderedPills
                 model: tabs.tabModel
                 delegate: Rectangle {
                     id: pill
@@ -108,8 +123,12 @@ Item {
                     required property int index
                     readonly property bool keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
 
-                    width: tabs.compactLayout ? (parent.width - tabs.pillSpacing * (tabs.tabModel.length - 1)) / tabs.tabModel.length : (parent.width - (tabs.tabModel.length - 1) * 6 - 12) / tabs.tabModel.length
-                    height: parent.height
+                    implicitWidth: Math.max(touchMetrics.touchTargetSize,
+                        Math.ceil(pillLabel.implicitWidth) + 2 * touchMetrics.chromePillPadding)
+                    width: tabs.narrowPortrait ? implicitWidth + pillsFlow.sparePerPill
+                        : (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1)
+                           - (tabs.compactLayout ? 0 : 12)) / tabs.tabModel.length
+                    height: tabs.narrowPortrait ? tabs.portraitPillHeight : glass.height - 2 * tabs.pillInset
                     radius: 14
                     color: pill.modelData.key === tabs.currentTab ? theme.gold
                         : (ma.containsMouse || pill.keyboardFocused) ? theme.edgeSubtle : theme.glassSubtle
@@ -119,6 +138,7 @@ Item {
                     FocusRing { anchors.fill: parent; radius: pill.radius; shown: pill.keyboardFocused }
 
                     Text {
+                        id: pillLabel
                         anchors.centerIn: parent
                         text: pill.modelData.label
                         color: pill.modelData.key === tabs.currentTab ? "#17120a" : theme.ink
@@ -147,21 +167,24 @@ Item {
         // visual tree. These transparent, same-geometry hit targets keep each tab
         // addressable when Repeater delegates are not exposed consistently by the
         // structural walker, and forward to the same signal as the visible pills.
-        Row {
-            id: automationPills
+        Item {
             anchors.fill: parent
-            anchors.margins: tabs.compactLayout ? 4 : 6
-            spacing: tabs.pillSpacing
             z: 100
 
             component AutomationPill: Item {
                 id: target
                 required property int tabIndex
                 readonly property var entry: tabs.tabModel[tabIndex]
+                readonly property Item pill: {
+                    pillsFlow.children // Re-evaluate as the Repeater replaces its delegates.
+                    return renderedPills.itemAt(tabIndex)
+                }
                 objectName: entry ? tabs.tabPrefix + "_" + entry.key : ""
-                visible: !!entry
-                width: tabs.compactLayout ? (parent.width - tabs.pillSpacing * (tabs.tabModel.length - 1)) / tabs.tabModel.length : (parent.width - (tabs.tabModel.length - 1) * 6 - 12) / tabs.tabModel.length
-                height: parent.height
+                visible: !!entry && !!pill
+                x: pillsFlow.x + (pill ? pill.x : 0)
+                y: pillsFlow.y + (pill ? pill.y : 0)
+                width: pill ? pill.width : 0
+                height: pill ? pill.height : 0
                 readonly property bool activeState: !!entry && tabs.currentTab === entry.key
                 MouseArea { anchors.fill: parent;
                     anchors.topMargin: -touchMetrics.targetInset(parent.height)

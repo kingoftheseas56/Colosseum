@@ -16,7 +16,9 @@ TestCase {
             height: 768
             flags: Qt.Window | Qt.FramelessWindowHint
             property alias shell: shell
-            readonly property alias androidHost: shell.androidHost
+            property bool nativeLike: false
+            property bool feriaComingSoon: true
+            readonly property bool androidHost: nativeLike || shell.androidHost
             readonly property alias desktopPresentation: layout.desktopPresentation
             readonly property alias narrowPortrait: layout.narrowPortrait
             readonly property alias metrics: layout
@@ -79,22 +81,45 @@ TestCase {
             id: world
             anchors.fill: parent
             medium: "Theatre"
+            androidHost: Window.window.androidHost
             backdrop: parent
             dockContentLeft: 80
-            tabBarSource: sourceTabs
+            topBarObjectName: "fixtureTopBar"
+            property bool theatreBar: false
             property string requestedTab: "discover"
-            App.WorldTabBar {
-                id: sourceTabs
-                backdrop: world.backdrop
-                currentTab: world.requestedTab
-                tabModel: [
-                    {key: "discover", label: "Discover"},
-                    {key: "movies", label: "Movies"},
-                    {key: "shows", label: "Television Shows"},
-                    {key: "anime", label: "Animated Series"},
-                    {key: "library", label: "Library"}
-                ]
-                onTabRequested: tab => world.requestedTab = tab
+            property var tabs: [
+                {key: "discover", label: "Discover"},
+                {key: "movies", label: "Movies"},
+                {key: "shows", label: "Television Shows"},
+                {key: "anime", label: "Animated Series"},
+                {key: "library", label: "Library"}
+            ]
+            tabBarSource: tabLoader.item
+            Rectangle { width: parent.width; height: 180; color: "#353344" }
+            Loader {
+                id: tabLoader
+                width: parent.width
+                sourceComponent: world.theatreBar ? theatreTabs : houseTabs
+            }
+            Component {
+                id: houseTabs
+                App.WorldTabBar {
+                    tabPrefix: "inlineTab"
+                    backdrop: world.backdrop
+                    currentTab: world.requestedTab
+                    tabModel: world.tabs
+                    onTabRequested: tab => world.requestedTab = tab
+                }
+            }
+            Component {
+                id: theatreTabs
+                App.TheatreTabBar {
+                    tabPrefix: "inlineTab"
+                    backdrop: world.backdrop
+                    currentTab: world.requestedTab
+                    tabModel: world.tabs
+                    onTabRequested: tab => world.requestedTab = tab
+                }
             }
             Item { height: 1200; width: 1 }
         }
@@ -354,43 +379,58 @@ TestCase {
         compare(host.metrics.touchTargetSize, 0)
     }
 
-    function openDockedTabs(host) {
-        const world = createTemporaryObject(tabWorld, host.contentItem)
+    function openDockedTabs(host, props) {
+        const world = createTemporaryObject(tabWorld, host.contentItem, props || {})
         verify(world)
-        const page = findChild(world, "theatreWorldScroll")
-        verify(page)
-        tryVerify(() => page.contentHeight > page.height + 220)
-        page.contentY = 220
-        tryVerify(() => world.tabsDocked)
+        dockTabs(world)
         return world
     }
 
-    function test_portrait_tabs_scroll_with_full_labels() {
-        const host = createTemporaryObject(fixture, suite)
-        verify(host)
-        host.shell.launchArguments = ["colosseum.exe", "--phone-preview=portrait"]
-        verify(host.shell.initializeWindow(null))
-        verify(host.desktopPresentation && host.narrowPortrait)
-        const world = openDockedTabs(host)
-        const dock = world.dockedTabBar
-        compare(dock.x, 0)
-        compare(dock.width, world.width)
-        const first = findChild(dock, "theatreTabDock_discover")
-        const last = findChild(dock, "theatreTabDock_library")
-        verify(first && last)
-        const viewport = first.parent.parent.parent
-        tryVerify(() => viewport.interactive && viewport.contentWidth > viewport.width)
-        for (const tab of world.tabBarSource.tabModel) {
-            const pill = findChild(dock, "theatreTabDock_" + tab.key)
-            const label = pill.children.find(child => child.text === tab.label)
-            verify(label && pill.width > label.implicitWidth, tab.label)
+    function dockTabs(world) {
+        const page = world.pageFlickable
+        tryVerify(() => page.contentHeight > page.height + 275)
+        page.contentY = 275
+        tryVerify(() => world.tabsDocked)
+    }
+
+    function verifyControlsFit(container, controls) {
+        for (let i = 0; i < controls.length; ++i) {
+            const control = controls[i]
+            verify(control && control.visible && control.width > 0 && control.height > 0)
+            const start = control.mapToItem(container, 0, 0)
+            const end = control.mapToItem(container, control.width, control.height)
+            verify(start.x >= -0.5 && start.y >= -0.5
+                   && end.x <= container.width + 0.5 && end.y <= container.height + 0.5,
+                   control.objectName + " goes outside " + container.objectName
+                   + " (" + start + " to " + end + ", " + container.width + "×" + container.height + ")")
+            if (i > 0) {
+                const previous = controls[i - 1]
+                const previousEnd = previous.mapToItem(container, previous.width, previous.height)
+                verify(start.x >= previousEnd.x + 2 || start.y >= previousEnd.y + 2,
+                       control.objectName + " overlaps its neighbour")
+            }
         }
-        const swipe = Math.round(viewport.width * 0.65)
-        mouseDrag(viewport, swipe + 20, viewport.height / 2, -swipe, 0, Qt.LeftButton)
-        tryCompare(viewport, "moving", false)
-        tryVerify(() => viewport.contentX > 0)
-        viewport.contentX = viewport.contentWidth - viewport.width
-        mouseClick(last)
+    }
+
+    function test_portrait_tabs_wrap_with_full_labels() {
+        const host = createTemporaryObject(fixture, suite, {width: 390, height: 844, nativeLike: true,
+                                                              feriaComingSoon: false})
+        verify(host && host.desktopPresentation && host.narrowPortrait)
+        host.show()
+        tryCompare(host.contentItem, "width", 390)
+        const world = openDockedTabs(host, {theatreBar: true})
+        const dock = world.dockedTabBar
+        compare(dock.x, world.outerPageMargin)
+        compare(dock.width, world.width - 2 * world.outerPageMargin)
+        const pills = world.tabs.map(tab => findChild(dock, "theatreTabDock_" + tab.key))
+        tryVerify(() => dock.height > 96)
+        verifyControlsFit(dock, pills)
+        for (const pill of pills) {
+            const label = pill.children.find(child => typeof child.text === "string")
+            verify(label && pill.width >= label.implicitWidth + 20)
+        }
+        verify(world.parkDockSpace >= dock.y + dock.height - world.pageFlickable.y)
+        mouseClick(pills[pills.length - 1])
         tryCompare(world, "requestedTab", "library")
         host.requestActivate()
         dock.forceActiveFocus()
@@ -399,7 +439,63 @@ TestCase {
         tryCompare(world, "requestedTab", "discover")
         keyClick(Qt.Key_End)
         tryCompare(world, "requestedTab", "library")
-        tryVerify(() => last.mapToItem(viewport, last.width, 0).x <= viewport.width)
+        world.pageFlickable.contentY = 0
+        tryVerify(() => !world.tabsDocked)
+        const inline = world.tabBarSource
+        const inlinePills = world.tabs.map(tab => findChild(inline, "inlineTab_" + tab.key))
+        tryVerify(() => inline.height > 96)
+        verifyControlsFit(inline, inlinePills)
+        mouseClick(inlinePills[2])
+        tryCompare(world, "requestedTab", "shows")
+    }
+
+    function test_portrait_world_navigation_data() {
+        return [
+            {tag:"Tankoban-390", width:390, height:844, medium:"Tankoban",
+                labels:["Discover", "Manga", "Comics", "Library"]},
+            {tag:"Biblio-390", width:390, height:844, medium:"Biblio",
+                labels:["Discover", "Explore", "Audiobooks", "Library"]},
+            {tag:"Theatre-390", width:390, height:844, medium:"Theatre",
+                labels:["Discover", "Movies", "Shows", "Anime", "Library"]},
+            {tag:"Vinyl-390", width:390, height:844, medium:"Vinyl",
+                labels:["Home", "Discover", "Explore", "Library"]},
+            {tag:"Tankoban-413", width:413, height:924, medium:"Tankoban",
+                labels:["Discover", "Manga", "Comics", "Library"]},
+            {tag:"Biblio-413", width:413, height:924, medium:"Biblio",
+                labels:["Discover", "Explore", "Audiobooks", "Library"]},
+            {tag:"Theatre-413", width:413, height:924, medium:"Theatre",
+                labels:["Discover", "Movies", "Shows", "Anime", "Library"]},
+            {tag:"Vinyl-413", width:413, height:924, medium:"Vinyl",
+                labels:["Home", "Discover", "Explore", "Library"]}
+        ]
+    }
+
+    function test_portrait_world_navigation(data) {
+        const host = createTemporaryObject(fixture, suite, {
+            width: data.width, height: data.height, nativeLike: true
+        })
+        verify(host && host.narrowPortrait)
+        host.show()
+        tryCompare(host.contentItem, "width", data.width)
+        const tabs = data.labels.map(label => ({key: label.toLowerCase(), label: label}))
+        const world = createTemporaryObject(tabWorld, host.contentItem, {
+            medium: data.medium, theatreBar: data.medium === "Theatre", tabs: tabs
+        })
+        verify(world)
+        const top = findChild(world, "fixtureTopBar")
+        const picker = findChild(top, "topBarWorldPicker")
+        const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl", "Feria"]
+        const worldPills = worlds.map(label => findChild(picker, "modePill_" + label))
+        tryVerify(() => picker.height > 46)
+        verifyControlsFit(picker, worldPills)
+        verifyControlsFit(top, [findChild(top, "topBarLeftChrome"), findChild(top, "topBarSystemChrome")])
+        verify(world.pageFlickable.y >= top.y + top.height)
+        const inline = world.tabBarSource
+        tryVerify(() => inline.height >= 60)
+        verifyControlsFit(inline, tabs.map(tab => findChild(inline, "inlineTab_" + tab.key)))
+        dockTabs(world)
+        const dock = world.dockedTabBar
+        verifyControlsFit(dock, tabs.map(tab => findChild(dock, data.medium.toLowerCase() + "TabDock_" + tab.key)))
     }
 
     function test_landscape_tabs_keep_sidebar_reservation() {

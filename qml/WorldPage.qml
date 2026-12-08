@@ -40,7 +40,7 @@ Item {
     // Landing on the tab bar parks the bar at the top; anything above the tab bar (the carousel)
     // returns the page to its top. A row taller than the room below the dock parks the landed
     // item itself instead.
-    readonly property real parkDockSpace: 64
+    readonly property real parkDockSpace: narrowPortrait ? Math.max(64, 4 + tabDock.height + 10) : 64
     readonly property real parkGap: 14
     function _inside(item, ancestor) {
         for (var node = item; node; node = node.parent) {
@@ -163,8 +163,8 @@ Item {
         desktopPresentation: world.androidHost
             && (!world.Window.window || world.Window.window.desktopPresentation !== false)
     }
-    readonly property real pageMargin: adaptive.pageMargin
-    readonly property real outerPageMargin: adaptive.outerPageMargin
+    readonly property real pageMargin: narrowPortrait ? 14 : adaptive.pageMargin
+    readonly property real outerPageMargin: narrowPortrait ? pageMargin : adaptive.outerPageMargin
     readonly property real headerOuterMargin: adaptive.headerMargin
     property real headerTopInset: adaptive.topInset
     // Host-owned chrome (the dock, phone tabs) that floats over the bottom of the board.
@@ -197,8 +197,9 @@ Item {
     function revealFocusedItem(item) {
         if (!item || !world.isInside(item, page)) return
         var point = item.mapToItem(page, 0, 0)
-        if (point.y < 18)
-            page.contentY = Math.max(0, page.contentY + point.y - 18)
+        const topClearance = world.narrowPortrait && world.tabsDocked ? world.parkDockSpace + 18 : 18
+        if (point.y < topClearance)
+            page.contentY = Math.max(0, page.contentY + point.y - topClearance)
         else if (point.y + item.height > page.height - page.bottomMargin - 18)
             page.contentY = Math.min(Math.max(0, page.contentHeight + page.bottomMargin - page.height),
                                      page.contentY + point.y + item.height - page.height + page.bottomMargin + 18)
@@ -303,6 +304,7 @@ Item {
     // ---- the widget board (scrolls vertically) ----
     Flickable {
         id: page
+        readonly property Item shelfIndexHeaderHost: topbar.shelfIndexHeaderHost
         // Automation identity (Lanista): the production world board is the one vertical
         // scroll owner. World-qualified naming keeps Theatre/Biblio/Tankoban journeys
         // addressable without introducing a second scroller or a presentation shell.
@@ -405,9 +407,11 @@ Item {
         tabPrefix: world.dockTabPrefix
         compact: true
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: !world.narrowPortrait && world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
+        anchors.leftMargin: world.narrowPortrait ? world.outerPageMargin
+            : world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
             ? world.outerPageMargin : theme.margin) + world.dockContentLeft : 0
-        anchors.rightMargin: !world.narrowPortrait && world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
+        anchors.rightMargin: world.narrowPortrait ? world.outerPageMargin
+            : world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
             ? world.outerPageMargin : theme.margin) : 0
         y: page.y + 4
         visible: world.tabsDocked

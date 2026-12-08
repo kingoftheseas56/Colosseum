@@ -29,8 +29,9 @@ Item {
         + (leftTitle.visible ? leftTitle.implicitWidth : 0)
     readonly property int leftOtherCount: (backSlot.visible ? 1 : 0) + (leftTitle.visible ? 1 : 0)
     readonly property real clockFreeSpace: width - systemChrome.implicitWidth
-        - (pillsRow.implicitWidth + 14)
-        - 24 - leftOtherWidth - leftOtherCount * (bar.androidHost ? inputMetrics.chromeGap : 18)
+        - (portraitRows ? 12 : pillsRow.implicitWidth + 38)
+        - (portraitRows && shelfIndexHost.width > 0 ? shelfIndexHost.width + systemChrome.spacing : 0)
+        - leftOtherWidth - leftOtherCount * (bar.androidHost ? inputMetrics.chromeGap : 18)
     readonly property bool clockFits: !backOnly && width > 0 && clockBlock.implicitWidth <= clockFreeSpace
     property bool backOnly: false            // Extensions: only Back, no clock, pills or system icons
     // World roots keep the historical Home destination; nested surfaces can name their
@@ -46,6 +47,10 @@ Item {
     // Host capability is independent of the desktop-shaped presentation on Android.
     property bool androidHost: Qt.platform.os === "android"
     readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
+    readonly property bool portraitRows: narrowPortrait && !backOnly
+    readonly property real portraitUtilityHeight: Math.max(48, touchTargetSize, leftChrome.height,
+        systemChrome.height, shelfIndexHost.height)
+    readonly property Item shelfIndexHeaderHost: narrowPortrait ? shelfIndexHost : null
     AdaptiveLayout { id: inputMetrics; objectName: "topBarInputMetrics"; androidHost: bar.androidHost; viewportWidth: bar.width }
     readonly property real touchTargetSize: inputMetrics.touchTargetSize
     readonly property real systemGlyphSize: bar.androidHost ? 26 : 22
@@ -88,6 +93,7 @@ Item {
     // provider and it serves every world, so it gets a provider-neutral mark in all of them.
     // Hosts that wire trackersClicked opt in; other TopBar hosts (reader, player) stay unchanged.
     property bool utilityActionsInPicker: false
+    property bool dlnaInPicker: utilityActionsInPicker
     property bool trackersEnabled: false
     property bool trackersActive: false
     // Aggregate sync state -> dot colour. No dot when nothing is connected, so the icon
@@ -130,7 +136,7 @@ Item {
     readonly property bool shellWindowed:
         typeof WindowMode !== "undefined" && WindowMode.shellWindowed
 
-    implicitHeight: 56
+    implicitHeight: portraitRows ? portraitUtilityHeight + 6 + worldPicker.height : 56
 
     Theme { id: theme }
 
@@ -211,7 +217,7 @@ Item {
         implicitWidth: Math.max(bar.androidHost ? inputMetrics.touchTargetSize : 0,
             pillContent.implicitWidth + (bar.androidHost ? inputMetrics.chromePillPadding
             : (bar.width < 900 ? 16 : (bar.width < 1100 ? 24 : 34))))
-        implicitHeight: 34
+        implicitHeight: bar.portraitRows ? Math.max(34, bar.touchTargetSize) : 34
 
         Rectangle {
             anchors.fill: parent; radius: 999
@@ -251,17 +257,6 @@ Item {
             enabled: !pill.comingSoon
             accessibleName: pill.label + (pill.comingSoon ? ", Coming Soon" : "")
             focusRadius: pill.height / 2
-            onActiveFocusChanged: {
-                if (!activeFocus || !pillsFlick.interactive) return
-                // Tab and directional navigation must reveal clipped pills too.
-                const left = pillsRow.x + pill.x
-                const right = left + pill.width
-                if (left < pillsFlick.contentX || right > pillsFlick.contentX + pillsFlick.width) {
-                    const target = left < pillsFlick.contentX ? left : right - pillsFlick.width
-                    pillsFlick.cancelFlick()
-                    pillsFlick.contentX = Math.max(0, Math.min(target, pillsFlick.contentWidth - pillsFlick.width))
-                }
-            }
             onTriggered: bar.mediumSelected(pill.label)
         }
     }
@@ -270,11 +265,13 @@ Item {
     Row {
         id: leftChrome
         objectName: "topBarLeftChrome"
-        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+        anchors.left: parent.left
+        y: Math.round((bar.portraitRows ? bar.portraitUtilityHeight : bar.height) / 2) - Math.round(height / 2)
         spacing: bar.androidHost ? inputMetrics.chromeGap : 18
         Item {
             id: backSlot
-            visible: bar.activeMedium !== "" || (bar.androidHost && bar.reserveHomeBackSpace && !bar.backOnly)
+            visible: bar.activeMedium !== ""
+                || (bar.androidHost && bar.reserveHomeBackSpace && !bar.backOnly && !bar.portraitRows)
             width: backAction.implicitWidth
             height: backAction.implicitHeight
             anchors.verticalCenter: parent.verticalCenter
@@ -314,7 +311,7 @@ Item {
             readonly property real textWidth: Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
                                                        clockDate.implicitWidth)
             readonly property real leftWidth: textWidth + (backAction.visible ? backAction.width + leftChrome.spacing : 0)
-            visible: bar.androidHost ? !bar.backOnly
+            visible: bar.portraitRows || bar.androidHost ? !bar.backOnly
                 : !bar.backOnly && !bar.compactBrowserChrome
                      && leftWidth + 24 + worldPicker.width <= systemChrome.x
             spacing: 3
@@ -343,59 +340,46 @@ Item {
         objectName: "topBarWorldPicker"
         visible: !bar.backOnly
         backdrop: bar.backdrop
-        anchors.verticalCenter: parent.verticalCenter
-        x: Math.max(leftChrome.width + 12,
+        y: bar.portraitRows ? bar.portraitUtilityHeight + 6 : (bar.height - height) / 2
+        x: bar.portraitRows ? (bar.width - width) / 2 : Math.max(leftChrome.width + 12,
                     Math.min((bar.width - width) / 2, systemChrome.x - width - 12))
-        radius: 999
+        radius: bar.portraitRows && pillsRow.implicitHeight > tankobanPill.height ? 18 : 999
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
-        // Leave the same 12px gap at either end, including the icons' extended hit areas.
-        width: bar.narrowPortrait ? Math.max(0, Math.min(pillsRow.implicitWidth + 14,
-                                                        systemChrome.x - leftChrome.width - 24))
-                                  : pillsRow.implicitWidth + 14
-        height: 46
-        Flickable {
-            id: pillsFlick
-            anchors.fill: parent
-            contentWidth: bar.narrowPortrait ? Math.max(width, pillsRow.implicitWidth + 14) : width
-            contentHeight: height
-            clip: bar.narrowPortrait
-            interactive: bar.narrowPortrait && contentWidth > width
-            flickableDirection: Flickable.HorizontalFlick
-            boundsBehavior: Flickable.StopAtBounds
-            onInteractiveChanged: if (!interactive) {
-                cancelFlick()
-                contentX = 0
+        width: bar.portraitRows ? Math.min(bar.width, pillsRow.unwrappedWidth + 14)
+                                : pillsRow.implicitWidth + 14
+        height: bar.portraitRows ? pillsRow.implicitHeight + 12 : 46
+        Flow {
+            id: pillsRow
+            anchors.verticalCenter: parent.verticalCenter
+            x: 7
+            width: bar.portraitRows ? Math.max(0, worldPicker.width - 14) : unwrappedWidth + 1
+            spacing: bar.androidHost ? inputMetrics.chromePillGap : 4
+            readonly property real unwrappedWidth: tankobanPill.width + biblioPill.width
+                + theatrePill.width + vinylPill.width + 3 * spacing
+                + (feriaPill.visible ? feriaPill.width + spacing : 0)
+            Pill { id: tankobanPill; label: "Tankoban" }
+            Pill { id: biblioPill; label: "Biblio" }
+            Pill { id: theatrePill; label: "Theatre" }
+            Pill {
+                id: vinylPill
+                label: "Vinyl"
+                readonly property bool qualificationEnabled: (typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
+                    || typeof AndroidVinylResolver !== "undefined"
+                comingSoon: !qualificationEnabled
+                objectName: bar.visible && bar.lifecycleActive ? (qualificationEnabled ? "worldPillVinyl" : "modePill_Vinyl") : ""
+                Item {
+                    readonly property bool qualificationEnabled: vinylPill.qualificationEnabled
+                    anchors.fill: parent
+                    objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
+                }
             }
-            Row {
-                id: pillsRow
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: pillsFlick.interactive ? parent.left : undefined
-                anchors.leftMargin: 7
-                anchors.horizontalCenter: pillsFlick.interactive ? undefined : parent.horizontalCenter
-                spacing: bar.androidHost ? inputMetrics.chromePillGap : 4
-                Pill { label: "Tankoban" }
-                Pill { label: "Biblio" }
-                Pill { label: "Theatre" }
-                Pill {
-                    id: vinylPill
-                    label: "Vinyl"
-                    readonly property bool qualificationEnabled: (typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
-                        || typeof AndroidVinylResolver !== "undefined"
-                    comingSoon: !qualificationEnabled
-                    objectName: bar.visible && bar.lifecycleActive ? (qualificationEnabled ? "worldPillVinyl" : "modePill_Vinyl") : ""
-                    Item {
-                        readonly property bool qualificationEnabled: vinylPill.qualificationEnabled
-                        anchors.fill: parent
-                        objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
-                    }
-                }
-                Pill {
-                    label: "Feria"
-                    visible: !(bar.Window.window && bar.Window.window.phonePreviewActive === true)
-                    comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
-                }
+            Pill {
+                id: feriaPill
+                label: "Feria"
+                visible: !(bar.Window.window && bar.Window.window.phonePreviewActive === true)
+                comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
             }
         }
     }
@@ -407,7 +391,8 @@ Item {
         id: systemChrome
         objectName: "topBarSystemChrome"
         visible: !bar.backOnly
-        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+        anchors.right: parent.right
+        y: Math.round((bar.portraitRows ? bar.portraitUtilityHeight : bar.height) / 2) - Math.round(height / 2)
         // Preserve the Android hit width by sharing the space between smaller glyphs.
         spacing: bar.androidHost
             ? Math.max(inputMetrics.chromeSystemGap, (inputMetrics.tightAndroidChrome ? 36 : 46) - bar.systemGlyphSize)
@@ -583,7 +568,7 @@ Item {
             objectName: !bar.lifecycleActive ? ""
                         : bar.activeMedium === "" ? "topBarDlnaButton"
                         : "topBarDlnaButton_" + bar.activeMedium
-            visible: !bar.utilityActionsInPicker && bar.dlnaVisible
+            visible: !bar.dlnaInPicker && bar.dlnaVisible
             lit: bar.dlnaRunning
             source: bar.dlnaRunning ? "../assets/icons/access-point-gold.svg"
                                     : "../assets/icons/access-point.svg"
@@ -615,5 +600,12 @@ Item {
             onClicked: bar.fullscreenClicked()
         }
         SysIcon { visible: !bar.androidHost; source: "../assets/icons/power.svg"; accessibleName: "Quit Colosseum"; onClicked: bar.powerClicked() }
+    }
+
+    Row {
+        id: shelfIndexHost
+        anchors.right: bar.backOnly ? parent.right : systemChrome.left
+        anchors.rightMargin: bar.backOnly || systemChrome.width === 0 ? 0 : systemChrome.spacing
+        y: Math.round((bar.portraitRows ? bar.portraitUtilityHeight : bar.height) / 2) - Math.round(height / 2)
     }
 }

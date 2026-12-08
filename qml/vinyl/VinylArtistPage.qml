@@ -325,11 +325,11 @@ Flickable {
             onItemFocused: item => root.reveal(item)
         }
 
-        // Flow spacer for the 58px sticky tab bar
+        // Flow spacer for the sticky tab bar.
         Item {
             id: tabBarSlot
             width: root.width
-            height: 58
+            height: stickyTabBar.height
         }
 
         // Active Tab Panel container (.content parity)
@@ -819,7 +819,7 @@ Flickable {
         onItemFocused: item => root.reveal(item)
     }
 
-    // Pinned Sticky Artist Tab Bar (.tabbar parity: 58px height, sticks below 76px header)
+    // The Artist tabs stick below the title bar.
     Item {
         id: stickyTabBar
         objectName: "vinylArtistTabBar"
@@ -827,7 +827,7 @@ Flickable {
         x: 0
         y: Math.max(tabBarSlot.y, root.contentY + root.titleBarHeight)
         width: root.width
-        height: 58
+        height: artistTabs.narrowPortrait ? Math.max(58, artistTabs.implicitHeight) : 58
         z: 30
         WorldTabBar {
             id: artistTabs
