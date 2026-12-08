@@ -5652,7 +5652,8 @@ Window {
 
             HomeWidgetCarousel {
                 id: homeWidgetCarousel
-                width: parent.width
+                x: win.narrowPortrait ? 14 - contentCol.x : 0
+                width: win.narrowPortrait ? Math.max(0, page.width - 2 * 14) : parent.width
                 height: implicitHeight
                 backdrop: wall
                 track: page.contentY
@@ -7801,8 +7802,48 @@ Window {
     readonly property int theatreSourcesDockInset: taskbar.visible ? taskbar.closedSize + taskbar.bottomGap : 0
 
     readonly property bool desktopPickerUtilities: !win.androidHost && taskbar.visible && !!taskbar.pickerScene
-    readonly property bool pickerDlnaAvailable: desktopPickerUtilities
-        || (win.narrowPortrait && taskbar.visible && !!taskbar.pickerScene)
+    readonly property bool portraitPickerUtilities: win.narrowPortrait && taskbar.visible && !!taskbar.pickerScene
+    readonly property bool pickerDlnaAvailable: desktopPickerUtilities || portraitPickerUtilities
+    readonly property Item portraitPickerTopBar: {
+        if (!portraitPickerUtilities) return null
+        if (worldStack.current === "") return topbar
+        for (let i = 0; i < worldRepeater.count; ++i) {
+            const loader = worldRepeater.itemAt(i)
+            if (loader?.mode === worldStack.current)
+                return loader.item?.shellTopBar ?? topbar
+        }
+        return topbar
+    }
+    readonly property var portraitNavigationShortcuts: portraitPickerUtilities ? [
+        {
+            key: "index", title: qsTr("Index"), icon: "book-library.svg",
+            available: portraitPickerTopBar?.indexInPicker === true, utility: true,
+            run: () => win.portraitPickerTopBar?.openShelfIndex()
+        },
+        {
+            key: "search", title: qsTr("Search"), icon: "search.svg",
+            available: portraitPickerTopBar?.searchInPicker === true, utility: true, run: win.openSearch
+        },
+        {
+            key: "account", title: qsTr("Account Centre"), icon: "lucide/user-plus.svg",
+            available: topbar.accountEntryAvailable, utility: true,
+            run: invoker => {
+                const anchor = invoker.mapToItem(null, invoker.width, invoker.height)
+                accountFlyout.toggleAt(anchor.x, anchor.y)
+            }
+        },
+        {
+            key: "updates", title: qsTr("Updates"), icon: "update.svg", available: true, utility: true,
+            badge: () => topbar.updateAvailable ? "#f2f2ef" : "transparent",
+            accessibleTitle: () => topbar.updateAvailable ? qsTr("Update available") : qsTr("Updates"),
+            run: () => topbar.updateClicked()
+        },
+        {
+            key: "feria", title: qsTr("Feria"), icon: "projector-theatre.svg",
+            available: portraitPickerTopBar?.feriaInPicker === true, utility: true,
+            run: () => win.openWorld("Feria")
+        }
+    ].filter(shortcut => shortcut.available) : []
 
     Item {
         id: shellVinylHud
@@ -7856,7 +7897,7 @@ Window {
         onRecorderRequested: {
             if (!win.applicationQuitPending && win.dockVideoRecorder) win.dockVideoRecorder.toggle(win, win.runtimeCaptureContext())
         }
-        pickerUtilityShortcuts: [
+        pickerUtilityShortcuts: win.portraitNavigationShortcuts.concat([
             {
                 key: "sync", title: qsTr("Sync"), icon: "trackers.svg", available: true, utility: true,
                 badge: () => topbar.trackersDotState === "ok" ? "#5fd18b"
@@ -7880,7 +7921,7 @@ Window {
                 available: true, utility: true, run: win.openDeveloperToolsPage
             }
         ].filter(shortcut => shortcut.key === "dlna" ? win.pickerDlnaAvailable && dlnaSharePopup.available
-            : win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null))
+            : win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null)))
         pickerMapSlide: Component {
             DockWorldMap {
                 onWorldRequested: world => {

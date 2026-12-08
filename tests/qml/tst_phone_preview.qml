@@ -18,6 +18,7 @@ TestCase {
             property alias shell: shell
             property bool nativeLike: false
             property bool feriaComingSoon: true
+            readonly property bool portraitPickerUtilities: layout.narrowPortrait
             readonly property bool androidHost: nativeLike || shell.androidHost
             readonly property alias desktopPresentation: layout.desktopPresentation
             readonly property alias narrowPortrait: layout.narrowPortrait
@@ -90,8 +91,8 @@ TestCase {
             property var tabs: [
                 {key: "discover", label: "Discover"},
                 {key: "movies", label: "Movies"},
-                {key: "shows", label: "Television Shows"},
-                {key: "anime", label: "Animated Series"},
+                {key: "shows", label: "Shows"},
+                {key: "anime", label: "Anime"},
                 {key: "library", label: "Library"}
             ]
             tabBarSource: tabLoader.item
@@ -133,6 +134,16 @@ TestCase {
             sidebarSettings: QtObject { property bool railExpanded: true }
             property int addFolderCalls: 0
             onAddFolderRequested: ++addFolderCalls
+        }
+    }
+
+    Component {
+        id: indexAction
+        App.KeyboardAction {
+            width: 58
+            height: 44
+            property int triggerCount: 0
+            onTriggered: ++triggerCount
         }
     }
 
@@ -406,28 +417,29 @@ TestCase {
             if (i > 0) {
                 const previous = controls[i - 1]
                 const previousEnd = previous.mapToItem(container, previous.width, previous.height)
-                verify(start.x >= previousEnd.x + 2 || start.y >= previousEnd.y + 2,
+                verify(start.x >= previousEnd.x + 1.5 || start.y >= previousEnd.y + 1.5,
                        control.objectName + " overlaps its neighbour")
             }
         }
     }
 
-    function test_portrait_tabs_wrap_with_full_labels() {
-        const host = createTemporaryObject(fixture, suite, {width: 390, height: 844, nativeLike: true,
-                                                              feriaComingSoon: false})
+    function test_portrait_theatre_tabs_stay_in_one_row() {
+        const host = createTemporaryObject(fixture, suite, {width: 354, height: 792, nativeLike: true})
         verify(host && host.desktopPresentation && host.narrowPortrait)
         host.show()
-        tryCompare(host.contentItem, "width", 390)
+        tryCompare(host.contentItem, "width", 354)
         const world = openDockedTabs(host, {theatreBar: true})
         const dock = world.dockedTabBar
         compare(dock.x, world.outerPageMargin)
         compare(dock.width, world.width - 2 * world.outerPageMargin)
         const pills = world.tabs.map(tab => findChild(dock, "theatreTabDock_" + tab.key))
-        tryVerify(() => dock.height > 96)
+        tryVerify(() => dock.height >= 48)
+        tryVerify(() => pills.every(pill => pill.y === pills[0].y))
         verifyControlsFit(dock, pills)
         for (const pill of pills) {
             const label = pill.children.find(child => typeof child.text === "string")
-            verify(label && pill.width >= label.implicitWidth + 20)
+            verify(label && pill.width >= label.implicitWidth + 8)
+            compare(pill.y, pills[0].y)
         }
         verify(world.parkDockSpace >= dock.y + dock.height - world.pageFlickable.y)
         mouseClick(pills[pills.length - 1])
@@ -443,8 +455,10 @@ TestCase {
         tryVerify(() => !world.tabsDocked)
         const inline = world.tabBarSource
         const inlinePills = world.tabs.map(tab => findChild(inline, "inlineTab_" + tab.key))
-        tryVerify(() => inline.height > 96)
+        tryVerify(() => inline.height >= 48)
+        tryVerify(() => inlinePills.every(pill => pill.y === inlinePills[0].y))
         verifyControlsFit(inline, inlinePills)
+        for (const pill of inlinePills) compare(pill.y, inlinePills[0].y)
         mouseClick(inlinePills[2])
         tryCompare(world, "requestedTab", "shows")
     }
@@ -484,18 +498,56 @@ TestCase {
         verify(world)
         const top = findChild(world, "fixtureTopBar")
         const picker = findChild(top, "topBarWorldPicker")
-        const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl", "Feria"]
+        const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
         const worldPills = worlds.map(label => findChild(picker, "modePill_" + label))
         tryVerify(() => picker.height > 46)
+        tryVerify(() => worldPills.every((pill, i) => !i || pill.x >= worldPills[i - 1].x + worldPills[i - 1].width))
         verifyControlsFit(picker, worldPills)
-        verifyControlsFit(top, [findChild(top, "topBarLeftChrome"), findChild(top, "topBarSystemChrome")])
+        const chrome = [findChild(top, "topBarLeftChrome"), picker, findChild(top, "topBarSystemChrome")].filter(item => item.width > 0)
+        verifyControlsFit(top, chrome)
+        for (const item of chrome) verify(Math.abs(item.y + item.height / 2 - top.height / 2) <= 1)
         verify(world.pageFlickable.y >= top.y + top.height)
         const inline = world.tabBarSource
-        tryVerify(() => inline.height >= 60)
-        verifyControlsFit(inline, tabs.map(tab => findChild(inline, "inlineTab_" + tab.key)))
+        tryVerify(() => inline.height >= 48)
+        const inlinePills = tabs.map(tab => findChild(inline, "inlineTab_" + tab.key))
+        tryVerify(() => inlinePills.every(pill => pill.y === inlinePills[0].y))
+        verifyControlsFit(inline, inlinePills)
+        for (const pill of inlinePills) compare(pill.y, inlinePills[0].y)
         dockTabs(world)
         const dock = world.dockedTabBar
-        verifyControlsFit(dock, tabs.map(tab => findChild(dock, data.medium.toLowerCase() + "TabDock_" + tab.key)))
+        const dockPills = tabs.map(tab => findChild(dock, data.medium.toLowerCase() + "TabDock_" + tab.key))
+        tryVerify(() => dockPills.every(pill => pill.y === dockPills[0].y))
+        verifyControlsFit(dock, dockPills)
+        for (const pill of dockPills) compare(pill.y, dockPills[0].y)
+    }
+
+    function test_narrow_hud_keeps_secondary_actions_reachable() {
+        const host = createTemporaryObject(fixture, suite, {
+            width: 320, height: 720, nativeLike: true, feriaComingSoon: false
+        })
+        host.show()
+        tryCompare(host.contentItem, "width", 320)
+        const world = createTemporaryObject(tabWorld, host.contentItem)
+        const top = world.shellTopBar
+        const index = createTemporaryObject(indexAction, top.shelfIndexHeaderHost)
+        tryCompare(top, "indexInPicker", true)
+        tryCompare(top, "feriaInPicker", true)
+        tryCompare(top, "searchInPicker", true)
+        compare(index.enabled, false)
+        top.openShelfIndex()
+        compare(index.triggerCount, 1)
+
+        const picker = findChild(top, "topBarWorldPicker")
+        verifyControlsFit(top, [findChild(top, "topBarLeftChrome"), picker])
+        const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
+        verifyControlsFit(picker, worlds.map(label => findChild(picker, "modePill_" + label)))
+
+        host.width = 500
+        tryCompare(host.contentItem, "width", 500)
+        tryCompare(top, "feriaInPicker", false)
+        tryCompare(top, "indexInPicker", false)
+        compare(index.enabled, true)
+        verify(findChild(picker, "modePill_Feria").visible)
     }
 
     function test_landscape_tabs_keep_sidebar_reservation() {

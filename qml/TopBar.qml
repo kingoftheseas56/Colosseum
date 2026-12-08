@@ -29,8 +29,7 @@ Item {
         + (leftTitle.visible ? leftTitle.implicitWidth : 0)
     readonly property int leftOtherCount: (backSlot.visible ? 1 : 0) + (leftTitle.visible ? 1 : 0)
     readonly property real clockFreeSpace: width - systemChrome.implicitWidth
-        - (portraitRows ? 12 : pillsRow.implicitWidth + 38)
-        - (portraitRows && shelfIndexHost.width > 0 ? shelfIndexHost.width + systemChrome.spacing : 0)
+        - (portraitLine ? worldPicker.width + 2 * portraitGap + portraitIndexSpace : pillsRow.implicitWidth + 38)
         - leftOtherWidth - leftOtherCount * (bar.androidHost ? inputMetrics.chromeGap : 18)
     readonly property bool clockFits: !backOnly && width > 0 && clockBlock.implicitWidth <= clockFreeSpace
     property bool backOnly: false            // Extensions: only Back, no clock, pills or system icons
@@ -47,9 +46,22 @@ Item {
     // Host capability is independent of the desktop-shaped presentation on Android.
     property bool androidHost: Qt.platform.os === "android"
     readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
-    readonly property bool portraitRows: narrowPortrait && !backOnly
-    readonly property real portraitUtilityHeight: Math.max(48, touchTargetSize, leftChrome.height,
-        systemChrome.height, shelfIndexHost.height)
+    readonly property bool portraitLine: narrowPortrait && !backOnly
+    readonly property bool portraitUtilitiesInPicker: portraitLine
+        && Window.window?.portraitPickerUtilities === true
+    readonly property int portraitGap: 6
+    readonly property int portraitPillPadding: width < 330 ? 4 : 8
+    readonly property real portraitPrimarySpace: portraitBackSpace + pillsRow.coreWidth + 8 + 2 * portraitGap
+    readonly property bool indexInPicker: portraitUtilitiesInPicker && shelfIndexHost.width > 0
+        && portraitPrimarySpace + shelfIndexHost.width + portraitGap > width
+    readonly property real portraitIndexSpace: !indexInPicker && shelfIndexHost.width > 0
+        ? shelfIndexHost.width + portraitGap : 0
+    readonly property real portraitBackSpace: activeMedium !== "" ? backSlot.width : 0
+    readonly property bool offersSearch: activeMedium !== "" && activeMedium !== "Universes"
+    readonly property bool searchInPicker: portraitUtilitiesInPicker && offersSearch
+        && portraitBackSpace + worldPicker.width + portraitIndexSpace + 2 * portraitGap + searchButton.width > width
+    readonly property bool feriaInPicker: portraitUtilitiesInPicker && !feriaPill.comingSoon
+        && portraitPrimarySpace + feriaPill.width + pillsRow.spacing + portraitIndexSpace > width
     readonly property Item shelfIndexHeaderHost: narrowPortrait ? shelfIndexHost : null
     AdaptiveLayout { id: inputMetrics; objectName: "topBarInputMetrics"; androidHost: bar.androidHost; viewportWidth: bar.width }
     readonly property real touchTargetSize: inputMetrics.touchTargetSize
@@ -116,6 +128,15 @@ Item {
             trackersInput.forceActiveFocus(Qt.TabFocusReason)
     }
 
+    function openShelfIndex() {
+        for (const action of shelfIndexHost.children) {
+            if (action.visible && typeof action.triggered === "function") {
+                action.triggered()
+                return
+            }
+        }
+    }
+
     // DLNA sharing door ("Share on your Wi-Fi"). `dlnaSharing` is a context property that
     // only exists when the native feature is compiled in, so every read is guarded.
     readonly property var dlnaState: typeof dlnaSharing !== "undefined" ? dlnaSharing : null
@@ -136,7 +157,7 @@ Item {
     readonly property bool shellWindowed:
         typeof WindowMode !== "undefined" && WindowMode.shellWindowed
 
-    implicitHeight: portraitRows ? portraitUtilityHeight + 6 + worldPicker.height : 56
+    implicitHeight: portraitLine ? Math.max(56, touchTargetSize + 8) : 56
 
     Theme { id: theme }
 
@@ -168,10 +189,11 @@ Item {
         property real glyphSize: 22
         signal clicked()
         // On Android the glyph rides a touch-height host that shares the neighbouring gaps.
-        width: showLabel ? 82 : glyphSize
+        width: bar.portraitLine ? Math.max(44, bar.touchTargetSize) : (showLabel ? 82 : glyphSize)
         height: Math.max(glyphSize, bar.touchTargetSize)
         Image {
-            anchors.left: parent.left
+            anchors.left: bar.portraitLine ? undefined : parent.left
+            anchors.horizontalCenter: bar.portraitLine ? parent.horizontalCenter : undefined
             anchors.verticalCenter: parent.verticalCenter
             width: sysRoot.glyphSize; height: sysRoot.glyphSize
             source: sysRoot.source
@@ -192,7 +214,7 @@ Item {
         KeyboardAction {
             id: input
             anchors.fill: parent
-            anchors.leftMargin: -bar.touchHorizontalInset
+            anchors.leftMargin: bar.portraitLine ? 0 : -bar.touchHorizontalInset
             anchors.rightMargin: -bar.touchHorizontalInset
             accessibleName: sysRoot.accessibleName
             focusRadius: 6
@@ -214,10 +236,11 @@ Item {
         property bool comingSoon: false
         readonly property bool active: !pill.comingSoon && bar.activeMedium === pill.label
         readonly property bool hot: pillInput.interactionActive && !pill.comingSoon
-        implicitWidth: Math.max(bar.androidHost ? inputMetrics.touchTargetSize : 0,
+        implicitWidth: bar.portraitLine ? Math.max(44, Math.ceil(pillText.implicitWidth) + bar.portraitPillPadding)
+            : Math.max(bar.androidHost ? inputMetrics.touchTargetSize : 0,
             pillContent.implicitWidth + (bar.androidHost ? inputMetrics.chromePillPadding
             : (bar.width < 900 ? 16 : (bar.width < 1100 ? 24 : 34))))
-        implicitHeight: bar.portraitRows ? Math.max(34, bar.touchTargetSize) : 34
+        implicitHeight: bar.portraitLine ? Math.max(44, bar.touchTargetSize) : 34
 
         Rectangle {
             anchors.fill: parent; radius: 999
@@ -230,6 +253,7 @@ Item {
             anchors.centerIn: parent
             spacing: bar.androidHost ? inputMetrics.chromePillContentGap : 6
             Text {
+                id: pillText
                 text: pill.label
                 color: pill.active ? "#1a1408" : (pillInput.interactionActive && !pill.comingSoon ? theme.ink : theme.inkDim)
                 opacity: pill.comingSoon ? 0.6 : 1.0
@@ -238,7 +262,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle {   // Original inline "SOON" marker — no world yet
-                visible: pill.comingSoon
+                visible: pill.comingSoon && !bar.portraitLine
                 anchors.verticalCenter: parent.verticalCenter
                 radius: 4; height: 15; width: soonText.implicitWidth + 10
                 color: Qt.rgba(1,1,1,0.10)
@@ -266,17 +290,18 @@ Item {
         id: leftChrome
         objectName: "topBarLeftChrome"
         anchors.left: parent.left
-        y: Math.round((bar.portraitRows ? bar.portraitUtilityHeight : bar.height) / 2) - Math.round(height / 2)
+        y: Math.round(bar.height / 2) - Math.round(height / 2)
         spacing: bar.androidHost ? inputMetrics.chromeGap : 18
         Item {
             id: backSlot
             visible: bar.activeMedium !== ""
-                || (bar.androidHost && bar.reserveHomeBackSpace && !bar.backOnly && !bar.portraitRows)
-            width: backAction.implicitWidth
+                || (bar.androidHost && bar.reserveHomeBackSpace && !bar.backOnly && !bar.portraitLine)
+            width: bar.portraitLine ? Math.max(44, backAction.implicitWidth) : backAction.implicitWidth
             height: backAction.implicitHeight
             anchors.verticalCenter: parent.verticalCenter
             BackAction {
                 id: backAction
+                x: bar.portraitLine ? (backSlot.width - width) / 2 : 0
                 visible: bar.activeMedium !== ""
                 label: bar.compactChrome || (bar.backOnly && bar.pageTitle.length) ? "" : bar.backLabel
                 tip: label.length === 0 ? bar.backLabel : ""
@@ -311,7 +336,8 @@ Item {
             readonly property real textWidth: Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
                                                        clockDate.implicitWidth)
             readonly property real leftWidth: textWidth + (backAction.visible ? backAction.width + leftChrome.spacing : 0)
-            visible: bar.portraitRows || bar.androidHost ? !bar.backOnly
+            visible: bar.portraitLine ? textWidth <= bar.clockFreeSpace
+                : bar.androidHost ? !bar.backOnly
                 : !bar.backOnly && !bar.compactBrowserChrome
                      && leftWidth + 24 + worldPicker.width <= systemChrome.x
             spacing: 3
@@ -340,25 +366,23 @@ Item {
         objectName: "topBarWorldPicker"
         visible: !bar.backOnly
         backdrop: bar.backdrop
-        y: bar.portraitRows ? bar.portraitUtilityHeight + 6 : (bar.height - height) / 2
-        x: bar.portraitRows ? (bar.width - width) / 2 : Math.max(leftChrome.width + 12,
-                    Math.min((bar.width - width) / 2, systemChrome.x - width - 12))
-        radius: bar.portraitRows && pillsRow.implicitHeight > tankobanPill.height ? 18 : 999
+        y: (bar.height - height) / 2
+        x: bar.portraitLine ? Math.max(leftChrome.width > 0 ? leftChrome.width + bar.portraitGap : 0,
+            Math.min((bar.width - width) / 2, systemChrome.x - bar.portraitIndexSpace - width - bar.portraitGap))
+            : Math.max(leftChrome.width + 12, Math.min((bar.width - width) / 2, systemChrome.x - width - 12))
+        radius: 999
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
-        width: bar.portraitRows ? Math.min(bar.width, pillsRow.unwrappedWidth + 14)
-                                : pillsRow.implicitWidth + 14
-        height: bar.portraitRows ? pillsRow.implicitHeight + 12 : 46
-        Flow {
+        width: pillsRow.implicitWidth + (bar.portraitLine ? 8 : 14)
+        height: bar.portraitLine ? pillsRow.implicitHeight + 6 : 46
+        Row {
             id: pillsRow
             anchors.verticalCenter: parent.verticalCenter
-            x: 7
-            width: bar.portraitRows ? Math.max(0, worldPicker.width - 14) : unwrappedWidth + 1
-            spacing: bar.androidHost ? inputMetrics.chromePillGap : 4
-            readonly property real unwrappedWidth: tankobanPill.width + biblioPill.width
+            x: bar.portraitLine ? 4 : 7
+            spacing: bar.portraitLine && bar.width < 330 ? 2 : (bar.androidHost ? inputMetrics.chromePillGap : 4)
+            readonly property real coreWidth: tankobanPill.width + biblioPill.width
                 + theatrePill.width + vinylPill.width + 3 * spacing
-                + (feriaPill.visible ? feriaPill.width + spacing : 0)
             Pill { id: tankobanPill; label: "Tankoban" }
             Pill { id: biblioPill; label: "Biblio" }
             Pill { id: theatrePill; label: "Theatre" }
@@ -379,26 +403,28 @@ Item {
                 id: feriaPill
                 label: "Feria"
                 visible: !(bar.Window.window && bar.Window.window.phonePreviewActive === true)
+                    && (!bar.portraitLine || (!comingSoon && !bar.feriaInPicker))
                 comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
             }
         }
     }
 
     // ---- right: system icons ----
-    // Desktop shares a slot between Home Update and world Search. Android
-    // keeps Update beside Account even in worlds that also offer Search.
+    // Desktop shares a slot between Home Update and world Search.
+    // Android can keep Update beside Account outside portrait.
     Row {
         id: systemChrome
         objectName: "topBarSystemChrome"
         visible: !bar.backOnly
         anchors.right: parent.right
-        y: Math.round((bar.portraitRows ? bar.portraitUtilityHeight : bar.height) / 2) - Math.round(height / 2)
+        y: Math.round(bar.height / 2) - Math.round(height / 2)
         // Preserve the Android hit width by sharing the space between smaller glyphs.
         spacing: bar.androidHost
             ? Math.max(inputMetrics.chromeSystemGap, (inputMetrics.tightAndroidChrome ? 36 : 46) - bar.systemGlyphSize)
             : (bar.width < 1000 ? 12 : (bar.width < 1200 ? 20 : 24))
         // Search — worlds only, except Universes (no search behaviour there yet).
         SysIcon {
+            id: searchButton
             // Retained worlds keep their TopBars alive together. Give each
             // non-Theatre search a world-specific name so Lanista can target
             // the visible Theatre search without matching a hidden sibling.
@@ -408,13 +434,13 @@ Item {
             glyphSize: bar.systemGlyphSize
             accessibleName: "Search"
             onClicked: bar.searchClicked()
-            visible: bar.activeMedium !== "" && bar.activeMedium !== "Universes"
+            visible: bar.offersSearch && !bar.searchInPicker
         }
         // The silver badge signals an available release (pulse on unseen, steady once seen).
         Item {
             y: bar.androidHost ? (parent.height - height) / 2 : 0
             width: bar.systemGlyphSize; height: width
-            visible: bar.androidHost || bar.activeMedium === ""
+            visible: !bar.portraitUtilitiesInPicker && (bar.androidHost || bar.activeMedium === "")
             opacity: updateInput.interactionActive ? 1.0 : 0.92
             objectName: "colosseumTopbarUpdateButton"
             Image {
@@ -499,7 +525,7 @@ Item {
             width: bar.systemGlyphSize
             height: width
             objectName: "colosseumTopbarAccountButton"
-            visible: bar.accountEntryAvailable
+            visible: bar.accountEntryAvailable && !bar.portraitUtilitiesInPicker
             opacity: accountInput.interactionActive ? 1.0 : 0.92
             Rectangle {
                 anchors.fill: parent
@@ -568,7 +594,7 @@ Item {
             objectName: !bar.lifecycleActive ? ""
                         : bar.activeMedium === "" ? "topBarDlnaButton"
                         : "topBarDlnaButton_" + bar.activeMedium
-            visible: !bar.dlnaInPicker && bar.dlnaVisible
+            visible: !bar.dlnaInPicker && !bar.portraitUtilitiesInPicker && bar.dlnaVisible
             lit: bar.dlnaRunning
             source: bar.dlnaRunning ? "../assets/icons/access-point-gold.svg"
                                     : "../assets/icons/access-point.svg"
@@ -604,8 +630,10 @@ Item {
 
     Row {
         id: shelfIndexHost
+        enabled: !bar.indexInPicker
+        opacity: bar.indexInPicker ? 0 : 1
         anchors.right: bar.backOnly ? parent.right : systemChrome.left
-        anchors.rightMargin: bar.backOnly || systemChrome.width === 0 ? 0 : systemChrome.spacing
-        y: Math.round((bar.portraitRows ? bar.portraitUtilityHeight : bar.height) / 2) - Math.round(height / 2)
+        anchors.rightMargin: bar.backOnly || systemChrome.width === 0 ? 0 : bar.portraitGap
+        y: Math.round(bar.height / 2) - Math.round(height / 2)
     }
 }

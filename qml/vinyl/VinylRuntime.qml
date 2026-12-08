@@ -278,6 +278,7 @@ Item {
     readonly property bool detailPage: canEnterVinyl && !!detailView
     readonly property bool detailBackdrop: detailPage && (detailView !== artist || !blackBrowseBackdrop)
     readonly property bool browsingShell: !detailPage && page!=="feedback"
+    readonly property Item shellTopBar: browsingShell ? (browseShell?.shellTopBar ?? top) : top
     readonly property Item chromeBackdrop: fullWindowDetail && detailView === artist ? artist.portraitBackdrop
         : detailBackdrop || !browseBackdrop ? vinylBackdrop : browseBackdrop
     readonly property bool discoverOnlineMode: {
@@ -1662,6 +1663,7 @@ Item {
         visible: !root.browsingShell && !root.fullWindowDetail && !root.videoFullscreen && !root.searchOpen
         anchors {left:parent.left;right:parent.right;top:parent.top;margins:theme.margin}
         backdrop:root.chromeBackdrop;activeMedium:"Vinyl";lifecycleActive:root.lifecycleActive
+        androidHost: Qt.platform.os === "android" || root.Window.window?.narrowPortrait === true
         onAccountClicked:(anchorRight,anchorBottom)=>root.accountClicked(anchorRight,anchorBottom)
         onDlnaClicked:(anchorRight,anchorBottom)=>root.dlnaClicked(anchorRight,anchorBottom)
         onHomeRequested:root.homeRequested()

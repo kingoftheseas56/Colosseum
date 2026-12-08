@@ -169,6 +169,7 @@ Item {
     property real headerTopInset: adaptive.topInset
     // Host-owned chrome (the dock, phone tabs) that floats over the bottom of the board.
     readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
+    readonly property alias shellTopBar: topbar
     property real contentBottomInset: 0
     property real contentEndPadding: 0       // Extra scroll room for floating chrome, without clipping the viewport.
     property bool prominentScrollBar: false

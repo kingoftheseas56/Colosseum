@@ -42,7 +42,7 @@ Item {
     focusPolicy: Qt.TabFocus
     readonly property bool compactLayout: width < 600
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
-    readonly property int pillSpacing: compactLayout && !narrowPortrait ? 3 : 6
+    readonly property int pillSpacing: narrowPortrait ? 4 : (compactLayout ? 3 : 6)
     readonly property int pillInset: compactLayout ? 4 : 6
     readonly property real portraitPillHeight: Math.max(touchMetrics.touchTargetSize, 42)
 
@@ -123,8 +123,7 @@ Item {
                     required property int index
                     readonly property bool keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
 
-                    implicitWidth: Math.max(touchMetrics.touchTargetSize,
-                        Math.ceil(pillLabel.implicitWidth) + 2 * touchMetrics.chromePillPadding)
+                    implicitWidth: Math.max(48, Math.ceil(pillLabel.implicitWidth) + 8)
                     width: tabs.narrowPortrait ? implicitWidth + pillsFlow.sparePerPill
                         : (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1)
                            - (tabs.compactLayout ? 0 : 12)) / tabs.tabModel.length
