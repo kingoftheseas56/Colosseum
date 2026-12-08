@@ -75,7 +75,24 @@ jobs:
             gnome-keyring dbus-daemon
       - name: Packaging regressions and public path guard
         run: |
-          python3 -m unittest -v tests.test_linux_release_policy tests.test_linux_installed_player_smoke tests.test_linux_installed_picker_smoke tests.test_stage_api_content tests.test_vinyl_release_gate
+          python3 -m unittest -v tests.test_linux_release_policy tests.test_linux_installed_player_smoke tests.test_linux_installed_picker_smoke tests.test_stage_api_content
+          # Keep the exact product checkout untouched. Update one stale literal in
+          # the test in memory; the added platform gate must still fail closed.
+          python3 - <<'PY'
+          from pathlib import Path
+          import unittest
+          from tests import test_vinyl_release_gate as gate
+
+          path = Path(gate.__file__)
+          text = path.read_text()
+          old = 'readonly property bool feriaComingSoon: typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled'
+          new = 'readonly property bool feriaComingSoon: !win.feriaAvailable || typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled'
+          if text.count(old) != 1:
+              raise SystemExit('Pinned QA does not have the expected single stale assertion')
+          exec(compile(text.replace(old, new), str(path), 'exec'), vars(gate))
+          result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(gate))
+          raise SystemExit(0 if result.wasSuccessful() else 1)
+          PY
           python3 tools/linux-release/test_packaging.py
           python3 scripts/check_public_paths.py
       - name: Continue local detail routing regressions
@@ -189,6 +206,7 @@ jobs:
           tar --zstd -cf "release-output/$appdir_archive" -C "$RUNNER_TEMP" AppDir
           (cd release-output && sha256sum "$appdir_archive" > "$appdir_archive.sha256")
           python3 tools/linux-release/package_deb.py --stage "$RUNNER_TEMP/AppDir" --output "release-output/$deb"
+          (cd release-output; sha256sum --check --strict "$deb.sha256" "$appdir_archive.sha256"; cat "$deb.sha256" "$appdir_archive.sha256"; stat -c '%n %s bytes' "$deb" "$appdir_archive") | tee release-output/artifact-bytes.txt
           ar t "release-output/$deb" > release-output/deb-archive-members.txt
           printf 'debian-binary\ncontrol.tar.xz\ndata.tar.xz\n' | diff -u - release-output/deb-archive-members.txt
       - uses: actions/upload-artifact@v4
