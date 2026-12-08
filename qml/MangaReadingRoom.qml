@@ -133,8 +133,9 @@ Item {
         Item {
             id: collectionSurface
             anchors.top: sharedHeader.bottom; anchors.left: parent.left; anchors.right: parent.right
-            height: root.scrollsContent ? pageScroll.height
-                                        : pageScroll.height - sharedHeader.height
+            height: root.scrollsContent
+                ? (sharedHeader.narrowPortrait ? adaptive.mangaShelfMinimumHeight : pageScroll.height)
+                : pageScroll.height - sharedHeader.height
             anchors.leftMargin: 0; anchors.rightMargin: 0; anchors.topMargin: 0; anchors.bottomMargin: 0
             MangaTankobanLibrary {
                 vaultVolumeSources: root.vaultVolumeSources

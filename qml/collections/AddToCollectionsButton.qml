@@ -13,6 +13,7 @@ Rectangle {
     property var reference: ({})
     property string labelText: qsTr("Add to Collections")
     property bool iconOnly: false
+    property int horizontalInset: 17
     property Item pointerFocusReturnItem: null
     readonly property var resolution: typeof CollectionsIdentity !== "undefined"
         ? CollectionsIdentity.collectionReference(root.reference)
@@ -23,7 +24,7 @@ Rectangle {
         NamedCollections.revision
         return NamedCollections.memberships(root.resolution.reference.key).length
     }
-    readonly property real labeledWidth: label.implicitWidth + 62
+    readonly property real labeledWidth: label.implicitWidth + 2 * root.horizontalInset + 28
     implicitWidth: root.iconOnly ? 34 : root.labeledWidth
     implicitHeight: root.iconOnly ? 34 : 42
     radius: 11
@@ -33,7 +34,7 @@ Rectangle {
     Theme { id: theme }
 
     CollectionIcon {
-        x: root.iconOnly ? (root.width - width) / 2 : 17
+        x: root.iconOnly ? (root.width - width) / 2 : root.horizontalInset
         anchors.verticalCenter: parent.verticalCenter
         width: 18; height: 18
         name: root.membershipCount > 0 ? "check" : "collections"
@@ -42,7 +43,7 @@ Rectangle {
     Text {
         id: label
         objectName: root.objectName + "Caption"
-        x: 43
+        x: root.horizontalInset + 26
         anchors.verticalCenter: parent.verticalCenter
         visible: !root.iconOnly
         text: root.labelText

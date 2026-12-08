@@ -15,6 +15,10 @@ Item {
         viewportHeight: root.Window.window ? root.Window.window.height : root.height
     }
     readonly property bool phoneNarrow: adaptive.androidHost && adaptive.viewportWidth < 840
+    readonly property bool narrowPortrait: !!(root.Window.window && root.Window.window.narrowPortrait === true)
+    readonly property real contentMargin: root.narrowPortrait ? adaptive.headerMargin : theme.margin
+    readonly property bool actionsInline: root.narrowPortrait
+        && titleText.implicitWidth + titleRow.spacing + headerActions.implicitWidth <= titleBlock.width
     height: root.phoneNarrow ? chrome.height + hero.height : 263
 
     property bool tankobanMode: true
@@ -37,8 +41,10 @@ Item {
     readonly property real modeSwitchWidth: modeSwitch.width
     readonly property bool libraryAvailable: root.collectionEntry !== null && typeof Collection !== "undefined" && root.collectionEntry.id !== undefined && String(root.collectionEntry.id).length > 0
     readonly property bool librarySaved: root.libraryAvailable ? (Collection.revision, Collection.has("tankoban", String(root.collectionEntry.id))) : false
-    readonly property real libraryX: titleBlock.x + titleRow.x + libraryIconButton.x
-    readonly property real libraryY: hero.y + titleBlock.y + titleRow.y + libraryIconButton.y
+    readonly property real libraryX: titleBlock.x + libraryIconButton.x
+        + (root.narrowPortrait ? headerActions.x : titleRow.x)
+    readonly property real libraryY: hero.y + titleBlock.y + libraryIconButton.y
+        + (root.narrowPortrait ? headerActions.y + (root.actionsInline ? titleRow.y : 0) : titleRow.y)
 
     signal backRequested()
     signal minimizeRequested()
@@ -91,7 +97,7 @@ Item {
             font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
         }
         Row {
-            visible: !root.phoneNarrow && Qt.platform.os !== "android"
+            visible: !adaptive.androidHost
             anchors.right: parent.right; anchors.rightMargin: theme.margin
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Item {
@@ -181,9 +187,9 @@ Item {
         }
         Column {
             id: titleBlock
-            anchors.left: parent.left; anchors.leftMargin: theme.margin
+            anchors.left: parent.left; anchors.leftMargin: root.contentMargin
             anchors.right: root.phoneNarrow ? parent.right : undefined
-            anchors.rightMargin: root.phoneNarrow ? theme.margin : 0
+            anchors.rightMargin: root.phoneNarrow ? root.contentMargin : 0
             anchors.top: root.phoneNarrow ? phoneCover.bottom : parent.top
             anchors.topMargin: root.phoneNarrow ? 14 : 22
             spacing: 5
@@ -196,22 +202,25 @@ Item {
                     id: titleText
                     text: root.seriesTitle; color: theme.ink; font.family: theme.display
                     font.pixelSize: root.phoneNarrow ? 30 : 34; font.weight: Font.DemiBold
-                    wrapMode: root.phoneNarrow ? Text.WordWrap : Text.NoWrap
+                    wrapMode: root.narrowPortrait ? Text.Wrap : root.phoneNarrow ? Text.WordWrap : Text.NoWrap
                     elide: root.phoneNarrow ? Text.ElideNone : Text.ElideRight
                     width: root.phoneNarrow
-                        ? Math.max(0, titleRow.width - (libraryIconButton.visible ? libraryIconButton.width + 10 : 0))
+                        ? Math.max(0, titleRow.width - (root.narrowPortrait
+                            ? (root.actionsInline ? headerActions.implicitWidth + titleRow.spacing : 0)
+                            : (libraryIconButton.visible ? libraryIconButton.width + titleRow.spacing : 0)))
                         : Math.min(implicitWidth, 650, Math.max(120, hero.width * .55 - 46))
                     y: Math.round((titleRow.height - height) / 2)
                 }
                 Item {
                     id: libraryIconButton
+                    parent: root.narrowPortrait ? headerActions : titleRow
                     objectName: "mangaSeriesLibraryButton"
                     width: 36; height: 36
                     visible: root.libraryAvailable
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
                     Accessible.name: root.librarySaved ? "Remove from Library" : "Add to Library"
-                    y: Math.round((titleRow.height - height) / 2)
+                    y: Math.round((parent.height - height) / 2)
                     Rectangle {
                         anchors.fill: parent; radius: 9
                         color: libraryMa.containsMouse ? Qt.rgba(1,1,1,.10) : (root.librarySaved ? Qt.rgba(0.78,.62,.22,.10) : "transparent")
@@ -233,6 +242,14 @@ Item {
                 }
             }
             Row {
+                id: headerActions
+                objectName: "mangaSeriesHeaderActions"
+                parent: root.actionsInline ? titleRow : titleBlock
+                visible: root.narrowPortrait
+                spacing: 8
+                y: root.actionsInline ? Math.round((titleRow.height - height) / 2) : 0
+            }
+            Row {
                 visible: !root.phoneNarrow
                 spacing: 7
                 Text { visible: root.author.length > 0; text: root.author; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
@@ -242,7 +259,9 @@ Item {
                 Text { visible: root.score > 0; text: "★ " + root.score.toFixed(2); color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
             }
             CollectionsUi.AddToCollectionsButton {
+                parent: root.narrowPortrait ? headerActions : titleBlock
                 objectName: "mangaAddToCollections"
+                Binding on horizontalInset { when: root.narrowPortrait; value: 6 }
                 reference: CollectionsReferences.manga(root.collectionEntry, root.author, root.year)
             }
         }
@@ -250,8 +269,8 @@ Item {
         Flow {
             id: phoneFacts
             visible: root.phoneNarrow
-            anchors.left: parent.left; anchors.leftMargin: theme.margin
-            anchors.right: parent.right; anchors.rightMargin: theme.margin
+            anchors.left: parent.left; anchors.leftMargin: root.contentMargin
+            anchors.right: parent.right; anchors.rightMargin: root.contentMargin
             anchors.top: languageSettingsShortcut.visible ? languageSettingsShortcut.bottom : languageSelector.bottom; anchors.topMargin: 14
             spacing: 9
             Text { visible: root.author.length > 0; text: root.author; color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13 }
@@ -262,9 +281,9 @@ Item {
 
         Text {
             id: synopsisText
-            anchors.left: parent.left; anchors.leftMargin: theme.margin
+            anchors.left: parent.left; anchors.leftMargin: root.contentMargin
             anchors.right: parent.right
-            anchors.rightMargin: root.phoneNarrow ? theme.margin : 300
+            anchors.rightMargin: root.phoneNarrow ? root.contentMargin : 300
             anchors.top: root.phoneNarrow ? phoneFacts.bottom : titleBlock.bottom
             anchors.topMargin: root.phoneNarrow ? 14 : 10
             text: root.synopsis
@@ -281,12 +300,12 @@ Item {
             id: languageSelector
             objectName: "mangaLanguageSelector"
             anchors.left: root.phoneNarrow ? parent.left : undefined
-            anchors.leftMargin: theme.margin
+            anchors.leftMargin: root.contentMargin
             anchors.right: root.phoneNarrow ? undefined : parent.right
             anchors.rightMargin: theme.margin
             anchors.top: root.phoneNarrow ? modeSwitch.bottom : parent.top
             anchors.topMargin: root.phoneNarrow ? 10 : 76
-            width: root.phoneNarrow ? hero.width - 2 * theme.margin : 258
+            width: root.phoneNarrow ? hero.width - 2 * root.contentMargin : 258
             height: root.phoneNarrow ? 40 : 36
             radius: 10; z: 11
             color: Qt.rgba(.06,.065,.075,.92)
@@ -372,12 +391,12 @@ Item {
             id: modeSwitch
             objectName: "mangaSeriesModeSwitch"
             anchors.left: root.phoneNarrow ? parent.left : undefined
-            anchors.leftMargin: theme.margin
+            anchors.leftMargin: root.contentMargin
             anchors.right: root.phoneNarrow ? undefined : parent.right
             anchors.rightMargin: theme.margin
             anchors.top: root.phoneNarrow ? titleBlock.bottom : parent.top
             anchors.topMargin: root.phoneNarrow ? 12 : 31
-            width: root.phoneNarrow ? hero.width - 2 * theme.margin : (root.allowTankobanMode ? 258 : 133)
+            width: root.phoneNarrow ? hero.width - 2 * root.contentMargin : (root.allowTankobanMode ? 258 : 133)
             height: root.phoneNarrow ? 44 : 36
             radius: 10; z: 10
             color: Qt.rgba(.06,.065,.075,.92)

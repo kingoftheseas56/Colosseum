@@ -22,14 +22,15 @@
 // is the shipped logic (the ComicReaderInput house pattern).
 
 import QtQuick
+import QtQuick.Window
 import "../"   // Theme (lives in qml/, the parent of qml/comicreader/)
 
 Item {
     id: bar
 
-    // Android phone width: the six commands show as icons only (their names stay as accessible
-    // labels). Named, the row is wider than a phone and ran off the left edge.
-    readonly property bool compact: Qt.platform.os === "android" && width < 600
+    readonly property bool narrowPortrait: !!(bar.Window.window && bar.Window.window.narrowPortrait === true)
+    readonly property real portraitInset: 8
+    readonly property bool compact: !bar.narrowPortrait && Qt.platform.os === "android" && width < 600
     objectName: "readerCommandBar"
 
     // ---- shell facts, bound in by the HUD (never written back) ----
@@ -125,15 +126,8 @@ Item {
         // x. Publishing that would hand every popover an anchor off the left of the screen. Publish
         // nothing instead — an absent anchor is the honest answer and each panel already falls back.
         if (bar.width > 0) {
-            // SETTLE THE ROW FIRST. A positioner lays its children out on POLISH, one pass after
-            // the property that moved them — so reading `it.x` straight after a layout/order change
-            // measures the PRE-change row and publishes an anchor for a label that no longer
-            // exists. Each command's own inner Row is settled too: its implicitWidth is what the
-            // delegate's width is bound to, and it is computed in the same deferred pass.
-            for (var i = 0; i < commands.length; i++) {
-                var item = cmdRepeater.itemAt(i)
-                if (item && item.relayout) item.relayout()
-            }
+            // The positioner updates its children's positions on polish. Settle it before
+            // reading the anchors so a changed layout or order has its current label width.
             row.forceLayout()
             for (var j = 0; j < commands.length; j++) {
                 var it = cmdRepeater.itemAt(j)
@@ -160,9 +154,9 @@ Item {
     Row {
         id: row
         anchors.right: parent.right
-        anchors.rightMargin: bar.compact ? 8 : 26
+        anchors.rightMargin: bar.narrowPortrait ? bar.portraitInset : bar.compact ? 8 : 26
         anchors.verticalCenter: parent.verticalCenter
-        spacing: bar.compact ? 8 : 26
+        spacing: bar.narrowPortrait ? 0 : bar.compact ? 8 : 26
         // Font metrics arrive after the first layout pass, so the row's own width settles a beat
         // after construction — and every command's x settles with it. Re-publishing here is what
         // makes the anchors right on the FIRST open rather than only after something else moved.
@@ -175,48 +169,59 @@ Item {
                 id: cmd
                 required property string modelData
                 readonly property bool on: bar.activeFor(modelData)
-                // width/height come from the content: a command is its icon and its name, nothing else.
-                // phone: icon only in a 44px slot; six named commands are wider than the screen
-                width: bar.compact ? 44 : cmdRow.implicitWidth
-                height: 30
-                // settle this command's own content so the anchor seam can measure it in the same
-                // beat a label changed, rather than a polish pass later
-                function relayout() { cmdRow.forceLayout() }
+                readonly property color glyphInk: !theme ? "transparent"
+                    : cmd.on ? theme.gold : cmdMa.containsMouse ? theme.ink : theme.inkDim
+                // The portrait rail has room for all six labels below their glyphs. Give
+                // the longer words more space without letting their live text move the slots.
+                readonly property real slotWeight: modelData === "bookmark" ? 1.24
+                    : modelData === "layout" || modelData === "order" ? 1.12 : 0.84
+                objectName: "readerCommand_" + modelData
+                width: bar.narrowPortrait ? Math.max(0, bar.width - 2 * bar.portraitInset) * slotWeight / 6
+                    : bar.compact ? 44 : commandIcon.width + 9 + Math.ceil(labelMetrics.advanceWidth)
+                height: bar.narrowPortrait ? bar.height : 30
 
-                Row {
-                    id: cmdRow
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.horizontalCenter: bar.compact ? parent.horizontalCenter : undefined
-                    spacing: 9
-
-                    ComicReaderIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        kind: bar.glyphFor(cmd.modelData)
-                        accessibleName: bar.labelFor(cmd.modelData)
-                        width: 18; height: 18
-                        // NO pill, NO chip: the state lives in the ink, exactly as the approved mock
-                        // renders it (idle near-white, active gold, hover full white).
-                        ink: cmd.on ? theme.gold : (cmdMa.containsMouse ? theme.ink : theme.inkDim)
-                    }
-                    Text {
-                        visible: !bar.compact
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: bar.labelFor(cmd.modelData)
-                        color: cmd.on ? theme.gold : (cmdMa.containsMouse ? theme.ink : theme.inkDim)
-                        font.family: theme.hud
-                        font.pixelSize: 14
-                        font.bold: cmd.on
-                    }
+                ComicReaderIcon {
+                    id: commandIcon
+                    anchors.horizontalCenter: bar.narrowPortrait || bar.compact ? parent.horizontalCenter : undefined
+                    anchors.verticalCenter: bar.narrowPortrait ? undefined : parent.verticalCenter
+                    anchors.top: bar.narrowPortrait ? parent.top : undefined
+                    anchors.topMargin: 1
+                    kind: bar.glyphFor(cmd.modelData)
+                    accessibleName: bar.labelFor(cmd.modelData)
+                    width: bar.narrowPortrait ? 16 : 18
+                    height: width
+                    ink: cmd.glyphInk
+                }
+                TextMetrics {
+                    id: labelMetrics
+                    text: commandLabel.text
+                    font: commandLabel.font
+                }
+                Text {
+                    id: commandLabel
+                    visible: !bar.compact
+                    x: bar.narrowPortrait ? 0 : commandIcon.width + 9
+                    anchors.verticalCenter: bar.narrowPortrait ? undefined : parent.verticalCenter
+                    anchors.top: bar.narrowPortrait ? commandIcon.bottom : undefined
+                    width: bar.narrowPortrait ? cmd.width : undefined
+                    horizontalAlignment: bar.narrowPortrait ? Text.AlignHCenter : Text.AlignLeft
+                    wrapMode: bar.narrowPortrait ? Text.Wrap : Text.NoWrap
+                    lineHeightMode: bar.narrowPortrait ? Text.FixedHeight : Text.ProportionalHeight
+                    lineHeight: bar.narrowPortrait ? 14 : 1
+                    text: bar.labelFor(cmd.modelData)
+                    color: cmd.glyphInk
+                    font.family: theme.hud
+                    font.pixelSize: 14
+                    font.bold: cmd.on
                 }
 
                 ComicReaderKeyboardArea {
                     id: cmdMa
                     anchors.fill: parent
                     // a comfortable target without drawing a box for it
-                    anchors.topMargin: -8
-                    anchors.bottomMargin: -8
-                    anchors.leftMargin: bar.compact ? 0 : -8
-                    anchors.rightMargin: bar.compact ? 0 : -8
+                    anchors.margins: bar.narrowPortrait ? 0 : -8
+                    anchors.leftMargin: bar.compact || bar.narrowPortrait ? 0 : -8
+                    anchors.rightMargin: bar.compact || bar.narrowPortrait ? 0 : -8
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     keyboardLabel: bar.labelFor(cmd.modelData)
