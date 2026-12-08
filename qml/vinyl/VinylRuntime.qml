@@ -1824,8 +1824,7 @@ Item {
     VinylSongPage {
         id:song;x:0;y:root.fullWindowDetails || root.videoFullscreen ? 0 : top.y+top.height+24;width:parent.width
         // Keep the reader above the tall song HUD even while another route compacts it.
-        readonly property real playerInset: root.videoFullscreen ? 0 : root.portraitSongStage ? root.playerBottomMargin
-            : root.playerBottomMargin + bar.songHeight + root.playerContentGap
+        readonly property real playerInset: root.videoFullscreen ? 0 : root.playerBottomMargin + (root.portraitSongStage ? 0 : bar.songHeight + root.playerContentGap)
         portraitPlayerHeight: root.portraitSongStage ? bar.songHeight : 0
         height: root.fullWindowDetails ? root.height : Math.max(0, root.height - playerInset - y)
         contentBottomInset: root.fullWindowDetails ? playerInset : 0
