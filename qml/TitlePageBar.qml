@@ -19,6 +19,7 @@ Item {
     property string world: ""                 // "Theatre" | "Tankoban" | "Biblio" — the active pill
     property string backLabel: "Back"         // destination-aware ("Theatre", "Search", "Magic")
     property string backObjectName: ""        // keeps each page's historical Back automation name
+    property real backInset: theme.margin
     property bool solid: false                // true once the page has scrolled under the bar
     property bool searchVisible: false
     property bool inlineWindowControls: false
@@ -113,7 +114,7 @@ Item {
     BackAction {
         id: backAction
         objectName: bar.backObjectName
-        x: theme.margin
+        x: bar.backInset
         anchors.verticalCenter: parent.verticalCenter
         label: bar.backLabel
         labelSize: 15

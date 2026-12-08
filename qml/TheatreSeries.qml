@@ -17,11 +17,11 @@ Item {
         androidHost: Qt.platform.os === "android" || !!(page.Window.window && page.Window.window.androidHost === true)
     }
     readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
-    // Preserve the legacy phone layout; the Back clearance below uses only the shared switch.
+    // Preserve the legacy phone layout outside the shared portrait switch.
     readonly property bool phoneNarrow: narrowPortrait || !!(page.Window.window
         && page.Window.window.androidHost && page.Window.window.desktopPresentation !== true
         && page.Window.window.width < 840)
-    readonly property real backBandHeight: backBtn.y + backBtn.height + 10
+    readonly property real backBandHeight: backBtn.y + backBtn.height + 6
     readonly property int bodyInset: page.phoneNarrow ? 20 : theme.margin
     readonly property int phoneArtHeight: 216
     signal libraryRemovalRequested(var entry)
@@ -90,10 +90,28 @@ Item {
     readonly property int nextUpEpisodeRowHeight: page.phoneNarrow ? 280 : 148
     readonly property int episodeWindowOverscanRows: 8
     readonly property int nextUpEpisodeIndex: page.computeNextUpEpisodeIndex()
-    readonly property int episodeContentHeight: page.episodes.length * page.compactEpisodeRowHeight
-                                                + (page.nextUpEpisodeIndex >= 0
-                                                   ? page.nextUpEpisodeRowHeight - page.compactEpisodeRowHeight : 0)
-    readonly property real episodeVirtualContentY: episodeVirtualSpace.mapToItem(pageCol, 0, 0).y
+    readonly property bool measuredEpisodes: narrowPortrait && episodeGeometry.offsets.length === episodes.length + 1
+    readonly property bool seasonMenuAvailable: effectiveEpisodeOrder !== "absolute"
+                                                && (narrowPortrait ? seasons.length > 0 : seasons.length > 10)
+    readonly property int episodeContentHeight: page.episodeOffsetForIndex(page.episodes.length)
+    onSeasonMenuAvailableChanged: if (!seasonMenuAvailable && seasonMenuOpen) closeSeasonMenu(false)
+
+    TheatreEpisodeGeometry {
+        id: episodeGeometry
+        active: page.narrowPortrait
+        entries: page.episodes
+        nextUpIndex: page.nextUpEpisodeIndex
+        revision: (typeof Progress !== "undefined" ? Progress.revision : 0)
+                  + (typeof ProfileHistory !== "undefined" ? ProfileHistory.revision : 0)
+                  + (page.nuvioAccount ? page.nuvioAccount.removalRevision : 0)
+        copyWidth: page.width - 2 * (page.bodyInset + 8)
+        fontFamily: theme.ui
+        titleFor: page.episodeTitle
+        statusFor: (entry, nextUp) => page.episodeStatus(entry, nextUp,
+            page.episodeWatched(entry), page.episodeProgressRatio(entry))
+        isSpecial: page.episodeIsSpecial
+    }
+    readonly property real episodeVirtualContentY: episodesSection.y + episodesCol.y + episodeVirtualSpace.y
     readonly property real episodeWindowLocalTop: flick.contentY - page.episodeVirtualContentY
     readonly property real episodeWindowLocalBottom: page.episodeWindowLocalTop + flick.height
     readonly property int episodeWindowStart: page.computeEpisodeWindowStart()
@@ -661,15 +679,16 @@ Item {
     // "jump to episode N" / "open at next-up" have to translate a row index into a
     // flick.contentY, not a ListView-internal position.
     //
-    // The pinned chrome's total height (72px Back clearance + the chrome content itself);
-    // scrollToEpisodeIndex lands a row just below it rather than under it.
-    property real stickyHeaderHeight: seasonChromeFloat.visible ? (72 + chromeCol.height) : 0
+    // Land below the pinned episode controls when jumping to an episode.
+    property real stickyHeaderHeight: seasonChromeFloat.visible ? seasonChromeFloat.pinY + chromeCol.height : 0
 
     // Episode geometry is arithmetic because only a small moving window of delegates exists.
     // This keeps jump-to-episode and next-up positioning independent of delegate realization.
     function episodeOffsetForIndex(index) {
         if (index <= 0)
             return 0
+        if (page.measuredEpisodes)
+            return episodeGeometry.offsets[index]
         var y = index * page.compactEpisodeRowHeight
         if (page.nextUpEpisodeIndex >= 0 && page.nextUpEpisodeIndex < index)
             y += page.nextUpEpisodeRowHeight - page.compactEpisodeRowHeight
@@ -680,6 +699,8 @@ Item {
         if (!page.episodes.length)
             return 0
         var y = Math.max(0, Number(offset || 0))
+        if (page.measuredEpisodes)
+            return episodeGeometry.indexAtOffset(y)
         var nextIdx = page.nextUpEpisodeIndex
         if (nextIdx >= 0) {
             var nextStart = nextIdx * page.compactEpisodeRowHeight
@@ -731,9 +752,7 @@ Item {
     // section instead of resetting the list's own scroll (there is no list-owned scroll
     // any more) — the sticky chrome anchors itself there once flick.contentY reaches it.
     function scrollToEpisodesTop() {
-        // -72: the chrome pins at y 72 (Back clearance), so the placeholder must stop
-        // there, not at y 0 — otherwise row 0 tucks under the pinned band.
-        var top = seasonChromePlaceholder.mapToItem(pageCol, 0, 0).y - 72
+        var top = seasonChromeFloat.placeholderContentY - seasonChromeFloat.pinY
         flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, top))
     }
 
@@ -813,6 +832,21 @@ Item {
         if (!isFinite(p) || p < 0)
             return 0;
         return Math.max(0, Math.min(1, p));
+    }
+
+    function episodeTitle(entry) {
+        return entry.name && entry.name.length ? entry.name
+             : entry.title && entry.title.length ? entry.title : "Episode " + page.episodeDisplayNumber(entry)
+    }
+
+    function episodeStatus(entry, nextUp, watched, progress) {
+        const parts = []
+        if (nextUp) parts.push("Next up")
+        else if (watched) parts.push("Watched")
+        else if (progress > 0.01) parts.push(Math.round(progress * 100) + "% watched")
+        if (entry.released)
+            parts.push(new Date(entry.released).toLocaleDateString(Qt.locale(), Locale.ShortFormat))
+        return parts.join(" \u00b7 ")
     }
 
     function episodeWatched(v) {
@@ -1050,8 +1084,9 @@ Item {
 
     BackAction {
         id: backBtn
-        x: theme.margin
-        y: 28
+        objectName: "theatreDetailBack"
+        x: page.narrowPortrait ? page.bodyInset - 8 : theme.margin
+        y: page.narrowPortrait ? 6 : 28
         z: 20
         onTriggered: page.backRequested()
     }
@@ -1312,15 +1347,18 @@ Item {
                         Text { visible: page.runtime.length > 0; text: page.runtime
                                color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14 }
                     }
-                    Column {
+                    Grid {
+                        objectName: "theatreDetailFacts"
                         visible: page.phoneNarrow && page.factRows.length > 0
                         width: parent.width
-                        spacing: 12
+                        columns: page.narrowPortrait && page.mediaType === "movie" ? 2 : 1
+                        columnSpacing: 16
+                        rowSpacing: 12
                         Repeater {
                             model: page.factRows
                             Column {
                                 required property var modelData
-                                width: parent.width
+                                width: (parent.width - (parent.columns - 1) * parent.columnSpacing) / parent.columns
                                 spacing: 3
                                 Text { width: parent.width; text: modelData.k; color: theme.inkDimmer
                                        font.family: theme.ui; font.pixelSize: 12 }
@@ -1537,12 +1575,12 @@ Item {
                                 property bool tiny: episodeVirtualSpace.width < 760
                                 y: page.episodeOffsetForIndex(ep.absoluteIndex)
                                 width: episodeVirtualSpace.width
-                                height: ep.nextUp ? page.nextUpEpisodeRowHeight : page.compactEpisodeRowHeight
+                                height: page.episodeOffsetForIndex(ep.absoluteIndex + 1) - y
                             function openForPlay() { page.openEpisodeForPlay(ep.modelData) }
                             Rectangle {
                                 anchors.fill: parent
-                                anchors.leftMargin: theme.margin
-                                anchors.rightMargin: theme.margin
+                                anchors.leftMargin: page.narrowPortrait ? page.bodyInset : theme.margin
+                                anchors.rightMargin: anchors.leftMargin
                                 color: episodeVirtualSpace.activeFocus && page.episodeKeyboardIndex === ep.absoluteIndex
                                       ? Qt.rgba(0.94, 0.77, 0.29, 0.09)
                                       : (ep.nextUp ? Qt.rgba(0.94, 0.77, 0.29, 0.035)
@@ -1551,17 +1589,18 @@ Item {
                             }
                             Rectangle {
                                 id: nextUpRail
+                                objectName: ep.nextUp ? "theatreNextUpRail" : ""
                                 x: theme.margin
                                 width: 2
                                 height: parent.height
-                                visible: ep.nextUp
+                                visible: ep.nextUp && !page.narrowPortrait
                                 color: theme.gold
                             }
                             Rectangle {
                                 anchors.left: parent.left
-                                anchors.leftMargin: theme.margin
+                                anchors.leftMargin: page.narrowPortrait ? page.bodyInset : theme.margin
                                 anchors.right: parent.right
-                                anchors.rightMargin: theme.margin
+                                anchors.rightMargin: anchors.leftMargin
                                 anchors.bottom: parent.bottom
                                 height: 1
                                 color: theme.edge
@@ -1635,6 +1674,7 @@ Item {
                             }
                             Column {
                                 id: episodeCopy
+                                objectName: "theatreEpisodeCopy_" + ep.absoluteIndex
                                 x: page.phoneNarrow ? page.bodyInset + 8 : thumb.x + thumb.width + 18
                                 y: page.phoneNarrow ? 108 : (ep.height - height) / 2
                                 width: page.phoneNarrow ? ep.width - 2 * (page.bodyInset + 8)
@@ -1642,9 +1682,7 @@ Item {
                                 spacing: ep.nextUp ? 8 : 5
                                 Text {
                                     width: parent.width
-                                    text: (ep.modelData.name && ep.modelData.name.length) ? ep.modelData.name
-                                              : (ep.modelData.title && ep.modelData.title.length ? ep.modelData.title
-                                                 : "Episode " + page.episodeDisplayNumber(ep.modelData))
+                                    text: page.episodeTitle(ep.modelData)
                                     color: theme.ink
                                     font.family: theme.ui
                                     font.pixelSize: ep.nextUp ? 17 : 15
@@ -1677,17 +1715,9 @@ Item {
                                 Text {
                                     // one dim status line: state + date joined, gold ONLY for Next up
                                     visible: text.length > 0
-                                    text: {
-                                        var parts = [];
-                                        if (ep.nextUp) parts.push("Next up");
-                                        else if (ep.watched) parts.push("Watched");
-                                        else if (ep.progressRatio > 0.01) parts.push(Math.round(ep.progressRatio * 100) + "% watched");
-                                        if (ep.modelData.released) {
-                                            var d = new Date(ep.modelData.released);
-                                            parts.push(d.toLocaleDateString(Qt.locale(), Locale.ShortFormat));
-                                        }
-                                        return parts.join(" \u00b7 ");
-                                    }
+                                    width: parent.width
+                                    wrapMode: page.narrowPortrait ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
+                                    text: page.episodeStatus(ep.modelData, ep.nextUp, ep.watched, ep.progressRatio)
                                     color: ep.nextUp ? theme.gold : theme.inkDimmer
                                     font.family: theme.ui
                                     font.pixelSize: 12
@@ -1940,7 +1970,10 @@ Item {
             height: seasonChromeFloat.pinned ? (seasonChromeFloat.viewportY + chromeCol.height) : 0
             color: page.phoneNarrow ? "#08090d" : Qt.rgba(0.016, 0.02, 0.035, 0.93)
             opacity: seasonChromeFloat.pinned ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on opacity {
+                enabled: !page.narrowPortrait
+                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+            }
             Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -1967,8 +2000,8 @@ Item {
                     focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
                     Keys.onPressed: (event) => orderKeys.handle(event)
                     KeyboardCollectionController { id: orderKeys; view: orderRow; orientation: "horizontal"; count: 2 }
-                    x: theme.margin
-                    topPadding: 18
+                    x: page.narrowPortrait ? page.bodyInset : theme.margin
+                    topPadding: page.narrowPortrait ? 8 : 18
                     spacing: 22
                     Repeater {
                         model: ["absolute", "seasons"]
@@ -1999,6 +2032,7 @@ Item {
                             }
                             MouseArea {
                                 id: orderMa
+                                objectName: orderBtn.modelData === "absolute" ? "theatreOrderAbsolute" : "theatreOrderSeasons"
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -2013,15 +2047,14 @@ Item {
                 }
 
                 Item {
-                    // 11+ seasons: a Netflix-style dropdown — the sideways strip has no
-                    // sideways browsing affordance in this app, so long shows use this.
+                    // Portrait uses the same dropdown as long-running shows on desktop.
                     width: parent.width
                     height: 56
                     z: 40
-                    visible: page.seasons.length > 10 && page.effectiveEpisodeOrder !== "absolute"
+                    visible: page.seasonMenuAvailable
                     Rectangle {
                         id: seasonTrigger
-                        x: theme.margin
+                        x: page.narrowPortrait ? page.bodyInset : theme.margin
                         anchors.verticalCenter: parent.verticalCenter
                         width: seasonTrigT.implicitWidth + 52
                         height: 38
@@ -2050,6 +2083,7 @@ Item {
                         }
                         MouseArea {
                             id: seasonTrigMa
+                            objectName: "theatreSeasonMenuButton"
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -2063,7 +2097,7 @@ Item {
                     }
                     Item {
                         // zero-height overlay host: the menu floats, never reflows the page
-                        x: theme.margin
+                        x: page.narrowPortrait ? page.bodyInset : theme.margin
                         anchors.top: seasonTrigger.bottom
                         anchors.topMargin: 8
                         width: 236
@@ -2120,6 +2154,7 @@ Item {
                                     }
                                     MouseArea {
                                         id: smMa
+                                        objectName: "theatreSeasonMenu_" + smRow.modelData
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
@@ -2136,7 +2171,7 @@ Item {
 
                 Flickable {
                     id: seasonStrip
-                    visible: page.seasons.length <= 10 && page.effectiveEpisodeOrder !== "absolute"
+                    visible: !page.seasonMenuAvailable && page.effectiveEpisodeOrder !== "absolute"
                     property int currentIndex: Math.max(0, page.seasons.indexOf(page.activeSeason))
                     onCurrentIndexChanged: if (activeFocus && currentIndex < page.seasons.length) page.selectSeason(page.seasons[currentIndex])
                     focusPolicy: visible && page.seasons.length > 0 ? Qt.TabFocus : Qt.NoFocus
@@ -2150,7 +2185,7 @@ Item {
                         }
                     }
                     width: parent.width
-                    height: (page.seasons.length <= 10 && page.effectiveEpisodeOrder !== "absolute") ? 44 : 0
+                    height: visible ? 44 : 0
                     contentWidth: seasonRow.width
                     contentHeight: height
                     clip: true
@@ -2229,7 +2264,9 @@ Item {
                         spacing: 7
                         Text {
                             id: seasonHeading
-                            text: page.seasonLabel()
+                            visible: !page.narrowPortrait || !page.seasonMenuAvailable
+                            text: page.narrowPortrait && page.effectiveEpisodeOrder === "absolute"
+                                  ? qsTr("All episodes") : page.seasonLabel()
                             color: theme.ink
                             font.family: theme.display
                             font.pixelSize: 25

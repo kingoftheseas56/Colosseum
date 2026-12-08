@@ -26,7 +26,8 @@ Item {
         id: touchMetrics
         androidHost: Qt.platform.os === "android" || !!(page.Window.window && page.Window.window.androidHost === true)
     }
-    readonly property bool phoneNarrow: !!(page.Window.window && page.Window.window.androidHost && page.Window.window.desktopPresentation !== true
+    readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
+    readonly property bool phoneNarrow: narrowPortrait || !!(page.Window.window && page.Window.window.androidHost && page.Window.window.desktopPresentation !== true
                                             && page.Window.window.width < 840)
     readonly property int bodyInset: page.phoneNarrow ? 20 : theme.margin
     readonly property int phoneArtHeight: 216
@@ -100,9 +101,47 @@ Item {
     readonly property int nextUpEpisodeRowHeight: page.phoneNarrow ? 280 : 96
     readonly property int episodeWindowOverscanRows: 3
     readonly property int nextUpEpisodeIndex: page.computeNextUpEpisodeIndex()
-    readonly property int episodeContentHeight: page.episodes.length * page.compactEpisodeRowHeight
-                                                + (page.nextUpEpisodeIndex >= 0
-                                                   ? page.nextUpEpisodeRowHeight - page.compactEpisodeRowHeight : 0)
+    readonly property bool measuredEpisodes: narrowPortrait && episodeGeometry.offsets.length === episodes.length + 1
+    readonly property bool seasonMenuAvailable: effectiveEpisodeOrder !== "absolute"
+                                                && (narrowPortrait ? seasons.length > 0 : seasons.length > 10)
+    readonly property int episodeContentHeight: page.episodeOffsetForIndex(page.episodes.length)
+    onSeasonMenuAvailableChanged: if (!seasonMenuAvailable && seasonMenuOpen) closeSeasonMenu(false)
+
+    TextMetrics {
+        id: specialBadgeMetrics
+        text: "SPECIAL"
+        font.family: theme.ui
+        font.pixelSize: 9
+        font.letterSpacing: 1
+        font.weight: Font.DemiBold
+    }
+
+    TheatreEpisodeGeometry {
+        id: episodeGeometry
+        active: page.narrowPortrait
+        entries: page.episodes
+        nextUpIndex: page.nextUpEpisodeIndex
+        revision: (typeof Progress !== "undefined" ? Progress.revision : 0)
+                  + (typeof ProfileHistory !== "undefined" ? ProfileHistory.revision : 0)
+                  + (page.nuvioAccount ? page.nuvioAccount.removalRevision : 0)
+                  + (typeof Download !== "undefined" ? Download.queueRevision : 0)
+        copyWidth: page.width - 2 * (page.bodyInset + 8)
+        fontFamily: theme.ui
+        copyTop: 107
+        descriptionLineHeight: 1.3
+        nextUpTitleSize: 15
+        titleInsetForSpecial: Math.ceil(specialBadgeMetrics.advanceWidth) + 22
+        specialHeight: 17
+        normalSpacing: 3
+        nextUpSpacing: 3
+        titleFor: page.episodeTitle
+        statusFor: (entry, nextUp) => {
+            const sid = page.episodeStreamId(entry)
+            return page.episodeStatusText(entry, nextUp, page.episodeWatched(entry), page.episodeProgressRatio(entry),
+                typeof Download !== "undefined" && Download.hasVideo(sid), page.queuedDownloadIds[sid] === true)
+        }
+        isSpecial: page.episodeIsSpecial
+    }
     // Bind to the positioners' coordinates so the window follows changes above the rows.
     readonly property real episodeVirtualContentY: episodesSection.y + episodesCol.y + episodeVirtualSpace.y
     readonly property real episodeWindowLocalTop: flick.contentY - page.episodeVirtualContentY
@@ -681,6 +720,8 @@ Item {
     function episodeOffsetForIndex(index) {
         if (index <= 0)
             return 0
+        if (page.measuredEpisodes)
+            return episodeGeometry.offsets[index]
         var y = index * page.compactEpisodeRowHeight
         if (page.nextUpEpisodeIndex >= 0 && page.nextUpEpisodeIndex < index)
             y += page.nextUpEpisodeRowHeight - page.compactEpisodeRowHeight
@@ -691,6 +732,8 @@ Item {
         if (!page.episodes.length)
             return 0
         var y = Math.max(0, Number(offset || 0))
+        if (page.measuredEpisodes)
+            return episodeGeometry.indexAtOffset(y)
         var nextIdx = page.nextUpEpisodeIndex
         if (nextIdx >= 0) {
             var nextStart = nextIdx * page.compactEpisodeRowHeight
@@ -1065,6 +1108,11 @@ Item {
     function jumpToNextUp() {
         if (page.nextUpEpisodeIndex >= 0) page.focusEpisode(page.nextUpEpisodeIndex)
     }
+    function episodeTitle(entry) {
+        return entry.name && entry.name.length ? entry.name
+             : entry.title && entry.title.length ? entry.title : "Episode " + page.episodeDisplayNumber(entry)
+    }
+
     // Status names only what differs from the ordinary "available" state; the date always shows.
     function episodeStatusText(v, nextUp, watched, ratio, onDisk, inQueue) {
         var parts = []
@@ -1125,6 +1173,7 @@ Item {
             id: pageCol
             width: flick.width
             spacing: 0
+            topPadding: page.narrowPortrait ? titleBar.height : 0
 
             // ---- hero: the title's own art, washed, with the promise and the actions ----
             Item {
@@ -1247,15 +1296,18 @@ Item {
                         }
                     }
                     // On a phone, the secondary facts join the primary facts above the synopsis.
-                    Column {
+                    Grid {
+                        objectName: "theatreDetailFacts"
                         visible: page.phoneNarrow && page.factRows.length > 0
                         width: parent.width
-                        spacing: 12
+                        columns: page.narrowPortrait && page.mediaType === "movie" ? 2 : 1
+                        columnSpacing: 16
+                        rowSpacing: 12
                         Repeater {
                             model: page.factRows
                             Column {
                                 required property var modelData
-                                width: parent.width
+                                width: (parent.width - (parent.columns - 1) * parent.columnSpacing) / parent.columns
                                 spacing: 3
                                 Text { width: parent.width; text: modelData.k
                                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12 }
@@ -1536,12 +1588,12 @@ Item {
 
                                 y: page.episodeOffsetForIndex(ep.absoluteIndex)
                                 width: episodeVirtualSpace.width
-                                height: page.compactEpisodeRowHeight
+                                height: page.episodeOffsetForIndex(ep.absoluteIndex + 1) - y
 
                                 Rectangle {
                                     id: rowGround
-                                    x: theme.margin
-                                    width: parent.width - 2 * theme.margin
+                                    x: page.narrowPortrait ? page.bodyInset : theme.margin
+                                    width: parent.width - 2 * x
                                     height: parent.height - 4
                                     y: 2
                                     radius: 10
@@ -1552,7 +1604,8 @@ Item {
                                     border.color: theme.gold
                                 }
                                 Rectangle {
-                                    visible: ep.nextUp && !ep.focused
+                                    objectName: ep.nextUp ? "theatreNextUpRail" : ""
+                                    visible: ep.nextUp && !ep.focused && !page.narrowPortrait
                                     x: theme.margin
                                     y: 14
                                     width: 3
@@ -1632,6 +1685,7 @@ Item {
 
                                 Column {
                                     id: episodeCopy
+                                    objectName: "theatreEpisodeCopy_" + ep.absoluteIndex
                                     x: page.phoneNarrow ? page.bodyInset + 8 : thumb.x + thumb.width + 18
                                     y: page.phoneNarrow ? 107 : (ep.height - height) / 2
                                     width: page.phoneNarrow ? ep.width - 2 * (page.bodyInset + 8)
@@ -1642,9 +1696,7 @@ Item {
                                         spacing: 10
                                         Text {
                                             width: Math.min(implicitWidth, parent.width - (spBadge.visible ? spBadge.width + 10 : 0))
-                                            text: (ep.modelData.name && ep.modelData.name.length) ? ep.modelData.name
-                                                  : (ep.modelData.title && ep.modelData.title.length ? ep.modelData.title
-                                                     : "Episode " + page.episodeDisplayNumber(ep.modelData))
+                                            text: page.episodeTitle(ep.modelData)
                                             color: theme.ink
                                             font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
                                             wrapMode: page.phoneNarrow ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
@@ -1832,7 +1884,10 @@ Item {
             anchors.fill: parent
             color: Qt.rgba(0.024, 0.027, 0.043, 0.97)
             opacity: ledgerBarFloat.pinned ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on opacity {
+                enabled: !page.narrowPortrait
+                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+            }
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                         height: 1; color: theme.edge }
         }
@@ -1846,7 +1901,7 @@ Item {
             spacing: page.phoneNarrow ? 8 : 22
 
             Column {
-                visible: page.seasons.length <= 1 || page.effectiveEpisodeOrder === "absolute"
+                visible: (page.seasons.length <= 1 && !page.seasonMenuAvailable) || page.effectiveEpisodeOrder === "absolute"
                 spacing: 1
                 Text {
                     text: page.ledgerHeading()
@@ -1907,7 +1962,7 @@ Item {
             // Seasons, ten or fewer: one row of pills.
             Flickable {
                 id: seasonStrip
-                visible: page.seasons.length > 1 && page.seasons.length <= 10 && page.effectiveEpisodeOrder !== "absolute"
+                visible: page.seasons.length > 1 && !page.seasonMenuAvailable && page.effectiveEpisodeOrder !== "absolute"
                 width: Math.min(seasonPills.implicitWidth, ledgerLeft.width, Math.max(160, page.width * 0.42))
                 height: 36
                 contentWidth: seasonPills.implicitWidth
@@ -1956,9 +2011,9 @@ Item {
                 }
             }
 
-            // Seasons, more than ten: a dropdown.
+            // Portrait uses the same dropdown as long-running shows on desktop.
             Item {
-                visible: page.seasons.length > 10 && page.effectiveEpisodeOrder !== "absolute"
+                visible: page.seasonMenuAvailable
                 width: seasonTrigger.width
                 height: 36
                 z: 40
@@ -2053,6 +2108,7 @@ Item {
                             }
                             MouseArea {
                                 id: smMa
+                                objectName: "theatreSeasonMenu_" + smRow.modelData
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -2269,6 +2325,9 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
+        height: page.narrowPortrait ? 46 : 76
+        backInset: page.narrowPortrait ? page.bodyInset - 8 : theme.margin
+        backObjectName: "theatreDetailBack"
         world: "Theatre"
         backLabel: page.backLabel
         solid: flick.contentY > 40 || page.loading

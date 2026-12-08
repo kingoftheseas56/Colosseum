@@ -215,8 +215,8 @@ TestCase {
         const band = page.children.find(item => item instanceof Rectangle && item.z === 17)
         wait(0)
         const backBottom = back.y + back.height
-        compare(back.y, 28)
         if (!data.portrait) {
+            compare(back.y, 28)
             compare(hero.mapToItem(page, 0, 0).y, 0)
             compare(hero.height, 360)
             compare(copy.y + copy.height, hero.height - 30)
@@ -225,6 +225,8 @@ TestCase {
             compare(band.visible, false)
             return
         }
+        compare(back.y, 6)
+        compare(back.x + 8, page.bodyInset)
         verify(title.mapToItem(page, 0, 0).y > backBottom)
         verify(hero.mapToItem(page, 0, 0).y > backBottom, "masthead starts below Back")
         flick.contentY = 1
@@ -232,6 +234,7 @@ TestCase {
         compare(band.opacity, 1)
         compare(band.color.a, 1)
         verify(band.y + band.height > backBottom)
+        verify(band.height < 50)
         flick.contentY = title.mapToItem(page, 0, 0).y + flick.contentY - back.y
         verify(title.mapToItem(page, 0, 0).y < backBottom)
         verify(band.visible && band.opacity === 1 && flick.z < band.z && band.z < back.z)
