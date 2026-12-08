@@ -29,6 +29,7 @@ Item {
 
     required property DiscoverBrowser host
     property Item backdrop: null
+    readonly property bool overlay: rail.host.narrowPortrait
 
     objectName: rail.host.automationPrefix.length ? rail.host.automationPrefix + "DiscoverSidebar" : ""
 
@@ -36,11 +37,18 @@ Item {
 
     // ── open / closed ──
     property bool collapsed: true
+    Binding on collapsed {
+        when: rail.overlay
+        value: false
+    }
     // 240 open (the concept's 184, widened by Hemanth 2026-09-30 so addon names fit)
-    readonly property int openWidth: 240
+    readonly property int openWidth: overlay ? Math.max(0, Math.min(240, parent.width - 28)) : 240
     readonly property int closedWidth: 52
     width: collapsed ? closedWidth : openWidth
-    Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.Bezier; easing.bezierCurve: [0.2, 0.7, 0.2, 1, 1, 1] } }
+    Behavior on width {
+        enabled: !rail.overlay
+        NumberAnimation { duration: 240; easing.type: Easing.Bezier; easing.bezierCurve: [0.2, 0.7, 0.2, 1, 1, 1] }
+    }
     // the shell's right padding (16 open, 4 closed); the list's own right padding (16 / 0)
     readonly property int _shellPadRight: collapsed ? 4 : 16
     readonly property int _listPadRight: collapsed ? 0 : 16
@@ -67,10 +75,11 @@ Item {
     readonly property real naturalHeight: _flow ? Math.min(pinnedHeight, list.y + list.contentHeight + 18) : 0
 
     x: 0
-    height: _flow ? Math.min(pinnedHeight, rail.host.height) : rail.host.height
-    y: _flow ? Math.max(0, Math.min(_wantedY, rail.host.height - height)) : 0
+    height: overlay ? Math.max(0, parent.height - (rail._flow ? rail.host.pageFlick.bottomMargin : 0))
+                    : _flow ? Math.min(pinnedHeight, rail.host.height) : rail.host.height
+    y: !overlay && _flow ? Math.max(0, Math.min(_wantedY, rail.host.height - height)) : 0
     // On its pinned line: the browser's top has scrolled above it and the rail is held there.
-    readonly property bool automationSidebarPinned: _flow && _wantedY > 0.5 && Math.abs(y - _wantedY) < 0.5
+    readonly property bool automationSidebarPinned: !overlay && _flow && _wantedY > 0.5 && Math.abs(y - _wantedY) < 0.5
 
     // The source names as one string for the bridge (it cannot read a JS array), newline-separated.
     readonly property string automationRows: {
@@ -82,6 +91,50 @@ Item {
     readonly property string worldName: {
         var p = rail.host.automationPrefix
         return p.length ? p.charAt(0).toUpperCase() + p.substring(1) : ""
+    }
+
+    function focusSource(step) {
+        const count = sourceRows.count
+        if (!count)
+            return
+        let selected = 0
+        for (let i = 0; i < count; ++i) {
+            const item = sourceRows.itemAt(i)
+            if (!item)
+                continue
+            if (step && item.activeFocus) {
+                sourceRows.itemAt((i + step + count) % count)?.focusSource()
+                return
+            }
+            if (item.current)
+                selected = i
+        }
+        sourceRows.itemAt(selected)?.focusSource()
+    }
+
+    Keys.onPressed: event => {
+        if (!rail.overlay)
+            return
+        if (event.key === Qt.Key_Escape) {
+            rail.host.closePortraitSources(true)
+        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {
+            rail.focusSource(-1)
+        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+            rail.focusSource(event.modifiers & Qt.ShiftModifier ? -1 : 1)
+        } else {
+            return
+        }
+        event.accepted = true
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: rail.overlay
+        color: "#f8070a0f"
+        MouseArea {
+            anchors.fill: parent
+            onWheel: wheel => wheel.accepted = true
+        }
     }
 
     function _sanitise(key) { return String(key).replace(/[^A-Za-z0-9]/g, "_") }
@@ -155,6 +208,7 @@ Item {
             }
 
             Repeater {
+                id: sourceRows
                 model: rail.host.sources
                 delegate: Item {
                     id: src
@@ -209,13 +263,23 @@ Item {
                             font.family: theme.ui; font.pixelSize: 14; font.weight: Font.DemiBold
                         }
                     }
+                    function focusSource() {
+                        if (y < list.contentY)
+                            list.contentY = y
+                        else if (y + height > list.contentY + list.height)
+                            list.contentY = y + height - list.height
+                        srcAction.forceActiveFocus(Qt.PopupFocusReason)
+                    }
                     KeyboardAction {
                         id: srcAction
                         anchors.fill: parent
                         accessibleName: "Source " + src.modelData.name + (src.current ? ", selected" : "")
                         focusRadius: 12
                         focusOnPointer: false   // the gold bar marks the choice; no ring on a click
-                        onTriggered: rail.host.selectSource(src.modelData.name)
+                        onTriggered: {
+                            rail.host.selectSource(src.modelData.name)
+                            if (rail.overlay) rail.host.closePortraitSources(true)
+                        }
                     }
                 }
             }
@@ -258,10 +322,14 @@ Item {
             anchors.rightMargin: -touchMetrics.targetInset(parent.width)
             anchors.topMargin: -touchMetrics.targetInset(parent.height)
             anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
-            accessibleName: rail.collapsed ? "Expand sidebar" : "Retract sidebar"
+            accessibleName: rail.overlay ? qsTr("Close catalogue sources")
+                                         : rail.collapsed ? "Expand sidebar" : "Retract sidebar"
             focusRadius: 14
             focusOnPointer: false
-            onTriggered: rail.collapsed = !rail.collapsed
+            onTriggered: {
+                if (rail.overlay) rail.host.closePortraitSources(true)
+                else rail.collapsed = !rail.collapsed
+            }
         }
     }
 }

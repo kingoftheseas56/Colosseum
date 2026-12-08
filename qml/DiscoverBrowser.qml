@@ -107,7 +107,8 @@ Item {
     property real _outerPreviousY: 0
     onPageFlickChanged: _outerPreviousY = pageFlick ? pageFlick.contentY : 0
     // (never shorter than the rail wants, so a short wall does not crop the catalogue list)
-    readonly property real flowHeight: Math.max(wallHost.y + wallHost.flowContentHeight + 24, sidebar.naturalHeight)
+    readonly property real flowHeight: Math.max(wallHost.y + wallHost.flowContentHeight + 24,
+                                                narrowPortrait ? 0 : sidebar.naturalHeight)
     // Test-only introspection: the actual rendered delegate box, so an offscreen harness can prove
     // the geometry contract without a screenshot or a live pointer. Production code never reads these.
     readonly property int _galleryDelegateWidthForTest: wall ? wall.cellWidth - wall.gapX : 0
@@ -175,8 +176,10 @@ Item {
 
     // ── the sidebar (Discover sidebar plan Slice 2): catalogues live in a pinned rail ──
     property Item backdrop: null             // the world's wallpaper, for the rail's glass
-    // Phone width: an open sidebar lies over the wall instead of squeezing it into a sliver.
-    readonly property real contentLeft: !sidebar.visible ? 0
+    readonly property bool portraitSourcesAvailable: narrowPortrait && sources.length > 1
+    property bool portraitSourcesOpen: false
+    // In portrait the source drawer shares the viewport, without taking board width.
+    readonly property real contentLeft: narrowPortrait || !sidebar.visible ? 0
         : (browser.phoneNarrow ? sidebar.closedWidth : sidebar.width) + 28
 
     // ── injectable copy (world-neutral defaults; the wrapper sets its world's exact words) ──
@@ -313,6 +316,31 @@ Item {
 
     // ─────────────────────────────── behaviour ───────────────────────────────
 
+    function openPortraitSources() {
+        if (!portraitSourcesAvailable || portraitSourcesOpen)
+            return
+        closeCatalogMenu(false)
+        filterPicker.open = false
+        portraitSourcesOpen = true
+        Qt.callLater(function() {
+            if (sourceDrawer.visible)
+                sidebar.focusSource(0)
+        })
+    }
+
+    function closePortraitSources(restoreFocus) {
+        if (!portraitSourcesOpen)
+            return
+        portraitSourcesOpen = false
+        if (restoreFocus) Qt.callLater(function() {
+            if (browser.active && browser.visible && !browser.portraitSourcesOpen)
+                (sourceAction.visible ? sourceAction : wall).forceActiveFocus(Qt.PopupFocusReason)
+        })
+    }
+
+    onPortraitSourcesAvailableChanged: if (!portraitSourcesAvailable) closePortraitSources(true)
+    onCurrentTypeChanged: closePortraitSources(false)
+
     function activateIndex(i) {
         if (i < 0 || i >= items.length) return           // skeletons / out-of-range never activate
         itemOpenRequested(items[i])
@@ -344,7 +372,10 @@ Item {
         Qt.callLater(function() { if (target.visible && target.enabled) target.forceActiveFocus(target === wall ? Qt.MouseFocusReason : Qt.PopupFocusReason) })
     }
 
-    onVisibleChanged: if (visible && active && wall) wall.forceActiveFocus()
+    onVisibleChanged: {
+        if (!visible) closePortraitSources(false)
+        else if (active && wall) wall.forceActiveFocus()
+    }
 
     Component.onCompleted: if (active) init()
 
@@ -352,6 +383,7 @@ Item {
 
     onActiveChanged: {
         if (!active) {
+            closePortraitSources(false)
             // Invalidate the current page request. The adapter may still finish its transport,
             // but its callback cannot mutate this hidden browser after the generation bump.
             _pageResumePending = loading && !exhausted
@@ -678,7 +710,7 @@ Item {
     // ═══ the rail — the sources (addons), pinned beside the wall ═══
     // phone: the floor an open sidebar stands on while it covers the wall
     Rectangle {
-        visible: browser.phoneNarrow && sidebar.visible && !sidebar.collapsed
+        visible: !browser.narrowPortrait && browser.phoneNarrow && sidebar.visible && !sidebar.collapsed
         z: 119
         x: 0; y: sidebar.y
         width: sidebar.width + 14; height: sidebar.height
@@ -686,11 +718,33 @@ Item {
         color: Qt.rgba(0.035, 0.04, 0.06, 0.97)
         MouseArea { anchors.fill: parent }   // taps on the floor do not reach the wall beneath
     }
+    Item {
+        id: sourceDrawer
+        parent: browser.pageFlow ? browser.pageFlick.parent : browser
+        x: browser.pageFlow ? browser.pageFlick.x : 0
+        y: browser.pageFlow ? browser.pageFlick.y : 0
+        width: browser.pageFlow ? browser.pageFlick.width : browser.width
+        height: browser.pageFlow ? browser.pageFlick.height : browser.height
+        z: 121
+        visible: browser.visible && browser.active && browser.portraitSourcesAvailable && browser.portraitSourcesOpen
+
+        Rectangle {
+            anchors.fill: parent
+            color: "#8006070b"
+        }
+        MouseArea {
+            objectName: browser.automationPrefix + "DiscoverSourceScrim"
+            anchors.fill: parent
+            onClicked: browser.closePortraitSources(true)
+            onWheel: wheel => wheel.accepted = true
+        }
+    }
     DiscoverSidebar {
         id: sidebar
+        parent: browser.narrowPortrait ? sourceDrawer : browser
         host: browser
         backdrop: browser.backdrop
-        visible: browser.adapter !== null
+        visible: browser.narrowPortrait ? sourceDrawer.visible : browser.adapter !== null
         z: browser.phoneNarrow && !collapsed ? 120 : 0
     }
 
@@ -968,7 +1022,7 @@ Item {
     }
 
     // ═══ filter chips — the genuine filters collapsed to ONE active selection ═══
-    Row {
+    Flow {
         id: filterRow
         z: 90
         // Down from the filter row goes straight into the wall below, like the mock. The wall
@@ -978,14 +1032,16 @@ Item {
             if (event.key === Qt.Key_Down && event.modifiers === Qt.NoModifier && browser.enterWall())
                 event.accepted = true
         }
-        visible: browser.filterHasOptions
+        visible: browser.filterHasOptions || browser.portraitSourcesAvailable
         anchors.top: masthead.bottom
         anchors.topMargin: 16
         anchors.left: parent.left
         anchors.leftMargin: browser.contentLeft
+        anchors.right: browser.narrowPortrait ? parent.right : undefined
         spacing: 10
         Text {
             objectName: "discoverFilterLabel"
+            visible: browser.filterHasOptions
             text: "FILTER"
             height: 40; verticalAlignment: Text.AlignVCenter
             // full ink + DemiBold: at 11px regular inkDim it still sank into warm wallpapers
@@ -996,6 +1052,7 @@ Item {
         }
         DiscoverPicker {
             id: filterPicker
+            visible: browser.filterHasOptions
             mouseFocusTarget: wall
             objectName: "discoverFilterPicker"
             automationName: browser.automationPrefix.length ? browser.automationPrefix + "DiscoverFilterPicker" : ""
@@ -1007,6 +1064,31 @@ Item {
             onCleared: browser.clearFilter()
             // The filter popup owns focus now; do not queue a return from the category menu.
             onOpenChanged: if (open && browser.catalogMenuOpen) browser.closeCatalogMenu(false)
+        }
+        KeyboardAction {
+            id: sourceAction
+            objectName: browser.automationPrefix + "DiscoverSourceToggle"
+            visible: browser.portraitSourcesAvailable
+            width: Math.max(66, sourceLabel.implicitWidth + 16)
+            height: 44
+            accessibleName: qsTr("Choose catalogue source")
+            focusRadius: 10
+            onTriggered: browser.openPortraitSources()
+            Rectangle {
+                anchors.fill: parent
+                radius: 10
+                color: sourceAction.interactionActive ? "#13ffffff" : "transparent"
+            }
+            Text {
+                id: sourceLabel
+                anchors.centerIn: parent
+                text: qsTr("Sources")
+                font.family: theme.ui
+                font.pixelSize: 13
+                color: theme.ink
+                style: Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.6)
+            }
         }
     }
 
