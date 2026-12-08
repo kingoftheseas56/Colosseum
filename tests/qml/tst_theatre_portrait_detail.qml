@@ -159,6 +159,8 @@ TestCase {
         compare(page.activeSeason, 0)
         verify(findChild(page, "theatreSeason_0").visible)
         verify(!page.measuredEpisodes)
+        compare(page.compactEpisodeRowHeight, data.file === "TheatreSeries" ? 104 : 96)
+        compare(page.episodeOffsetForIndex(1), data.file === "TheatreSeries" ? 148 : 96)
         host.width = data.width
         host.height = data.height
         tryVerify(() => host.narrowPortrait && menu.visible && page.measuredEpisodes)

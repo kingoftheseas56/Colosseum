@@ -44,8 +44,10 @@ Assert-Contains $qml 'source:\s*ep\.modelData\.thumbnail\s*\?\s*ep\.modelData\.t
     'TheatreSeries episode thumbnails should fall back to series art.'
 Assert-NotContains $qml 'property\s+string\s+episodeLayout' `
     'TheatreSeries should use one stable balanced-ledger layout.'
-Assert-Contains $qml 'height:\s*ep\.nextUp\s*\?\s*page\.nextUpEpisodeRowHeight\s*:\s*page\.compactEpisodeRowHeight' `
-    'TheatreSeries should expand next-up in chronological position.'
+Assert-Contains $qml 'if\s*\(page\.measuredEpisodes\)\s*return\s*episodeGeometry\.offsets\[index\]' `
+    'Portrait rows must use measured offsets without changing chronological order.'
+Assert-Contains $qml 'y\s*\+=\s*page\.nextUpEpisodeRowHeight\s*-\s*page\.compactEpisodeRowHeight' `
+    'The desktop virtual ledger must reserve the extra height for next-up in place.'
 Assert-Contains $qml 'function\s+jumpToEpisodeNumber\(number\)' `
     'TheatreSeries should provide a direct episode jumper.'
 Assert-Contains $qml 'page\.episodeVirtualContentY\s*\+\s*page\.episodeOffsetForIndex\(index\)' `
