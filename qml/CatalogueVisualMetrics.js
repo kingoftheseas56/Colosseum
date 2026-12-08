@@ -25,5 +25,11 @@ var gallery = Object.freeze({
     hoverDuration: 260, imageRevealDuration: 280
 })
 
+// Portrait Discover keeps the regular gallery's artwork and type size.
+var portraitDiscover = Object.freeze({
+    minimumPosterWidth: 106, cardGap: 10, rowGap: 14,
+    titleLines: 4, titleMinHeight: 84, authorReserve: 18
+})
+
 // Profile selector for consumers that carry a `visualProfile` string.
 function profile(name) { return name === "gallery" ? gallery : classic; }

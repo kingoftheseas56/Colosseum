@@ -24,6 +24,7 @@ Item {
     property bool testHovered: false
     // "classic" | "gallery" — default classic so a shared-file change never silently restyles a world.
     property string visualProfile: "classic"
+    property bool compactGalleryCaption: false
     // Music sleeves use the same gallery interaction with square artwork.
     property bool squareArtwork: false
     property bool fitArtwork: false
@@ -99,8 +100,8 @@ Item {
     // profile tokens exposed for harness inspection and layout math upstream.
     readonly property int posterWidthToken: card._m.posterWidth
     readonly property int posterRadiusToken: card._m.posterRadius
-    readonly property int titleLineCount: card._m.titleLines
-    readonly property int titleReserve: card._m.titleMinHeight
+    readonly property int titleLineCount: card.compactGalleryCaption ? Metrics.portraitDiscover.titleLines : card._m.titleLines
+    readonly property int titleReserve: card.compactGalleryCaption ? Metrics.portraitDiscover.titleMinHeight : card._m.titleMinHeight
 
     // accessible name mirrors the title so the button announces exactly what it opens.
     readonly property string accessibleName: card.capText
@@ -318,8 +319,8 @@ Item {
         text: card.capText
         color: card._gallery ? theme.ink : (card.effectiveHovered ? theme.ink : theme.inkDim)
         font.family: theme.ui; font.pixelSize: card._m.titlePixels; font.weight: Font.DemiBold
-        wrapMode: card._gallery ? Text.WordWrap : Text.NoWrap
-        maximumLineCount: card._m.titleLines
+        wrapMode: card.compactGalleryCaption ? Text.Wrap : card._gallery ? Text.WordWrap : Text.NoWrap
+        maximumLineCount: card.titleLineCount
         lineHeight: card._gallery ? 1.15 : 1.0
         elide: Text.ElideRight
     }

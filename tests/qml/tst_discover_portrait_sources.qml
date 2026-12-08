@@ -16,6 +16,7 @@ TestCase {
             readonly property bool desktopPresentation: true
             readonly property alias narrowPortrait: metrics.narrowPortrait
             property bool multipleSources: true
+            property bool showAuthors: false
             readonly property alias browser: browser
             readonly property alias board: world
 
@@ -39,6 +40,7 @@ TestCase {
                     pageFlick: world.pageFlickable
                     automationPrefix: "test"
                     posterVisualProfile: "gallery"
+                    showAuthorAtRest: host.showAuthors
                     adapter: ({
                         types: () => [{ key: "show", label: "Series" }],
                         catalogs: () => {
@@ -56,8 +58,15 @@ TestCase {
                         filters: () => [{ group: "Genre", options: [{ key: "drama", label: "Drama" }] }],
                         fetchPage: (state, cursor, generation, done) => {
                             const items = []
+                            const titles = [
+                                "Spider-Man: Brand New Day",
+                                "Guarding Stars: The Bodyguard",
+                                "The Hunger Games: The Ballad of Songbirds & Snakes",
+                                "Home Alone", "Whalefall"
+                            ]
                             for (let i = 0; i < 16; ++i)
-                                items.push({ id: state.catalogKey + i, type: "series", title: "Catalogue title " + i })
+                                items.push({ id: state.catalogKey + i, type: "series",
+                                             title: titles[i] || "Catalogue title " + i, author: "Example author" })
                             done(generation, { items: items, exhausted: true })
                         }
                     })
@@ -139,6 +148,52 @@ TestCase {
         verify(!browser.portraitSourcesOpen)
         console.info("390px portrait: content x =", closedX, "grid width =", closedWidth,
                      "columns =", closedColumns, "poster width =", closedCard)
+    }
+
+    function test_portraitPosterDensity_data() {
+        return [
+            { tag: "regular phone", width: 390, columns: 3 },
+            { tag: "OnePlus phone", width: 413, columns: 3 },
+            { tag: "book author byline", width: 390, columns: 3, showAuthors: true },
+            { tag: "narrow phone", width: 330, columns: 2 }
+        ]
+    }
+
+    function test_portraitPosterDensity(data) {
+        const host = openHost({ width: data.width, showAuthors: !!data.showAuthors })
+        const browser = host.browser
+        const wall = findChild(browser, "testDiscoverWall")
+        compare(browser._galleryColumnCountForTest, data.columns)
+        tryVerify(() => wall.itemAtIndex(data.columns) !== null)
+        const first = wall.itemAtIndex(0)
+        const last = wall.itemAtIndex(data.columns - 1)
+        compare(last.y, first.y)
+        verify(wall.itemAtIndex(data.columns).y > first.y)
+        verify(last.x + last.width <= browser.width + 0.01)
+        verify(browser.width - last.x - last.width < data.columns)
+        for (let i = 0; i < data.columns; ++i) {
+            const card = wall.itemAtIndex(i)
+            const title = card.children.find(child => child.text === card.item.title)
+            verify(title && !title.truncated, card.item.title)
+            compare(title.font.pixelSize, 13)
+            compare(title.y - 10, Math.floor(card.width * 1.5))
+            verify(title.y + title.contentHeight <= card.height)
+            if (data.showAuthors) {
+                const author = card.children.find(child => child.text === card.item.author)
+                verify(author.visible && author.y + author.height <= card.height)
+            }
+        }
+        console.info(data.width + "px portrait: " + data.columns + " posters at "
+                     + first.width + "px with a " + (wall.cellWidth - first.width) + "px gap")
+    }
+
+    function test_landscapeKeepsRegularGalleryCaptions() {
+        const host = openHost({ width: 844, height: 390 })
+        verify(!host.narrowPortrait)
+        const wall = findChild(host.browser, "testDiscoverWall")
+        tryVerify(() => wall.itemAtIndex(0) !== null)
+        compare(wall.itemAtIndex(0).titleLineCount, 2)
+        compare(wall.cellWidth - wall.itemAtIndex(0).width, 20)
     }
 
     function test_desktopStillReservesTheExistingRail() {

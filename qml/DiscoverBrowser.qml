@@ -1190,12 +1190,19 @@ Item {
             // 26 px between rows. Each cell carries its card plus one gap; the wall runs one gap past
             // its host so the last card ends on the edge.
             readonly property bool mockGrid: browser._galleryPosters && !browser.fixedGalleryWidth
-            readonly property int gapX: mockGrid ? browser._galleryMetrics.cardGap : 14
-            readonly property int gapY: mockGrid ? 26 : 14
+            readonly property var portraitGrid: browser.narrowPortrait && mockGrid && !browser.cardDelegate
+                ? Metrics.portraitDiscover : null
+            readonly property int gapX: portraitGrid ? portraitGrid.cardGap : mockGrid ? browser._galleryMetrics.cardGap : 14
+            readonly property int gapY: portraitGrid ? portraitGrid.rowGap : mockGrid ? 26 : 14
+            readonly property int titleHeight: portraitGrid
+                ? portraitGrid.titleMinHeight + (browser.showAuthorAtRest ? portraitGrid.authorReserve : 0)
+                : browser._galleryMetrics.titleMinHeight
             // Every gallery wall counts columns the concept's way (fixedGalleryWidth then centres
             // exact-token cards in them); classic keeps its ~146 px stride.
             readonly property int minimumColumns: browser.narrowPortrait ? 2 : 3
-            readonly property int columnCount: browser._galleryPosters
+            readonly property int columnCount: portraitGrid
+                ? Math.max(minimumColumns, Math.floor((parent.width + gapX) / (portraitGrid.minimumPosterWidth + gapX)))
+                : browser._galleryPosters
                 ? Math.max(minimumColumns, Math.floor((parent.width + browser._galleryMetrics.cardGap)
                                                       / (browser.wallPosterWidth + browser._galleryMetrics.cardGap)))
                 : Math.max(minimumColumns, Math.floor(parent.width / 146))
@@ -1211,7 +1218,7 @@ Item {
             cellHeight: browser.cardDelegate ? cellWidth - gapX + browser.cardDelegateCaptionHeight + gapY
                 : browser._galleryPosters
                   ? (Math.floor((cellWidth - gapX) * browser._galleryMetrics.posterRatio)
-                     + 10 + browser._galleryMetrics.titleMinHeight + gapY + 6)
+                     + 10 + titleHeight + gapY + 6)
                   : (Math.floor(cellWidth * 1.62) + 34)
             reuseItems: browser.reuseCardDelegates
             cacheBuffer: browser.pageFlow ? 0 : cellHeight * 2
@@ -1340,6 +1347,7 @@ Item {
                 width: wall.cellWidth - wall.gapX
                 height: wall.cellHeight - wall.gapY
                 visualProfile: browser.posterVisualProfile
+                compactGalleryCaption: !!wall.portraitGrid
                 showAuthorAtRest: browser.showAuthorAtRest
                 hoverSourceText: (browser.showSourceOnReveal && card.item && card.item.source) ? card.item.source : ""
                 revealOnFocus: browser.showSourceOnReveal
