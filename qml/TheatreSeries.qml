@@ -1093,7 +1093,7 @@ Item {
 
     Row {
         z: 30
-        visible: Qt.platform.os !== "android" && !page.phoneNarrow
+        visible: Qt.platform.os !== "android" && !page.phoneNarrow && page.Window.window?.androidHost !== true
         anchors.right: parent.right
         anchors.rightMargin: theme.margin
         y: 34
