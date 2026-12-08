@@ -39,8 +39,17 @@ Item {
     readonly property int bottomGap: 16
     readonly property int closedSize: 64
     readonly property real contentBottomInset: visible ? height - dock.y : 0
-    // Permanent buttons: Colosseum, Vault, Collections, Downloads.
-    readonly property int closedWidth: (pickerScene
+    readonly property bool portraitDock: Window.window?.narrowPortrait === true
+    readonly property bool showDownloads: portraitDock ? downloadsBadge > 0 : (open || !!pickerScene)
+    readonly property int portraitButtonCount: 2 + Number(searchAvailable) + Number(showDownloads)
+        + Number(extensionsActive) + Number(historyStatsActive) + Number(vinylHudAvailable)
+        + Number(screenshotAvailable) + Number(recorderAvailable)
+    readonly property real portraitButtonWidths: 48 + (portraitButtonCount - 1) * 46 + (searchAvailable ? 2 : 0)
+    readonly property real portraitButtonSpacing: Math.max(0, Math.min(14,
+        (pickerWidth - 22 - portraitButtonWidths) / (portraitButtonCount - 1)))
+    readonly property int closedWidth: portraitDock && pickerScene
+        ? Math.min(pickerWidth, Math.ceil(22 + portraitButtonWidths + (portraitButtonCount - 1) * portraitButtonSpacing))
+        : (pickerScene
         ? 250 + (extensionsActive ? 60 : 0) + (historyStatsActive ? 60 : 0) : 190)
         + (vinylHudAvailable ? 60 : 0)
         + (screenshotAvailable ? 60 : 0)
@@ -70,6 +79,8 @@ Item {
     property bool vaultActive: false      // the Vault page is the front surface
     signal collectionsClicked(bool viaPointer)
     property bool collectionsActive: false
+    signal searchClicked()
+    property bool searchAvailable: false
     signal downloadsClicked()
     property int downloadsBadge: 0        // live download jobs (gold count chip)
     property bool downloadsActive: false  // the Downloads page is the front surface
@@ -159,6 +170,8 @@ Item {
         Qt.callLater(function() {
             if (collectionsInput.visible && collectionsInput.enabled)
                 collectionsInput.forceActiveFocus(Qt.TabFocusReason)
+            else if (bar.portraitDock)
+                bar.focusPickerButton()
         })
     }
     Timer {
@@ -285,7 +298,7 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: 8
             anchors.rightMargin: 14
-            spacing: 14
+            spacing: bar.portraitDock ? bar.portraitButtonSpacing : 14
 
             Item {
                 id: homeAction
@@ -356,6 +369,7 @@ Item {
                 Layout.preferredWidth: 46
                 Layout.preferredHeight: 46
                 Layout.alignment: Qt.AlignVCenter
+                visible: !bar.portraitDock
                 Rectangle {
                     anchors.fill: parent
                     radius: 13
@@ -386,6 +400,37 @@ Item {
                         if (viaPointer && bar.collectionsActive && activeFocus) focus = false
                         bar.collectionsClicked(viaPointer)
                     }
+                }
+            }
+
+            KeyboardAction {
+                id: searchAction
+                objectName: "taskbarSearchAction"
+                visible: bar.portraitDock && bar.searchAvailable
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Layout.alignment: Qt.AlignVCenter
+                accessibleName: qsTr("Search")
+                focusRadius: 13
+                onTriggered: {
+                    bar.open = false
+                    bar.autoRevealed = false
+                    idleTimer.stop()
+                    bar.searchClicked()
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 13
+                    color: searchAction.interactionActive ? Qt.rgba(1, 1, 1, 0.15) : Qt.rgba(1, 1, 1, 0.055)
+                }
+                Image {
+                    anchors.centerIn: parent
+                    width: 24
+                    height: 24
+                    source: "../assets/icons/search.svg"
+                    sourceSize.width: 48
+                    sourceSize.height: 48
+                    opacity: searchAction.interactionActive ? 1.0 : 0.8
                 }
             }
 
@@ -514,7 +559,7 @@ Item {
                 Layout.preferredWidth: 46
                 Layout.preferredHeight: 46
                 Layout.alignment: Qt.AlignVCenter
-                visible: bar.open || !!bar.pickerScene
+                visible: bar.showDownloads
                 activeFocusOnTab: visible
                 Accessible.role: Accessible.Button
                 Accessible.name: "Downloads"

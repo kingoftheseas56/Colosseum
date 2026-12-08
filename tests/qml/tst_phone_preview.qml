@@ -19,6 +19,7 @@ TestCase {
             property bool nativeLike: false
             property bool feriaComingSoon: true
             readonly property bool portraitPickerUtilities: layout.narrowPortrait
+            readonly property bool portraitDockSearch: layout.narrowPortrait
             readonly property bool androidHost: nativeLike || shell.androidHost
             readonly property alias desktopPresentation: layout.desktopPresentation
             readonly property alias narrowPortrait: layout.narrowPortrait
@@ -84,6 +85,14 @@ TestCase {
             x: 12
             width: parent.width - 2 * x
             accountController: ({ mode: "signedOut", accountFeaturesAvailable: true })
+        }
+    }
+
+    Component {
+        id: portraitDock
+        App.Taskbar {
+            pickerScene: parent
+            searchAvailable: true
         }
     }
 
@@ -527,7 +536,7 @@ TestCase {
         if (account.visible)
             verify(account.width >= 48 && account.height >= 48)
         const search = findChild(top, data.medium === "Theatre" ? "topBarSearch" : "topBarSearch_" + data.medium)
-        compare(search.visible, !top.searchInPicker)
+        verify(!search.visible)
         for (const item of chrome) verify(Math.abs(item.y + item.height / 2 - top.height / 2) <= 1)
         verify(world.pageFlickable.y >= top.y + top.height)
         const inline = world.tabBarSource
@@ -561,10 +570,15 @@ TestCase {
         const top = createTemporaryObject(homeHeader, host.contentItem)
         const picker = findChild(top, "topBarWorldPicker")
         const clock = findChild(top, "topBarClock")
+        const date = findChild(clock, "topBarDate")
         const account = findChild(top, "colosseumTopbarAccountButton")
         const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
         const pills = worlds.map(label => findChild(picker, "modePill_" + label))
         tryVerify(() => pills.every((pill, i) => !i || pill.x >= pills[i - 1].x + pills[i - 1].width))
+        top.lifecycleActive = false
+        top.clock = "12:58"
+        top.date = "Wednesday, September 30"
+        top.compactDate = "Sep 30"
         const midpoint = picker.mapToItem(host.contentItem, picker.width / 2, 0).x
         fuzzyCompare(midpoint, data.width / 2, 0.5)
         verifyControlsFit(top, pills)
@@ -573,6 +587,9 @@ TestCase {
             verify(clock.mapToItem(top, clock.width, 0).x <= picker.x)
         if (data.width >= 390) {
             verify(clock.visible)
+            verify(date.visible)
+            compare(date.text, "Sep 30")
+            verify(date.paintedWidth <= date.width + 0.5)
             verify(account.visible)
         }
         compare(account.visible, !top.accountInPicker)
@@ -589,6 +606,38 @@ TestCase {
         }
     }
 
+    function test_portrait_dock_search_and_active_downloads() {
+        const host = createTemporaryObject(fixture, suite, {
+            width: 320, height: 720, nativeLike: true
+        })
+        host.show()
+        tryCompare(host.contentItem, "width", 320)
+        const bar = createTemporaryObject(portraitDock, host.contentItem)
+        const dock = findChild(bar, "taskbarDock")
+        const search = findChild(bar, "taskbarSearchAction")
+        const collections = findChild(bar, "taskbarCollections")
+        const downloads = findChild(bar, "taskbarDownloads")
+        const idleWidth = bar.closedWidth
+        tryCompare(dock, "width", idleWidth)
+        verify(search.visible && !collections.visible && !downloads.visible)
+        tryCompare(search, "width", 48)
+        let searches = 0
+        bar.searchClicked.connect(() => ++searches)
+        mouseClick(search)
+        tryVerify(() => searches === 1)
+
+        bar.downloadsBadge = 2
+        tryCompare(downloads, "visible", true)
+        tryCompare(dock, "width", bar.closedWidth)
+        verify(bar.closedWidth > idleWidth)
+        verify(downloads.mapToItem(dock, downloads.width, 0).x <= dock.width)
+        bar.downloadsActive = true
+        bar.downloadsBadge = 0
+        tryCompare(downloads, "visible", false)
+        tryCompare(dock, "width", idleWidth)
+        verify(search.visible)
+    }
+
     function test_narrow_hud_keeps_secondary_actions_reachable() {
         const host = createTemporaryObject(fixture, suite, {
             width: 320, height: 720, nativeLike: true, feriaComingSoon: false
@@ -600,7 +649,7 @@ TestCase {
         const index = createTemporaryObject(indexAction, top.shelfIndexHeaderHost)
         tryCompare(top, "indexInPicker", true)
         tryCompare(top, "feriaInPicker", true)
-        tryCompare(top, "searchInPicker", true)
+        tryCompare(top, "showSearch", false)
         compare(index.enabled, false)
         top.openShelfIndex()
         compare(index.triggerCount, 1)

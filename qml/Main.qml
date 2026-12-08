@@ -3173,9 +3173,9 @@ Window {
     function toggleSyncCenterPage() {
         !syncCenterLayer.active ? win.openSyncCenterPage() : win.closeSyncCenterPage()
     }
-    // Return focus to the launcher on desktop and the current world or Home on Android.
+    // Return focus to the launcher when it carries the Sync shortcut.
     function focusTrackersDoor() {
-        if (win.desktopPickerUtilities) {
+        if (win.desktopPickerUtilities || win.portraitPickerUtilities) {
             Qt.callLater(taskbar.focusPickerButton)
             return
         }
@@ -4388,6 +4388,16 @@ Window {
     }
 
     // ---- search: each world supplies its own catalogue to the shared search surface. ----
+    function openDockSearch() {
+        if (!win.portraitDockSearch) return
+        if (worldStack.current !== "") {
+            win.openSearch()
+            return
+        }
+        if (!win.guardNamedCollectionsNavigation(function() { win.openDockSearch() }))
+            homeUniverses.focusSearch()
+    }
+
     function openSearch() {
         win.cancelPendingVinylContinueOpen()
         if (win.guardNamedCollectionsNavigation(function() { win.openSearch() })) return
@@ -7803,6 +7813,8 @@ Window {
 
     readonly property bool desktopPickerUtilities: !win.androidHost && taskbar.visible && !!taskbar.pickerScene
     readonly property bool portraitPickerUtilities: win.narrowPortrait && taskbar.visible && !!taskbar.pickerScene
+    readonly property bool portraitDockSearch: portraitPickerUtilities
+        && (worldStack.current === "" || ["Tankoban", "Biblio", "Theatre", "Vinyl"].includes(worldStack.current))
     readonly property bool pickerDlnaAvailable: desktopPickerUtilities || portraitPickerUtilities
     readonly property Item portraitPickerTopBar: {
         if (!portraitPickerUtilities) return null
@@ -7821,8 +7833,12 @@ Window {
             run: () => win.portraitPickerTopBar?.openShelfIndex()
         },
         {
-            key: "search", title: qsTr("Search"), icon: "search.svg",
-            available: portraitPickerTopBar?.searchInPicker === true, utility: true, run: win.openSearch
+            key: "collections", title: qsTr("Your Collections"), icon: "collections-app.png",
+            available: true, utility: true, run: () => win.openNamedCollectionsPage()
+        },
+        {
+            key: "downloads", title: qsTr("Downloads"), icon: "lucide/download.svg",
+            available: win.totalActiveDownloads === 0, utility: true, run: () => win.openDownloadsPage()
         },
         {
             key: "account", title: qsTr("Account Centre"), icon: "lucide/user-plus.svg",
@@ -7878,6 +7894,8 @@ Window {
         id: taskbar
         pickerScene: dockScene
         pickerPicks: dockCatalog.picks
+        searchAvailable: win.portraitDockSearch
+        onSearchClicked: win.openDockSearch()
         screenshotAvailable: !win.runtimeMarketingCapture && win.dockScreenshot !== null && win.dockScreenshot.showOnDock
         onScreenshotRequested: {
             if (taskbar.screenshotAvailable) win.dockScreenshot.capture(win, win.runtimeCaptureContext())
@@ -7920,8 +7938,11 @@ Window {
                 key: "developerTools", title: qsTr("Developer Tools"), icon: "settings.svg",
                 available: true, utility: true, run: win.openDeveloperToolsPage
             }
-        ].filter(shortcut => shortcut.key === "dlna" ? win.pickerDlnaAvailable && dlnaSharePopup.available
-            : win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null)))
+        ].filter(shortcut => {
+            if (shortcut.key === "dlna") return win.pickerDlnaAvailable && dlnaSharePopup.available
+            if (shortcut.key === "sync") return win.desktopPickerUtilities || win.portraitPickerUtilities
+            return win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null)
+        }))
         pickerMapSlide: Component {
             DockWorldMap {
                 onWorldRequested: world => {

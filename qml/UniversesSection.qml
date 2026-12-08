@@ -42,6 +42,21 @@ Column {
         tabs.forceActiveFocus(Qt.TabFocusReason)
     }
 
+    function focusSearch() {
+        currentTab = "universes"
+        Qt.callLater(function() {
+            if (!universes.visible || !universes.enabled) return
+            const flick = universes.pageFlickable
+            if (flick) {
+                flick.cancelFlick()
+                const y = hallSearch.mapToItem(flick.contentItem, 0, 0).y
+                flick.contentY = Math.max(0, Math.min(y - 14, flick.contentHeight - flick.height))
+            }
+            hallSearch.forceActiveFocus(Qt.ShortcutFocusReason)
+            if (universes.androidHost) Qt.inputMethod.show()
+        })
+    }
+
     function openingRow(name) {
         if (!visible || !hallVisible) return null
         const index = shown.findIndex(entry => entry.name === name)

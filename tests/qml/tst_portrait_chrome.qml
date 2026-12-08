@@ -12,6 +12,7 @@ TestCase {
         visible: true
         property bool androidHost: true
         readonly property bool portraitPickerUtilities: narrowPortrait
+        readonly property bool portraitDockSearch: narrowPortrait
         property bool feriaComingSoon: false
         property bool immersiveSurfaceOpen: false
         readonly property alias desktopPresentation: policy.desktopPresentation

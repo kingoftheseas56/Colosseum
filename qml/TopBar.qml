@@ -69,18 +69,18 @@ Item {
         ? shelfIndexHost.width + portraitGap : 0
     readonly property real portraitBackSpace: activeMedium !== "" ? backSlot.width : 0
     readonly property bool offersSearch: activeMedium !== "" && activeMedium !== "Universes"
+    readonly property bool showSearch: offersSearch && !(portraitLine && Window.window?.portraitDockSearch === true)
     readonly property real portraitSearchWidth: portraitBackSpace + worldPicker.width + portraitIndexSpace
         + portraitAccountSpace + searchButton.width
     readonly property int portraitSearchGapCount: portraitAccountSpace > 0 ? 3 : 2
     readonly property bool portraitSearchFits: portraitSearchWidth + portraitSearchGapCount * minimumPortraitGap <= width
     readonly property real portraitChromeGap: {
-        const searchFits = offersSearch && portraitSearchFits
+        const searchFits = showSearch && portraitSearchFits
         const occupiedWidth = searchFits ? portraitSearchWidth
             : portraitBackSpace + worldPicker.width + portraitIndexSpace + portraitAccountSpace
         const gapCount = searchFits ? portraitSearchGapCount : 2
         return Math.max(0, Math.min(portraitGap, Math.floor((width - occupiedWidth) / gapCount)))
     }
-    readonly property bool searchInPicker: portraitUtilitiesInPicker && offersSearch && !portraitSearchFits
     readonly property bool feriaInPicker: portraitUtilitiesInPicker && !feriaPill.comingSoon
         && (portraitHome || portraitPrimarySpace + feriaPill.width + pillsRow.spacing + portraitIndexSpace > width)
     readonly property Item shelfIndexHeaderHost: narrowPortrait ? shelfIndexHost : null
@@ -95,6 +95,7 @@ Item {
     property string clock: "8:29"
     property string ampm: "PM"
     property string date: "Wednesday, June 24"
+    property string compactDate: "Jun 24"
     property var accountController:
         typeof AccountController !== "undefined" ? AccountController : null
     readonly property string accountUsername: accountController && accountController.username || ""
@@ -195,6 +196,7 @@ Item {
         bar.clock = h12 + ":" + (m < 10 ? "0" + m : m)
         bar.ampm = h < 12 ? "AM" : "PM"
         bar.date = Qt.formatDate(now, "dddd, MMMM d")
+        bar.compactDate = Qt.formatDate(now, "MMM d")
     }
     Timer {
         interval: 1000; running: bar.lifecycleActive; repeat: true; triggeredOnStart: true
@@ -339,13 +341,17 @@ Item {
             }
             Text {
                 id: clockDate
-                text: bar.date; color: theme.inkDim; font.family: theme.ui
-                visible: !bar.portraitHome || implicitWidth <= bar.portraitClockSpace
+                objectName: "topBarDate"
+                text: bar.portraitHome && fullDateMetrics.advanceWidth > bar.portraitClockSpace
+                    ? bar.compactDate : bar.date
+                color: theme.inkDim; font.family: theme.ui
                 font.pixelSize: bar.androidHost ? inputMetrics.chromeDateSize : 13
-                width: bar.portraitHome ? implicitWidth : bar.androidHost ? Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
+                width: bar.portraitHome ? Math.min(implicitWidth, bar.portraitClockSpace)
+                    : bar.androidHost ? Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
                     Math.min(implicitWidth, bar.clockFreeSpace)) : implicitWidth
-                fontSizeMode: bar.androidHost ? Text.Fit : Text.FixedSize
+                fontSizeMode: bar.portraitHome ? Text.HorizontalFit : bar.androidHost ? Text.Fit : Text.FixedSize
                 minimumPixelSize: inputMetrics.chromeMinimumDateSize
+                TextMetrics { id: fullDateMetrics; font: clockDate.font; text: bar.date }
             }
         }
     }
@@ -425,7 +431,7 @@ Item {
             glyphSize: bar.systemGlyphSize
             accessibleName: "Search"
             onClicked: bar.searchClicked()
-            visible: bar.offersSearch && !bar.searchInPicker
+            visible: bar.showSearch
         }
         // The silver badge signals an available release (pulse on unseen, steady once seen).
         Item {
