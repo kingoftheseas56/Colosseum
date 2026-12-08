@@ -3,6 +3,7 @@
 #include "account/ActivityStore.h"
 #include "account/AccountAttachmentReceipt.h"
 #include "account/FirstAccountProfileCoordinator.h"
+#include "account/HistoryStore.h"
 #include "account/LegacyPersonalStateStorage.h"
 #include "account/ProfileAdoption.h"
 #include "account/ProfilePaths.h"
@@ -475,6 +476,7 @@ private slots:
     void cleanRestartKeepsCommittedAdoption();
     void committedAccountSessionMergesResidualLocalOnlyState();
     void ordinarySignInAdoptsLegacyLocalState();
+    void localMusicHistorySurvivesAccountAdoption();
     void R8_existing_account_merge_preserves_terminal_receipt();
     void activeAccountSessionMergesLaterLocalOnlyState();
     void rememberedAccountSessionMergesLaterLocalOnlyState();
@@ -1397,6 +1399,35 @@ ordinarySignInAdoptsLegacyLocalState() {
         accountState->semanticDigest(),
         source.semanticDigest());
     QVERIFY(QFileInfo::exists(paths.adoptionJournalPath()));
+}
+
+void tst_account_adoption::
+localMusicHistorySurvivesAccountAdoption() {
+    AdoptionFixture fixture;
+    QVERIFY(fixture.legacy.restorePersonalState(populatedSnapshot()));
+    const QString musicKind = QStringLiteral("music");
+    const QString musicId = QStringLiteral("fixture-vinyl-occurrence");
+    constexpr qint64 activityAt = 1720000003500;
+    {
+        HistoryStore localHistory(fixture.legacy.historyIniPath());
+        QVERIFY(localHistory.recordActivity(musicKind, musicId, activityAt));
+    }
+
+    ProfileStoreRuntime runtime(fixture.legacy, fixture.appDataRoot);
+    FirstAccountProfileCoordinator coordinator(&runtime, fixture.appDataRoot);
+    QString error;
+    QVERIFY2(coordinator.prepareAccountSession(QString::fromLatin1(kAccountA), &error),
+             qPrintable(error));
+
+    const HistoryStore accountHistory(fixture.accountPaths().historyIniPath());
+    QVERIFY2(accountHistory.healthy(&error), qPrintable(error));
+    QCOMPARE(accountHistory.records().size(), 2);
+    QCOMPARE(accountHistory.get(musicKind, musicId).value(QStringLiteral("lastActivityAt")).toLongLong(),
+             activityAt);
+    const auto syncEntries = accountHistory.syncEntries();
+    QCOMPARE(syncEntries.size(), 1);
+    QCOMPARE(syncEntries.first().toMap().value(QStringLiteral("kind")).toString(),
+             QStringLiteral("manga"));
 }
 
 void tst_account_adoption::

@@ -2573,8 +2573,9 @@ verifyProfile(
         }
     }
 
+    // The local snapshot includes Vinyl history excluded from cloud sync.
     const QVariantList historyEntries =
-        history.syncEntries();
+        history.records();
     if (historyEntries.size()
         != expected.historyRecords.size()) {
         return setError(
