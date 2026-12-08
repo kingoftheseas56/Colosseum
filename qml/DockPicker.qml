@@ -10,13 +10,14 @@ FocusScope {
     property bool reducedMotion: false
     property bool mediaAvailable: true
     property string activityLabel: qsTr("Your Colosseum")
-    property int deckPage: 0
+    property int deckPage: firstPage
     property bool showingMap: false
     property bool focusHeaderOnArrival: false
     property Component mapSlide
     property Item activityControl
     property int focusColumn: 0
     property bool focusOnArrival: false
+    property bool focusActivityOnArrival: false
     property var restoredPick: null
     property real wheelTravel: 0
     property bool wheelStepTaken: false
@@ -32,6 +33,7 @@ FocusScope {
     signal activityRequested()
 
     readonly property bool narrowPortrait: !!(picker.Window.window && picker.Window.window.narrowPortrait)
+    readonly property int firstPage: narrowPortrait ? -1 : 0
     readonly property real inset: Math.min(24, height * .045)
     readonly property real railWidth: Math.min(208, width * .23)
     readonly property var deckPageNames: [
@@ -52,9 +54,9 @@ FocusScope {
     Theme { id: theme }
 
     function selectDeckPage(index, keyboard) {
-        if (showingMap || index < 0 || index >= deckPageNames.length || index === deckPage)
+        if (showingMap || index < firstPage || index >= deckPageNames.length || index === deckPage)
             return
-        focusOnArrival = !!keyboard || focusOnArrival || viewport.activeFocus
+        focusOnArrival = !!keyboard || focusOnArrival || viewport.activeFocus || railArea.activeFocus
         if (focusOnArrival)
             focusEntry()
         deckPage = index
@@ -79,6 +81,10 @@ FocusScope {
             focusHeaderOnArrival = false
             if (entryFocus.activeFocus)
                 (showingMap ? mapHeading : pickHeading).focusArrow()
+        } else if (focusActivityOnArrival) {
+            focusActivityOnArrival = false
+            focusOnArrival = false
+            if (activityControl) activityControl.forceActiveFocus(Qt.TabFocusReason)
         } else if (focusOnArrival) {
             focusOnArrival = false
             const row = pageRepeater.itemAt(deckPage) as PickRow
@@ -141,15 +147,21 @@ FocusScope {
             selectDeckPage(deckPage + (dy < 0 ? 1 : -1))
     }
     onMapSlideChanged: if (!mapSlide) showMap(false, false)
+    onFirstPageChanged: {
+        if (!visible || deckPage < firstPage)
+            deckPage = firstPage
+    }
     onVisibleChanged: if (visible) {
         artSlide = deckPage
         artKeepAlive.stop()
     } else {
         focusOnArrival = false
+        focusActivityOnArrival = false
         focusColumn = 0
         focusHeaderOnArrival = false
         showingMap = false
-        deckPage = 0
+        deckPage = firstPage
+        if (narrowPortrait) shortcutRail.contentY = 0
         restoredPick = null
         wheelQuiet.stop()
         clearWheel()
@@ -205,7 +217,13 @@ FocusScope {
     }
 
     function focusActivity() {
-        if (activityControl) activityControl.forceActiveFocus(Qt.TabFocusReason)
+        if (narrowPortrait && deckPage !== firstPage) {
+            showMap(false, false)
+            selectDeckPage(firstPage, true)
+            focusActivityOnArrival = true
+        } else if (activityControl) {
+            activityControl.forceActiveFocus(Qt.TabFocusReason)
+        }
     }
 
     Rectangle {
@@ -222,12 +240,20 @@ FocusScope {
 
     Item { id: entryFocus }
 
-    Item {
+    FocusScope {
         id: railArea
+        parent: picker.narrowPortrait ? deckPane : picker
         x: picker.inset
-        y: picker.inset
+        y: picker.narrowPortrait ? picker.inset - (deckPane.pagePosition + 1) * deckPane.height : picker.inset
         width: picker.narrowPortrait ? picker.width - 2 * x : picker.railWidth - x
-        height: picker.narrowPortrait ? railHeading.height + shortcutRail.height : picker.height - 2 * y
+        height: picker.narrowPortrait ? deckPane.height - 2 * picker.inset - pageDots.height : picker.height - 2 * y
+        visible: !picker.narrowPortrait || deckPane.pagePosition < 0
+        enabled: !picker.narrowPortrait || (picker.deckPage === picker.firstPage && !pageMotion.running)
+
+        PageGesture {
+            anchors.fill: parent
+            enabled: picker.narrowPortrait
+        }
 
         Text {
             id: railHeading
@@ -236,7 +262,7 @@ FocusScope {
             font.family: theme.display
             font.pixelSize: 23
             color: theme.ink
-            bottomPadding: picker.narrowPortrait ? 8 : Math.min(16, picker.height * .03)
+            bottomPadding: Math.min(16, picker.height * .03)
         }
 
         Flickable {
@@ -244,18 +270,20 @@ FocusScope {
             objectName: "dockPickerShortcutRail"
             y: picker.narrowPortrait ? railHeading.height : 0
             width: railArea.width
-            height: picker.narrowPortrait ? 44 : picker.height - 2 * railArea.y
-            contentWidth: picker.narrowPortrait ? shortcutGrid.implicitWidth : width
-            contentHeight: picker.narrowPortrait ? height : shortcutGrid.y + shortcutGrid.implicitHeight
+            height: Math.max(0, railArea.height - y)
+            contentWidth: width
+            contentHeight: shortcutGrid.y + shortcutGrid.implicitHeight
             clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: picker.narrowPortrait ? Flickable.HorizontalFlick : Flickable.VerticalFlick
-            interactive: picker.narrowPortrait ? contentWidth > width : contentHeight > height
+            boundsBehavior: picker.narrowPortrait ? Flickable.DragOverBounds : Flickable.StopAtBounds
+            boundsMovement: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            interactive: contentHeight > height
+            onDragEnded: if (picker.narrowPortrait) picker.pageSwipe(-verticalOvershoot)
 
             Grid {
                 id: shortcutGrid
                 y: picker.narrowPortrait ? 0 : railHeading.height + spacing
-                columns: picker.narrowPortrait ? Math.max(1, shortcuts.count) : 1
+                columns: 1
                 spacing: Math.min(10, picker.height * .018)
                 Repeater {
                     id: shortcuts
@@ -269,8 +297,8 @@ FocusScope {
                     delegate: Item {
                         id: shortcut
                         required property var modelData
-                        width: picker.narrowPortrait ? shortcutLabel.x + shortcutLabel.implicitWidth + 12 : shortcutRail.width
-                        height: picker.narrowPortrait ? shortcutRail.height : Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) /
+                        width: shortcutRail.width
+                        height: picker.narrowPortrait ? Math.max(44, shortcutLabel.implicitHeight + 12) : Math.max(34, Math.min(52, (shortcutRail.height - railHeading.height) /
                             Math.max(1, shortcuts.count) - shortcutGrid.spacing))
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
@@ -303,7 +331,8 @@ FocusScope {
                             opacity: shortcut.modelData.available ? 1 : .5
                             font.family: theme.ui
                             font.pixelSize: 14
-                            elide: Text.ElideRight
+                            wrapMode: picker.narrowPortrait ? Text.Wrap : Text.NoWrap
+                            elide: picker.narrowPortrait ? Text.ElideNone : Text.ElideRight
                         }
                         KeyboardAction {
                             id: input
@@ -323,18 +352,11 @@ FocusScope {
                                     shortcut.modelData.run()
                             }
                             onActiveFocusChanged: if (activeFocus) {
-                                if (picker.narrowPortrait) {
-                                    if (shortcut.x < shortcutRail.contentX)
-                                        shortcutRail.contentX = shortcut.x
-                                    else if (shortcut.x + shortcut.width > shortcutRail.contentX + shortcutRail.width)
-                                        shortcutRail.contentX = shortcut.x + shortcut.width - shortcutRail.width
-                                } else {
-                                    const top = shortcutGrid.y + shortcut.y
-                                    if (top < shortcutRail.contentY)
-                                        shortcutRail.contentY = top
-                                    else if (top + shortcut.height > shortcutRail.contentY + shortcutRail.height)
-                                        shortcutRail.contentY = top + shortcut.height - shortcutRail.height
-                                }
+                                const top = shortcutGrid.y + shortcut.y
+                                if (top < shortcutRail.contentY)
+                                    shortcutRail.contentY = top
+                                else if (top + shortcut.height > shortcutRail.contentY + shortcutRail.height)
+                                    shortcutRail.contentY = top + shortcut.height - shortcutRail.height
                             }
                             onContextRequested: picker.recentRequested()
                             Component.onCompleted: if (shortcut.modelData.key === "activity") picker.activityControl = input
@@ -346,19 +368,19 @@ FocusScope {
     }
 
     Rectangle {
-        x: picker.narrowPortrait ? railArea.x : picker.railWidth + 9
-        y: picker.narrowPortrait ? railArea.y + railArea.height + 8 : picker.inset
-        width: picker.narrowPortrait ? railArea.width : 1
-        height: picker.narrowPortrait ? 1 : Math.max(0, picker.height - 2 * y)
+        visible: !picker.narrowPortrait
+        x: picker.railWidth + 9
+        y: picker.inset
+        width: 1
+        height: Math.max(0, picker.height - 2 * y)
         color: "#25ffffff"
     }
 
     Item {
         id: slides
         x: picker.narrowPortrait ? 0 : picker.railWidth + 9
-        y: picker.narrowPortrait ? railArea.y + railArea.height + 8 : 0
         width: Math.max(0, picker.width - x)
-        height: Math.max(0, picker.height - y)
+        height: picker.height
         clip: true
 
         property real position: picker.showingMap ? 1 : 0
@@ -380,23 +402,36 @@ FocusScope {
             visible: x + width > 0
             enabled: !picker.showingMap && !slideMotion.running
 
+            property real pagePosition: picker.deckPage
+            Behavior on pagePosition {
+                enabled: picker.visible && !picker.reducedMotion
+                NumberAnimation {
+                    id: pageMotion
+                    duration: 230
+                    easing.type: Easing.OutCubic
+                    onRunningChanged: if (!running) Qt.callLater(picker.restorePageFocus)
+                }
+            }
+
             PageGesture {
                 x: widgetArea.x
                 y: widgetArea.y + viewport.y
                 width: viewport.width
                 height: viewport.height
+                enabled: widgetArea.enabled
             }
 
             Item {
                 id: widgetArea
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
+                y: Math.min(14, picker.inset) - Math.min(0, deckPane.pagePosition) * deckPane.height
+                height: Math.max(0, deckPane.height - Math.min(14, picker.inset) - Math.min(12, picker.inset)
+                                 - (picker.narrowPortrait ? pageDots.height : 0))
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.topMargin: Math.min(14, picker.inset)
-                anchors.bottomMargin: Math.min(12, picker.inset)
                 anchors.leftMargin: 10
-                anchors.rightMargin: 31
+                anchors.rightMargin: picker.narrowPortrait ? 10 : 31
+                visible: !picker.narrowPortrait || deckPane.pagePosition > -1
+                enabled: picker.deckPage >= 0 && (!picker.narrowPortrait || !pageMotion.running)
 
                 SlideHeading {
                     id: pickHeading
@@ -422,17 +457,7 @@ FocusScope {
                         id: pageStack
                         width: viewport.width
                         height: viewport.height
-                        property real pagePosition: picker.deckPage
-                        y: -pagePosition * height
-                        Behavior on pagePosition {
-                            enabled: picker.visible && !picker.reducedMotion
-                            NumberAnimation {
-                                id: pageMotion
-                                duration: 230
-                                easing.type: Easing.OutCubic
-                                onRunningChanged: if (!running) Qt.callLater(picker.restorePageFocus)
-                            }
-                        }
+                        y: -Math.max(0, deckPane.pagePosition) * height
                         Repeater {
                             id: pageRepeater
                             model: 3
@@ -448,36 +473,43 @@ FocusScope {
 
             FocusScope {
                 id: pageDots
-                width: 27
-                height: width * picker.deckPageNames.length
+                readonly property int dotSize: 27
+                readonly property int count: picker.deckPageNames.length - picker.firstPage
+                width: picker.narrowPortrait ? dotSize * count : dotSize
+                height: picker.narrowPortrait ? dotSize : dotSize * count
                 z: 1
-                anchors.right: parent.right
+                anchors.right: picker.narrowPortrait ? undefined : parent.right
                 anchors.rightMargin: 2
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenter: picker.narrowPortrait ? undefined : parent.verticalCenter
+                anchors.bottom: picker.narrowPortrait ? parent.bottom : undefined
+                anchors.bottomMargin: 3
+                anchors.horizontalCenter: picker.narrowPortrait ? parent.horizontalCenter : undefined
                 Repeater {
-                    model: picker.deckPageNames.length
+                    model: pageDots.count
                     delegate: Item {
                         id: dot
                         required property int index
-                        y: index * height
-                        width: pageDots.width
+                        readonly property int page: index + picker.firstPage
+                        x: picker.narrowPortrait ? index * width : 0
+                        y: picker.narrowPortrait ? 0 : index * height
+                        width: pageDots.dotSize
                         height: width
                         Rectangle {
                             anchors.centerIn: parent
-                            width: picker.deckPage === dot.index ? 8 : 6
+                            width: picker.deckPage === dot.page ? 8 : 6
                             height: width
                             radius: width / 2
-                            color: picker.deckPage === dot.index ? theme.gold : "#91ffffff"
+                            color: picker.deckPage === dot.page ? theme.gold : "#91ffffff"
                         }
                         KeyboardAction {
                             id: dotAction
-                            objectName: "dockDeckDot_" + dot.index
+                            objectName: "dockDeckDot_" + dot.page
                             anchors.fill: parent
                             focusOnPointer: false
-                            accessibleName: picker.deckPageNames[dot.index]
+                            accessibleName: dot.page < 0 ? railHeading.text : picker.deckPageNames[dot.page]
                             focusRadius: 13
                             spaceActivates: true
-                            onTriggered: picker.selectDeckPage(dot.index, dotAction.activeFocus)
+                            onTriggered: picker.selectDeckPage(dot.page, dotAction.activeFocus)
                         }
                     }
                 }
@@ -699,6 +731,8 @@ FocusScope {
                     logoArt: modelData.key === "universes"
                     reducedMotion: picker.reducedMotion
                     artRadius: {
+                        if (!picker)
+                            return -1
                         if (picker.artStage && picker.artSlide === row.rowIndex)
                             return Math.min(picker.artStage, 2)
                         const adjacent = picker.artSlide < 2 ? picker.artSlide + 1 : picker.artSlide - 1

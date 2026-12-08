@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../qml" as App
+import "../../qml/PhonePreview.js" as PhonePreview
 
 TestCase {
     name: "PortraitGrids"
@@ -13,13 +14,15 @@ TestCase {
             width: 390
             height: 844
             property bool androidHost: true
+            property var phoneArguments: []
+            readonly property var phonePreview: PhonePreview.parse(phoneArguments, "windows")
             readonly property alias narrowPortrait: metrics.narrowPortrait
             property alias sourceComponent: surface.sourceComponent
             property alias item: surface.item
 
             App.AdaptiveLayout {
                 id: metrics
-                androidHost: host.androidHost
+                androidHost: host.androidHost || host.phonePreview.enabled
                 desktopPresentation: true
                 viewportWidth: host.width
                 viewportHeight: host.height
@@ -58,11 +61,19 @@ TestCase {
 
     Component {
         id: dock
-        App.DockPicker {
-            reducedMotion: true
-            picks: ({ anime: [{ id: "a", title: "Anime pick" }] })
+        App.Taskbar {
+            pickerScene: parent
+            localMediaAvailable: true
+            pickerReducedMotion: true
+            pickerPicks: ({
+                anime: [{ id: "b", title: "Other pick" }, { id: "a", title: "Anime pick" }],
+                manga: [{ id: "m", title: "Manga pick" }],
+                tributes: [{ id: "t", title: "Tribute pick" }]
+            })
         }
     }
+
+    Component { id: spy; SignalSpy {} }
 
     function test_discoverFitsTwoFixedGalleryColumns() {
         const host = createTemporaryObject(fixture, null, { sourceComponent: discover, width: 260 })
@@ -111,45 +122,121 @@ TestCase {
         tryVerify(() => grid.itemAtIndex(2).y === grid.itemAtIndex(0).y)
     }
 
-    function test_dockRetainsLabeledShortcutsAndAllThreeDecks() {
-        const host = createTemporaryObject(fixture, null, { sourceComponent: dock, height: 510 })
-        const picker = host.item
-        tryCompare(picker, "width", host.width)
+    function test_dockRetainsLabeledShortcutsAndAllThreeDecks_data() {
+        return [
+            { tag: "390", width: 390, height: 844 },
+            { tag: "413", width: 413, height: 924 }
+        ]
+    }
+
+    function test_dockRetainsLabeledShortcutsAndAllThreeDecks(data) {
+        const host = createTemporaryObject(fixture, null, {
+            sourceComponent: dock, width: data.width, height: data.height, androidHost: false,
+            phoneArguments: ["colosseum.exe", "--phone-preview=portrait",
+                             "--phone-size=" + data.width + "x" + data.height]
+        })
+        verify(host.phonePreview.enabled && host.narrowPortrait)
+        const taskbar = host.item
+        taskbar.pickerReducedMotion = data.width === 390
+        const files = createTemporaryObject(spy, host.contentItem, { target: taskbar, signalName: "openMediaClicked" })
+        const picked = createTemporaryObject(spy, host.contentItem, { target: taskbar, signalName: "pickerPickRequested" })
+        host.requestActivate()
+        taskbar.open = true
+        const picker = findChild(taskbar, "dockPicker")
         const rail = findChild(picker, "dockPickerShortcutRail")
         const heading = findChild(picker, "dockPickHeading")
         const media = findChild(picker, "dockShortcut_media")
         const activity = findChild(picker, "dockShortcut_activity")
-        verify(rail)
-        verify(heading.mapToItem(picker, 0, 0).y >= rail.mapToItem(picker, 0, rail.height).y)
-        verify(rail.contentWidth > rail.width)
-        verify(activity.mapToItem(rail.contentItem, 0, 0).x > media.mapToItem(rail.contentItem, 0, 0).x)
-        host.requestActivate()
+        tryVerify(() => rail.visible && !heading.visible)
+        compare(rail.contentWidth, rail.width)
+        compare(rail.width, picker.width - 2 * picker.inset)
+        compare(activity.mapToItem(rail.contentItem, 0, 0).x, media.mapToItem(rail.contentItem, 0, 0).x)
+        verify(activity.mapToItem(rail.contentItem, 0, 0).y > media.mapToItem(rail.contentItem, 0, 0).y)
+        compare(media.accessibleName, "Open Media")
+        compare(activity.accessibleName, "Your Colosseum")
+        mouseClick(media)
+        tryCompare(files, "count", 1)
+        verify(!picker.visible)
+
+        taskbar.open = true
+        compare(picker.deckPage, -1)
+        mouseClick(findChild(picker, "dockDeckDot_0"))
+        tryVerify(() => heading.visible && !rail.visible)
         activity.forceActiveFocus()
-        tryVerify(() => activity.activeFocus)
-        const activityLeft = activity.mapToItem(rail, 0, 0).x
-        verify(activityLeft >= -0.01 && activityLeft + activity.width <= rail.width + 0.01, "rail: " + [activityLeft, activity.width, rail.width, rail.contentX, rail.contentWidth])
+        verify(!activity.activeFocus)
 
         const page = findChild(picker, "dockPickPage_0")
         const movies = findChild(picker, "dockDeck_movies")
         const tv = findChild(picker, "dockDeck_tv")
         const anime = findChild(picker, "dockDeck_anime")
+        verify(page.width > picker.width * .85)
         tryVerify(() => anime.y > movies.y)
         compare(movies.y, tv.y)
         verify(tv.x + tv.width <= page.width + 0.01)
-        verify(page.contentHeight > page.height)
-        picker.visible = false
-        verify(picker.restorePick({ slide: 0, column: 2, key: "a", medium: "anime", keyboard: false }))
-        picker.visible = true
+        const stage = findChild(picker, "dockPickStage_anime")
+        stage.forceActiveFocus()
+        tryVerify(() => stage.activeFocus)
+        keyClick(Qt.Key_Right)
         const captions = findChild(picker, "dockPickTitle_anime")
+        tryCompare(captions, "text", "Anime pick")
+        tryCompare(anime, "turning", false)
+        keyClick(Qt.Key_Return)
+        compare(picked.count, 1)
+        verify(!picker.visible)
+        const returnState = picked.signalArguments[0][2]
+        verify(taskbar.restorePicker(returnState))
+        tryCompare(captions, "text", "Anime pick")
         tryVerify(() => captions.mapToItem(page, 0, captions.height).y <= page.height + 0.01)
+        tryVerify(() => stage.activeFocus)
         anime.verticalSwipeRequested(-60)
         compare(picker.deckPage, 1)
-        picker.selectDeckPage(0)
+        keyClick(Qt.Key_PageDown)
+        tryCompare(picker, "deckPage", 2)
+        keyClick(Qt.Key_PageUp)
+        tryCompare(picker, "deckPage", 1)
+        mouseClick(findChild(picker, "dockDeckDot_-1"))
+        tryVerify(() => rail.visible && !heading.visible)
+        const finger = touchEvent(rail)
+        const x = rail.width - 30
+        const y = rail.height - 30
+        finger.press(0, rail, x, y).commit()
+        finger.move(0, rail, x, y - 25).commit()
+        finger.move(0, rail, x, y - 80).commit()
+        finger.release(0, rail, x, y - 110).commit()
+        tryCompare(picker, "deckPage", 0)
 
-        host.androidHost = false
+        host.phoneArguments = []
+        host.width = 1280
+        host.height = 720
+        tryVerify(() => !host.narrowPortrait && rail.visible && heading.visible)
+        verify(heading.mapToItem(picker, 0, 0).x > rail.mapToItem(picker, rail.width, 0).x)
         tryCompare(anime, "y", movies.y)
         compare(page.height, anime.height)
         tryCompare(page, "contentY", 0)
         verify(rail.contentWidth <= rail.width)
+    }
+
+    function test_dockShortcutFocusRevealsTheBottomOfAShortPage() {
+        const host = createTemporaryObject(fixture, null, { sourceComponent: dock, height: 430, androidHost: false })
+        const taskbar = host.item
+        const picker = findChild(taskbar, "dockPicker")
+        compare(picker.deckPage, 0)
+        host.androidHost = true
+        compare(picker.deckPage, -1)
+        taskbar.pickerUtilityShortcuts = ["Account Centre", "Updates", "DLNA"].map((title, index) => ({
+            key: "extra" + index, title, icon: "extensions.svg", available: true, utility: true, run: () => {}
+        }))
+        host.requestActivate()
+        taskbar.open = true
+        const rail = findChild(picker, "dockPickerShortcutRail")
+        const last = findChild(picker, "dockShortcut_extra2")
+        tryVerify(() => rail.contentHeight > rail.height)
+        compare(rail.contentWidth, rail.width)
+        last.forceActiveFocus()
+        tryVerify(() => last.activeFocus && rail.contentY > 0)
+        verify(last.mapToItem(rail, 0, last.height).y <= rail.height + .01)
+        taskbar.open = false
+        taskbar.open = true
+        compare(rail.contentY, 0)
     }
 }
