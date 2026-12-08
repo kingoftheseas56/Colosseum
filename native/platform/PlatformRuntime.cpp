@@ -192,6 +192,17 @@ bool Runtime::androidTelevision() const {
     return m_androidTelevision;
 }
 
+bool Runtime::portraitBrowsing() const {
+#if defined(Q_OS_ANDROID)
+    if (m_kind == Kind::Android && !m_androidTelevision
+        && QNativeInterface::QAndroidApplication::isActivityContext()) {
+        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        return activity.isValid() && activity.callMethod<jboolean>("isPortraitBrowsing", "()Z");
+    }
+#endif
+    return false;
+}
+
 QVariantMap Runtime::videoDecodeCapabilities() const {
     if (!m_videoDecodeCapabilities.isEmpty())
         return m_videoDecodeCapabilities;
@@ -457,6 +468,23 @@ void Runtime::setPlayerLandscape(bool enabled) {
         const QJniObject activity = QNativeInterface::QAndroidApplication::context();
         if (activity.isValid()) activity.callMethod<void>("setPlayerLandscape", "(Z)V", jboolean(enabled));
         return {};
+    });
+#else
+    Q_UNUSED(enabled);
+#endif
+}
+
+void Runtime::setPortraitBrowsing(bool enabled) {
+#if defined(Q_OS_ANDROID)
+    if (m_kind != Kind::Android || m_androidTelevision) return;
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([enabled]() -> QVariant {
+        if (!QNativeInterface::QAndroidApplication::isActivityContext()) return false;
+        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (!activity.isValid()) return false;
+        activity.callMethod<void>("setPortraitBrowsing", "(Z)V", jboolean(enabled));
+        return true;
+    }).then(this, [this](const QVariant &applied) {
+        if (applied.toBool()) emit portraitBrowsingChanged();
     });
 #else
     Q_UNUSED(enabled);

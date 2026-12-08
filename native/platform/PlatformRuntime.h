@@ -22,6 +22,7 @@ class Runtime final : public QObject {
     Q_PROPERTY(bool android READ android CONSTANT)
     Q_PROPERTY(bool systemBackAvailable READ systemBackAvailable CONSTANT)
     Q_PROPERTY(bool androidTelevision READ androidTelevision CONSTANT)
+    Q_PROPERTY(bool portraitBrowsing READ portraitBrowsing NOTIFY portraitBrowsingChanged)
     Q_PROPERTY(QVariantMap videoDecodeCapabilities READ videoDecodeCapabilities CONSTANT)
     Q_PROPERTY(QString applicationState READ applicationState NOTIFY applicationStateChanged)
     Q_PROPERTY(bool foreground READ foreground NOTIFY applicationStateChanged)
@@ -48,6 +49,7 @@ public:
     bool android() const;
     bool systemBackAvailable() const { return m_capabilities.systemBack; }
     bool androidTelevision() const;
+    bool portraitBrowsing() const;
     QVariantMap videoDecodeCapabilities() const;
     QString applicationState() const;
     bool foreground() const;
@@ -77,6 +79,7 @@ public:
 
     Q_INVOKABLE void attachWindow(QWindow *window);
     Q_INVOKABLE void setPlayerLandscape(bool enabled);
+    Q_INVOKABLE void setPortraitBrowsing(bool enabled);
     Q_INVOKABLE void dismissKeyboard();
     Q_INVOKABLE void dispatchSystemBack();
     Q_INVOKABLE void backgroundApplication();
@@ -92,6 +95,7 @@ public:
 
 signals:
     void applicationStateChanged();
+    void portraitBrowsingChanged();
     void keyboardVisibleChanged();
     void dockedKeyboardTopChanged();
     void backGestureChanged();

@@ -56,6 +56,7 @@ class QtSurfaceRedrawGate {
             result = subprocess.run([shutil.which("javac"), "--release", "17", "-cp", classpath,
                 "-d", directory, str(stubs), str(java / "ColosseumActivity.java"),
                 str(java / "DesktopPresentationScale.java"), str(java / "PlayerOrientationRequest.java"),
+                str(java / "QtLayoutSizeResync.java"),
                 str(qt / "src/android/java/src/org/qtproject/qt/android/bindings/QtActivity.java")],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
