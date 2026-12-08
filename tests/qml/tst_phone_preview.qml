@@ -77,6 +77,17 @@ TestCase {
     }
 
     Component {
+        id: homeHeader
+        App.TopBar {
+            backdrop: parent
+            androidHost: true
+            x: 12
+            width: parent.width - 2 * x
+            accountController: ({ mode: "signedOut", accountFeaturesAvailable: true })
+        }
+    }
+
+    Component {
         id: tabWorld
         App.WorldPage {
             id: world
@@ -496,6 +507,7 @@ TestCase {
         })
         verify(world)
         const top = findChild(world, "fixtureTopBar")
+        top.accountController = { mode: "signedOut", accountFeaturesAvailable: true }
         const picker = findChild(top, "topBarWorldPicker")
         const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
         const worldPills = worlds.map(label => findChild(picker, "modePill_" + label))
@@ -510,6 +522,12 @@ TestCase {
         }
         const chrome = [findChild(top, "topBarLeftChrome"), picker, findChild(top, "topBarSystemChrome")].filter(item => item.width > 0)
         verifyControlsFit(top, chrome)
+        const account = findChild(top, "colosseumTopbarAccountButton_" + data.medium)
+        compare(account.visible, !top.accountInPicker)
+        if (account.visible)
+            verify(account.width >= 48 && account.height >= 48)
+        const search = findChild(top, data.medium === "Theatre" ? "topBarSearch" : "topBarSearch_" + data.medium)
+        compare(search.visible, !top.searchInPicker)
         for (const item of chrome) verify(Math.abs(item.y + item.height / 2 - top.height / 2) <= 1)
         verify(world.pageFlickable.y >= top.y + top.height)
         const inline = world.tabBarSource
@@ -524,6 +542,51 @@ TestCase {
         tryVerify(() => dockPills.every(pill => pill.y === dockPills[0].y))
         verifyControlsFit(dock, dockPills)
         for (const pill of dockPills) compare(pill.y, dockPills[0].y)
+    }
+
+    function test_portrait_home_center_and_account_data() {
+        return [
+            { tag: "320", width: 320, height: 720 },
+            { tag: "390", width: 390, height: 844 },
+            { tag: "413", width: 413, height: 924 }
+        ]
+    }
+
+    function test_portrait_home_center_and_account(data) {
+        const host = createTemporaryObject(fixture, suite, {
+            width: data.width, height: data.height, nativeLike: true, feriaComingSoon: false
+        })
+        host.show()
+        tryCompare(host.contentItem, "width", data.width)
+        const top = createTemporaryObject(homeHeader, host.contentItem)
+        const picker = findChild(top, "topBarWorldPicker")
+        const clock = findChild(top, "topBarClock")
+        const account = findChild(top, "colosseumTopbarAccountButton")
+        const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
+        const pills = worlds.map(label => findChild(picker, "modePill_" + label))
+        tryVerify(() => pills.every((pill, i) => !i || pill.x >= pills[i - 1].x + pills[i - 1].width))
+        const midpoint = picker.mapToItem(host.contentItem, picker.width / 2, 0).x
+        fuzzyCompare(midpoint, data.width / 2, 0.5)
+        verifyControlsFit(top, pills)
+        compare(top.feriaInPicker, true)
+        if (clock.visible)
+            verify(clock.mapToItem(top, clock.width, 0).x <= picker.x)
+        if (data.width >= 390) {
+            verify(clock.visible)
+            verify(account.visible)
+        }
+        compare(account.visible, !top.accountInPicker)
+        if (account.visible) {
+            const accountTop = account.mapToItem(top, 0, 0)
+            verify(accountTop.x >= picker.x + picker.width)
+            verify(accountTop.x + account.width <= top.width)
+            verify(account.width >= 48 && account.height >= 48)
+            let anchor
+            top.accountClicked.connect((right, bottom) => anchor = Qt.point(right, bottom))
+            mouseClick(account)
+            tryVerify(() => anchor !== undefined)
+            compare(anchor, account.mapToItem(null, account.width, account.height))
+        }
     }
 
     function test_narrow_hud_keeps_secondary_actions_reachable() {

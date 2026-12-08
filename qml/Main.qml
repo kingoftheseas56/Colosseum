@@ -7826,7 +7826,7 @@ Window {
         },
         {
             key: "account", title: qsTr("Account Centre"), icon: "lucide/user-plus.svg",
-            available: topbar.accountEntryAvailable, utility: true,
+            available: portraitPickerTopBar?.accountInPicker === true, utility: true,
             run: invoker => {
                 const anchor = invoker.mapToItem(null, invoker.width, invoker.height)
                 accountFlyout.toggleAt(anchor.x, anchor.y)

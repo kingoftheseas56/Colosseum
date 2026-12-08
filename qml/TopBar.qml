@@ -31,7 +31,8 @@ Item {
     readonly property real clockFreeSpace: width - systemChrome.implicitWidth
         - (portraitLine ? worldPicker.width + 2 * portraitGap + portraitIndexSpace : pillsRow.implicitWidth + 38)
         - leftOtherWidth - leftOtherCount * (bar.androidHost ? inputMetrics.chromeGap : 18)
-    readonly property bool clockFits: !backOnly && width > 0 && clockBlock.implicitWidth <= clockFreeSpace
+    readonly property bool clockFits: !backOnly && width > 0 && (portraitHome
+        ? portraitClockSpace >= 40 : clockBlock.implicitWidth <= clockFreeSpace)
     property bool backOnly: false            // Extensions: only Back, no clock, pills or system icons
     // World roots keep the historical Home destination; nested surfaces can name their
     // owning world without inventing a second Back control.
@@ -47,21 +48,41 @@ Item {
     property bool androidHost: Qt.platform.os === "android"
     readonly property bool narrowPortrait: Window.window && Window.window.narrowPortrait === true
     readonly property bool portraitLine: narrowPortrait && !backOnly
+    readonly property bool portraitHome: portraitLine && activeMedium === ""
     readonly property bool portraitUtilitiesInPicker: portraitLine
         && Window.window?.portraitPickerUtilities === true
     readonly property int portraitGap: 6
+    readonly property int minimumPortraitGap: 2
     readonly property int portraitPillPadding: width < 330 ? 4 : 10
-    readonly property real portraitPrimarySpace: portraitBackSpace + pillsRow.coreWidth + 8 + 2 * portraitGap
+    readonly property real portraitClockSpace: Math.max(0, worldPicker.x - portraitGap)
+    readonly property real portraitActionWidth: Math.max(44, touchTargetSize)
+    readonly property real portraitCoreWidth: pillsRow.coreWidth + 8
+    readonly property bool accountInPicker: portraitUtilitiesInPicker && accountEntryAvailable
+        && (portraitHome ? (width - portraitCoreWidth) / 2 < portraitActionWidth
+                         : width < portraitCoreWidth + portraitBackSpace + portraitActionWidth + 2 * minimumPortraitGap)
+    readonly property real portraitAccountSpace: accountEntryAvailable && !accountInPicker ? portraitActionWidth : 0
+    readonly property real portraitPrimarySpace: portraitBackSpace + portraitCoreWidth
+        + portraitAccountSpace + 2 * portraitGap
     readonly property bool indexInPicker: portraitUtilitiesInPicker && shelfIndexHost.width > 0
         && portraitPrimarySpace + shelfIndexHost.width + portraitGap > width
     readonly property real portraitIndexSpace: !indexInPicker && shelfIndexHost.width > 0
         ? shelfIndexHost.width + portraitGap : 0
     readonly property real portraitBackSpace: activeMedium !== "" ? backSlot.width : 0
     readonly property bool offersSearch: activeMedium !== "" && activeMedium !== "Universes"
-    readonly property bool searchInPicker: portraitUtilitiesInPicker && offersSearch
-        && portraitBackSpace + worldPicker.width + portraitIndexSpace + 2 * portraitGap + searchButton.width > width
+    readonly property real portraitSearchWidth: portraitBackSpace + worldPicker.width + portraitIndexSpace
+        + portraitAccountSpace + searchButton.width
+    readonly property int portraitSearchGapCount: portraitAccountSpace > 0 ? 3 : 2
+    readonly property bool portraitSearchFits: portraitSearchWidth + portraitSearchGapCount * minimumPortraitGap <= width
+    readonly property real portraitChromeGap: {
+        const searchFits = offersSearch && portraitSearchFits
+        const occupiedWidth = searchFits ? portraitSearchWidth
+            : portraitBackSpace + worldPicker.width + portraitIndexSpace + portraitAccountSpace
+        const gapCount = searchFits ? portraitSearchGapCount : 2
+        return Math.max(0, Math.min(portraitGap, Math.floor((width - occupiedWidth) / gapCount)))
+    }
+    readonly property bool searchInPicker: portraitUtilitiesInPicker && offersSearch && !portraitSearchFits
     readonly property bool feriaInPicker: portraitUtilitiesInPicker && !feriaPill.comingSoon
-        && portraitPrimarySpace + feriaPill.width + pillsRow.spacing + portraitIndexSpace > width
+        && (portraitHome || portraitPrimarySpace + feriaPill.width + pillsRow.spacing + portraitIndexSpace > width)
     readonly property Item shelfIndexHeaderHost: narrowPortrait ? shelfIndexHost : null
     readonly property real backHeaderActionsSpace: Math.max(0, width - leftChrome.width - portraitGap)
     AdaptiveLayout { id: inputMetrics; objectName: "topBarInputMetrics"; androidHost: bar.androidHost; viewportWidth: bar.width }
@@ -190,7 +211,7 @@ Item {
         property real glyphSize: 22
         signal clicked()
         // On Android the glyph rides a touch-height host that shares the neighbouring gaps.
-        width: bar.portraitLine ? Math.max(44, bar.touchTargetSize) : (showLabel ? 82 : glyphSize)
+        width: bar.portraitLine ? bar.portraitActionWidth : (showLabel ? 82 : glyphSize)
         height: Math.max(glyphSize, bar.touchTargetSize)
         Image {
             anchors.left: bar.portraitLine ? undefined : parent.left
@@ -216,7 +237,7 @@ Item {
             id: input
             anchors.fill: parent
             anchors.leftMargin: bar.portraitLine ? 0 : -bar.touchHorizontalInset
-            anchors.rightMargin: -bar.touchHorizontalInset
+            anchors.rightMargin: bar.portraitLine ? 0 : -bar.touchHorizontalInset
             accessibleName: sysRoot.accessibleName
             focusRadius: 6
             onTriggered: sysRoot.clicked()
@@ -294,7 +315,7 @@ Item {
             readonly property real textWidth: Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
                                                        clockDate.implicitWidth)
             readonly property real leftWidth: textWidth + (backAction.visible ? backAction.width + leftChrome.spacing : 0)
-            visible: bar.portraitLine ? textWidth <= bar.clockFreeSpace
+            visible: bar.portraitHome ? bar.clockFits : bar.portraitLine ? textWidth <= bar.clockFreeSpace
                 : bar.androidHost ? !bar.backOnly
                 : !bar.backOnly && !bar.compactBrowserChrome
                      && leftWidth + 24 + worldPicker.width <= systemChrome.x
@@ -302,15 +323,26 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             Row {
                 spacing: 5
-                Text { id: clockTime; text: bar.clock; color: theme.ink; font.family: theme.display; font.pixelSize: bar.androidHost ? inputMetrics.chromeClockSize : 32 }
+                Text {
+                    id: clockTime
+                    text: bar.clock
+                    color: theme.ink
+                    font.family: theme.display
+                    font.pixelSize: bar.androidHost ? inputMetrics.chromeClockSize : 32
+                    width: bar.portraitHome ? Math.min(implicitWidth, bar.portraitClockSpace) : implicitWidth
+                    fontSizeMode: bar.portraitHome ? Text.HorizontalFit : Text.FixedSize
+                    minimumPixelSize: 18
+                }
                 Text { id: clockPeriod; text: bar.ampm; color: theme.inkDim; font.family: theme.ui; font.pixelSize: bar.androidHost ? inputMetrics.chromeClockPeriodSize : 16
+                    visible: !bar.portraitHome || clockTime.implicitWidth + 5 + implicitWidth <= bar.portraitClockSpace
                     anchors.bottom: parent.bottom; anchors.bottomMargin: 4 }
             }
             Text {
                 id: clockDate
                 text: bar.date; color: theme.inkDim; font.family: theme.ui
+                visible: !bar.portraitHome || implicitWidth <= bar.portraitClockSpace
                 font.pixelSize: bar.androidHost ? inputMetrics.chromeDateSize : 13
-                width: bar.androidHost ? Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
+                width: bar.portraitHome ? implicitWidth : bar.androidHost ? Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
                     Math.min(implicitWidth, bar.clockFreeSpace)) : implicitWidth
                 fontSizeMode: bar.androidHost ? Text.Fit : Text.FixedSize
                 minimumPixelSize: inputMetrics.chromeMinimumDateSize
@@ -325,8 +357,9 @@ Item {
         visible: !bar.backOnly
         backdrop: bar.backdrop
         y: (bar.height - height) / 2
-        x: bar.portraitLine ? Math.max(leftChrome.width > 0 ? leftChrome.width + bar.portraitGap : 0,
-            Math.min((bar.width - width) / 2, systemChrome.x - bar.portraitIndexSpace - width - bar.portraitGap))
+        x: bar.portraitHome ? (bar.width - width) / 2
+            : bar.portraitLine ? Math.max(leftChrome.width > 0 ? leftChrome.width + bar.portraitChromeGap : 0,
+            Math.min((bar.width - width) / 2, systemChrome.x - bar.portraitIndexSpace - width - bar.portraitChromeGap))
             : Math.max(leftChrome.width + 12, Math.min((bar.width - width) / 2, systemChrome.x - width - 12))
         radius: 999
         tint: theme.glassTint.a
@@ -377,7 +410,7 @@ Item {
         anchors.right: parent.right
         y: Math.round(bar.height / 2) - Math.round(height / 2)
         // Preserve the Android hit width by sharing the space between smaller glyphs.
-        spacing: bar.androidHost
+        spacing: bar.portraitLine ? bar.portraitChromeGap : bar.androidHost
             ? Math.max(inputMetrics.chromeSystemGap, (inputMetrics.tightAndroidChrome ? 36 : 46) - bar.systemGlyphSize)
             : (bar.width < 1000 ? 12 : (bar.width < 1200 ? 20 : 24))
         // Search — worlds only, except Universes (no search behaviour there yet).
@@ -479,14 +512,17 @@ Item {
         // signed in, quiet outline when not. Sits beside Update + Wallpapers.
         Item {
             id: accountButton
-            y: bar.androidHost ? (parent.height - height) / 2 : 0
-            width: bar.systemGlyphSize
+            y: bar.portraitLine ? 0 : bar.androidHost ? (parent.height - height) / 2 : 0
+            width: bar.portraitLine ? bar.portraitActionWidth : bar.systemGlyphSize
             height: width
-            objectName: "colosseumTopbarAccountButton"
-            visible: bar.accountEntryAvailable && !bar.portraitUtilitiesInPicker
+            objectName: "colosseumTopbarAccountButton" + (bar.portraitLine && bar.activeMedium ? "_" + bar.activeMedium : "")
+            visible: bar.accountEntryAvailable && !bar.accountInPicker
             opacity: accountInput.interactionActive ? 1.0 : 0.92
             Rectangle {
-                anchors.fill: parent
+                id: accountMedallion
+                anchors.centerIn: parent
+                width: bar.systemGlyphSize
+                height: width
                 radius: width / 2
                 color: bar.accountPresent
                     ? Qt.rgba(0.94, 0.77, 0.29, 0.16)
@@ -499,7 +535,7 @@ Item {
                     objectName: "colosseumTopbarAccountGlyph"
                     anchors.centerIn: parent
                     width: 14; height: 14
-                    scale: accountButton.width / 22
+                    scale: accountMedallion.width / 22
                     visible: !bar.accountPresent || bar.accountUsername.length === 0
                     opacity: 0.82
                     Rectangle {
@@ -521,17 +557,17 @@ Item {
                     text: bar.accountUsername.charAt(0).toUpperCase()
                     color: "#f0df9a"
                     font.family: "Inter"
-                    font.pixelSize: Math.round(accountButton.width / 2)
+                    font.pixelSize: Math.round(accountMedallion.width / 2)
                     font.weight: Font.DemiBold
                 }
             }
             KeyboardAction {
                 id: accountInput
-                objectName: "colosseumTopbarAccountInput"
+                objectName: "colosseumTopbarAccountInput" + (bar.portraitLine && bar.activeMedium ? "_" + bar.activeMedium : "")
                 anchors.fill: parent
-                anchors.topMargin: -inputMetrics.targetInset(parent.height)
+                anchors.topMargin: bar.portraitLine ? 0 : -inputMetrics.targetInset(parent.height)
                 anchors.bottomMargin: anchors.topMargin
-                anchors.leftMargin: -bar.touchHorizontalInset
+                anchors.leftMargin: bar.portraitLine ? 0 : -bar.touchHorizontalInset
                 anchors.rightMargin: anchors.leftMargin
                 focusOnPointer: false
                 accessibleName: !bar.accountPresent ? qsTr("Account Centre")
