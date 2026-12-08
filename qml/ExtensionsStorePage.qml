@@ -35,6 +35,8 @@ Item {
         const w = root.Window.window
         return !!(w && w.androidHost && w.desktopPresentation !== true && w.width < 840)
     }
+    readonly property bool actionsInPortraitHeader: storeWorld.narrowPortrait
+        && storeActions.implicitWidth <= storeWorld.shellTopBar.backHeaderActionsSpace
     property var busy: ({})                  // slug -> true while an install is in flight
     property string configuringExtensionId: ""   // a House source whose settings page is open
     property string categoryName: ""
@@ -555,6 +557,7 @@ Item {
     }
     // Main asks first: setup closes, then a settings page, then search / See all, then the world.
     function requestEscape() {
+        if (sectionIndex.dismissPortraitIndex()) return true
         if (tankorentConfiguration.opened) { tankorentConfiguration.close(); return true }
         if (urlTextMenu.opened) { urlTextMenu.close(); return true }
         if (root.installUrlOpen) { root.closeUrlInstaller(); return true }
@@ -673,7 +676,7 @@ Item {
     WorldPage {
         id: storeWorld
         objectName: "extensionsStoreWorld"
-        androidHost: root.phoneLayout
+        androidHost: root.phoneLayout || narrowPortrait
         anchors.fill: parent
         visible: !categoryLoader.visible && !seeAll.visible
             && !tankoyomiConfiguration.visible && !management.visible
@@ -691,6 +694,26 @@ Item {
             id: header
             width: parent.width
             spacing: 12
+
+            Item {
+                id: localStoreActions
+                visible: storeWorld.narrowPortrait && !root.actionsInPortraitHeader
+                width: parent.width
+                height: visible ? storeActions.height : 0
+            }
+
+            Item {
+                id: indexLine
+                visible: storeWorld.narrowPortrait
+                width: parent.width
+                height: indexActions.height
+
+                Row {
+                    id: indexActions
+                    objectName: "extensionsSectionIndexActions"
+                    anchors.right: parent.right
+                }
+            }
 
             FeaturedCarousel {
                 width: parent.width
@@ -833,6 +856,7 @@ Item {
             z: 2
             x: storeWorld.outerPageMargin
             pageFlick: storeWorld.pageFlickable
+            portraitHeaderHost: indexActions
             flowHost: tierBoard
             worldName: qsTr("Extensions")
             contextLabel: ""
@@ -1080,12 +1104,14 @@ Item {
         onRemoveRequested: (entry) => root.removeInstalled(entry)
     }
 
-    // Keep the existing Back-only Store masthead, but restore the house
-    // Minimize / Fullscreen / Quit trio on Store, Search and Your Add-ons.
     Row {
-        anchors.right: extensionsWindowControls.left
-        anchors.rightMargin: extensionsWindowControls.visible ? 24 : 0
-        anchors.verticalCenter: extensionsWindowControls.verticalCenter
+        id: storeActions
+        parent: root.actionsInPortraitHeader ? storeWorld.shellTopBar.shelfIndexHeaderHost
+            : storeWorld.narrowPortrait ? localStoreActions : root
+        anchors.right: parent === root ? extensionsWindowControls.left
+            : parent === localStoreActions ? localStoreActions.right : undefined
+        anchors.rightMargin: parent === root && extensionsWindowControls.visible ? 24 : 0
+        y: parent === root ? extensionsWindowControls.y + (extensionsWindowControls.height - height) / 2 : 0
         z: 15
         visible: storeWorld.visible
         spacing: 10
@@ -1141,7 +1167,7 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: theme.margin
         y: 46
         z: 15
-        visible: Qt.platform.os !== "android" && !tankoyomiConfiguration.visible && !categoryLoader.visible
+        controlsAllowed: !tankoyomiConfiguration.visible && !categoryLoader.visible
         onMinimizeRequested: root.minimizeRequested()
         onFullscreenRequested: root.fullscreenRequested()
         onQuitRequested: root.closeRequested()

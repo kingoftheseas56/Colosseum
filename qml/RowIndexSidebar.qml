@@ -21,6 +21,11 @@ Item {
     readonly property bool portraitMode: !!(portraitHeaderHost && rail.Window.window?.narrowPortrait === true)
     readonly property bool portraitIndexAvailable: portraitMode && visible && enabled && visibleRows.length > 1
     readonly property bool portraitIndexOpen: sectionPopup.opened
+    function dismissPortraitIndex() {
+        if (!portraitIndexOpen) return false
+        sectionPopup.close()
+        return true
+    }
     property Item flowHost: null
     property Item backdrop: null
     property var rows: []

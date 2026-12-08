@@ -9,7 +9,15 @@ TestCase {
     id: tests
     name: "ExtensionsReleaseNavigation"
     when: windowShown
-    Window { id: host; width: 1280; height: 800; visible: true }
+    Window {
+        id: host
+        width: 1280
+        height: 800
+        visible: true
+        property bool androidHost: false
+        readonly property bool narrowPortrait: androidHost && width < 600 && height > width
+        readonly property bool desktopPresentation: true
+    }
     Component { id: pageComponent; Colosseum.ExtensionsStorePage {} }
     Component { id: houseComponent; Colosseum.ExtensionsHousePage {} }
     Component { id: genreComponent; Colosseum.GenrePage {} }
@@ -31,6 +39,9 @@ TestCase {
     function cleanup() {
         if (page) page.destroy()
         page = null
+        host.androidHost = false
+        host.width = 1280
+        host.height = 800
         StoreApi.fetchAll = originalFetch
     }
     function test_house_banner_uses_installed_manifest_and_local_fallback() {
@@ -86,6 +97,53 @@ TestCase {
             verify(Math.abs(railY - index.pinLine) < 1,
                    "Sidebar should stay at the pin line, got " + railY)
         }
+    }
+
+    function test_portrait_header_actions_and_index_data() {
+        return [
+            { tag: "320", width: 320, height: 720 },
+            { tag: "390", width: 390, height: 844 },
+            { tag: "413", width: 413, height: 924 }
+        ]
+    }
+
+    function test_portrait_header_actions_and_index(data) {
+        host.androidHost = true
+        host.width = data.width
+        host.height = data.height
+        tryCompare(host.contentItem, "width", data.width)
+        page = pageComponent.createObject(host.contentItem, {width: host.width, height: host.height})
+        verify(page !== null)
+        const heading = findChild(page, "topBarPageTitle")
+        const installed = findChild(page, "extensionsInstalledButton")
+        const search = findChild(page, "extensionsSearchButton")
+        const index = findChild(page, "extensionsRowIndexSidebar")
+        const toggle = findChild(page, "extensionsRowIndexPortraitToggle")
+        const minimize = findChild(page, "extensionsWindowMinimize")
+        verify(heading && installed && search && index && toggle && minimize)
+        tryCompare(toggle, "visible", true)
+        compare(toggle.parent.objectName, "extensionsSectionIndexActions")
+        verify(!minimize.visible)
+        compare(index.contentLeft, 0)
+
+        tryVerify(() => {
+            const titlePos = heading.mapToItem(page, 0, 0)
+            const installedPos = installed.mapToItem(page, 0, 0)
+            const searchPos = search.mapToItem(page, 0, 0)
+            const togglePos = toggle.mapToItem(page, 0, 0)
+            return (installedPos.y >= titlePos.y + heading.height
+                    || installedPos.x >= titlePos.x + heading.width)
+                && searchPos.x + search.width <= page.width
+                && togglePos.y >= Math.max(titlePos.y + heading.height, installedPos.y + installed.height)
+        }, 2000, "Installed and Search fit above the local Index")
+        verify(toggle.activate())
+        tryCompare(index, "portraitIndexOpen", true)
+        compare(page.requestEscape(), true)
+        tryCompare(index, "portraitIndexOpen", false)
+        verify(installed.activate())
+        compare(page.managingInstalled, true)
+        compare(page.requestEscape(), true)
+        compare(page.managingInstalled, false)
     }
 
     function test_banner_opens_the_current_tribute() {

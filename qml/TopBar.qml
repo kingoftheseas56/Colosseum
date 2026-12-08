@@ -63,6 +63,7 @@ Item {
     readonly property bool feriaInPicker: portraitUtilitiesInPicker && !feriaPill.comingSoon
         && portraitPrimarySpace + feriaPill.width + pillsRow.spacing + portraitIndexSpace > width
     readonly property Item shelfIndexHeaderHost: narrowPortrait ? shelfIndexHost : null
+    readonly property real backHeaderActionsSpace: Math.max(0, width - leftChrome.width - 12)
     AdaptiveLayout { id: inputMetrics; objectName: "topBarInputMetrics"; androidHost: bar.androidHost; viewportWidth: bar.width }
     readonly property real touchTargetSize: inputMetrics.touchTargetSize
     readonly property real systemGlyphSize: bar.androidHost ? 26 : 22
