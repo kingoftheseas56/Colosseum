@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import QtQuick.Window
 import "WorldSearch.js" as WorldSearch
 
 Item {
@@ -11,6 +12,7 @@ Item {
     objectName: searchMode.length ? searchMode.toLowerCase() + "SearchSurface" : "searchSurface"
     property Item backdrop
     property bool androidHost: Qt.platform.os === "android"
+        || !!(surf.Window.window && surf.Window.window.androidHost === true)
     property string searchMode: ""
     property string chromeObjectNamePrefix: "worldSearch"
     property string searchInputObjectName: "searchSurfaceInput"
@@ -357,6 +359,7 @@ Item {
     // ── visible exit (audit fix: Esc was the only door out) + the search field ──
     BackAction {
         id: searchBack
+        objectName: surf.chromeObjectNamePrefix + "Back"
         x: surf.phoneNarrow ? 16 : theme.margin
         y: surf.phoneNarrow ? 14 : field.y + (field.height - height) / 2
         onTriggered: { surf.cancelAllRequests(); surf.commitCurrentQuery(); surf.backRequested() }

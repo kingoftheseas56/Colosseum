@@ -9,6 +9,7 @@ TestCase {
     visible: true
     width: 1280; height: 900
     property var opened: null
+    property int searchBackCount: 0
     QtObject {
         id: sessionStub
         property var source: ({catalogueSearchVersion:1})
@@ -22,6 +23,7 @@ TestCase {
         property var cataloguePages: ({artists:{items:[{id:"artist",title:"Artist",kind:"artists"}]},
             songs:{items:[{id:"song",title:"Song",artist:"Singer",subtitle:"Singer",kind:"songs"}]},
             albums:{items:[]},playlists:{items:[]}})
+        function searchCatalogue(query, kind, more) { catalogueQuery = query; }
         function restoreCatalogue(value) {}
         function captureCatalogue() { return {}; }
         function cancelCatalogueRequests() {}
@@ -45,14 +47,55 @@ TestCase {
     Component { id: vinylFactory; Vinyl.VinylSearchPage {
         width: 1280; height: 900; session: sessionStub; worldData: worldStub
         initialState: ({query:"needle",catalogue:{}})
+        onBackRequested: ++test.searchBackCount
         onItemRequested: data => test.opened=data
     } }
     Component { id: defaultFactory; App.SearchSurface {
         width: 1280; height: 900; historyStore: null
         onItemRequested: data => test.opened=data
     } }
+    Component {
+        id: portraitHost
+        Window {
+            width: 390
+            height: 844
+            visible: true
+            property bool androidHost: true
+        }
+    }
+    function test_phonePreviewSearchAcceptsInputAndOpensResult() {
+        const host = createTemporaryObject(portraitHost, null);
+        const page = createTemporaryObject(vinylFactory, host.contentItem, {
+            width: host.width, height: host.height, initialState: null
+        });
+        const field = findChild(page, "worldSearchField");
+        const input = findChild(page, "searchSurfaceInput");
+        const windowControls = findChild(page, "worldSearchWindowControls");
+        verify(page.phoneNarrow);
+        verify(!windowControls.visible);
+        verify(field.width >= 350 && input.width >= 270);
+        compare(field.y, 72);
+
+        host.requestActivate();
+        tryCompare(host, "active", true);
+        mouseClick(input);
+        tryCompare(input, "activeFocus", true);
+        keyClick(Qt.Key_N);
+        keyClick(Qt.Key_A);
+        keyClick(Qt.Key_S);
+        keyClick(Qt.Key_Return);
+        compare(page.query.toLowerCase(), "nas");
+        tryCompare(sessionStub, "catalogueQuery", page.query);
+        const result = findChild(page, "searchPhoneTopResultAction");
+        verify(result.visible);
+        mouseClick(result);
+        verify(opened && opened.id === "artist");
+        mouseClick(findChild(page, "worldSearchBack"));
+        compare(searchBackCount, 1);
+    }
     function init() {
         opened = null;
+        searchBackCount = 0;
         sessionStub.catalogueQuery="needle";
         sessionStub.catalogueRequests=({});sessionStub.requestCalls=[];
         sessionStub.failedCatalogueOpenIds = ({});
