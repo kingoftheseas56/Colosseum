@@ -21,7 +21,9 @@ Item {
     signal tabRequested(string tab)
 
     width: parent ? parent.width : 900
-    height: glass.height + 4
+    readonly property real stripHeight: glass.height + 4
+    property real indexSpace: 0
+    implicitHeight: stripHeight + indexSpace
     readonly property bool televisionMode: {
         const w = tabs.Window.window
         return !!(w && w["televisionMode"] === true)
@@ -90,73 +92,50 @@ Item {
         id: glass
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: -tabs.indexSpace / 2
         width: Math.min(parent.width, tabs.televisionMode ? 880 : 760)
         height: tabs.narrowPortrait ? pillsFlow.implicitHeight + 2 * tabs.pillInset
             : (tabs.televisionMode ? 64 : (tabs.compactLayout ? 50 : 54))
         backdrop: tabs.backdrop
         track: tabs.track
-        radius: 18
+        radius: tabs.narrowPortrait ? height / 2 : 18
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
 
-        Flow {
+        NavigationPillStrip {
             id: pillsFlow
             x: tabs.pillInset
             y: tabs.pillInset
             width: tabs.narrowPortrait ? availableWidth : glass.width
             spacing: tabs.pillSpacing
-            readonly property real availableWidth: glass.width - 2 * tabs.pillInset
-            readonly property real sparePerPill: {
-                let spare = availableWidth - spacing * (tabs.tabModel.length - 1)
-                for (const child of children)
-                    spare -= child.implicitWidth
-                return Math.max(0, Math.floor(spare / Math.max(1, tabs.tabModel.length)))
-            }
+            pillCount: tabs.tabModel.length
+            availableWidth: glass.width - 2 * tabs.pillInset
 
             Repeater {
                 id: renderedPills
                 model: tabs.tabModel
-                delegate: Rectangle {
+                delegate: NavigationPill {
                     id: pill
                     required property var modelData
                     required property int index
-                    readonly property bool keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
-
-                    implicitWidth: Math.max(48, Math.ceil(pillLabel.implicitWidth) + 8)
+                    label: modelData.label
+                    active: modelData.key === tabs.currentTab
+                    managedFocus: true
+                    keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
+                    shellStyle: tabs.narrowPortrait
+                    minimumWidth: 48
+                    horizontalPadding: 8
+                    roundLabelWidth: true
+                    minimumTouchHeight: touchMetrics.touchTargetSize
+                    labelSize: tabs.televisionMode ? 16 : (tabs.compactLayout ? 12 : 14)
+                    faceHeight: tabs.narrowPortrait ? 32 : height
+                    faceRadius: tabs.narrowPortrait ? faceHeight / 2 : (14)
                     width: tabs.narrowPortrait ? implicitWidth + pillsFlow.sparePerPill
                         : (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1)
                            - (tabs.compactLayout ? 0 : 12)) / tabs.tabModel.length
                     height: tabs.narrowPortrait ? tabs.portraitPillHeight : glass.height - 2 * tabs.pillInset
-                    radius: 14
-                    color: pill.modelData.key === tabs.currentTab ? theme.gold
-                        : (ma.containsMouse || pill.keyboardFocused) ? theme.edgeSubtle : theme.glassSubtle
-                    border.width: pill.modelData.key === tabs.currentTab ? 0 : 1
-                    border.color: theme.edgeSubtle
-
-                    FocusRing { anchors.fill: parent; radius: pill.radius; shown: pill.keyboardFocused }
-
-                    Text {
-                        id: pillLabel
-                        anchors.centerIn: parent
-                        text: pill.modelData.label
-                        color: pill.modelData.key === tabs.currentTab ? "#17120a" : theme.ink
-                        font.family: theme.ui
-                        font.pixelSize: tabs.televisionMode ? 16 : (tabs.compactLayout ? 12 : 14)
-                        font.weight: Font.DemiBold
-                    }
-
-                    MouseArea {
-                        id: ma
-                        anchors.fill: parent
-                        anchors.topMargin: -touchMetrics.targetInset(parent.height)
-                        anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
-                    }
-
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    onTriggered: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
                 }
             }
 

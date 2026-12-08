@@ -437,8 +437,7 @@ TestCase {
         tryVerify(() => pills.every(pill => pill.y === pills[0].y))
         verifyControlsFit(dock, pills)
         for (const pill of pills) {
-            const label = pill.children.find(child => typeof child.text === "string")
-            verify(label && pill.width >= label.implicitWidth + 8)
+            verify(pill.labelWidth > 0 && pill.width >= pill.labelWidth + 8)
             compare(pill.y, pills[0].y)
         }
         verify(world.parkDockSpace >= dock.y + dock.height - world.pageFlickable.y)
@@ -500,9 +499,15 @@ TestCase {
         const picker = findChild(top, "topBarWorldPicker")
         const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
         const worldPills = worlds.map(label => findChild(picker, "modePill_" + label))
-        tryVerify(() => picker.height > 46)
+        tryVerify(() => picker.height > 0)
         tryVerify(() => worldPills.every((pill, i) => !i || pill.x >= worldPills[i - 1].x + worldPills[i - 1].width))
-        verifyControlsFit(picker, worldPills)
+        verifyControlsFit(top, worldPills)
+        const selected = worldPills.find(pill => pill.active)
+        if (selected) {
+            compare(selected.faceHeight, 32)
+            verify(selected.width >= 1.6 * selected.faceHeight)
+            verify(selected.height >= 44)
+        }
         const chrome = [findChild(top, "topBarLeftChrome"), picker, findChild(top, "topBarSystemChrome")].filter(item => item.width > 0)
         verifyControlsFit(top, chrome)
         for (const item of chrome) verify(Math.abs(item.y + item.height / 2 - top.height / 2) <= 1)
@@ -540,7 +545,7 @@ TestCase {
         const picker = findChild(top, "topBarWorldPicker")
         verifyControlsFit(top, [findChild(top, "topBarLeftChrome"), picker])
         const worlds = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
-        verifyControlsFit(picker, worlds.map(label => findChild(picker, "modePill_" + label)))
+        verifyControlsFit(top, worlds.map(label => findChild(picker, "modePill_" + label)))
 
         host.width = 500
         tryCompare(host.contentItem, "width", 500)

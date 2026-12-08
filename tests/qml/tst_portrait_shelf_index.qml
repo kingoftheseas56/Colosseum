@@ -56,6 +56,14 @@ TestCase {
                 anchors.fill: parent
                 medium: "Biblio"
                 backdrop: host.contentItem
+                tabBarSource: topBarBackOnly ? null : inlineTabs
+                App.WorldTabBar {
+                    id: inlineTabs
+                    visible: !world.topBarBackOnly
+                    backdrop: world.backdrop
+                    tabModel: [{key: "explore", label: "Explore"}, {key: "library", label: "Library"}]
+                    currentTab: "explore"
+                }
                 Column {
                     id: shelves
                     x: index.contentLeft
@@ -154,6 +162,11 @@ TestCase {
         const header = host.world.pageFlickable.shelfIndexHeaderHost
         const trigger = findChild(header, "testShelfIndexPortraitToggle")
         verify(trigger && trigger.visible)
+        if (!data.backOnly) {
+            compare(header.parent, host.world.tabBarSource)
+            verify(header.y >= host.world.tabBarSource.stripHeight)
+            verify(header.y + header.height <= host.world.tabBarSource.height)
+        }
         trigger.forceActiveFocus(Qt.TabFocusReason)
         tryCompare(trigger, "activeFocus", true)
         keyClick(Qt.Key_Return)
@@ -166,6 +179,12 @@ TestCase {
         tryCompare(trigger, "activeFocus", true)
         compare(host.requestedRow, shelves.children[1])
         verify(host.world.pageFlickable.contentY > 0)
+        if (!data.backOnly) {
+            tryCompare(header, "parent", host.world.dockedTabBar)
+            verify(header.y >= host.world.dockedTabBar.stripHeight)
+            verify(header.y + header.height <= host.world.dockedTabBar.height)
+            compare(findChild(header, "testShelfIndexPortraitToggle"), trigger)
+        }
         compare(shelves.width, shelves.parent.width)
 
         keyClick(Qt.Key_Return)

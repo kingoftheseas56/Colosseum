@@ -1,6 +1,4 @@
-// WorldTabBar — TheatreTabBar's glass pill bar, generalized to any tab set (parameterized
-// tabModel). Used by the Tankoban world (Manga|Comics); Theatre keeps TheatreTabBar for now
-// and can migrate to this later. Same glass look/feel: gold active pill, ghost inactive, hover tint.
+// World section tabs, also used by the pinned copy on WorldPage.
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Window
@@ -48,6 +46,8 @@ Item {
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
     readonly property real portraitPillHeight: Math.max(touchMetrics.touchTargetSize,
         (tabs.compact ? 46 : 54) - 2 * tabs.pillInset)
+    readonly property real stripHeight: bar.height + 4
+    property real indexSpace: 0
 
     function syncKeyboardIndex() {
         for (var i = 0; i < tabs.tabModel.length; ++i) {
@@ -91,7 +91,7 @@ Item {
     }
 
     width: parent ? parent.width : 900
-    implicitHeight: bar.height + 4
+    implicitHeight: stripHeight + indexSpace
 
     Theme { id: theme }
 
@@ -110,12 +110,13 @@ Item {
         objectName: "worldTabGlass"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: -tabs.indexSpace / 2
         width: tabs.narrowPortrait ? parent.width
             : Math.min(parent.width, (tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length))
         height: tabs.narrowPortrait ? pillsFlow.implicitHeight + 2 * tabs.pillInset : (tabs.compact ? 46 : 54)
         backdrop: tabs.backdrop
         track: tabs.track
-        radius: tabs.compact ? 15 : 18
+        radius: tabs.narrowPortrait ? height / 2 : (tabs.compact ? 15 : 18)
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
@@ -124,70 +125,40 @@ Item {
         contentBackdrop: tabs.contentBackdrop
         contentTrack: tabs.contentTrack
 
-        Flow {
+        NavigationPillStrip {
             id: pillsFlow
             x: tabs.pillInset
             y: tabs.pillInset
             // Leave the desktop flow extra room so fractional equal widths always stay on one line.
             width: tabs.narrowPortrait ? availableWidth : bar.width
             spacing: tabs.pillSpacing
-            readonly property real availableWidth: bar.width - 2 * tabs.pillInset
-            readonly property real sparePerPill: {
-                let spare = availableWidth - spacing * (tabs.tabModel.length - 1)
-                for (const child of children)
-                    spare -= child.implicitWidth
-                return Math.max(0, Math.floor(spare / Math.max(1, tabs.tabModel.length)))
-            }
+            pillCount: tabs.tabModel.length
+            availableWidth: bar.width - 2 * tabs.pillInset
 
             Repeater {
                 model: tabs.tabModel
-                delegate: Rectangle {
+                delegate: NavigationPill {
                     id: pill
                     required property var modelData
                     required property int index
-                    readonly property bool keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
-                    // Per-tab stable identity for Lanista/harness addressing (additive — a name
-                    // changes no behavior). The stem is the owning world's tabPrefix so two worlds
-                    // that share a key (e.g. "library") can't collide under resolveTarget's DFS
-                    // lookup — a hidden pre-warmed world's pill would otherwise shadow the active
-                    // one (observed: Tankoban's worldTab_library ate Biblio's click 2026-08-06).
-                    objectName: tabs.tabPrefix + "_" + (pill.modelData.automationKey || pill.modelData.key)
-                    readonly property bool activeState: pill.modelData.key === tabs.currentTab
-
-                    implicitWidth: Math.max(48, Math.ceil(pillLabel.implicitWidth) + 8)
+                    objectName: tabs.tabPrefix + "_" + (modelData.automationKey || modelData.key)
+                    label: modelData.label
+                    active: modelData.key === tabs.currentTab
+                    managedFocus: true
+                    keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
+                    shellStyle: tabs.narrowPortrait
+                    minimumWidth: 48
+                    horizontalPadding: 8
+                    roundLabelWidth: true
+                    minimumTouchHeight: touchMetrics.touchTargetSize
+                    labelSize: tabs.compact ? 13 : 14
+                    faceHeight: tabs.narrowPortrait ? 32 : height
+                    faceRadius: tabs.narrowPortrait ? faceHeight / 2 : (tabs.compact ? 11 : 14)
                     width: tabs.narrowPortrait ? implicitWidth + pillsFlow.sparePerPill
                         : (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1))
                           / Math.max(1, tabs.tabModel.length)
                     height: tabs.narrowPortrait ? tabs.portraitPillHeight : bar.height - 2 * tabs.pillInset
-                    radius: tabs.compact ? 11 : 14
-                    color: pill.modelData.key === tabs.currentTab ? theme.gold
-                         : (ma.containsMouse || pill.keyboardFocused) ? theme.edgeSubtle : theme.glassSubtle
-                    border.width: pill.modelData.key === tabs.currentTab ? 0 : 1
-                    border.color: theme.edgeSubtle
-
-                    FocusRing { anchors.fill: parent; radius: pill.radius; shown: pill.keyboardFocused }
-
-                    Text {
-                        id: pillLabel
-                        anchors.centerIn: parent
-                        text: pill.modelData.label
-                        color: pill.modelData.key === tabs.currentTab ? "#17120a" : theme.ink
-                        font.family: theme.ui
-                        font.pixelSize: tabs.compact ? 13 : 14
-                        font.weight: Font.DemiBold
-                    }
-
-                    MouseArea {
-                        id: ma
-                        anchors.fill: parent
-                        anchors.topMargin: -touchMetrics.targetInset(parent.height)
-                        anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
-                    }
-
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    onTriggered: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
                 }
             }
         }

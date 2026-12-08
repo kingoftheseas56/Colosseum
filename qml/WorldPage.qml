@@ -305,7 +305,8 @@ Item {
     // ---- the widget board (scrolls vertically) ----
     Flickable {
         id: page
-        readonly property Item shelfIndexHeaderHost: topbar.shelfIndexHeaderHost
+        readonly property Item shelfIndexHeaderHost: world.tabsHostIndex ? shelfIndexBelowTabs
+            : topbar.shelfIndexHeaderHost
         // Automation identity (Lanista): the production world board is the one vertical
         // scroll owner. World-qualified naming keeps Theatre/Biblio/Tankoban journeys
         // addressable without introducing a second scroller or a presentation shell.
@@ -382,6 +383,10 @@ Item {
     // A world opts in by pointing tabBarSource at its in-flow tab bar.
     property Item tabBarSource: null
     readonly property Item dockedTabBar: tabDock
+    readonly property bool tabsHostIndex: narrowPortrait && !topBarBackOnly
+        && tabBarSource !== null && tabBarSource.indexSpace !== undefined
+    readonly property real indexSpace: tabsHostIndex && shelfIndexBelowTabs.height > 0
+        ? shelfIndexBelowTabs.height + 4 : 0
     property string dockObjectName: medium.length > 0 ? medium.toLowerCase() + "TabDock" : "worldTabDock"
     property string dockTabPrefix: medium.length > 0 ? medium.toLowerCase() + "TabDock" : "worldTabDock"
     // Where the content column starts inside the board when a page puts a rail beside it (the
@@ -402,11 +407,28 @@ Item {
         when: world.tabsDocked && world.tabBarSource !== null
         restoreMode: Binding.RestoreBindingOrValue
     }
+    Binding {
+        target: world.tabBarSource
+        property: "indexSpace"
+        value: world.indexSpace
+        when: world.tabsHostIndex
+    }
+
+    Row {
+        id: shelfIndexBelowTabs
+        objectName: "worldShelfIndexBelowTabs"
+        parent: world.tabsHostIndex ? (world.tabsDocked ? tabDock : world.tabBarSource) : world
+        anchors.right: parent.right
+        y: world.tabsHostIndex ? parent.stripHeight + 4 : 0
+        visible: world.tabsHostIndex
+    }
+
     WorldTabBar {
         id: tabDock
         objectName: world.dockObjectName
         tabPrefix: world.dockTabPrefix
         compact: true
+        indexSpace: world.indexSpace
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: world.narrowPortrait ? world.outerPageMargin
             : world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation

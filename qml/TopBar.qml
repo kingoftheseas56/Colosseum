@@ -50,7 +50,7 @@ Item {
     readonly property bool portraitUtilitiesInPicker: portraitLine
         && Window.window?.portraitPickerUtilities === true
     readonly property int portraitGap: 6
-    readonly property int portraitPillPadding: width < 330 ? 4 : 8
+    readonly property int portraitPillPadding: width < 330 ? 4 : 10
     readonly property real portraitPrimarySpace: portraitBackSpace + pillsRow.coreWidth + 8 + 2 * portraitGap
     readonly property bool indexInPicker: portraitUtilitiesInPicker && shelfIndexHost.width > 0
         && portraitPrimarySpace + shelfIndexHost.width + portraitGap > width
@@ -222,67 +222,24 @@ Item {
         }
     }
 
-    // ---- inline: a library pill (selected when its label == activeMedium).
-    //      Clean centered TEXT — icons return later with proper active/inactive tinting.
-    //      comingSoon → a placeholder mode: muted "SOON" tag, not navigable. ----
-    component Pill: Item {
-        id: pill
-        // Automation identity (Lanista): the pills are plain Items made clickable by a child
-        // MouseArea — the one shape ui-snapshot's superclass walk documents it cannot detect —
-        // so a stable name is what makes mode navigation drivable at all.
+    component PickerPill: NavigationPill {
         objectName: "modePill_" + label
-        property string label
-        property url icon
-        property bool comingSoon: false
-        readonly property bool active: !pill.comingSoon && bar.activeMedium === pill.label
-        readonly property bool hot: pillInput.interactionActive && !pill.comingSoon
-        implicitWidth: bar.portraitLine ? Math.max(44, Math.ceil(pillText.implicitWidth) + bar.portraitPillPadding)
-            : Math.max(bar.androidHost ? inputMetrics.touchTargetSize : 0,
-            pillContent.implicitWidth + (bar.androidHost ? inputMetrics.chromePillPadding
-            : (bar.width < 900 ? 16 : (bar.width < 1100 ? 24 : 34))))
+        inputObjectName: "modePillFocus_" + label
+        active: !comingSoon && bar.activeMedium === label
+        showStatus: !bar.portraitLine
+        roundLabelWidth: bar.portraitLine
+        minimumWidth: bar.portraitLine ? (bar.width < 350 ? 44 : 52)
+            : (bar.androidHost ? inputMetrics.touchTargetSize : 0)
+        horizontalPadding: bar.portraitLine ? bar.portraitPillPadding
+            : (bar.androidHost ? inputMetrics.chromePillPadding
+               : (bar.width < 900 ? 16 : (bar.width < 1100 ? 24 : 34)))
+        minimumTouchHeight: bar.touchTargetSize
         implicitHeight: bar.portraitLine ? Math.max(44, bar.touchTargetSize) : 34
-
-        Rectangle {
-            anchors.fill: parent; radius: 999
-            color: pill.active ? theme.gold : (pill.hot ? theme.glassHi : "transparent")
-            border.width: 1
-            border.color: pill.active ? "transparent" : (pill.hot ? theme.edge : "transparent")
-        }
-        Row {
-            id: pillContent
-            anchors.centerIn: parent
-            spacing: bar.androidHost ? inputMetrics.chromePillContentGap : 6
-            Text {
-                id: pillText
-                text: pill.label
-                color: pill.active ? "#1a1408" : (pillInput.interactionActive && !pill.comingSoon ? theme.ink : theme.inkDim)
-                opacity: pill.comingSoon ? 0.6 : 1.0
-                font.family: theme.ui; font.pixelSize: bar.androidHost ? inputMetrics.chromePillFontSize : 14
-                font.weight: pill.active ? Font.DemiBold : Font.Medium
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Rectangle {   // Original inline "SOON" marker — no world yet
-                visible: pill.comingSoon && !bar.portraitLine
-                anchors.verticalCenter: parent.verticalCenter
-                radius: 4; height: 15; width: soonText.implicitWidth + 10
-                color: Qt.rgba(1,1,1,0.10)
-                Text {
-                    id: soonText; anchors.centerIn: parent; text: "SOON"
-                    color: theme.inkDim; font.family: theme.ui; font.pixelSize: bar.androidHost ? inputMetrics.chromeSoonFontSize : 8; font.letterSpacing: 0.8
-                }
-            }
-        }
-        KeyboardAction {
-            id: pillInput
-            objectName: "modePillFocus_" + pill.label
-            anchors.fill: parent
-            anchors.topMargin: -inputMetrics.targetInset(parent.height)
-            anchors.bottomMargin: -inputMetrics.targetInset(parent.height)
-            enabled: !pill.comingSoon
-            accessibleName: pill.label + (pill.comingSoon ? ", Coming Soon" : "")
-            focusRadius: pill.height / 2
-            onTriggered: bar.mediumSelected(pill.label)
-        }
+        faceHeight: bar.portraitLine ? 32 : height
+        labelSize: bar.androidHost ? inputMetrics.chromePillFontSize : 14
+        statusSize: bar.androidHost ? inputMetrics.chromeSoonFontSize : 8
+        statusSpacing: bar.androidHost ? inputMetrics.chromePillContentGap : 6
+        onTriggered: bar.mediumSelected(label)
     }
 
     // ---- left: "‹ Home" (world only) + clock/date ----
@@ -375,18 +332,18 @@ Item {
         edge: theme.edge
         scrim: 0
         width: pillsRow.implicitWidth + (bar.portraitLine ? 8 : 14)
-        height: bar.portraitLine ? pillsRow.implicitHeight + 6 : 46
-        Row {
+        height: bar.portraitLine ? 42 : 46
+        NavigationPillStrip {
             id: pillsRow
             anchors.verticalCenter: parent.verticalCenter
             x: bar.portraitLine ? 4 : 7
             spacing: bar.portraitLine && bar.width < 330 ? 2 : (bar.androidHost ? inputMetrics.chromePillGap : 4)
             readonly property real coreWidth: tankobanPill.width + biblioPill.width
                 + theatrePill.width + vinylPill.width + 3 * spacing
-            Pill { id: tankobanPill; label: "Tankoban" }
-            Pill { id: biblioPill; label: "Biblio" }
-            Pill { id: theatrePill; label: "Theatre" }
-            Pill {
+            PickerPill { id: tankobanPill; label: "Tankoban" }
+            PickerPill { id: biblioPill; label: "Biblio" }
+            PickerPill { id: theatrePill; label: "Theatre" }
+            PickerPill {
                 id: vinylPill
                 label: "Vinyl"
                 readonly property bool qualificationEnabled: (typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
@@ -399,7 +356,7 @@ Item {
                     objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
                 }
             }
-            Pill {
+            PickerPill {
                 id: feriaPill
                 label: "Feria"
                 visible: !(bar.Window.window && bar.Window.window.phonePreviewActive === true)
