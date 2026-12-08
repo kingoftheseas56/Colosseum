@@ -7,11 +7,16 @@ TestCase {
     name: "HistoryHighlightsStatsPage"
     when: windowShown
 
+    FontLoader { id: displayFont; source: "../../assets/fonts/Fraunces-Regular.ttf" }
+    FontLoader { id: uiFont; source: "../../assets/fonts/selawik/Selawik-Regular.ttf" }
+
     Window {
         id: testWindow
         width: 1280
         height: 720
         visible: true
+        readonly property bool narrowPortrait: width < 600 && height > width
+        readonly property bool androidHost: narrowPortrait
     }
 
     Component { id: pageComponent; Colosseum.HistoryHighlightsStatsPage {} }
@@ -76,6 +81,8 @@ TestCase {
     }
 
     function init() {
+        testWindow.width = 1280
+        testWindow.height = 720
         page = pageComponent.createObject(testWindow, {
             "width": testWindow.width,
             "height": testWindow.height,
@@ -139,5 +146,67 @@ TestCase {
         compare(page.historyModel.length, 1)
         compare(page.highlightModel.length, 1)
         compare(page.statsModel.rows.length, 1)
+    }
+
+    function test_portrait_descriptions_and_month_selector_data() {
+        return [
+            { tag: "390", width: 390, height: 844 },
+            { tag: "413", width: 413, height: 924 }
+        ]
+    }
+
+    function verifyReadingWidth(copy) {
+        const right = copy.mapToItem(page, copy.width, 0).x
+        verify(right <= page.width - page.pageInset + 1)
+        verify(copy.contentWidth <= copy.width + 1 && !copy.truncated)
+    }
+
+    function test_portrait_descriptions_and_month_selector(data) {
+        tryCompare(displayFont, "status", FontLoader.Ready)
+        tryCompare(uiFont, "status", FontLoader.Ready)
+        testWindow.width = data.width
+        testWindow.height = data.height
+        page.width = data.width
+        page.height = data.height
+        testWindow.requestActivate()
+        page.activityStore = activityComponent.createObject(page)
+        const description = findChild(page, "historyStatsPageDescription")
+        tryVerify(() => description.lineCount > 1)
+        verifyReadingWidth(description)
+        const historyDescription = findChild(page, "historySectionDescription")
+        verifyReadingWidth(historyDescription)
+        const highlightsTab = findChild(page, "highlightsSectionTab")
+        verify(highlightsTab.mapToItem(page, 0, 0).y >= description.mapToItem(page, 0, description.height).y)
+        mouseClick(highlightsTab)
+        tryCompare(page, "activeSection", "highlights")
+
+        const copy = findChild(page, "highlightsSectionDescription")
+        const picker = findChild(page, "highlightsMonthFilter")
+        const summary = findChild(page, "highlightsMonthSummary")
+        tryVerify(() => copy.lineCount > 1)
+        verifyReadingWidth(copy)
+        tryVerify(() => picker.mapToItem(page, 0, 0).y > copy.mapToItem(page, 0, copy.height).y)
+        tryVerify(() => summary.mapToItem(page, 0, 0).y > picker.mapToItem(page, 0, picker.height).y)
+        compare(picker.mapToItem(page, 0, 0).x, copy.mapToItem(page, 0, 0).x)
+        verify(summary.height < 390)
+        mouseClick(picker)
+        tryCompare(picker.popup, "visible", true)
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        tryCompare(page, "selectedMonthKey", picker.model[1].value)
+
+        mouseClick(findChild(page, "statsSectionTab"))
+        tryCompare(page, "activeSection", "stats")
+        verifyReadingWidth(findChild(page, "statsSectionDescription"))
+    }
+
+    function test_desktop_month_selector_stays_beside_title() {
+        page.activeSection = "highlights"
+        const copy = findChild(page, "highlightsSectionDescription")
+        const picker = findChild(page, "highlightsMonthFilter")
+        tryVerify(() => picker.mapToItem(page, 0, 0).x > copy.mapToItem(page, 0, 0).x)
+        verify(picker.mapToItem(page, 0, 0).y < copy.mapToItem(page, 0, copy.height).y)
+        compare(copy.lineCount, 1)
+        compare(picker.width, 178)
     }
 }

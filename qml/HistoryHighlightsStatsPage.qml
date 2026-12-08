@@ -106,12 +106,20 @@ Item {
         border.color: Qt.rgba(1, 1, 1, 0.16)
     }
 
+    component SectionDescription: Text {
+        width: parent.width
+        wrapMode: root.narrowPortrait ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
+        color: theme.inkDim
+        font.family: theme.ui
+        font.pixelSize: 12
+    }
+
     component SectionTab: Rectangle {
         id: sectionControl
         required property string section
         required property string label
         property alias action: tabAction
-        width: 132
+        width: root.narrowPortrait ? (parent.width - 2 * parent.spacing) / 3 : 132
         height: 38
         radius: 19
         color: root.activeSection === section
@@ -226,7 +234,7 @@ Item {
         x: root.pageInset
         y: 24
         width: root.width - root.pageInset * 2
-        height: 55
+        height: root.narrowPortrait ? Math.max(55, headerCopy.implicitHeight) : 55
 
         Rectangle {
             id: backButton
@@ -257,20 +265,23 @@ Item {
         }
 
         Column {
+            id: headerCopy
             anchors.left: backButton.right
             anchors.leftMargin: 15
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
             Text {
+                width: parent.width
                 text: "Your Colosseum"
+                wrapMode: root.narrowPortrait ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
                 color: theme.ink
                 font.family: theme.display
                 font.pixelSize: 24
             }
-            Text {
+            SectionDescription {
+                objectName: "historyStatsPageDescription"
                 text: "The moments and measures Colosseum witnessed on this profile."
-                color: theme.inkDim
-                font.family: theme.ui
                 font.pixelSize: 11
             }
         }
@@ -289,13 +300,14 @@ Item {
     FrostPanel {
         id: sectionRail
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 92
-        width: 408
+        y: root.narrowPortrait ? pageHeader.y + pageHeader.height + 13 : 92
+        width: root.narrowPortrait ? Math.min(408, pageHeader.width) : 408
         height: 50
         radius: 25
         color: Qt.rgba(0.08, 0.09, 0.12, 0.76)
         Row {
             anchors.centerIn: parent
+            width: sectionRail.width - 8
             spacing: 2
             SectionTab {
                 id: historyTab
@@ -351,9 +363,11 @@ Item {
                 width: historyScroll.width - root.pageInset * 2
                 spacing: 14
 
-                RowLayout {
+                GridLayout {
                     width: parent.width
-                    spacing: 16
+                    columns: root.narrowPortrait ? 1 : 2
+                    columnSpacing: 16
+                    rowSpacing: 12
                     Column {
                         Layout.fillWidth: true
                         spacing: 4
@@ -363,16 +377,15 @@ Item {
                             font.family: theme.display
                             font.pixelSize: 33
                         }
-                        Text {
+                        SectionDescription {
+                            objectName: "historySectionDescription"
                             text: "Everything watched, read, or listened to in Colosseum appears here."
-                            color: theme.inkDim
-                            font.family: theme.ui
-                            font.pixelSize: 12
                         }
                     }
                     HouseCombo {
                         id: historyWorldFilter
                         objectName: "historyWorldFilter"
+                        Layout.fillWidth: root.narrowPortrait
                         model: [
                             { value: "all", label: "All worlds" },
                             { value: "theatre", label: "Theatre" },
@@ -584,9 +597,11 @@ Item {
                 width: highlightsScroll.width - root.pageInset * 2
                 spacing: 26
 
-                RowLayout {
+                GridLayout {
                     width: parent.width
-                    spacing: 16
+                    columns: root.narrowPortrait ? 1 : 2
+                    columnSpacing: 16
+                    rowSpacing: 12
                     Column {
                         Layout.fillWidth: true
                         spacing: 4
@@ -596,16 +611,15 @@ Item {
                             font.family: theme.display
                             font.pixelSize: 33
                         }
-                        Text {
+                        SectionDescription {
+                            objectName: "highlightsSectionDescription"
                             text: "A portrait of the month, drawn only from activity Colosseum recorded."
-                            color: theme.inkDim
-                            font.family: theme.ui
-                            font.pixelSize: 12
                         }
                     }
                     HouseCombo {
                         id: monthFilter
                         objectName: "highlightsMonthFilter"
+                        Layout.fillWidth: root.narrowPortrait
                         implicitWidth: 178
                         model: root.monthChoices
                         currentIndex: Math.max(0, model.findIndex(function(row) { return row.value === root.selectedMonthKey }))
@@ -623,9 +637,11 @@ Item {
                         Layout.columnSpan: highlightsBody.width >= 920 ? 1 : 1
                         Layout.preferredWidth: highlightsBody.width >= 920 ? highlightsBody.width * 0.34 : highlightsBody.width
                         Layout.fillWidth: highlightsBody.width < 920
-                        Layout.preferredHeight: 390
+                        Layout.preferredHeight: root.narrowPortrait ? portraitSummary.implicitHeight : 390
 
                         Column {
+                            id: portraitSummary
+                            objectName: "highlightsMonthSummary"
                             anchors.fill: parent
                             spacing: 6
                             Text {
@@ -694,8 +710,10 @@ Item {
 
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(390, highlightGrid.implicitHeight + 52)
+                        Layout.preferredHeight: root.narrowPortrait ? highlightsCollection.implicitHeight
+                                                                  : Math.max(390, highlightGrid.implicitHeight + 52)
                         Column {
+                            id: highlightsCollection
                             anchors.fill: parent
                             spacing: 16
                             RowLayout {
@@ -703,6 +721,7 @@ Item {
                                 Text {
                                     Layout.fillWidth: true
                                     text: HistoryModel.monthLabel(root.selectedMonthKey) + " highlights"
+                                    wrapMode: root.narrowPortrait ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
                                     color: theme.ink
                                     font.family: theme.display
                                     font.pixelSize: 22
@@ -789,11 +808,10 @@ Item {
                                     font.family: theme.display
                                     font.pixelSize: 24
                                 }
-                                Text {
+                                SectionDescription {
                                     anchors.horizontalCenter: parent.horizontalCenter
+                                    horizontalAlignment: Text.AlignHCenter
                                     text: "There is no Colosseum activity for this month."
-                                    color: theme.inkDim
-                                    font.family: theme.ui
                                     font.pixelSize: 11
                                 }
                             }
@@ -835,11 +853,9 @@ Item {
                             font.family: theme.display
                             font.pixelSize: 33
                         }
-                        Text {
+                        SectionDescription {
+                            objectName: "statsSectionDescription"
                             text: "Lifetime activity recorded on this profile."
-                            color: theme.inkDim
-                            font.family: theme.ui
-                            font.pixelSize: 12
                         }
                     }
                     HouseCombo {
