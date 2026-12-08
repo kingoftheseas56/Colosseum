@@ -126,23 +126,7 @@ jobs:
           # Reuse the shipped target's tracker source list, excluding entries
           # that the pinned account test already includes.
           native = (checkout / 'native/CMakeLists.txt').read_text()
-          tracker_sources = list(dict.fromkeys(re.findall(r'^    (trackers/[^\s]+\.(?:cpp|h))
-          PY
-          cmake -S "$RUNNER_TEMP/adoption-project" -B "$RUNNER_TEMP/adoption-build" -G Ninja \
-            -DCOLOSSEUM_REPO="$GITHUB_WORKSPACE" -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" 2>&1 | tee account-evidence/configure.log
-          cmake --build "$RUNNER_TEMP/adoption-build" --target tst_account_adoption --parallel 2 \
-            2>&1 | tee account-evidence/build.log
-          ctest --test-dir "$RUNNER_TEMP/adoption-build" -V --output-on-failure --no-tests=error \
-            -R '^colosseum.qttest.account_adoption$' 2>&1 | tee account-evidence/test.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Colosseum-1.6.3-linux-account-adoption-evidence
-          path: account-evidence/
-          if-no-files-found: warn
-          retention-days: 14
-, native, re.M)))
+          tracker_sources = list(dict.fromkeys(re.findall(r'^    (trackers/[^\s]+\.(?:cpp|h))$', native, re.M)))
           assert 'trackers/TrackerScrobbleRuntime.cpp' in tracker_sources
           more = ''.join('    "${COLOSSEUM_NATIVE_DIR}/' + entry + '"\n'
                          for entry in tracker_sources if entry not in target)
