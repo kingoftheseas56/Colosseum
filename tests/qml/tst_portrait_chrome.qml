@@ -11,6 +11,7 @@ TestCase {
         id: host
         visible: true
         property bool androidHost: true
+        readonly property bool portraitPickerUtilities: narrowPortrait
         property bool feriaComingSoon: false
         property bool immersiveSurfaceOpen: false
         readonly property alias desktopPresentation: policy.desktopPresentation
@@ -111,61 +112,39 @@ TestCase {
             return
         }
 
-        verify(picker.x + picker.width < chrome.x, "picker must end before the system icons")
-        const rail = row.parent.parent
-        verify(rail instanceof Flickable && rail.clip && rail.interactive)
-        verify(rail.contentWidth > rail.width)
-        const feria = findChild(picker, "modePill_Feria")
-        verify(feria.mapToItem(rail, 0, 0).x >= rail.width, "last pill starts offscreen")
-        let selected = ""
-        let updates = 0
-        bar.mediumSelected.connect(medium => selected = medium)
-        bar.updateClicked.connect(() => ++updates)
-
-        // Scroll over the pill hit targets, then tap the actual final pill in the viewport.
-        const touch = touchEvent(rail)
-        const x = Math.floor(rail.width - 12), y = 23
-        for (let repeat = 0; repeat < 12 && !rail.atXEnd; ++repeat) {
-            touch.press(0, rail, x, y).commit()
-            for (let i = 1; i <= 4; ++i) {
-                wait(20)
-                touch.move(0, rail, Math.round(x - i * (x - 6) / 4), y).commit()
-            }
-            touch.release(0, rail, 6, y).commit()
-            tryCompare(rail, "moving", false)
+        verify(!(row.parent instanceof Flickable))
+        const labels = ["Tankoban", "Biblio", "Theatre", "Vinyl", "Feria"]
+        const pills = labels.map(label => findChild(picker, "modePill_" + label))
+        for (const pill of pills) {
+            verify(pill.visible, pill.objectName)
+            compare(pill.y, pills[0].y)
+            const x = pill.mapToItem(bar, 0, 0).x
+            verify(x >= 0 && x + pill.width <= bar.width, pill.objectName)
+            verify(pill.height >= 44, pill.objectName)
+            compare(pill.faceHeight, 32, pill.objectName)
         }
-        verify(rail.atXEnd, `after swiping: x = ${rail.contentX}, width = ${rail.width}, content = ${rail.contentWidth}, selected = ${selected}`)
-        compare(selected, "", "a swipe must not activate a pill")
-        const center = feria.mapToItem(rail, feria.width / 2, feria.height / 2)
-        verify(center.x > 0 && center.x < rail.width)
-        touch.press(0, rail, center.x, center.y).commit()
-        touch.release(0, rail, center.x, center.y).commit()
-        compare(selected, "Feria")
-        compare(updates, 0)
+        verify(picker.x >= left.x + left.width)
+        verify(!chrome.width || picker.x + picker.width <= chrome.x)
+
+        let selected = ""
+        bar.mediumSelected.connect(medium => selected = medium)
+        const vinyl = pills[3]
+        // The standalone runner has no native Vinyl service.
+        vinyl.comingSoon = false
+        const touch = touchEvent(vinyl)
+        const x = Math.floor(vinyl.width / 2)
+        // Tap inside the full target, above the visible 32-pixel capsule.
+        touch.press(0, vinyl, x, 2).commit()
+        touch.release(0, vinyl, x, 2).commit()
+        compare(selected, "Vinyl")
 
         host.requestActivate()
         tryCompare(host, "active", true)
-        // The standalone runner has no native Vinyl service. Enable the existing
-        // pill in this fixture to check the same touch target that ships on Android.
-        const vinyl = findChild(picker, "modePill_Vinyl")
-        vinyl.comingSoon = false
-        const vinylInput = findChild(vinyl, "modePillFocus_Vinyl")
-        vinylInput.forceActiveFocus(Qt.TabFocusReason)
-        tryCompare(vinylInput, "activeFocus", true)
-        const vinylCenter = vinyl.mapToItem(rail, vinyl.width / 2, vinyl.height / 2)
-        verify(vinylCenter.x > 0 && vinylCenter.x < rail.width)
-        touch.press(0, rail, vinylCenter.x, vinylCenter.y).commit()
-        touch.release(0, rail, vinylCenter.x, vinylCenter.y).commit()
-        compare(selected, "Vinyl")
-        compare(updates, 0)
-
         const first = findChild(picker, "modePillFocus_Tankoban")
         first.forceActiveFocus(Qt.TabFocusReason)
         tryCompare(first, "activeFocus", true)
-        tryVerify(() => {
-            const x = first.mapToItem(rail, first.width / 2, 0).x
-            return x > 0 && x < rail.width
-        }, 1000, "keyboard focus brings the first pill back into the viewport")
+        keyClick(Qt.Key_Return)
+        compare(selected, "Tankoban")
     }
 
     function test_last_button_clears_dock_data() { return viewports() }
