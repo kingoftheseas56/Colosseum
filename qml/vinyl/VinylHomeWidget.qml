@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 import ".."
 
 Glass {
@@ -20,6 +21,8 @@ Glass {
     readonly property bool cued: visible && inViewport
         && (loadingPresentation ? cueRequested : action.hovered || action.activeFocus)
     readonly property bool moving: cued && !reducedMotion
+    readonly property bool portraitHome: compactPresentation && !loadingPresentation
+        && root.Window.window?.narrowPortrait === true
     readonly property real layoutBlend: Math.max(0, Math.min(1, (width - 560) / 620))
     readonly property real layoutScale: Math.min(1, width / 560)
     readonly property var sleeves: [
@@ -53,7 +56,8 @@ Glass {
     onVisibleChanged: requestArtwork()
     Component.onCompleted: requestArtwork()
 
-    implicitHeight: compactPresentation ? dimension(305, 350) : dimension(340, 400)
+    implicitHeight: portraitHome ? deck.y + deck.height + dimension(38, 22)
+        : compactPresentation ? dimension(305, 350) : dimension(340, 400)
 
     Theme { id: theme }
 
@@ -74,7 +78,10 @@ Glass {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.compactPresentation ? root.dimension(80, 84) : root.dimension(92, 105)
         width: root.dimension(524, 934)
-        height: root.dimension(187, 244)
+        height: root.portraitHome
+            ? Math.max(root.dimension(187, 244), caption.y + caption.implicitHeight
+                + frontLip.height + frontLip.anchors.bottomMargin + 4)
+            : root.dimension(187, 244)
 
         RectangularShadow {
             anchors.fill: parent
@@ -113,6 +120,8 @@ Glass {
             }
         }
         Rectangle {
+            id: frontLip
+            objectName: "vinylHomeDeckFrontLip"
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -206,6 +215,8 @@ Glass {
         }
 
         Column {
+            id: caption
+            objectName: "vinylHomeAlbumCaption"
             x: root.dimension(376, 683) - width / 2
             y: root.dimension(143, 207)
             width: 220 * root.layoutScale
@@ -213,21 +224,25 @@ Glass {
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
+                wrapMode: root.portraitHome ? Text.Wrap : Text.NoWrap
+                elide: root.portraitHome ? Text.ElideNone : Text.ElideRight
                 text: "In Rainbows"
                 color: theme.ink
                 font.family: theme.ui
                 font.weight: Font.DemiBold
-                font.pixelSize: Math.max(10, theme.fontSize(13) * root.layoutScale)
+                font.pixelSize: root.portraitHome ? theme.fontSize(13)
+                    : Math.max(10, theme.fontSize(13) * root.layoutScale)
             }
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
+                wrapMode: root.portraitHome ? Text.Wrap : Text.NoWrap
+                elide: root.portraitHome ? Text.ElideNone : Text.ElideRight
                 text: "Radiohead"
                 color: theme.inkDim
                 font.family: theme.ui
-                font.pixelSize: Math.max(9, theme.fontSize(11) * root.layoutScale)
+                font.pixelSize: root.portraitHome ? theme.fontSize(11)
+                    : Math.max(9, theme.fontSize(11) * root.layoutScale)
             }
         }
     }

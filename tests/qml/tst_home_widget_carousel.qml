@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtTest
 import "../../qml" as UI
 import "../../qml/BiblioApi.js" as BiblioApi
@@ -34,6 +35,36 @@ Item {
             width: 1180
             height: 860
             reducedMotion: true
+        }
+    }
+
+    Component {
+        id: vinylCarouselWindow
+
+        Window {
+            id: host
+            required property real gutter
+            required property bool androidHost
+            readonly property alias narrowPortrait: layout.narrowPortrait
+            property alias carousel: vinylCarousel
+
+            UI.AdaptiveLayout {
+                id: layout
+                androidHost: host.androidHost
+                viewportWidth: host.width
+                viewportHeight: host.height
+            }
+
+            UI.HomeWidgetCarousel {
+                id: vinylCarousel
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width - 2 * host.gutter
+                backdrop: null
+                vinylEnabled: true
+                currentIndex: 3
+                reducedMotion: true
+                inViewport: false
+            }
         }
     }
 
@@ -304,6 +335,47 @@ Item {
             carousel.vinylEnabled = false
             widget(0, "homeWidgetTankoban")
             compare(pageControl(3), null)
+        }
+
+        function test_vinyl_caption_has_room_in_portrait_data() {
+            return [
+                {tag: "390", width: 390, height: 844, gutter: 14, phone: true, portrait: true},
+                {tag: "413", width: 413, height: 924, gutter: 14, phone: true, portrait: true},
+                {tag: "landscape", width: 844, height: 390, gutter: 54, phone: true, portrait: false},
+                {tag: "desktop", width: 1280, height: 720, gutter: 54, phone: false, portrait: false}
+            ]
+        }
+
+        function test_vinyl_caption_has_room_in_portrait(data) {
+            const host = createTemporaryObject(vinylCarouselWindow, test, {
+                width: data.width, height: data.height, gutter: data.gutter, androidHost: data.phone
+            })
+            verify(host)
+            host.show()
+            const vinylScene = findChild(host.carousel, "homeWidgetScene")
+            tryCompare(vinylScene, "status", Loader.Ready)
+            const vinyl = vinylScene.item
+            const deck = findChild(vinyl, "vinylHomeDeck")
+            const caption = findChild(vinyl, "vinylHomeAlbumCaption")
+            const lip = findChild(vinyl, "vinylHomeDeckFrontLip")
+            verify(deck && caption && lip)
+            compare(vinyl.width, data.width - 2 * data.gutter)
+            compare(vinyl.portraitHome, data.portrait)
+            if (!data.portrait) {
+                compare(vinyl.height, vinyl.dimension(305, 350))
+                compare(deck.height, vinyl.dimension(187, 244))
+                return
+            }
+            compare(caption.children[0].font.pixelSize, 13)
+            compare(caption.children[1].font.pixelSize, 11)
+            verify(caption.y + caption.height + 4 <= lip.y + 0.5)
+            verify(deck.y + deck.height <= vinyl.height)
+            const action = findChild(vinyl, "vinylHomeOpenAction")
+            worldSpy.target = host.carousel
+            worldSpy.clear()
+            mouseClick(action)
+            tryCompare(worldSpy, "count", 1)
+            compare(Array.from(worldSpy.signalArguments[0]), ["Vinyl", ""])
         }
 
         function test_live_widget_actions_are_forwarded() {
