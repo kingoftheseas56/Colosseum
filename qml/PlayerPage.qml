@@ -7013,8 +7013,7 @@ Item {
                 Row {
                     id: playerRightControlCluster
                     objectName: "playerRightControlCluster"
-                    anchors.right: root.portraitPlayer ? undefined : parent.right
-                    anchors.horizontalCenter: root.portraitPlayer ? parent.horizontalCenter : undefined
+                    x: root.portraitPlayer ? (parent.width - width) / 2 : parent.width - width
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
 
