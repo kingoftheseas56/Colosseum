@@ -1,6 +1,7 @@
 // Vault — local storage, continue shelves, and a virtualized media library.
 // Backend ownership, navigation, identity, and launch signals stay in their existing services.
 import QtQuick
+import QtQuick.Window
 import QtQuick.Effects
 import QtQuick.Controls
 import QtCore
@@ -1670,6 +1671,7 @@ Item {
             Row {
                 id: headerWindowControls
                 objectName: "vaultHeaderWindowControls"
+                visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
                 anchors.right: parent.right; anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 height: 44

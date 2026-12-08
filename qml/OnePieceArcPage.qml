@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import "UniverseContentApi.js" as UniverseContent
 import "UniverseExtApi.js" as UniverseApi
 import "OnePieceEastBlueAtlasData.js" as EastBlueAtlasData
@@ -184,7 +185,7 @@ Item {
     }
 
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 40
         anchors.right: parent.right
         anchors.rightMargin: theme.margin

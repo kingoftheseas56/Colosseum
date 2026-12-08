@@ -3,6 +3,7 @@
 // the BAKED MyAnimeList dump via MalCatalog.topManga() — offline, never a live
 // Jikan call, ranked by weighted score with a vote floor (~1,254 titles).
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 
 Item {
@@ -483,7 +484,7 @@ Item {
             onTriggered: root.backRequested()
         }
         Row {
-            visible: Qt.platform.os !== "android"
+            visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
             anchors.right: parent.right
             anchors.rightMargin: 25
             anchors.verticalCenter: parent.verticalCenter

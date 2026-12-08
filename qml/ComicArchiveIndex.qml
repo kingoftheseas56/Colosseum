@@ -9,6 +9,7 @@
 // board — the curated-genre concept lives only in git history / option B now.)
 
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "ComicsApi.js" as Api
 
@@ -81,7 +82,7 @@ Item {
 
     // ---- window controls (minimize / power) ----
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20

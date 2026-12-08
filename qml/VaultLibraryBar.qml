@@ -1,5 +1,6 @@
 // Existing Vault world-bar geometry and controls, with content-aware frosting.
 import QtQuick
+import QtQuick.Window
 Item {
     id: root
     property Item backdrop: null
@@ -41,6 +42,7 @@ Item {
         }
         Row {
             id: headerWindowControls; objectName: "vaultHeaderWindowControls"; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; height: 44
+            visible: !root.androidHost && Window.window?.androidHost !== true
             VaultAction {
                 id: minimizeButton; objectName: "vaultHeaderMinimize"; width: 44; height: 44; quiet: true; accessibleName: "Minimize"
                 Image { anchors.centerIn: parent; width: 20; height: 20; source: "../assets/icons/minimize.svg"; opacity: minimizeButton.keyboardAction.interactionActive ? 1 : 0.8 }

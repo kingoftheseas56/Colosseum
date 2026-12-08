@@ -7,6 +7,7 @@
 // server stops returning a full page (hasMore = items.length >= 100).
 
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "LocgApi.js" as Locg
 
@@ -123,7 +124,7 @@ Item {
     }
 
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20

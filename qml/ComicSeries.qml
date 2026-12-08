@@ -10,6 +10,7 @@
 // series-level hero only. Same glass-over-wallpaper language as MangaSeries.
 
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "ComicsApi.js" as Api
 import "ComicResolve.js" as Resolve
@@ -485,7 +486,7 @@ Item {
 
     // ---- window controls (minimize / power) ----
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20

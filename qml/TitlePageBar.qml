@@ -11,6 +11,7 @@ pragma ComponentBehavior: Bound
 // The bar is transparent over a hero and turns solid once the page scrolls (`solid`).
 // It only emits intent; the host page (and Main.qml above it) decides what happens.
 import QtQuick
+import QtQuick.Window
 
 Item {
     id: bar
@@ -23,6 +24,8 @@ Item {
     property bool solid: false                // true once the page has scrolled under the bar
     property bool searchVisible: false
     property bool inlineWindowControls: false
+    readonly property bool desktopWindowControls: Qt.platform.os !== "android"
+        && bar.Window.window?.androidHost !== true
     readonly property bool menuOpen: systemMenu.visible
     readonly property Item backItem: backAction
     // Optional page-specific actions belong next to, not in, the app system menu.
@@ -38,7 +41,7 @@ Item {
     height: 76
 
     function openMenu() {
-        if (bar.inlineWindowControls)
+        if (!bar.desktopWindowControls || bar.inlineWindowControls)
             return
         bar.quitArmed = false
         systemMenu.visible = true
@@ -54,6 +57,7 @@ Item {
             Qt.callLater(function() { menuButtonAction.forceActiveFocus(Qt.PopupFocusReason) })
     }
     property bool quitArmed: false
+    onDesktopWindowControlsChanged: if (!desktopWindowControls) closeMenu(false)
 
     Theme { id: theme }
 
@@ -159,7 +163,7 @@ Item {
             }
         }
         Item {
-            visible: !bar.inlineWindowControls
+            visible: bar.desktopWindowControls && !bar.inlineWindowControls
             width: 40; height: 40
             Rectangle { anchors.fill: parent; radius: 20
                         color: (menuButtonAction.interactionActive || bar.menuOpen) ? Qt.rgba(1, 1, 1, 0.12) : "transparent" }
@@ -182,7 +186,7 @@ Item {
             }
         }
         Loader {
-            active: bar.inlineWindowControls && Qt.platform.os !== "android"
+            active: bar.desktopWindowControls && bar.inlineWindowControls
             visible: active
             anchors.verticalCenter: parent.verticalCenter
             sourceComponent: HouseWindowControls {

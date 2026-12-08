@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Layouts
 import "WallpaperApi.js" as WallpaperApi
@@ -103,7 +104,7 @@ Item {
     // Window chrome cluster — minimize · fullscreen-toggle · power. Top-right, over the
     // empty preview area (the search panel is on the left), matching every other page.
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 50
         anchors.right: parent.right
         anchors.rightMargin: 40

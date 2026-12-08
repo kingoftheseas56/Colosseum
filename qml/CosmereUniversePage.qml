@@ -2,6 +2,7 @@
 // entry portals, then the connected planetary systems. Curated strings may label the map,
 // but an action only becomes live when CosmereApi has resolved a full Biblio book object.
 import QtQuick
+import QtQuick.Window
 import "UniverseContentApi.js" as UniverseContent
 import QtQuick.Controls
 import "CosmereApi.js" as Cosmere
@@ -374,7 +375,7 @@ Item {
     ChromeScrim { z: 16 }
     BackAction { x: theme.margin; y: 28; z: 20; onTriggered: root.backRequested() }
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20
@@ -389,7 +390,7 @@ Item {
         }
         Item {
             width: 22; height: 22
-            visible: Qt.platform.os !== "android"
+            visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
             Image {
                 anchors.fill: parent
                 source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed)

@@ -5,6 +5,7 @@
 // libCalendar slices (CalendarApi). Watched episodes never chip; silenced series
 // (notify off) appear nowhere. QML paints; CalendarApi decides.
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "CalendarApi.js" as Cal
 
@@ -438,6 +439,7 @@ Item {
     Row {
         anchors.right: parent.right; anchors.top: parent.top
         anchors.rightMargin: 25; anchors.topMargin: 18
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         spacing: 18
         Item {
             width: 17; height: 17

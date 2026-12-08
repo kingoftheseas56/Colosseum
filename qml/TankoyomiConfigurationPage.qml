@@ -3,6 +3,7 @@
 // the bridge methods. No provider names or quality claims are copied from the visual oracle.
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import "WallpaperApi.js" as Wallpapers
 
 Item {
@@ -679,11 +680,11 @@ Item {
         spacing: 22
         Text { text: "⌕"; color: searchInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
                KeyboardAction { id: searchInput; anchors.fill: parent; accessibleName: "Search"; focusRadius: 5; onTriggered: root.searchClicked() } }
-        Text { visible: Qt.platform.os !== "android"; text: "—"; color: minInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
+        Text { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; text: "—"; color: minInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
                KeyboardAction { id: minInput; anchors.fill: parent; accessibleName: "Minimize"; focusRadius: 5; onTriggered: root.minimizeRequested() } }
-        Text { visible: Qt.platform.os !== "android"; text: "⛶"; color: fullInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
+        Text { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; text: "⛶"; color: fullInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
                KeyboardAction { id: fullInput; anchors.fill: parent; accessibleName: "Toggle fullscreen"; focusRadius: 5; onTriggered: root.fullscreenRequested() } }
-        Text { visible: Qt.platform.os !== "android"; text: "⏻"; color: powerInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
+        Text { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; text: "⏻"; color: powerInput.interactionActive ? theme.ink : theme.inkDim; font.pixelSize: 17
                KeyboardAction { id: powerInput; anchors.fill: parent; accessibleName: "Close Colosseum"; focusRadius: 5; onTriggered: root.closeRequested() } }
     }
     BackAction { objectName: "tankoyomiConfigurationBack"; variant: "capsule"; tip: "Back to Extensions"

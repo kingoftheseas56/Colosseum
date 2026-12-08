@@ -3,6 +3,7 @@
 // Brotherhood/agents/colosseum-universe-saga-organised-mock.html, measured at 1280x720.
 // Spec: docs/superpowers/specs/2026-10-04-colosseum-saga-universe-template-design.md.
 import QtQuick
+import QtQuick.Window
 import "UniverseContentApi.js" as UniverseContent
 import "UniverseAudio.js" as UniverseAudio
 import QtQuick.Controls
@@ -1225,7 +1226,7 @@ Item {
         onTriggered: root.backRequested()
     }
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20

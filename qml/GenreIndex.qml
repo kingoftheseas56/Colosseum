@@ -6,6 +6,7 @@
 //
 // PROTOTYPE harness:  native\build-msvc\colosseum.exe qml\_indexcheck.qml
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "GenreIndexApi.js" as Api
 import "WallpaperApi.js" as Wallpapers
@@ -257,7 +258,7 @@ Item {
                         onClicked: root.searchClicked()
                     }
                     KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Search"; focusRadius: 4; onTriggered: root.searchClicked() } }
-            Image { visible: Qt.platform.os !== "android"; source: "../assets/icons/minimize.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; source: "../assets/icons/minimize.svg"; width: 17; height: 17; opacity: 0.7
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
@@ -265,7 +266,7 @@ Item {
                         onClicked: root.minimizeRequested()
                     }
                     KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Minimize"; focusRadius: 4; onTriggered: root.minimizeRequested() } }
-            Image { visible: Qt.platform.os !== "android"; source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed) ? "../assets/icons/fullscreen.svg" : "../assets/icons/fullscreen-exit.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed) ? "../assets/icons/fullscreen.svg" : "../assets/icons/fullscreen-exit.svg"; width: 17; height: 17; opacity: 0.7
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
@@ -273,7 +274,7 @@ Item {
                         onClicked: root.fullscreenRequested()
                     }
                     KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Toggle fullscreen"; focusRadius: 4; onTriggered: root.fullscreenRequested() } }
-            Image { visible: Qt.platform.os !== "android"; source: "../assets/icons/power.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; source: "../assets/icons/power.svg"; width: 17; height: 17; opacity: 0.7
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true

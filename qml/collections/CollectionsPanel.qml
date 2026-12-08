@@ -214,7 +214,7 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: 26
         y: 20
         z: 10
-        visible: panel.showing && Qt.platform.os !== "android"
+        controlsAllowed: panel.showing
         onMinimizeRequested: panel.minimizeRequested()
         onFullscreenRequested: panel.fullscreenRequested()
         onQuitRequested: panel.quitRequested()

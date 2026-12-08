@@ -7,6 +7,7 @@
 // say so honestly and route to their world.
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Dialogs
 import "WallpaperApi.js" as Wallpapers
@@ -26,6 +27,7 @@ Item {
     // Android: no window buttons; under 840 wide the header gives way to the fixed back button
     // and the two metrics lines stay inside the page.
     readonly property bool onAndroid: Qt.platform.os === "android"
+    readonly property bool desktopWindowControls: !onAndroid && Window.window?.androidHost !== true
     readonly property bool phoneNarrow: onAndroid && width < 840
     signal backRequested()
     signal minimizeRequested()
@@ -2512,13 +2514,13 @@ Item {
             Image { source: "../assets/icons/search.svg"; width: 17; height: 17; opacity: 0.7
                     KeyboardAction { anchors.fill: parent; accessibleName: "Search"; focusRadius: 5
                         onTriggered: root.searchClicked() } }
-            Image { visible: !root.onAndroid; source: "../assets/icons/minimize.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: root.desktopWindowControls; source: "../assets/icons/minimize.svg"; width: 17; height: 17; opacity: 0.7
                     KeyboardAction { anchors.fill: parent; accessibleName: "Minimize"; focusRadius: 5
                         onTriggered: root.minimizeRequested() } }
-            Image { visible: !root.onAndroid; source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed) ? "../assets/icons/fullscreen.svg" : "../assets/icons/fullscreen-exit.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: root.desktopWindowControls; source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed) ? "../assets/icons/fullscreen.svg" : "../assets/icons/fullscreen-exit.svg"; width: 17; height: 17; opacity: 0.7
                     KeyboardAction { anchors.fill: parent; accessibleName: "Toggle fullscreen"; focusRadius: 5
                         onTriggered: root.fullscreenRequested() } }
-            Image { visible: !root.onAndroid; source: "../assets/icons/power.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: root.desktopWindowControls; source: "../assets/icons/power.svg"; width: 17; height: 17; opacity: 0.7
                     KeyboardAction { anchors.fill: parent; accessibleName: "Close Colosseum"; focusRadius: 5
                         onTriggered: root.closeRequested() } }
         }

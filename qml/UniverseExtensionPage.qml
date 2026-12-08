@@ -11,6 +11,7 @@
 // progress matching and is its own task. An empty faked Continue would be a lie.
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "UniverseExtApi.js" as UniverseApi
 
@@ -326,7 +327,7 @@ Item {
         onTriggered: root.backRequested()
     }
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20

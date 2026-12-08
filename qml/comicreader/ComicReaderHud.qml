@@ -27,6 +27,7 @@
 // semantic-icon-audit law). The counter and the command names are text LABELS, not glyph chips.
 
 import QtQuick
+import QtQuick.Window
 import "../"   // Theme (lives in qml/, the parent of qml/comicreader/)
 
 Item {
@@ -387,7 +388,7 @@ Item {
 
             Row {
                 id: verbs
-                visible: Qt.platform.os !== "android"
+                visible: Qt.platform.os !== "android" && hud.Window.window?.androidHost !== true
                 anchors.right: parent.right
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter

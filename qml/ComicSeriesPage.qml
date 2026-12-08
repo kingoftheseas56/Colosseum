@@ -15,6 +15,7 @@
 // crossing advances toward index 0 (so finishing #1 goes to #2).
 
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "ExtensionsCatalog.js" as ExtensionCatalog
 import "EssentialInstall.js" as EssentialInstall
@@ -225,7 +226,7 @@ Item {
 
     // ---- window controls (minimize / power) ----
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20

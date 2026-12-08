@@ -7,6 +7,7 @@
 // Tiles are the SAME ContinueTile (circle resumes, tile opens detail, hover ✕ forgets);
 // chip logic is pure ContinueSeeAll.js (headless-tested).
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "ContinueSeeAll.js" as SeeAll
 import "WallpaperApi.js" as Wallpapers
@@ -284,7 +285,7 @@ Item {
     // window chrome (fullscreen rule removed 2026-07-20): the canonical
     // minimize · fullscreen-toggle · power cluster every page carries.
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right
         anchors.rightMargin: theme.margin

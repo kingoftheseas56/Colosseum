@@ -15,7 +15,7 @@
 // Opened from a Top-10 manga tile.
 
 import QtQuick
-
+import QtQuick.Window
 Item {
     id: page
     objectName: "mangaSeriesPage"
@@ -1253,7 +1253,7 @@ Item {
     // ---- window controls (minimize / power) — the SAME icons as the home/world top bar ----
     Row {
         z: 30
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20
         Item {

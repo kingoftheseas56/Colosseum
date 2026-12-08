@@ -9,6 +9,7 @@
 //
 // [Agent 2 (Claude), biblio]
 import QtQuick
+import QtQuick.Window
 
 ReaderOverlay {
     id: root
@@ -48,6 +49,7 @@ ReaderOverlay {
     // do not fit beside 44px targets at 412 and are dropped from the bar (Contents still lists
     // chapters). The window verbs never show on Android: Close is the same goBack as Back.
     readonly property bool onAndroid: Qt.platform.os === "android"
+    readonly property bool desktopWindowControls: !onAndroid && root.Window.window?.androidHost !== true
     // Under 600 is a phone. A portrait tablet (the Nokia T20 is 686 wide) keeps the full bar.
     readonly property bool compact: onAndroid && width < 600
     // Any Android width under 840 puts the title left of the actions. Centred, the title must
@@ -208,9 +210,9 @@ ReaderOverlay {
             label: "Bookmark"; source: Qt.resolvedUrl("../../assets/icons/reader2/bookmark.svg"); onClicked: root.bookmarkRequested() }
         // minimize (window verb, comic-reader chrome parity 2026-07-18): park the book as a
         // taskbar tile instead of closing it. Back = close; this = keep the session warm.
-        IconButton { anchors.verticalCenter: parent.verticalCenter; visible: !root.onAndroid
+        IconButton { anchors.verticalCenter: parent.verticalCenter; visible: root.desktopWindowControls
             label: "Minimize"; source: Qt.resolvedUrl("../../assets/icons/reader2/minimize.svg"); onClicked: root.minimizeRequested() }
-        IconButton { anchors.verticalCenter: parent.verticalCenter; visible: !root.onAndroid
+        IconButton { anchors.verticalCenter: parent.verticalCenter; visible: root.desktopWindowControls
             label: root.shellWindowed ? "Enter fullscreen" : "Exit fullscreen"
             source: Qt.resolvedUrl(root.shellWindowed
                 ? "../../assets/icons/reader2/fullscreen.svg"
@@ -218,7 +220,7 @@ ReaderOverlay {
             onClicked: root.fullscreenRequested() }
         // close (window verb, player-parity — the X ends the session; Back does the same
         // from the keyboard side. Rightmost, matching the player/comic chrome order.)
-        IconButton { anchors.verticalCenter: parent.verticalCenter; visible: !root.onAndroid
+        IconButton { anchors.verticalCenter: parent.verticalCenter; visible: root.desktopWindowControls
             label: "Close"; source: Qt.resolvedUrl("../../assets/icons/reader2/close.svg"); onClicked: root.closeRequested() }
     }
 }

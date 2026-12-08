@@ -7,6 +7,7 @@
 // Signature: the genre is its OWN art — its top covers wash behind the title (GenreMosaic doctrine),
 // and the rank ordinal encodes the by-readers popularity sort (real info, not decoration).
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls as Controls
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
@@ -483,7 +484,7 @@ Item {
                         onClicked: root.suppliedResults ? root.focusFilter() : root.searchClicked()
                     }
                     KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: qsTr("Search"); onTriggered: root.suppliedResults ? root.focusFilter() : root.searchClicked() } }
-            Image { visible: Qt.platform.os !== "android"; source: "../assets/icons/minimize.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; source: "../assets/icons/minimize.svg"; width: 17; height: 17; opacity: 0.7
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
@@ -491,7 +492,7 @@ Item {
                         onClicked: root.minimizeRequested()
                     }
                     KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Minimize"; onTriggered: root.minimizeRequested() } }
-            Image { visible: Qt.platform.os !== "android"; source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed) ? "../assets/icons/fullscreen.svg" : "../assets/icons/fullscreen-exit.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; source: (typeof WindowMode !== "undefined" && WindowMode.shellWindowed) ? "../assets/icons/fullscreen.svg" : "../assets/icons/fullscreen-exit.svg"; width: 17; height: 17; opacity: 0.7
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
@@ -499,7 +500,7 @@ Item {
                         onClicked: root.fullscreenRequested()
                     }
                     KeyboardAction { anchors.fill: parent; pointerEnabled: false; accessibleName: "Toggle fullscreen"; onTriggered: root.fullscreenRequested() } }
-            Image { visible: Qt.platform.os !== "android"; source: "../assets/icons/power.svg"; width: 17; height: 17; opacity: 0.7
+            Image { visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true; source: "../assets/icons/power.svg"; width: 17; height: 17; opacity: 0.7
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true

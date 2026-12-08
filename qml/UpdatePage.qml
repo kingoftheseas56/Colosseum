@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "update" as UpdateUi
 
@@ -340,7 +341,7 @@ Item {
         onTriggered: root.backRequested()
     }
     Item {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 24

@@ -128,7 +128,7 @@ FocusScope {
                 }
             }
             HouseWindowControls {
-                visible: !androidHost && !root.universeRequest
+                controlsAllowed: !root.universeRequest
                 objectPrefix: "feedbackWindow"
                 Layout.alignment: Qt.AlignVCenter
                 onMinimizeRequested: root.minimizeRequested()

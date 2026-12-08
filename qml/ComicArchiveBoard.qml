@@ -5,6 +5,7 @@
 // (the brain) carries the per-series browse; GetComics is the content layer.
 
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import "ComicsApi.js" as ComicsApi
 
@@ -56,7 +57,7 @@ Item {
     }
 
     Row {
-        visible: Qt.platform.os !== "android"
+        visible: Qt.platform.os !== "android" && Window.window?.androidHost !== true
         z: 30
         anchors.right: parent.right; anchors.rightMargin: theme.margin; y: 34
         spacing: 20

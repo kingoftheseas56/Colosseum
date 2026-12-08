@@ -6,13 +6,15 @@ Row {
     id: controls
     property bool androidHost: Qt.platform.os === "android"
         || !!(controls.Window.window && controls.Window.window.phonePreviewActive === true)
+    property bool controlsAllowed: true
     property string objectPrefix: "houseWindow"
     property url quitIcon: Qt.resolvedUrl("../assets/icons/power.svg")
     readonly property bool shellWindowed: typeof WindowMode !== "undefined" && WindowMode.shellWindowed
     signal minimizeRequested()
     signal fullscreenRequested()
     signal quitRequested()
-    visible: !controls.androidHost
+    visible: controls.controlsAllowed && !controls.androidHost
+        && controls.Window.window?.androidHost !== true
     enabled: visible
     width: visible ? implicitWidth : 0
     spacing: 20
