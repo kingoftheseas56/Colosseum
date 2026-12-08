@@ -1,0 +1,166 @@
+name: Verify pinned Linux 1.6.3 upgrades and sign-in
+
+on:
+  push:
+    branches: ['dots/release-1.6.3-linux']
+    paths: ['.github/workflows/qa-linux-1.6.3-upgrade.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upgrade:
+    name: Manual 1.6.1 upgrade (${{ matrix.kind }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [deb, appimage]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: matrix.kind == 'deb'
+        with:
+          name: Colosseum-1.6.3-linux-deb-candidate
+          run-id: '48048568070'
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        if: matrix.kind == 'appimage'
+        with:
+          name: Colosseum-1.6.3-linux-appimage-candidate
+          run-id: '48053771934'
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Install desktop test prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 imagemagick curl ca-certificates \
+            libgl1-mesa-dri libgl1 libegl1 libglx0 libopengl0 libdrm2 libgbm1 libvulkan1 \
+            libva2 libva-drm2 libva-x11-2 fontconfig fonts-dejavu-core
+      - name: Verify and exercise both real versions in one disposable profile
+        env:
+          FORMAT: ${{ matrix.kind }}
+        run: |
+          case "$FORMAT" in
+            deb) file=Colosseum-1.6.3-linux-amd64.deb ;;
+            appimage) file=Colosseum-1.6.3-x86_64.AppImage ;;
+            *) exit 1 ;;
+          esac
+          (cd candidate; sha256sum --check --strict "$file.sha256")
+          read -r digest _ < "candidate/$file.sha256"
+          case "$FORMAT" in
+            deb) test "$digest" = bbb3c39abc7a3bb77a13c8e069ab5d79be202766b663e404e7ee2e31792003e3 ;;
+            appimage) test "$digest" = 7f59c6347922c566ffd3645eb2eee105f1a67936dfe362312990229dee655432 ;;
+          esac
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' \
+            python3 tools/linux-release/smoke_upgrade_163.py "$FORMAT" "candidate/$file" "$digest" evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Colosseum-1.6.3-upgrade-${{ matrix.kind }}-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  account-adoption:
+    name: Pinned account-adoption regression fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SOURCE_SHA: e8312689e0adeb0dee57e0ee8089fd7308b53940
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: e8312689e0adeb0dee57e0ee8089fd7308b53940
+          persist-credentials: false
+      - name: Install fixture build prerequisites
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libgl-dev libegl-dev libxkbcommon-dev libxcb-cursor0
+      - uses: jurplel/install-qt-action@48d3ad6db93f3627c8ee7a0454bc6f3744f7e730
+        with:
+          version: '6.11.1'
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
+          cache: true
+      - name: Build and run the existing account-adoption CTest target
+        run: |
+          set -eo pipefail
+          mkdir -p account-evidence "$RUNNER_TEMP/adoption-project"
+          {
+            printf 'Application source: %s\nRunner: %s\n' "$SOURCE_SHA" "$ImageOS"
+            cc --version | head -1
+            cat /etc/os-release
+          } > account-evidence/identity.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+
+          checkout = Path.cwd()
+          project = Path(os.environ['RUNNER_TEMP']) / 'adoption-project'
+          src = (checkout / 'tests/CMakeLists.txt').read_text()
+          start = src.index('add_executable(tst_account_adoption\n')
+          end = src.index('\n# ── Cloud attachment coordinator', start)
+          target = src[start:end].replace(
+              'auto/account_adoption/tst_account_adoption.cpp',
+              '"${COLOSSEUM_REPO}/tests/auto/account_adoption/tst_account_adoption.cpp"', 1)
+          head = '''cmake_minimum_required(VERSION 3.22)
+          project(colosseum_adoption_qa LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_AUTOMOC ON)
+          enable_testing()
+          find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Sql Test)
+          set(COLOSSEUM_NATIVE_DIR "${COLOSSEUM_REPO}/native")
+          '''
+          # Reuse the shipped target's tracker source list, excluding entries
+          # that the pinned account test already includes.
+          native = (checkout / 'native/CMakeLists.txt').read_text()
+          tracker_sources = list(dict.fromkeys(re.findall(r'^    (trackers/[^\s]+\.(?:cpp|h))
+          PY
+          cmake -S "$RUNNER_TEMP/adoption-project" -B "$RUNNER_TEMP/adoption-build" -G Ninja \
+            -DCOLOSSEUM_REPO="$GITHUB_WORKSPACE" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" 2>&1 | tee account-evidence/configure.log
+          cmake --build "$RUNNER_TEMP/adoption-build" --target tst_account_adoption --parallel 2 \
+            2>&1 | tee account-evidence/build.log
+          ctest --test-dir "$RUNNER_TEMP/adoption-build" -V --output-on-failure --no-tests=error \
+            -R '^colosseum.qttest.account_adoption$' 2>&1 | tee account-evidence/test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Colosseum-1.6.3-linux-account-adoption-evidence
+          path: account-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+, native, re.M)))
+          assert 'trackers/TrackerScrobbleRuntime.cpp' in tracker_sources
+          more = ''.join('    "${COLOSSEUM_NATIVE_DIR}/' + entry + '"\n'
+                         for entry in tracker_sources if entry not in target)
+          extra = '\ntarget_sources(tst_account_adoption PRIVATE\n' + more + ')\n'
+          extra += 'target_link_libraries(tst_account_adoption PRIVATE Qt6::Network)\n'
+          (project / 'CMakeLists.txt').write_text(head + target + extra)
+          PY
+          cmake -S "$RUNNER_TEMP/adoption-project" -B "$RUNNER_TEMP/adoption-build" -G Ninja \
+            -DCOLOSSEUM_REPO="$GITHUB_WORKSPACE" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" 2>&1 | tee account-evidence/configure.log
+          cmake --build "$RUNNER_TEMP/adoption-build" --target tst_account_adoption --parallel 2 \
+            2>&1 | tee account-evidence/build.log
+          ctest --test-dir "$RUNNER_TEMP/adoption-build" -V --output-on-failure --no-tests=error \
+            -R '^colosseum.qttest.account_adoption$' 2>&1 | tee account-evidence/test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Colosseum-1.6.3-linux-account-adoption-evidence
+          path: account-evidence/
+          if-no-files-found: warn
+          retention-days: 14
