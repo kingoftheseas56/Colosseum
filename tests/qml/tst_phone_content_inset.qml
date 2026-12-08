@@ -42,7 +42,7 @@ TestCase {
 
         Window {
             width: 390
-            height: 844
+            height: 780
             readonly property bool narrowPortrait: true
             readonly property bool androidHost: true
             property alias downloads: ebookDownloads
@@ -115,14 +115,16 @@ TestCase {
         const scroll = findChild(downloads, "downloadsPageScroll")
         const shelf = findChild(downloads, "downloadsShelfCard_biblio_author:fixture")
         verify(scroll && shelf)
-        tryCompare(scroll, "height", 764)
+        tryCompare(scroll, "height", 700)
         tryVerify(() => shelf.mapToItem(scroll.contentItem, 0, 0).y > 100)
         let requestedPath = ""
         downloads.openRequested.connect(item => requestedPath = item.path)
+        const beforeExpand = scroll.contentY
         downloads.toggleLedger("biblio", "author:fixture")
         tryCompare(downloads, "openLedgerKey", "author:fixture")
         tryVerify(() => findChild(downloads, "downloadsReadAction_fixture-epub") !== null)
         const read = findChild(downloads, "downloadsReadAction_fixture-epub")
+        tryVerify(() => scroll.contentY > beforeExpand)
         tryVerify(() => {
             const y = read.mapToItem(scroll, 0, 0).y
             return y >= 0 && y + read.height <= scroll.height
