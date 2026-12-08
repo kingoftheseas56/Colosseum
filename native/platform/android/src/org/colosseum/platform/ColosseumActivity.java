@@ -7,7 +7,6 @@ import android.content.res.Configuration;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public final class ColosseumActivity extends QtActivity {
-    private static final String PORTRAIT_BROWSING = "portraitBrowsing";
     private final PlayerOrientationRequest playerOrientation = new PlayerOrientationRequest();
     private long backBridgeHandle;
     private Object backCallback;
@@ -22,23 +21,6 @@ public final class ColosseumActivity extends QtActivity {
     public void setPlayerLandscape(boolean enabled) {
         final int current = getRequestedOrientation();
         final int requested = playerOrientation.update(enabled, current);
-        if (requested != current) setRequestedOrientation(requested);
-    }
-
-    public boolean isPortraitBrowsing() {
-        final int uiType = getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK;
-        return uiType != Configuration.UI_MODE_TYPE_TELEVISION
-            && getPreferences(MODE_PRIVATE).getBoolean(PORTRAIT_BROWSING, false);
-    }
-
-    public void setPortraitBrowsing(boolean enabled) {
-        getPreferences(MODE_PRIVATE).edit().putBoolean(PORTRAIT_BROWSING, enabled).apply();
-        applyBrowsingMode(enabled);
-    }
-
-    private void applyBrowsingMode(boolean portrait) {
-        final int current = getRequestedOrientation();
-        final int requested = playerOrientation.updateBrowsingMode(portrait, current);
         if (requested != current) setRequestedOrientation(requested);
     }
 
@@ -124,7 +106,6 @@ public final class ColosseumActivity extends QtActivity {
     @Override public void onCreate(Bundle state) {
         configureDesktopScale();
         super.onCreate(state);
-        if (isPortraitBrowsing()) applyBrowsingMode(true);
         surfaceRedrawGate = new QtSurfaceRedrawGate(this);
         layoutSizeResync = new QtLayoutSizeResync(this);
         DownloadService.handleIntent(getIntent());

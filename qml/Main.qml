@@ -7820,8 +7820,6 @@ Window {
 
     readonly property bool desktopPickerUtilities: !win.androidHost && taskbar.visible && !!taskbar.pickerScene
     readonly property bool portraitPickerUtilities: win.narrowPortrait && taskbar.visible && !!taskbar.pickerScene
-    readonly property QtObject androidOrientation: phoneShell.nativeAndroid && !win.televisionMode
-        && typeof PlatformRuntime !== "undefined" ? PlatformRuntime : null
     readonly property bool portraitDockSearch: portraitPickerUtilities
         && (worldStack.current === "" || ["Tankoban", "Biblio", "Theatre", "Vinyl"].includes(worldStack.current))
     readonly property bool pickerDlnaAvailable: desktopPickerUtilities || portraitPickerUtilities
@@ -7926,12 +7924,6 @@ Window {
         }
         pickerUtilityShortcuts: win.portraitNavigationShortcuts.concat([
             {
-                key: "orientation",
-                title: win.androidOrientation?.portraitBrowsing ? qsTr("Landscape mode") : qsTr("Portrait mode"),
-                icon: "lucide/rotate-cw.svg", available: true, utility: true,
-                run: () => win.androidOrientation.setPortraitBrowsing(!win.androidOrientation.portraitBrowsing)
-            },
-            {
                 key: "sync", title: qsTr("Sync"), icon: "trackers.svg", available: true, utility: true,
                 badge: () => topbar.trackersDotState === "ok" ? "#5fd18b"
                     : topbar.trackersDotState === "error" ? "#ef6a5a"
@@ -7954,7 +7946,6 @@ Window {
                 available: true, utility: true, run: win.openDeveloperToolsPage
             }
         ].filter(shortcut => {
-            if (shortcut.key === "orientation") return win.androidOrientation !== null
             if (shortcut.key === "dlna") return win.pickerDlnaAvailable && dlnaSharePopup.available
             if (shortcut.key === "sync") return win.desktopPickerUtilities || win.portraitPickerUtilities
             return win.desktopPickerUtilities && (shortcut.key !== "developerTools" || win.dockScreenshot !== null)

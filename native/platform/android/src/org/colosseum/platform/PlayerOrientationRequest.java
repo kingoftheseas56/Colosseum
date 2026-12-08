@@ -9,14 +9,6 @@ public final class PlayerOrientationRequest {
 
     public boolean active() { return owned; }
 
-    public int updateBrowsingMode(boolean portrait, int current) {
-        final int requested = portrait ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
-        if (!owned) return requested;
-        previous = requested;
-        return current;
-    }
-
     public int update(boolean enabled, int current) {
         if (enabled) {
             if (!owned) previous = current;
