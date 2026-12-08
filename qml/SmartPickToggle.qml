@@ -4,26 +4,35 @@ import QtQuick.Controls.Basic
 Item {
     id: control
     required property var sourcePicker
+    property bool fitContent: false
+    property real touchTargetSize: 44
     readonly property bool checked: sourcePicker.smartPlayQuality !== "off"
     readonly property string explanationText: qsTr("Smart Pick starts a streaming source automatically at your preferred quality. Turn it off to choose a source yourself.")
-    implicitWidth: 252
-    implicitHeight: 44
+    readonly property real actionSize: Math.max(44, touchTargetSize)
+    readonly property real qualityWidth: Math.ceil(Math.max(qualityMetrics.advanceWidth(qsTr("1080p")),
+        qualityMetrics.advanceWidth(qsTr("4K")), qualityMetrics.advanceWidth(qsTr("Off"))))
+    implicitWidth: fitContent ? Math.ceil(nameLabel.implicitWidth) + qualityWidth + switchGraphic.width
+                                + 2 * labels.spacing + 24 + actionSize : 208 + actionSize
+    implicitHeight: actionSize
     width: implicitWidth
     height: implicitHeight
 
     Theme { id: theme }
 
     Rectangle {
-        width: parent.width - 44
+        width: parent.width - control.actionSize
         height: 44
+        anchors.verticalCenter: parent.verticalCenter
         radius: 11
         color: toggleAction.interactionActive ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
         border.width: 1
         border.color: control.checked ? Qt.rgba(0.94, 0.77, 0.29, 0.45) : theme.edge
         Row {
+            id: labels
             anchors.centerIn: parent
             spacing: 8
             Text {
+                id: nameLabel
                 text: qsTr("Smart Pick")
                 color: theme.ink
                 font.family: theme.ui
@@ -32,13 +41,21 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
+                id: qualityLabel
                 text: !control.checked ? qsTr("Off") : control.sourcePicker.smartPlayQuality === "4k" ? qsTr("4K") : qsTr("1080p")
+                horizontalAlignment: Text.AlignHCenter
+                Binding on width {
+                    when: control.fitContent
+                    value: control.qualityWidth
+                }
                 color: control.checked ? theme.gold : theme.inkDim
                 font.family: theme.ui
                 font.pixelSize: 12
                 anchors.verticalCenter: parent.verticalCenter
             }
+            FontMetrics { id: qualityMetrics; font: qualityLabel.font }
             Rectangle {
+                id: switchGraphic
                 width: 30; height: 18; radius: 9
                 color: control.checked ? theme.gold : Qt.rgba(1, 1, 1, 0.18)
                 anchors.verticalCenter: parent.verticalCenter
@@ -52,7 +69,9 @@ Item {
         KeyboardAction {
             id: toggleAction
             objectName: "smartPickSwitch"
-            anchors.fill: parent
+            width: parent.width
+            height: control.height
+            anchors.verticalCenter: parent.verticalCenter
             spaceActivates: true
             accessibleName: qsTr("Smart Pick")
             accessibleDescription: control.explanationText
@@ -67,7 +86,7 @@ Item {
         id: infoAction
         objectName: "smartPickInfo"
         anchors.right: parent.right
-        width: 44; height: 44
+        width: control.actionSize; height: control.actionSize
         spaceActivates: true
         accessibleName: qsTr("About Smart Pick")
         accessibleDescription: control.explanationText
@@ -95,9 +114,9 @@ Item {
         parent: Overlay.overlay
         width: Math.min(340, Math.max(0, parent ? parent.width - 24 : 340))
         x: Math.max(12, Math.min(parent ? parent.width - width - 12 : 12,
-                               infoAction.mapToItem(parent, 0, 0).x + 44 - width))
+                               infoAction.mapToItem(parent, 0, 0).x + infoAction.width - width))
         y: Math.max(12, Math.min(parent ? parent.height - height - 12 : 12,
-                               infoAction.mapToItem(parent, 0, 44).y + 8))
+                               infoAction.mapToItem(parent, 0, infoAction.height).y + 8))
         padding: 14
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         onClosed: explanationTimer.stop()

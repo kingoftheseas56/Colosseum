@@ -1366,7 +1366,7 @@ Item {
                             objectName: "theatreSeriesWatch"
                             visible: page.mediaType !== "series" || page.heroEpisode() !== null
                             width: watchRow.implicitWidth + 40
-                            height: 44
+                            height: page.narrowPortrait ? touchMetrics.targetSize(44) : 44
                             radius: 12
                             color: theme.gold
                             scale: heroWatchKeyboard.activeFocus ? 1.04 : 1.0
@@ -1425,8 +1425,11 @@ Item {
                             }
                         }
                         SmartPickToggle {
+                            objectName: "theatreHeroSmartPick"
                             visible: page.mediaType !== "series"
                             sourcePicker: sources
+                            fitContent: page.narrowPortrait
+                            touchTargetSize: page.narrowPortrait ? touchMetrics.touchTargetSize : 44
                             width: Math.min(implicitWidth, parent.width)
                         }
                         LibraryButton {

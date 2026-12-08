@@ -6,6 +6,9 @@ TestCase {
     name: "TheatrePortraitDetail"
     when: windowShown
 
+    FontLoader { id: uiFont; source: "../../assets/fonts/selawik/Selawik-Regular.ttf" }
+    FontLoader { id: boldFont; source: "../../assets/fonts/selawik/Selawik-Semibold.ttf" }
+
     Window {
         id: host
         visible: true
@@ -22,6 +25,13 @@ TestCase {
     }
 
     Component { id: backSpy; SignalSpy { signalName: "backRequested" } }
+    Component {
+        id: smartPickState
+        QtObject {
+            property string smartPlayQuality: "4k"
+            function setSmartPickEnabled(enabled) { smartPlayQuality = enabled ? "4k" : "off" }
+        }
+    }
 
     function viewports() {
         const sizes = []
@@ -33,6 +43,8 @@ TestCase {
     }
 
     function makePage(data, properties) {
+        tryCompare(uiFont, "status", FontLoader.Ready)
+        tryCompare(boldFont, "status", FontLoader.Ready)
         host.width = data.width
         host.height = data.height
         host.requestActivate()
@@ -67,6 +79,46 @@ TestCase {
         compare(country.y, aired.y)
         verify(country.y >= director.height && country.y >= writers.height)
         verify(writers.x + writers.width <= facts.width + .01)
+
+        const watch = findChild(page, "theatreSeriesWatch")
+        const smartPick = findChild(page, "theatreHeroSmartPick")
+        const toggle = findChild(smartPick, "smartPickSwitch")
+        const info = findChild(smartPick, "smartPickInfo")
+        const explanation = findChild(smartPick, "smartPickExplanation")
+        smartPick.sourcePicker = createTemporaryObject(smartPickState, smartPick)
+        smartPick.parent.forceLayout()
+        verify(smartPick.y === watch.y && smartPick.x > watch.x,
+            JSON.stringify({ body: smartPick.parent.width,
+                             smart: [smartPick.x, smartPick.y, smartPick.width, smartPick.fitContent, smartPick.visible],
+                             watch: [watch.x, watch.y, watch.width, watch.visible] }))
+        verify(smartPick.x + smartPick.width <= smartPick.parent.width)
+        verify(watch.height >= 48 && toggle.height >= 48 && info.height >= 48 && info.width >= 48)
+        const flick = findChild(page, "theatreSeriesScroll")
+        const watchY = watch.mapToItem(flick.contentItem, 0, 0).y
+        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, watchY - 220))
+        tryVerify(() => toggle.mapToItem(page, 0, toggle.height).y < page.height)
+        verify(waitForRendering(watch))
+        const widthWithQuality = smartPick.width
+        mouseClick(toggle)
+        tryCompare(smartPick.sourcePicker, "smartPlayQuality", "off")
+        tryCompare(smartPick, "width", widthWithQuality)
+        mouseClick(info)
+        tryCompare(explanation, "visible", true)
+        compare(smartPick.sourcePicker.smartPlayQuality, "off")
+        explanation.close()
+        tryCompare(explanation, "visible", false)
+        mouseClick(toggle)
+        tryCompare(smartPick.sourcePicker, "smartPlayQuality", "4k")
+
+        // A wide primary label can force the grouped toggle and info button onto the next line.
+        const watchWidth = watch.width
+        watch.width = smartPick.parent.width - smartPick.width
+        tryVerify(() => smartPick.y >= watch.y + watch.height)
+        compare(smartPick.x, 0)
+        verify(smartPick.x + smartPick.width <= smartPick.parent.width)
+        watch.width = watchWidth
+        tryCompare(smartPick, "y", watch.y)
+
         const back = findChild(page, "theatreDetailBack")
         verify(back.y < 10)
         compare(back.mapToItem(page, 8, 0).x, page.bodyInset)
@@ -75,6 +127,10 @@ TestCase {
         tryVerify(() => back.automationActiveFocus)
         keyClick(Qt.Key_Return)
         compare(backSignal.count, 1)
+        host.width = 1280
+        host.height = 720
+        tryCompare(smartPick, "width", 252)
+        compare(smartPick.height, 44)
     }
 
     function test_episodeRowsAndSeasonSelection_data() { return viewports() }
@@ -116,6 +172,7 @@ TestCase {
         page.scrollToEpisodesTop()
         const menu = findChild(page, "theatreSeasonMenuButton")
         verify(menu.visible)
+        verify(!findChild(page, "theatreHeroSmartPick").visible)
         const first = findChild(page, "theatreEpisodeCopy_0")
         const second = findChild(page, "theatreEpisodeCopy_1")
         const third = findChild(page, "theatreEpisodeCopy_2")
