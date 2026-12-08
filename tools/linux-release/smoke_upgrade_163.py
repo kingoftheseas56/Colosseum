@@ -104,9 +104,10 @@ def test(kind, candidate, expected_hash, evidence, receipt):
                 receipt['upgrade'] = 'PASS: same profile, unchanged sentinel and actual local-only onboarding state retained'
                 receipt['sign_in'] = 'Account button present'
                 app.call('ui-click', {'target':'colosseumTopbarAccountButton'})
-                wait_for(app.call, 'accountFlyoutLocalSignIn', ready_to_click, timeout=20)
+                wait_for(app.call, 'accountFlyout', lambda state: state.get('visible') is True, timeout=20)
+                wait_for(app.call, 'accountFlyoutSessionAction', ready_to_click, timeout=20)
                 receipt['sign_in'] = 'Local account flyout presented Sign in'
-                app.call('ui-click', {'target':'accountFlyoutLocalSignIn'})
+                app.call('ui-click', {'target':'accountFlyoutSessionAction'})
                 for item in ('accountSignIn', 'accountSignInUsername', 'accountSignInPassword'):
                     wait_for(app.call, item, lambda state: state.get('visible') is True, timeout=20)
                 submit = app.call('qml-get', {'object':'accountSignInSubmit','props':['visible','enabled']})['props']
