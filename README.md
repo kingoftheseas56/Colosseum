@@ -77,22 +77,25 @@ All these wildly different mediums, their rich catalogues, sources, readers, and
   </tr>
 </table>
 
-## Get Colosseum 1.6.1
+## Get Colosseum 1.6.3
 
 | Platform | Download |
 | --- | --- |
-| **Windows 10/11** | [Installer (.exe)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.1/Colosseum-1.6.1-setup.exe) |
-| **Linux (amd64)** | [Debian package (.deb)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.1/Colosseum-1.6.1-linux-amd64.deb) |
-| **Linux (x86_64)** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.1/Colosseum-1.6.1-x86_64.AppImage) |
-| **Android 9+ (ARM64)** | [APK (.apk)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.1/Colosseum-Android-1.6.1-arm64-v8a.apk) |
-| **macOS (Apple Silicon, M1+)** | [Preview disk image (.dmg)](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.1/Colosseum-1.6.1-macOS-arm64.dmg) |
+| **Windows 10/11 (x64)** | [Setup EXE](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-setup.exe) |
+| **Android 9+ (ARM64)** | [APK](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-Android-1.6.3-arm64-v8a.apk) |
+| **Ubuntu 24.04 or Debian 13 (amd64)** | [DEB](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-linux-amd64.deb) |
+| **Linux x86-64 with glibc 2.39+** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-x86_64.AppImage) |
+| **Apple Silicon, macOS 26.1+** | [Preview DMG](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-macOS-arm64.dmg) |
 
-[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.1)
+[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.3)
 
-**Android:** Download the APK and open it to update your existing installation.
+**Android.** Download the APK and open it to update your existing installation.
 
-**macOS preview:** Requires macOS 26.1 or newer and Apple Silicon. The DMG is ad-hoc signed and not notarized; see the [release instructions and checksum](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.1) before installing.
+**macOS preview.** The DMG is ad-hoc signed and has no notarization. Open it and drag Colosseum to Applications.
 
+## What's new in 1.6.3
+
+Fixed sign-in for existing profiles with large local histories and improved preservation of local Vinyl listening history when signing in.
 
 ## What's new in 1.6.1
 
