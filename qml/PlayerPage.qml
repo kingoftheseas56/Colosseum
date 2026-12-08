@@ -480,6 +480,8 @@ Item {
     }
     property string currentDvrId: ""
     property bool pipMode: typeof WindowMode !== "undefined" && WindowMode.pipMode
+    readonly property bool desktopWindowControls: Qt.platform.os !== "android"
+        && root.Window.window?.androidHost !== true
     readonly property bool shellWindowed:
         typeof WindowMode !== "undefined" && WindowMode.shellWindowed
     // Harbor pause-on-minimize (pauseMinimized:true default): pause when the window is
@@ -5270,7 +5272,7 @@ Item {
 
             Row {
                 id: titleBarVerbs
-                visible: Qt.platform.os !== "android"
+                visible: root.desktopWindowControls
                 anchors.right: parent.right
                 anchors.rightMargin: tight ? 12 : 20
                 anchors.top: parent.top
@@ -7074,7 +7076,7 @@ Item {
                     // in the bottom-right transport (approved 2026-07-19). Keeps the F11 toggle.
                     RoundButton {
                         id: bottomFullscreenButton
-                        visible: Qt.platform.os !== "android"
+                        visible: root.desktopWindowControls
                         anchors.verticalCenter: parent.verticalCenter
                         size: 40
                         icon: root.shellWindowed ? "fullscreen" : "fullscreenExit"
