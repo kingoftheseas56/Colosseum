@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Window
 import "vinyl" as Vinyl
 
 Item {
@@ -26,8 +27,10 @@ Item {
     readonly property var widgetNames: [qsTr("Tankoban"), qsTr("Theatre"), qsTr("Biblio"), qsTr("Vinyl")]
     readonly property int widgetCount: widgets.length
     property int currentIndex: 0
-    readonly property real widgetHeight: scene.status === Loader.Ready ? scene.height
-        : (width < 600 ? 235 : 318)
+    readonly property bool portrait: carousel.Window.window?.narrowPortrait === true
+    // The compact Theatre height sets the minimum. Wider layouts make room for Vinyl's deck.
+    readonly property real widgetHeight: portrait ? Math.max(278, Math.ceil(width / 2 + theme.fontSize(44)))
+        : scene.status === Loader.Ready ? scene.height : (width < 600 ? 235 : 318)
 
     implicitHeight: widgetHeight + pager.height
     Accessible.role: Accessible.Pane
@@ -183,6 +186,7 @@ Item {
             backdrop: carousel.backdrop
             track: carousel.track
             compactPresentation: true
+            portraitHeight: carousel.portrait ? carousel.widgetHeight : 0
             onClicked: carousel.worldRequested("Biblio", "")
             onAudiobookPicked: (book) => carousel.audiobookPicked(book)
             onAudiobookBrowseRequested: carousel.worldRequested("Biblio", "audiobooks")

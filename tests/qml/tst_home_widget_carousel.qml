@@ -39,7 +39,7 @@ Item {
     }
 
     Component {
-        id: vinylCarouselWindow
+        id: carouselWindow
 
         Window {
             id: host
@@ -47,6 +47,8 @@ Item {
             required property bool androidHost
             readonly property alias narrowPortrait: layout.narrowPortrait
             property alias carousel: vinylCarousel
+            property alias homeViewport: homeViewport
+            property alias followingSection: followingSection
 
             UI.AdaptiveLayout {
                 id: layout
@@ -55,15 +57,29 @@ Item {
                 viewportHeight: host.height
             }
 
-            UI.HomeWidgetCarousel {
-                id: vinylCarousel
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: parent.width - 2 * host.gutter
-                backdrop: null
-                vinylEnabled: true
-                currentIndex: 3
-                reducedMotion: true
-                inViewport: false
+            Flickable {
+                id: homeViewport
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: height + 400
+                flickableDirection: Flickable.VerticalFlick
+
+                Column {
+                    x: host.gutter
+                    width: homeViewport.width - 2 * host.gutter
+                    spacing: 32
+
+                    UI.HomeWidgetCarousel {
+                        id: vinylCarousel
+                        width: parent.width
+                        backdrop: null
+                        vinylEnabled: true
+                        currentIndex: 3
+                        reducedMotion: true
+                        inViewport: false
+                    }
+                    Item { id: followingSection; height: 52; width: parent.width }
+                }
             }
         }
     }
@@ -87,7 +103,7 @@ Item {
         SignalSpy { id: genreSpy; signalName: "genrePicked" }
 
         function init() {
-            failOnWarning(/.*(ReferenceError|TypeError|Cannot assign|Unable to assign|binding loop).*/i)
+            failOnWarning(/.*(ReferenceError|TypeError|Cannot assign|Unable to assign|binding loop|anchor loop).*/i)
             theatreRequests = 0
             theatreCancellations = 0
             holdTheatreRequests = false
@@ -347,7 +363,7 @@ Item {
         }
 
         function test_vinyl_caption_has_room_in_portrait(data) {
-            const host = createTemporaryObject(vinylCarouselWindow, test, {
+            const host = createTemporaryObject(carouselWindow, test, {
                 width: data.width, height: data.height, gutter: data.gutter, androidHost: data.phone
             })
             verify(host)
@@ -376,6 +392,112 @@ Item {
             mouseClick(action)
             tryCompare(worldSpy, "count", 1)
             compare(Array.from(worldSpy.signalArguments[0]), ["Vinyl", ""])
+        }
+
+        function test_biblio_long_titles_keep_the_portrait_pager_fixed_data() {
+            return [
+                {tag: "390", width: 390, height: 844},
+                {tag: "413", width: 413, height: 924},
+                {tag: "wide-portrait", width: 560, height: 1100}
+            ]
+        }
+
+        function test_biblio_long_titles_keep_the_portrait_pager_fixed(data) {
+            let loadBook, loadAudio
+            BiblioApi.loadBiblio = done => { loadBook = done }
+            BiblioApi.loadAudiobookChart = done => { loadAudio = done }
+            const host = createTemporaryObject(carouselWindow, test, {
+                width: data.width, height: data.height, gutter: 14, androidHost: true
+            })
+            verify(host)
+            host.show()
+            host.requestActivate()
+            const liveCarousel = host.carousel
+            const liveScene = findChild(liveCarousel, "homeWidgetScene")
+            const pager = findChild(liveCarousel, "homeWidgetPage_0").parent
+            tryCompare(liveCarousel, "width", data.width - 28)
+            tryCompare(pager, "y", liveCarousel.widgetHeight)
+            tryCompare(host.followingSection, "y", liveCarousel.height + 32)
+            const pagerY = pager.y
+            const followingY = host.followingSection.y
+            const scenes = ["homeWidgetTankoban", "homeWidgetTheatre", "biblioHomeReadingDesk", "vinylHomeWidget"]
+            for (const index of [0, 1, 3, 2]) {
+                liveCarousel.selectPage(index, false)
+                tryVerify(() => liveScene.status === Loader.Ready && liveScene.item.objectName === scenes[index])
+                tryCompare(pager, "y", pagerY)
+                tryCompare(host.followingSection, "y", followingY)
+                verify(liveScene.item.height <= pagerY)
+            }
+
+            const desk = liveScene.item
+            const scroll = findChild(desk, "biblioHomeWidgetScroll")
+            const bookTitle = findChild(desk, "biblioHomeBookTitle")
+            const audioTitle = findChild(desk, "biblioHomeAudiobookTitle")
+            compare(bookTitle.text, "Loading chart…")
+            verify(loadBook && loadAudio)
+            const longTitle = "The Calamity Club: A Novel (The Complete Unabridged Recording with Bonus Author Commentary)"
+            loadBook({top: [{title: "Sunrise on the Reaping", author: "Suzanne Collins"}]}, false)
+            loadAudio([{title: longTitle, author: "Kathryn Stockett", audiobookWorkId: "long-chart-book"}], false)
+            tryCompare(audioTitle, "text", longTitle)
+            tryVerify(() => audioTitle.lineCount > 2)
+            compare(audioTitle.font.pixelSize, 15)
+            tryCompare(desk, "height", pagerY)
+            compare(pager.y, pagerY)
+            compare(host.followingSection.y, followingY)
+            verify(scroll.contentHeight > scroll.height)
+
+            const audioCover = findChild(desk, "biblioHomeAudiobookCover")
+            audiobookSpy.target = liveCarousel
+            mouseClick(audioCover)
+            tryCompare(audiobookSpy, "count", 1)
+            compare(audiobookSpy.signalArguments[0][0].audiobookWorkId, "long-chart-book")
+
+            const finger = touchEvent(scroll)
+            finger.press(0, scroll, 110, 210).commit()
+            finger.move(0, scroll, 110, 174).commit()
+            finger.move(0, scroll, 110, 90).commit()
+            finger.release(0, scroll, 110, 84).commit()
+            tryVerify(() => scroll.contentY > 24)
+            compare(host.homeViewport.contentY, 0)
+            compare(liveCarousel.currentIndex, 2)
+
+            worldSpy.target = liveCarousel
+            const browse = findChild(desk, "biblioHomeBrowseAudiobooks")
+            browse.forceActiveFocus(Qt.TabFocusReason)
+            tryCompare(browse, "activeFocus", true)
+            keyClick(Qt.Key_Return)
+            tryCompare(worldSpy, "count", 1)
+            compare(Array.from(worldSpy.signalArguments[0]), ["Biblio", "audiobooks"])
+
+            genreSpy.target = liveCarousel
+            const lastGenre = findChild(desk, "biblioHomeGenre_3")
+            lastGenre.forceActiveFocus(Qt.TabFocusReason)
+            tryVerify(() => {
+                const y = lastGenre.mapToItem(scroll, 0, 0).y
+                return y >= 0 && y + lastGenre.height <= scroll.height
+            })
+            keyClick(Qt.Key_Return)
+            tryCompare(genreSpy, "count", 1)
+            compare(genreSpy.signalArguments[0][0], "Romance")
+
+            const homeFinger = touchEvent(host.homeViewport)
+            const belowY = host.followingSection.y + 26
+            homeFinger.press(0, host.homeViewport, 110, belowY).commit()
+            homeFinger.move(0, host.homeViewport, 110, belowY - 36).commit()
+            homeFinger.move(0, host.homeViewport, 110, belowY - 110).commit()
+            homeFinger.release(0, host.homeViewport, 110, belowY - 120).commit()
+            tryVerify(() => host.homeViewport.contentY > 24)
+            compare(liveCarousel.currentIndex, 2)
+            host.homeViewport.cancelFlick()
+            host.homeViewport.contentY = 0
+
+            finger.press(0, scroll, 250, 120).commit()
+            finger.move(0, scroll, 212, 120).commit()
+            finger.move(0, scroll, 110, 120).commit()
+            finger.release(0, scroll, 90, 120).commit()
+            tryCompare(liveCarousel, "currentIndex", 3)
+            compare(host.homeViewport.contentY, 0)
+            compare(host.followingSection.y, followingY)
         }
 
         function test_live_widget_actions_are_forwarded() {
