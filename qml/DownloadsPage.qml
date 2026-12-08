@@ -82,6 +82,7 @@ Item {
     property var totalsMap: ({})
     property string openLedgerWorld: ""
     property string openLedgerKey: ""
+    property string pendingBookLedgerReveal: ""
     property var ledgerItems: []
     property string mutationMessage: ""
     // PF-08: why background work is paused/failed. Read-only projection of the native
@@ -504,15 +505,27 @@ Item {
 
     function toggleLedger(world, key) {
         if (openLedgerWorld === world && openLedgerKey === key) {
+            pendingBookLedgerReveal = "";
             openLedgerWorld = ""; openLedgerKey = ""; ledgerItems = [];
             ledgerSeasonList = []; openSeasons = ({});
             return;
         }
+        pendingBookLedgerReveal = root.narrowPortrait && world === "biblio" ? key : "";
         openLedgerWorld = world;
         openLedgerKey = key;
         ledgerItems = downloadsApi ? downloadsApi.items(world, key) : [];
         openSeasons = ({});
         computeLedgerSeasons();
+    }
+
+    function revealBookLedgerRow(row) {
+        if (page.height <= 0)
+            return;
+        const targetY = row.mapToItem(page.contentItem, 0, row.height).y + 8 - page.height;
+        if (targetY > page.contentY) {
+            page.cancelFlick();
+            page.contentY = Math.min(targetY, page.originY + Math.max(0, page.contentHeight - page.height));
+        }
     }
 
     function toggleGroup(key) {
@@ -1926,6 +1939,7 @@ Item {
 
                             // expanded item ledger
                             Column {
+                                id: completedLedger
                                 visible: lane.ledgerHere
                                 width: shelfCol.width
                                 topPadding: 18
@@ -1999,6 +2013,22 @@ Item {
                                 Repeater {
                                     model: (lane.ledgerHere && root.ledgerSeasonList.length === 0)
                                            ? root.ledgerItems : []
+                                    onItemAdded: (index, row) => {
+                                        const key = root.pendingBookLedgerReveal;
+                                        if (index !== 0 || !key || lane.modelData.key !== "biblio")
+                                            return;
+                                        Qt.callLater(function() {
+                                            if (!row || !root.narrowPortrait || root.pendingBookLedgerReveal !== key
+                                                    || root.openLedgerWorld !== "biblio" || root.openLedgerKey !== key)
+                                                return;
+                                            root.pendingBookLedgerReveal = "";
+                                            completedLedger.forceLayout();
+                                            shelfCol.forceLayout();
+                                            lane.forceLayout();
+                                            col.forceLayout();
+                                            root.revealBookLedgerRow(row);
+                                        });
+                                    }
                                     delegate: LedgerRow {
                                         required property var modelData
                                         rowData: modelData

@@ -37,6 +37,36 @@ TestCase {
         }
     }
 
+    Component {
+        id: ebookDownloadsWindow
+
+        Window {
+            width: 390
+            height: 844
+            readonly property bool narrowPortrait: true
+            readonly property bool androidHost: true
+            property alias downloads: ebookDownloads
+
+            App.DownloadsPage {
+                id: ebookDownloads
+                anchors.fill: parent
+                contentBottomInset: 80
+                audiobooksApi: null
+                downloadsApi: QtObject {
+                    property var totals: ({ items: 1, biblio: 1, bytes: 1543 })
+                    function activeJobs() { return [] }
+                    function series(world) {
+                        return world === "biblio" ? [{ key: "author:fixture", title: "Fixture author", itemCount: 1 }] : []
+                    }
+                    function items(world, key) {
+                        return [{ id: "fixture-epub", world: world, title: "Fixture book", path: "fixture.epub",
+                                  bytes: 1543, missing: false }]
+                    }
+                }
+            }
+        }
+    }
+
     function findChild(root, name) {
         if (!root)
             return null
@@ -74,6 +104,31 @@ TestCase {
         verify(scroll !== null)
         compare(scroll.height, downloads.height - downloads.contentBottomInset)
         downloads.destroy()
+    }
+
+    function test_expanding_ebook_download_reveals_its_read_action() {
+        const host = createTemporaryObject(ebookDownloadsWindow, testCase)
+        verify(host)
+        host.show()
+        host.requestActivate()
+        const downloads = host.downloads
+        const scroll = findChild(downloads, "downloadsPageScroll")
+        const shelf = findChild(downloads, "downloadsShelfCard_biblio_author:fixture")
+        verify(scroll && shelf)
+        tryCompare(scroll, "height", 764)
+        tryVerify(() => shelf.mapToItem(scroll.contentItem, 0, 0).y > 100)
+        let requestedPath = ""
+        downloads.openRequested.connect(item => requestedPath = item.path)
+        downloads.toggleLedger("biblio", "author:fixture")
+        tryCompare(downloads, "openLedgerKey", "author:fixture")
+        tryVerify(() => findChild(downloads, "downloadsReadAction_fixture-epub") !== null)
+        const read = findChild(downloads, "downloadsReadAction_fixture-epub")
+        tryVerify(() => {
+            const y = read.mapToItem(scroll, 0, 0).y
+            return y >= 0 && y + read.height <= scroll.height
+        })
+        verify(read.children[0].activate())
+        compare(requestedPath, "fixture.epub")
     }
 
     function test_loaded_browse_pages_clear_the_dock_data() {
