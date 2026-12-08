@@ -17,6 +17,7 @@ Item {
     z: 55   // above chrome, below the ? shortcuts sheet (60)
 
     property bool open: false
+    property bool compactPanel: false
     // inputs from the player
     property var queue: []                // traveling episodeQueue (instant floor)
     property int queueIndex: -1
@@ -174,7 +175,7 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: Math.max(380, Math.round(parent.width * 0.32))
+        width: drawer.compactPanel ? parent.width : Math.max(380, Math.round(parent.width * 0.32))
         color: Qt.rgba(0.04, 0.05, 0.07, 0.94)
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.10)
@@ -200,6 +201,7 @@ Item {
             // tabs â€” one composite Tab stop; arrows move inside the strip.
             Row {
                 id: tabStrip
+                readonly property real closeSpace: drawer.compactPanel ? closeDrawer.width + spacing : 0
                 readonly property var options: drawer.hasEpisodes ? ["episodes", "sources"] : ["sources"]
                 property int keyboardIndex: Math.max(0, options.indexOf(drawer.tab))
                 width: parent.width
@@ -220,8 +222,9 @@ Item {
                         id: tabPill
                         required property int index
                         required property string modelData
-                        width: (header.width - 8) / (drawer.hasEpisodes ? 2 : 1)
-                        height: 34
+                        anchors.verticalCenter: tabStrip.verticalCenter
+                        width: (header.width - 8 - tabStrip.closeSpace) / (drawer.hasEpisodes ? 2 : 1)
+                        height: drawer.compactPanel ? 48 : 34
                         radius: 6
                         color: drawer.tab === tabPill.modelData ? Qt.rgba(212 / 255, 175 / 255, 55 / 255, 0.12) : Qt.rgba(1, 1, 1, 0.05)
                         border.width: tabStrip.activeFocus && tabStrip.keyboardIndex === tabPill.index ? 2 : 0
@@ -233,6 +236,23 @@ Item {
                             font.family: theme.ui; font.pixelSize: 11; font.letterSpacing: 1
                         }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawer.tab = tabPill.modelData }
+                    }
+                }
+                Rectangle {
+                    id: closeDrawer
+                    objectName: "playerBrowserCloseButton"
+                    visible: drawer.compactPanel
+                    width: 48
+                    height: 48
+                    radius: 9
+                    color: closeAction.hovered ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.05)
+                    PlayerIcon { anchors.fill: parent; kind: "cancel"; ink: theme.ink }
+                    KeyboardAction {
+                        id: closeAction
+                        anchors.fill: parent
+                        accessibleName: qsTr("Close episodes and sources")
+                        focusRadius: closeDrawer.radius
+                        onTriggered: drawer.dismissed()
                     }
                 }
             }

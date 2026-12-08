@@ -11,6 +11,7 @@ Item {
     height: faceChip.height
 
     property bool panelOpen: false
+    property bool compactPanel: false
     property var tracks: []
     property alias delegateModel: menu.tracks
     property string selectedId: ""
@@ -93,11 +94,22 @@ Item {
         if (overlayParent) {
             var p = menu.mapToItem(overlayParent, 0, 0);
             panel.x = clampX(p.x + menu.width - panel.width, 10, overlayParent.width - panel.width - 10);
-            panel.y = p.y - panel.height - 10;
+            panel.y = menu.compactPanel
+                ? clampX(p.y - panel.height - 10, 10, overlayParent.height - panel.height - 10)
+                : p.y - panel.height - 10;
         } else {
             panel.x = menu.width - panel.width;
             panel.y = -panel.height - 10;
         }
+    }
+
+    function repositionPanel() {
+        if (menu.panelOpen) menu.positionPanel(audioPopover)
+    }
+    Connections {
+        target: menu.overlayParent
+        function onWidthChanged() { Qt.callLater(menu.repositionPanel) }
+        function onHeightChanged() { Qt.callLater(menu.repositionPanel) }
     }
 
     Theme { id: theme }
@@ -106,34 +118,34 @@ Item {
     // glyph — no text pill, no live value on the face. Gold when the panel is open.
     Item {
         id: faceChip
-        width: 40
-        height: 40
+        width: menu.compactPanel ? 48 : 40
+        height: width
         Rectangle {
             anchors.fill: parent
             radius: width / 2
             color: menu.panelOpen ? Qt.rgba(240 / 255, 196 / 255, 74 / 255, 0.16)
-                 : (launchMouse.containsMouse && menu.many) ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                 : (launchMouse.containsMouse && launchMouse.enabled) ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
             border.width: menu.panelOpen ? 1 : 0
             border.color: Qt.rgba(240 / 255, 196 / 255, 74 / 255, 0.55)
         }
         PlayerIcon {
             anchors.fill: parent
             kind: "audio"
-            ink: menu.panelOpen ? theme.gold : (menu.many ? theme.ink : Qt.rgba(1, 1, 1, 0.35))
+            ink: menu.panelOpen ? theme.gold : (menu.compactPanel || menu.many ? theme.ink : Qt.rgba(1, 1, 1, 0.35))
             accessibleName: menu.title
         }
         MouseArea {
             id: launchMouse
             anchors.fill: parent
-            enabled: menu.many
+            enabled: menu.compactPanel || menu.many
             hoverEnabled: true
-            cursorShape: menu.many ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: menu.toggleRequested(menu.panelOpen)
         }
         KeyboardAction {
             anchors.fill: parent
             pointerEnabled: false
-            focusEnabled: menu.many
+            focusEnabled: menu.compactPanel || menu.many
             accessibleName: menu.title.length ? menu.title : "Audio tracks"
             onTriggered: menu.toggleRequested(menu.panelOpen)
         }
@@ -142,7 +154,7 @@ Item {
     Rectangle {
         // appletTail — pointer at the chip. Sibling of the popover (in the chip's frame)
         // so the popover can keep clip:true without cutting the tail.
-        visible: menu.panelOpen
+        visible: menu.panelOpen && !menu.compactPanel
         z: 31
         width: 8; height: 8
         rotation: 45
@@ -158,9 +170,12 @@ Item {
         parent: menu.overlayParent ? menu.overlayParent : menu
         visible: menu.panelOpen
         z: menu.overlayParent ? 40 : 30
-        width: 360
-        height: Math.min(360, 94 + Math.max(1, (menu.tracks || []).length) * 54 + 44)
-        onVisibleChanged: if (visible) menu.positionPanel(audioPopover)
+        width: menu.compactPanel && menu.overlayParent ? Math.min(360, Math.max(1, menu.overlayParent.width - 20)) : 360
+        height: Math.min(menu.compactPanel && menu.overlayParent ? Math.max(1, menu.overlayParent.height - 20) : 360,
+                         94 + Math.max(1, (menu.tracks || []).length) * 54 + 44)
+        onWidthChanged: menu.repositionPanel()
+        onHeightChanged: menu.repositionPanel()
+        onVisibleChanged: menu.repositionPanel()
         radius: 14
         // Native chrome (spec 2026-07-08): house popover surface.
         color: Qt.rgba(0.04, 0.05, 0.07, 0.94)

@@ -199,6 +199,34 @@ TestCase {
         compare(menu.appearanceOpen, false)
         tryCompare(body, "contentX", 0); tryCompare(body, "contentY", 0)
     }
+    function test_portrait_reflows_tracks_and_replaces_the_appearance_pane_data() {
+        return [{tag: "390", width: 390, height: 844}, {tag: "413", width: 413, height: 924}]
+    }
+    function test_portrait_reflows_tracks_and_replaces_the_appearance_pane(data) {
+        makeMenu(data.width, data.height, true)
+        menu.compactPanel = true
+        waitForRendering(panel)
+        verify(inside(panel, window.contentItem))
+        compare(body.contentWidth, body.width)
+        verify(inside(textButton("Embedded 20"), body))
+        const external = textButton("External 20")
+        const at = external.mapToItem(body, 0, 0)
+        verify(inside(external, body), "External is " + at + " sized " + external.width + "x" + external.height
+               + " in " + body.width + "x" + body.height + " contentX " + body.contentX
+               + " strip X " + external.parent.x + " width " + external.parent.width)
+        verify(inside(textButton("Forced"), body))
+        verify(inside(textButton("Load file"), body))
+        tap(control("Subtitle appearance"))
+        compare(menu.appearanceOpen, true)
+        compare(body.contentX, 0)
+        const drawer = label("Appearance").parent
+        compare(drawer.width, body.width)
+        verify(inside(label("Subtitle preview").parent, body))
+        tap(control("Subtitle appearance"))
+        compare(menu.appearanceOpen, false)
+        compare(body.contentX, 0)
+        verify(inside(textButton("Find more"), body))
+    }
     function test_resize_and_keyboard_focus_reveal_the_existing_controls() {
         makeMenu(1000, 800, true)
         window.width = 600; window.height = 354

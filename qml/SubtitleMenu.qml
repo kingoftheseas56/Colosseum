@@ -15,6 +15,9 @@ Item {
     height: faceChip.height
 
     property bool touchInput: Qt.platform.os === "android"
+    property bool compactPanel: false
+    onCompactPanelChanged: resetBodyViewport()
+    readonly property alias appearancePrefs: subtitleStylePrefs
     property bool panelOpen: false
     property var player: null
     property var tracks: []
@@ -322,11 +325,14 @@ Item {
         }
     }
 
+    function repositionPanel() {
+        if (menu.panelOpen) menu.positionPanel(panel)
+    }
     function resetBodyViewport() {
         if (!body) return
         body.cancelFlick()
         body.contentY = 0
-        body.contentX = menu.touchInput && menu.appearanceOpen
+        body.contentX = menu.touchInput && !menu.compactPanel && menu.appearanceOpen
             ? Math.max(0, body.contentWidth - body.width) : 0
     }
     function revealBodyFocus(item) {
@@ -346,8 +352,8 @@ Item {
     }
     Connections {
         target: menu.overlayParent
-        function onWidthChanged() { if (menu.touchInput && menu.panelOpen) menu.positionPanel(panel) }
-        function onHeightChanged() { if (menu.touchInput && menu.panelOpen) menu.positionPanel(panel) }
+        function onWidthChanged() { if (menu.touchInput && menu.panelOpen) Qt.callLater(menu.repositionPanel) }
+        function onHeightChanged() { if (menu.touchInput && menu.panelOpen) Qt.callLater(menu.repositionPanel) }
     }
     Connections {
         target: menu.Window.window
@@ -375,8 +381,8 @@ Item {
     // (Lucide 0.460 has no 'subtitles') with a small gold ACTIVE DOT when subtitles are on. No text.
     Item {
         id: faceChip
-        width: 40
-        height: 40
+        width: menu.compactPanel ? 48 : 40
+        height: width
         Rectangle {
             anchors.fill: parent
             radius: width / 2
@@ -420,7 +426,7 @@ Item {
 
     Rectangle {
         // appletTail — pointer at the chip (sibling of the popover so clip stays on).
-        visible: menu.panelOpen
+        visible: menu.panelOpen && !menu.compactPanel
         z: 31
         width: 8; height: 8
         rotation: 45
@@ -499,7 +505,8 @@ Item {
                 anchors.right: searchButton.left
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(260, implicitWidth)
+                width: menu.compactPanel ? Math.max(0, searchButton.x - title.x - title.width - 34)
+                                         : Math.min(260, implicitWidth)
                 text: menu.selectionError
                 color: "#ff8a8a"
                 font.family: theme.hud
@@ -556,9 +563,7 @@ Item {
         Flickable {
             id: body
             objectName: "subtitleBodyScroll"
-            // Keep beta's desktop rows and right drawer on their original canvas.
-            // Only the Android viewport is bounded; overflow remains finger-reachable.
-            contentWidth: menu.touchInput ? Math.max(width, menu.panelWidth) : width
+            contentWidth: menu.touchInput && !menu.compactPanel ? Math.max(width, menu.panelWidth) : width
             contentHeight: menu.touchInput ? Math.max(height, menu.panelHeight - header.height) : height
             interactive: menu.touchInput && (contentWidth > width || contentHeight > height)
             flickableDirection: Flickable.HorizontalAndVerticalFlick
@@ -577,21 +582,25 @@ Item {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: menu.appearanceOpen ? parent.width - 280 : parent.width
+                visible: !menu.compactPanel || !menu.appearanceOpen
+                width: menu.appearanceOpen && !menu.compactPanel ? parent.width - 280 : parent.width
 
-                Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on width {
+                    enabled: !menu.compactPanel
+                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                }
 
                 Item {
                     id: tracksPage
                     anchors.fill: parent
                     visible: !menu.searching
 
-                    Row {
+                    Flow {
                         id: toolbar
                         x: 20
                         y: 18
                         width: parent.width - 40
-                        height: 36
+                        height: menu.compactPanel ? implicitHeight : 36
                         spacing: 10
 
                         ToggleButton {
@@ -600,10 +609,11 @@ Item {
                             onClicked: menu.toggleSubtitleState()
                         }
 
-                        Row {
+                        Flow {
                             id: sourceStrip
+                            width: menu.compactPanel ? toolbar.width : implicitWidth
                             spacing: 4
-                            height: 36
+                            height: menu.compactPanel ? implicitHeight : 36
                             property int keyboardIndex: menu.source === "embedded" ? 1 : menu.source === "external" ? 2 : 0
                             focusPolicy: menu.panelOpen ? Qt.TabFocus : Qt.NoFocus
                             function enabledAt(index) { return index === 0 || (index === 1 ? menu.embeddedCount > 0 : menu.externalCount > 0) }
@@ -655,8 +665,8 @@ Item {
                         id: languageCollection
                         anchors.right: parent.right
                         anchors.rightMargin: 20
-                        y: 77
-                        width: 142
+                        y: menu.compactPanel ? filters.y + filters.height + 8 : 77
+                        width: menu.compactPanel ? parent.width - 40 : 142
                         height: 36
                         model: menu.languageOptions()
                         textRole: "label"
@@ -699,7 +709,7 @@ Item {
                     Row {
                         id: filters
                         x: 20
-                        y: 79
+                        y: menu.compactPanel ? toolbar.y + toolbar.height + 10 : 79
                         height: 32
                         spacing: 7
 
@@ -711,9 +721,10 @@ Item {
                     ListView {
                         id: variants
                         x: 20
-                        y: 126
+                        y: menu.compactPanel ? languageCollection.y + languageCollection.height + 8 : 126
                         width: parent.width - 40
-                        height: Math.max(40, footer.y - y - 8)
+                        height: Math.max(40, footer.y - y - 8
+                            - (menu.compactPanel && delayRow.visible ? delayRow.height + 8 : 0))
                         clip: true
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
@@ -744,7 +755,7 @@ Item {
                     Text {
                         visible: menu.visibleTracks.length === 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: 184
+                        y: menu.compactPanel ? variants.y + 10 : 184
                         width: parent.width - 80
                         text: menu.loading ? "Finding subtitles..." : "No tracks match these filters."
                         color: theme.inkDimmer
@@ -928,11 +939,11 @@ Item {
 
                 DelayRow {
                     id: delayRow
-                    visible: menu.syncAvailable && !menu.appearanceOpen
+                    visible: menu.syncAvailable && !menu.appearanceOpen && (!menu.compactPanel || !menu.searching)
                     anchors.right: parent.right
                     anchors.rightMargin: 20
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 13
+                    anchors.bottomMargin: menu.compactPanel ? 69 : 13
                     value: menu.delay
                     onStep: function(delta) {
                         menu.delaySet(Math.round((menu.delay + delta) * 100) / 100)
@@ -951,7 +962,7 @@ Item {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.right: parent.right
-                width: 280
+                width: menu.compactPanel ? parent.width : 280
                 color: Qt.rgba(5 / 255, 7 / 255, 10 / 255, 0.72)
                 border.width: 0
 

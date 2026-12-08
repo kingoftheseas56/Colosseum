@@ -431,7 +431,7 @@ Item {
     }
     onOverflowOpenChanged: {
         if (root.overflowOpen) {
-            if (PlatformRuntime.android)
+            if (root.touchPlayback)
                 Qt.callLater(function() { overflowPanel.forceActiveFocus(Qt.PopupFocusReason) })
             else
                 Qt.callLater(function() { overflowPanel.beginKeyboardNavigation() })
@@ -1151,6 +1151,22 @@ Item {
     // solved by chrome z:99999 over mpv z:-1). So chrome fills the TRUE window.
     readonly property real chromeVisibleWidth: width
     readonly property real chromeVisibleHeight: height
+    readonly property bool portraitPlayer: root.Window.window?.narrowPortrait === true
+    readonly property bool touchPlayback: !root.desktopWindowControls
+    readonly property real pictureAspect: mpv.decodedWidth > 0 && mpv.decodedHeight > 0
+        ? mpv.decodedWidth / mpv.decodedHeight : 16 / 9
+    readonly property real fittedPictureHeight: Math.min(height, width / pictureAspect)
+    readonly property real fittedPictureWidth: Math.min(width, height * pictureAspect)
+    // mpv's plain text font size is expressed against a 720px reference. Give very short
+    // letterboxed pictures a legible base size before libmpv applies the saved user scale.
+    readonly property real defaultSubtitleFontSize: 38
+    readonly property real portraitSubtitleFontSize: fillModeIndex === 1 || fillModeIndex === 2
+        ? defaultSubtitleFontSize
+        : Math.max(defaultSubtitleFontSize, Math.min(100, 20 * 720 / Math.max(1, fittedPictureHeight)))
+    property bool pictureSubtitlePlacementApplied: false
+    onPortraitPlayerChanged: root.updateSubtitlePlacement()
+    onPortraitSubtitleFontSizeChanged: if (root.pictureSubtitlePlacementApplied)
+        mpv.setSubOption("sub-font-size", root.portraitSubtitleFontSize)
     readonly property bool compact: chromeVisibleWidth < 1000
     readonly property bool tight: chromeVisibleWidth < 680
 
@@ -1179,6 +1195,7 @@ Item {
     readonly property bool barSnug: utilitySpace < 360
     readonly property bool barTiny: utilitySpace < 260
     readonly property bool anyMenuOpen: watchPartyMenu.panelOpen || audioMenu.panelOpen || subMenu.panelOpen || speedMenu.panelOpen || fillMenu.panelOpen || subStyleBar.open || root.liveGuideOpen || root.dvrPanelOpen || root.overflowOpen || root.closeConfirmOpen || root.browserOpen || root.touchOptionsOpen
+    onAnyMenuOpenChanged: if (portraitPlayer && !anyMenuOpen && controlsShown) hideTimer.restart()
     readonly property bool abLoopActive: root.abLoopA >= 0 && root.abLoopB > root.abLoopA
     readonly property bool sleepTimerActive: root.sleepTimerMode !== "off"
     readonly property var speedChoices: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -4071,6 +4088,18 @@ Item {
         root.controlsShown = true
         hideTimer.restart()
     }
+    function updateSubtitlePlacement() {
+        // mpv should scale plain captions against the fitted picture on a narrow portrait host.
+        // The user's font scale, position and ASS styling are independently owned by SubtitleMenu.
+        if (PlatformRuntime.android || !mpv || root.pictureSubtitlePlacementApplied === root.portraitPlayer)
+            return
+        const useWindow = root.portraitPlayer ? "no" : "yes"
+        mpv.setSubOption("sub-scale-with-window", useWindow)
+        mpv.setSubOption("sub-use-margins", useWindow)
+        mpv.setSubOption("sub-font-size", root.portraitPlayer ? root.portraitSubtitleFontSize
+                                                            : root.defaultSubtitleFontSize)
+        root.pictureSubtitlePlacementApplied = root.portraitPlayer
+    }
     function applyFill(index) {
         if (!root.supportsPlayerCapability("videoTransform"))
             return
@@ -4522,6 +4551,7 @@ Item {
             }
         }
         Component.onCompleted: {
+            root.updateSubtitlePlacement()
             // mpv's own --profile=fast, applied option-by-option (the named profile isn't
             // guaranteed across libmpv versions). Rationale: on this machine one integrated GPU
             // serves BOTH mpv's per-frame video shaders AND Qt's scene compositing; every pass
@@ -4752,9 +4782,15 @@ Item {
     Column {
         id: media3SubtitleOverlay
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.controlsShown ? 118 : 52
-        width: Math.min(parent.width * 0.86, 1180)
+        readonly property real pictureTop: (root.height - root.fittedPictureHeight) / 2
+        readonly property real preferredY:
+            pictureTop + Math.max(0, root.fittedPictureHeight - height) * (customAppearance ? appearance.position / 100 : 0.94)
+        readonly property var appearance: subMenu.appearancePrefs
+        readonly property bool customAppearance: root.portraitPlayer && appearance.customized
+        y: root.portraitPlayer
+            ? Math.max(pictureTop, Math.min(preferredY, root.height - height - (root.controlsShown ? bottomDock.height : 0)))
+            : root.height - height - (root.controlsShown ? 118 : 52)
+        width: Math.min((root.portraitPlayer ? root.fittedPictureWidth : root.width) * 0.86, 1180)
         z: 24
         spacing: 4
         visible: root.supportsPlayerCapability("subtitleCueOverlay")
@@ -4772,13 +4808,18 @@ Item {
                     anchors.centerIn: parent
                     width: parent.width
                     text: String(media3CueDelegate.modelData && media3CueDelegate.modelData.text || "")
-                    color: "white"
-                    font.pixelSize: Math.max(18, Math.min(28, root.height * 0.032))
+                    color: media3SubtitleOverlay.customAppearance ? media3SubtitleOverlay.appearance.textColor : "white"
+                    font.family: media3SubtitleOverlay.customAppearance ? media3SubtitleOverlay.appearance.fontFamily : Qt.application.font.family
+                    font.pixelSize: root.portraitPlayer
+                        ? Math.max(14, Math.min(28, root.fittedPictureHeight * 0.06))
+                          * (media3SubtitleOverlay.customAppearance ? media3SubtitleOverlay.appearance.scale : 1)
+                        : Math.max(18, Math.min(28, root.height * 0.032))
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    style: Text.Outline
-                    styleColor: "#E0000000"
+                    style: media3SubtitleOverlay.customAppearance && media3SubtitleOverlay.appearance.outlineSize === 0
+                        ? Text.Normal : Text.Outline
+                    styleColor: media3SubtitleOverlay.customAppearance ? media3SubtitleOverlay.appearance.outlineColor : "#E0000000"
                 }
             }
         }
@@ -4990,7 +5031,7 @@ Item {
 
     Timer {
         id: hideTimer
-        interval: mpv.pause || root.starting ? 4500 : 1800
+        interval: mpv.pause || root.starting ? 4500 : (root.portraitPlayer ? 3500 : 1800)
         repeat: false
         onTriggered: if (!mpv.pause && !root.starting && !root.seeking && !root.anyMenuOpen) root.controlsShown = false
     }
@@ -5028,17 +5069,19 @@ Item {
     function handleAndroidVideoTap() {
         if (root.resumeChoiceOpen) return
         if (root.anyMenuOpen || root.shortcutsOpen) { root.closeMenus(); return }
-        if (root.controlsShownAtPress) { hideTimer.stop(); root.controlsShown = false }
-        else root.wakeChrome()
+        if (root.controlsShownAtPress && (!root.portraitPlayer || !mpv.pause)) {
+            hideTimer.stop()
+            root.controlsShown = false
+        } else root.wakeChrome()
     }
 
     PlayerTouchSurface {
         id: playerTouchSurface
         objectName: "playerTouchSurface"
         anchors.fill: parent
-        enabled: PlatformRuntime.android && root.visible
-            && String(PlatformRuntime.applicationState).toLowerCase() === "active"
-        visible: PlatformRuntime.android
+        enabled: root.touchPlayback && root.visible
+            && (!PlatformRuntime.android || String(PlatformRuntime.applicationState).toLowerCase() === "active")
+        visible: root.touchPlayback
         locked: root.touchLocked
         modalOpen: root.anyMenuOpen || root.resumeChoiceOpen || root.shortcutsOpen
         seekEnabled: root.fileReady && !root.starting && !root.errored && !root.resumeChoiceOpen
@@ -5049,8 +5092,9 @@ Item {
         seekSeconds: root.seekForwardSeconds
         volumeLevel: mpv.volume
         brightnessLevel: PlatformRuntime.playbackBrightness
-        topExclusion: 80
-        bottomExclusion: bottomDock.height
+        topExclusion: root.portraitPlayer && !root.controlsShown ? 0 : 80
+        bottomExclusion: root.portraitPlayer && !root.controlsShown ? 0 : bottomDock.height
+        edgeExclusion: root.portraitPlayer ? 0 : 24
         onPressed: root.controlsShownAtPress = root.controlsShown
         onSingleTapped: root.handleAndroidVideoTap()
         onSeekRequested: (seconds) => root.requestUserSeekStep(seconds)
@@ -5080,14 +5124,14 @@ Item {
     MouseArea {
         anchors.fill: parent
         enabled: !root.touchLocked
-        hoverEnabled: !PlatformRuntime.android
-        acceptedButtons: PlatformRuntime.android ? Qt.RightButton : Qt.LeftButton | Qt.RightButton
+        hoverEnabled: !root.touchPlayback
+        acceptedButtons: root.touchPlayback ? Qt.RightButton : Qt.LeftButton | Qt.RightButton
         // Cursor vanishes WITH the HUD (Hemanth 2026-07-09: no sore-thumb arrow floating
         // mid-screen after the bar fades). Mirrors the chrome's own visibility expression
         // (controlsShown && !starting) so they hide/show as one. Any pointer motion fires
         // wakeChrome → controlsShown true → the arrow is back instantly.
         cursorShape: (root.controlsShown && !root.starting) ? Qt.ArrowCursor : Qt.BlankCursor
-        onPositionChanged: if (!PlatformRuntime.android) root.wakeChrome()
+        onPositionChanged: if (!root.touchPlayback) root.wakeChrome()
         onClicked: function(mouse) {
             // Right-click = More controls at the cursor (native-player convention,
             // Hemanth 2026-07-18) — the ⋯ button it replaces is gone from the bar.
@@ -5492,11 +5536,16 @@ Item {
             visible: root.overflowOpen
             focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
             function positionInChrome() {
-                x = root.clamp(root.contextMenuPos.x, 10, chrome.width - width - 10)
-                y = root.clamp(root.contextMenuPos.y, 10, chrome.height - height - 10)
+                if (root.portraitPlayer) {
+                    x = (chrome.width - width) / 2
+                    y = Math.max(10, chrome.height - bottomDock.height - height - 8)
+                } else {
+                    x = root.clamp(root.contextMenuPos.x, 10, chrome.width - width - 10)
+                    y = root.clamp(root.contextMenuPos.y, 10, chrome.height - height - 10)
+                }
             }
             function revealFocusedControl() {
-                if (!PlatformRuntime.android || !root.overflowOpen) return
+                if (!root.touchPlayback || !root.overflowOpen) return
                 const window = root.Window.window
                 const item = window ? window.activeFocusItem : null
                 if (!item || !item.visible || !item.enabled) return
@@ -5517,8 +5566,8 @@ Item {
             }
             Connections {
                 target: chrome
-                function onWidthChanged() { if (PlatformRuntime.android && root.overflowOpen) overflowPanel.positionInChrome() }
-                function onHeightChanged() { if (PlatformRuntime.android && root.overflowOpen) overflowPanel.positionInChrome() }
+                function onWidthChanged() { if (root.touchPlayback && root.overflowOpen) overflowPanel.positionInChrome() }
+                function onHeightChanged() { if (root.touchPlayback && root.overflowOpen) overflowPanel.positionInChrome() }
             }
             function beginKeyboardNavigation() {
                 overflowPanel.forceActiveFocus(Qt.PopupFocusReason)
@@ -5543,13 +5592,14 @@ Item {
             opacity: root.overflowOpen ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 110 } }
             z: 9
-            width: PlatformRuntime.android ? Math.min(300, Math.max(1, chrome.width - 20)) : 300
-            height: PlatformRuntime.android
-                ? Math.min(overflowColumn.implicitHeight + 30, Math.max(1, chrome.height - 20))
+            width: root.portraitPlayer ? Math.max(1, chrome.width - 24)
+                : root.touchPlayback ? Math.min(300, Math.max(1, chrome.width - 20)) : 300
+            height: root.touchPlayback
+                ? Math.min(overflowColumn.implicitHeight + 30, Math.max(1, chrome.height - (root.portraitPlayer ? bottomDock.height + 18 : 20)))
                 : overflowColumn.implicitHeight + 30
-            clip: PlatformRuntime.android
-            onWidthChanged: if (PlatformRuntime.android && visible) positionInChrome()
-            onHeightChanged: if (PlatformRuntime.android && visible) positionInChrome()
+            clip: root.touchPlayback
+            onWidthChanged: if (root.touchPlayback && visible) positionInChrome()
+            onHeightChanged: if (root.touchPlayback && visible) positionInChrome()
             radius: 14
             color: Qt.rgba(0.04, 0.05, 0.07, 0.94)
             border.width: 1
@@ -5572,10 +5622,10 @@ Item {
                 anchors.fill: parent
                 contentWidth: width
                 contentHeight: overflowColumn.implicitHeight + 30
-                interactive: PlatformRuntime.android && contentHeight > height
+                interactive: root.touchPlayback && contentHeight > height
                 flickableDirection: Flickable.VerticalFlick
                 boundsBehavior: Flickable.StopAtBounds
-                clip: PlatformRuntime.android
+                clip: root.touchPlayback
                 onVisibleChanged: if (!visible) cancelFlick()
                 onHeightChanged: Qt.callLater(overflowPanel.revealFocusedControl)
                 onContentHeightChanged: Qt.callLater(overflowPanel.revealFocusedControl)
@@ -5609,11 +5659,11 @@ Item {
                             { "label": "Live guide", "kind": "liveGuide", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "DVR record", "kind": "dvr", "when": (typeof Live !== "undefined" && Live.isLive) },
                             { "label": "Jump to live edge", "kind": "liveEdge", "when": (typeof Live !== "undefined" && Live.isLive) },
-                            { "label": "Episodes & sources", "kind": "browser", "when": root.barTiny && root.mediaId.indexOf("iptv:") !== 0 },
+                            { "label": "Episodes & sources", "kind": "browser", "when": !root.portraitPlayer && root.barTiny && root.mediaId.indexOf("iptv:") !== 0 },
                             { "label": "Pick another stream", "kind": "stream", "when": root.barSnug && root.streamCandidates.length > 1 },
                             { "label": "Download", "kind": "download", "when": root.barSnug && root.currentCastUrl().length > 0 },
-                            { "label": "Audio tracks", "kind": "audio", "when": root.barTiny },
-                            { "label": "Speed", "kind": "speed", "when": root.barTiny },
+                            { "label": "Audio tracks", "kind": "audio", "when": !root.portraitPlayer && root.barTiny },
+                            { "label": "Speed", "kind": "speed", "when": !root.portraitPlayer && root.barTiny },
                             { "label": "Aspect ratio", "kind": "fill", "when": root.barSnug && root.supportsPlayerCapability("videoTransform") },
                             // The two rows Player 2's menu carried and this one never did. Both features
                             // already existed here (WindowMode.enterPip/exitPip, root.shortcutsOpen) --
@@ -5627,7 +5677,7 @@ Item {
                             readonly property string rowValue: root.overflowValue(modelData.kind)
                             visible: modelData.when
                             width: overflowColumn.width
-                            height: 38
+                            height: root.portraitPlayer ? 46 : 38
                             radius: 8
                             // Transparent at rest, lit on hover -- the row reads as a target rather than
                             // as a permanent grey slab. Matches the Player 2 menu Hemanth preferred.
@@ -6218,6 +6268,7 @@ Item {
         BrowserDrawer {
             id: browserDrawer
             open: root.browserOpen
+            compactPanel: root.portraitPlayer
             queue: root.playbackQueue
             queueIndex: root.playbackQueueIndex
             nowId: root.mediaId
@@ -6428,7 +6479,7 @@ Item {
             anchors.left: parent.left
             anchors.bottom: parent.bottom
             anchors.leftMargin: root.barTiny ? 28 : 40
-            anchors.bottomMargin: (root.tight ? 116 : 126) + 26
+            anchors.bottomMargin: bottomDock.height + 26
             width: Math.min(root.width - 80, 520)
             height: pauseCardCol.implicitHeight + 40
             radius: 12
@@ -6531,7 +6582,7 @@ Item {
             anchors.leftMargin: 0
             anchors.rightMargin: 0
             anchors.bottomMargin: 0
-            height: tight ? 116 : 126
+            height: root.portraitPlayer ? 174 : (tight ? 116 : 126)
             radius: 0
             color: "transparent"
             border.width: 0
@@ -6917,17 +6968,19 @@ Item {
 
                 Row {
                     id: transportRow
-                    anchors.centerIn: parent
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: root.portraitPlayer ? -58 : 0
                     spacing: 8
                     RoundButton {
                         visible: root.hasAdjacentEpisode("prev")
-                        size: tight ? 38 : 40
+                        size: root.portraitPlayer ? 48 : (tight ? 38 : 40)
                         icon: "prevEpisode"
                         actionLabel: "Previous episode"
                         onClicked: root.goToAdjacentEpisode("prev")
                     }
                     RoundButton {
-                        size: tight ? 38 : 40
+                        size: root.portraitPlayer ? 48 : (tight ? 38 : 40)
                         icon: "seekBack"
                         label: root.seekBackSeconds
                         actionLabel: "Back " + root.seekBackSeconds + "s"
@@ -6935,14 +6988,14 @@ Item {
                     }
                     RoundButton {
                         objectName: "playerPlayPauseButton"
-                        size: tight ? 46 : 48
+                        size: root.portraitPlayer ? 54 : (tight ? 46 : 48)
                         icon: mpv.pause ? "play" : "pause"
                         hero: true
                         actionLabel: mpv.pause ? "Play" : "Pause"
                         onClicked: root.togglePlayPause()
                     }
                     RoundButton {
-                        size: tight ? 38 : 40
+                        size: root.portraitPlayer ? 48 : (tight ? 38 : 40)
                         icon: "seekForward"
                         label: root.seekForwardSeconds
                         actionLabel: "Forward " + root.seekForwardSeconds + "s"
@@ -6950,7 +7003,7 @@ Item {
                     }
                     RoundButton {
                         visible: root.hasAdjacentEpisode("next")
-                        size: tight ? 38 : 40
+                        size: root.portraitPlayer ? 48 : (tight ? 38 : 40)
                         icon: "nextEpisode"
                         actionLabel: "Next episode"
                         onClicked: root.goToAdjacentEpisode("next")
@@ -6960,7 +7013,8 @@ Item {
                 Row {
                     id: playerRightControlCluster
                     objectName: "playerRightControlCluster"
-                    anchors.right: parent.right
+                    anchors.right: root.portraitPlayer ? undefined : parent.right
+                    anchors.horizontalCenter: root.portraitPlayer ? parent.horizontalCenter : undefined
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
 
@@ -6968,9 +7022,10 @@ Item {
                     // right side is the chip cluster's alone.
 
                     RoundButton {
-                        visible: root.mediaId.indexOf("iptv:") !== 0 && !root.barTiny
+                        objectName: "playerEpisodesSourcesButton"
+                        visible: root.mediaId.indexOf("iptv:") !== 0 && (root.portraitPlayer || !root.barTiny)
                         anchors.verticalCenter: parent.verticalCenter
-                        size: 40
+                        size: root.portraitPlayer ? 48 : 40
                         icon: "episodes"
                         active: root.browserOpen
                         actionLabel: "Episodes & sources (E)"
@@ -7004,9 +7059,11 @@ Item {
 
                     AudioMenu {
                         id: audioMenu
+                        objectName: "playerAudioButton"
                         anchors.verticalCenter: parent.verticalCenter
                         overlayParent: chrome
-                        visible: !root.barTiny || audioMenu.panelOpen
+                        compactPanel: root.portraitPlayer
+                        visible: root.portraitPlayer || !root.barTiny || audioMenu.panelOpen
                         onToggleRequested: function(wasOpen) {
                             root.closeMenus()
                             audioMenu.panelOpen = !wasOpen
@@ -7029,8 +7086,11 @@ Item {
 
                     SubtitleMenu {
                         id: subMenu
+                        objectName: "playerSubtitlesButton"
                         anchors.verticalCenter: parent.verticalCenter
                         overlayParent: chrome
+                        touchInput: root.touchPlayback
+                        compactPanel: root.portraitPlayer
                         player: mpv
                         onToggleRequested: function(wasOpen) {
                             root.closeMenus()
@@ -7068,8 +7128,9 @@ Item {
 
                     SpeedMenuButton {
                         id: speedMenu
+                        objectName: "playerSpeedButton"
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !root.barTiny || speedMenu.panelOpen
+                        visible: root.portraitPlayer || !root.barTiny || speedMenu.panelOpen
                     }
 
                     // Fullscreen — relocated here from the top window group so it exists ONCE,
@@ -7084,8 +7145,16 @@ Item {
                         onClicked: root.fullscreenRequested()
                     }
 
-                    // More-controls (and the narrow-bar folds) live on the video's
-                    // RIGHT-CLICK menu now (Hemanth 2026-07-18) — no ⋯ button on the bar.
+                    RoomActionButton {
+                        objectName: "playerMoreButton"
+                        visible: root.portraitPlayer
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 56
+                        height: 48
+                        label: qsTr("More")
+                        active: root.overflowOpen
+                        onClicked: root.openContextMenu(Qt.point(0, 0))
+                    }
 
                     // Window verbs (minimize · close) moved to the titlebar (native chrome
                     // spec 2026-07-08) — one home for them, like every OS. See id: titleBarVerbs.
@@ -7549,11 +7618,11 @@ Item {
                 Qt.callLater(function() { speedChoiceRepeater.forceActiveFocus(Qt.PopupFocusReason) })
             } else if (sm.focusReturnItem) { var target = sm.focusReturnItem; sm.focusReturnItem = null; root.restoreKeyboardFocus(target) }
         }
-        width: 40
-        height: 40
+        width: root.portraitPlayer ? 48 : 40
+        height: width
         RoundButton {
             anchors.fill: parent
-            size: 40
+            size: sm.width
             icon: "speed"
             active: sm.panelOpen || sm.nonDefault
             actionLabel: "Speed & sleep"
@@ -7805,7 +7874,9 @@ Item {
                         anchors.left: parent.left
                         anchors.leftMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 76
+                        width: root.portraitPlayer
+                            ? parent.width - 28 - (sleepTimeRemaining.visible ? sleepTimeRemaining.implicitWidth + 8 : 0)
+                            : parent.width - 76
                         text: modelData.label
                         color: parent.selected ? theme.gold : theme.ink
                         font.family: theme.hud
@@ -7814,6 +7885,7 @@ Item {
                         elide: Text.ElideRight
                     }
                     Text {
+                        id: sleepTimeRemaining
                         visible: parent.selected && root.sleepTimerMode === "minutes"
                         anchors.right: parent.right
                         anchors.rightMargin: 14
