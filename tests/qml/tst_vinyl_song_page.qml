@@ -7,6 +7,7 @@ TestCase {
     name: "VinylSongPage"
     when: windowShown
     property var host
+    property var portraitPreview
     Component {
         id: hostedSongComponent
         Vinyl.VinylSongPage {
@@ -23,6 +24,40 @@ TestCase {
                 height: hostedSong.width > hostedSong.height && hostedSong.height <= 480 ? 56 : 76
                 z: 40
                 inlineWindowControls: true
+            }
+        }
+    }
+    Component {
+        id: portraitFixture
+        Window {
+            id: preview
+            property bool narrowPortrait: true
+            required property var dataModel
+            height: 844
+            visible: true
+            Rectangle {
+                id: portraitBackdrop
+                anchors.fill: parent
+                color: "#17171b"
+            }
+            Vinyl.VinylSongPage {
+                id: portraitSong
+                anchors.fill: parent
+                pageData: preview.dataModel
+                titleBarHeight: 76
+                portraitPlayerHeight: portraitBar.songHeight
+                contentBottomInset: 18
+            }
+            Vinyl.VinylPlayerBar {
+                id: portraitBar
+                page: "song"
+                pageData: preview.dataModel
+                backdrop: portraitBackdrop
+                portraitLayout: true
+                identityInStage: true
+                x: portraitSong.sideInset
+                y: portraitSong.portraitPlayerTop
+                width: preview.width - 2 * x
             }
         }
     }
@@ -76,6 +111,11 @@ TestCase {
     }
     function cleanup() {
         titlePlay.target = null;
+        if (portraitPreview) {
+            portraitPreview.close();
+            portraitPreview.destroy();
+            portraitPreview = null;
+        }
         if (host) {
             host.close();
             host.destroy();
@@ -96,6 +136,43 @@ TestCase {
         waitForRendering(host.contentItem);
         mouseClick(play);
         compare(titlePlay.count, 1);
+    }
+    function test_portraitKeepsTrackActionsAndReadersReachable_data() {
+        return [{tag: "390", width: 390}, {tag: "413", width: 413}];
+    }
+    function test_portraitKeepsTrackActionsAndReadersReachable(data) {
+        host.pageData.position = host.pageData.lyrics[1].time;
+        portraitPreview = portraitFixture.createObject(null, { width: data.width, dataModel: host.pageData });
+        const preview = portraitPreview;
+        verify(preview);
+        preview.requestActivate();
+        const page = findChild(preview, "vinylSongPage");
+        const bar = findChild(preview, "vinylPlayerBar");
+        const cover = findChild(preview, "vinylBarOpenSong");
+        const lyricsTool = findChild(preview, "vinylBarLyrics");
+        const notesTool = findChild(preview, "vinylBarNotes");
+        const lyrics = findChild(preview, "vinylLyricsColumn");
+        const notes = findChild(preview, "vinylNotesColumn");
+        waitForRendering(preview.contentItem);
+        verify(!cover.visible, "The current song artwork is already in the room");
+        verify(bar.y + bar.height < lyricsTool.mapToItem(preview.contentItem,0,0).y);
+        for (const name of ["vinylBarLike", "vinylBarDownload", "vinylBarVideo", "vinylBarQueue",
+                            "vinylBarVolumeInline", "vinylBarSeek", "vinylBarNext"]) {
+            const control = findChild(preview, name);
+            const p = control.mapToItem(bar, 0, 0);
+            verify(p.x >= 0 && p.x + control.width <= bar.width + 1, name + " fits in the player");
+        }
+        mouseClick(lyricsTool);
+        verify(lyrics.visible);
+        mouseClick(notesTool);
+        tryVerify(() => notes.visible);
+        verify(!lyrics.visible);
+        mouseClick(lyricsTool);
+        verify(lyrics.visible);
+        verify(!notes.visible);
+        mouseClick(notesTool);
+        tryVerify(() => notes.visible, 5000, "The active annotations can be reopened without toggling them off");
+        verify(page.readingHeight > 120);
     }
     function test_visibleBackPreservesPlayback() {
         var back = item("vinylSongBack");

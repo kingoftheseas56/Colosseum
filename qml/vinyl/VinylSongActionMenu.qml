@@ -31,6 +31,11 @@ Item {
     property bool showPlay: false
     property bool showReaderTools: false
     property bool showLyricsTools: false
+    property bool portraitReaderTools: false
+    property bool lyricsSelected: !!songData.lyricsShown
+    property bool annotationsSelected: !!songData.autoNotes && songData.manualNoteLine < 0 && !!songData.lyricsShown
+    property var lyricsAction: null
+    property var annotationsAction: null
     property string contextKey: ""
 
     signal playRequested()
@@ -286,10 +291,11 @@ Item {
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
                     label: qsTr("Lyrics")
+                    height: root.portraitReaderTools ? 44 : 34
                     accessibleName: loading ? qsTr("Looking up lyrics") : canRetry ? qsTr("Retry lyrics") : qsTr("Lyrics")
                     enabled: !!root.songData.hasLyrics || canRetry
-                    selected: !!root.songData.lyricsShown
-                    onTriggered: root.invokeCurrentSong("toggleLyrics")
+                    selected: root.lyricsSelected
+                    onTriggered: root.lyricsAction ? root.lyricsAction() : root.invokeCurrentSong("toggleLyrics")
                 }
             }
             Row {
@@ -301,6 +307,7 @@ Item {
                     visible: root.showLyricsTools
                     iconSource: "../../assets/icons/providers/genius.png"
                     label: qsTr("Annotations")
+                    height: root.portraitReaderTools ? 44 : 34
                     readonly property bool loading: root.songData.annotationsStatus === "loading"
                     readonly property bool canRetry: (root.songData.annotationsStatus === "error"
                         || root.songData.annotationsStatus === "rate_limited")
@@ -309,14 +316,20 @@ Item {
                         : root.songData.manualNoteLine >= 0 ? qsTr("Resume automatic annotations")
                         : qsTr("Automatic annotations")
                     enabled: !!root.songData.hasNotes || canRetry
-                    selected: !!root.songData.autoNotes && root.songData.manualNoteLine < 0 && !!root.songData.lyricsShown
+                    selected: root.annotationsSelected
                     ToolTip.text: loading ? qsTr("Looking up annotations…") : canRetry ? qsTr("Retry annotations")
                         : enabled ? qsTr("Annotations")
                         : !root.songData.hasLyrics ? qsTr("Annotations need matching lyrics")
                         : qsTr("No annotations match these lyrics")
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
-                    onTriggered: root.invokeCurrentSong(canRetry ? "retryAnnotations" : "toggleNotes")
+                    onTriggered: {
+                        const action = canRetry ? "retryAnnotations" : "toggleNotes"
+                        if (root.annotationsAction)
+                            root.annotationsAction(action)
+                        else
+                            root.invokeCurrentSong(action)
+                    }
                 }
             }
         }

@@ -30,6 +30,14 @@ Item {
     property real titleBarHeight: 0
     property Item titleActionsHost: null
     property real contentBottomInset: 0
+    property real portraitPlayerHeight: 0
+    readonly property bool portraitStage: portraitPlayerHeight > 0
+    readonly property real portraitPlayerTop: coverTop + cardHeight + metadataGap + songMetadata.implicitHeight + 16
+    readonly property real portraitToolsTop: portraitPlayerTop + portraitPlayerHeight + 12
+    property bool portraitAnnotationsSelected: false
+    readonly property bool portraitNotesVisible: portraitStage && portraitAnnotationsSelected && annotationsShown
+    onSongTitleChanged: portraitAnnotationsSelected = false
+    onPageDataChanged: portraitAnnotationsSelected = false
     readonly property real viewportHeight: Math.max(0, height - contentBottomInset)
     readonly property real headerBottom: titleBarHeight || backAction.y + backAction.height
     readonly property real stageHeight: Math.max(0, viewportHeight - headerBottom)
@@ -45,7 +53,10 @@ Item {
     // The title block under the cover must also fit between the header and the player.
     readonly property real metadataLineHeight: titleMetrics.height + songMetadata.spacing + songByline.height
     readonly property real fitReserve: headerBottom + metadataGap + metadataLineHeight
-    readonly property real centerWidth: artworkBesideMetadata ? Math.max(0, Math.min(84, stageHeight - 12))
+    readonly property real portraitArtBudget: Math.max(0, stageHeight - 18 - metadataGap
+        - songMetadata.implicitHeight - portraitPlayerHeight - 80 - (lyricsShown ? 158 : 0))
+    readonly property real centerWidth: portraitStage ? Math.min(centerColumnWidth, portraitArtBudget, lyricsShown ? 216 : 324)
+        : artworkBesideMetadata ? Math.max(0, Math.min(84, stageHeight - 12))
         : compactLandscape ? Math.max(0, Math.min(centerColumnWidth, viewportHeight - fitReserve))
         : Math.max(96, Math.min(centerColumnWidth,
             stackedReaders ? viewportHeight * 0.38 : viewportHeight - Math.max(coverReserve, fitReserve)))
@@ -58,8 +69,8 @@ Item {
         : headerBottom + Math.max(0, (stageHeight - cardHeight
             - (artworkBesideMetadata ? 0 : metadataGap + songMetadata.implicitHeight)) / 2)
     readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - titleBarHeight, width * 9 / 16))
-    readonly property real readingTop: stackedReaders
-        ? room.y + room.height + 46
+    readonly property real readingTop: portraitStage ? portraitToolsTop + 52
+        : stackedReaders ? room.y + room.height + 46
         : artworkTop + readerToolsTop + 42
     readonly property real readingHeight: Math.max(0, viewportHeight - readingTop - 8)
     readonly property real notesAreaX: stackedReaders ? width / 2 + sideGap / 2
@@ -79,6 +90,28 @@ Item {
         && !!pageData.playingTrack && pageData.playingTrack.available !== false
     readonly property bool annotationsShown: lyricsShown && !videoShown
         && (pageData.activeNoteLine >= 0 || notesColumn.hasAutomaticNote)
+    Connections {
+        target: root.pageData
+        ignoreUnknownSignals: true
+        function onManualNoteLineChanged() {
+            if (root.portraitStage && root.pageData.manualNoteLine >= 0)
+                root.portraitAnnotationsSelected = true
+        }
+    }
+    function activatePortraitLyrics() {
+        if (root.portraitNotesVisible)
+            root.portraitAnnotationsSelected = false
+        else
+            songActions.invokeCurrentSong("toggleLyrics")
+    }
+    function activatePortraitAnnotations(method) {
+        if (method === "toggleNotes" && !root.portraitNotesVisible && root.annotationsShown) {
+            root.portraitAnnotationsSelected = true
+            return
+        }
+        root.portraitAnnotationsSelected = !root.portraitNotesVisible || root.pageData.manualNoteLine >= 0
+        songActions.invokeCurrentSong(method)
+    }
     signal backRequested
     signal albumRequested
     // The album under the song: the edition itself, or the real album when the
@@ -146,6 +179,12 @@ Item {
         showPlay: root.browseMode
         showReaderTools: true
         showLyricsTools: !root.videoShown
+        portraitReaderTools: root.portraitStage
+        lyricsSelected: root.lyricsShown && !root.portraitNotesVisible
+        annotationsSelected: root.portraitStage ? root.portraitNotesVisible
+            : !!root.pageData.autoNotes && root.pageData.manualNoteLine < 0 && root.lyricsShown
+        lyricsAction: root.portraitStage ? root.activatePortraitLyrics : null
+        annotationsAction: root.portraitStage ? root.activatePortraitAnnotations : null
         videoFullscreen: root.videoFullscreen
         onPlayRequested: root.playRequested()
         onVideoFullscreenRequested: { root.videoInteraction(); root.videoFullscreenRequested(); }
@@ -178,6 +217,7 @@ Item {
         width: parent.width
         visible: !(root.videoFullscreen && root.videoShown)
         height: root.videoShown ? root.videoFrameHeight
+            : root.portraitStage ? root.viewportHeight
             : root.stackedReaders ? poster.y + poster.height + root.metadataGap + songMetadata.height + 8
             : root.viewportHeight
         y: root.videoShown ? root.titleBarHeight + (root.viewportHeight - root.titleBarHeight - height) / 2
@@ -290,9 +330,10 @@ Item {
                     color: theme.ink
                     font.family: theme.display
                     font.pixelSize: root.compactLandscape ? 24 : root.stackedReaders ? 28 : 30
-                    maximumLineCount: root.stackedReaders || root.stageHeight >= root.metadataLineHeight
-                        + titleMetrics.height + (root.artworkBesideMetadata ? 0 : root.cardHeight + root.metadataGap) ? 2 : 1
-                    elide: Text.ElideRight
+                    maximumLineCount: root.narrowPortrait ? 2147483647
+                        : (root.stackedReaders || root.stageHeight >= root.metadataLineHeight
+                           + titleMetrics.height + (root.artworkBesideMetadata ? 0 : root.cardHeight + root.metadataGap) ? 2 : 1)
+                    elide: root.narrowPortrait ? Text.ElideNone : Text.ElideRight
                     wrapMode: Text.Wrap
                     horizontalAlignment: root.artworkBesideMetadata ? Text.AlignLeft : Text.AlignHCenter
                 }
@@ -361,20 +402,22 @@ Item {
         Item {
             id: lyricsHeading
             objectName: "vinylSongLyricsHeading"
-            x: root.stackedReaders ? root.sideInset
+            x: root.portraitStage ? (root.width - width - notesHeading.width - songActions.spacing) / 2
+                : root.stackedReaders ? root.sideInset
                 : (root.width - root.centerColumnWidth) / 2 - root.sideGap - width
-            y: root.stackedReaders ? root.readingTop - 42 : root.artworkTop + root.readerToolsTop
+            y: root.portraitStage ? root.portraitToolsTop
+                : root.stackedReaders ? root.readingTop - 42 : root.artworkTop + root.readerToolsTop
             width: songActions.lyricsWidth
-            height: 34
+            height: root.portraitStage ? 44 : 34
             visible: !root.videoShown
         }
         Item {
             id: notesHeading
             objectName: "vinylSongNotesHeading"
-            x: root.notesAreaX
+            x: root.portraitStage ? lyricsHeading.x + lyricsHeading.width + songActions.spacing : root.notesAreaX
             y: lyricsHeading.y
             width: songActions.notesWidth
-            height: 34
+            height: lyricsHeading.height
             visible: !root.videoShown
         }
         VinylLyricsColumn {
@@ -385,7 +428,7 @@ Item {
             pageData: root.pageData
             showSourceCredit: false
             visible: root.lyricsShown && pageData.hasLyrics && !root.videoShown && width > 0
-                && (!root.narrowPortrait || !root.annotationsShown)
+                && (root.portraitStage ? !root.portraitNotesVisible : !root.narrowPortrait || !root.annotationsShown)
         }
         VinylNotesColumn {
             id: notesColumn
@@ -395,7 +438,7 @@ Item {
             height: root.readingHeight
             pageData: root.pageData
             inlineAttribution: false
-            visible: root.annotationsShown && width > 0
+            visible: root.annotationsShown && width > 0 && (!root.portraitStage || root.portraitNotesVisible)
         }
     }
     states: State {

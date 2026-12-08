@@ -194,6 +194,8 @@ Item {
     property var searchSnapshot: null
     property var searchOriginCatalogue: null
     readonly property var searchPage: searchLayer.item
+    readonly property bool portraitSongBar: narrowPortrait && !hudAtShell && page === "song" && !song.videoShown
+    readonly property bool portraitSongStage: portraitSongBar && !song.browseMode && !hudPendingSong
     readonly property bool playerAboveDock: root.narrowPortrait && bar.slim
     readonly property real footerMargin: playerAboveDock || compactPlayerLayout ? 12 : theme.margin
     readonly property real footerLeft: playerAboveDock ? footerMargin
@@ -1822,7 +1824,9 @@ Item {
     VinylSongPage {
         id:song;x:0;y:root.fullWindowDetails || root.videoFullscreen ? 0 : top.y+top.height+24;width:parent.width
         // Keep the reader above the tall song HUD even while another route compacts it.
-        readonly property real playerInset: root.videoFullscreen ? 0 : root.playerBottomMargin + bar.songHeight + root.playerContentGap
+        readonly property real playerInset: root.videoFullscreen ? 0 : root.portraitSongStage ? root.playerBottomMargin
+            : root.playerBottomMargin + bar.songHeight + root.playerContentGap
+        portraitPlayerHeight: root.portraitSongStage ? bar.songHeight : 0
         height: root.fullWindowDetails ? root.height : Math.max(0, root.height - playerInset - y)
         contentBottomInset: root.fullWindowDetails ? playerInset : 0
         titleBarHeight: root.fullWindowDetails && !root.videoFullscreen ? songTitle.height : 0
@@ -1937,10 +1941,13 @@ Item {
     VinylPlayerBar {
         id: bar
         parent: root.hudAtShell ? root.shellHudHost : root
-        x: root.footerLeft
-        y: parent.height - height - root.playerBottomMargin
-           - (root.playerAboveDock ? Math.max(root.shellDockBottomExtent, root.contentBottomInset) : 0)
-        width: Math.max(0, parent.width - x - root.footerMargin)
+        x: root.portraitSongBar ? song.sideInset : root.footerLeft
+        y: root.portraitSongStage ? song.y + song.portraitPlayerTop
+            : parent.height - height - root.playerBottomMargin
+              - (root.playerAboveDock ? Math.max(root.shellDockBottomExtent, root.contentBottomInset) : 0)
+        width: Math.max(0, parent.width - x - (root.portraitSongBar ? song.sideInset : root.footerMargin))
+        portraitLayout: root.portraitSongBar
+        identityInStage: root.portraitSongStage
         readonly property int transitionDuration: 140
         property real dockProgress: root.hudOpen ? 0 : 1
         property point dockTarget: Qt.point(0, 0)

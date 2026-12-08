@@ -24,19 +24,25 @@ Item {
     // The same transport surface can serve an ephemeral Universe trailer without
     // exposing any music identity, queue or library actions.
     property bool trailerControls: false
+    property bool portraitLayout: false
+    property bool identityInStage: false
+    readonly property bool showIdentity: !trailerControls && !identityInStage
+    readonly property real portraitIdentityInset: portraitLayout && showIdentity ? 56 : 0
+    readonly property real portraitSliderWidth: Math.max(0, Math.min(108, width - 5 * toolWidth - 28))
+    readonly property real portraitToolsLeft: (width - 5 * toolWidth - portraitSliderWidth - 8) / 2
     readonly property bool slim: page !== "song"
     readonly property bool narrow: width < 700
     readonly property bool slimTight: slim && width < 440
-    readonly property real songHeight: narrow ? 164 : 104
+    readonly property real songHeight: portraitLayout ? 152 + portraitIdentityInset : narrow ? 164 : 104
     readonly property real identityLeft: slimTight ? 10 : 18
     readonly property real identityTop: slim ? (height - identitySize) / 2 : 13
     readonly property real identitySize: 44
-    readonly property real toolsStep: slimTight ? 34 : 45
-    readonly property real toolWidth: slimTight ? 32 : 40
+    readonly property real toolsStep: portraitLayout ? toolWidth : slimTight ? 34 : 45
+    readonly property real toolWidth: portraitLayout ? 44 : slimTight ? 32 : 40
     readonly property bool showVideoTool: !trailerControls && !shellControls && (!slim || pageData.hasVideo === true || videoShown || videoBusy)
     readonly property real slimIdentityWidth: Math.max(0,
         Math.min(260, volumeLeft - transport.width - nowPlaying.x - (slimTight ? 8 : 24)))
-    readonly property real transportCenter: trailerControls ? width / 2 : slim
+    readonly property real transportCenter: trailerControls || portraitLayout ? width / 2 : slim
         ? nowPlaying.x + slimIdentityWidth + (slimTight ? 4 : 12) + transport.width / 2
         : narrow ? width - 18 - transport.width / 2
         : Math.min(width / 2, songToolsLeft - transport.width / 2 - 5)
@@ -45,7 +51,7 @@ Item {
     readonly property bool videoBusy: !pendingSong && pageData.videoBusy === true
     readonly property bool videoShown: pageData.videoShown === true
     readonly property real minimiseLeft: width - identityLeft - toolWidth
-    readonly property real toolsLeft: slim ? minimiseLeft - toolsStep * (shellControls ? 0 : showVideoTool ? 2 : 1) : width - 281
+    readonly property real toolsLeft: portraitLayout ? portraitToolsLeft + 2 * toolsStep : slim ? minimiseLeft - toolsStep * (shellControls ? 0 : showVideoTool ? 2 : 1) : width - 281
     // A phone-narrow slim bar has no room for it (phones have hardware volume keys).
     readonly property bool showVolumeTool: !slim || width >= 340
     // Download and Like sit just left of the video tool on the full song bar only.
@@ -62,9 +68,10 @@ Item {
         var state = songData.songIsSaved
         return typeof state === "function" ? !!state.call(songData) : state === true
     }
-    readonly property real volumeLeft: slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + 95
+    readonly property real volumeLeft: portraitLayout ? portraitToolsLeft + 4 * toolsStep
+        : slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + 95
     readonly property bool volumeMuted: pageData.mute === true || Number(pageData.volume) <= 0
-    readonly property real toolsTop: slim ? (height - 40) / 2 : narrow ? 74 : 14
+    readonly property real toolsTop: portraitLayout ? portraitIdentityInset + 100 : slim ? (height - 40) / 2 : narrow ? 74 : 14
     property bool scrubbing: false
     property real previewPosition: 0
     property string scrubTrackKey: ""
@@ -181,7 +188,7 @@ Item {
         property bool selected: false
         focusOnPointer: false
         width: root.toolWidth
-        height: 40
+        height: root.portraitLayout ? 44 : 40
         opacity: enabled ? 1 : 0.34
         Rectangle {
             anchors.fill: parent
@@ -207,7 +214,7 @@ Item {
     }
     KeyboardAction {
         objectName: "vinylBarOpenSong"
-        visible: !root.trailerControls
+        visible: root.showIdentity
         focusOnPointer: false
         x: root.identityLeft
         y: root.identityTop
@@ -226,14 +233,15 @@ Item {
     Item {
         id: nowPlaying
         objectName: "vinylBarNowPlaying"
-        visible: !root.trailerControls
+        visible: root.showIdentity
         readonly property string accessibleName: root.pendingSong ? qsTr("Waiting to play: %1").arg(root.displayedTitle)
             : qsTr("Now playing: %1").arg(root.displayedTitle)
         Accessible.role: Accessible.StaticText
         Accessible.name: accessibleName
         x: root.identityLeft + root.identitySize + (root.slimTight ? 8 : 12)
         y: root.identityTop
-        width: root.slim ? root.slimIdentityWidth
+        width: root.portraitLayout ? Math.max(0, root.width - x - 18)
+            : root.slim ? root.slimIdentityWidth
             : Math.max(0, root.transportCenter - transport.width / 2 - 16 - x)
         height: root.identitySize
         TapHandler {
@@ -270,16 +278,16 @@ Item {
         id: transport
         objectName: "vinylBarTransport"
         x: root.transportCenter - width / 2
-        y: root.identityTop + (root.identitySize - height) / 2
-        spacing: root.slimTight ? 3 : 12
+        y: root.portraitLayout ? root.portraitIdentityInset + 42 : root.identityTop + (root.identitySize - height) / 2
+        spacing: root.portraitLayout ? 26 : root.slimTight ? 3 : 12
         KeyboardAction {
             objectName: "vinylBarPrev"
             visible: !root.trailerControls
             focusOnPointer: false
             enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canPrevious === undefined || root.pageData.canPrevious)
             opacity: enabled ? 1 : 0.35
-            width: root.slimTight ? 26 : 32
-            height: 39
+            width: root.portraitLayout ? 48 : root.slimTight ? 26 : 32
+            height: root.portraitLayout ? 52 : 39
             accessibleName: "Previous track"
             onTriggered: root.pageData.next(-1)
             VinylControlIcon { anchors.centerIn: parent; width: 21; height: 21; symbol: "previous"; color: theme.ink }
@@ -290,7 +298,7 @@ Item {
             focusOnPointer: false
             focusRadius: 18
             focusPrimary: true
-            width: root.slimTight ? 36 : 39
+            width: root.portraitLayout ? 52 : root.slimTight ? 36 : 39
             height: width
             y: (transport.height - height) / 2
             accessibleName: root.busy ? "Waiting for source" : "Play or pause"
@@ -325,8 +333,8 @@ Item {
             focusOnPointer: false
             enabled: !root.pendingSong && root.trackNavigationEnabled && (root.pageData.canNext === undefined || root.pageData.canNext)
             opacity: enabled ? 1 : 0.35
-            width: root.slimTight ? 26 : 32
-            height: 39
+            width: root.portraitLayout ? 48 : root.slimTight ? 26 : 32
+            height: root.portraitLayout ? 52 : 39
             accessibleName: "Next track"
             onTriggered: root.pageData.next(1)
             VinylControlIcon { anchors.centerIn: parent; width: 21; height: 21; symbol: "playNext"; color: theme.ink }
@@ -359,10 +367,10 @@ Item {
         }
         FocusRing { anchors.fill: parent; shown: seek.activeFocus; radius: 5 }
         x: root.slim ? (root.narrow ? 18 : 21) : 18 + Math.max(26, elapsedLabel.implicitWidth) + 11
-        y: root.slim ? 0 : root.narrow ? 128 : 69
+        y: root.portraitLayout ? root.portraitIdentityInset + 4 : root.slim ? 0 : root.narrow ? 128 : 69
         width: Math.max(0, root.slim ? root.width - 2 * x
             : root.width - 18 - x - Math.max(26, totalTimeLabel.implicitWidth) - 11)
-        height: root.slim ? 14 : 22
+        height: root.portraitLayout ? 36 : root.slim ? 14 : 22
         Rectangle {
             objectName: "vinylBarProgressTrack"
             y: root.slim ? 0 : (parent.height - height) / 2
@@ -381,8 +389,8 @@ Item {
             visible: !root.slim
             x: parent.width * root.seekFraction - width / 2
             anchors.verticalCenter: parent.verticalCenter
-            width: 8; height: 8
-            radius: 4
+            width: root.portraitLayout ? 12 : 8; height: width
+            radius: width / 2
             color: theme.gold
             Accessible.ignored: true
         }
@@ -407,7 +415,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: root.pageData.formatTime(root.displayedPosition)
             font.family: theme.ui
-            font.pixelSize: 10
+            font.pixelSize: root.portraitLayout ? 12 : 10
             color: theme.inkDimmer
         }
         Text {
@@ -419,7 +427,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: root.pageData.formatTime(root.pageData.duration)
             font.family: theme.ui
-            font.pixelSize: 10
+            font.pixelSize: root.portraitLayout ? 12 : 10
             color: theme.inkDimmer
         }
     }
@@ -497,7 +505,7 @@ Item {
     Tool {
         objectName: "vinylBarQueue"
         visible: !root.shellControls && !root.trailerControls
-        x: root.slim ? root.minimiseLeft - root.toolsStep : root.toolsLeft + 45
+        x: root.slim ? root.minimiseLeft - root.toolsStep : root.toolsLeft + root.toolsStep
         y: root.toolsTop
         enabled: !root.pendingSong && root.queueEnabled
         symbol: "queueOpen"
@@ -558,8 +566,9 @@ Item {
         objectName: "vinylBarVolumeInline"
         visible: !root.slim
         x: root.volumeLeft + root.toolWidth + 5
-        y: root.toolsTop + 3
-        width: 123; height: 34
+        y: root.toolsTop + (root.portraitLayout ? 5 : 3)
+        width: root.portraitLayout ? root.portraitSliderWidth : 123
+        height: 34
         enabled: !root.pendingSong
     }
     Popup {
