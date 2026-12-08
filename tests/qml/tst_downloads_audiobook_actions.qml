@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtTest
 import "../../qml" as App
 
@@ -15,9 +16,89 @@ Item {
         }
     }
 
+    Component {
+        id: portraitHost
+        Window {
+            id: host
+            property bool androidHost: true
+            readonly property bool narrowPortrait: metrics.narrowPortrait
+            property alias downloads: portraitDownloads
+
+            App.AdaptiveLayout {
+                id: metrics
+                androidHost: host.androidHost
+                viewportWidth: host.width
+                viewportHeight: host.height
+            }
+
+            App.DownloadsPage {
+                id: portraitDownloads
+                anchors.fill: parent
+                downloadsApi: null
+                audiobooksApi: null
+                vinylApi: null
+                vinylMusicApi: null
+            }
+        }
+    }
+
     TestCase {
         name: "DownloadsAudiobookActions"
         when: windowShown
+
+        function visibleText(item, fragment) {
+            if (item.visible && typeof item.text === "string" && item.text.includes(fragment))
+                return item
+            for (const child of item.children || []) {
+                const text = visibleText(child, fragment)
+                if (text)
+                    return text
+            }
+            return null
+        }
+
+        function test_portrait_text_fits_data() {
+            return [{ tag: "390", width: 390, height: 844 }, { tag: "413", width: 413, height: 924 }]
+        }
+
+        function test_portrait_text_fits(data) {
+            const host = createTemporaryObject(portraitHost, parent, { width: data.width, height: data.height })
+            verify(host)
+            host.show()
+            const page = host.downloads
+            verify(page.narrowPortrait)
+            const title = "Chapter 1: A long chapter title from the East Blue collection"
+            const details = "57 pages · chapter one from the illustrated collector’s edition"
+            const row = { id: "fixture", title: title, subtitle: details, world: "tankoban", bytes: 19922944, missing: false }
+            page.totalsMap = { items: 3, bytes: 20971520, tankoban: 1, biblio: 2, theatre: 0, audiobook: 0, vinyl: 0 }
+            page.laneSeries = { tankoban: [{ key: "east-blue", title: "One Piece", itemCount: 1, bytes: row.bytes }] }
+            page.openLedgerWorld = "tankoban"
+            page.openLedgerKey = "east-blue"
+            page.ledgerItems = [row]
+
+            const summary = visibleText(page, "Audiobooks <font")
+            const heading = visibleText(page, "chapters, volumes & issues")
+            const chapter = visibleText(page, title)
+            const metadata = visibleText(page, details)
+            verify(summary && heading && chapter && metadata)
+            verify(summary.text.includes("Vinyl <font"))
+            tryVerify(() => summary.lineCount > 1)
+            for (const text of [summary, heading, chapter, metadata]) {
+                tryVerify(() => text.width > 0 && text.contentWidth <= text.width + 1 && !text.truncated)
+                const rect = text.mapToItem(page, Qt.rect(0, 0, text.width, text.height))
+                verify(rect.x >= 18 && rect.x + rect.width <= data.width - 18 + 1)
+            }
+            verify(heading.mapToItem(summary, 0, 0).y >= summary.height)
+
+            const read = findChild(page, "downloadsReadAction_fixture")
+            verify(read && read.visible)
+            verify(read.mapToItem(metadata, 0, 0).y >= metadata.height)
+            let opened = null
+            page.openRequested.connect(item => opened = item)
+            mouseClick(read)
+            tryVerify(() => opened !== null)
+            compare(opened.id, row.id)
+        }
 
         function test_stalled_rows_data() {
             return [

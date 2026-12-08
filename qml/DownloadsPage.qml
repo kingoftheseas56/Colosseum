@@ -888,9 +888,9 @@ Item {
             // one quiet inline metrics line — no stat cards, no pills
             Text {
                 topPadding: 16
-                width: root.phoneNarrow ? parent.width : implicitWidth
-                wrapMode: root.phoneNarrow ? Text.Wrap : Text.NoWrap
-                lineHeight: root.phoneNarrow ? 1.35 : 1.0
+                width: root.narrowPortrait || root.phoneNarrow ? parent.width : implicitWidth
+                wrapMode: root.narrowPortrait || root.phoneNarrow ? Text.Wrap : Text.NoWrap
+                lineHeight: root.narrowPortrait || root.phoneNarrow ? 1.35 : 1.0
                 textFormat: Text.StyledText
                 font.family: theme.ui; font.pixelSize: 13
                 color: theme.inkDimmer
@@ -943,14 +943,11 @@ Item {
                 topPadding: 40
                 spacing: 16
 
-                Row {
-                    spacing: 14
-                    Text { text: "Now arriving"; color: theme.ink
-                           font.family: theme.display; font.pixelSize: 28; font.letterSpacing: -0.2 }
-                    Text { anchors.baseline: parent.children[0].baseline
-                           text: root.liveJobCount + (root.liveJobCount === 1 ? " live job" : " live jobs")
-                                 + (root.attentionCount > 0 ? " · " + root.attentionCount + " need attention" : "")
-                           color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13 }
+                SectionHeading {
+                    title: "Now arriving"
+                    metadata: root.liveJobCount + (root.liveJobCount === 1 ? " live job" : " live jobs")
+                              + (root.attentionCount > 0 ? " · " + root.attentionCount + " need attention" : "")
+                    metadataColor: theme.inkDimmer
                 }
 
                 Rectangle {
@@ -1682,13 +1679,10 @@ Item {
                 topPadding: 40
                 spacing: 16
 
-                Row {
-                    spacing: 14
-                    Text { text: "Available on another device"; color: theme.ink
-                           font.family: theme.display; font.pixelSize: 28; font.letterSpacing: -0.2 }
-                    Text { anchors.baseline: parent.children[0].baseline
-                           text: root.remoteItems.length + (root.remoteItems.length === 1 ? " item" : " items")
-                           color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13 }
+                SectionHeading {
+                    title: "Available on another device"
+                    metadata: root.remoteItems.length + (root.remoteItems.length === 1 ? " item" : " items")
+                    metadataColor: theme.inkDimmer
                 }
                 Text {
                     width: parent.width
@@ -1757,27 +1751,18 @@ Item {
                     topPadding: 48
                     spacing: 16
 
-                    Row {
-                        spacing: 14
-                        Text { text: lane.modelData.title; color: theme.ink
-                               font.family: theme.display; font.pixelSize: 28; font.letterSpacing: -0.2 }
-                        Text {
-                            anchors.baseline: parent.children[0].baseline
-                            width: root.phoneNarrow
-                                   ? Math.max(60, col.width - parent.children[0].width - 14) : implicitWidth
-                            elide: root.phoneNarrow ? Text.ElideRight : Text.ElideNone
-                            textFormat: Text.StyledText
-                            text: {
-                                var n = 0, bytes = 0;
-                                for (var i = 0; i < lane.laneList.length; i++) {
-                                    n += lane.laneList[i].itemCount;
-                                    bytes += lane.laneList[i].bytes;
-                                }
-                                var s = "<b><font color='#f7f7f5'>" + n + "</font></b> " + lane.modelData.unit;
-                                if (bytes) s += " · " + root.fmtBytes(bytes);
-                                return s;
+                    SectionHeading {
+                        title: lane.modelData.title
+                        styledMetadata: true
+                        metadata: {
+                            var n = 0, bytes = 0;
+                            for (var i = 0; i < lane.laneList.length; i++) {
+                                n += lane.laneList[i].itemCount;
+                                bytes += lane.laneList[i].bytes;
                             }
-                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
+                            var s = "<b><font color='#f7f7f5'>" + n + "</font></b> " + lane.modelData.unit;
+                            if (bytes) s += " · " + root.fmtBytes(bytes);
+                            return s;
                         }
                     }
 
@@ -2048,21 +2033,15 @@ Item {
                 spacing: 16
                 readonly property var abKeys: Object.keys(root.abActive)
 
-                Row {
-                    spacing: 14
-                    Text { text: "Audiobooks"; color: theme.ink
-                           font.family: theme.display; font.pixelSize: 28; font.letterSpacing: -0.2 }
-                    Text {
-                        anchors.baseline: parent.children[0].baseline
-                        textFormat: Text.StyledText
-                        text: {
-                            var bytes = 0;
-                            for (var i = 0; i < root.abDone.length; i++) bytes += (root.abDone[i].bytes || 0);
-                            var s = "<b><font color='#f7f7f5'>" + root.abDone.length + "</font></b> audiobooks";
-                            if (bytes) s += " · " + root.fmtBytes(bytes);
-                            return s;
-                        }
-                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
+                SectionHeading {
+                    title: "Audiobooks"
+                    styledMetadata: true
+                    metadata: {
+                        var bytes = 0;
+                        for (var i = 0; i < root.abDone.length; i++) bytes += (root.abDone[i].bytes || 0);
+                        var s = "<b><font color='#f7f7f5'>" + root.abDone.length + "</font></b> audiobooks";
+                        if (bytes) s += " · " + root.fmtBytes(bytes);
+                        return s;
                     }
                 }
 
@@ -2219,22 +2198,16 @@ Item {
                 topPadding: 48
                 spacing: 16
 
-                Row {
-                    spacing: 14
-                    Text { text: "Vinyl"; color: theme.ink
-                           font.family: theme.display; font.pixelSize: 28; font.letterSpacing: -0.2 }
-                    Text {
-                        objectName: "downloadsVinylCount"
-                        anchors.baseline: parent.children[0].baseline
-                        textFormat: Text.StyledText
-                        text: {
-                            var bytes = 0;
-                            for (var i = 0; i < root.vnDone.length; i++) bytes += (root.vnDone[i].bytes || 0);
-                            var s = "<b><font color='#f7f7f5'>" + root.vnDone.length + "</font></b> " + qsTr("downloads");
-                            if (bytes) s += " · " + root.fmtBytes(bytes);
-                            return s;
-                        }
-                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13
+                SectionHeading {
+                    title: "Vinyl"
+                    styledMetadata: true
+                    metadataObjectName: "downloadsVinylCount"
+                    metadata: {
+                        var bytes = 0;
+                        for (var i = 0; i < root.vnDone.length; i++) bytes += (root.vnDone[i].bytes || 0);
+                        var s = "<b><font color='#f7f7f5'>" + root.vnDone.length + "</font></b> " + qsTr("downloads");
+                        if (bytes) s += " · " + root.fmtBytes(bytes);
+                        return s;
                     }
                 }
 
@@ -2556,12 +2529,48 @@ Item {
         }
     }
 
+    component SectionHeading: Item {
+        id: heading
+        property alias title: titleText.text
+        property alias metadata: metadataText.text
+        property alias metadataObjectName: metadataText.objectName
+        property color metadataColor: theme.inkDim
+        property bool styledMetadata: false
+        readonly property bool sameLine: !root.narrowPortrait
+            || titleText.implicitWidth + 14 + metadataText.implicitWidth <= width
+
+        width: parent.width
+        implicitHeight: Math.max(titleText.height, metadataText.y + metadataText.height)
+
+        Text {
+            id: titleText
+            width: root.narrowPortrait ? Math.min(implicitWidth, heading.width) : implicitWidth
+            wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+            color: theme.ink
+            font.family: theme.display
+            font.pixelSize: 28
+            font.letterSpacing: -0.2
+        }
+
+        Text {
+            id: metadataText
+            x: heading.sameLine ? titleText.width + 14 : 0
+            y: heading.sameLine ? titleText.baselineOffset - baselineOffset : titleText.height + 4
+            width: root.narrowPortrait ? Math.min(implicitWidth, Math.max(0, heading.width - x)) : implicitWidth
+            wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+            textFormat: heading.styledMetadata ? Text.StyledText : Text.PlainText
+            color: heading.metadataColor
+            font.family: theme.ui
+            font.pixelSize: 13
+        }
+    }
+
     component LedgerRow: Item {
         id: row
         property var rowData: null
         property int indent: 0
         width: parent ? parent.width : 0
-        height: 58
+        height: root.narrowPortrait ? Math.max(58, ledgerLabels.height + actRow.height + 26) : 58
 
         Rectangle {
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -2570,23 +2579,29 @@ Item {
         Text {
             id: markT
             x: row.indent
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.top: root.narrowPortrait ? ledgerLabels.top : undefined
+            anchors.verticalCenter: root.narrowPortrait ? undefined : parent.verticalCenter
             width: 22
             text: row.rowData.missing ? "✕" : "✓"
             color: row.rowData.missing ? theme.inkDimmer : theme.inkDim
             font.family: theme.ui; font.pixelSize: 13
         }
         Column {
+            id: ledgerLabels
             anchors.left: markT.right; anchors.leftMargin: 14
-            anchors.right: actRow.left; anchors.rightMargin: 16
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: root.narrowPortrait ? parent.right : actRow.left
+            anchors.rightMargin: root.narrowPortrait ? 0 : 16
+            anchors.top: root.narrowPortrait ? parent.top : undefined
+            anchors.topMargin: 8
+            anchors.verticalCenter: root.narrowPortrait ? undefined : parent.verticalCenter
             spacing: 3
             Text {
                 width: parent.width
                 text: row.rowData.title || "Untitled"
                 color: row.rowData.missing ? theme.inkDim : theme.ink
                 font.family: theme.ui; font.pixelSize: 15; font.weight: Font.Medium
-                elide: Text.ElideRight
+                wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+                elide: root.narrowPortrait ? Text.ElideNone : Text.ElideRight
             }
             Text {
                 width: parent.width
@@ -2602,12 +2617,16 @@ Item {
                     return parts.join(" · ");
                 }
                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12
-                elide: Text.ElideRight
+                wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+                elide: root.narrowPortrait ? Text.ElideNone : Text.ElideRight
             }
         }
         Row {
             id: actRow
-            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.top: root.narrowPortrait ? ledgerLabels.bottom : undefined
+            anchors.topMargin: 10
+            anchors.verticalCenter: root.narrowPortrait ? undefined : parent.verticalCenter
             spacing: 22
             Text {
                 // Visibility phase 2, Slice J1-Manga: the ledger row's own open action had no
