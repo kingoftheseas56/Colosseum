@@ -1771,6 +1771,7 @@ Item {
     VinylAlbumPage {
         id:album;x:0;y:root.fullWindowDetails ? 0 : albumBack.y+albumBack.height+8;width:parent.width;height:Math.max(0,scrollInsets.viewportBottom-y)
         titleBarHeight: root.fullWindowDetails ? albumTitle.height : 0
+        titleActionsHost: root.fullWindowDetails ? albumTitle.pageActionsHost : null
         contentEndPadding:scrollInsets.endPadding
         opening: root.openingAlbum
         enabled: !root.albumSourcesOpen

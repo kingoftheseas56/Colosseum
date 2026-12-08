@@ -1056,6 +1056,7 @@ Item {
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "home" || shell.viewState === "apps"
+                portraitIndexHeaderHost: sharedTopbar.visible ? sharedTopbar.shelfIndexHeaderHost : null
             }
             PorticoDiscoveryTitleView {
                 id: titleView
@@ -1106,6 +1107,7 @@ Item {
                 z: 80
             }
             Colosseum.TopBar {
+                id: sharedTopbar
                 objectName: "feriaWorldTopBar"
                 backdrop: shell.backdrop
                 activeMedium: "Feria"

@@ -97,9 +97,9 @@ WorldPage {
     property var homeLayout: []
     // The closed rail fits mostly in the existing gutter. Keep the usual row
     // width when there is room, and let the existing row scrollers take over when expanded.
-    readonly property real homeLeft: homeIndex.visible
+    readonly property real homeLeft: homeIndex.visible && !homeIndex.portraitMode
         ? Math.max(0, homeIndexHost.x + homeIndex.width + 18 - outerPageMargin) : 0
-    readonly property real homeWidth: homeIndex.visible
+    readonly property real homeWidth: homeIndex.visible && !homeIndex.portraitMode
         ? Math.max(0, Math.min(surface.width, width - outerPageMargin - homeLeft - 12)) : surface.width
     readonly property bool trackHomeLayout: componentReady && lifecycleActive && visible && contentVisible && navigationEnabled
         && currentTab === "home" && !listKey && !worldData.tastePickerOpen && !homeLoading.visible
@@ -388,7 +388,7 @@ WorldPage {
             objectName: "vinylFlowTabs"
             visible: root.navigationEnabled && !homeLoading.visible
             width: parent.width
-            height:54
+            height: root.narrowPortrait ? implicitHeight : 54
             backdrop: root.backdrop
             track: root.pageFlickable.contentY
             tabModel: root.tabModel

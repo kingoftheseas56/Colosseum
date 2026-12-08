@@ -178,6 +178,7 @@ WorldPage {
         // addressability contract biblioDiscoverPage set (2026-08-15 OL-catalog arc).
         objectName: "biblioExplorePage"
         visible: biblio.activeTab === "explore"
+        portraitIndexHeaderHost: biblio.pageFlickable.shelfIndexHeaderHost ?? null
         width: parent.width
         height: visible ? Math.max(620, biblio.height - 200) : 0
         active: biblio.lifecycleActive && visible

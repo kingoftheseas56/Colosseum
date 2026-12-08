@@ -47,6 +47,7 @@ Flickable {
     readonly property real coverSize: Math.min(440, albumInfoColumn.width,
         Math.max(220, visibleHeight - heroContentTop - 24 - albumMetadataHeight))
     property real titleBarHeight: 0
+    property Item titleActionsHost: null
     readonly property real heroContentTop: titleBarHeight + 24
     readonly property bool albumDetailsFit: albumInfoColumn.height + 48 + titleBarHeight <= visibleHeight
     readonly property bool trackSaveAvailable: !!pageData
@@ -598,6 +599,7 @@ Flickable {
         x: root.inset - 5
         z: 5
         pageFlick: root
+        portraitHeaderHost: root.titleActionsHost
         flowHost: sections
         backdrop: root.backdrop
         worldName: "Vinyl"

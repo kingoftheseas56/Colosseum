@@ -44,6 +44,7 @@ Item {
     property int mosaicLimit: 14
     property bool editMode: false
     property Item backdrop: null
+    property Item portraitIndexHeaderHost: null
     // Explore remains mounted beside Discover/Library for scroll-state preservation. Extension
     // transport is only useful while this retained page is active.
     property bool active: true
@@ -798,6 +799,7 @@ Item {
         id: rowIndex
         z: 2
         pageFlick: mainFlick
+        portraitHeaderHost: page.portraitIndexHeaderHost
         backdrop: page.backdrop
         worldName: "Biblio"
         automationPrefix: "biblioRowIndex"

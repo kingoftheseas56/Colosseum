@@ -102,6 +102,7 @@ Item {
         }
     }
     readonly property real contentLeft: rowIndex.contentLeft
+    property Item portraitIndexHeaderHost: null
     readonly property bool tabsDocked: {
         page.contentY
         page.contentHeight
@@ -817,6 +818,8 @@ Item {
         x: m
         z: 36
         pageFlick: page
+        portraitHeaderHost: home.portraitIndexHeaderHost
+        enabled: !rowIndex.portraitMode || controller.viewState === "home"
         backdrop: controller.backdrop
         worldName: "Feria"
         contextLabel: "APP"

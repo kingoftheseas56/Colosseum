@@ -790,7 +790,7 @@ Item {
 
         Column {
             id: tierBoard
-            x: root.width < 700 ? sectionIndex.closedWidth + 12
+            x: sectionIndex.portraitMode ? 0 : root.width < 700 ? sectionIndex.closedWidth + 12
                : (sectionIndex.collapsed ? sectionIndex.closedWidth : sectionIndex.openWidth) + 28
             width: parent.width - x
             spacing: 28
