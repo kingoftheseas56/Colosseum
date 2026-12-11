@@ -77,25 +77,25 @@ All these wildly different mediums, their rich catalogues, sources, readers, and
   </tr>
 </table>
 
-## Get Colosseum 1.6.3
+## Get Colosseum 1.6.4
 
 | Platform | Download |
 | --- | --- |
-| **Windows 10/11 (x64)** | [Setup EXE](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-setup.exe) |
-| **Android 9+ (ARM64)** | [APK](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-Android-1.6.3-arm64-v8a.apk) |
-| **Ubuntu 24.04 or Debian 13 (amd64)** | [DEB](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-linux-amd64.deb) |
-| **Linux x86-64 with glibc 2.39+** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-x86_64.AppImage) |
-| **Apple Silicon, macOS 26.1+** | [Preview DMG](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.3/Colosseum-1.6.3-macOS-arm64.dmg) |
+| **Windows 10/11 (x64)** | [Setup EXE](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.4/Colosseum-1.6.4-setup.exe) |
+| **Android 9+ (ARM64)** | [APK](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.4/Colosseum-Android-1.6.4-arm64-v8a.apk) |
+| **Ubuntu 24.04 or Debian 13 (amd64)** | [DEB](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.4/Colosseum-1.6.4-linux-amd64.deb) |
+| **Linux x86-64 with glibc 2.39+** | [AppImage](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.4/Colosseum-1.6.4-x86_64.AppImage) |
+| **Apple Silicon, macOS 26.1+** | [Preview DMG](https://github.com/kingoftheseas56/Colosseum/releases/download/v1.6.4/Colosseum-1.6.4-macOS-arm64.dmg) |
 
-[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.3)
+[Release notes, all downloads, and SHA-256 checksums](https://github.com/kingoftheseas56/Colosseum/releases/tag/v1.6.4)
 
 **Android.** Download the APK and open it to update your existing installation.
 
 **macOS preview.** The DMG is ad-hoc signed and has no notarization. Open it and drag Colosseum to Applications.
 
-## What's new in 1.6.3
+## What's new in 1.6.4
 
-Fixed sign-in for existing profiles with large local histories and improved preservation of local Vinyl listening history when signing in.
+Fixed a Linux crash when opening WebEngine content. Bug reports and feature requests now show the title and description requirements.
 
 ## What's new in 1.6.1
 
@@ -129,6 +129,6 @@ Colosseum is still growing. **Feria** is our plan to bring the websites people a
 
 [Source ZIP and omitted artwork](docs/build/source-archive-media.md)
 
-**Notes:** The Linux DEB targets Ubuntu 24.04 and Debian 13 amd64. The x86-64 AppImage requires glibc 2.39 or newer. Colosseum checks for updates from 1.5.0 onward. Windows installs updates through the app. Android, Linux, and macOS open the matching package for manual installation. Feria remains in development. Colosseum is a client and does not host media; external sources are independent services.
+**Notes:** The Linux DEB targets Ubuntu 24.04 and Debian 13 amd64. The x86-64 AppImage requires glibc 2.39 or newer and system NSS and NSPR libraries. Colosseum checks for updates from 1.5.0 onward. Windows installs updates through the app. Android, Linux, and macOS open the matching package for manual installation. Feria remains in development. Colosseum is a client and does not host media; external sources are independent services.
 
 [Security](SECURITY.md) · [MIT License](LICENSE) © 2026 Hemanth Ganneni
