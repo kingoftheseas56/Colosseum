@@ -1,16 +1,20 @@
-name: Rehearse 1.6.1 on published desktop apps
+name: Rehearse 1.6.4 on published desktop apps
 
 on:
   workflow_dispatch:
     inputs:
       draft_release_id:
-        description: Private v1.6.1 draft with the signed manifests and exact packages
+        description: Private v1.6.4 draft with the signed manifests and exact packages
         required: false
         type: string
       source_sha:
         description: Full application source commit pinned by the draft
         required: true
         type: string
+      updater_only:
+        description: Rehearse the signed update without the separate live Vinyl checks
+        type: boolean
+        default: false
       packages:
         description: Select the packages to rehearse
         type: choice
@@ -86,12 +90,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11 curl ca-certificates \
             libgl1-mesa-dri libgl1 libegl1 libglx0 libopengl0 libdrm2 libgbm1 libvulkan1 \
-            libva2 libva-drm2 libva-x11-2 fontconfig fonts-dejavu-core pulseaudio pulseaudio-utils
+            libva2 libva-drm2 libva-x11-2 libnss3 libnspr4 fontconfig fonts-dejavu-core pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=colosseum_rehearsal
           pactl set-default-sink colosseum_rehearsal
       - name: Open the update from the published app and complete installation
         env:
+          COLOSSEUM_REHEARSAL_UPDATER_ONLY: ${{ inputs.updater_only }}
           PACKAGE_FORMAT: ${{ matrix.format }}
         run: |
           harness=(python tests/installer/rehearse_release_update.py exercise \

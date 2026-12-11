@@ -156,6 +156,8 @@ def exercise_android(stage: Path):
                 'prior_sha256': prior_digest, 'candidate_sha256': sha(new), 'download_url': apk_url,
                 'profile_preserved': True, 'badge_cleared': True, 'environment': 'Android emulator',
             }, indent=2) + '\n')
+            if os.environ.get('COLOSSEUM_REHEARSAL_UPDATER_ONLY') == 'true':
+                return
             wait_for_label(stage, 'vinyl', ('Vinyl',), click=True)
             # The shared tab strip is keyboard-navigable and has no labelled
             # accessibility nodes for its pills in the candidate.
