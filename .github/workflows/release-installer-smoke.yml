@@ -72,7 +72,16 @@ jobs:
           git cat-file -e "$env:SOURCE_SHA^{commit}"
           if ($LASTEXITCODE -ne 0) { throw "source SHA is not a commit in this repository" }
           git merge-base --is-ancestor $env:SOURCE_SHA origin/master
-          if ($LASTEXITCODE -ne 0) { throw "source SHA is not reachable from origin/master" }
+          if ($LASTEXITCODE -ne 0) {
+            # A candidate branch can build its own exact workflow revision.
+            if ($env:GITHUB_REF -notmatch '^refs/heads/codex/release-[0-9]+\.[0-9]+\.[0-9]+$' -or
+                $env:SOURCE_SHA -ne $env:GITHUB_SHA -or
+                $env:GITHUB_REF -ne "refs/heads/codex/release-$env:VERSION") {
+              throw "source SHA must be reachable from origin/master or be this release branch's workflow SHA"
+            }
+            git merge-base --is-ancestor origin/master $env:SOURCE_SHA
+            if ($LASTEXITCODE -ne 0) { throw "release branch must descend from origin/master" }
+          }
           git checkout --detach $env:SOURCE_SHA
           if ($LASTEXITCODE -ne 0) { throw "failed to checkout trusted source SHA" }
           $head = git rev-parse HEAD

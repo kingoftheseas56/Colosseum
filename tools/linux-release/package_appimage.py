@@ -78,11 +78,13 @@ def main():
     ap.add_argument('--archive', type=Path, required=True)
     ap.add_argument('--baseline-report', type=Path, required=True)
     ap.add_argument('--output', type=Path, required=True)
+    ap.add_argument('--pins', type=Path, help='Exact checked AppDir identity supplied by release CI')
     args = ap.parse_args()
-    if sha(args.archive) != PINS['appdir_sha256']:
+    pins = json.loads(args.pins.read_text()) if args.pins else PINS
+    if sha(args.archive) != pins['appdir_sha256']:
         raise RuntimeError('Checked AppDir archive checksum mismatch')
     baseline = json.loads(args.baseline_report.read_text())
-    if baseline['status'] != 'PASS' or baseline['source_commit'] != PINS['application_source_commit']:
+    if baseline['status'] != 'PASS' or baseline['source_commit'] != pins['application_source_commit']:
         raise RuntimeError('Original checked AppDir source/audit mismatch')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -94,8 +96,8 @@ def main():
         subprocess.run(['tar', '-xf', str(args.archive), '-C', str(work)], check=True)
         root = work / 'AppDir'
         identity = json.loads((root / 'BUILD-IDENTITY.json').read_text())
-        version = PINS['version']
-        if identity['source_commit'] != PINS['application_source_commit'] or identity['version'] != version:
+        version = pins['version']
+        if identity['source_commit'] != pins['application_source_commit'] or identity['version'] != version:
             raise RuntimeError('AppDir application identity mismatch')
         original = inventory(root)
         audit(root, output / 'appdir-before-package-check.json', baseline)
@@ -104,15 +106,15 @@ def main():
         shutil.copy2(root / 'assets/icons/colosseum.svg', root / 'colosseum.svg')
         subprocess.run(['desktop-file-validate', str(root / 'colosseum.desktop')], check=True)
         runtime_license = HERE / 'appimage-runtime-LICENSE.txt'
-        if sha(runtime_license) != PINS['runtime']['license_sha256']:
+        if sha(runtime_license) != pins['runtime']['license_sha256']:
             raise RuntimeError('Runtime license identity mismatch')
         shutil.copy2(runtime_license, root / 'APPIMAGE-RUNTIME-LICENSE.txt')
-        packaged = dict(PINS, packaging_commit=os.environ.get('GITHUB_SHA'), required_symbol_versions_max=baseline['required_symbol_versions_max'], auto_update=False, zsync=False)
+        packaged = dict(pins, packaging_commit=os.environ.get('GITHUB_SHA'), required_symbol_versions_max=baseline['required_symbol_versions_max'], auto_update=False, zsync=False)
         (root / 'APPIMAGE-PACKAGING.json').write_text(json.dumps(packaged, indent=2) + '\n')
         tool = output / 'appimagetool-1.9.1-x86_64.AppImage'
         runtime = output / 'runtime-x86_64'
-        download(PINS['appimagetool'], tool)
-        download(PINS['runtime'], runtime)
+        download(pins['appimagetool'], tool)
+        download(pins['runtime'], runtime)
         tool_dir = work / 'tool'
         tool_dir.mkdir()
         with (output / 'tool-extraction.log').open('w') as log:

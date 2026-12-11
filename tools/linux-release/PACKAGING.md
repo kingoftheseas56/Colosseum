@@ -4,6 +4,11 @@ For 1.1.9, `release-linux-deb.yml` builds the standard edition on Ubuntu 24.04 a
 
 `package_deb.py --stage CHECKED_APPDIR --output Colosseum-1.1.9-linux-amd64.deb` rechecks ELF closure and QML identity and rejects builds requiring glibc newer than 2.39. It installs the runtime under `/opt/colosseum`, a `/usr/bin/colosseum` launcher, menu entry and icon. Install with `sudo apt install ./Colosseum-1.1.9-linux-amd64.deb`; remove with `sudo apt remove colosseum`. User profiles are not removed. Updates remain manual. AppImage and RPM are separate future packaging targets, not products of this workflow.
 
+Since 1.6.4 the Linux packages use the distribution's NSS and NSPR, including
+the modules NSS loads when WebEngine starts. The DEB installs these via package
+dependencies. For the AppImage, install `libnss3` and `libnspr4` on Ubuntu or
+Debian, or `nss` and `nspr` on Fedora or Arch if your system lacks them.
+
 Both archive and Debian assembly require the production Content API origin and the standard accounts-capable edition. The shared checksummed content-staging policy removes migrated artwork and the four catalogue databases, while retaining native extension assets and metadata. The release version comes from `native/CMakeLists.txt`.
 
 `assemble.py` packages a fresh Release `colosseum` and its matching `qml-build.manifest`. It does not download dependencies, silently reuse an old alpha, or upload an artifact. Its destination must not exist. Supply the full compiled source commit; the release operator must verify it corresponds to the build.

@@ -86,7 +86,7 @@ jobs:
             build-essential ninja-build pkg-config patchelf binutils dpkg-dev \
             libmpv-dev libtorrent-rasterbar-dev libboost-all-dev libssl-dev libsecret-1-dev \
             libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxcb-cursor0 ffmpeg \
-            libgdk-pixbuf-2.0-dev librsvg2-common \
+            libgdk-pixbuf-2.0-dev librsvg2-common libnss3 libnspr4 \
             gnome-keyring dbus-daemon
       - name: Packaging regressions and public path guard
         run: |
@@ -319,8 +319,9 @@ jobs:
       - name: Prove installed WebEngine, Home screenshots and retained profile
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
+          apt-get install -y --no-install-recommends openssl libnss3-tools
           runuser -u package-test -- dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' \
-            python3 tools/linux-release/smoke_installed_runtime.py --output /tmp/installed-receipts
+            python3 tools/linux-release/smoke_installed_runtime.py --https --output /tmp/installed-receipts
       - name: Verify clean uninstall preserves user files
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |

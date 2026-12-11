@@ -82,7 +82,7 @@ def main():
                            'Depends: libc6 (>= 2.39), libgl1, libegl1, libglx0, libglvnd0, libopengl0, '
                            'libdrm2, libgbm1, libvulkan1, libva2, libva-drm2, libva-x11-2, '
                            'libasound2-data, fontconfig, fonts-dejavu-core, xdg-utils, ca-certificates, '
-                           'libgtk-3-common\n'
+                           'libgtk-3-common, libnss3, libnspr4\n'
                            'Homepage: https://getcolosseum.world\n'
                            'Description: Colosseum native media application\n'
                            ' Manga, comics, books and Theatre with optional accounts.\n'

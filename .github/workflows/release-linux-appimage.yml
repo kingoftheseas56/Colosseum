@@ -3,6 +3,15 @@ name: Qualify Colosseum AppImage
 on:
   workflow_dispatch:
     inputs:
+      candidate_version:
+        description: Version of a newly checked AppDir (requires run and SHA256)
+        type: string
+      candidate_run:
+        description: Run ID of the Debian candidate that supplied the AppDir
+        type: string
+      candidate_sha256:
+        description: SHA256 of the checked AppDir archive
+        type: string
       source_sha:
         description: Exact application commit of the checked AppDir; no source build occurs
         required: true
@@ -26,17 +35,28 @@ jobs:
         id: pin
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          CANDIDATE_SHA256: ${{ inputs.candidate_sha256 }}
         run: |
           python3 - <<'PY'
           import json, os, re
           from pathlib import Path
 
           pins = json.loads(Path("tools/linux-release/appimage-pins.json").read_text())
-          if pins["application_source_commit"] != os.environ["SOURCE_SHA"]:
+          source = os.environ["SOURCE_SHA"]
+          version, run, digest = (os.environ[key] for key in
+              ("CANDIDATE_VERSION", "CANDIDATE_RUN", "CANDIDATE_SHA256"))
+          if any((version, run, digest)):
+              if not re.fullmatch(r"[0-9a-f]{40}", source) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                  raise SystemExit("Candidate source and AppDir checksum must be exact")
+              pins.update(application_source_commit=source, version=version, appdir_run=run, appdir_sha256=digest)
+          elif pins["application_source_commit"] != source:
               raise SystemExit("Requested source does not match the checked AppDir pin")
           version, run = pins["version"], pins["appdir_run"]
           if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not run.isdecimal():
               raise SystemExit("Invalid AppImage release version or AppDir run ID")
+          Path(os.environ["RUNNER_TEMP"], "appimage-candidate-pins.json").write_text(json.dumps(pins))
           with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
               outputs.write(f"version={version}\nrun={run}\n")
           PY
@@ -49,7 +69,7 @@ jobs:
       - name: Install packaging tools and system graphics baseline
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3 binutils zstd desktop-file-utils libgl1 libegl1 libglx0 libglvnd0 libopengl0 libdrm2 libgbm1 libvulkan1 libva2 libva-drm2 libva-x11-2
+          sudo apt-get install -y --no-install-recommends python3 binutils zstd desktop-file-utils libnss3 libnspr4 libgl1 libegl1 libglx0 libglvnd0 libopengl0 libdrm2 libgbm1 libvulkan1 libva2 libva-drm2 libva-x11-2
       - name: Package the retained checked AppDir and audit extracted contents
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,6 +80,7 @@ jobs:
           cd ..
           python3 tools/linux-release/package_appimage.py \
             --archive "received/Colosseum-$VERSION-linux-AppDir.tar.zst" \
+            --pins "$RUNNER_TEMP/appimage-candidate-pins.json" \
             --baseline-report received/package-check.json --output candidate
       - uses: actions/upload-artifact@v4
         if: always()
@@ -83,8 +104,8 @@ jobs:
         include:
           - label: ubuntu-24.04
             image: ubuntu@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec
-          - label: fedora-41
-            image: registry.fedoraproject.org/fedora@sha256:3fb969dd07e631c17d12f5955bcb6db2078a6997eb68be76b6492e7bd6052e88
+          - label: fedora-44
+            image: registry.fedoraproject.org/fedora@sha256:f3310432831d85fc030305aa8299b77c738fb451fb2d276606bfbc1a16db3d1b
           - label: arch
             image: archlinux@sha256:fcee73ea1b96e236248f53a213f71276cc9072d9025b58bce9915e32f19963ae
     container: ${{ matrix.image }}
@@ -102,17 +123,13 @@ jobs:
           case "$DISTRO" in
             ubuntu-24.04)
               apt-get update
-              apt-get install -y --no-install-recommends python3 binutils xvfb dbus ca-certificates fontconfig fonts-dejavu-core libgl1-mesa-dri libgl1 libegl1 libglx0 libglvnd0 libopengl0 libdrm2 libgbm1 libvulkan1 libva2 libva-drm2 libva-x11-2
+              apt-get install -y --no-install-recommends python3 binutils xvfb dbus openssl libnss3-tools libnspr4 ca-certificates fontconfig fonts-dejavu-core libgl1-mesa-dri libgl1 libegl1 libglx0 libglvnd0 libopengl0 libdrm2 libgbm1 libvulkan1 libva2 libva-drm2 libva-x11-2
               ;;
-            fedora-41)
-              dnf -y --disablerepo='*' --enablerepo=fedora --enablerepo=updates \
-                --setopt=fedora.metalink= --setopt=updates.metalink= \
-                --setopt=fedora.baseurl=https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/41/Everything/x86_64/os/ \
-                --setopt=updates.baseurl=https://archives.fedoraproject.org/pub/archive/fedora/linux/updates/41/Everything/x86_64/ \
-                install python3 binutils xorg-x11-server-Xvfb dbus-daemon dbus-tools ca-certificates fontconfig dejavu-sans-fonts shadow-utils util-linux mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-glx libglvnd-opengl mesa-libgbm libdrm vulkan-loader libva
+            fedora-44)
+              dnf -y install python3 binutils openssl nss nss-tools nspr xorg-x11-server-Xvfb dbus-daemon dbus-tools ca-certificates fontconfig dejavu-sans-fonts shadow-utils util-linux mesa-dri-drivers mesa-libGL mesa-libEGL libglvnd-glx libglvnd-opengl mesa-libgbm libdrm vulkan-loader libva
               ;;
             arch)
-              pacman -Syu --noconfirm --needed python binutils xorg-server-xvfb dbus ca-certificates fontconfig ttf-dejavu shadow util-linux mesa libglvnd libdrm vulkan-icd-loader libva
+              pacman -Syu --noconfirm --needed python binutils openssl nss nspr xorg-server-xvfb dbus ca-certificates fontconfig ttf-dejavu shadow util-linux mesa libglvnd libdrm vulkan-icd-loader libva
               ;;
             *) exit 1 ;;
           esac
@@ -138,7 +155,7 @@ jobs:
           getconf GNU_LIBC_VERSION > /tmp/appimage-evidence/glibc-version.txt
           (dpkg-query -W 2>/dev/null || rpm -qa 2>/dev/null || pacman -Q) > /tmp/appimage-evidence/system-packages.txt
           runuser -u appimage-test -- env TMPDIR="$COLOSSEUM_APPIMAGE_SMOKE_TMP" \
-            dbus-run-session -- python3 tools/linux-release/smoke_appimage.py \
+            dbus-run-session -- python3 tools/linux-release/smoke_appimage.py --https \
             --image "$GITHUB_WORKSPACE/candidate/Colosseum-$VERSION-x86_64.AppImage" \
             --identity candidate/AppImage-identity.json \
             --baseline-report candidate/appimage-package-check.json \

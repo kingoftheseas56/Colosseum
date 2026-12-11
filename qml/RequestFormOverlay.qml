@@ -43,7 +43,7 @@ FocusScope {
         if (universe)
             return [{key: "title", label: qsTr("Franchise name"), hint: qsTr("e.g. Godzilla"), limit: 120}]
         const fields = [
-            {key: "title", label: feature ? qsTr("Feature name") : qsTr("Short summary"),
+            {key: "title", label: feature ? qsTr("Feature name (required)") : qsTr("Short summary (required)"),
              hint: feature ? qsTr("Give your idea a short title") : qsTr("Give the issue a short title"), limit: 120},
             {key: "message", label: feature ? qsTr("What would you like to do?") : qsTr("What went wrong?"),
              hint: feature ? qsTr("Describe the feature in your own words.") : qsTr("Describe the problem in your own words."), limit: 4000, height: 108},
@@ -79,10 +79,15 @@ FocusScope {
     readonly property var suggestions: articles.filter(function(article) {
         return !root.alreadyAvailable(article.title)
     })
+    readonly property int minimumDescriptionLength: 20
+    readonly property int descriptionLength: (values.message || "").trim().length
+    readonly property string descriptionRequirement: descriptionLength < minimumDescriptionLength
+        ? qsTr("%1 of %2 characters needed").arg(descriptionLength).arg(minimumDescriptionLength)
+        : qsTr("%1 characters").arg(descriptionLength)
     readonly property bool canSend: !!service && !sending && !sent && query.length > 0
         && (universe
             ? (selectedArticle && !alreadyAvailable(selectedArticle.title)) || (manualName && !alreadyAvailable(query))
-            : (values.message || "").trim().length >= 20)
+            : descriptionLength >= minimumDescriptionLength)
 
     function catalogueKey(title) {
         return String(title || "").trim().replace(/ \(franchise\)$/i, "").toLowerCase()
@@ -384,6 +389,14 @@ FocusScope {
                                 font.family: theme.ui
                                 wrapMode: Text.WordWrap
                             }
+                            Label {
+                                objectName: field.spec.key === "message" ? "requestDescriptionRequirement" : ""
+                                visible: field.spec.key === "message"
+                                Layout.fillWidth: true
+                                text: root.descriptionRequirement
+                                color: "#bdc8da"
+                                wrapMode: Text.WordWrap
+                            }
                             Loader {
                                 id: editorLoader
                                 Layout.fillWidth: true
@@ -441,6 +454,7 @@ FocusScope {
                                         placeholderText: field.spec.hint
                                         placeholderTextColor: "#a1aec3"
                                         Accessible.name: field.spec.label
+                                        Accessible.description: field.spec.key === "message" ? root.descriptionRequirement : ""
                                         wrapMode: TextEdit.Wrap
                                         enabled: !root.sending
                                         color: "#f5f7fc"

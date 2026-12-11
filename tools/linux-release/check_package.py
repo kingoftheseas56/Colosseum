@@ -2,11 +2,11 @@
 """Verify relocated ELF closure and source/QML identity before archive creation."""
 import argparse, hashlib, json, os, re, subprocess
 from pathlib import Path, PurePosixPath
-from assemble import elf, sha, SYSTEM, validate_gdk_pixbuf_cache
+from assemble import elf, sha, HOST_NSS, system_library, validate_gdk_pixbuf_cache
 
 def baseline_library_name(name):
     if '/' not in name:
-        return bool(SYSTEM.match(name))
+        return system_library(name)
     # Arch ldd can print the ELF interpreter as an absolute name before
     # "=>". It is the same system-provided loader allowed by SYSTEM, not
     # an additional unbundled library. Do not accept arbitrary absolute paths.
@@ -26,7 +26,12 @@ def main():
     nuvio_host=root/'usr/bin/colosseum-nuvio-host'
     if nuvio_host.is_file() and not os.access(nuvio_host,os.X_OK):failures.append('Nuvio host is not executable')
     env=os.environ.copy();env['LD_LIBRARY_PATH']=str(root/'usr/lib');env.pop('LD_PRELOAD',None)
+    meta=json.loads((root/'BUILD-IDENTITY.json').read_text())
+    # Historical AppDirs can still be re-audited with their original library policy.
+    host_nss_required=tuple(map(int, meta['version'].split('.'))) >= (1, 6, 4)
     for p in sorted(root.rglob('*')):
+        if host_nss_required and not p.is_dir() and HOST_NSS.fullmatch(p.name):
+            failures.append('Packaged host NSS/NSPR library: '+str(p.relative_to(root)))
         if p.is_symlink() and not p.resolve().is_relative_to(root):failures.append('External symlink '+str(p))
         if not p.is_file() or not elf(p):continue
         rel=str(p.relative_to(root));rec={'path':rel,'sha256':sha(p)}
@@ -60,7 +65,6 @@ def main():
     for p in sorted((x for x in qml.rglob('*') if x.is_file()),key=lambda p:p.relative_to(qml).as_posix()):material+=p.relative_to(qml).as_posix().encode()+b'\n'+sha(p).encode()+b'\n'
     fingerprint=hashlib.sha256(material).hexdigest();manifest=(root/'usr/bin/qml-build.manifest').read_text()
     if f'qmlTreeSha256={fingerprint}' not in manifest:failures.append('QML build manifest differs from packaged QML')
-    meta=json.loads((root/'BUILD-IDENTITY.json').read_text())
     if tuple(map(int, meta['version'].split('.'))) >= (1, 6, 0):
         vinyl = root/'usr/bin/scripts/vinyl'
         for path in ('provider.py', 'runtime/bin/python3', 'runtime/vinyl-python.json'):
