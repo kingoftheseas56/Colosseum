@@ -57,7 +57,13 @@ def open_app():
 
 
 def screen_nodes(stage, step):
-    response = adb('exec-out', 'uiautomator', 'dump', '/dev/tty', timeout=30)
+    try:
+        response = adb('exec-out', 'uiautomator', 'dump', '--compressed', '/dev/tty', timeout=24)
+    except subprocess.TimeoutExpired:
+        # The emulator's accessibility dump can stall during Home startup.
+        # Clear the abandoned probe so the next poll can request a fresh tree.
+        shell('pkill -x uiautomator || true')
+        return ()
     start, end = response.find(b'<?xml'), response.rfind(b'</hierarchy>')
     if start < 0 or end < 0:
         return ()
@@ -155,7 +161,7 @@ def exercise_android(stage: Path):
             need(before['versionName'] == OLD, 'Android did not install the public baseline')
             open_app()
             wait_for_label(stage, 'continue-locally', ('Continue without an account', 'Continue without account'),
-                           click=True, scroll_account=True)
+                           click=True, scroll_account=True, timeout=150)
             sentinel = before['dataDir'] + '/files/colosseum-update-rehearsal'
             need(sentinel == f'/data/user/0/{PACKAGE}/files/colosseum-update-rehearsal',
                  'Unexpected Android profile directory')
