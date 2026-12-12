@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness import evidence, receipts, verification
 from harness.proof_report import build_proof_report
+from build_fixture import write_cache
 from test_check_evidence import VINYL_SOURCE, VINYL_CASE, VINYL_PATH, VINYL_SELECTOR
 
 
@@ -170,7 +171,8 @@ class ProofReportTests(unittest.TestCase):
 
     def vinyl_fixture(self, *, bind_source=True, skipped=False, log_case=True):
         build = self.root / "configured-build"
-        build.mkdir()
+        write_cache(self.root, build)
+        (build / "fixture_runner").touch()
         os.environ["COLOSSEUM_BUILD_DIR"] = str(build)
         source = self.root / VINYL_PATH
         source.parent.mkdir()

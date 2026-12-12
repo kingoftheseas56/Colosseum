@@ -14,8 +14,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness import evidence, receipts, verification
+import colosseum_cli as cli
+from harness import evidence, receipts, runtime, verification
 from harness.repo import HarnessError
+from build_fixture import write_cache
 
 
 class VerificationEvidenceTests(unittest.TestCase):
@@ -119,7 +121,7 @@ class VerificationEvidenceTests(unittest.TestCase):
 
     def test_generated_registry_can_resolve_cmake_expanded_name(self):
         build = self.root / "custom-build"
-        build.mkdir()
+        write_cache(self.root, build)
         (build / "CTestTestfile.cmake").write_text('add_test("expanded.case" "python" "-c" "pass")\n', encoding="utf-8")
         os.environ["COLOSSEUM_BUILD_DIR"] = str(build)
         with patch.object(verification, "find_ctest_runner", return_value=sys.executable):
@@ -131,7 +133,7 @@ class VerificationEvidenceTests(unittest.TestCase):
 
     def test_configured_build_override_is_portable(self):
         build = self.root / "output" / "linux-debug"
-        build.mkdir(parents=True)
+        write_cache(self.root, build)
         (build / "CTestTestfile.cmake").write_text('add_test("portable.test" "runner")\n', encoding="utf-8")
         os.environ["COLOSSEUM_BUILD_DIR"] = "output/linux-debug"
         names, files = verification.discover_built_ctest_registry(self.root)
@@ -184,11 +186,12 @@ class VerificationEvidenceTests(unittest.TestCase):
         if not runner:
             self.skipTest("CTest is absent on this host; no configured application test run is implied.")
         build = self.root / "build"
-        build.mkdir()
+        write_cache(self.root, build)
         executable = str(Path(sys.executable)).replace("\\", "/")
         (build / "CTestTestfile.cmake").write_text(
             f'add_test([=[fixture.selected]=] "{executable}" "-c" "print(123)")\n', encoding="utf-8")
         os.environ["COLOSSEUM_BUILD_DIR"] = str(build)
+        os.environ["CTEST_COMMAND"] = runner
         item = verification.resolve_test(self.root, "fixture.selected")
         actual = verification.execute(self.root, item, False)
         self.assertEqual(actual["status"], "PASSED", actual)
@@ -417,6 +420,279 @@ class VerificationEvidenceTests(unittest.TestCase):
         self.assertIn("tests/scenario.json", [x["path"] for x in receipt["verificationSnapshot"]["checkSource"]])
         scenario.write_text('{"assert":"removed"}', encoding="utf-8")
         self.assertIn("RUN_SOURCE_CHANGED", self.codes(receipt))
+
+
+class BuildReadinessTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = (Path(temp.name) / "source").resolve()
+        for name in ("native", "qml", "tests"):
+            (self.root / name).mkdir(parents=True)
+        self.build = self.root / "out"
+        self.cache = write_cache(self.root, self.build)
+        self.target = self.build / "fixture_runner.exe"
+        self.registry = self.build / "CTestTestfile.cmake"
+        self.registry.write_text(f'add_test("fixture.case" "{self.target.as_posix()}")\n', encoding="utf-8")
+        (self.root / "tests" / "CMakeLists.txt").write_text(
+            "add_test(NAME fixture.case COMMAND fixture_runner)\n"
+            "add_test(NAME fixture.other COMMAND other_runner)\n", encoding="utf-8")
+        (self.build / "CMakeFiles").mkdir()
+        (self.build / "CMakeFiles/TargetDirectories.txt").write_text(
+            f"{self.build.as_posix()}/tests/CMakeFiles/fixture_runner.dir\n"
+            f"{self.build.as_posix()}/CMakeFiles/test.dir\n", encoding="utf-8")
+        env = patch.dict(os.environ, {"COLOSSEUM_BUILD_DIR": str(self.build),
+                                      "CTEST_COMMAND": sys.executable, "COLOSSEUM_BUILD_CONFIG": "",
+                                      "COLOSSEUM_HARNESS_READ_ONLY": ""})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def dispatch(self, *args):
+        parsed = cli.build_parser().parse_args([*args, "--root", str(self.root)])
+        return cli.dispatch(parsed)
+
+    def test_archive_retains_registered_but_missing_binary_as_blocked(self):
+        planned = self.dispatch("test", "fixture.case", "--dry-run")
+        self.assertEqual(planned["repo"]["kind"], "source-archive")
+        self.assertFalse(planned["ok"])
+        data = planned["data"]
+        self.assertTrue(data["registration"]["generatedBuildRegistry"])
+        self.assertFalse(data["registration"]["executableAvailable"])
+        self.assertTrue(data["runnerAvailable"])
+        self.assertEqual(data["error"]["code"], "TEST_EXECUTABLE_MISSING")
+        self.assertFalse(data["executed"])
+        self.assertFalse((self.root / "artifacts").exists())
+        self.target.touch()
+        self.assertTrue(self.dispatch("test", "fixture.case")["ok"])
+
+    def test_foreign_override_is_rejected_and_explicit_local_build_has_priority(self):
+        foreign = self.root.parent / "foreign"
+        output = foreign / "build"
+        write_cache(foreign, output)
+        os.environ["COLOSSEUM_BUILD_DIR"] = str(output)
+        blocked = self.dispatch("test", "fixture.case")["data"]
+        self.assertEqual(blocked["error"]["code"], "BUILD_DIRECTORY_FOREIGN")
+        doctor = self.dispatch("doctor")["data"]
+        self.assertIn("BUILD_DIRECTORY_FOREIGN", {row["code"] for row in doctor["blockers"]})
+        with self.assertRaisesRegex(runtime.RuntimeUnavailable, "BUILD_DIRECTORY_FOREIGN"):
+            runtime.executable(self.root)
+        local = self.dispatch("test", "fixture.case", "--build-dir", str(self.build))["data"]
+        self.assertEqual(local["registration"]["buildDirectory"], str(self.build))
+
+    def test_copied_cache_and_unproven_tree_are_refused(self):
+        copy = self.root / "copy"
+        copy.mkdir()
+        copied_cache = copy / self.cache.name
+        copied_cache.write_bytes(self.cache.read_bytes())
+        for expected in ("BUILD_DIRECTORY_RELOCATED", "BUILD_DIRECTORY_UNPROVEN", "BUILD_DIRECTORY_UNCONFIGURED"):
+            with self.subTest(expected=expected):
+                with self.assertRaises(HarnessError) as failure:
+                    verification.select_build(self.root, copy)
+                self.assertEqual(failure.exception.code, expected)
+                if expected == "BUILD_DIRECTORY_RELOCATED":
+                    copied_cache.write_text("CMAKE_CACHEFILE_DIR:INTERNAL=relative\n", encoding="utf-8")
+                elif expected == "BUILD_DIRECTORY_UNPROVEN":
+                    copied_cache.unlink()
+
+    def test_foreign_generated_registry_is_refused_even_with_local_cache(self):
+        self.registry.write_text(
+            f"# Source directory: {self.root.as_posix()}/native\n"
+            f"# Build directory: {self.root.parent.as_posix()}/elsewhere\n"
+            f'add_test("fixture.case" "{self.target.as_posix()}")\n', encoding="utf-8")
+        blocked = self.dispatch("test", "fixture.case")["data"]
+        self.assertEqual(blocked["error"]["code"], "TEST_REGISTRY_FOREIGN")
+        with patch.object(verification.subprocess, "run") as run:
+            with self.assertRaisesRegex(HarnessError, "different build"):
+                self.dispatch("prepare", "--target", "fixture_runner", "--run")
+        run.assert_not_called()
+
+    def test_foreign_generated_executable_is_refused_even_with_local_cache(self):
+        other = self.root.parent / "elsewhere"
+        write_cache(self.root, other)
+        target = other / self.target.name
+        target.touch()
+        self.registry.write_text(f'add_test("fixture.case" "{target.as_posix()}")\n', encoding="utf-8")
+        res = self.dispatch("test", "fixture.case")["data"]
+        self.assertTrue(res["registration"]["generatedBuildRegistry"])
+        self.assertFalse(res["canRun"])
+        self.assertEqual(res["error"]["code"], "TEST_EXECUTABLE_FOREIGN")
+
+    def test_compiled_configuration_is_selected_explicitly(self):
+        write_cache(self.root, self.build, configurations=("Debug", "Release"))
+        debug_target = self.build / "Debug" / self.target.name
+        release_target = self.build / "Release" / self.target.name
+        debug_target.parent.mkdir()
+        debug_target.touch()
+        self.registry.write_text(
+            'if(CTEST_CONFIGURATION_TYPE MATCHES "^([Dd][Ee][Bb][Uu][Gg])$")\n'
+            f'  add_test("fixture.case" "{debug_target.as_posix()}")\n'
+            'elseif(CTEST_CONFIGURATION_TYPE MATCHES "^([Rr][Ee][Ll][Ee][Aa][Ss][Ee])$")\n'
+            f'  add_test("fixture.case" "{release_target.as_posix()}")\n'
+            'else()\n  add_test("fixture.case" NOT_AVAILABLE)\nendif()\n', encoding="utf-8")
+        self.assertEqual(self.dispatch("test", "fixture.case")["data"]["error"]["code"],
+                         "BUILD_CONFIGURATION_REQUIRED")
+        os.environ["COLOSSEUM_BUILD_CONFIG"] = "unlisted"
+        self.assertEqual(self.dispatch("test", "fixture.case")["data"]["error"]["code"],
+                         "BUILD_CONFIGURATION_INVALID")
+        os.environ["COLOSSEUM_BUILD_CONFIG"] = "debug"
+        result = self.dispatch("test", "fixture.case")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["data"]["registration"]["executable"], str(debug_target))
+        self.assertEqual(result["data"]["argv"][-2:], ["-C", "Debug"])
+        os.environ["COLOSSEUM_BUILD_CONFIG"] = "Release"
+        self.assertEqual(self.dispatch("test", "fixture.case")["data"]["error"]["code"],
+                         "TEST_EXECUTABLE_MISSING")
+
+    def test_frozen_plan_refuses_cache_changed_after_resolution(self):
+        self.target.touch()
+        item = verification.resolve_test(self.root, "fixture.case")
+        self.cache.write_text(self.cache.read_text(encoding="utf-8").replace(
+            self.root.as_posix() + "/native", self.root.parent.as_posix() + "/other/native"), encoding="utf-8")
+        with patch.object(verification, "run") as invoked:
+            outcome = verification.execute(self.root, item, False)
+        invoked.assert_not_called()
+        self.assertEqual(outcome["error"]["code"], "BUILD_DIRECTORY_FOREIGN")
+        self.assertFalse(outcome["executed"])
+        self.assertFalse((self.root / "artifacts").exists())
+
+    def test_mixed_plan_keeps_static_check_and_shares_discovery(self):
+        script = self.root / "tests/test_preview.py"
+        script.write_text("raise AssertionError('dry run must not execute')\n", encoding="utf-8")
+        map_path = self.root / "map.json"
+        map_path.write_text("{}", encoding="utf-8")
+        domain = {"id": "fixture", "ctests": [{"name": "fixture.case"}, {"name": "fixture.other"}],
+                  "checks": ["tests/test_preview.py"]}
+        with patch.object(verification, "load_map", return_value=(map_path, {})), \
+             patch.object(verification, "map_freshness", return_value={"state": "FRESH"}) as freshness, \
+             patch.object(verification, "inspect_map", return_value={"domain": domain}), \
+             patch.object(verification, "discover_scripts", wraps=verification.discover_scripts) as scripts, \
+             patch.object(verification, "discover_ctest_names", wraps=verification.discover_ctest_names) as tests, \
+             patch.object(verification, "select_build", wraps=verification.select_build) as build:
+            result = self.dispatch("verify", "--path", "qml/Main.qml", "--map", str(map_path))
+        self.assertFalse(result["ok"])
+        self.assertEqual([row["status"] for row in result["data"]["checks"]], ["BLOCKED", "BLOCKED", "PLANNED"])
+        self.assertEqual({row["code"] for row in result["data"]["blockers"]},
+                         {"TEST_EXECUTABLE_MISSING", "TEST_NOT_REGISTERED_IN_BUILD"})
+        for mock in (freshness, scripts, tests, build):
+            mock.assert_called_once()
+        self.assertFalse((self.root / "artifacts").exists())
+
+    def test_prepare_only_runs_explicit_configured_target(self):
+        plan = self.dispatch("prepare", "--test", "fixture.case")["data"]
+        self.assertEqual(plan["targets"], ["fixture_runner"])
+        self.assertFalse(plan["executed"] or plan["prepared"])
+        self.assertFalse((self.root / "artifacts").exists())
+
+        def build(argv, **kw):
+            self.assertEqual(argv, plan["command"])
+            self.target.touch()
+            kw["stdout"].write(b"fixture build completed\n")
+            return subprocess.CompletedProcess(argv, 0)
+
+        with patch.object(verification.subprocess, "run", side_effect=build) as run:
+            prepared = self.dispatch("prepare", "--test", "fixture.case", "--run")["data"]
+        run.assert_called_once()
+        self.assertTrue(prepared["executed"] and prepared["prepared"])
+        self.assertFalse(prepared["verificationPerformed"])
+        self.assertTrue(Path(prepared["log"]).is_file())
+        self.assertTrue(self.dispatch("test", "fixture.case")["ok"])
+        with self.assertRaises(HarnessError):
+            self.dispatch("prepare", "--target", "test")
+
+    def scoped_preparation(self):
+        domain = {"id": "fixture", "ctests": [{"name": "fixture.case"}],
+                  "checks": ["tests/test_preview.py"]}
+        (self.root / "tests/test_preview.py").write_text("raise AssertionError('prepare must not execute tests')\n", encoding="utf-8")
+        patches = (
+            patch.object(verification, "load_map", return_value=(self.root / "map.json", {})),
+            patch.object(verification, "map_freshness", return_value={"state": "FRESH"}),
+            patch.object(verification, "inspect_map", return_value={"domain": domain}),
+        )
+        for setup in patches:
+            setup.start()
+            self.addCleanup(setup.stop)
+        return ("prepare", "--path", "qml/Main.qml", "--path", "native/owner.cpp")
+
+    def test_prepare_paths_preserve_scope_and_dedupe_targets(self):
+        data = self.dispatch(*self.scoped_preparation())["data"]
+        self.assertEqual(data["paths"], ["qml/Main.qml", "native/owner.cpp"])
+        self.assertEqual(data["tests"], ["fixture.case"])
+        self.assertEqual(data["targets"], ["fixture_runner"])
+        self.assertEqual(data["targetResolution"], "resolved")
+        self.assertFalse((self.root / "artifacts").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows cold setup fixture")
+    def test_cold_prepare_resolves_native_paths_after_explicit_test_enabled_configuration(self):
+        (self.root / "dev.bat").touch()
+        cold = self.root / "native/build-msvc"
+        args = (*self.scoped_preparation(), "--build-dir", str(cold))
+        with patch.object(verification.subprocess, "run") as run:
+            plan = self.dispatch(*args)["data"]
+        run.assert_not_called()
+        self.assertTrue(plan["configureRequired"] and plan["buildTestingRequested"])
+        self.assertEqual(plan["targetResolution"], "after-configure")
+        self.assertEqual(plan["command"][-1], "--configure-only")
+        self.assertEqual(plan["tests"], ["fixture.case"])
+        self.assertFalse(cold.exists() or (self.root / "artifacts").exists())
+
+        commands = []
+        target = cold / self.target.name
+
+        def invoke(argv, **kwargs):
+            commands.append(argv)
+            if argv[-1] == "--configure-only":
+                self.assertEqual(kwargs["env"]["COLOSSEUM_DEV_BUILD_DIR"], str(cold))
+                cache = write_cache(self.root, cold)
+                with cache.open("a", encoding="utf-8") as stream:
+                    stream.write("CMAKE_GENERATOR:INTERNAL=Ninja\nCMAKE_CXX_COMPILER:FILEPATH=C:/fixture/cl.exe\n")
+                (cold / "CMakeFiles").mkdir()
+                (cold / "CMakeFiles/TargetDirectories.txt").write_text(
+                    f"{cold.as_posix()}/CMakeFiles/fixture_runner.dir\n", encoding="utf-8")
+                (cold / "CTestTestfile.cmake").write_text(
+                    f'add_test(fixture.case "{target.as_posix()}")\n', encoding="utf-8")
+            else:
+                self.assertEqual(argv[-1], "--harness-build-targets")
+                self.assertEqual(kwargs["env"]["COLOSSEUM_DEV_HARNESS_TARGETS"], "fixture_runner")
+                target.touch()
+            return subprocess.CompletedProcess(argv, 0)
+
+        with patch.object(verification.subprocess, "run", side_effect=invoke):
+            output = self.dispatch(*args, "--run")
+        self.assertEqual(len(commands), 2)
+        self.assertTrue(output["ok"], output)
+        data = output["data"]
+        self.assertTrue(data["configured"] and data["prepared"])
+        self.assertEqual(data["targets"], ["fixture_runner"])
+        self.assertTrue(Path(data["configureLog"]).is_file() and Path(data["log"]).is_file())
+        self.assertFalse(data["verificationPerformed"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows cold setup fixture")
+    def test_prepare_does_not_modify_an_unproven_or_ambiguous_tree(self):
+        (self.root / "dev.bat").touch()
+        dirty = self.root / "native/unknown"
+        dirty.mkdir()
+        marker = dirty / "keep.txt"
+        marker.write_text("owner unknown", encoding="utf-8")
+        with patch.object(verification.subprocess, "run") as run:
+            with self.assertRaisesRegex(HarnessError, "requires an empty or new directory"):
+                self.dispatch("prepare", "--target", "colosseum", "--build-dir", str(dirty), "--run")
+        run.assert_not_called()
+        self.assertEqual(marker.read_text(encoding="utf-8"), "owner unknown")
+
+        os.environ.pop("COLOSSEUM_BUILD_DIR")
+        write_cache(self.root, self.root / "native/build")
+        write_cache(self.root, self.root / "build")
+        with patch.object(verification.subprocess, "run") as run:
+            with self.assertRaisesRegex(HarnessError, "Multiple CMake trees"):
+                self.dispatch("prepare", "--target", "colosseum", "--run")
+        run.assert_not_called()
+
+    def test_prepare_fails_if_build_reports_success_without_the_requested_output(self):
+        with patch.object(verification.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+            result = self.dispatch("prepare", "--test", "fixture.case", "--run")
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["data"]["executed"])
+        self.assertEqual(result["data"]["error"]["code"], "PREPARE_OUTPUT_MISSING")
 
 
 if __name__ == "__main__":

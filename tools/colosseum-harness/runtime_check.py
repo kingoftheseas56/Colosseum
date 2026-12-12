@@ -53,8 +53,9 @@ def main(argv=None):
         if desktop and not args.desktop:
             raise RuntimeUnavailable("Desktop check refused without explicit --desktop")
         # In particular, --desktop on verify does NOT switch offscreen checks to the desktop.
-        if not executable(root, args.build_dir).is_file():
-            raise RuntimeUnavailable(f"Built app not found: {executable(root, args.build_dir)}")
+        exe = executable(root, args.build_dir)
+        if not exe.is_file():
+            raise RuntimeUnavailable(f"Built app not found: {exe}")
         sys.path.insert(0, str(path.parent))
         spec = importlib.util.spec_from_file_location(path.stem, path)
         module = importlib.util.module_from_spec(spec)

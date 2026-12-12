@@ -60,10 +60,17 @@ The supported target sends the local authority, including its port.
 | `colosseum_test` | Always dry-run, including `dry_run: false` |
 | `colosseum_journey` | Always dry-run, including `dry_run: false` |
 | `colosseum_verify` | Always dry-run, including `dry_run: false` |
+| `colosseum_completion` | Read a saved run verdict and optional proof report |
 
 All HTTP tool results carry `_bridge.readOnly: true` and
 `_bridge.executionAllowed: false`. A task-context query also reports that it did
 not authorize edits. Planning a check is not a passed check.
+
+Use `repo.root` and `repo.head` from status or doctor to confirm which checkout the endpoint
+serves. `_bridge.transport` identifies the HTTP connection. A blocked dry-run can return
+`ok: false` with a structured plan and recovery details. For a connector timeout, argument error,
+or checkout mismatch, use the [local CLI](../CLIENTS.md#check-the-active-connection) in the
+intended checkout.
 
 The server and subprocess backend independently apply the operation allowlist.
 Caller values that could become CLI flags are rejected. Structured/nested values
@@ -84,7 +91,7 @@ marker in all results. A request with `dry_run: false` must return a dry-run
 plan, and a session-bearing context request must fail.
 
 The committed tests exercise real stdio and local HTTP MCP transports, including
-all eight tools, forced dry-run requests, malformed nested arguments, CLI option
+all nine tools, forced dry-run requests, malformed nested arguments, CLI option
 injection, and Host/Origin rejection. Run them with:
 
 ```sh

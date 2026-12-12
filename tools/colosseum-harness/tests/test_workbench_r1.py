@@ -7,6 +7,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from build_fixture import write_cache
 from pathlib import Path
 from unittest import mock
 
@@ -159,7 +160,10 @@ class WorkbenchR1Tests(unittest.TestCase):
             f"add_test(NAME {name} COMMAND fixture)\n", encoding="utf-8"
         )
         (self.root / "native" / "CMakeLists.txt").write_text("", encoding="utf-8")
-        (self.root / "native" / "build-msvc" / "tests" / "CTestTestfile.cmake").write_text(
+        build = self.root / "native" / "build-msvc"
+        write_cache(self.root, build)
+        (build / "CTestTestfile.cmake").write_text('subdirs("tests")\n', encoding="utf-8")
+        (build / "tests" / "CTestTestfile.cmake").write_text(
             f'add_test({name} "fixture.exe")\n', encoding="utf-8"
         )
     def test_ctest_resolution_requires_registration_and_no_tests_error(self) -> None:

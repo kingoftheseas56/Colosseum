@@ -10,6 +10,8 @@ from pathlib import Path
 import shutil
 import stat
 from .runtime_process import OwnedProcess
+from .build_tree import select_build, validate_app_executable
+from .repo import HarnessError
 import sys
 import tempfile
 import time
@@ -47,13 +49,15 @@ def qml_fingerprint(qml_root):
 def build_binding(root, exe):
     manifest = exe.parent / "qml-build.manifest"
     try:
+        tree = validate_app_executable(root, exe)
         expected = manifest.read_text(encoding="utf-8").splitlines()
         actual = qml_fingerprint(root / "qml")
         if expected != ["schema=1", f"qmlTreeSha256={actual}"]:
             raise RuntimeUnavailable(f"build/QML mismatch: {manifest}; rebuild against this tree")
         return {"qmlTreeSha256": actual, "qmlManifestSha256": _digest(manifest),
-                "exeSha256": _digest(exe), "nativeSourceProvenance": "not-established-by-qml-manifest"}
-    except OSError as exc:
+                "exeSha256": _digest(exe), "cmakeCacheSha256": tree.cache_sha256,
+                "nativeSourceProvenance": "not-established-by-qml-manifest"}
+    except (HarnessError, OSError) as exc:
         raise RuntimeUnavailable(f"Cannot establish build/QML binding: {exc}") from exc
 
 
@@ -88,9 +92,10 @@ class LanistaError(RuntimeError):
 
 
 def executable(root, build_dir=None):
-    directory = Path(build_dir or os.environ.get("COLOSSEUM_BUILD_DIR") or "native/build-msvc")
-    directory = directory if directory.is_absolute() else root / directory
-    return (directory / "colosseum.exe").resolve()
+    try:
+        return select_build(root, build_dir).executable("colosseum.exe")
+    except HarnessError as exc:
+        raise RuntimeUnavailable(f"{exc.code}: {exc.message}") from exc
 
 
 def _digest(path):
@@ -175,7 +180,8 @@ class AppRunner:
     """
     def __init__(self, root: Path, *, build_dir=None, desktop=False, ready_timeout=90, check_env=None):
         self.root = Path(root).resolve()
-        self.exe = executable(self.root, build_dir)
+        self.build_dir = build_dir
+        self.exe = None
         self.desktop = desktop
         self.ready_timeout = ready_timeout
         self.check_env = validate_env({} if check_env is None else check_env)
@@ -194,6 +200,7 @@ class AppRunner:
     def __enter__(self):
         if os.name != "nt":
             raise RuntimeUnavailable("Windows named-pipe runner is not qualified on this platform")
+        self.exe = executable(self.root, self.build_dir)
         if not self.exe.is_file():
             raise RuntimeUnavailable(f"Built app not found: {self.exe}; set --build-dir")
         main = self.root / "qml" / "Main.qml"

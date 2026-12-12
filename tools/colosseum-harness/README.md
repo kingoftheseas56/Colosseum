@@ -17,9 +17,10 @@ Use the session identity supplied by your client hook. With no hook, choose a un
 `manual:<task-id>`. Add repeated `--path <repo-relative-file>` options when you know the files.
 Read the returned entry points, owners, constraints and checks before editing.
 
-`doctor` reports map freshness, configured test availability and client configuration syntax.
-It never claims the app is running, a client loaded its configuration, or a native build is
-current merely because files exist.
+`doctor` reports map freshness, the source checkout, the selected CMake tree, and local
+prerequisites. The configured count is the number of registered test names. The runnable
+count also requires CTest and an available test executable. Native build freshness,
+runtime behavior, and client configuration loading still require separate evidence.
 
 The CLI has no external Python dependencies. MCP installation and client project configuration
 are in [CLIENTS.md](CLIENTS.md). ChatGPT's read-only connection is documented in
@@ -53,6 +54,32 @@ journey and capture evidence described in [VERIFICATION-EVIDENCE.md](docs/VERIFI
 `completion` reevaluates the saved evidence without running checks or modifying the receipt.
 Changed source, map, check definition, CTest registry, logs or capture bindings can invalidate
 previously successful proof. Static completion is not an application build/runtime claim.
+
+## Plan and prepare on a fresh checkout
+
+```sh
+python harness.py verify --path qml/PlayerPage.qml --dry-run
+python harness.py prepare --path qml/PlayerPage.qml --dry-run
+python harness.py prepare --path qml/PlayerPage.qml --run
+python harness.py verify --path qml/PlayerPage.qml --run
+```
+
+Repeat `--path` to prepare the native targets selected for the whole verification scope.
+A partially runnable verification plan returns exit code 2 and lists available checks and
+grouped blockers. Add `--json` for every selector, command, reason and status. Run an
+individual available check with `test SELECTOR --run`.
+
+On Windows, preparing a cold checkout previews configuration with `BUILD_TESTING=ON`
+in an empty or new build directory inside the checkout. With `--run`, the Windows dev
+launcher configures the tree, then Harness resolves the focused CMake targets and builds
+them. Configuration and build output go to their own logs. For an existing configuration
+with CTest disabled, enable `BUILD_TESTING` using the [platform build instructions](../../docs/README.md).
+
+You can prepare an exact CTest selector with `--test SELECTOR` or a known target with
+`--target TARGET`. Repeat the chosen option to prepare several targets. Dry-run prints
+the command and tells you which targets still depend on configuration. Use the subsequent
+`verify` or `test` run to establish test evidence. For a Windows desktop app build,
+`python harness.py build --run` uses `dev.bat --build-only`.
 
 ## Edit consultation guard
 
@@ -101,10 +128,12 @@ Routing freshness follows watched source content, not a branch named `master`.
 Feature branches, forks, renamed default branches and detached CI checkouts use the same
 semantic freshness rule. A semantic match does not prove the map's editorial assertions.
 
-For configured CTest trees, set `COLOSSEUM_BUILD_DIR` if discovery is ambiguous; use
-`COLOSSEUM_BUILD_CONFIG` for multi-configuration builds and `CTEST_COMMAND` when CTest is not
-on PATH. The source-declared test inventory and the generated build registry are distinct.
-Running a registered binary does not establish that it was rebuilt from your current edits.
+Set `--build-dir DIR` or `COLOSSEUM_BUILD_DIR` to choose a configured tree explicitly.
+Harness checks that the CMake cache names both this checkout's `native` source directory
+and the build directory it was generated in. Set `COLOSSEUM_BUILD_CONFIG` for a
+multi-configuration build and `CTEST_COMMAND` to override CTest discovery.
+A successful check identifies the configured tree, test command, and recorded inputs.
+Native source freshness remains unverified without build provenance.
 
 Source archives can be inspected without inventing a Git repository. An optional
 `.colosseum-harness-source.json` records archive provenance. Archive dirty state is unknown
@@ -152,9 +181,9 @@ python harness.py verify --path qml/HomeWidgetCarousel.qml --run
 
 Use `COLOSSEUM_BUILD_DIR` for the build override and `COLOSSEUM_RUNTIME_PATH`
 for semicolon-separated DLL directories. Set Qt plugin/QML import paths if
-needed by the build. The runner checks the build's qml-build.manifest against
-the source-tree QML before launch, and records both hashes; this is not proof
-of native source provenance. It uses a private pipe, fresh tagged profile, and
+needed by the build. Before launch the runner validates the CMake tree, checks its qml-build.manifest
+against the current QML, and records the bound inputs. Native source provenance needs
+separate evidence. It uses a private pipe, fresh tagged profile, and
 a Windows kill-on-close job that owns the complete process tree.
 Offscreen checks use Qt offscreen/software. Automation focus seams default
 to off; only a check that needs them may opt in with literal ENV metadata.

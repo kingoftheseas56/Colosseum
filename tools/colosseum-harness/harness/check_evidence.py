@@ -86,19 +86,16 @@ def _within(root: Path, raw: str) -> Path | None:
     return path if root in path.parents else None
 
 
-def _resolve(root: Path, selector: str) -> tuple[dict[str, Any], dict[str, Any]]:
+def _resolve(root: Path, selector: str, inventory) -> tuple[dict[str, Any], dict[str, Any]]:
     try:
-        item = verification.resolve_test(root, selector)
+        item = verification.resolve_test(root, selector, inventory=inventory)
     except (HarnessError, OSError) as exc:
         code = getattr(exc, "code", "REGISTRY_READ_ERROR")
         state = "not-registered" if code == "TEST_NOT_REGISTERED_IN_BUILD" else "unknown"
-        registry_files: list[str] = []
-        try:
-            _, registry_files = verification.discover_built_ctest_registry(root)
-            if not registry_files:
-                state = "unavailable"
-        except (HarnessError, OSError):
-            pass
+        (_, files), _ = inventory.configured_tests
+        registry_files = [verification._display(root, path) for path in files]
+        if not registry_files:
+            state = "unavailable"
         return {}, {"state": state, "kind": "unknown", "registryFiles": registry_files,
                     "error": {"code": code, "message": str(exc)}, "executionProven": False}
     registration = dict(item.get("registration", {}))
@@ -216,8 +213,8 @@ def _vinyl_profile(path: str, text: str, case: dict[str, Any]) -> dict[str, Any]
             ]}
 
 
-def _explain(root: Path, task: str, selected: dict[str, Any], selector: str) -> dict[str, Any]:
-    item, registration = _resolve(root, selector)
+def _explain(root: Path, task: str, selected: dict[str, Any], selector: str, inventory) -> dict[str, Any]:
+    item, registration = _resolve(root, selector, inventory)
     source, binding, registration_anchor, source_note = _source(root, selector, selected, item)
     row: dict[str, Any] = {
         "selector": selector, "testPath": None, "testCase": None, "status": "CANDIDATE",
@@ -388,8 +385,9 @@ def explain_checks(root: Path, task: str, selected_checks: list[dict[str, Any] |
         checks.append((selected, selector.strip()))
     ranked = _rank_checks(root, task, checks, source_anchors or [])
     candidates = []
+    inventory = verification.Discovery(root)
     for selected, selector, relevance in ranked[:max_candidates]:
-        row = _explain(root, task, selected, selector)
+        row = _explain(root, task, selected, selector, inventory)
         row["relevance"] = relevance
         if row["testPath"] is None and selector in relevance["inspectedPaths"]:
             row["testPath"] = selector

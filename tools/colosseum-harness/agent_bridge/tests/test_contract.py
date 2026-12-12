@@ -116,7 +116,35 @@ def test_structured_result_survives_mcp_round_trip() -> None:
 
     result = run(scenario())
     assert result.is_error is False
-    assert result.structured_content == payload
+    assert result.structured_content == {**payload, "_bridge": {
+        "server": "colosseum-agent-bridge", "transport": "stdio",
+        "readOnly": False, "executionAllowed": True,
+    }}
+
+
+def test_blocked_dry_run_verify_survives_cli_exit_two_and_read_only_mcp() -> None:
+    async def scenario():
+        backend = JsonCliBackend((sys.executable, str(FAKE_CLI)), read_only=True)
+        async with Client(build_server(backend, read_only=True)) as client:
+            return await client.call_tool("colosseum_verify", {"paths": ["blocked.cpp"], "dry_run": False})
+
+    result = run(scenario())
+    assert result.is_error is False
+    payload = result.structured_content
+    assert payload["ok"] is False
+    assert payload["repo"]["root"] == "C:/fake/Colosseum"
+    assert payload["_bridge"]["transport"] == "streamable-http"
+    assert payload["_bridge"]["executionAllowed"] is False
+    assert payload["data"]["dryRun"] is True
+    assert payload["data"]["completionReady"] is False
+    assert payload["data"]["checks"][0]["executed"] is False
+    assert payload["data"]["blockers"][0]["code"] == "TEST_EXECUTABLE_MISSING"
+
+
+def test_failed_execute_does_not_masquerade_as_a_blocked_plan() -> None:
+    backend = JsonCliBackend((sys.executable, str(FAKE_CLI)))
+    with pytest.raises(BackendError, match="exited 2"):
+        run(backend.call("verify", ("--path", "blocked.cpp", "--run")))
 
 
 def test_routes_all_semantics_without_generic_execution() -> None:

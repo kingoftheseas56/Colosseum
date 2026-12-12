@@ -58,13 +58,21 @@ def _logs(root: Path, actual: dict[str, Any]) -> dict[str, Path]:
 
 
 def _resolved_item(root: Path, selector: str, actual: dict[str, Any]) -> dict[str, Any]:
-    item = verification.resolve_test(root, selector)
-    if item["kind"] == "runtime":
-        argv = actual["argv"]
+    argv = actual["argv"]
+    configuration = None
+    if actual.get("kind") == "runtime":
         build_dir = argv[argv.index("--build-dir") + 1] if "--build-dir" in argv else None
-        item = verification.configure_runtime(root, item, build_dir=build_dir,
-                                              desktop="--desktop" in argv)
-    return item
+    elif actual.get("kind") == "ctest":
+        build = actual.get("executionBuild") or {}
+        build_dir = build.get("buildDirectory")
+        configuration = build.get("configuration")
+        if not verification.ctest_identity_is_current(root, build):
+            raise ValueError("Recorded CTest build no longer belongs to this checkout or has changed.")
+    else:
+        build_dir = None
+    inventory = verification.Discovery(root, build_dir=build_dir, desktop="--desktop" in argv,
+                                       configuration=configuration)
+    return verification.resolve_test(root, selector, inventory=inventory)
 
 
 def _bound(root: Path, receipt: dict[str, Any], expected: dict[str, Any],
@@ -89,10 +97,11 @@ def _bound(root: Path, receipt: dict[str, Any], expected: dict[str, Any],
         required.extend(item.get("selectedTests", []))
     if item["kind"] == "ctest":
         required.extend(item["registration"]["registryFiles"])
+        required.append(item["registration"]["executable"])
     if item["kind"] == "runtime":
         required.extend(item.get("runtimeInputs", []))
         exe = item["registration"]["exe"]
-        required.extend([exe, str(Path(exe).parent / "qml-build.manifest")])
+        required.extend([exe, str(Path(exe).parent / "qml-build.manifest"), item["registration"]["cmakeCache"]])
         bound_build = _object(receipt.get("build"))
         if bound_build.get("exeSha256") and (
                 inputs.get(_path(root, exe), {}).get("sha256") != bound_build["exeSha256"]):

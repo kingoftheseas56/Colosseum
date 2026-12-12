@@ -20,6 +20,7 @@ import test_verification_evidence as base
 import test_check_evidence as vinyl
 from harness import evidence, receipts, verification
 from harness.repo import HarnessError
+from build_fixture import write_cache
 
 
 def selected(item):
@@ -94,7 +95,7 @@ class ScenarioFixtures(unittest.TestCase):
             self.skipTest("CTest executable unavailable; no CTest evidence established")
         os.environ["CTEST_COMMAND"] = runner
         build = self.f.root / build_name
-        build.mkdir()
+        write_cache(self.f.root, build)
         case = "fixture.selected"
         executable = Path(sys.executable).as_posix()
         cmake = f'add_test("{case}" "{executable}" "-c" "{script}")\n'
@@ -286,6 +287,8 @@ class FalseDoneScenarios(ScenarioFixtures):
         build = Path(item["registration"]["buildDirectory"])
         (build / "extra").mkdir()
         (build / "extra" / "CTestTestfile.cmake").write_text("# newly generated", encoding="utf-8")
+        with (build / "CTestTestfile.cmake").open("a", encoding="utf-8") as stream:
+            stream.write('subdirs("extra")\n')
         self.assert_blocked(receipt, "RUN_CHECK_BUILD_MISMATCH")
 
     def test_06_substituted_test_for_another_file(self):

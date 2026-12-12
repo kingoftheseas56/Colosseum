@@ -13,7 +13,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness import runtime, verification
+from harness import evidence, runtime, verification
+from build_fixture import write_cache
 from runtime_check import metadata, main
 
 
@@ -28,6 +29,11 @@ class RuntimeChecks(unittest.TestCase):
         self.runner = self.root / "tools/colosseum-harness/runtime_check.py"
         self.runner.parent.mkdir(parents=True)
         self.runner.touch()
+        write_cache(self.root, self.root / "build")
+        sandbox_env = patch.dict(os.environ, {"COLOSSEUM_BUILD_DIR": str(self.root / "build"),
+                                              "COLOSSEUM_BUILD_CONFIG": ""})
+        sandbox_env.start()
+        self.addCleanup(sandbox_env.stop)
 
     def test_metadata_does_not_execute_module(self):
         with self.check.open("a") as f:
@@ -115,7 +121,6 @@ class RuntimeChecks(unittest.TestCase):
         (qml / "Main.qml").write_bytes(b"main\r\n")
         (qml / "A.qml").write_bytes(b"a\n")
         exe = self.root / "build" / "colosseum.exe"
-        exe.parent.mkdir()
         exe.write_bytes(b"fake executable")
         material = "".join(f"{name}\n{hashlib.sha256((qml / name).read_bytes()).hexdigest()}\n"
                            for name in ("A.qml", "Main.qml"))
@@ -216,12 +221,13 @@ class RuntimeChecks(unittest.TestCase):
         item = verification.resolve_test(self.root, "alpha")
         item["canRun"] = True
         exe = Path(item["registration"]["exe"])
-        exe.parent.mkdir(parents=True)
         exe.write_bytes(b"exe")
         manifest = exe.parent / "qml-build.manifest"
         manifest.write_bytes(("schema=1\nqmlTreeSha256=" + "a"*64 + "\n").encode())
         tag = "harness-" + "a"*32
+        cache = Path(item["registration"]["cmakeCache"])
         identity = {"pid": 321, "exe": str(exe), "exeSha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+                    "cmakeCacheSha256": hashlib.sha256(cache.read_bytes()).hexdigest(),
                     "qmlManifestSha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
                     "qmlTreeSha256": "a"*64, "mode": "desktop", "focusSeams": "0", "tag": tag,
                     "pipe": "ColosseumLanista-" + tag, "appDataRoot": "profile", "cacheRoot": "cache"}
@@ -234,8 +240,18 @@ class RuntimeChecks(unittest.TestCase):
             with patch.object(verification, "run", return_value=fake):
                 self.assertEqual(verification.execute(self.root, item, False)["status"], expected)
 
+    def test_runtime_receipt_without_input_list_returns_a_blocker(self):
+        selector = "check_alpha"
+        root = str(self.root)
+        binding = {"selector": selector, "kind": "runtime", "executionRoot": root, "inputSource": None}
+        receipt = {"repo": {"root": root}, "verificationSnapshot": {"checkBindings": [binding]}}
+        actual = {"selector": selector, "executionRoot": root, "inputSource": None}
+        blockers = evidence._check_binding_blockers(actual, receipt)
+        self.assertIn("RUN_CHECK_BUILD_MISMATCH", {blocker["code"] for blocker in blockers})
+
     def test_build_override(self):
         item = verification.resolve_test(self.root, "alpha")
+        write_cache(self.root, self.root / "other")
         item = verification.configure_runtime(self.root, item, build_dir="other", desktop=True)
         self.assertEqual(Path(item["registration"]["exe"]), self.root / "other/colosseum.exe")
         self.assertIn("--desktop", item["argv"])

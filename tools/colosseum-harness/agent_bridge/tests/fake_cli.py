@@ -27,6 +27,15 @@ def main() -> int:
         "evidence": ["fake-cli"],
         "warnings": [],
     }
+    if operation == "verify" and "blocked.cpp" in arguments:
+        row = {"selector": "fixture.case", "status": "BLOCKED", "executed": False}
+        result["ok"] = False
+        result["data"].update(dryRun="--dry-run" in arguments, completionReady=False,
+                              scope={"kind": "explicit-paths", "paths": ["blocked.cpp"]},
+                              checks=[row], selectedChecks=[{"selector": "fixture.case"}],
+                              blockers=[{"code": "TEST_EXECUTABLE_MISSING", "count": 1}])
+        print(json.dumps(result))
+        return 2
     print(json.dumps(result))
     return 0
 

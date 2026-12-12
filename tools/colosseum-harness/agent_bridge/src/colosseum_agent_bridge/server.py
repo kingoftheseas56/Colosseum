@@ -9,8 +9,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from .backend import (
-    BackendError, HarnessBackend, ReadOnlyBackend, is_completion_verdict,
-    require_run_id, require_session, require_value,
+    BackendError, HarnessBackend, ReadOnlyBackend, is_blocked_plan, is_completion_verdict,
+    read_only_arguments, require_run_id, require_session, require_value,
 )
 
 JsonObject = dict[str, Any]
@@ -50,17 +50,16 @@ def build_server(backend: HarnessBackend, *, read_only: bool = False) -> MCPServ
         completion_verdict = is_completion_verdict(result, operation, arguments)
         if operation == "completion" and not completion_verdict:
             raise ToolError("Colosseum completion returned an invalid verdict")
-        if result.get("ok") is False and not completion_verdict:
+        plan_arguments = read_only_arguments(operation, arguments) if read_only else arguments
+        if result.get("ok") is False and not (completion_verdict or is_blocked_plan(result, operation, plan_arguments)):
             raise ToolError("Colosseum harness backend reported failure: "
                             + json.dumps(result, ensure_ascii=False, sort_keys=True))
+        identity = {"server": SERVER_NAME, "transport": "streamable-http" if read_only else "stdio",
+                    "readOnly": read_only, "executionAllowed": not read_only}
         if read_only:
-            result = dict(result)
-            result["_bridge"] = {
-                "readOnly": True, "executionAllowed": False,
-                "forcedDryRun": operation in ("test", "journey", "verify"),
-                "editAuthorizationGranted": False,
-            }
-        return result
+            identity.update(forcedDryRun=operation in ("test", "journey", "verify"),
+                            editAuthorizationGranted=False)
+        return {**result, "_bridge": identity}
 
     def require_text(value: str, label: str) -> str:
         try:
