@@ -80,6 +80,7 @@ public:
     void refreshDownloadPaths();
     void downloadLocationAvailable() { pump(); }
     Q_INVOKABLE QVariantMap removeVideo(const QString &id);
+    QVariantMap dismissMissingVideo(const QString &id, const QString &expectedPath, qint64 expectedAddedAt);
     Q_INVOKABLE QVariantMap removeMusic(const QString &id, const QString &profileScope);
 
     // dev harness: COLOSSEUM_VIDEOQ_SELFTEST="exactrow" (later: "group"|"speed"|"pause")
@@ -155,7 +156,7 @@ private:
 
     QString baseDir() const;
     void loadIndex();
-    void saveIndex() const;
+    bool saveIndex() const;
     void loadQueue();
     void saveQueue() const;
     void recordFinished(const Job &job, qint64 bytes);

@@ -1,11 +1,16 @@
 import QtQuick
 import QtTest
+import QtCore
 import "../../qml" as App
 
 Item {
+    id: parentItem
     // The OnePlus reports 2772×1240 physical pixels at about 2.9 pixels per Qt unit.
     width: 956
     height: 428
+
+    readonly property url testSettingsLocation: String(StandardPaths.writableLocation(StandardPaths.TempLocation))
+        + "/colosseum-feedback-test-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".ini"
 
     QtObject {
         id: simulatedIme
@@ -17,10 +22,11 @@ Item {
     QtObject {
         id: fakeService
         property var lastSubmission
+        property string lastSearch
         signal submissionFinished(bool ok, string message)
         signal universeResults(string query, var rows)
         function submit(kind, fields) { lastSubmission = {kind: kind, fields: fields} }
-        function searchUniverses(query) { }
+        function searchUniverses(query) { lastSearch = query }
         function newReference() { return "test-reference" }
     }
 
@@ -30,24 +36,47 @@ Item {
         function sampleDockedKeyboard() { }
     }
 
+    App.FeedbackDraftStore {
+        id: drafts
+        settingsLocation: parentItem.testSettingsLocation
+        service: fakeService
+    }
+
+    Settings {
+        id: legacySettings
+        category: "FeedbackRequests"
+        location: parentItem.testSettingsLocation
+    }
+
+    Component {
+        id: reopenedDrafts
+        App.FeedbackDraftStore { settingsLocation: parentItem.testSettingsLocation }
+    }
+
     App.RequestFormOverlay {
         id: overlay
         anchors.fill: parent
-        service: fakeService
+        draftStore: drafts
         inputMethod: simulatedIme
         keyboardPlatform: fakePlatform
         touchInput: true
     }
 
+    SignalSpy { id: closeSpy; target: overlay; signalName: "closeRequested" }
+
     TestCase {
         name: "RequestFormOverlay"
         when: windowShown
+        property int testProfile: 0
 
         function init() {
             simulatedIme.hide()
             fakePlatform.dockedKeyboardTop = -1
             overlay.touchInput = true
             overlay.kind = "bug"
+            drafts.profileId = "test-profile-" + ++testProfile
+            fakeService.lastSearch = ""
+            closeSpy.clear()
             tryVerify(function() { return !!findChild(overlay, "requestField_message") })
         }
 
@@ -143,6 +172,7 @@ Item {
             search.forceActiveFocus()
             typeText("Godzilla")
             compare(overlay.query, "Godzilla")
+            tryCompare(fakeService, "lastSearch", "Godzilla")
             fakeService.universeResults("Godzilla", [
                 {title: "Pokémon (franchise)", pageid: 1},
                 {title: "Godzilla (franchise)", pageid: 2}
@@ -162,6 +192,99 @@ Item {
             compare(fakeService.lastSubmission.fields.reference, "test-reference")
             fakeService.submissionFinished(true, "Sent.")
             verify(overlay.sent)
+        }
+
+        function enterReport(title, email) {
+            overlay.updateValue("title", title)
+            overlay.updateValue("message", "A detailed synthetic bug report.")
+            overlay.updateValue("email", email)
+        }
+
+        function test_draftsAreScopedAndUnownedDraftIsNeverRestored() {
+            const profileA = drafts.profileId
+            const profileB = profileA + "-other"
+            const guest = "test-guest"
+            legacySettings.setValue("draftsJson", JSON.stringify({bug: {
+                values: {title: "unowned title", email: "legacy@example.com"},
+                reference: "unowned-reference"
+            }}))
+            overlay.restoreDraft()
+            compare(overlay.query, "")
+            compare(overlay.reference, "")
+            enterReport("profile A", "a@example.com")
+            overlay.send()
+            fakeService.submissionFinished(false, "Try again later.")
+            compare(overlay.statusText, "Try again later.")
+
+            drafts.profileId = ""
+            compare(overlay.query, "")
+            compare(overlay.values.email, undefined)
+            compare(overlay.reference, "")
+            verify(!overlay.canSend)
+            drafts.profileId = profileB
+            compare(overlay.query, "")
+            compare(overlay.values.email, undefined)
+            enterReport("profile B", "b@example.com")
+            drafts.profileId = guest
+            compare(overlay.query, "")
+            enterReport("guest report", "guest@example.com")
+            drafts.profileId = profileA
+            compare(overlay.query, "profile A")
+            compare(overlay.values.email, "a@example.com")
+            compare(overlay.reference, "test-reference")
+            compare(overlay.statusText, "")
+
+            drafts.storage.sync()
+            const reloaded = createTemporaryObject(reopenedDrafts, parentItem, {profileId: profileB})
+            verify(reloaded)
+            compare(reloaded.readDraft("bug").values.email, "b@example.com")
+            reloaded.profileId = guest
+            compare(reloaded.readDraft("bug").values.email, "guest@example.com")
+
+            const discard = findChild(overlay, "requestFormDiscard")
+            verify(discard && discard.visible && discard.enabled)
+            mouseClick(discard)
+            compare(closeSpy.count, 1)
+            compare(drafts.readDraft("bug"), null)
+            compare(overlay.reference, "")
+            drafts.profileId = profileB
+            compare(overlay.values.email, "b@example.com")
+            verify(legacySettings.value("draftsJson").includes("legacy@example.com"))
+        }
+
+        function test_lateSuccessOnlyClearsItsOwnDraft() {
+            const profileA = drafts.profileId
+            const profileB = profileA + "-other"
+            enterReport("profile A", "a@example.com")
+            overlay.send()
+            verify(drafts.busy)
+
+            drafts.profileId = profileB
+            enterReport("profile B", "b@example.com")
+            verify(!overlay.canSend)
+            fakeService.submissionFinished(true, "Profile A sent")
+            verify(overlay.canSend)
+            verify(!overlay.sent)
+            compare(overlay.statusText, "")
+            compare(drafts.readDraft("bug").values.email, "b@example.com")
+            drafts.profileId = profileA
+            compare(drafts.readDraft("bug"), null)
+        }
+
+        function test_lateSuccessPreservesEditsMadeAfterReopeningSameProfile() {
+            const profileA = drafts.profileId
+            enterReport("original report", "a@example.com")
+            overlay.send()
+            drafts.profileId = "test-other-profile"
+            drafts.profileId = profileA
+            enterReport("revised report", "new-a@example.com")
+            fakeService.submissionFinished(true, "Original report sent")
+            verify(!overlay.sent)
+            compare(drafts.readDraft("bug").values.email, "new-a@example.com")
+            overlay.send()
+            fakeService.submissionFinished(true, "Revised report sent")
+            verify(overlay.sent)
+            compare(drafts.readDraft("bug"), null)
         }
     }
 }

@@ -99,6 +99,9 @@ Item {
     signal continueChapterRequested()
     signal openExtensionsRequested()
 
+    onSeriesIdChanged: removalDialog.close()
+    onVisibleChanged: if (!visible) removalDialog.close()
+
     function requestExtensions() {
         // The series listens for registry changes and loads this chapter list once enabled.
         if (!EssentialInstall.request(root, root.Window.window, "colosseum.well.tankoyomi"))
@@ -452,21 +455,29 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: root.phoneNarrow ? 44 : 38
                                     height: root.phoneNarrow ? 44 : 38
-                                    Rectangle { anchors.fill: parent; radius: 19; color: trailingMouse.containsMouse ? theme.glassHi : "transparent" }
+                                    z: 1
+                                    Rectangle { anchors.fill: parent; radius: 19; color: trailingAction.interactionActive ? theme.glassHi : "transparent" }
                                     Text {
                                         anchors.centerIn: parent
-                                        text: row.dlState === "done" ? (trailingMouse.containsMouse ? "✕" : "✓")
+                                        text: row.dlState === "done" ? "✓"
                                             : row.inFlight ? "✕" : row.dlState === "error" ? "↻" : "↓"
-                                        color: row.dlState === "done" ? theme.gold : (trailingMouse.containsMouse ? theme.gold : theme.inkDim)
+                                        color: row.dlState === "done" ? theme.gold : (trailingAction.interactionActive ? theme.gold : theme.inkDim)
                                         font.pixelSize: 16
                                     }
-                                    MouseArea {
-                                        id: trailingMouse
+                                    KeyboardAction {
+                                        id: trailingAction
                                         objectName: "mangaChapterDownload_" + row.chapterId
-                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; z: 3
-                                        onClicked: {
+                                        anchors.fill: parent
+                                        focusRadius: 19
+                                        accessibleName: row.dlState === "done" ? qsTr("Remove download of %1").arg(row.chapterLabel)
+                                            : row.inFlight ? qsTr("Cancel download of %1").arg(row.chapterLabel)
+                                            : qsTr("Download %1").arg(row.chapterLabel)
+                                        ToolTip.text: accessibleName
+                                        ToolTip.visible: hovered && !pressed && !removalDialog.visible
+                                        ToolTip.delay: 450
+                                        onTriggered: {
                                             if (!root.downloader) return
-                                            if (row.dlState === "done") root.downloader.deleteChapter(row.chapterId)
+                                            if (row.dlState === "done") removalDialog.request(row.chapterId, row.chapterLabel, trailingAction)
                                             else if (row.inFlight) root.downloader.cancelDownload(row.chapterId)
                                             else row.download()
                                         }
@@ -476,7 +487,7 @@ Item {
                                 MouseArea {
                                     id: rowMouse
                                     anchors.fill: parent
-                                    anchors.rightMargin: trailing.visible && root.phoneNarrow ? 60 : 0
+                                    anchors.rightMargin: trailing.visible ? trailing.width + trailing.anchors.rightMargin : 0
                                     hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: root.readChapterRequested(row.chapterId, row.chapterLabel)
                                 }
@@ -525,6 +536,11 @@ Item {
             }
         }
     }
+    TankobanChapterRemovalDialog {
+        id: removalDialog
+        downloader: root.downloader
+    }
+
     Popup {
         id: pagePopup
         parent: pageSelector

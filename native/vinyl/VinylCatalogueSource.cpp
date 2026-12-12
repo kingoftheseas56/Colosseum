@@ -1,4 +1,5 @@
 #include "VinylCatalogueSource.h"
+#include "VinylPlaybackRecording.h"
 #include "CollectionStore.h"
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -207,7 +208,12 @@ int VinylCatalogueSource::request(const QString &lane,const QString &operation,c
     // A summary need not have been opened (and registered) before navigation.
     if(operation=="album"&&!local&&remoteValue.startsWith("ytm:album:"))remoteValue=remoteValue.mid(10);
     auto remoteOptions=options;
-    if((resolving||operation=="relatedVideo")&&!local){
+    if(resolving&&lane=="download"){
+        // The store owns this job's chosen recording, including queued legacy jobs.
+        remoteValue=remoteOptions.take("downloadVideoId").toString();
+        if(local||!vinyl::isPlaybackVideoId(remoteValue))return -1;
+        remoteOptions.remove("audioTrack");
+    }else if((resolving||operation=="relatedVideo")&&!local){
         remoteOptions.remove("audioTrack");remoteOptions.remove("musicVideoId");
         auto track=m_playbackTracks.value(value);
         const auto browseId=options.value("browseId").toString();
@@ -216,14 +222,14 @@ int VinylCatalogueSource::request(const QString &lane,const QString &operation,c
             if(contextual.value("id")==value){track=contextual;break;}
         }
         remoteValue=track.value("videoId").toString();
-        static const QRegularExpression youtubeId(QStringLiteral("^[A-Za-z0-9_-]{11}$"));
         if(operation=="relatedVideo"){
             const auto video=track.value("musicVideoId").toString();
-            if(youtubeId.match(video).hasMatch())remoteOptions["musicVideoId"]=video;
-        }else if(lane!="download"&&!value.startsWith("ytm:video:")&&!track.isEmpty()){
+            if(vinyl::isPlaybackVideoId(video))remoteOptions["musicVideoId"]=video;
+        }else if(!value.startsWith("ytm:video:")&&!track.isEmpty()){
             const auto audio=track.value("audioVideoId").toString();
-            if(youtubeId.match(audio).hasMatch())remoteValue=audio;
-            else if(track.value("seconds").toDouble()>0||track.value("videoType")=="MUSIC_VIDEO_TYPE_OMV")
+            remoteValue=vinyl::playbackRecordingId(track);
+            if(!vinyl::isPlaybackVideoId(audio)
+                &&(track.value("seconds").toDouble()>0||track.value("videoType")=="MUSIC_VIDEO_TYPE_OMV"))
                 remoteOptions["audioTrack"]=QVariantMap{{"title",track.value("title")},{"artists",track.value("artists")},
                     {"artistIds",track.value("artistIds")},{"seconds",track.value("seconds")}};
         }

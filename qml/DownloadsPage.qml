@@ -2697,19 +2697,29 @@ Item {
                 KeyboardAction { id: removeInput; anchors.fill: parent
                     accessibleName: parent.text; showFocusFrame: false
                     onTriggered: {
-                                var world = row.rowData.world;
-                                var id = row.rowData.id;
-                                root.confirmAction(
-                                    row.rowData.missing ? "Dismiss missing entry?" : "Delete local copy?",
-                                    row.rowData.missing
-                                        ? "This removes the stale Downloads entry."
-                                        : "The downloaded file will be deleted from this device.",
-                                    row.rowData.missing ? "Dismiss entry" : "Delete local copy",
-                                    function() {
-                                        var result = root.downloadsApi.remove(world, id);
-                                        root.finishMutation(result, "The local copy could not be deleted.");
-                                    });
-                            } }
+                        const world = row.rowData.world;
+                        const id = row.rowData.id;
+                        const itemKind = row.rowData.itemKind;
+                        const missing = row.rowData.missing;
+                        const path = row.rowData.dismissPath || row.rowData.path || "";
+                        const addedAt = row.rowData.addedAt || 0;
+                        root.confirmAction(
+                            missing ? "Dismiss missing entry?" : "Delete local copy?",
+                            missing ? "This removes the stale Downloads entry."
+                                    : "The downloaded file will be deleted from this device.",
+                            missing ? "Dismiss entry" : "Delete local copy",
+                            function() {
+                                if (missing) {
+                                    const result = root.downloadsApi.dismissMissing(world, itemKind, id, path, addedAt);
+                                    if (!root.finishMutation(result, "The missing entry could not be dismissed."))
+                                        root.refresh();
+                                } else {
+                                    const result = root.downloadsApi.remove(world, id);
+                                    root.finishMutation(result, "The local copy could not be deleted.");
+                                }
+                            });
+                    }
+                }
             }
         }
     }

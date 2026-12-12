@@ -32,6 +32,16 @@ function card(item,kind,action,extra) {
     return Object.assign({},item,{kind:kind,libraryItem:item,libraryAction:action},extra || {});
 }
 
+function downloadRecordingId(track) {
+    const video = track && track.videoId;
+    const audio = track && track.audioVideoId;
+    const validId = /^[A-Za-z0-9_-]{11}$/;
+    if (typeof video !== "string" || !validId.test(video)) return "";
+    if (typeof audio === "string" && validId.test(audio)
+        && !String(track.id || "").startsWith("ytm:video:")) return audio;
+    return video;
+}
+
 function downloadCards(downloadedMusic) {
     var entries=[];
     values(downloadedMusic).forEach(function(entry,order) {
@@ -45,12 +55,12 @@ function downloadCards(downloadedMusic) {
             || typeof music.videoId!=="string" || !/^[A-Za-z0-9_-]{11}$/.test(music.videoId)) return;
         var track=album.tracks[index];
         if(!track || typeof track.id!=="string" || !track.id || track.available===false
-            || track.videoId!==music.videoId) return;
+            || downloadRecordingId(track)!==music.videoId) return;
         var owner={album:album,index:index};
         entries.push({at:entry.addedAt,order:order,item:{id:track.id,kind:"songs",title:track.title || "",
             artist:track.artist || values(track.artists || album.artists).join(", "),
             seconds:track.seconds,cover:album.cover || "",record:album,trackIndex:index,
-            albumId:album.id,trackId:track.id,videoId:music.videoId,
+            albumId:album.id,trackId:track.id,videoId:track.videoId,
             libraryAction:"openDownloadedSong",libraryItem:owner}});
     });
     entries.sort(function(a,b){return b.at-a.at || a.order-b.order;});

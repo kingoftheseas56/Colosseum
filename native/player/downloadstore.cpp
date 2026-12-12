@@ -1,6 +1,7 @@
 #include "downloadstore.h"
 #include "engine/DownloadFileOps.h"
 #include "engine/DownloadMediaPaths.h"
+#include "vinyl/VinylPlaybackRecording.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -171,21 +172,24 @@ bool DownloadStore::validMusicRequest(const QVariantMap &request) const {
     bool indexOk = false;
     const int index = music.value("trackIndex").toInt(&indexOk);
     const auto videoId = music.value("videoId").toString();
-    static const QRegularExpression video(QStringLiteral("\\A[A-Za-z0-9_-]{11}\\z"));
     if (scope.trimmed().isEmpty() || scope.size() > 512 || album.value("origin") != "youtube-music"
         || album.value("id").toString().isEmpty() || !indexOk || index < 0 || index >= tracks.size()
-        || !video.match(videoId).hasMatch()
+        || !vinyl::isPlaybackVideoId(videoId)
         || request.value("id").toString() != musicJobId(scope, videoId)
         || QJsonDocument::fromVariant(album).toJson(QJsonDocument::Compact).size() > 512 * 1024)
         return false;
     const auto track = tracks.at(index).toMap();
-    return !track.value("id").toString().isEmpty() && track.value("videoId") == videoId
+    // Keep older video-keyed files and queued transfers addressable by their
+    // actual recording ID. Only new requests choose the paired album audio.
+    const auto recording = vinyl::playbackRecordingId(track);
+    return !recording.isEmpty() && !track.value("id").toString().isEmpty()
+        && (recording == videoId || track.value("videoId") == videoId)
         && track.value("available", true).toBool();
 }
 
 QString DownloadStore::enqueueMusic(const QVariantMap &album, int trackIndex, const QString &profileScope) {
     const auto track = album.value("tracks").toList().value(trackIndex).toMap();
-    const auto videoId = track.value("videoId").toString();
+    const auto videoId = vinyl::playbackRecordingId(track);
     const auto id = musicJobId(profileScope, videoId);
     QVariantMap request{{"id", id}, {"kind", "music"}, {"profileScope", profileScope},
         {"title", track.value("title")}, {"subtitle", track.value("artist", album.value("artists").toStringList().join(", "))},
@@ -944,7 +948,7 @@ void DownloadStore::loadIndex() {
     qInfo("[download] loaded video index: %d files", int(m_index.size()));
 }
 
-void DownloadStore::saveIndex() const {
+bool DownloadStore::saveIndex() const {
     QJsonObject rootObj;
     for (auto it = m_index.constBegin(); it != m_index.constEnd(); ++it) {
         const Entry &e = it.value();
@@ -968,10 +972,8 @@ void DownloadStore::saveIndex() const {
         rootObj.insert(it.key(), entry);
     }
     QSaveFile f(baseDir() + QStringLiteral("/index.json"));
-    if (!f.open(QIODevice::WriteOnly))
-        return;
-    f.write(QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
-    f.commit();
+    const QByteArray bytes = QJsonDocument(rootObj).toJson(QJsonDocument::Compact);
+    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
 }
 
 void DownloadStore::loadQueue() {
@@ -1163,6 +1165,28 @@ QVariantMap DownloadStore::removeVideo(const QString &id) {
     if (it != m_index.constEnd() && it.value().kind == QStringLiteral("music"))
         return DownloadFileOps::toMap({false, tr("This is a music download.")});
     return removeEntry(id);
+}
+
+QVariantMap DownloadStore::dismissMissingVideo(const QString &id, const QString &expectedPath, qint64 expectedAddedAt)
+{
+    auto it = m_index.find(id);
+    if (it == m_index.end())
+        return DownloadFileOps::toMap({true, {}});
+    if (it->kind == QStringLiteral("music"))
+        return DownloadFileOps::toMap({false, tr("This is a music download.")});
+    const auto result = DownloadFileOps::checkMissingDismissal(it->path, expectedPath,
+        it->addedAt, expectedAddedAt);
+    if (!result.success)
+        return DownloadFileOps::toMap(result);
+    const Entry previous = it.value();
+    m_index.erase(it);
+    if (!saveIndex()) {
+        m_index.insert(id, previous);
+        return DownloadFileOps::toMap({false, tr("The Downloads entry could not be saved.")});
+    }
+    emit libraryChanged();
+    emit removed(id);
+    return DownloadFileOps::toMap(result);
 }
 
 QVariantMap DownloadStore::removeMusic(const QString &id, const QString &profileScope) {

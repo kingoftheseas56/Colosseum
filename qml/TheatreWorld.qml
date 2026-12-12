@@ -32,6 +32,7 @@ WorldPage {
     signal libraryRemovalRequested(var entry)
     // Next Up direct play — the exact TheatreSeries.playRequested shape, wired in Main
     // to the same openMovieSession door (spec 2026-07-18, Jellyfin library inheritance).
+    signal nextUpPlayStarted()
     signal playRequested(string infoHash, int fileIdx, string title, string backdropUrl, string subType, string subId, var streamCandidates, var playbackContext)
 
     property var featuredRows: Catalog.theatreFeatured
@@ -111,14 +112,38 @@ WorldPage {
         })
     }
 
+    property int nextUpPlayGeneration: 0
+    property string nextUpPlayId: ""
+
+    function cancelNextUpPlay() {
+        theatre.nextUpPlayGeneration += 1
+        theatre.nextUpPlayId = ""
+    }
+
+    function dismissNextUp(item) {
+        if (theatre.nextUpPlayId === item.id) theatre.cancelNextUpPlay()
+        if (!theatre.nuvioSync || !theatre.nuvioSync.dismissNextUp(String(item.nextUpSeedId)))
+            Progress.dismissContinue(item.kind, item.id)
+    }
+
     // The circle on a Next Up card: resolve the fresh episode's sources and walk in the
     // series page's own door (playRequested → openMovieSession) with a full episode
     // queue, so prev/next and the drawer work from the first frame. No sources → the
     // series page (honest fallback, never a dead spinner).
     function playNextUp(item) {
+        if (!theatre.lifecycleActive) return
+        theatre.nextUpPlayStarted()
+        theatre.cancelNextUpPlay()
+        var generation = theatre.nextUpPlayGeneration
+        theatre.nextUpPlayId = item.id
+        function isCurrent() {
+            return theatre.lifecycleActive && generation === theatre.nextUpPlayGeneration
+        }
         var showId = item.resume.showId
         var detail = { "id": showId, "type": "series", "title": item.title, "cover": item.cover }
         var onRows = function(rows) {
+            if (!isCurrent()) return
+            theatre.cancelNextUpPlay()
             if (!rows || !rows.length) { theatre.theatreItemRequested(detail); return }
             var meta = theatre._nextUpMeta[showId]
             var ctx = (meta && meta.videos)
@@ -144,6 +169,7 @@ WorldPage {
         }
         if (exts.length) {
             AddonClient.loadStreams(exts, "series", item.id, function() {}, function(rows) {
+                if (!isCurrent()) return
                 if (rows && rows.length) onRows(rows)
                 else lastResort()
             })
@@ -181,7 +207,7 @@ WorldPage {
         // Refresh the Library's new-episode + airing stamps for saved series (spec §4.5).
         // Cheap: skips fresh-stamped (<6h) series and does zero network on an empty shelf.
         LibraryApi.refreshStamps(Collection.items("theatre"), TheatreApi.loadMeta,
-            CatalogueRecents.recent(Progress, "video", 0),
+            CatalogueRecents.recent(Progress, "video", 0, true),
             function(id) { return Progress.watchedMark(id) },
             function(id) { Progress.forget("video", id) },
             function(id, on) { Progress.setWatchedMark(id, on) },
@@ -189,8 +215,12 @@ WorldPage {
             Date.now(), function() {})
     }
     Component.onCompleted: if (theatre.lifecycleActive) theatre.activateContent()
+    onActiveTabChanged: theatre.cancelNextUpPlay()
     onLifecycleActiveChanged: {
-        if (!theatre.lifecycleActive) return
+        if (!theatre.lifecycleActive) {
+            theatre.cancelNextUpPlay()
+            return
+        }
         theatre.continueRows = CatalogueRecents.recent(Progress, "video", 12)
         theatre.activateContent()
         theatre.recomputeNextUp()
@@ -224,10 +254,7 @@ WorldPage {
     ContinueRow {
         title: "Next Up"
         items: theatre.nextUpRows
-        forgetHandler: (item) => {
-            if (!theatre.nuvioSync || !theatre.nuvioSync.dismissNextUp(String(item.nextUpSeedId)))
-                Progress.dismissContinue(item.kind, item.id)
-        }
+        forgetHandler: (item) => theatre.dismissNextUp(item)
         onResumeRequested: (item) => theatre.playNextUp(item)
         onDetailRequested: (item) => theatre.theatreItemRequested(
             { "id": item.resume.showId, "type": "series", "title": item.title, "cover": item.cover })
@@ -303,7 +330,7 @@ WorldPage {
         height: visible ? libraryPage.flowHeight : 0
         onResumeRequested: (e) => theatre.libraryResumeRequested(e)
         onDetailRequested: (e) => theatre.collectionOpenRequested(e)
-        onDismissRequested: (e) => { if (typeof Progress !== "undefined") Progress.dismissContinue("video", String(e.id)) }
+        onDismissRequested: (e) => { if (typeof Progress !== "undefined") Progress.resetVideoProgress(String(e.id)) }
         onMarkWatchedRequested: (e, w) => theatre.libraryMarkWatchedRequested(e, w)
         onRemoveRequested: (e) => theatre.libraryRemovalRequested(e)
     }

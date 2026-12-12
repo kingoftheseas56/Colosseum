@@ -124,6 +124,12 @@ const ProfilePaths &ProfileStoreRuntime::activeProfile() const {
     return m_context.activeProfile();
 }
 
+QString ProfileStoreRuntime::activeProfileId() const {
+    const auto &profile = activeProfile();
+    return m_stores && profile.kind() != ProfilePaths::Kind::Sealed
+        ? profile.profileId() : QString();
+}
+
 const LegacyPersonalStateStorage &
 ProfileStoreRuntime::legacyStorage() const {
     return m_legacyStorage;

@@ -26,7 +26,7 @@ foreach ($n in @('variant: "world"', '"home"', 'signal resumeRequested()', 'sign
 Assert-Contains $ct 'status === Image.Error && !retried' "ContinueTile cover must retry once on error (reliable-posters call)."
 Assert-Contains $ct 'kind === "manga"' "AniList fallback must be manga-gated."
 Assert-Lacks $ct 'kind === "manga" || kind === "comic"' "Comics must NOT be searched on AniList as manga (audit fix)."
-Assert-Contains $ct 'Remove from Continue' "Remove control must announce itself."
+Assert-Contains $ct 'accessibleName: "Remove " + tile.label + " from Continue"' "Remove control must announce itself."
 
 # --- harmonized catalogue finish (2026-08-03): genuine rounded crop + shared gallery geometry ---
 Assert-Contains $ct 'maskSource: worldMask' "World tile must GENUINELY round its corners with a mask (not the old rectangular clip)."
@@ -36,7 +36,7 @@ Assert-Contains $ct 'CatalogueVisualMetrics.js' "World tile geometry must derive
 $main = Read-File "qml/Main.qml"
 Assert-Lacks $main 'component ContinueCard' "Main.qml must not keep the inline ContinueCard (ContinueTile owns it)."
 Assert-Contains $main 'variant: "home"' "Home Continue row must use the ContinueTile home variant."
-Assert-Contains $main 'onRemoveRequested: Progress.forget' "Home tiles must wire remove to Progress.forget."
+Assert-Contains $main 'onRemoveRequested: Progress.dismissContinue' "Home tiles must wire remove to Progress.dismissContinue."
 Assert-Contains $main 'e.watched !== true' "Home row must sink watched entries below unfinished."
 
 # --- world row migrated, metadata in-tile, honest header ---
@@ -45,7 +45,7 @@ Assert-Contains $cr 'ContinueTile {' "ContinueRow must delegate to ContinueTile.
 # (2026-07-11: the chevron is WIRED now — see-all page shipped; the old 'navigable: false'
 #  needle asserted the unwired era and went stale the day the page landed.)
 Assert-Contains $cr 'onMoreClicked: cont.seeAllRequested()' "ContinueRow chevron must be wired to the see-all page."
-Assert-Contains $cr 'Progress.forget' "ContinueRow must wire remove to Progress.forget."
+Assert-Contains $cr 'Progress.dismissContinue' "ContinueRow must wire remove to Progress.dismissContinue."
 Assert-Lacks $cr 'PortraitTile' "ContinueRow must not hand-build tiles from PortraitTile anymore."
 Assert-Lacks $cr 'ContinueCovers' "Cover fallback lives inside ContinueTile now."
 

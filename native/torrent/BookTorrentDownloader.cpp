@@ -293,8 +293,7 @@ void BookTorrentDownloader::cancelDownload(const QString& infoHash)
     }
 }
 
-// Remove a completed (or in-flight) download and its files from disk — used by the
-// book page's "one copy per book" replace: a new download deletes the previous one.
+// Explicitly delete a completed or in-flight download and its files from disk.
 void BookTorrentDownloader::deleteDownload(const QString& infoHash)
 {
     const QString h = infoHash.toLower();
@@ -462,6 +461,26 @@ QVariantList BookTorrentDownloader::activeBookJobs() const
         rows.append(row);
     }
     return rows;
+}
+
+QVariantMap BookTorrentDownloader::dismissMissingBook(const QString &infoHash, const QString &expectedPath, qint64 expectedAddedAt)
+{
+    const QString hash = infoHash.toLower();
+    auto it = m_index.find(hash);
+    if (it == m_index.end())
+        return DownloadFileOps::toMap({true, {}});
+    const auto result = DownloadFileOps::checkMissingDismissal(it->path, expectedPath,
+        it->addedAt, expectedAddedAt);
+    if (!result.success)
+        return DownloadFileOps::toMap(result);
+    const Entry previous = it.value();
+    m_index.erase(it);
+    if (!saveIndex()) {
+        m_index.insert(hash, previous);
+        return DownloadFileOps::toMap({false, tr("The Downloads entry could not be saved.")});
+    }
+    emit removed(hash);
+    return DownloadFileOps::toMap(result);
 }
 
 QVariantMap BookTorrentDownloader::removeCompletedBook(const QString &infoHash)

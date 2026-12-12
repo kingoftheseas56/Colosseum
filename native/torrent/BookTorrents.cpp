@@ -76,6 +76,12 @@ QVariantList BookTorrents::downloadedBooks() const { return m_dl->downloadedBook
 QVariantList BookTorrents::activeBookJobs() const { return m_dl->activeBookJobs(); }
 void BookTorrents::cancelDownload(const QString &hash) { m_dl->cancelDownload(hash); }
 QVariantMap BookTorrents::removeCompletedBook(const QString &hash) { return m_dl->removeCompletedBook(hash); }
+
+QVariantMap BookTorrents::dismissMissingBook(const QString &infoHash, const QString &expectedPath,
+                                           qint64 expectedAddedAt)
+{
+    return m_dl->dismissMissingBook(infoHash, expectedPath, expectedAddedAt);
+}
 bool        BookTorrents::isDownloaded(const QString& h) const { return m_dl->isDownloaded(h); }
 QString     BookTorrents::localFile(const QString& h) const    { return m_dl->localFile(h); }
 QVariantMap BookTorrents::statusOf(const QString& h) const     { return m_dl->statusOf(h); }

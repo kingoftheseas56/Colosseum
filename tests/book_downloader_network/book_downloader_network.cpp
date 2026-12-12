@@ -33,8 +33,12 @@ public:
             }
         });
     }
-    static void send(QTcpSocket* s, const QByteArray& body, int status=200, const QByteArray& type="application/epub+zip") {
-        s->write("HTTP/1.1 " + QByteArray::number(status) + " Fixture\r\nContent-Type: " + type + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+    static void send(QTcpSocket* s, const QByteArray& body, int status=200,
+                     const QByteArray& type="application/epub+zip", const QByteArray& filename={}) {
+        QByteArray headers = "HTTP/1.1 " + QByteArray::number(status) + " Fixture\r\nContent-Type: " + type;
+        if (!filename.isEmpty())
+            headers += "\r\nContent-Disposition: attachment; filename=\"" + filename + '"';
+        s->write(headers + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
         s->disconnectFromHost();
     }
     static QByteArray links(const QString& md5, bool two=false) {
@@ -213,6 +217,60 @@ private slots:
         QCOMPARE(books.statusOf(A).value("state").toString(),"done");
         QFile file(books.localBook(A)); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(),"PKnormal");
         QCOMPARE(failed.size(),0);
+    }
+    void distinctEditionsDoNotSharePaths_data() {
+        QTest::addColumn<QString>("suggestedName");
+        QTest::addColumn<QByteArray>("headerName");
+        QTest::addColumn<bool>("originalMissing");
+        QTest::newRow("same suggested name") << QStringLiteral("shared.epub") << QByteArray() << false;
+        QTest::newRow("case variant from header") << QStringLiteral("different.epub") << QByteArray("SHARED.epub") << false;
+        QTest::newRow("indexed original missing") << QStringLiteral("shared.epub") << QByteArray() << true;
+    }
+    void distinctEditionsDoNotSharePaths() {
+        QFETCH(QString, suggestedName);
+        QFETCH(QByteArray, headerName);
+        QFETCH(bool, originalMissing);
+        Fixture server;
+        LocalNam nam(server.serverPort());
+        BookDownloader books(&nam);
+        QSignalSpy done(&books, &BookDownloader::finished);
+        QSignalSpy failed(&books, &BookDownloader::failed);
+        server.handle = [&](QTcpSocket* socket, const QUrl& url) {
+            const QString id = QUrlQuery(url).queryItemValue(QStringLiteral("md5"));
+            if (url.path() == QStringLiteral("/ads.php"))
+                Fixture::send(socket, Fixture::links(id));
+            else if (id == A)
+                Fixture::send(socket, "PKoriginal");
+            else
+                Fixture::send(socket, "PKsecond", 200, "application/epub+zip", headerName);
+        };
+
+        books.downloadBook(A, QStringLiteral("shared.epub"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 2000);
+        const QString oldPath = books.localBook(A);
+        QVERIFY(!oldPath.isEmpty());
+        if (originalMissing)
+            QVERIFY(QFile::remove(oldPath));
+
+        books.downloadBook(B, suggestedName);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 2000);
+        QCOMPARE(failed.size(), 0);
+
+        BookDownloader reopened(&nam);
+        const QString secondPath = reopened.localBook(B);
+        QVERIFY(!secondPath.isEmpty());
+        QVERIFY(secondPath.compare(oldPath, Qt::CaseInsensitive) != 0);
+        QFile second(secondPath);
+        QVERIFY(second.open(QIODevice::ReadOnly));
+        QCOMPARE(second.readAll(), QByteArray("PKsecond"));
+        if (originalMissing) {
+            QVERIFY(reopened.localBook(A).isEmpty());
+        } else {
+            QCOMPARE(reopened.localBook(A), oldPath);
+            QFile original(oldPath);
+            QVERIFY(original.open(QIODevice::ReadOnly));
+            QCOMPARE(original.readAll(), QByteArray("PKoriginal"));
+        }
     }
     void resolverAbsoluteDeadline() {
         Fixture server; LocalNam nam(server.serverPort()); BookDownloader books(&nam);

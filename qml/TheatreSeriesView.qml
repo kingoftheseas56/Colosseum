@@ -79,7 +79,11 @@ Item {
     property var moreLikeCards: []
     property var _moreLikeCancel: null
     function cancelMoreLike() { if (typeof _moreLikeCancel === "function") _moreLikeCancel(); _moreLikeCancel = null; }
-    Component.onDestruction: cancelMoreLike()
+    property var metadataRequest: null
+    Component.onDestruction: {
+        if (metadataRequest) metadataRequest.cancelled = true
+        cancelMoreLike()
+    }
     property string animeDoor: ""
     // Keyless anime ordering (spec 2026-07-15) sits between the raw provider list
     // and the episode UI. sourceVideos is the untouched provider array; animeOrder
@@ -909,7 +913,7 @@ Item {
         if (typeof Progress === "undefined")
             return -1;
         var rev = Progress.revision;
-        var rows = Progress.recent("video", 80);
+        var rows = Progress.recent("video", 80, true);
         var prefix = currentId() + ":";
         for (var i = 0; i < rows.length; i++) {
             var id = rows[i].id || "";
@@ -940,7 +944,24 @@ Item {
     Component.onCompleted: if (currentId().length) resolve()
 
     function resolve() {
+        if (page.metadataRequest) page.metadataRequest.cancelled = true
+        var request = { cancelled: false }
+        page.metadataRequest = request
         page.cancelMoreLike();
+        if (sources.open) sources.hide()
+        page.closeEpisodeContext(false)
+        page.closeSeasonMenu(false)
+        page.closeEpisodeJump(false)
+        page.sheetEpisode = null
+        page.pendingDownloadEpisode = null
+        page.pendingSeasonPick = false
+        page.seasonQueued = ({})
+        page.moreLikeCards = []
+        page.castPeople = []
+        page.factRows = []
+        page.logo = ""
+        page.animeDoor = ""
+        revealGuard.stop()
         loading = true;
         errorMsg = "";
         title = (itemData && itemData.title) ? itemData.title : "";
@@ -972,8 +993,10 @@ Item {
             ? id : ((itemData && (itemData.sourceId || itemData.id)) || ""))
         var expectedCanonicalId = String((itemData && itemData.canonicalSourceId) || "")
         // PF-06: the exact catalogue record is a movie-only fallback after provider misses.
-        TheatreApi.loadMeta(mediaType, id, function(meta) {
-            meta = page.homeServerMetadataFallback(meta, mediaType, id)
+        var requestedType = mediaType
+        TheatreApi.loadMeta(requestedType, id, function(meta) {
+            if (request.cancelled) return
+            meta = page.homeServerMetadataFallback(meta, requestedType, id)
             if (!meta) {
                 errorMsg = "Couldn't load details.";
                 loading = false;
@@ -1007,9 +1030,8 @@ Item {
                 aliases: meta.aliases || [], sourceId: page.requestedSourceId };
             synopsis = meta.description || "";
             page.factRows = TheatreFacts.factRows(meta, null)
-            var doorForCast = page.animeDoor
-            TheatreApi.loadAnimeCast(doorForCast, function(anime) {
-                if (page.animeDoor !== doorForCast) return   // stale response, page moved on
+            TheatreApi.loadAnimeCast(page.animeDoor, function(anime) {
+                if (request.cancelled) return
                 if (anime) {
                     page.castPeople = anime.cast
                     page.factRows = TheatreFacts.factRows(meta, anime)   // Studio + Source rows join
@@ -1020,23 +1042,21 @@ Item {
                 }
             })
             var mltGenre = (meta.genres && meta.genres.length) ? meta.genres[0] : ""
-            var doorForMlt = page.animeDoor
-            page.cancelMoreLike();
             page._moreLikeCancel = TheatreApi.moreLikeThis(page.mediaType, page.animeDoor, page.resolvedId, mltGenre,
                                     (typeof MalCatalog !== "undefined") ? MalCatalog : null,
                                     function(cards) {
-                                        if (page.animeDoor !== doorForMlt) return   // stale: a sibling tap moved the page on
+                                        if (request.cancelled) return
                                         page.moreLikeCards = cards || []
                                     })
             sourceVideos = meta.videos || [];
             page.rebuildAnimeOrder();
-            page.onMetaLoaded();
+            page.onMetaLoaded(request);
             loading = false;
             revealGuard.stop();
         }, itemData);
     }
 
-    function onMetaLoaded() {
+    function onMetaLoaded(request) {
         if (mediaType === "series") {
             seasons = computeSeasons(videos);
             var requestedSeason = Number((itemData && itemData.requestedSeason) || -1)
@@ -1045,6 +1065,7 @@ Item {
                            ? requestedSeason : defaultSeason();
             if (requestedEpisode > 0) {
                 Qt.callLater(function() {
+                    if (request.cancelled) return
                     var requestedIdx = page.episodeIndex(requestedEpisode)
                     if (requestedIdx >= 0)
                         page.scrollToEpisodeIndex(requestedIdx)
@@ -1056,7 +1077,9 @@ Item {
             // the top so the hero stays visible instead of "scrolling" nowhere.
             var nextIdx = page.nextUpEpisodeIndex
             if (nextIdx > 0)
-                Qt.callLater(function() { page.scrollToEpisodeIndex(nextIdx) })
+                Qt.callLater(function() {
+                    if (!request.cancelled) page.scrollToEpisodeIndex(nextIdx)
+                })
         } else {
             seasons = [];
             activeSeason = 0;

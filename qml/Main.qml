@@ -188,6 +188,8 @@ Window {
     // Arbitration lives at the shell; engines retain their own queues and resume state.
     function claimAudio(owner) {
         if (win.audioHandoffBusy) return
+        if (universeTrailer.active && (owner !== "vinyl" || !win.vinylWorld?.session.ephemeralTrailer))
+            win.closeUniverseTrailer(false)
         win.audioHandoffBusy = true
         try {
             win.audioOwner = owner
@@ -234,6 +236,7 @@ Window {
                                 target: { id: "vinyl-session" } })
     }
     function leaveVinylProfile() {
+        win.closeUniverseTrailer(false)
         win.vinylProfileActive = false
         win.vinylShellGeneration++
         win.cancelPendingVinylContinueOpen()
@@ -871,7 +874,7 @@ Window {
         if (!entries.length) return
         var progCovered = {}
         if (typeof Progress !== "undefined") {
-            var prog = Progress.recent("book", 200) || []
+            var prog = Progress.recent("book", 200, true) || []
             for (var i = 0; i < prog.length; i++)
                 if (prog[i].cover) progCovered[CollectionBackfill.titleKey(prog[i].title)] = true
         }
@@ -1577,6 +1580,10 @@ Window {
             essentialInstallDialog.close()
             return
         }
+        if (universeTrailer.active) {
+            win.closeUniverseTrailer()
+            return
+        }
         if (win.activePortraitRowIndex?.dismissPortraitIndex()) return
         win.cancelCatalogueRoute();
         var action = ShellBackPolicy.actionFor(win.shellEscapeState())
@@ -2086,7 +2093,7 @@ Window {
     function resumeLibraryEntry(entry) {
         if (!entry) return
         var pid = String(entry.id || "")
-        var list = (typeof Progress !== "undefined") ? Progress.recent("video", 0) : []
+        var list = (typeof Progress !== "undefined") ? Progress.recent("video", 0, true) : []
         for (var i = 0; i < list.length; i++) {
             var id = String(list[i].id || "")
             if (id === pid || id.indexOf(pid + ":") === 0) { win.resumeContinue(list[i]); return }
@@ -2306,6 +2313,7 @@ Window {
     property var _catalogueRouteCancel: null
     function cancelCatalogueRoute() {
         _catalogueRouteGeneration++;
+        win.theatreWorldItem()?.cancelNextUpPlay()
         if (typeof _catalogueRouteCancel === "function") _catalogueRouteCancel();
         _catalogueRouteCancel = null;
         if (biblioMatchPicker.visible) biblioMatchPicker.close()
@@ -2724,6 +2732,7 @@ Window {
     // ---- Theatre detail: its own layer (Cinemeta meta + Torrentio sources), parallel to series ----
     function openTheatreSeries(item, pickerIntent) {
         win.cancelCatalogueRoute()
+        if (win.smartPickPlayerPending) win.closePlayer()
         const pickerReturn = win.prepareDockPickDetail(theatreSeriesLayer, pickerIntent)
         theatreSeriesLayer.pendingItem = item
         if (theatreSeriesLayer.active && theatreSeriesLayer.item) {
@@ -3480,12 +3489,12 @@ Window {
     // yt-dlp video player, without switching to Vinyl; Back returns to the page (Hemanth 2026-11-30).
     function openUniverseTrailer(video) {
         if (!video || !/^[A-Za-z0-9_-]{11}$/.test(String(video.videoId || ""))) return
-        if (!vinylEnabled || !vinylProfileActive) return
-        // The layer shows at once. Vinyl's player is built hidden on first use (it is not
-        // warmed at boot), so the clip starts when Vinyl is ready, never by switching to it.
+        if (!vinylEnabled || !vinylProfileActive || universeTrailer.active) return
+        // The layer shows at once. Build Vinyl hidden on first use, and use the
+        // request object to identify this particular trailer through teardown.
         universeTrailer.invoker = win.activeFocusItem
         universeTrailer.title = String(video.title || "")
-        universeTrailer.pending = { videoId: video.videoId, title: video.title, cover: video.cover || "" }
+        universeTrailer.request = { videoId: video.videoId, title: video.title, cover: video.cover || "" }
         universeTrailer.active = true
         universeTrailer.item.takeKeyboardFocus()
         if (!win.vinylWorld) {
@@ -3497,26 +3506,30 @@ Window {
         win.startPendingUniverseTrailer()
     }
     function startPendingUniverseTrailer() {
-        const video = universeTrailer.pending
-        if (!video || !universeTrailer.active || !win.vinylWorld || !win.vinylWorld.canEnterVinyl) return
-        universeTrailer.pending = null
-        win.vinylWorld.trailerSurface = universeTrailer.item.surface
-        win.vinylWorld.session.playArtistVideo(video, "", "", true)
-        // a freshly built Vinyl world may have taken focus; Back/Esc stay with the trailer
-        universeTrailer.item.takeKeyboardFocus()
-    }
-    function closeUniverseTrailer() {
-        if (!universeTrailer.active) return
-        const started = !universeTrailer.pending
-        universeTrailer.pending = null
-        universeTrailer.active = false
-        // the clip leaves nothing behind in Vinyl: no now-playing bar, no queue entry
-        if (win.vinylWorld) {
-            win.vinylWorld.trailerSurface = null
-            if (started) win.vinylWorld.session.clearQueue()
+        const request = universeTrailer.request
+        const world = win.vinylWorld
+        if (!request || !universeTrailer.active || universeTrailer.playbackWorld
+                || !universeTrailer.item || !world || !world.canEnterVinyl || !vinylProfileActive) return
+        universeTrailer.playbackWorld = world
+        world.trailerSurface = universeTrailer.item.surface
+        if (!world.session.beginUniverseTrailer(request)) {
+            win.closeUniverseTrailer(true, request)
+            return
         }
+        if (universeTrailer.request === request) universeTrailer.item.takeKeyboardFocus()
+    }
+    function closeUniverseTrailer(resumePlayback, request) {
+        const activeRequest = universeTrailer.request
+        if (!universeTrailer.active || (request && request !== activeRequest)) return
+        const world = universeTrailer.playbackWorld
         const invoker = universeTrailer.invoker
+        universeTrailer.request = null
         universeTrailer.invoker = null
+        universeTrailer.playbackWorld = null
+        if (world) world.trailerSurface = null
+        universeTrailer.active = false
+        if (world) world.session.endUniverseTrailer(activeRequest, resumePlayback !== false)
+        if (resumePlayback === false) return
         if (invoker && invoker.forceActiveFocus) invoker.forceActiveFocus(Qt.OtherFocusReason)
         else if (universeLayer.item && universeLayer.item.takeKeyboardFocus) universeLayer.item.takeKeyboardFocus()
     }
@@ -3733,31 +3746,28 @@ Window {
     }
     function closeUpdatePage() { updateLayer.active = false }
     property Item feedbackInvoker: null
-    property var requestFormDrafts: ({})
-    Settings {
-        id: requestDraftSettings
-        category: "FeedbackRequests"
-        property string draftsJson: "{}"
-        Component.onCompleted: {
-            try {
-                const saved = JSON.parse(draftsJson)
-                if (saved && typeof saved === "object" && !Array.isArray(saved))
-                    win.requestFormDrafts = saved
-            } catch (error) {
-                draftsJson = "{}"
-            }
-        }
+    FeedbackDraftStore {
+        id: requestDrafts
+        profileId: typeof ProfileRuntime !== "undefined" ? ProfileRuntime.activeProfileId : ""
+        service: typeof FeedbackRequests !== "undefined" ? FeedbackRequests : null
+    }
+    Connections {
+        target: typeof ProfileRuntime !== "undefined" ? ProfileRuntime : null
+        function onStoresAboutToChange() { win.closeFeedback(true) }
     }
     function openFeedback(invoker, homeFeedbackKind = "") {
         if (win.guardNamedCollectionsNavigation(function() { win.openFeedback(invoker, homeFeedbackKind) })) return
         if (feedbackLayer.active || feedbackLayer.capturingBackdrop) return
         feedbackLayer.universeRequest = !!invoker && !homeFeedbackKind
         feedbackLayer.homeFeedbackKind = homeFeedbackKind
+        if (feedbackLayer.requestForm && !requestDrafts.profileId) return
+        const generation = ++feedbackLayer.generation
         win.feedbackInvoker = invoker || win.activeFocusItem
         taskbar.open = false
         if (feedbackLayer.requestForm && !win.androidHost) {
             feedbackLayer.capturingBackdrop = true
             if (win.contentItem.grabToImage(function(result) {
+                if (generation !== feedbackLayer.generation) return
                 feedbackLayer.capturingBackdrop = false
                 feedbackLayer.backdrop = result
                 feedbackLayer.active = true
@@ -3768,15 +3778,20 @@ Window {
         }
         feedbackLayer.active = true
     }
-    function closeFeedback() {
-        if (feedbackLayer.requestForm && feedbackLayer.item && feedbackLayer.item.sending) return
-        if (win.androidHost && !win.phonePreviewActive && win.shellInputMethod.visible) win.shellInputMethod.hide()
+    function closeFeedback(profileChanging = false) {
+        if (!profileChanging && feedbackLayer.requestForm && feedbackLayer.item && feedbackLayer.item.sending) return
+        const generation = ++feedbackLayer.generation
+        if (feedbackLayer.active && win.androidHost && !win.phonePreviewActive && win.shellInputMethod.visible)
+            win.shellInputMethod.hide()
         feedbackLayer.active = false
+        feedbackLayer.capturingBackdrop = false
         feedbackLayer.backdrop = null
         const invoker = win.feedbackInvoker
         win.feedbackInvoker = null
+        if (profileChanging) return
         Qt.callLater(function() {
-            if (invoker && invoker.visible && invoker.enabled) invoker.forceActiveFocus()
+            if (generation === feedbackLayer.generation && invoker && invoker.visible && invoker.enabled)
+                invoker.forceActiveFocus()
         })
     }
     function routeDownloadItem(item) {
@@ -4592,17 +4607,26 @@ Window {
             // (diagnosed 2026-08-08). Race both typed asks instead: the matching type's
             // direct 200 settles in well under a second, and the 4s floor below opens the
             // tile as a movie rather than letting the click die silently.
-            var settled = false
-            var settle = function(type, meta) {
-                if (settled) return
-                settled = true
-                continueKindFloor.stop()
+            win.cancelCatalogueRoute()
+            var generation = _catalogueRouteGeneration
+            var origin = win.catalogueRouteSnapshot()
+            var settle = function(type) {
+                if (generation !== _catalogueRouteGeneration) return
+                if (origin !== win.catalogueRouteSnapshot()) {
+                    win.cancelCatalogueRoute()
+                    return
+                }
                 win.openTheatreSeries({ id: id, type: type, title: title, cover: cover })
             }
-            TheatreApi.loadMeta("movie", id, function(meta) { if (meta) settle("movie", meta) })
-            TheatreApi.loadMeta("series", id, function(meta) { if (meta) settle("series", meta) })
-            continueKindFloor.settle = function() { settle("movie", null) }
+            _catalogueRouteCancel = function() {
+                continueKindFloor.stop()
+                continueKindFloor.settle = null
+            }
+            continueKindFloor.settle = function() { settle("movie") }
             continueKindFloor.restart()
+            TheatreApi.loadMeta("movie", id, function(meta) { if (meta) settle("movie") })
+            if (generation === _catalogueRouteGeneration)
+                TheatreApi.loadMeta("series", id, function(meta) { if (meta) settle("series") })
         } else if (entry.kind === "tankoban") {
             // detail = the manga series page; Tankoban Mode restores itself from the
             // service's per-series flag once the id resolves.
@@ -6037,6 +6061,7 @@ Window {
                     // worlds that declare the signals connect.
                     var nextUpPlay = item["playRequested"]
                     if (nextUpPlay) nextUpPlay.connect(win.openMovieSession)
+                    if (item.nextUpPlayStarted) item.nextUpPlayStarted.connect(win.cancelCatalogueRoute)
                     var nextUpRead = item["nextUpReadRequested"]
                     if (nextUpRead) nextUpRead.connect(win.openComicSession)
                     // Thread the global Explicit Content preference into every world's
@@ -7146,27 +7171,42 @@ Window {
         active: false
         property string title: ""
         property var invoker: null
-        property var pending: null      // the clip waiting for Vinyl's player to be ready
-        // Vinyl's world finishes building, or becomes able to play
+        property var request: null
+        property var playbackWorld: null
+        function dismissAfterPlaybackSignal(resumePlayback) {
+            const trailer = request
+            if (trailer) Qt.callLater(function() { win.closeUniverseTrailer(resumePlayback, trailer) })
+        }
+        // A newly built Vinyl world must finish wiring playback and profile handlers first.
         Connections {
             target: win
-            function onVinylWorldChanged() { win.startPendingUniverseTrailer() }
+            function onVinylWorldChanged() { Qt.callLater(win.startPendingUniverseTrailer) }
         }
         Connections {
             target: win.vinylWorld
             ignoreUnknownSignals: true
-            function onCanEnterVinylChanged() { win.startPendingUniverseTrailer() }
+            function onCanEnterVinylChanged() { Qt.callLater(win.startPendingUniverseTrailer) }
         }
-        // never a black screen forever: if Vinyl cannot play within 20 s, go back
+        Connections {
+            target: universeTrailer.playbackWorld ? universeTrailer.playbackWorld.session : null
+            function onSourceStateChanged() {
+                if (target.ephemeralTrailer && (target.sourceState === "ended" || target.sourceState === "error"))
+                    universeTrailer.dismissAfterPlaybackSignal(true)
+            }
+            function onEphemeralTrailerChanged() {
+                if (!target.ephemeralTrailer) universeTrailer.dismissAfterPlaybackSignal(false)
+            }
+        }
+        // Give the hidden Vinyl world 20 seconds to become available.
         Timer {
             interval: 20000
-            running: universeTrailer.active && !!universeTrailer.pending
+            running: universeTrailer.active && !universeTrailer.playbackWorld
             onTriggered: win.closeUniverseTrailer()
         }
         sourceComponent: UniverseTrailerLayer {
-            session: win.vinylWorld ? win.vinylWorld.session : null
+            session: universeTrailer.playbackWorld ? universeTrailer.playbackWorld.session : null
             title: universeTrailer.title
-            onDismissed: win.closeUniverseTrailer()
+            onDismissed: universeTrailer.dismissAfterPlaybackSignal(true)
         }
     }
 
@@ -7756,6 +7796,7 @@ Window {
         property string homeFeedbackKind: ""
         readonly property bool requestForm: universeRequest || (homeFeedbackKind.length > 0 && homeFeedbackKind !== "support")
         property bool capturingBackdrop: false
+        property int generation: 0
         property var backdrop: null
         sourceComponent: requestForm ? requestFormComponent : genericFeedbackComponent
 
@@ -7766,8 +7807,7 @@ Window {
                 backdropUrl: feedbackLayer.backdrop ? feedbackLayer.backdrop.url : ""
                 availableUniverses: feedbackLayer.universeRequest && win.feedbackInvoker
                                     ? win.feedbackInvoker.availableUniverses : []
-                drafts: win.requestFormDrafts
-                onDraftChanged: requestDraftSettings.draftsJson = JSON.stringify(win.requestFormDrafts)
+                draftStore: requestDrafts
                 onCloseRequested: win.closeFeedback()
             }
         }
@@ -7803,6 +7843,7 @@ Window {
         + ((typeof VinylAlbumTorrents !== "undefined") ? VinylAlbumTorrents.activeCount : 0)
         + ((typeof Download !== "undefined") ? Number(Download.musicActiveCount || 0) : 0)
     onImmersiveSurfaceOpenChanged: {
+        if (immersiveSurfaceOpen && continueKindFloor.running) win.cancelCatalogueRoute()
         ForegroundPriority.setImmersiveSurfaceOpen(win.immersiveSurfaceOpen)
         if (!immersiveSurfaceOpen && pendingDownloadReveal) {
             pendingDownloadReveal = false

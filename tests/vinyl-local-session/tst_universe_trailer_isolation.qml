@@ -113,7 +113,7 @@ TestCase {
         var s=world.session;
         request=null;
         var record={videoId:"UrJmNU1GeMg",title:"Fixture video",seconds:120};
-        if(ephemeral)s.playArtistVideo(record,"","",true);
+        if(ephemeral)verify(s.beginUniverseTrailer(record));
         else s.playArtistVideo(record,"Fixture artist","ytm:artist:UCedvOgsKFzcK3hA5taf3KoQ");
         tryVerify(()=>request!==null);
         compare(request.options.videoId,record.videoId);
@@ -129,6 +129,7 @@ TestCase {
         tryCompare(s,"sourceState","playing");
         verify(!s.paused);
         s.snapshot();
+        return record;
     }
     function recentCards() {
         var rows=LibraryProjection.project(null,{}, {ok:true,enabled:true,chronology:tracker.chronology}, []);
@@ -153,13 +154,14 @@ TestCase {
         // the renderer detached before the fixture delivers the stream result.
         world.trailerSurface=layer.surface;
         compare(s.videoSurface,layer.surface);
+        var trailerRequest=null;
         layer.dismissed.connect(function() {
-            loader.active=false;
             world.trailerSurface=null;
-            s.clearQueue();
+            loader.active=false;
+            s.endUniverseTrailer(trailerRequest,true);
         });
         layer.takeKeyboardFocus();
-        startVideo(true);
+        trailerRequest=startVideo(true);
         var host=findChild(layer,"universeTrailerControlsHost");
         verify(host && host.parent===layer && host.z>layer.surface.z,
             "Transport must stack above the video surface");
@@ -199,9 +201,36 @@ TestCase {
         compare(store.recent("music",0).length,0);
         compare(recentCards().length,0);
     }
+    function test_trailerRestoresPausedShuffledQueue() {
+        var s=world.session;
+        startVideo(false);
+        verify(s.appendRows([s.activeQueueRow,s.activeQueueRow],false));
+        s.playQueue(1);
+        s.paused=true;
+        s.setShuffle(true);
+        s.cycleRepeat();
+        s.snapshot();
+        var checkpoint=store.get("music-session","vinyl").resume;
+        checkpoint.position=43;
+        verify(s.restore({kind:"music",id:s.playingEditionId,resume:checkpoint}));
+        verify(s.paused);
+        var order=s.queue.map(row=>row.queueId);
+        var active=s.activeQueueRow.queueId;
+
+        var trailerRequest=startVideo(true);
+        compare(store.get("music-session","vinyl").resume.position,43);
+        verify(s.endUniverseTrailer(trailerRequest,true));
+        compare(s.queue.map(row=>row.queueId),order);
+        compare(s.activeQueueRow.queueId,active);
+        compare(s.position,43);
+        verify(s.paused);
+        verify(s.shuffleEnabled);
+        compare(s.repeatMode,"all");
+        verify(!s.endUniverseTrailer(trailerRequest,true));
+    }
     function test_trailerDoesNotEnterMusicAndSameVideoStillDoes() {
         var s=world.session;
-        startVideo(true);
+        var trailerRequest=startVideo(true);
         compare(s.queue.length,1);
         verify(s.ephemeralTrailer);
         verify(!s.activityActive);
@@ -216,11 +245,10 @@ TestCase {
         // Explicitly exercise the history sampling and close paths.
         s.activitySample(true);
         compare(recentCards().length,0);
-        s.clearQueue();
+        verify(s.endUniverseTrailer(trailerRequest,true));
         compare(s.queue.length,0);
         compare(store.recent("music",0).length,0);
-        verify(!!store.get("music-session","vinyl").resume.backendState);
-        verify(JSON.stringify(store.get("music-session","vinyl")).indexOf("UrJmNU1GeMg")<0);
+        compare(Object.keys(store.get("music-session","vinyl")).length,0);
         compare(tracker.starts.length,0);
         compare(recentCards().length,0);
 

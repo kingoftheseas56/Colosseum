@@ -2753,9 +2753,10 @@ int main(int argc, char *argv[]) {
             if (kind != QStringLiteral("music")) return;
             const auto request = download->musicRequest(id);
             if (request.isEmpty()) return;
-            vinylCatalogueSource->registerRemoteAlbum(request.value("music").toMap().value("album").toMap());
+            const auto videoId = request.value("music").toMap().value("videoId");
             musicDownload->jobId=id;
-            musicDownload->requestId=vinylCatalogueSource->request("download", "resolve", trackId, {{"source", "youtube"}});
+            musicDownload->requestId=vinylCatalogueSource->request("download", "resolve", trackId,
+                {{"source", "youtube"}, {"downloadVideoId", videoId}});
             if (musicDownload->requestId < 0) {
                 musicDownload->jobId.clear();
                 download->failJob(id, QStringLiteral("The music download source is unavailable."));

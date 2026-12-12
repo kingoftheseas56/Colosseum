@@ -37,6 +37,8 @@ public:
     Q_INVOKABLE QVariantList activeBookJobs() const;
     Q_INVOKABLE void cancelDownload(const QString &infoHash);
     Q_INVOKABLE QVariantMap removeCompletedBook(const QString &infoHash);
+    Q_INVOKABLE QVariantMap dismissMissingBook(const QString &infoHash, const QString &expectedPath,
+                                             qint64 expectedAddedAt);
     bool busy() const;
     QList<DownloadLocation::Item> managedDownloadItems() const;
     void refreshDownloadPaths();

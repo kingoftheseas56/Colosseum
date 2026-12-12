@@ -286,7 +286,7 @@ function joinProgress(row, progress, admission, episodeLookup) {
         }
     }
     if (!row.serverId && (row.kind === "book" || row.kind === "comic") && progress && typeof progress.recent === "function") {
-        var readerRecent = progress.recent(row.nativeKind, 0) || []
+        var readerRecent = progress.recent(row.nativeKind, 0, true) || []
         for (var r = 0; r < readerRecent.length; ++r) {
             var record = readerRecent[r], saved = record.resume || {}, exact = null
             for (var f = 0; f < row.items.length; ++f) {
@@ -313,7 +313,7 @@ function joinProgress(row, progress, admission, episodeLookup) {
     // Server episode records use canonical title:season:episode ids and are already
     // persisted by HomeServerProgressBridge into the same Progress owner.
     if (row.serverId && progress && typeof progress.recent === "function") {
-        var recent = progress.recent("video", 0)
+        var recent = progress.recent("video", 0, true)
         for (var j = 0; j < recent.length; ++j) {
             var entry = recent[j], resume = entry.resume || {}
             if (entry._homeServerHidden) continue

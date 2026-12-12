@@ -154,9 +154,8 @@ bool MangaVolumeIndex::save() const
     // Atomic ledger write: QSaveFile writes to a temp sibling and commit()s with
     // a rename, so a partial write never clobbers the previous ledger.
     QSaveFile f(indexPath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    return f.commit();
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
 }
 
 bool MangaVolumeIndex::entryIntact(const Entry& e) const
@@ -513,6 +512,7 @@ QVariantList MangaVolumeIndex::downloadedVolumes() const
                 {QStringLiteral("bytes"), e.bytes},
                 {QStringLiteral("addedAt"), e.addedAt},
                 {QStringLiteral("missing"), missing},
+                {QStringLiteral("dismissPath"), e.archive},
                 {QStringLiteral("art"), e.coverUrl}
             });
             continue;
@@ -530,6 +530,7 @@ QVariantList MangaVolumeIndex::downloadedVolumes() const
             {QStringLiteral("bytes"), e.bytes},
             {QStringLiteral("addedAt"), e.addedAt},
             {QStringLiteral("missing"), missing},
+            {QStringLiteral("dismissPath"), e.dir},
             // Older loose volumes still have their original first-page fallback.
             {QStringLiteral("art"), !e.coverUrl.isEmpty() ? e.coverUrl : missing
                 ? QString() : QUrl::fromLocalFile(first).toString()}
@@ -570,6 +571,29 @@ QVariantMap MangaVolumeIndex::statusOf(const QString& volumeId) const
     s[QStringLiteral("bytes")]        = static_cast<double>(e.bytes);
     s[QStringLiteral("addedAt")]      = static_cast<double>(e.addedAt);
     return s;
+}
+
+QVariantMap MangaVolumeIndex::dismissMissingVolume(const QString &volumeId, const QString &expectedPath, qint64 expectedAddedAt)
+{
+    const QString id = volumeId.trimmed();
+    auto it = m_index.find(id);
+    if (it == m_index.end())
+        return DownloadFileOps::toMap({true, {}});
+    const QString &path = it->archive.isEmpty() ? it->dir : it->archive;
+    const QString firstPage = it->archive.isEmpty() && !it->files.value(0).isEmpty()
+        ? QDir(it->dir).filePath(it->files.first()) : QString();
+    const auto result = DownloadFileOps::checkMissingDismissal(path, expectedPath,
+        it->addedAt, expectedAddedAt, firstPage);
+    if (!result.success)
+        return DownloadFileOps::toMap(result);
+    const Entry previous = it.value();
+    m_index.erase(it);
+    if (!save()) {
+        m_index.insert(id, previous);
+        return DownloadFileOps::toMap({false, tr("The Downloads entry could not be saved.")});
+    }
+    emit changed();
+    return DownloadFileOps::toMap(result);
 }
 
 bool MangaVolumeIndex::remove(const QString& volumeId)

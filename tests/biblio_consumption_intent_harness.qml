@@ -185,7 +185,10 @@ Window {
         var p = comp.createObject(harness, {
             width: harness.width,
             height: harness.height,
-            extensionsRef: { revision: 0, installed: function() { return [{ id: "colosseum.well.libgen", enabled: true }] } },
+            extensionsRef: { revision: 0, installed: function() {
+                return [{ id: "colosseum.well.libgen", enabled: true },
+                        { id: "colosseum.well.indexers", enabled: true }]
+            } },
             booksRef: books,
             bookTorrentsRef: torrents,
             collectionRef: collection,
@@ -203,6 +206,39 @@ Window {
     function runChecks() {
         try {
             page = makePage()
+
+            // Acquiring another edition must preserve every completed copy in the results.
+            const oldEpub = "C:/arc19/old.epub"
+            const oldTorrent = "C:/arc19/other-title.epub"
+            const newTorrent = "C:/arc19/new-torrent.pdf"
+            page.editions = [ed1, ed2]
+            page.torrents = [tor1, tor2]
+            books.setState(ed1.md5, "done", oldEpub, 100, 100)
+            torrents.setState(hash1, "done", oldTorrent, 100, 100)
+
+            page.activateEditionRow(ed2)
+            ck(books.statusOf(ed2.md5).state === "resolving", "new direct edition must start")
+            books.fail(ed2.md5, "invalid response")
+            ck(books.localBook(ed1.md5) === oldEpub && torrents.localFile(hash1) === oldTorrent,
+               "failed direct edition must preserve existing copies in both transports")
+            page.readBook()
+            ck(openedCount === 1 && openedPath === oldEpub, "Read must still open the earlier EPUB")
+
+            clearOpen()
+            page.activateTorrentRow(tor2)
+            ck(torrents.statusOf(hash2).state === "resolving", "new torrent edition must start")
+            torrents.fail(hash2, "cancelled by user")
+            ck(books.localBook(ed1.md5) === oldEpub && torrents.localFile(hash1) === oldTorrent,
+               "cancelled torrent edition must preserve existing copies in both transports")
+
+            page.activateTorrentRow(tor2)
+            torrents.finish(hash2, newTorrent)
+            ck(torrents.localFile(hash2) === newTorrent && books.localBook(ed1.md5) === oldEpub
+               && torrents.localFile(hash1) === oldTorrent && books.deleteCalls === 0 && torrents.deleteCalls === 0,
+               "retry must acquire the new edition without deleting existing results")
+            ck(openedCount === 0, "explicit edition downloads must not open Reader2")
+            torrents.setState(hash1, "none", "", 0, 0)
+            torrents.setState(hash2, "none", "", 0, 0)
 
             // Ready local Read uses the same reader seam immediately and starts no acquisition.
             resetPageState()

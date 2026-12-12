@@ -28,15 +28,16 @@
 // QML side (the only contract):
 //   Progress.record({ id, kind, caption, title, sub, cover, c1, c2, progress, resume })
 //   Progress.recordSilent({...})    // 5s playback tick: persist WITHOUT refreshing the row
-//   Progress.recent(kind, limit)   // kind "" = all (the unified home row); newest first
-//   Progress.forget(kind, id)   // drops the whole Continue tile: for a series, every
-//                               //   episode of that show, not just the id passed in
+//   Progress.recent(kind, limit, includeDismissed)  // newest first; kind "" = all
+//   Progress.dismissContinue(kind, id)  // hide the group from Continue in this profile
+//   Progress.forget(kind, id)           // explicitly reset the group's saved progress
 //   Progress.revision              // bump on every change — name it in a binding to make
 //                                  // recent()-based bindings re-evaluate reactively.
 
 #include <QObject>
 #include <QSettings>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -810,10 +811,11 @@ public:
     // writes (open / stop / forget, and the player's stop / stream-death / playback-failure /
     // episode-advance / EOF sites) where the visible Continue data genuinely changes. The payload
     // comes from QML as a plain JS object; `id` + `kind` identify it. Reading progress is
-    // per-chapter and never auto-dropped (finishing a chapter ≠ finishing the series — use
-    // forget() for an explicit "remove from Continue").
+    // per-chapter and never auto-dropped (finishing a chapter ≠ finishing the series).
     Q_INVOKABLE void record(const QVariantMap &entry) {
         if (persist(entry)) {
+            if (!m_dismissedContinueGroups.isEmpty())
+                setContinueGroupDismissed(continueGroupKey(entry), false);
             bump();
             emit localMutationChanged();
             if (entry.value("kind") == QLatin1String("video"))
@@ -833,7 +835,9 @@ public:
     }
 
     // Recent entries, newest first. kind "" → all kinds; limit <= 0 → no cap.
-    Q_INVOKABLE QVariantList recent(const QString &kind = QString(), int limit = 0) const {
+    // Library and detail views can opt in to positions hidden from the Continue rails.
+    Q_INVOKABLE QVariantList recent(const QString &kind = QString(), int limit = 0,
+                                    bool includeDismissed = false) const {
         QVariantList out;
         for (auto it = m_map.constBegin(); it != m_map.constEnd(); ++it) {
             const QVariantMap rec = it.value().toMap();
@@ -845,6 +849,9 @@ public:
             if (kind.isEmpty() && rec.value(QStringLiteral("kind")).toString() == QLatin1String("music-session"))
                 continue;
             if (!kind.isEmpty() && rec.value(QStringLiteral("kind")).toString() != kind)
+                continue;
+            if (!includeDismissed && !m_dismissedContinueGroups.isEmpty()
+                && m_dismissedContinueGroups.contains(continueGroupKey(rec)))
                 continue;
             out.append(ProgressStoreDetail::withoutTrackerPrivateMetadata(rec));
         }
@@ -884,8 +891,25 @@ public:
         m_localVideoRemovalGuard = std::move(guard);
     }
 
-    Q_INVOKABLE void dismissContinue(const QString &kind, const QString &id) {
-        forgetGroup(kind, id, true);
+    Q_INVOKABLE bool dismissContinue(const QString &kind, const QString &id) {
+        if (kind.isEmpty() || id.isEmpty() || !healthy())
+            return false;
+        const QString group = continueGroupKey(kind, id);
+        if (m_dismissedContinueGroups.contains(group))
+            return true;
+        const bool present = std::any_of(m_map.cbegin(), m_map.cend(), [&](const QVariant &entry) {
+            return continueGroupKey(entry.toMap()) == group;
+        });
+        if (!present)
+            return true;
+        if (!setContinueGroupDismissed(group, true))
+            return false;
+        bump();
+        return true;
+    }
+
+    Q_INVOKABLE void resetVideoProgress(const QString &id) {
+        forgetGroup(QStringLiteral("video"), id, true);
     }
 
     Q_INVOKABLE bool clearVideoResume(const QString &id) {
@@ -906,27 +930,18 @@ public:
         return true;
     }
 
-    // Explicit removal — the "remove from Continue" affordance (the ✕ on a tile).
-    // A Continue tile is one row PER GROUP: recent() collapses every episode of a series
-    // into a single tile (see continueGroupKey). So forgetting a tile must drop the WHOLE
-    // group — every episode of that series — not just the one episode the tile happened to
-    // display. Removing a single episode would leave its siblings behind, and the next
-    // recent() would re-surface an earlier one, so the show reappears. For movies and manga
-    // the group IS the entry itself, so this stays a one-for-one removal.
+    // Explicit group reset. clearVideoResume() is the single-episode reset.
     Q_INVOKABLE void forget(const QString &kind, const QString &id) {
         forgetGroup(kind, id, false);
     }
 
 private:
-    void forgetGroup(const QString &kind, const QString &id, bool explicitRemoval) {
+    void forgetGroup(const QString &kind, const QString &id, bool notifyVideoProvider) {
         if (kind.isEmpty() || id.isEmpty())
             return;
         if (!healthy())
             return;
-        QVariantMap probe;
-        probe.insert(QStringLiteral("kind"), kind);
-        probe.insert(QStringLiteral("id"), id);
-        const QString targetGroup = continueGroupKey(probe);
+        const QString targetGroup = continueGroupKey(kind, id);
 
         QStringList doomed;
         for (auto it = m_map.constBegin(); it != m_map.constEnd(); ++it) {
@@ -935,7 +950,7 @@ private:
         }
         if (doomed.isEmpty())
             return;
-        if (explicitRemoval && kind == QLatin1String("video") && m_localVideoRemovalGuard
+        if (notifyVideoProvider && kind == QLatin1String("video") && m_localVideoRemovalGuard
             && !m_localVideoRemovalGuard(id, true, m_map.value(doomed.first()).toMap())) {
             return;
         }
@@ -975,9 +990,8 @@ public:
         return entry.value(QStringLiteral("_mangaChapterResumes")).toMap().value(number).toMap();
     }
 
-    // Whole-kind purge (catalogue-independence Slice 5, 2026-08-20): unlike forget(),
-    // which drops one series' GROUP (kind+id) as the "remove from Continue" affordance,
-    // this drops EVERY record of a kind outright, no grouping. Built for
+    // Whole-kind purge (catalogue-independence Slice 5, 2026-08-20): unlike the group
+    // reset in forget(), this drops EVERY record of a kind outright. Built for
     // TankobanChapterMigration's one-time removal of every kind:"manga" chapter-progress
     // record when the WC-era chapter lane is deleted; no other caller is expected to
     // need a whole-kind purge. Returns the count removed.
@@ -1730,11 +1744,45 @@ private:
             return parts.value(0);
         return parts.value(0) + QLatin1Char(':') + parts.value(1);
     }
-    static QString continueGroupKey(const QVariantMap &rec) {
-        const QString kind = rec.value(QStringLiteral("kind")).toString();
-        const QString id = rec.value(QStringLiteral("id")).toString();
+    static QString continueGroupKey(const QString &kind, const QString &id) {
         const QString groupId = kind == QStringLiteral("video") ? seriesRootId(id) : id;
         return mapKey(kind, groupId);
+    }
+    static QString continueGroupKey(const QVariantMap &rec) {
+        return continueGroupKey(rec.value(QStringLiteral("kind")).toString(),
+                                rec.value(QStringLiteral("id")).toString());
+    }
+
+    // Keep local Continue visibility outside the progress snapshot and its sync payloads.
+    static QString continueDismissalsKey() {
+        return QStringLiteral("continue/dismissedGroups");
+    }
+    bool setContinueGroupDismissed(const QString &group, bool dismissed) {
+        if (m_dismissedContinueGroups.contains(group) == dismissed)
+            return true;
+
+        const QString key = continueDismissalsKey();
+        const QVariant previous = m_settings->value(key);
+        QStringList groups = m_dismissedContinueGroups.values();
+        if (dismissed)
+            groups.append(group);
+        else
+            groups.removeAll(group);
+        m_settings->setValue(key, groups);
+        m_settings->sync();
+        if (m_settings->status() != QSettings::NoError) {
+            if (previous.isValid())
+                m_settings->setValue(key, previous);
+            else
+                m_settings->remove(key);
+            return false;
+        }
+
+        if (dismissed)
+            m_dismissedContinueGroups.insert(group);
+        else
+            m_dismissedContinueGroups.remove(group);
+        return true;
     }
     static bool shouldPreferContinueCandidate(const QVariantMap &current, const QVariantMap &candidate) {
         const bool currentWatched = current.value(QStringLiteral("watched")).toBool();
@@ -2197,6 +2245,8 @@ private:
         m_trackerProgressSuppressedSources.clear();
         const QByteArray blob =
             m_settings->value(QStringLiteral("continue/entries")).toByteArray();
+        const QStringList dismissedGroups = m_settings->value(continueDismissalsKey()).toStringList();
+        m_dismissedContinueGroups = QSet<QString>(dismissedGroups.cbegin(), dismissedGroups.cend());
         if (m_settings->status() != QSettings::NoError) {
             m_loadError = QStringLiteral("The Continue/progress persistence store could not be read.");
             return;
@@ -2276,14 +2326,15 @@ private:
         m_map = loaded;
     }
 
-    // GUI-thread QSettings: used ONLY for load() at startup and for the infrequent
-    // lastSeason / watchedMark keys (rare user actions, never the 5s playback tick). The hot
+    // GUI-thread QSettings: startup load and infrequent lastSeason, watchedMark and
+    // Continue visibility writes. None run on the 5s playback tick. The hot
     // continue/entries path is owned by the background writer's own QSettings instance.
     // A pointer (not a plain member) because which backing store to build — registry vs. a
     // tagged isolation file — is a runtime decision made in the constructor body; see
     // progressStoreTaggedIniPath() above and ProgressStore's default constructor.
     std::unique_ptr<QSettings> m_settings;
     QHash<QString, QVariant> m_map;   // "kind\x1fid" → entry map
+    QSet<QString> m_dismissedContinueGroups;
     QHash<QString, TrackerImportReceipt> m_trackerImportReceipts;
     QHash<QString, QVariantMap> m_trackerProgressSuppressedSources;
     QHash<QString, QPair<QString, QString>> m_trackerPendingEntries;

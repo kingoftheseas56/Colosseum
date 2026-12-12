@@ -411,22 +411,6 @@ Item {
         for (var i = 0; i < detail.editions.length; i++) if (detail.editions[i].best) return detail.editions[i]
         return detail.editions.length ? detail.editions[0] : null
     }
-    // One copy per book: before any NEW acquisition, drop the previous copy so a fresh
-    // pick replaces it instead of piling up on disk. Adopting an existing job never calls this.
-    function clearExistingCopies() {
-        var books = detail.booksRef
-        if (books)
-            for (var i = 0; i < detail.editions.length; i++) {
-                var md5 = String(detail.editions[i].md5 || "")
-                if (md5.length && books.isDownloaded(md5)) books.deleteBook(md5)
-            }
-        var torrents = detail.bookTorrentsRef
-        if (torrents)
-            for (var j = 0; j < detail.torrents.length; j++) {
-                var hash = String(detail.torrents[j].infoHash || "")
-                if (hash.length && torrents.isDownloaded(hash)) torrents.deleteDownload(hash)
-            }
-    }
     function collectionEntry() {
         return { "id": detail.pairKey, "type": "book",
                  "title": detail.book.title || "", "cover": detail.book.cover || "",
@@ -619,7 +603,6 @@ Item {
         if (stateName === "done") return detail._finishRead(transport, id, gen)
         if (detail._inFlight(stateName)) return true
 
-        detail.clearExistingCopies()
         detail.collectBook()
         if (transport === "books") {
             var ed = candidate.payload || ({})
@@ -775,6 +758,7 @@ Item {
     }
     // Explicit Editions/Torrents actions are acquire-only. They deliberately invalidate any
     // foreground Read before starting, so their completion can only stop at Ready.
+    // Each download keeps its own edition. Deleting a copy is a separate Downloads action.
     function downloadEdition(ed) {
         if (!ed) return
         detail.explicitEditionMd5 = ""
@@ -788,7 +772,6 @@ Item {
                     detail.readError = qsTr("LibGen is needed to download this edition.")
                 return
             }
-            detail.clearExistingCopies()
             detail.collectBook()
             detail.explicitEditionMd5 = String(ed.md5)
             detail.explicitEditionBookIdentity = detail._bookIdentity()
@@ -829,7 +812,6 @@ Item {
         var hash = String(row.infoHash).toLowerCase()
         var st = detail._status(detail.bookTorrentsRef, hash)
         if (String(st.state || "") === "done" || detail._inFlight(String(st.state || ""))) return
-        detail.clearExistingCopies()
         detail.collectBook()
         detail.bookTorrentsRef.download(hash, detail.book.title || "", detail.book.author || "")
     }

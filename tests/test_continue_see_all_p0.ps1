@@ -24,7 +24,7 @@ function Assert-Lacks($text, $needle, $message) {
 $pg = Read-File "qml/ContinueSeeAllPage.qml"
 foreach ($n in @('property string scope', 'signal resumeRequested(var item)', 'signal detailRequested(var item)',
                  'ContinueSeeAll.js', 'Progress.recent("", 0)',
-                 'Progress.revision', 'ContinueTile {', 'variant: "world"', 'Progress.forget',
+                 'Progress.revision', 'ContinueTile {', 'variant: "world"', 'Progress.dismissContinue',
                  'Nothing to continue.', 'Nothing here yet.', 'HouseScrollBar')) {
     Assert-Contains $pg $n "ContinueSeeAllPage must carry: $n"
 }
@@ -58,10 +58,12 @@ foreach ($w in @("qml/TheatreWorld.qml", "qml/TankobanWorld.qml", "qml/BiblioWor
 $main = Read-File "qml/Main.qml"
 foreach ($n in @('id: continueSeeAllLayer', 'ContinueSeeAllPage.qml',
                  'function openContinueSeeAll(', 'function closeContinueSeeAll()',
-                 'continueSeeAllLayer.active) win.closeContinueSeeAll()',
+                 'continueSeeAllActive: continueSeeAllLayer.active',
+                 'case "continueSeeAll": win.closeContinueSeeAll(); return',
                  'win.openContinueSeeAll("home")',
                  'item.continueSeeAllRequested')) {
     Assert-Contains $main $n "Main.qml must wire: $n"
 }
 
+Assert-Contains (Read-File "qml/ShellBackPolicy.js") 'if (on(s.continueSeeAllActive)) return "continueSeeAll"' "Back must select the Continue layer."
 Write-Host "continue see-all p0: OK"

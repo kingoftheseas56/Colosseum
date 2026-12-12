@@ -170,7 +170,7 @@ void BookDownloader::loadIndex()
     if (repaired) saveIndex();   // persist the re-rooted paths so the heal happens once
 }
 
-void BookDownloader::saveIndex() const
+bool BookDownloader::saveIndex() const
 {
     QDir().mkpath(baseDir());
     QJsonObject root;
@@ -186,8 +186,7 @@ void BookDownloader::saveIndex() const
     }
     QSaveFile f(baseDir() + QStringLiteral("/index.json"));
     const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
-    if (f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size())
-        f.commit();
+    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
 }
 
 void BookDownloader::writeEntry(const InFlight& f)
@@ -421,6 +420,26 @@ QVariantMap BookDownloader::removeIncompleteDownloads()
     return DownloadFileOps::toMap(DownloadFileOps::removeTree(baseDir()));
 }
 
+QVariantMap BookDownloader::dismissMissingBook(const QString &md5In, const QString &expectedPath, qint64 expectedAddedAt)
+{
+    const QString md5 = md5In.trimmed().toLower();
+    auto it = m_index.find(md5);
+    if (it == m_index.end())
+        return DownloadFileOps::toMap({true, {}});
+    const auto result = DownloadFileOps::checkMissingDismissal(it->path, expectedPath,
+        it->addedAt, expectedAddedAt);
+    if (!result.success)
+        return DownloadFileOps::toMap(result);
+    const Entry previous = it.value();
+    m_index.erase(it);
+    if (!saveIndex()) {
+        m_index.insert(md5, previous);
+        return DownloadFileOps::toMap({false, tr("The Downloads entry could not be saved.")});
+    }
+    emit removed(md5);
+    return DownloadFileOps::toMap(result);
+}
+
 QVariantMap BookDownloader::deleteBook(const QString& md5In)
 {
     const QString md5 = md5In.trimmed().toLower();
@@ -493,7 +512,7 @@ void BookDownloader::issueAttempt(InFlight& f)
 
     if (!pickTargetFilename(f)) { failAndCleanup(f, QStringLiteral("could not prepare destination path")); return; }
     f.file = new QFile(f.partPath);
-    if (!f.file->open(QIODevice::WriteOnly | (DownloadMediaPaths::enabled() ? QIODevice::NewOnly : QIODevice::Truncate))) {
+    if (!f.file->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
         const QString err = f.file->errorString();
         delete f.file; f.file = nullptr;
         failAndCleanup(f, QStringLiteral("cannot open .part file: %1").arg(err));
@@ -545,7 +564,11 @@ void BookDownloader::onReadyRead()
         const QString cdName = filenameFromContentDisposition(cd);
         if (!cdName.isEmpty() && !DownloadMediaPaths::enabled()) {
             const QString sane = sanitizeFilename(cdName);
-            if (!sane.isEmpty()) f.finalPath = QDir(baseDir()).absoluteFilePath(sane);
+            if (sane != f.suggestedName && sane != QFileInfo(f.finalPath).fileName()) {
+                const QString path = availablePrivatePath(sane);
+                if (!path.isEmpty())
+                    f.finalPath = path;
+            }
         } else if (!cdName.isEmpty()) {
             const QString suffix = QFileInfo(sanitizeFilename(cdName)).suffix();
             if (!suffix.isEmpty() && suffix.compare(QFileInfo(f.finalPath).suffix(), Qt::CaseInsensitive) != 0) {
@@ -613,7 +636,6 @@ void BookDownloader::finalizeSuccess(InFlight& f)
         failAndCleanup(f, QStringLiteral("server returned empty body"));
         return;
     }
-    if (!DownloadMediaPaths::enabled() && QFile::exists(f.finalPath)) QFile::remove(f.finalPath);
     if (!QFile::rename(f.partPath, f.finalPath)) {
         const QString reason = QStringLiteral("rename %1 -> %2 failed").arg(f.partPath, f.finalPath);
         QFile::remove(f.partPath);
@@ -703,8 +725,6 @@ void BookDownloader::closeAndDeletePart(InFlight& f)
         const QString path = f.file->fileName();
         delete f.file; f.file = nullptr;
         QFile::remove(path);
-    } else if (!DownloadMediaPaths::enabled() && !f.partPath.isEmpty() && QFile::exists(f.partPath)) {
-        QFile::remove(f.partPath);
     }
 }
 
@@ -733,9 +753,21 @@ bool BookDownloader::pickTargetFilename(InFlight& f)
     }
     QString chosen = f.suggestedName;
     if (chosen.isEmpty()) chosen = f.md5 + QStringLiteral(".epub");
-    f.finalPath = dir.absoluteFilePath(chosen);
+    f.finalPath = availablePrivatePath(chosen);
+    if (f.finalPath.isEmpty())
+        return false;
     f.partPath  = f.finalPath + QStringLiteral(".part");
     return true;
+}
+
+QString BookDownloader::availablePrivatePath(const QString& name) const
+{
+    const QDir dir(baseDir());
+    QSet<QString> occupied{DownloadMediaPaths::pathKey(dir.filePath(QStringLiteral("index.json"))).toCaseFolded()};
+    // Keep a missing edition's path reserved so it cannot resolve to a different book.
+    for (const Entry& entry : m_index)
+        occupied.insert(DownloadMediaPaths::pathKey(entry.path).toCaseFolded());
+    return DownloadMediaPaths::availablePath(dir.absolutePath(), name, false, occupied);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

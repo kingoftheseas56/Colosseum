@@ -815,6 +815,32 @@ QVariantMap LocalDownloads::removeIncompleteDownloads() {
             {QStringLiteral("message"), errors.join(QLatin1Char('\n'))}};
 }
 
+QVariantMap LocalDownloads::dismissMissing(const QString &world, const QString &itemKind,
+                                          const QString &id, const QString &expectedPath, qint64 expectedAddedAt) {
+    if (world == QStringLiteral("tankoban")) {
+        if (itemKind == QStringLiteral("volume") && m_volumes)
+            return m_volumes->dismissMissingVolume(id, expectedPath, expectedAddedAt);
+        if (itemKind == QStringLiteral("chapter") && m_manga)
+            return m_manga->dismissMissingChapter(id, expectedPath, expectedAddedAt);
+        if (itemKind == QStringLiteral("issue") && m_comics)
+            return m_comics->dismissMissingIssue(id, expectedPath, expectedAddedAt);
+    } else if (world == QStringLiteral("biblio")) {
+        if (id.size() == 40 && m_bookTorrents) {
+            QVariantMap result;
+            if (QMetaObject::invokeMethod(m_bookTorrents, "dismissMissingBook", Qt::DirectConnection,
+                                          Q_RETURN_ARG(QVariantMap, result), Q_ARG(QString, id),
+                                          Q_ARG(QString, expectedPath), Q_ARG(qint64, expectedAddedAt)))
+                return result;
+        } else if (m_books) {
+            return m_books->dismissMissingBook(id, expectedPath, expectedAddedAt);
+        }
+    } else if (world == QStringLiteral("theatre") && m_videos) {
+        return m_videos->dismissMissingVideo(id, expectedPath, expectedAddedAt);
+    }
+    return {{QStringLiteral("success"), false},
+            {QStringLiteral("message"), tr("This download could not be found.")}};
+}
+
 QVariantMap LocalDownloads::remove(const QString &world, const QString &id) {
     if (world == QStringLiteral("tankoban")) {
         if (m_volumes && id.startsWith(QStringLiteral("tankoban:"))) {

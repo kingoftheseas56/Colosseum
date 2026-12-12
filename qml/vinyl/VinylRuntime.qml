@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import Colosseum.Vinyl 1.0
 import ".."
 import "VinylCardPresentation.js" as Presentation
+import "VinylLibraryProjection.js" as LibraryProjection
 import "../ExtensionsCatalog.js" as ExtensionCatalog
 import "../EssentialInstall.js" as EssentialInstall
 
@@ -102,7 +103,9 @@ Item {
         const album = music.album;
         const index = Number(music.trackIndex);
         const track = album && album.tracks && album.tracks[index];
-        if (!track || track.videoId !== music.videoId || !session.isSongDownloaded(album,index)) {
+        if (!track || track.available === false || album.origin !== "youtube-music"
+            || (track.videoId !== music.videoId && LibraryProjection.downloadRecordingId(track) !== music.videoId)
+            || !session.hasDownloadedRecording(music.videoId)) {
             showLibrary();
             return false;
         }

@@ -113,9 +113,9 @@ Item {
     function computeRows(cr, pr, dr, isActive) {
         if (!isActive || typeof Collection === "undefined") return []
         var entries = Collection.items("tankoban")
-        var mp = (typeof Progress !== "undefined") ? Progress.recent("manga", 0) : []
-        var vp = (typeof Progress !== "undefined") ? Progress.recent("tankoban", 0) : []
-        var cp = (typeof Progress !== "undefined") ? Progress.recent("comic", 0) : []
+        var mp = (typeof Progress !== "undefined") ? Progress.recent("manga", 0, true) : []
+        var vp = (typeof Progress !== "undefined") ? Progress.recent("tankoban", 0, true) : []
+        var cp = (typeof Progress !== "undefined") ? Progress.recent("comic", 0, true) : []
         // TB-004 on-disk map: one Downloads.isDownloaded probe per distinct resume
         // chapter id across the three progress lanes. The map is rebuilt on every
         // recompute (cheap — bounded by the recent-set size, not the library size) so it

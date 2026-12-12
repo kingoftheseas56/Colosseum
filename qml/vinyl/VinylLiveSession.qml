@@ -2,6 +2,7 @@ import QtQuick
 import Colosseum.Player
 import Colosseum.Activity
 import Colosseum.Vinyl 1.0
+import "VinylLibraryProjection.js" as LibraryProjection
 
 // UI adapter over the existing mpv and profile Progress/Collection owners.
 // Fixture presentation data never enters this path.
@@ -1008,6 +1009,7 @@ Item {
         return appendRows([row],!!playNext);
     }
     function enqueuePlayingSong(playNext) {
+        restoreMusicBeforeQueueEdit();
         if(!activeQueueRow){browseError="No song is selected.";return false;}
         return appendRows([activeQueueRow],!!playNext);
     }
@@ -1018,7 +1020,12 @@ Item {
         var track=(album && album.tracks || [])[index];
         return profileActive && !shuttingDown && !!profileScope && !!downloadStore
             && typeof downloadStore.enqueueMusic==="function" && album.origin==="youtube-music"
-            && !!track && track.available!==false && /^[A-Za-z0-9_-]{11}$/.test(String(track.videoId || ""));
+            && !!track && track.available!==false && !!LibraryProjection.downloadRecordingId(track);
+    }
+    function hasDownloadedRecording(recordingId) {
+        return profileActive && !shuttingDown && !!profileScope && !!downloadStore
+            && typeof downloadStore.musicResource==="function"
+            && !!downloadStore.musicResource(profileScope,recordingId).url;
     }
     function isSongDownloaded(album,index) {
         var revision=downloadRevision;
@@ -1027,20 +1034,20 @@ Item {
             var local=(album.tracks||[])[index];
             return profileActive && !shuttingDown && !!local && local.available!==false;
         }
-        return canDownloadSong(album,index) && typeof downloadStore.musicResource==="function"
-            && !!downloadStore.musicResource(profileScope,String(album.tracks[index].videoId)).url;
+        return canDownloadSong(album,index)
+            && hasDownloadedRecording(LibraryProjection.downloadRecordingId(album.tracks[index]));
     }
     function songDownloadState(album,index) {
         const revision=downloadRevision;
         if(!canDownloadSong(album,index))return "";
-        const videoId=String(album.tracks[index].videoId);
+        const videoId=LibraryProjection.downloadRecordingId(album.tracks[index]);
         const state=typeof downloadStore.musicJobState==="function"
             ? downloadStore.musicJobState(profileScope,videoId) : "";
         return state || (rejectedMusicDownloads[videoId] ? "failed" : "");
     }
     function downloadSong(album,index) {
         if(!canDownloadSong(album,index))return false;
-        const videoId=String(album.tracks[index].videoId);
+        const videoId=LibraryProjection.downloadRecordingId(album.tracks[index]);
         const scope=profileScope;
         const generation=profileGeneration;
         const id=downloadStore.enqueueMusic(album,index,scope);
@@ -1093,11 +1100,44 @@ Item {
         if(!rows.length){browseError="No available songs could be played.";return;}
         manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";backend.replaceRows(rows,0,!!shuffleOrder);snapshot();
     }
+    // Keep ownership and the original checkpoint together until this trailer ends
+    // or a new playback choice replaces it.
+    property var universeTrailerPlayback: null
+    function beginUniverseTrailer(request) {
+        if(shuttingDown || !profileActive || universeTrailerPlayback) return false;
+        const checkpoint=backend.checkpoint();
+        if(!backend.checkpointSummary(checkpoint).valid) return false;
+        snapshot();
+        manualPlaybackStarted();
+        universeTrailerPlayback={request:request, generation:profileGeneration, checkpoint:checkpoint,
+            resume:playingIndex>=0 && !paused};
+        if(playArtistVideo(request,"","",true)) return true;
+        universeTrailerPlayback=null;
+        return false;
+    }
+    function endUniverseTrailer(request, resumePlayback) {
+        const previous=universeTrailerPlayback;
+        if(!previous || previous.request!==request) return false;
+        universeTrailerPlayback=null;
+        if(shuttingDown || !profileActive || previous.generation!==profileGeneration || !ephemeralTrailer) return false;
+        if(!backend.restoreCheckpoint(previous.checkpoint)) {
+            // Retire the clip. The pre-trailer durable checkpoint is still available.
+            backend.clearQueue();
+            return false;
+        }
+        refreshSource();
+        if(resumePlayback && previous.resume) paused=false;
+        return true;
+    }
+    function restoreMusicBeforeQueueEdit() {
+        if(universeTrailerPlayback && ephemeralTrailer)
+            endUniverseTrailer(universeTrailerPlayback.request,true);
+    }
     function playArtistVideo(record, artistName, artistId, ephemeralTrailer, reuseUniverseSong) {
-        if(shuttingDown || !profileActive) return;
+        if(shuttingDown || !profileActive) return false;
         const videoId=String(record.videoId || "");
         const unavailable=qsTr("This video could not be played.");
-        if(!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {browseError=unavailable;return;}
+        if(!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {browseError=unavailable;return false;}
         // Keep the exact clip as a distinct queue recording. Register its audio
         // identity too, so the existing player toggle can switch to audio only.
         const id="ytm:video:"+videoId;
@@ -1112,14 +1152,21 @@ Item {
         // and queue contents rather than introducing a second video identity.
         const reuse=reuseUniverseSong===true && universeClipVideoId===videoId && activeQueueRow;
         const row=reuse ? Object.assign({},activeQueueRow) : albumTrackRow(album,0);
-        if(!row) {browseError=unavailable;return;}
+        if(!row) {browseError=unavailable;return false;}
         row.startWithVideo=true;
         if(ephemeralTrailer===true)row.ephemeralTrailer=true;
         const at=reuse ? queueIndex : 0;
         const rows=reuse ? queue.map((entry,index)=>index===at ? row : entry) : [row];
-        manualPlaybackStarted();snapshot();cancelQueueRequest();refreshSource(rows);browseError="";
-        if(backend.replaceRows(rows,at,false))snapshot();
-        else browseError=unavailable;
+        if(ephemeralTrailer!==true) {
+            manualPlaybackStarted();snapshot();cancelQueueRequest();
+        }
+        refreshSource(rows);browseError="";
+        if(backend.replaceRows(rows,at,false)) {
+            snapshot();
+            return true;
+        }
+        browseError=unavailable;
+        return false;
     }
     function rowsForSongs(songs) {
         if(!Array.isArray(songs))return [];
@@ -1209,22 +1256,25 @@ Item {
         }
     }
     function appendRows(rows,playNext) {
+        restoreMusicBeforeQueueEdit();
         if(rows.length>Math.max(0,10000-queue.length)){browseError="The queue is full. Remove some tracks and try again.";return false;}
         if(!backend.appendRows(rows,playNext)){browseError="The tracks could not be queued.";return false;}
         browseError="";refreshSource();snapshot();return true;
     }
     function playQueue(index,skipSnapshot) {
+        restoreMusicBeforeQueueEdit();
         if(!skipSnapshot) snapshot();
         backend.playQueue(index);snapshot();
     }
     function removeQueue(index) {
+        restoreMusicBeforeQueueEdit();
         if(!Number.isInteger(index) || index<0 || index>=queue.length) return;
         snapshot();backend.removeQueue(index);snapshot(queue.length===0);
     }
-    function moveQueue(from,to) {backend.moveQueue(from,to);snapshot();}
+    function moveQueue(from,to) {restoreMusicBeforeQueueEdit();backend.moveQueue(from,to);snapshot();}
     function clearQueue() {manualPlaybackStarted();snapshot();cancelQueueRequest();backend.clearQueue();snapshot(true);}
-    function setShuffle(enabled) {backend.setShuffle(enabled);snapshot();}
-    function cycleRepeat() {backend.cycleRepeat();snapshot();}
+    function setShuffle(enabled) {restoreMusicBeforeQueueEdit();backend.setShuffle(enabled);snapshot();}
+    function cycleRepeat() {restoreMusicBeforeQueueEdit();backend.cycleRepeat();snapshot();}
     function checkpointSummary(checkpoint) {
         // Both sides of this call accept/read QVariant maps. Do not expand a
         // compact queue checkpoint and its edition table into JS just to validate it.
@@ -1240,7 +1290,7 @@ Item {
         if(!backend.restoreCheckpoint(resume)){browseError="This listening session could not be restored.";return false;}
         refreshSource();browseError="";paused=false;snapshot();return true;
     }
-    function next(delta) {snapshot();backend.next(delta);snapshot();}
+    function next(delta) {restoreMusicBeforeQueueEdit();snapshot();backend.next(delta);snapshot();}
     function retry() {refreshSource();backend.retry();}
     function seek(seconds) {activitySample();backend.seek(seconds);}
     onPausedChanged: {
@@ -1359,6 +1409,7 @@ Item {
 
     function clearProfile() {
         if(shuttingDown) return;
+        universeTrailerPlayback=null;
         profileGeneration++;rejectedMusicDownloads=({});cancelImport();cancelImportIdentity();snapshot();activityEnd(false);
         resetting=true;profileActive=false;libraryDirty=true;collectionEntries=[];backend.clearProfile();cancelBrowse();cancelQueueRequest();clearDiscovery();clearCatalogue();
         shownDisc=0;manualNoteLine=-1;lyricsShown=false;autoNotes=false;
@@ -1374,6 +1425,7 @@ Item {
     function suspendPlayback(reason) {if(shuttingDown || !profileActive) return;snapshot();backend.suspend();cancelQueueRequest();}
     function shutdown() {
         if(shuttingDown) return;
+        universeTrailerPlayback=null;
         cancelImport();snapshot();activityEnd(false);shuttingDown=true;resetting=true;
         browseRequest=-1;queueRequest=-1;pendingEnqueues=[];backend.shutdown();cancelBrowse();cancelQueueRequest();clearDiscovery();clearCatalogue();
     }
