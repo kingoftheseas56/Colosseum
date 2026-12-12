@@ -54,6 +54,39 @@ int countKind(const QVariantList &rows, const QString &kind)
     return n;
 }
 
+void runHomeContinueSnapshotSuite()
+{
+    QTemporaryDir tmp;
+    require(tmp.isValid(), "temporary profile stores exist");
+    ProgressStore empty(tmp.filePath(QStringLiteral("empty.ini")));
+    ProgressStore populated(tmp.filePath(QStringLiteral("populated.ini")));
+
+    auto audiobook = videoEntry(QStringLiteral("audio"), QStringLiteral("Position only"), 0.2);
+    audiobook.insert(QStringLiteral("kind"), QStringLiteral("audiobook"));
+    empty.record(audiobook);
+    populated.record(videoEntry(QStringLiteral("hidden"), QStringLiteral("Dismissed"), 0.2));
+    require(populated.dismissContinue(QStringLiteral("video"), QStringLiteral("hidden")),
+            "dismissed fixture removed from Continue");
+
+    empty.requestHomeContinue();
+    populated.requestHomeContinue();
+    require(!populated.homeContinueReady(), "the worker must not publish a synchronous scan");
+    populated.record(videoEntry(QStringLiteral("current"), QStringLiteral("Current title"), 0.3));
+    populated.requestHomeContinue();
+
+    QElapsedTimer deadline;
+    deadline.start();
+    while ((!empty.homeContinueReady() || !populated.homeContinueReady()) && deadline.elapsed() < 5000) {
+        QCoreApplication::processEvents();
+        QThread::msleep(1);
+    }
+    require(empty.homeContinueReady() && populated.homeContinueReady(), "both profiles resolve their geometry");
+    require(empty.homeContinueRows().isEmpty(), "standalone audio positions do not reserve the Home rail");
+    const auto rows = populated.homeContinueRows();
+    require(rows.size() == 1 && hasIdContaining(rows, QStringLiteral("current")),
+            "a newer profile revision wins and dismissed rows remain absent");
+}
+
 void runSuite()
 {
     QTemporaryDir tmp;
@@ -452,6 +485,7 @@ int main(int argc, char *argv[])
         return 0;
     }
     runSuite();
+    runHomeContinueSnapshotSuite();
     runDismissalSuite();
     runPendingRetirementSuite();
     runRemoteFlushSuite();

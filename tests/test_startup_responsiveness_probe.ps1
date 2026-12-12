@@ -92,23 +92,20 @@ Need ($routeResolver.Contains('phoneShell.openPreviewStartPage()') -and
 Need ($qmlMain.Contains('destinationReady: launchDestination.ready') -and
       $qmlMain.Contains('routeLoader: win.startupPageLoader || (routeSurface ? null : win.startupWorldLoader)')) `
     'Startup must gate on the selected surface and its actual World loader.'
+Need ($qmlMain.Contains('if (feriaLayer.open) return feriaLayer') -and
+      $qmlMain.Contains('if (startupPageLoader === feriaLayer) win.closeFeriaPage()')) `
+    'Direct Feria launch must use its loader and close it when the startup fallback opens Home.'
 
-# The Home Continue rail must keep its visual footprint while deferring the synchronous Progress
-# snapshot and ContinueTile delegate construction until after the shell idle boundary.
-Need ($qmlMain.Contains('function armHomeContinueRail()')) `
-    'The Home Continue rail must have a named shell-ready arming gate.'
-Need ($qmlMain.Contains('function loadHomeContinueRail()')) `
-    'The Home Continue rail must have an explicit deferred loading function.'
-Need ($qmlMain.Contains('id: homeContinueRailTimer')) `
-    'The Home Continue rail must use a named post-splash timer.'
-Need ($qmlMain.Contains('id: homeContinueRailLoader')) `
-    'The Home Continue rail must be owned by a deferred Loader.'
-Need ($qmlMain.Contains('homeContinueRailPlaceholderHeight: 192')) `
-    'The Home Continue rail must reserve its existing fixed-height footprint before loading.'
-Need ($qmlMain.Contains('homeContinueRailLoader.sourceComponent = homeContinueRailComponent')) `
-    'The Home Continue rail source must be assigned only from its deferred loading function.'
-Need ($qmlMain.Contains('property var contItems: (Progress.revision')) `
-    'The deferred Continue rail must preserve its live Progress.revision binding.'
+# Determine the footprint from the active store projection. Leave tile creation after reveal.
+$qmlContinue = Get-Content (Join-Path $root 'qml/HomeContinueRail.qml') -Raw
+Need ($qmlMain.Contains('&& homeWidgetCarousel.launchReady && homeContinueRailLoader.layoutReady') -and
+      $qmlMain.Contains('progressOwner: typeof Progress !== "undefined" ? Progress : null')) `
+    'Home reveal must use the active profile and a decided Continue layout.'
+Need ($qmlMain.Contains('contents: homeContinueRailComponent') -and
+      $qmlContinue.Contains('running: rail.foreground && rail.revealed && rail.rows.length > 0')) `
+    'The existing Continue tiles must load only after the current Home visit becomes interactive.'
+Need ($qmlMain.Contains('readonly property var contItems: homeContinueRailLoader.rows')) `
+    'ContinueTile delegates must consume the same projection that decided their rail footprint.'
 Need ($qmlMain.Contains('model: contCol.contItems')) `
     'The deferred Continue rail must preserve the ContinueTile repeater model.'
 Need ($qmlMain.Contains('onResumeRequested: win.resumeContinue(modelData)')) `

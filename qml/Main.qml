@@ -636,6 +636,7 @@ Window {
         if (syncCenterLayer.active) return syncCenterLayer
         if (downloadsLayer.active) return downloadsLayer
         if (vaultLayer.open) return vaultLayer
+        if (feriaLayer.open) return feriaLayer
         if (universeOpening.active || (universeLayer.active && !universeLayer.parkedForVinyl))
             return universeLayer
         return null
@@ -662,7 +663,8 @@ Window {
     }
 
     function recoverStartupHome() {
-        if (startupPageLoader === extensionsLayer) win.closeExtensionsPage()
+        if (startupPageLoader === feriaLayer) win.closeFeriaPage()
+        else if (startupPageLoader === extensionsLayer) win.closeExtensionsPage()
         else if (startupPageLoader === historyStatsLayer) win.closeHistoryStatsPage()
         else if (startupPageLoader === syncCenterLayer) win.closeSyncCenterPage()
         else if (startupPageLoader === downloadsLayer) win.closeDownloadsPage()
@@ -671,18 +673,6 @@ Window {
         else if (startupPageLoader === bakeoffStripLayer) bakeoffStripLayer.active = false
         else if (collectionsPanel.showing) win.closeNamedCollectionsPage(false)
         win.openWorld("Home")
-    }
-
-    onHomeWidgetForegroundChanged: {
-        if (!startupRoutesResolved)
-            return
-        if (homeWidgetForeground) {
-            win.armHomeContinueRail()
-        } else if (homeContinueRailRequested && !homeContinueRailLoaded) {
-            homeContinueRailTimer.stop()
-            homeContinueRailLoader.active = false
-            homeContinueRailRequested = false
-        }
     }
 
     Timer {
@@ -704,7 +694,6 @@ Window {
             auxiliaryFontsReady = true
             postFrameStartupWork.start()
             win.warmTankobanDiscover()
-            win.armHomeContinueRail()
         }
     }
     // Hosted catalogues only: warm Tankoban Discover once the Home shell is idle, so a
@@ -735,33 +724,6 @@ Window {
         if (startupIdleWorkArmed || boot.visible) return
         startupIdleWorkArmed = true
         startupIdleGate.start()
-    }
-    // Continue is the only Home rail that queries the Progress store while its delegates are
-    // created. Keep a fixed reservation so loading it later cannot reflow the Home board, but move
-    // the query and ContinueTile object tree behind the post-splash idle boundary.
-    property bool homeContinueRailRequested: false
-    property bool homeContinueRailLoaded: false
-    readonly property int homeContinueRailPlaceholderHeight: 192
-    Timer {
-        id: homeContinueRailTimer
-        interval: 500
-        repeat: false
-        onTriggered: win.loadHomeContinueRail()
-    }
-    function armHomeContinueRail() {
-        if (homeContinueRailLoaded || homeContinueRailRequested) return
-        if (boot.visible || !homeWidgetForeground) return
-        homeContinueRailRequested = true
-        homeContinueRailTimer.start()
-    }
-    function loadHomeContinueRail() {
-        if (homeContinueRailLoaded) return
-        if (!homeWidgetForeground) {
-            homeContinueRailRequested = false
-            return
-        }
-        homeContinueRailLoader.sourceComponent = homeContinueRailComponent
-        homeContinueRailLoader.active = true
     }
     Connections {
         target: (typeof GuiStallProbe !== "undefined") ? GuiStallProbe : null
@@ -5553,24 +5515,15 @@ Window {
         controller: win.androidHost ? null : WindowMode
     }
 
-    // Kept as a Component so Progress.recent() and the ContinueTile delegates are not evaluated
-    // while Main.qml's Home object tree is being constructed. The Loader below owns the same
-    // bindings and signals as the former inline rail once the shell is idle.
+    // The existing ContinueTile tree is still deferred. Its local projection also
+    // supplies the rail height before the Home page becomes interactive.
     Component {
         id: homeContinueRailComponent
         Column {
             id: contCol
             width: parent ? parent.width : 0
             spacing: 14
-            // watched episodes sink below unfinished entries (both halves keep recency order)
-            property var contItems: (Progress.revision, (function() {
-                // 'audiobook' records persist ONLY as resume positions for the reader's
-                // read-along (Hemanth 2026-07-18: audio progress rides the BOOK — the
-                // book's own tile represents both). Never surface them as tiles.
-                var a = Progress.recent("", 12).filter(function(e) { return e.kind !== "audiobook" })
-                return a.filter(function(e) { return e.watched !== true })
-                        .concat(a.filter(function(e) { return e.watched === true }))
-            })())
+            readonly property var contItems: homeContinueRailLoader.rows
             property bool hasResumeItems: contItems.length > 0
             property int currentIndex: contItems.length > 0 ? 0 : -1
             onContItemsChanged: currentIndex = contItems.length > 0
@@ -5776,24 +5729,13 @@ Window {
             }
 
             // ---- 3. CONTINUE (one unified row, all mediums mixed; scrolls horizontally) ----
-            //      Reserve the old rail footprint until the idle Loader resolves its data. If
-            //      there is no resume history, the reservation collapses after the same check that
-            //      previously hid this entire Column.
-            Loader {
+            HomeContinueRail {
                 id: homeContinueRailLoader
                 width: parent.width
-                height: !homeContinueRailLoaded
-                         || (item && item.hasResumeItems)
-                         ? homeContinueRailPlaceholderHeight : 0
-                asynchronous: true
-                onLoaded: {
-                    homeContinueRailRequested = false
-                    homeContinueRailLoaded = true
-                }
-                onStatusChanged: if (status === Loader.Error) {
-                    homeContinueRailRequested = false
-                    homeContinueRailLoaded = true
-                }
+                contents: homeContinueRailComponent
+                progressOwner: typeof Progress !== "undefined" ? Progress : null
+                foreground: win.startupRoutesResolved && win.homeWidgetForeground
+                revealed: !boot.visible
             }
 
             UniversesSection {
@@ -8466,7 +8408,8 @@ Window {
         routeSurface: collectionsPanel.showing ? collectionsPanel : null
         directRoute: win.startupPageLoader || routeSurface || worldStack.current
         routeLoader: win.startupPageLoader || (routeSurface ? null : win.startupWorldLoader)
-        homeReady: win.homeWidgetForeground && page.width > 0 && page.height > 0 && homeWidgetCarousel.launchReady
+        homeReady: win.homeWidgetForeground && page.width > 0 && page.height > 0
+            && homeWidgetCarousel.launchReady && homeContinueRailLoader.layoutReady
         onHomeRequested: win.recoverStartupHome()
     }
 

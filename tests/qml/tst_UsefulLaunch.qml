@@ -61,6 +61,17 @@ Item {
             }
         }
 
+        Component {
+            id: continueProfile
+            QtObject {
+                property bool homeContinueReady: false
+                property var homeContinueRows: []
+                property int requests: 0
+                signal changed()
+                function requestHomeContinue() { requests++ }
+            }
+        }
+
         function newSplash() {
             const splash = createTemporaryObject(splashComponent, root)
             verify(splash !== null)
@@ -185,10 +196,15 @@ Item {
             return destination
         }
 
-        function test_directWorldWaitsForItsControls() {
+        function test_directWorldWaitsForItsControls_data() {
+            return [{ tag: "World", pageLoaderRoute: false },
+                    { tag: "Feria", pageLoaderRoute: true }]
+        }
+
+        function test_directWorldWaitsForItsControls(data) {
             const splash = newSplash()
             const world = createTemporaryObject(localWorldLoader, root)
-            newDestination(splash, { directRoute: "Theatre", routeLoader: world })
+            newDestination(splash, { directRoute: data.pageLoaderRoute ? world : "Theatre", routeLoader: world })
             compare(finishSpy.count, 0)
             world.active = true
             tryCompare(world, "status", Loader.Ready)
@@ -198,10 +214,15 @@ Item {
             tryCompare(finishSpy, "count", 1, 500)
         }
 
-        function test_failedDirectWorldCanReturnHome() {
+        function test_failedDirectWorldCanReturnHome_data() {
+            return [{ tag: "World", pageLoaderRoute: false },
+                    { tag: "Feria", pageLoaderRoute: true }]
+        }
+
+        function test_failedDirectWorldCanReturnHome(data) {
             const splash = newSplash()
             const world = createTemporaryObject(localWorldLoader, root)
-            const destination = newDestination(splash, { directRoute: "Theatre", routeLoader: world })
+            const destination = newDestination(splash, { directRoute: data.pageLoaderRoute ? world : "Theatre", routeLoader: world })
             ignoreWarning(/.*missing-useful-launch-world.qml: (File not found|No such file or directory).*/)
             world.source = Qt.resolvedUrl("fixtures/missing-useful-launch-world.qml")
             world.active = true
@@ -251,6 +272,95 @@ Item {
             compare(finishSpy.count, 0)
             destination.homeReady = true
             tryCompare(finishSpy, "count", 1, 500)
+        }
+
+        function makeContinueBoard() {
+            const fixture = createTemporaryQmlObject(
+                'import QtQuick; import "../../qml" as App; Column {' +
+                '  width: 900; spacing: 32; property alias rail: rail; property alias hall: hall;' +
+                '  Item { width: parent.width; height: 100 }' +
+                '  App.HomeContinueRail { id: rail; width: parent.width; foreground: true; contents: Component { Item {} } }' +
+                '  Item { id: hall; width: parent.width; height: 96 }' +
+                '}', root, String(Qt.resolvedUrl("useful-launch-continue-board.qml")))
+            verify(fixture !== null)
+            return fixture
+        }
+
+        function test_continueGeometryDoesNotShiftAfterReveal_data() {
+            return [{ tag: "empty", rows: [], height: 0 },
+                    { tag: "populated", rows: [{ id: "book-a" }], height: 192 }]
+        }
+
+        function test_continueGeometryDoesNotShiftAfterReveal(data) {
+            const board = makeContinueBoard()
+            const profile = createTemporaryObject(continueProfile, root)
+            board.rail.progressOwner = profile
+            compare(board.rail.layoutReady, false)
+            profile.homeContinueRows = data.rows
+            profile.homeContinueReady = true
+            tryCompare(board.rail, "layoutReady", true)
+            compare(board.rail.height, data.height)
+            tryCompare(board.hall, "y", data.height ? 356 : 132)
+            const revealedHallY = board.hall.y
+            board.rail.revealed = true
+            if (data.height)
+                tryVerify(() => !!board.rail.item, 900)
+            else
+                compare(board.rail.item, null)
+            compare(board.hall.y, revealedHallY)
+        }
+
+        function test_lateContinueUsesReservedGeometry_data() {
+            return [{ tag: "empty", rows: [] },
+                    { tag: "populated", rows: [{ id: "book-a" }] }]
+        }
+
+        function test_lateContinueUsesReservedGeometry(data) {
+            const board = makeContinueBoard()
+            const profile = createTemporaryObject(continueProfile, root)
+            board.rail.progressOwner = profile
+            tryCompare(board.rail, "layoutReady", true, 1100)
+            tryCompare(board.hall, "y", 356)
+            board.rail.revealed = true
+            profile.homeContinueRows = data.rows
+            profile.homeContinueReady = true
+            if (data.rows.length)
+                tryVerify(() => !!board.rail.item, 900)
+            else
+                compare(board.rail.item, null)
+            compare(board.hall.y, 356)
+        }
+
+        function test_continueWaitsForForegroundAndReservesOnALateHomeEntry() {
+            const board = makeContinueBoard()
+            const profile = createTemporaryObject(continueProfile, root)
+            board.rail.foreground = false
+            board.rail.revealed = true
+            board.rail.progressOwner = profile
+            compare(profile.requests, 0)
+            board.rail.foreground = true
+            compare(profile.requests, 1)
+            tryCompare(board.hall, "y", 356)
+            profile.homeContinueReady = true
+            compare(board.hall.y, 356)
+
+            board.rail.foreground = false
+            board.rail.foreground = true
+            tryCompare(board.hall, "y", 132)
+        }
+
+        function test_continueOwnerChangeClearsThePreviousRail() {
+            const board = makeContinueBoard()
+            const populated = createTemporaryObject(continueProfile, root,
+                { homeContinueReady: true, homeContinueRows: [{ id: "previous-profile" }] })
+            const empty = createTemporaryObject(continueProfile, root, { homeContinueReady: true })
+            board.rail.progressOwner = populated
+            board.rail.revealed = true
+            tryVerify(() => !!board.rail.item, 900)
+            board.rail.progressOwner = empty
+            compare(board.rail.rows.length, 0)
+            tryCompare(board.rail, "item", null)
+            tryCompare(board.hall, "y", 132)
         }
 
         function test_readinessIsRecheckedAndFinishIsEmittedOnce() {
