@@ -102,14 +102,14 @@ Item {
         }
     }
     readonly property real contentLeft: rowIndex.contentLeft
-    property Item portraitIndexHeaderHost: null
     readonly property bool tabsDocked: {
         page.contentY
         page.contentHeight
         lensRail.y
         return lensRail.mapToItem(home, 0, 0).y < 96 && page.contentY > 0
     }
-    readonly property real contentTopInset: tabsDocked ? 166 : 108
+    readonly property real dockTopInset: rowIndex.portraitIndexAvailable ? lensDock.y + lensDock.height : 166
+    readonly property real contentTopInset: tabsDocked ? dockTopInset : 108
     property var lensPositions: ({})
     property var pendingLensPosition: null
     property var pendingNavigationPosition: null
@@ -248,7 +248,7 @@ Item {
         if (!target) return
         var top = target.mapToItem(page.contentItem, 0, 0).y
         // Rows below the tabs park below the compact dock; the hero/apps keep the mast clear.
-        animateContentY(top - (top >= lensRail.y + lensRail.height ? 166 : 108))
+        animateContentY(top - (top >= lensRail.y + lensRail.height ? home.dockTopInset : 108))
     }
     function leaveTabs(event) {
         if (event.key === Qt.Key_Up) {
@@ -649,12 +649,13 @@ Item {
             Item {
                 id: lensRail
                 width: homeColumn.width
-                height: 58
+                height: indexTabLine.width > 0 ? lensTabs.stripHeight + 50 : 58
                 Keys.onPressed: (event) => home.leaveTabs(event)
                 Colosseum.WorldTabBar {
                     id: lensTabs
                     objectName: "feriaTabBar"
                     width: parent.width
+                    indexSpace: indexTabLine.width > 0 ? 50 : 0
                     backdrop: controller.backdrop
                     track: page.contentY
                     opacity: home.tabsDocked ? 0 : 1
@@ -818,7 +819,9 @@ Item {
         x: m
         z: 36
         pageFlick: page
-        portraitHeaderHost: home.portraitIndexHeaderHost
+        portraitHeaderHost: indexTabLine
+        portraitSection: qsTr("Portico")
+        topAction: function() { home.cancelRestoration(); pageGlide.toTop() }
         enabled: !rowIndex.portraitMode || controller.viewState === "home"
         backdrop: controller.backdrop
         worldName: "Feria"
@@ -829,11 +832,20 @@ Item {
         currentOffset: home.contentTopInset
         onRowRequested: (target) => home.parkRow(target)
     }
+    Row {
+        id: indexTabLine
+        readonly property bool indexDocked: home.tabsDocked
+        readonly property real indexMaxWidth: lensTabs.width - 2 * m
+        parent: indexDocked ? lensDock : lensRail
+        x: indexDocked ? 0 : m
+        y: indexDocked ? (lensDock.height - height) / 2 : lensTabs.stripHeight + 10
+    }
     Colosseum.WorldTabBar {
         id: lensDock
         objectName: "feriaTabDock"
         tabPrefix: "feriaTabDock"
         compact: true
+        leadingSpace: indexTabLine.width > 0 ? 60 : 0
         x: page.x + m
         y: 100
         width: Math.max(0, page.width - 2 * m)

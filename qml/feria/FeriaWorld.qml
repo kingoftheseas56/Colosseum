@@ -1056,7 +1056,6 @@ Item {
                 anchors.fill: parent
                 controller: shell
                 visible: shell.viewState === "home" || shell.viewState === "apps"
-                portraitIndexHeaderHost: sharedTopbar.visible ? sharedTopbar.shelfIndexHeaderHost : null
             }
             PorticoDiscoveryTitleView {
                 id: titleView

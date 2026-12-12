@@ -65,6 +65,8 @@ Item {
         }
     }
 
+    Component { id: textMeasure; TextMetrics {} }
+
     TestCase {
         name: "HomeUniversesSection"
         when: windowShown
@@ -169,6 +171,29 @@ Item {
             fuzzyCompare(last.mapToItem(phone.flick, 0, last.height).y, phone.flick.height, 1)
             keyClick(Qt.Key_Return)
             compare(opened, last)
+        }
+
+        function test_portraitTabNamesAndSearchFitAt360() {
+            const phone = createTemporaryObject(portraitHost, host, { width: 360, narrowPortrait: true })
+            verify(phone)
+            const shelf = phone.shelf
+            for (const key of ["universes", "tributes"]) {
+                const pill = findChild(shelf, "homeUniversesTab_" + key)
+                verify(pill && !pill.iconsOnly)
+                const label = findChild(pill, "navigationPillLabel")
+                tryVerify(() => label.visible && label.text === pill.label && !label.truncated, 2000,
+                    `${key}: label visible ${label.visible}, width ${label.width}/${label.implicitWidth}, pill ${pill.width}`)
+            }
+            const search = findChild(shelf, "universesSearch")
+            const request = findChild(shelf, "requestUniverse")
+            verify(search && request)
+            compare(search.placeholderText, "Search universes")
+            const metrics = createTemporaryObject(textMeasure, host, { font: search.font, text: search.placeholderText })
+            tryVerify(() => search.width - search.leftPadding - search.rightPadding >= metrics.width)
+            tryVerify(() => search.mapToItem(shelf, search.width, 0).x <= shelf.width + 0.5, 2000,
+                `Search right edge ${search.mapToItem(shelf, search.width, 0).x}, shelf ${shelf.width}`)
+            tryVerify(() => request.mapToItem(shelf, request.width, 0).x <= shelf.width + 0.5, 2000,
+                `Request right edge ${request.mapToItem(shelf, request.width, 0).x}, shelf ${shelf.width}`)
         }
 
         function test_searchAndLedgerInvocationOrigins() {

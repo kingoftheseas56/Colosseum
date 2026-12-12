@@ -86,6 +86,7 @@ Column {
         flowHost: mangaTab
         backdrop: mangaTab.backdrop
         worldName: "Tankoban"
+        portraitSection: qsTr("Manga")
         automationPrefix: "tankobanRowIndex"
         rows: mangaTab.rowIndexRows
         onRowRequested: (target) => { if (mangaTab.parkRowHandler) mangaTab.parkRowHandler(target) }

@@ -26,6 +26,7 @@ TestCase {
             property bool oneShelf: false
             property bool shelfActive: true
             property Item requestedRow: null
+            property Item activePortraitRowIndex: null
             App.AdaptiveLayout {
                 id: metrics
                 androidHost: host.androidHost
@@ -162,7 +163,10 @@ TestCase {
         const header = host.world.pageFlickable.shelfIndexHeaderHost
         const trigger = findChild(header, "testShelfIndexPortraitToggle")
         verify(trigger && trigger.visible)
+        compare(trigger.height, 36)
+        compare(findChild(trigger, "testShelfIndexPortraitCurrentRow").text, "First shelf")
         if (!data.backOnly) {
+            compare(header.x, 0)
             compare(header.parent, host.world.tabBarSource)
             verify(header.y >= host.world.tabBarSource.stripHeight)
             verify(header.y + header.height <= host.world.tabBarSource.height)
@@ -181,8 +185,11 @@ TestCase {
         verify(host.world.pageFlickable.contentY > 0)
         if (!data.backOnly) {
             tryCompare(header, "parent", host.world.dockedTabBar)
-            verify(header.y >= host.world.dockedTabBar.stripHeight)
-            verify(header.y + header.height <= host.world.dockedTabBar.height)
+            compare(trigger.width, 52)
+            compare(trigger.height, 54)
+            const tray = findChild(host.world.dockedTabBar, "worldTabGlass")
+            verify(header.x + trigger.width < tray.x)
+            verify(header.y + header.height <= host.world.dockedTabBar.height + 0.5)
             compare(findChild(header, "testShelfIndexPortraitToggle"), trigger)
         }
         compare(shelves.width, shelves.parent.width)
@@ -208,6 +215,79 @@ TestCase {
         verify(trigger.parent !== header)
         compare(index.contentLeft, 0)
         compare(shelves.width, shelves.parent.width)
+    }
+
+    function test_drawer_groups_current_row_and_footer() {
+        const host = openHost("portrait", 360, 800)
+        const index = host.index
+        const targets = host.shelves.children
+        index.portraitSection = "Movies"
+        host.world.tabBarSource.tabModel = [
+            {key: "discover", label: "Discover"}, {key: "movies", label: "Movies"},
+            {key: "shows", label: "Shows"}, {key: "anime", label: "Anime"},
+            {key: "library", label: "Library"}
+        ]
+        index.rows = [
+            { key: "popular", title: "Popular", target: targets[0], group: "Cinemeta" },
+            { key: "top", title: "Top 10", target: targets[1] },
+            { key: "stream", title: "Netflix", target: targets[2], group: "Streaming Catalogs" }
+        ]
+        let customize = 0
+        let extensions = 0
+        index.customizeAction = () => ++customize
+        index.extensionsAction = () => ++extensions
+        const trigger = findChild(host.world.pageFlickable.shelfIndexHeaderHost, "testShelfIndexPortraitToggle")
+        mouseClick(trigger)
+        tryCompare(index, "portraitIndexOpen", true)
+        compare(host.activePortraitRowIndex, index)
+        const drawer = findChild(index, "testShelfIndexPortraitDrawer")
+        verify(drawer)
+        compare(drawer.width, 300)
+        compare(drawer.x, 12)
+        compare(findChild(drawer.contentItem, "testShelfIndexPortraitHeading").text, "Index · Movies")
+        const house = findChild(drawer.contentItem, "testShelfIndexRow_topAction")
+        const popular = findChild(drawer.contentItem, "testShelfIndexRow_popularAction")
+        const stream = findChild(drawer.contentItem, "testShelfIndexRow_streamAction")
+        const divider = findChild(drawer.contentItem, "testShelfIndexGroupDivider")
+        const cinemaHeading = findChild(drawer.contentItem, "testShelfIndexGroup_Cinemeta")
+        const streamingHeading = findChild(drawer.contentItem, "testShelfIndexGroup_Streaming_Catalogs")
+        verify(house && popular && stream && divider && cinemaHeading && streamingHeading)
+        const y = (item) => item.mapToItem(drawer.contentItem, 0, 0).y
+        tryVerify(() => y(house) < y(divider) && y(divider) < y(cinemaHeading) && y(cinemaHeading) < y(popular), 2000,
+            `house: ${y(house)}, divider: ${y(divider)}, heading: ${y(cinemaHeading)}, popular: ${y(popular)}`)
+        verify(y(popular) < y(streamingHeading) && y(streamingHeading) < y(stream))
+        compare(popular.height, 38)
+        verify(popular.active && !house.active)
+        const clickTile = (name) => {
+            const tile = findChild(drawer.contentItem, "testShelfIndex" + name + "Tile")
+            verify(tile && tile.visible)
+            tryVerify(() => tile.width > 0 && tile.height === 46)
+            const pos = tile.mapToItem(drawer.contentItem, tile.width / 2, tile.height / 2)
+            verify(pos.y > 0 && pos.y < drawer.contentItem.height, `${name} tile y=${pos.y}`)
+            mouseClick(tile)
+            tryCompare(index, "portraitIndexOpen", false)
+        }
+        clickTile("Customize")
+        compare(customize, 1)
+        mouseClick(trigger)
+        tryCompare(index, "portraitIndexOpen", true)
+        clickTile("Extensions")
+        compare(extensions, 1)
+        host.world.pageFlickable.contentY = 520
+        tryCompare(trigger, "docked", true)
+        const dock = host.world.dockedTabBar
+        const tray = findChild(dock, "worldTabGlass")
+        tryVerify(() => tray.x >= trigger.width + 7.5 && tray.x + tray.width <= dock.width + 0.5, 2000,
+            `index ${trigger.width}, tray ${tray.x}..${tray.x + tray.width}, dock ${dock.width}`)
+        mouseClick(trigger)
+        tryCompare(index, "portraitIndexOpen", true)
+        clickTile("Top")
+        tryCompare(host.world.pageFlickable, "contentY", 0)
+        mouseClick(trigger)
+        tryCompare(index, "portraitIndexOpen", true)
+        keyClick(Qt.Key_Back)
+        tryCompare(index, "portraitIndexOpen", false)
+        compare(host.activePortraitRowIndex, null)
     }
 
     function test_desktop_lanes_remain_data() {

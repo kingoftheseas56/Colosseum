@@ -30,6 +30,7 @@ TestCase {
                     id: universes
                     objectName: "homeUniversesTabs"
                     tabPrefix: "homeUniversesTab"
+                    portraitLabels: true
                     backdrop: null
                     height: implicitHeight
                     tabModel: [{ key: "universes", label: "Universes" },
@@ -110,7 +111,12 @@ TestCase {
         const home = host.universes
         const homeTray = findChild(home, "worldTabGlass")
         verify(homeTray && homeTray.width < home.width)
-        verifyTiles(home, homeTray, home.tabModel.map(tab => findChild(home, "homeUniversesTab_" + tab.key)), 18, 14)
+        for (const tab of home.tabModel) {
+            const pill = findChild(home, "homeUniversesTab_" + tab.key)
+            const label = findChild(pill, "navigationPillLabel")
+            verify(label && label.visible && label.text === tab.label)
+            tryCompare(findChild(pill, "navigationPillIcon"), "status", Image.Ready)
+        }
 
         const biblio = host.biblio
         const biblioTray = findChild(biblio, "worldTabGlass")

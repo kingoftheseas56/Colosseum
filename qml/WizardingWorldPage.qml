@@ -452,6 +452,7 @@ FocusScope {
     }
 
     function requestEscape() {
+        if (indexRail.dismissPortraitIndex()) return true
         if (picture >= 0 || openShelf || compactIndexOpen) {
             closeOverlay()
             return true
@@ -551,8 +552,8 @@ FocusScope {
             }
             KeyboardAction {
                 id: indexToggle
-                objectName: "wizardingIndexToggle"
-                visible: root.compact
+                objectName: indexRail.portraitMode ? "" : "wizardingIndexToggle"
+                visible: root.compact && !indexRail.portraitMode
                 width: 66
                 height: 44
                 accessibleName: qsTr("Open section index")
@@ -614,8 +615,11 @@ FocusScope {
         openWidth: root.compact ? Math.min(272, root.width * 0.86)
                                 : Math.min(210, Math.max(150, root.width * 0.15))
         z: 6
-        visible: (!root.compact || root.compactIndexOpen) && !root.openShelf && root.picture < 0
+        visible: (portraitMode || !root.compact || root.compactIndexOpen) && !root.openShelf && root.picture < 0
         pageFlick: page
+        portraitHeaderHost: portraitIndexLine
+        portraitTriggerName: "wizardingIndexToggle"
+        topAction: function() { sections.cancelJump(); page.cancelFlick(); page.contentY = page.originY }
         backdrop: root.backdrop
         collapsed: false
         Binding on collapsed {
@@ -661,11 +665,11 @@ FocusScope {
             z: -1
             radius: 12
             color: "#262832"
-            visible: root.compact
+            visible: root.compact && !indexRail.portraitMode
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
         }
         UniverseChromeAction {
-            visible: root.compact
+            visible: root.compact && !indexRail.portraitMode
             anchors.right: parent.right
             anchors.rightMargin: 15
             y: 23
@@ -725,9 +729,15 @@ FocusScope {
             onPressedChanged: if (pressed) sections.cancelJump()
         }
 
+        Row {
+            id: portraitIndexLine
+            y: 83
+            readonly property real indexMaxWidth: page.width - root.rightGutter
+        }
         Item {
             id: sections
-            y: root.compact ? 83 : 104
+            y: indexRail.portraitMode ? 83 + (portraitIndexLine.height > 0 ? portraitIndexLine.height + 12 : 0)
+                : root.compact ? 83 : 104
             width: Math.max(0, page.width - root.rightGutter)
             readonly property real spacing: root.compact ? 48 : 62
             readonly property real sectionEstimate: Math.max(360, page.height * 0.7)

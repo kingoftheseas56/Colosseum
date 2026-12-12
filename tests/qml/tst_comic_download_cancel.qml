@@ -17,7 +17,10 @@ TestCase {
         width: 1185
         height: 792
         property bool androidHost: true
+        property bool narrowPortrait: false
     }
+    // Match Main.qml: standalone offscreen runs have not registered the display font.
+    FontLoader { id: displayFont; source: "../../assets/fonts/Fraunces-Regular.ttf" }
     App.Theme { id: theme }
     QtObject {
         id: api
@@ -47,6 +50,7 @@ TestCase {
     }
 
     function init() {
+        host.narrowPortrait = false
         api.state = "downloading"; api.cancels = 0; api.cancelledId = ""
     }
 
@@ -96,6 +100,41 @@ TestCase {
         compare(edition.dlState, "none")
         verify(!cancel.visible)
         verify(edition.canAlternate)
+    }
+
+    function test_portrait_edition_lays_out_title_year_then_actions_without_art() {
+        tryCompare(displayFont, "status", FontLoader.Ready)
+        host.narrowPortrait = true
+        api.state = "none"
+        const ledger = makeLedger(328)
+        ledger.comicsApi = api
+        ledger.seriesTitle = "Invincible"
+        ledger.dbSeries = {title: "Invincible", editions: [{
+            locg_comic_id: "invincible", title: "Invincible Compendium: The Complete Collection",
+            format: "Compendium", published: "[October] 2011", available: true,
+            getcomics_post: "fixture", sources: []
+        }]}
+        const row = byName(ledger, "comicDbEdition_invincible")
+        verify(row)
+        const title = byName(row, row.objectName + "Title")
+        const meta = byName(row, row.objectName + "Metadata")
+        const search = byName(row, row.objectName + "Search")
+        const download = byName(row, "comicDbEditionState_invincible")
+        verify(!byName(row, row.objectName + "Cover").visible)
+        verify(title.width > 300, "No cover means nearly the full row is available to the title")
+        tryCompare(title, "lineCount", 2)
+        verify(!title.truncated, "The full edition title fits at the app's font metrics")
+        compare(meta.text, "2011")
+        verify(meta.y >= title.y + title.height, "The year sits below the title")
+        verify(search.y >= meta.mapToItem(row, 0, meta.height).y, "The actions sit below the year")
+        compare(search.y, download.y)
+        compare(search.height, download.height)
+        verify(search.x + search.width < download.x)
+        verify(download.x + download.width <= row.width)
+        let requested = null
+        ledger.alternateSourcesRequested.connect((edition, id) => { requested = id })
+        mouseClick(search)
+        compare(requested, "invincible")
     }
 
     function test_completed_edition_keeps_read_action() {

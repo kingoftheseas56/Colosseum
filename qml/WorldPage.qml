@@ -307,6 +307,7 @@ Item {
         id: page
         readonly property Item shelfIndexHeaderHost: world.tabsHostIndex ? shelfIndexBelowTabs
             : topbar.shelfIndexHeaderHost
+        function scrollIndexToTop() { pageGlide.toTop() }
         // Automation identity (Lanista): the production world board is the one vertical
         // scroll owner. World-qualified naming keeps Theatre/Biblio/Tankoban journeys
         // addressable without introducing a second scroller or a presentation shell.
@@ -385,8 +386,8 @@ Item {
     readonly property Item dockedTabBar: tabDock
     readonly property bool tabsHostIndex: narrowPortrait && !topBarBackOnly
         && tabBarSource !== null && tabBarSource.indexSpace !== undefined
-    readonly property real indexSpace: tabsHostIndex && shelfIndexBelowTabs.height > 0
-        ? shelfIndexBelowTabs.height + 4 : 0
+    // Keep the inline reservation stable while the single trigger moves into the dock.
+    readonly property real indexSpace: tabsHostIndex && shelfIndexBelowTabs.width > 0 ? 50 : 0
     property string dockObjectName: medium.length > 0 ? medium.toLowerCase() + "TabDock" : "worldTabDock"
     property string dockTabPrefix: medium.length > 0 ? medium.toLowerCase() + "TabDock" : "worldTabDock"
     // Where the content column starts inside the board when a page puts a rail beside it (the
@@ -418,8 +419,10 @@ Item {
         id: shelfIndexBelowTabs
         objectName: "worldShelfIndexBelowTabs"
         parent: world.tabsHostIndex ? (world.tabsDocked ? tabDock : world.tabBarSource) : world
-        anchors.right: parent.right
-        y: world.tabsHostIndex ? parent.stripHeight + 4 : 0
+        readonly property bool indexDocked: world.tabsDocked
+        readonly property real indexMaxWidth: parent.width
+        anchors.left: parent.left
+        y: !world.tabsHostIndex ? 0 : indexDocked ? (tabDock.height - height) / 2 : parent.stripHeight + 10
         visible: world.tabsHostIndex
     }
 
@@ -428,7 +431,8 @@ Item {
         objectName: world.dockObjectName
         tabPrefix: world.dockTabPrefix
         compact: true
-        indexSpace: world.indexSpace
+        // Reserve the dock geometry before the jump crosses the pin line.
+        leadingSpace: world.indexSpace > 0 ? 60 : 0
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: world.narrowPortrait ? world.outerPageMargin
             : world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation

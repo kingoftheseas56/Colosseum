@@ -977,8 +977,9 @@ Item {
                                     width: parent.width
                                     readonly property real captionInset: grp.modelData.single ? 16 : 34
                                     height: root.narrowPortrait
-                                        ? Math.max(76, (actsRow.height > 0 ? actsRow.y + actsRow.height : metadataBottom) + 12)
+                                        ? (actsRow.height > 0 ? actsRow.y + actsRow.height : actionTop) + 8
                                         : 76
+                                    readonly property real actionTop: metadataBottom + (progressTrack.visible ? 10 + progressTrack.height : 2)
                                     readonly property real metadataBottom: numsT.visible ? numsT.y + numsT.height
                                         : groupCaption.y + groupCaption.height
 
@@ -1049,7 +1050,8 @@ Item {
                                                         return wn + " · unpacking";
                                                     if (r0.state === "done")
                                                         return wn + " · landed";
-                                                    var d = r0.detail || "";
+                                                    // The measured byte count lives on the status line in portrait.
+                                                    var d = root.narrowPortrait && grp.modelData.total > 0 ? "" : (r0.detail || "");
                                                     var base = d.length ? (wn + " · " + d) : wn;
                                                     // honest cooldown: a soft-blocked source parked
                                                     // this job's page download; show the live resume
@@ -1103,6 +1105,23 @@ Item {
                                         }
                                         color: theme.inkDim; font.family: theme.ui; font.pixelSize: 12
                                     }
+                                    Rectangle {
+                                        id: progressTrack
+                                        objectName: "downloadsArrivingProgress"
+                                        visible: root.narrowPortrait && grp.modelData.liveCount > 0 && grp.modelData.hasKnownTotal
+                                        x: groupHeader.captionInset
+                                        y: groupHeader.metadataBottom + 8
+                                        width: Math.max(0, parent.width - x - 16)
+                                        height: 3
+                                        radius: height / 2
+                                        color: theme.glassHi
+                                        Rectangle {
+                                            width: parent.width * grp.modelData.ratio
+                                            height: parent.height
+                                            radius: parent.radius
+                                            color: theme.gold
+                                        }
+                                    }
                                     Flow {
                                         id: actsRow
                                         anchors.left: root.narrowPortrait ? parent.left : undefined
@@ -1110,12 +1129,14 @@ Item {
                                         anchors.right: parent.right
                                         anchors.rightMargin: root.narrowPortrait ? 16 : 26
                                         anchors.verticalCenter: root.narrowPortrait ? undefined : parent.verticalCenter
-                                        y: root.narrowPortrait ? groupHeader.metadataBottom + 6 : 0
+                                        y: root.narrowPortrait ? groupHeader.actionTop : 0
                                         spacing: root.narrowPortrait ? 12 : 20
                                         Text {
                                             // Android touch host: glyph unchanged, hit host >= 48 (desktop: implicit size).
                                             width: Math.max(implicitWidth, root.actionTargetSize); height: Math.max(implicitHeight, root.actionTargetSize)
-                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: root.narrowPortrait ? Text.AlignTop : Text.AlignVCenter
+                                            topPadding: root.narrowPortrait ? 4 : 0
                                             // Lanista-only observation seams; behavior and click routing unchanged.
                                             objectName: (grp.modelData.single ? "downloadsPlayArriving_" : "downloadsPlayArrivingGroup_") + String(grp.modelData.rows[0].id || "")
                                             readonly property bool diskFirstReady:
@@ -1135,7 +1156,9 @@ Item {
                                         Text {
                                             // Android touch host: glyph unchanged, hit host >= 48 (desktop: implicit size).
                                             width: Math.max(implicitWidth, root.actionTargetSize); height: Math.max(implicitHeight, root.actionTargetSize)
-                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: root.narrowPortrait ? Text.AlignTop : Text.AlignVCenter
+                                            topPadding: root.narrowPortrait ? 4 : 0
                                             visible: grp.modelData.single
                                                      && grp.modelData.rows[0].canRetry === true
                                             text: "Retry"
@@ -1148,7 +1171,9 @@ Item {
                                         Text {
                                             // Android touch host: glyph unchanged, hit host >= 48 (desktop: implicit size).
                                             width: Math.max(implicitWidth, root.actionTargetSize); height: Math.max(implicitHeight, root.actionTargetSize)
-                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: root.narrowPortrait ? Text.AlignTop : Text.AlignVCenter
+                                            topPadding: root.narrowPortrait ? 4 : 0
                                             id: hPauseT
                                             readonly property bool anyRunning: {
                                                 var rows = grp.modelData.rows;
@@ -1185,7 +1210,9 @@ Item {
                                         Text {
                                             // Android touch host: glyph unchanged, hit host >= 48 (desktop: implicit size).
                                             width: Math.max(implicitWidth, root.actionTargetSize); height: Math.max(implicitHeight, root.actionTargetSize)
-                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: root.narrowPortrait ? Text.AlignTop : Text.AlignVCenter
+                                            topPadding: root.narrowPortrait ? 4 : 0
                                             visible: grp.modelData.single
                                                      && grp.modelData.rows[0].state === "failed"
                                                      && grp.modelData.rows[0].canRetry !== true
@@ -1200,13 +1227,15 @@ Item {
                                         Text {
                                             // Android touch host: glyph unchanged, hit host >= 48 (desktop: implicit size).
                                             width: Math.max(implicitWidth, root.actionTargetSize); height: Math.max(implicitHeight, root.actionTargetSize)
-                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                            horizontalAlignment: Text.AlignHCenter
                                             readonly property bool anyCancelable: {
                                                 var rows = grp.modelData.rows;
                                                 for (var i = 0; i < rows.length; i++)
                                                     if (rows[i].canCancel === true) return true;
                                                 return false;
                                             }
+                                            verticalAlignment: root.narrowPortrait ? Text.AlignTop : Text.AlignVCenter
+                                            topPadding: root.narrowPortrait ? 4 : 0
                                             visible: anyCancelable
                                                      || (grp.modelData.single
                                                          && grp.modelData.rows[0].canDismiss === true)
@@ -1256,7 +1285,7 @@ Item {
                                         anchors.left: parent.left; anchors.bottom: parent.bottom
                                         width: parent.width * grp.modelData.ratio
                                         height: 3; color: theme.gold
-                                        visible: grp.modelData.liveCount > 0 && grp.modelData.hasKnownTotal
+                                        visible: !root.narrowPortrait && grp.modelData.liveCount > 0 && grp.modelData.hasKnownTotal
                                     }
                                 }
 

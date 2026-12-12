@@ -1566,6 +1566,7 @@ Window {
         identityCeremonyDialog.close()
     }
     readonly property var shellInputMethod: Qt.inputMethod
+    property Item activePortraitRowIndex: null
     function handleEscape() {
         var keyboard = win.shellInputMethod
         if (win.androidHost && !win.phonePreviewActive && keyboard.visible) {
@@ -1576,6 +1577,7 @@ Window {
             essentialInstallDialog.close()
             return
         }
+        if (win.activePortraitRowIndex?.dismissPortraitIndex()) return
         win.cancelCatalogueRoute();
         var action = ShellBackPolicy.actionFor(win.shellEscapeState())
         if (["continueSeeAll", "world", "homeTop"].includes(action) && win.cancelPendingVinylContinueOpen())

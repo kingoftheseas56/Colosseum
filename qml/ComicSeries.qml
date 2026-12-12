@@ -477,10 +477,12 @@ Item {
 
     ChromeScrim { z: 16 }
 
+    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
+    readonly property real detailMargin: narrowPortrait ? 16 : theme.margin
     // ---- ‹ Back ----
     BackAction {
         id: backBtn
-        x: theme.margin; y: 28; z: 20
+        x: page.detailMargin; y: 28; z: 20
         onTriggered: { page._invalidateReadIntent(); page.backRequested() }
     }
 
@@ -554,6 +556,7 @@ Item {
     Flickable {
         id: flick
         anchors.fill: parent
+        anchors.topMargin: page.narrowPortrait ? backBtn.y + backBtn.height + 12 : 0
         contentWidth: width
         contentHeight: pageCol.height + page.contentBottomInset
         clip: true
@@ -571,7 +574,7 @@ Item {
             // ── BANNER HERO — iTunes series art washed into the page ──
             Item {
                 width: parent.width
-                height: 320
+                height: page.narrowPortrait ? heroRow.height + heroActions.height + 36 : 320
 
                 Image {
                     anchors.fill: parent
@@ -591,13 +594,20 @@ Item {
                 }
 
                 Row {
-                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                    anchors.leftMargin: theme.margin; anchors.rightMargin: theme.margin; anchors.bottomMargin: 28
-                    spacing: 26
+                    id: heroRow
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.top: page.narrowPortrait ? parent.top : undefined
+                    anchors.topMargin: 12
+                    anchors.bottom: page.narrowPortrait ? undefined : parent.bottom
+                    anchors.leftMargin: page.detailMargin; anchors.rightMargin: page.detailMargin; anchors.bottomMargin: 28
+                    spacing: page.narrowPortrait ? 14 : 26
 
                     // the series poster as a real cover, not just a wash
                     Rectangle {
-                        width: 128; height: 190; visible: page.poster.length > 0
+                        id: seriesCover
+                        width: page.narrowPortrait ? 88 : 128
+                        height: page.narrowPortrait ? 132 : 190
+                        visible: page.poster.length > 0
                         color: "#1a1c24"; border.width: 1; border.color: Qt.rgba(1,1,1,0.14)
                         anchors.bottom: parent.bottom
                         Image {
@@ -608,17 +618,21 @@ Item {
                         }
                     }
                     Column {
+                        id: heroCaption
                         spacing: 12
-                        anchors.bottom: parent.bottom
+                        anchors.bottom: page.narrowPortrait ? undefined : parent.bottom
+                        width: page.narrowPortrait ? heroRow.width - (seriesCover.visible ? seriesCover.width + heroRow.spacing : 0) : implicitWidth
                         Text {
                             text: "Western Comics · Tankoban"
+                            width: page.narrowPortrait ? parent.width : implicitWidth
+                            wrapMode: page.narrowPortrait ? Text.Wrap : Text.NoWrap
                             color: theme.gold; font.family: theme.ui; font.pixelSize: 11
                             font.letterSpacing: 3; font.capitalization: Font.AllUppercase
                         }
                         Text {
-                            width: flick.width - 2 * theme.margin - 180
+                            width: page.narrowPortrait ? parent.width : flick.width - 2 * theme.margin - 180
                             text: page.seriesTitle
-                            color: theme.ink; font.family: theme.display; font.pixelSize: 54
+                            color: theme.ink; font.family: theme.display; font.pixelSize: page.narrowPortrait ? 30 : 54
                             font.weight: Font.DemiBold
                             wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
@@ -626,7 +640,19 @@ Item {
                         // INLINE metadata — bright count + dim medium (the transparent-tablet law)
                         // Count and word share a baseline and a normal word space; only the
                         // separators between facts get the wider gap.
+                        Text {
+                            visible: page.narrowPortrait
+                            width: parent.width
+                            text: page.releases.length + (page.releases.length === 1 ? " release" : " releases")
+                                + (page.totalReleases > page.releases.length ? " of " + page.totalReleases : "")
+                                + (page.collections.length > 0 ? " · " + page.collections.length
+                                   + (page.collections.length === 1 ? " collected edition" : " collected editions") : "")
+                                + " · GetComics"
+                            wrapMode: Text.Wrap
+                            color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
+                        }
                         Row {
+                            visible: !page.narrowPortrait
                             spacing: 11
                             Row {
                                 spacing: 5
@@ -653,16 +679,26 @@ Item {
                         }
 
                         LibraryButton {
+                            parent: page.narrowPortrait ? heroActions : heroCaption
                             world: "tankoban"
                             entry: page.collectionEntry()
                         }
                         CollectionsUi.AddToCollectionsButton {
+                            parent: page.narrowPortrait ? heroActions : heroCaption
                             objectName: "comicAddToCollections"
                             reference: CollectionsReferences.comic(page)
                         }
                         // No Ratings & Reviews action here: comics are outside the
                         // admitted route (Arc 49 Slice 1 identity exclusion).
                     }
+                }
+                Flow {
+                    id: heroActions
+                    visible: page.narrowPortrait
+                    x: heroRow.x
+                    y: heroRow.y + heroRow.height + 12
+                    width: heroRow.width
+                    spacing: 8
                 }
             }
 

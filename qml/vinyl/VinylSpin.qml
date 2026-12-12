@@ -18,7 +18,10 @@ Item {
     readonly property real songInsetY: 10
     property int page:0
     readonly property var items: view==="albums" ? albums : view==="artists" ? artists : songs
-    readonly property int columns: 3
+    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
+    readonly property bool albumGrid: narrowPortrait && view === "albums"
+    readonly property bool portraitSongs: narrowPortrait && view === "songs"
+    readonly property int columns: !narrowPortrait || view === "artists" ? 3 : albumGrid ? 2 : 1
     readonly property int pageSize: 12
     readonly property int pageCount: Math.ceil((items ? items.length : 0)/pageSize)
     readonly property var pageItems: items ? items.slice(page*pageSize,(page+1)*pageSize) : []
@@ -97,14 +100,14 @@ Item {
     }
     Item {
         id:header
-        width:parent.width; height:38
-        Text { id:spinTitle; anchors.verticalCenter:parent.verticalCenter; text:qsTr("The Spin"); textFormat:Text.PlainText; color:theme.ink; font.family:theme.display; font.pixelSize:24 }
-        Rectangle { x:switcher.x-4; y:0; width:switcher.width+8; height:switcher.height+8; radius:12; color:Qt.rgba(1,1,1,0.045); border.width:1; border.color:"#1affffff" }
+        width:parent.width; height:root.narrowPortrait ? 74 : 38
+        Text { id:spinTitle; y:root.narrowPortrait ? (38-height)/2 : (parent.height-height)/2; text:qsTr("The Spin"); textFormat:Text.PlainText; color:theme.ink; font.family:theme.display; font.pixelSize:24 }
+        Rectangle { x:switcher.x-4; y:switcher.y-4; width:switcher.width+8; height:switcher.height+8; radius:12; color:Qt.rgba(1,1,1,0.045); border.width:1; border.color:Qt.rgba(1,1,1,26/255) }
         Row {
             id:switcher
             objectName:"vinylSpinSwitch"
             readonly property string view:root.view
-            x:spinTitle.width+22; y:4
+            x:root.narrowPortrait ? 4 : spinTitle.width+22; y:root.narrowPortrait ? 42 : 4
             spacing:6
             Repeater {
                 model:[{key:"songs",label:qsTr("Songs")},{key:"albums",label:qsTr("Albums")},{key:"artists",label:qsTr("Artists")}]
@@ -118,7 +121,7 @@ Item {
             }
         }
         Row {
-            anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter; spacing:6
+            anchors.right:parent.right; y:root.narrowPortrait ? 4 : (parent.height-height)/2; spacing:6
             PageArrow { objectName:"vinylSpinPrevious"; glyph:"\u2039"; accessibleName:qsTr("Previous"); enabled:root.canGoBack; onTriggered:root.step(-1) }
             PageArrow { objectName:"vinylSpinNext"; glyph:"\u203a"; accessibleName:qsTr("Next"); enabled:root.canGoNext; onTriggered:root.step(1) }
         }
@@ -162,7 +165,7 @@ Item {
                 onModelDataChanged: if (item && item.dismissContextMenu) item.dismissContextMenu()
                 required property int index
                 readonly property int itemIndex:root.firstIndex+index
-                width: Math.max(0, (root.width - 2 * root.songInsetX - 2 * grid.columnSpacing) / 3)
+                width: Math.max(0, (root.width - 2 * root.songInsetX - (root.columns - 1) * grid.columnSpacing) / root.columns)
                 height:item ? item.implicitHeight : 0
                 sourceComponent:songRow
                 Component {
@@ -173,13 +176,15 @@ Item {
                         readonly property var item: entry.modelData
                         readonly property string presentationKind: root.view
                         readonly property string captionTitle: String(item.title || "")
-                        readonly property string captionDetail: root.lineDetail(item)
+                        readonly property string captionDetail: root.narrowPortrait && root.view !== "artists"
+                            ? Presentation.artist(item) || Presentation.names(item.artists) : root.lineDetail(item)
                         readonly property bool markedUnavailable: root.view !== "songs" && !!root.worldData
                             && !!root.worldData.session && !!root.worldData.session.unavailableCatalogueIds
                             && root.worldData.session.unavailableCatalogueIds[String((item.catalogueItem || item).id || "")] === true
                         readonly property string secondaryLabel: root.view === "artists" ? qsTr("Artist radio")
                             : item.resumeTrack > 0 ? qsTr("Resume album") : qsTr("Play album")
-                        implicitHeight:70; showFocusFrame:false // Hemanth 2026-11-28: "the songs in the spin are small"
+                        implicitHeight:root.albumGrid ? cover.height + 64 : 70
+                        showFocusFrame:false // Hemanth 2026-11-28: "the songs in the spin are small"
                         enabled:item.available!==false && item.unavailable!==true && !markedUnavailable
                         accessibleName:root.view === "songs" ? item.title
                             : captionTitle + (captionDetail ? ". " + captionDetail : "")
@@ -215,10 +220,25 @@ Item {
                                 border.color: theme.gold
                             }
                         }
-                        RoundedPosterImage { objectName: song.objectName + "_cover"; x:5; y:5; width:60; height:60; radius:root.view === "artists" ? width/2 : 8; sources:[root.artwork(entry.modelData.cover)] }
+                        RoundedPosterImage {
+                            id: cover
+                            objectName: song.objectName + "_cover"
+                            x: root.albumGrid ? 0 : 5
+                            y: root.albumGrid ? 0 : (parent.height - height) / 2
+                            width: root.albumGrid ? parent.width : root.portraitSongs ? 56 : 60
+                            height: width
+                            radius: root.view === "artists" ? width / 2 : 8
+                            sources: [root.artwork(entry.modelData.cover)]
+                        }
                         Column {
-                            x:78; y:(parent.height-height)/2; width:Math.max(0,parent.width-x-10); spacing:5
-                            Text { objectName: song.objectName + "_captionTitle"; width:parent.width; text:entry.modelData.title; textFormat:Text.PlainText; color:theme.ink; font.family:theme.ui; font.pixelSize:16; font.weight:Font.Bold; elide:Text.ElideRight }
+                            x: root.albumGrid ? 0 : root.portraitSongs ? cover.x + cover.width + 10 : 78
+                            y:root.albumGrid ? cover.height + 6 : (parent.height-height)/2
+                            width: Math.max(0, parent.width - x - (root.albumGrid ? 0 : root.portraitSongs ? cover.x : 10))
+                            spacing: 5
+                            Text { objectName: song.objectName + "_captionTitle"; width:parent.width; text:entry.modelData.title; textFormat:Text.PlainText; color:theme.ink; font.family:theme.ui; font.pixelSize:16; font.weight:Font.Bold; elide:Text.ElideRight
+                                wrapMode: root.narrowPortrait && root.view !== "artists" ? Text.Wrap : Text.NoWrap
+                                maximumLineCount: root.narrowPortrait && root.view !== "artists" ? 2 : 1
+                            }
                             Text { objectName: song.objectName + "_captionDetail"; width:parent.width; text:song.captionDetail; visible:root.view === "songs" || text.length > 0; textFormat:Text.PlainText; color:theme.inkDimmer; font.family:theme.ui; font.pixelSize:13; elide:Text.ElideRight }
                         }
                         Loader {

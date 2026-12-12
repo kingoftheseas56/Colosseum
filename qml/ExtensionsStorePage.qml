@@ -711,7 +711,8 @@ Item {
                 Row {
                     id: indexActions
                     objectName: "extensionsSectionIndexActions"
-                    anchors.right: parent.right
+                    readonly property real indexMaxWidth: parent.width
+                    anchors.left: parent.left
                 }
             }
 

@@ -32,6 +32,7 @@ Item {
     property string seriesTitle: ""
     property string gcTag: ""                    // download namespace: "gc:<tag>"
     property real   contentWidth: width
+    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
     property var libraryEntry: null   // Collection snapshot passed by the host page (+ Library / download-collect)
 
     signal readRequested(string chId, string label)
@@ -130,11 +131,15 @@ Item {
         // ================= HERO =================
         Row {
             width: parent.width
-            spacing: 26
-            bottomPadding: 26
+            spacing: ledger.narrowPortrait ? 14 : 26
+            bottomPadding: ledger.narrowPortrait ? 12 : 26
 
             Rectangle {                                   // series cover
-                width: 158; height: 236; radius: 9
+                id: heroCover
+                visible: !ledger.narrowPortrait || !!dbSeries?.cover
+                width: ledger.narrowPortrait ? 88 : 158
+                height: ledger.narrowPortrait ? 132 : 236
+                radius: 9
                 color: "#15171f"; border.width: 1; border.color: theme.edge; clip: true
                 Image {
                     anchors.fill: parent; anchors.margins: 1
@@ -144,13 +149,14 @@ Item {
                 }
             }
             Column {
-                width: parent.width - 158 - 26
-                anchors.verticalCenter: parent.verticalCenter
+                id: heroCaption
+                width: parent.width - (!ledger.narrowPortrait || heroCover.visible ? heroCover.width + parent.spacing : 0)
+                anchors.verticalCenter: ledger.narrowPortrait ? undefined : parent.verticalCenter
                 spacing: 8
                 Text { text: "Comics"; color: theme.gold; font.family: theme.ui; font.pixelSize: 11
                     font.letterSpacing: 3.4; font.capitalization: Font.AllUppercase }
                 Text { width: parent.width; text: seriesTitle
-                    color: theme.ink; font.family: theme.display; font.pixelSize: 50; font.weight: Font.DemiBold
+                    color: theme.ink; font.family: theme.display; font.pixelSize: ledger.narrowPortrait ? 30 : 50; font.weight: Font.DemiBold
                     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
                 Text { visible: heroCreators.length > 0; width: parent.width; text: "by " + heroCreators
                     color: theme.inkDim; font.family: theme.ui; font.pixelSize: 14
@@ -165,6 +171,8 @@ Item {
                         if (coverageLabel().length) b.push(coverageLabel())
                         return b.join("   ·   ")
                     }
+                    width: ledger.narrowPortrait ? parent.width : implicitWidth
+                    wrapMode: ledger.narrowPortrait ? Text.Wrap : Text.NoWrap
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 14
                 }
                 Text { visible: heroSynopsis.length > 0; width: Math.min(parent.width, 620)
@@ -172,15 +180,24 @@ Item {
                     wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
                     lineHeight: 1.35; topPadding: 5 }
                 LibraryButton {
+                    parent: ledger.narrowPortrait ? heroActions : heroCaption
                     world: "tankoban"
                     visible: !!ledger.libraryEntry
                     entry: ledger.libraryEntry
                 }
                 CollectionsUi.AddToCollectionsButton {
+                    parent: ledger.narrowPortrait ? heroActions : heroCaption
                     objectName: "comicAddToCollections"
                     reference: CollectionsReferences.locg(ledger.libraryEntry)
                 }
             }
+        }
+        Flow {
+            id: heroActions
+            visible: ledger.narrowPortrait
+            width: parent.width
+            bottomPadding: 16
+            spacing: 8
         }
         Rectangle { width: parent.width; height: 1; color: theme.edge }
         SourceExtensionPrompt {
@@ -220,7 +237,12 @@ Item {
                         objectName: "comicDbEdition_" + ed.chId
                         required property var modelData
                         width: col.width
-                        height: 192 + sourceRail.implicitHeight
+                        height: ledger.narrowPortrait ? (sourceRail.visible ? sourceRail.y + sourceRail.height
+                            : rowBottom) + 12 : 192 + sourceRail.implicitHeight
+                        readonly property real rowBottom: Math.max(edCover.visible ? edCover.y + edCover.height : 0,
+                            actionTop + (ed.inFlight || ed.canAcquire || ed.canAlternate ? 48 : 0))
+                        readonly property real actionTop: edCaption.y + edCaption.height + 8
+                        readonly property real captionX: edCover.visible ? edCover.x + edCover.width + 12 : 4
 
                         property string chId: String(ed.modelData.locg_comic_id || ed.modelData.slug || "")
                         property var sourceRows: ed.modelData.sources || []
@@ -302,12 +324,16 @@ Item {
                             id: edCover
                             anchors.left: parent.left; anchors.leftMargin: 4
                             anchors.top: parent.top; anchors.topMargin: 18
-                            width: 104; height: 156; radius: 7
+                            objectName: ed.objectName + "Cover"
+                            visible: !ledger.narrowPortrait || editionArt.status === Image.Ready
+                            width: ledger.narrowPortrait ? 64 : 104
+                            height: ledger.narrowPortrait ? 96 : 156
+                            radius: 7
                             color: "#15171f"
                             border.width: 1
                             border.color: ed.dlState === "done" ? Qt.rgba(0.94,0.77,0.29,0.5) : theme.edge
                             clip: true
-                            Image { anchors.fill: parent; anchors.margins: 1
+                            Image { id: editionArt; anchors.fill: parent; anchors.margins: 1
                                 // cover ladder (Hemanth 2026-07-17): baked cover first, else PRH's
                                 // keyless ISBN cover CDN (images.penguinrandomhouse.com/cover/<isbn>,
                                 // IPv4-only — no dead-IPv6 stall) carries art for most ISBN'd
@@ -327,20 +353,34 @@ Item {
                         }
 
                         Column {                             // title · spec · blurb
-                            anchors.left: edCover.right; anchors.leftMargin: 20
-                            anchors.right: ed.canAlternate ? altBtn.left : edState.left; anchors.rightMargin: 16
-                            anchors.verticalCenter: edCover.verticalCenter
+                            id: edCaption
+                            anchors.left: ledger.narrowPortrait ? parent.left : edCover.right
+                            anchors.leftMargin: ledger.narrowPortrait ? ed.captionX : 20
+                            anchors.right: ledger.narrowPortrait ? parent.right : ed.canAlternate ? altBtn.left : edState.left
+                            anchors.rightMargin: ledger.narrowPortrait ? 8 : 16
+                            anchors.verticalCenter: ledger.narrowPortrait ? undefined : edCover.verticalCenter
+                            y: ledger.narrowPortrait ? 12 : 0
                             spacing: 7
-                            Text { width: parent.width; text: ledger.displayTitle(ed.modelData.display_title || ed.modelData.title)
+                            Text { objectName: ed.objectName + "Title"; width: parent.width; text: ledger.displayTitle(ed.modelData.display_title || ed.modelData.title)
                                 color: edMa.containsMouse && ed.canAcquire ? theme.gold : theme.ink
                                 opacity: 1
-                                font.family: theme.display; font.pixelSize: 21; font.weight: Font.Medium
+                                font.family: theme.display; font.pixelSize: ledger.narrowPortrait ? 19 : 21; font.weight: Font.Medium
+                                wrapMode: ledger.narrowPortrait ? Text.Wrap : Text.NoWrap
+                                maximumLineCount: ledger.narrowPortrait ? 2 : 1
                                 elide: Text.ElideRight }
                             // "Collects #1-6" lines REMOVED (Hemanth 2026-07-17, reversing his
                             // 2026-07-13 headline-datum call): GCD titles collected editions like
                             // single issues, so "…#1 · Collects #1-6" read as confusion, not data.
+                            Text {
+                                objectName: ed.objectName + "Metadata"
+                                width: parent.width
+                                text: ledger.specLine(ed.modelData).join(" · ")
+                                visible: ledger.narrowPortrait && text.length > 0
+                                color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
+                                wrapMode: Text.Wrap
+                            }
                             Row {
-                                spacing: 13; visible: specRep.count > 0
+                                spacing: 13; visible: !ledger.narrowPortrait && specRep.count > 0
                                 Repeater { id: specRep; model: ledger.specLine(ed.modelData)
                                     delegate: Row { spacing: 13
                                         required property var modelData
@@ -352,7 +392,9 @@ Item {
                                     }
                                 }
                             }
-                            Text { width: parent.width; visible: !!ed.modelData.description
+                            Text {
+                                parent: ledger.narrowPortrait ? sourceRail : edCaption
+                                width: parent.width; visible: !!ed.modelData.description
                                 text: ed.modelData.description || ""
                                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 13
                                 wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: 1.3 }
@@ -360,11 +402,15 @@ Item {
 
                         Column {
                             id: sourceRail
-                            anchors.left: edCover.right; anchors.leftMargin: 20
+                            anchors.left: ledger.narrowPortrait ? parent.left : edCover.right
+                            anchors.leftMargin: ledger.narrowPortrait ? ed.captionX : 20
                             anchors.right: parent.right; anchors.rightMargin: 8
-                            anchors.top: edCover.bottom; anchors.topMargin: 10
+                            anchors.top: ledger.narrowPortrait ? undefined : edCover.bottom
+                            anchors.topMargin: 10
+                            y: ledger.narrowPortrait ? ed.rowBottom + 8 : 0
                             spacing: 4
                             visible: ed.officialSources.length > 0 || ed.communitySources.length > 0
+                                || (ledger.narrowPortrait && !!ed.modelData.description)
 
                             Text {
                                 visible: ed.officialSources.length > 0
@@ -402,13 +448,23 @@ Item {
                         Item {
                             id: edState
                             objectName: "comicDbEditionState_" + ed.chId
-                            anchors.right: parent.right; anchors.rightMargin: 8
-                            anchors.verticalCenter: edCover.verticalCenter
+                            anchors.right: ledger.narrowPortrait ? undefined : parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: ledger.narrowPortrait ? undefined : edCover.verticalCenter
+                            x: ledger.narrowPortrait ? ed.captionX + (ed.canAlternate ? 56 : 0) : 0
+                            y: ledger.narrowPortrait ? ed.actionTop : 0
                             // In flight: progress at the left, Cancel (below) at the right.
-                            width: ed.inFlight ? 156 : 40; height: 40
+                            width: ed.inFlight ? 156 : ledger.narrowPortrait ? 48 : 40
+                            height: ledger.narrowPortrait ? 48 : 40
+                            Rectangle {
+                                visible: ledger.narrowPortrait && ed.canAcquire && !ed.inFlight
+                                anchors.fill: parent; radius: 12
+                                color: editionKeyboard.interactionActive ? theme.glassHi : theme.glassSubtle
+                                border.color: theme.edge
+                            }
                             Image {                          // read (downloaded)
                                 anchors.centerIn: parent; visible: ed.dlState === "done"
-                                source: "../assets/icons/books.svg"; width: 24; height: 24 }
+                                source: "../assets/icons/books.svg"; width: ledger.narrowPortrait ? 20 : 24; height: width }
                             Text {                           // download progress %
                                 anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                                 width: 48; horizontalAlignment: Text.AlignHCenter; visible: ed.inFlight
@@ -417,19 +473,23 @@ Item {
                             Image {                          // verified GetComics download
                                 anchors.centerIn: parent
                                 visible: ed.hasSource && !ed.inFlight && ed.dlState !== "done"
-                                source: "../assets/icons/download.svg"; width: 23; height: 23
+                                source: "../assets/icons/download.svg"; width: ledger.narrowPortrait ? 20 : 23; height: width
                                 opacity: 0.92 }
                         }
                         MouseArea {
-                            id: edMa; anchors.fill: parent; enabled: ed.canAcquire; hoverEnabled: ed.canAcquire
+                            id: edMa
+                            anchors.fill: ledger.narrowPortrait ? edState : parent
+                            enabled: ed.canAcquire && (!ledger.narrowPortrait || !ed.inFlight)
+                            hoverEnabled: enabled
                             cursorShape: (ed.canAcquire || ed.dlState === "done") ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: ed.primary()
                         }
                         KeyboardAction {
                             id: editionKeyboard
-                            anchors.fill: parent
+                            anchors.fill: ledger.narrowPortrait ? edState : parent
                             pointerEnabled: false
-                            focusEnabled: ed.canAcquire
+                            focusEnabled: ed.canAcquire && (!ledger.narrowPortrait || !ed.inFlight)
+                            focusRadius: 12
                             accessibleName: (ed.dlState === "done" ? "Read " : "Download ")
                                 + ledger.displayTitle(ed.modelData.display_title || ed.modelData.title)
                             onTriggered: ed.primary()
@@ -464,17 +524,22 @@ Item {
                         //    here opens the torrent picker and NEVER the GetComics download. ──
                         Rectangle {
                             id: altBtn
+                            objectName: ed.objectName + "Search"
                             visible: ed.canAlternate
-                            anchors.right: edState.left; anchors.rightMargin: 12
-                            anchors.verticalCenter: edCover.verticalCenter
-                            width: 38; height: 38; radius: 19
+                            anchors.right: ledger.narrowPortrait ? undefined : edState.left
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: ledger.narrowPortrait ? undefined : edCover.verticalCenter
+                            x: ledger.narrowPortrait ? ed.captionX : 0
+                            y: ledger.narrowPortrait ? ed.actionTop : 0
+                            width: ledger.narrowPortrait ? 48 : 38
+                            height: width; radius: ledger.narrowPortrait ? 12 : 19
                             color: altMa.containsMouse ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.05)
                             border.width: 1
                             border.color: altMa.containsMouse ? Qt.rgba(0.94,0.77,0.29,0.45) : theme.edge
                             Behavior on border.color { ColorAnimation { duration: 140 } }
                             Image {
                                 anchors.centerIn: parent
-                                source: "../assets/icons/search.svg"; width: 17; height: 17
+                                source: "../assets/icons/search.svg"; width: ledger.narrowPortrait ? 20 : 17; height: width
                                 opacity: altMa.containsMouse ? 1.0 : 0.82
                             }
                             MouseArea {

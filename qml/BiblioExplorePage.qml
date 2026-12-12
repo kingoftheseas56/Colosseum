@@ -802,6 +802,7 @@ Item {
         portraitHeaderHost: page.portraitIndexHeaderHost
         backdrop: page.backdrop
         worldName: "Biblio"
+        portraitSection: qsTr("Explore")
         automationPrefix: "biblioRowIndex"
         rows: page.rowIndexRows
         fixedTopInset: 76

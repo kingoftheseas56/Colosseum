@@ -222,7 +222,9 @@ Item {
     ChromeScrim { z: 16 }
 
     // ---- ‹ Back ----
-    BackAction { id: backBtn; x: theme.margin; y: 28; z: 20; onTriggered: page.backRequested() }
+    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
+    readonly property real detailMargin: narrowPortrait ? 16 : theme.margin
+    BackAction { id: backBtn; x: page.detailMargin; y: 28; z: 20; onTriggered: page.backRequested() }
 
     // ---- window controls (minimize / power) ----
     Row {
@@ -280,7 +282,8 @@ Item {
         id: flick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: pageCol.height + 96 + page.contentBottomInset
+        anchors.topMargin: page.narrowPortrait ? backBtn.y + backBtn.height + 12 : 0
+        contentHeight: pageCol.height + pageCol.y + page.contentBottomInset
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: HouseScrollBar { flick: flick }   // gold sliver, same as every page
@@ -290,8 +293,8 @@ Item {
 
         Column {
             id: pageCol
-            x: theme.margin; y: 96
-            width: parent.width - theme.margin * 2
+            x: page.detailMargin; y: page.narrowPortrait ? 0 : 96
+            width: parent.width - page.detailMargin * 2
             spacing: 26
 
             // No Ratings & Reviews action here: comics are outside the admitted
@@ -300,6 +303,7 @@ Item {
             Item {
                 width: parent.width
                 height: 42
+                visible: !page.narrowPortrait
             }
 
             // ===== DB-driven ledger (comics_db.json): hero + format-grouped editions =====
@@ -339,9 +343,12 @@ Item {
             }
             Row {
                 visible: !page.dbSeries
-                spacing: 34
+                spacing: page.narrowPortrait ? 14 : 34
                 Rectangle {
-                    width: 196; height: 294; radius: 10
+                    id: liveCover
+                    visible: !page.narrowPortrait || page.cover.length > 0
+                    width: page.narrowPortrait ? 88 : 196
+                    height: page.narrowPortrait ? 132 : 294; radius: 10
                     color: "#15171f"; border.width: 1; border.color: theme.edge
                     clip: true
                     Image {
@@ -357,9 +364,10 @@ Item {
                     }
                 }
                 Column {
-                    anchors.verticalCenter: parent.verticalCenter
+                    id: liveCaption
+                    anchors.verticalCenter: page.narrowPortrait ? undefined : parent.verticalCenter
                     spacing: 14
-                    width: pageCol.width - 196 - 34
+                    width: pageCol.width - ((!page.narrowPortrait || liveCover.visible) ? liveCover.width + parent.spacing : 0)
                     Text {
                         text: "Comics · Tankoban"
                         color: theme.gold; font.family: theme.ui; font.pixelSize: 11
@@ -368,12 +376,14 @@ Item {
                     Text {
                         width: parent.width
                         text: page.seriesTitle
-                        color: theme.ink; font.family: theme.display; font.pixelSize: 48
+                        color: theme.ink; font.family: theme.display; font.pixelSize: page.narrowPortrait ? 30 : 48
                         font.weight: Font.DemiBold
                         wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
                     }
                     Text {
                         text: page.metaLine()
+                        width: page.narrowPortrait ? parent.width : implicitWidth
+                        wrapMode: page.narrowPortrait ? Text.Wrap : Text.NoWrap
                         color: theme.inkDim; font.family: theme.ui; font.pixelSize: 15
                     }
                     // Continue affordance
@@ -419,14 +429,22 @@ Item {
                     }
 
                     LibraryButton {
+                        parent: page.narrowPortrait ? liveActions : liveCaption
                         world: "tankoban"
                         entry: page.collectionEntry()
                     }
                     CollectionsUi.AddToCollectionsButton {
+                        parent: page.narrowPortrait ? liveActions : liveCaption
                         objectName: "comicAddToCollections"
                         reference: CollectionsReferences.locg(page.collectionEntry())
                     }
                 }
+            }
+            Flow {
+                id: liveActions
+                visible: page.narrowPortrait && !page.dbSeries
+                width: parent.width
+                spacing: 8
             }
 
             // ===== glass issue table (ascending #1 first) — live-flow fallback =====

@@ -17,6 +17,7 @@ TestCase {
         width: 1185
         height: 900
         property bool androidHost: true
+        property bool narrowPortrait: false
         property bool desktopPresentation: true
         visible: true
     }
@@ -122,6 +123,36 @@ TestCase {
         wait(30)
         touchEvent(root).release(0, root, p.x, p.y).commit()
         wait(60)
+    }
+
+    function test_portrait_arriving_details_and_progress_share_one_card() {
+        testWindow.narrowPortrait = true
+        testWindow.width = 360
+        const fixture = buildPage(true)
+        const active = fixture.api.jobList[0]
+        active.world = "tankoban"
+        active.detail = "9 of 18 MB"
+        active.ratio = 0.5
+        fixture.api.jobList = [active]
+        fixture.page.refresh()
+        tryVerify(() => actionNamed(fixture.page, "Cancel") !== null)
+        const progress = findChild(fixture.page, "downloadsArrivingProgress")
+        verify(progress && progress.visible)
+        const header = progress.parent
+        const cancel = actionNamed(fixture.page, "Cancel").parent
+        const cancelPos = cancel.mapToItem(header, 0, 0)
+        verify(progress.x > 0 && progress.x + progress.width < header.width)
+        verify(progress.y + progress.height <= cancelPos.y)
+        verify(cancelPos.y + cancel.height <= header.height)
+        verify(cancelPos.y - (progress.y + progress.height) <= 6)
+        const containsSize = (item) => (item.text && item.text.includes("of 18") ? 1 : 0)
+            + (item.children || []).reduce((n, child) => n + containsSize(child), 0)
+        compare(containsSize(header), 1)
+    }
+
+    function cleanup() {
+        testWindow.narrowPortrait = false
+        testWindow.width = 1185
     }
 
     function test_android_download_actions_have_disjoint_48_hosts_and_route() {

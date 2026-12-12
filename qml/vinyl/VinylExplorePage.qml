@@ -306,6 +306,7 @@ Item {
         flowHost: page
         backdrop: page.backdrop
         worldName: "Vinyl"
+        portraitSection: qsTr("Explore")
         automationPrefix: "vinylExploreRowIndex"
         rows: {
             page.shelfRevision;

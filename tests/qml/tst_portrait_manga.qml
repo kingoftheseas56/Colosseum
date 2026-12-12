@@ -46,8 +46,39 @@ TestCase {
         }
     }
 
+    Component {
+        id: sharedHeader
+        App.MangaSeriesSharedHeader {
+            seriesTitle: "One Piece"
+            chapterLanguages: [{ code: "en", label: "English" }]
+        }
+    }
     Component { id: reader; Reader.ComicReaderCommandBar {} }
     Component { id: commandSpy; SignalSpy { signalName: "commandTriggered" } }
+
+    function test_portraitTraysHugPillsInBothModes() {
+        const host = createTemporaryObject(fixture, null, {sourceComponent: sharedHeader, width: 360})
+        verify(host && host.narrowPortrait)
+        const header = host.item
+        const modes = findChild(header, "mangaSeriesModeSwitch")
+        const volume = findChild(modes, "mangaModeTankoban")
+        const chapter = findChild(modes, "mangaModeChapter")
+        const languages = findChild(header, "mangaLanguageSelector")
+        const combo = findChild(languages, "mangaLanguageCombo")
+        tryCompare(header, "width", 360)
+        tryCompare(modes, "width", volume.width + chapter.width + 8)
+        compare(modes.height, volume.height + 8)
+        compare(languages.height, combo.height + 8)
+        verify(languages.width < modes.width)
+        verify(!combo.enabled)
+        header.tankobanMode = false
+        verify(combo.enabled)
+        compare(combo.displayText, "Default · English")
+        tryVerify(() => languages.width <= header.width - 2 * header.contentMargin + 0.5, 2000,
+            `Language tray ${languages.width} in ${header.width - 2 * header.contentMargin}`)
+        header.allowTankobanMode = false
+        tryCompare(modes, "width", chapter.width + 8)
+    }
 
     function test_volumeArtFollowsItsHeading() {
         const host = createTemporaryObject(fixture, null, {sourceComponent: room})

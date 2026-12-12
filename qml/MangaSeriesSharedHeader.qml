@@ -305,14 +305,16 @@ Item {
             anchors.rightMargin: theme.margin
             anchors.top: root.phoneNarrow ? modeSwitch.bottom : parent.top
             anchors.topMargin: root.phoneNarrow ? 10 : 76
-            width: root.phoneNarrow ? hero.width - 2 * root.contentMargin : 258
-            height: root.phoneNarrow ? 40 : 36
+            width: root.narrowPortrait ? languageLabel.implicitWidth + languageCombo.width + 24
+                : root.phoneNarrow ? hero.width - 2 * root.contentMargin : 258
+            height: root.phoneNarrow && !root.narrowPortrait ? 40 : 36
             radius: 10; z: 11
             color: Qt.rgba(.06,.065,.075,.92)
             border.width: 1; border.color: theme.edge
             Text {
                 anchors.left: parent.left; anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
+                id: languageLabel
                 text: "Language"; color: root.tankobanMode ? theme.inkDimmer : theme.inkDim
                 font.family: theme.ui; font.pixelSize: 11
             }
@@ -321,7 +323,10 @@ Item {
                 objectName: "mangaLanguageCombo"
                 anchors.right: parent.right; anchors.rightMargin: 4
                 anchors.verticalCenter: parent.verticalCenter
-                width: 166; height: 28
+                width: root.narrowPortrait ? Math.max(0, Math.min(166,
+                    hero.width - 2 * root.contentMargin - languageLabel.implicitWidth - 24,
+                    Math.max(92, languageCombo.contentItem.implicitWidth))) : 166
+                height: 28
                 model: [{ "code": "", "label": "Use preferred language" }].concat(root.chapterLanguages)
                 textRole: "label"
                 enabled: !root.tankobanMode
@@ -396,12 +401,14 @@ Item {
             anchors.rightMargin: theme.margin
             anchors.top: root.phoneNarrow ? titleBlock.bottom : parent.top
             anchors.topMargin: root.phoneNarrow ? 12 : 31
-            width: root.phoneNarrow ? hero.width - 2 * root.contentMargin : (root.allowTankobanMode ? 258 : 133)
-            height: root.phoneNarrow ? 44 : 36
+            width: root.narrowPortrait ? modePills.implicitWidth + 8
+                : root.phoneNarrow ? hero.width - 2 * root.contentMargin : (root.allowTankobanMode ? 258 : 133)
+            height: root.phoneNarrow && !root.narrowPortrait ? 44 : 36
             radius: 10; z: 10
             color: Qt.rgba(.06,.065,.075,.92)
             border.width: 1; border.color: theme.edge
             Row {
+                id: modePills
                 anchors.centerIn: parent
                 Rectangle {
                     objectName: "mangaModeTankoban"

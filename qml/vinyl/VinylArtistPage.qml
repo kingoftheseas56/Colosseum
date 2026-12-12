@@ -315,6 +315,7 @@ Flickable {
         }
 
         VinylArtistSongs {
+            id: popularSongs
             objectName: "vinylArtistPopularSongs"
             x: root.gutter
             width: root.bodyWidth
@@ -329,7 +330,7 @@ Flickable {
         Item {
             id: tabBarSlot
             width: root.width
-            height: stickyTabBar.height
+            height: artistTabs.narrowPortrait ? artistTabs.stripHeight + stickyTabBar.indexSpace : stickyTabBar.height
         }
 
         // Active Tab Panel container (.content parity)
@@ -827,6 +828,7 @@ Flickable {
         x: 0
         y: Math.max(tabBarSlot.y, root.contentY + root.titleBarHeight)
         width: root.width
+        readonly property real indexSpace: artistIndexLine.width > 0 ? 50 : 0
         height: artistTabs.narrowPortrait ? Math.max(58, artistTabs.implicitHeight) : 58
         z: 30
         WorldTabBar {
@@ -839,6 +841,8 @@ Flickable {
             backdrop: root.backdrop
             track: root.contentY
             compact: true
+            indexSpace: artistIndexLine.indexDocked ? 0 : stickyTabBar.indexSpace
+            leadingSpace: artistIndexLine.indexDocked && artistIndexLine.width > 0 ? artistIndexLine.width + 8 : 0
             focusOnPointer: false
             tabPrefix: "vinylArtistTab"
             tabModel: [
@@ -847,6 +851,14 @@ Flickable {
             ]
             currentTab: root.artistData.activeTab
             onTabRequested: tab => root.switchTab(tab, false)
+        }
+
+        Row {
+            id: artistIndexLine
+            readonly property bool indexDocked: root.contentY + root.titleBarHeight > tabBarSlot.y
+            readonly property real indexMaxWidth: artistTabs.width
+            x: artistTabs.x
+            y: indexDocked ? (stickyTabBar.height - height) / 2 : artistTabs.stripHeight + 10
         }
 
         // Standalone Artist Room has no global search. The hosted room uses its title bar.
@@ -1298,18 +1310,27 @@ Flickable {
     // and driven by the actual visible category sections.
     RowIndexSidebar {
         id: sidebar
-        visible: false // Artist destination uses its single sticky media tab bar.
+        visible: portraitMode && root.selectedCategory === "" // Desktop keeps its single sticky media tab bar.
         parent: root.contentItem
         x: root.gutter - 5
         z: 5
         pageFlick: root
+        portraitHeaderHost: artistIndexLine
+        portraitSection: qsTr("Artist")
         flowHost: sections
         backdrop: root.backdrop
         worldName: "Vinyl"
         contextLabel: "ARTIST"
         automationPrefix: "vinylArtistRowIndex"
-        currentOffset: 20
-        rows: [
+        currentOffset: portraitMode ? root.titleBarHeight + 72 : 20
+        rows: portraitMode ? [
+            {key: "artist", title: root.artistData.record.name || qsTr("Artist"), target: hero},
+            {key: "songs", title: qsTr("Popular songs"), target: popularSongs},
+            {key: "albums", title: qsTr("Albums"), target: albumsPanel},
+            {key: "singles", title: qsTr("Singles & EPs"), target: singlesPanel},
+            {key: "videos", title: qsTr("Videos"), target: videosPanel},
+            {key: "live", title: qsTr("Live"), target: livePanel}
+        ] : [
             {key:"songs",title:root.artistData.popularSongs.length ? "Popular songs" : "Songs",
                 target:root.artistData.popularSongs.length ? songsSection : unrankedSongsSection,
                 iconSource:root.sidebarIcon("songs")},
@@ -1321,7 +1342,7 @@ Flickable {
         onRowRequested: target => {
             root.cancelFlick();
             root.contentY = Math.max(0, Math.min(root.contentHeight - root.height,
-                target.mapToItem(root.contentItem, 0, 0).y - sidebar.pinLine));
+                target.mapToItem(root.contentItem, 0, 0).y - (sidebar.portraitMode ? sidebar.currentOffset : sidebar.pinLine)));
         }
     }
 

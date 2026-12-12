@@ -603,6 +603,7 @@ Flickable {
         flowHost: sections
         backdrop: root.backdrop
         worldName: "Vinyl"
+        portraitSection: qsTr("Album")
         automationPrefix: "vinylRowIndex"
         rows: sections.sectionRows
         pinLine: root.titleBarHeight + 12

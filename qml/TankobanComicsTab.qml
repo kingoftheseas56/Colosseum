@@ -39,6 +39,7 @@ Column {
         flowHost: comicsTab
         backdrop: comicsTab.backdrop
         worldName: "Tankoban"
+        portraitSection: qsTr("Comics")
         automationPrefix: "tankobanRowIndex"
         rows: comicsTab.rowIndexRows
         onRowRequested: (target) => { if (comicsTab.parkRowHandler) comicsTab.parkRowHandler(target) }

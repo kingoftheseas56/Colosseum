@@ -553,12 +553,14 @@ TestCase {
         const inline = world.tabBarSource
         tryVerify(() => inline.height >= 48)
         const inlinePills = tabs.map(tab => findChild(inline, "inlineTab_" + tab.key))
+        verify(waitForPolish(inlinePills[0].parent))
         tryVerify(() => inlinePills.every(pill => pill.y === inlinePills[0].y))
         verifyControlsFit(inline, inlinePills)
         for (const pill of inlinePills) compare(pill.y, inlinePills[0].y)
         dockTabs(world)
         const dock = world.dockedTabBar
         const dockPills = tabs.map(tab => findChild(dock, data.medium.toLowerCase() + "TabDock_" + tab.key))
+        verify(waitForPolish(dockPills[0].parent))
         tryVerify(() => dockPills.every(pill => pill.y === dockPills[0].y))
         verifyControlsFit(dock, dockPills)
         for (const pill of dockPills) compare(pill.y, dockPills[0].y)

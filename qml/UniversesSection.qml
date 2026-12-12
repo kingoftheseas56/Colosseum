@@ -169,6 +169,7 @@ Column {
         backdrop: universes.backdrop
         track: universes.viewportContentY
         tabPrefix: "homeUniversesTab"
+        portraitLabels: true
         currentTab: universes.currentTab
         tabModel: [{ key: "universes", label: qsTr("Universes") },
                    { key: "tributes", label: qsTr("Tributes") }]
@@ -240,17 +241,28 @@ Column {
         font.pixelSize: 14
     }
 
-    RowLayout {
+    GridLayout {
         objectName: "universesSearchRow"
         visible: universes.hallVisible
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width, 560 + headingActions.implicitWidth + spacing)
-        spacing: 10
+        width: Math.min(parent.width, 560 + headingActions.implicitWidth + columnSpacing)
+        columns: universes.narrowPortrait && width < searchPlaceholder.width + hallSearch.leftPadding
+            + hallSearch.rightPadding + headingActions.implicitWidth + columnSpacing ? 1 : 2
+        columnSpacing: 10
+        rowSpacing: 8
+
+        TextMetrics {
+            id: searchPlaceholder
+            font: hallSearch.font
+            text: hallSearch.placeholderText
+        }
 
         Collections.CollectionSearchField {
             id: hallSearch
             objectName: "universesSearch"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: universes.narrowPortrait ? parent.width : Infinity
             placeholderText: qsTr("Search universes")
             onAccepted: if (universes.shown.length)
                 universes.universeRequested(universes.shown[0], hallSearch, ledgerRepeater.itemAt(0))
@@ -271,6 +283,7 @@ Column {
         }
         FeedbackActionButton {
             id: headingActions
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
             backdrop: universes.backdrop
             track: universes.viewportContentY
             compact: universes.width <= 740

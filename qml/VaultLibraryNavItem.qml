@@ -3,6 +3,8 @@ import QtQuick.Controls
 Button {
     id: root
     property string iconPath: ""
+    property string automationVisualPrefix: objectName
+    property string iconText: ""
     property string detail: ""
     property string statusKind: ""
     property string statusText: ""
@@ -26,14 +28,21 @@ Button {
     contentItem: Item {
         Image {
             id: icon
-            objectName: root.objectName + "Icon"
+            objectName: root.automationVisualPrefix + "Icon"
             x: root.collapsed ? (root.statusKind.length > 0 ? 4 : (parent.width - width) / 2) : 6
             anchors.verticalCenter: parent.verticalCenter; width: root.iconSize; height: root.iconSize
             source: root.iconPath; sourceSize.width: 36; fillMode: Image.PreserveAspectFit
             Accessible.ignored: true
+            Text {
+                visible: root.iconText.length > 0
+                objectName: root.automationVisualPrefix + "IconText"
+                anchors.centerIn: parent; text: root.iconText
+                color: root.active ? theme.gold : theme.inkDim
+                font.family: theme.ui; font.pixelSize: theme.vaultBody
+            }
             Text { visible: root.addIcon; anchors.centerIn: parent; anchors.verticalCenterOffset: 2; text: "+"; color: theme.ink; font.pixelSize: 13; font.weight: Font.DemiBold }
         }
-        Text { objectName: root.objectName + "Label"; visible: !root.collapsed; anchors.left: icon.right; anchors.leftMargin: 12; anchors.right: root.statusKind.length > 0 ? statusVisual.left : trailing.left; anchors.rightMargin: root.statusKind.length > 0 ? 4 : 8; anchors.verticalCenter: parent.verticalCenter; text: root.text; elide: Text.ElideRight; color: root.active || root.hovered ? theme.ink : theme.inkDim; font.family: theme.ui; font.pixelSize: theme.vaultBody; font.weight: root.active ? Font.DemiBold : Font.Normal }
+        Text { objectName: root.automationVisualPrefix + "Label"; visible: !root.collapsed; anchors.left: icon.right; anchors.leftMargin: 12; anchors.right: root.statusKind.length > 0 ? statusVisual.left : trailing.left; anchors.rightMargin: root.statusKind.length > 0 ? 4 : 8; anchors.verticalCenter: parent.verticalCenter; text: root.text; elide: Text.ElideRight; color: root.active || root.hovered ? theme.ink : theme.inkDim; font.family: theme.ui; font.pixelSize: theme.vaultBody; font.weight: root.active ? Font.DemiBold : Font.Normal }
         Rectangle {
             id: trailing; anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
             objectName: root.objectName + "Count"

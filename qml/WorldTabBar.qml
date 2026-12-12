@@ -22,6 +22,8 @@ Item {
     property real contentTrack: 0
     // The docked copy WorldPage pins under the TopBar is the mock's smaller bar.
     property bool compact: false
+    property bool portraitLabels: false
+    property real leadingSpace: 0
     property var tabModel: []            // [{ key, label }, …]
     property string currentTab: ""
     property bool focusOnPointer: true
@@ -46,7 +48,7 @@ Item {
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
     readonly property bool compactIcons: compact || compactLayout || (tabs.Window.window?.height < 600
         && (touchMetrics.androidHost || tabs.Window.window?.phonePreviewActive === true))
-    readonly property real pillTouchHeight: narrowPortrait ? Math.max(48, touchMetrics.touchTargetSize)
+    readonly property real pillTouchHeight: narrowPortrait ? (leadingSpace > 0 ? 44 : Math.max(48, touchMetrics.touchTargetSize))
         : touchMetrics.touchTargetSize
     readonly property real stripHeight: bar.height + 4
     property real indexSpace: 0
@@ -93,9 +95,24 @@ Item {
     }
 
     width: parent ? parent.width : 900
-    implicitHeight: stripHeight + indexSpace
+    implicitHeight: leadingSpace > 0 ? 70 : stripHeight + indexSpace
 
     Theme { id: theme }
+    Loader {
+        anchors.fill: parent
+        active: tabs.visible && tabs.leadingSpace > 0
+        sourceComponent: Glass {
+            backdrop: tabs.backdrop
+            track: tabs.track
+            contentBackdrop: tabs.contentBackdrop
+            contentTrack: tabs.contentTrack
+            blurMax: 14
+            radius: theme.vaultControlRadius
+            tint: theme.glassTint.a
+            scrim: theme.vaultScrim.a
+            edge: theme.glassSubtle
+        }
+    }
 
     // The docked bar lifts off the content like the mock's dock (0 14px 30px rgba(0,0,0,.35)).
     RectangularShadow {
@@ -110,16 +127,21 @@ Item {
     Glass {
         id: bar
         objectName: "worldTabGlass"
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenter: tabs.leadingSpace > 0 ? undefined : parent.horizontalCenter
+        anchors.left: tabs.leadingSpace > 0 ? parent.left : undefined
+        anchors.leftMargin: tabs.leadingSpace
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -tabs.indexSpace / 2
-        width: Math.min(parent.width, tabs.narrowPortrait ? 66 * tabs.tabModel.length + 2 * tabs.pillInset
-            : Math.max((tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length), pillsFlow.labeledTrayWidth))
+        width: Math.max(0, Math.min(parent.width - tabs.leadingSpace,
+            tabs.narrowPortrait && !tabs.portraitLabels
+                ? (tabs.leadingSpace > 0 ? 52 : 66) * tabs.tabModel.length + 2 * tabs.pillInset
+                : tabs.narrowPortrait ? pillsFlow.labeledTrayWidth
+                : Math.max((tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length), pillsFlow.labeledTrayWidth)))
         height: Math.max(tabs.compact ? 46 : 54,
                          tabs.narrowPortrait ? tabs.pillTouchHeight + 2 * tabs.pillInset : 0)
         backdrop: tabs.backdrop
         track: tabs.track
-        radius: tabs.compact ? 15 : 18
+        radius: tabs.leadingSpace > 0 ? 20 : tabs.compact ? 15 : 18
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
@@ -153,18 +175,18 @@ Item {
                     objectName: tabs.tabPrefix + "_" + (modelData.automationKey || modelData.key)
                     label: modelData.label
                     iconKey: modelData.key
-                    iconsOnly: tabs.narrowPortrait
-                    iconSize: iconsOnly ? 22 : (tabs.compactIcons ? 16 : 18)
+                    iconsOnly: tabs.narrowPortrait && !tabs.portraitLabels
+                    iconSize: iconsOnly ? (tabs.leadingSpace > 0 ? 20 : 22) : (tabs.compactIcons ? 16 : 18)
                     iconSpacing: tabs.compactIcons ? 6 : 8
                     active: modelData.key === tabs.currentTab
                     managedFocus: true
                     keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
                     shellStyle: false
-                    minimumWidth: 48
+                    minimumWidth: tabs.leadingSpace > 0 ? 40 : 48
                     horizontalPadding: tabs.narrowPortrait ? 4 : 8
                     minimumTouchHeight: tabs.pillTouchHeight
                     labelSize: tabs.compact || tabs.narrowPortrait ? 13 : 14
-                    faceRadius: tabs.compact ? 11 : 14
+                    faceRadius: tabs.leadingSpace > 0 ? 13 : tabs.compact ? 11 : 14
                     width: (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1))
                         / Math.max(1, tabs.tabModel.length)
                     height: bar.height - 2 * tabs.pillInset

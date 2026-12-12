@@ -277,6 +277,8 @@ WorldPage {
         pageFlick: theatre.pageFlickable
         backdrop: theatre.backdrop
         parkRowHandler: function(target) { theatre.parkRow(target) }
+        openExtensionsAction: typeof theatre.Window.window?.openExtensionsPage === "function"
+            ? function() { theatre.Window.window.openExtensionsPage("theatre") } : null
         malCatalog: (typeof MalCatalog !== "undefined") ? MalCatalog : null
         imdbCatalog: (typeof ImdbCatalog !== "undefined") ? ImdbCatalog : null
         // Theatre is the gallery pilot; the viewport (converted from board coords to this page's

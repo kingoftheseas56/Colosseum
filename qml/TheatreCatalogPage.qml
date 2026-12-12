@@ -27,6 +27,7 @@ Column {
     property Flickable pageFlick: null
     property Item backdrop: null
     property var parkRowHandler: null
+    property var openExtensionsAction: null
     property bool editMode: false
     // TheatreWorld retains this page for fast tab switches, but catalogue transport should wait
     // until the world/tab is active.
@@ -139,6 +140,10 @@ Column {
         flowHost: page
         backdrop: page.backdrop
         worldName: "Theatre"
+        portraitSection: page.pageKey === "movies" ? qsTr("Movies") : page.pageKey === "shows" ? qsTr("Shows") : qsTr("Anime")
+        customizeAction: function() { page.editMode = !page.editMode }
+        customizing: page.editMode
+        extensionsAction: page.openExtensionsAction
         automationPrefix: "theatreRowIndex"
         rows: page.rowIndexRows
         onRowRequested: (target) => { if (page.parkRowHandler) page.parkRowHandler(target) }
@@ -267,18 +272,23 @@ Column {
             var main = mainShelfRepeater.itemAt(i)
             var mainRow = page.mainRows[i]
             if (main && main.visible && mainRow && mainRow.hidden !== true)
-                out.push({ key: mainRow.key, title: mainRow.title, target: main })
+                out.push({ key: mainRow.key, title: mainRow.title, target: main,
+                           group: mainRow.sourceKind === "service-extension" ? page.addonGroup(mainRow) : "" })
         }
         for (var j = 0; j < extShelfRepeater.count; j++) {
             var extension = extShelfRepeater.itemAt(j)
             var extensionRow = page.extensionRows[j]
             if (extension && extension.visible && extensionRow)
                 out.push({ key: extensionRow.key || ("extension-" + j),
-                           title: extensionRow.title, target: extension })
+                           title: extensionRow.title, target: extension, group: page.addonGroup(extensionRow) })
         }
         if (genreMosaic.visible)
             out.push({ key: "genres", title: page.genreBoxTitle, target: genreMosaic })
         return out
+    }
+
+    function addonGroup(row) {
+        return row.extName || row.sourceLabel || row.seeAllPin?.extName || qsTr("Extensions")
     }
 
     // the source-aware explicit gate, applied by the API before ranking AND See-all paging.
@@ -403,8 +413,9 @@ Column {
         return page._prefsStore.valueFor(page.pageKey).renamed[key] !== undefined;
     }
 
-    // ── quiet Customize control (never consumes a content row) ──
+    // ── quiet Customize control (portrait uses the index footer) ──
     Item {
+        visible: !rowIndex.portraitMode
         width: parent.width
         height: 24
         Text {
