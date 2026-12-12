@@ -32,9 +32,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("status", parents=[common], add_help=True)
-    sub.add_parser("doctor", parents=[common], add_help=True)
+    doctor = sub.add_parser("doctor", parents=[common], add_help=True)
+    doctor.add_argument("--build-dir")
     build = sub.add_parser("build", parents=[common], help="Build the Windows desktop app through dev.bat.")
     add_execution_mode(build)
+    prepare = sub.add_parser("prepare", parents=[common], help="Build only explicitly selected targets in a configured tree.")
+    preparation_scope = prepare.add_mutually_exclusive_group(required=True)
+    preparation_scope.add_argument("--path", action="append", default=[], help="Select native targets from a repo-relative verification path. Repeat as needed.")
+    preparation_scope.add_argument("--test", action="append", default=[], help="Exact CTest selector. Repeat as needed.")
+    preparation_scope.add_argument("--target", action="append", default=[], help="Exact configured CMake target. Repeat as needed.")
+    prepare.add_argument("--build-dir")
+    add_execution_mode(prepare)
     guard = sub.add_parser("edit-check", parents=[common], add_help=True)
     guard.add_argument("--session", required=True)
     guard.add_argument("--files", nargs="*", default=[])
@@ -116,6 +124,38 @@ def emit_proof_report(report: dict[str, Any], *, stream: Any) -> None:
     print(report["summary"], file=stream)
 
 
+def emit_blockers(blockers: list[dict[str, Any]], *, stream: Any) -> None:
+    for row in blockers:
+        count = row["count"]
+        suffix = f" ({count} checks)" if count > 1 else ""
+        print(f"blocker {row['code']}{suffix}: {row['message']}", file=stream)
+        selectors = row.get("selectors", [])
+        if len(selectors) > 1:
+            sample = ", ".join(selectors[:3])
+            extra = f" and {len(selectors) - 3} more" if len(selectors) > 3 else ""
+            print(f"  {sample}{extra}", file=stream)
+        for action in row.get("nextActions", []):
+            print(f"  next: {action}", file=stream)
+
+
+def emit_verify(payload: dict[str, Any], data: dict[str, Any]) -> None:
+    results = data["checks"]
+    plan = data.get("dryRun") is True
+    ready = [item for item in results if item.get("status") == ("PLANNED" if plan else "PASSED")]
+    noun = "runnable" if plan else "passed"
+    state = "PLAN" if plan else "RESULT"
+    print(f"verify: {state} ({len(results)} checks, {len(ready)} {noun}, {len(results) - len(ready)} incomplete)")
+    if not results and "error" in payload:
+        print(payload["error"]["message"], file=sys.stderr)
+        for action in payload["error"].get("details", {}).get("nextActions", []):
+            print(f"next: {action}", file=sys.stderr)
+    for item in ready:
+        print(f"  {item.get('selector') or item.get('name')} [{item.get('kind')}]")
+    emit_blockers(data.get("blockers", []), stream=sys.stderr)
+    for warning in payload.get("warnings", []):
+        print(f"warning: {warning}", file=sys.stderr)
+
+
 def emit(payload: dict[str, Any], json_mode: bool) -> None:
     if json_mode:
         # Machine mode stays ASCII-safe so Windows pipes cannot turn valid UTF-8
@@ -127,15 +167,30 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
     repo = payload.get("repo", {}) if isinstance(payload.get("repo"), dict) else {}
     data = payload.get("data", {}) if isinstance(payload.get("data"), dict) else {}
 
-    if command == "build" and "command" in data:
+    if command in {"build", "prepare"} and "command" in data:
         print(command_text(data["command"]))
+        if "configureLog" in data:
+            print(f"Configure log at {data['configureLog']}")
         if "log" in data:
-            print(f"Windows build exit code {data['exitCode']}. Log at {data['log']}")
+            print(f"Build log at {data['log']}")
+        if command == "build":
+            if "exitCode" in data:
+                print(f"Windows build exit code {data['exitCode']}.")
+            return
+        if payload.get("ok"):
+            print("prepare: PLAN" if data["dryRun"] else "prepare: BUILT (verification pending)")
+            if data.get("targetResolution") == "after-configure":
+                print(f"Build directory {data['buildDirectory']}. Configure with BUILD_TESTING=ON before resolving {len(data['tests'])} CTest selectors.")
+            emit_blockers(data.get("blockers", []), stream=sys.stdout)
+            return
+
+    if command == "verify" and "checks" in data:
+        emit_verify(payload, data)
         return
 
     if not payload.get("ok"):
         error = payload.get("error", {}) if isinstance(payload.get("error"), dict) else {}
-        if command in {"test", "check"} and isinstance(data.get("error"), dict):
+        if command in {"test", "check", "prepare"} and isinstance(data.get("error"), dict):
             error = data["error"]
         if command in {"test", "check"} and data.get("status"):
             print(f"status: {data['status']}", file=sys.stderr)
@@ -164,15 +219,21 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
             emit_proof_report(data["proofReport"], stream=sys.stderr)
         return
 
-    print(f"{command}: OK")
+    state = "PREREQUISITES MISSING" if command == "doctor" and data.get("blockers") else "OK"
+    print(f"{command}: {state}")
     if command == "edit-check":
         print(f"{data.get('status')}: {data.get('reason')}")
         print(f"allowed: {data.get('allowed')} (fail-open: {data.get('failOpen')})")
     elif command == "doctor":
         print(f"map: {data.get('map', {}).get('state')}")
-        print(f"configured tests: {data.get('tests', {}).get('configuredCount', 0)}")
-        for action in data.get("nextActions", []):
-            print(f"next: {action}")
+        tests = data.get("tests", {})
+        print(f"configured tests: {tests.get('configuredCount', 0)} ({tests.get('runnableCount', 0)} runnable)")
+        print(f"repo: {repo.get('root')} ({repo.get('branch')} {repo.get('head')})")
+        if directory := data.get("build", {}).get("directory"):
+            print(f"build: {directory}")
+        emit_blockers(data.get("blockers", []), stream=sys.stdout)
+        if actions := data.get("nextActions"):
+            print(f"next: {actions[0]}")
     elif command == "completion":
         print(f"completionReady: {data.get('completionReady')}")
         print(f"level: {data.get('completionLevel')}")
@@ -262,17 +323,6 @@ def emit(payload: dict[str, Any], json_mode: bool) -> None:
             summary = runner_summary_line(str(data.get("stdout") or ""))
             if summary:
                 print(f"summary: {summary}")
-    elif command == "verify":
-        selected = data.get("selectedChecks", [])
-        print(f"dry-run: {data.get('dryRun')}")
-        print(f"checks: {len(selected)}")
-        for item in selected:
-            if not isinstance(item, dict):
-                continue
-            print(f"  {item.get('selector')} -> {item.get('name')}")
-            for reason in item.get("selectionReasons", []):
-                if isinstance(reason, dict):
-                    print(f"    why: {reason.get('because')}")
     elif command == "journeys":
         print(
             f"journeys: {data.get('count')} "

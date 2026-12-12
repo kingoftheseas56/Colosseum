@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from harness.check_evidence import explain_checks
+from build_fixture import write_cache
 
 
 # Synthetic source fixtures. These tests inspect text; they do not run QML or audio.
@@ -60,7 +61,7 @@ class CheckEvidenceTests(unittest.TestCase):
         self.root = self.directory / "repo"
         self.root.mkdir()
         self.build = self.root / "configured-build"
-        self.build.mkdir()
+        write_cache(self.root, self.build)
         self.env = mock.patch.dict(os.environ, {
             "COLOSSEUM_BUILD_DIR": str(self.build),
             "COLOSSEUM_BUILD_CONFIG": "",

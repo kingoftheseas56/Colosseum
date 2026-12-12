@@ -43,6 +43,25 @@ the local CLI. The context tool can record consultations when a session is suppl
 do not broadly auto-approve the server or mark the tool unconditionally read-only.
 The repository does not change the user's Codex approval configuration.
 
+## Check the active connection
+
+Call `colosseum_status` or `colosseum_doctor` first. Match `repo.root`, `repo.head` and
+the reported working-tree state to the checkout you intend to inspect. `_bridge.transport`
+identifies local stdio or read-only Streamable HTTP. A healthy bridge can still be serving a
+different checkout or an older revision.
+
+When MCP times out, gives an argument error, or serves a different checkout, run the local
+CLI from the intended checkout. The CLI needs Python 3.11+ and works independently of MCP.
+
+```sh
+python harness.py status --json
+python harness.py doctor
+python harness.py verify --path qml/PlayerPage.qml --dry-run
+```
+
+Use [focused preparation](README.md#plan-and-prepare-on-a-fresh-checkout) when a local plan
+finds missing executables. Verify the checkout and build on the host that will run the checks.
+
 ## Cloud-to-native handoff
 
 1. **Delegate from the IDE.** For a suitable real task, select the Cloud environment beneath the current Codex IDE composer and send the next prompt with the outcome, scope and acceptance criteria. Native delegation carries the existing conversation, plan and local source changes. Check what is in scope for transfer, particularly in a shared dirty checkout. Record the base revision. [OpenAI delegation guide](https://learn.chatgpt.com/docs/prompting#cloud-delegation-ide--cloud)

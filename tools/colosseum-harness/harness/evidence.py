@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from .repo import HarnessError
+from .build_tree import file_hash, validate_app_executable
+from .verification import ctest_identity_is_current
 
 def load_lanista_session_manifest(path: Path | str) -> tuple[dict[str, Any], Path]:
     manifest_path = Path(path).expanduser().resolve()
@@ -219,7 +221,7 @@ def _execution_inputs_current(execution: dict[str, Any], receipt: dict[str, Any]
             exists = path.is_file()
             if exists != item["exists"] or path.is_dir():
                 return False
-            if exists and hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+            if exists and file_hash(path) != item["sha256"]:
                 return False
         except (KeyError, TypeError, OSError):
             return False
@@ -247,16 +249,24 @@ def _check_binding_blockers(execution: dict[str, Any], receipt: dict[str, Any]) 
         valid = (isinstance(build, dict) and bool(build.get("registry"))
                  and binding.get("buildDrift") is False and execution.get("executionBuild") == build)
         if valid:
-            try:
-                directory = Path(build["buildDirectory"])
-                current = [{"path": p.relative_to(directory).as_posix(),
-                            "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
-                           for p in sorted(directory.rglob("CTestTestfile.cmake")) if p.is_file()]
-                valid = current == build["registry"]
-            except (OSError, TypeError, KeyError, ValueError):
-                valid = False
+            valid = ctest_identity_is_current(Path(receipt["repo"]["root"]), build)
         if not valid:
             block("RUN_CHECK_BUILD_MISMATCH", "CTest build directory, configuration or generated registry differs from the consultation.")
+    if binding.get("kind") == "runtime":
+        try:
+            root = Path(receipt["repo"]["root"])
+            inputs = execution.get("inputSource")
+            if not isinstance(inputs, list):
+                raise ValueError("Runtime execution inputs are missing or invalid.")
+            cached = {row["path"] for row in inputs if isinstance(row, dict) and isinstance(row.get("path"), str)}
+            executables = [Path(path) for path in cached if Path(path).name == "colosseum.exe"]
+            if len(executables) != 1:
+                raise ValueError("Runtime executable is not uniquely bound to this execution.")
+            tree = validate_app_executable(root, executables[0])
+            if str(tree.cache) not in cached:
+                raise ValueError("Runtime CMake cache is not bound to this execution.")
+        except (HarnessError, KeyError, OSError, TypeError, ValueError):
+            block("RUN_CHECK_BUILD_MISMATCH", "Runtime executable is not tied to the selected checkout's CMake tree.")
     try:
         argv = list(binding["argv"])
         files = execution["evidenceFiles"]

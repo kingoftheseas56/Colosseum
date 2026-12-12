@@ -20,17 +20,18 @@ from .evidence import apply_run_completion_gate, load_lanista_session_manifest
 from . import verification as checks
 
 
-def _freeze_check(root: Path, spec: dict[str, Any]) -> dict[str, Any] | None:
+def _freeze_check(root: Path, spec: dict[str, Any], inventory) -> dict[str, Any] | None:
     """Resolve the selected check at consultation, before later overrides can drift."""
     if not isinstance(spec, dict) or spec.get("kind") == "blocked":
         return None
     try:
-        item = checks.resolve_test(root, spec["selector"])
+        item = checks.resolve_test(root, spec["selector"], inventory=inventory)
         if any(key in spec and item.get(key) != spec[key]
                for key in ("kind", "name", "path", "selectedTests")):
             return None
         item["selector"] = spec["selector"]
-        return {"item": item, "build": checks.ctest_build_identity(item)}
+        tree = inventory.build[0] if item["kind"] == "ctest" else None
+        return {"item": item, "build": checks.ctest_build_identity(root, item, tree=tree)}
     except (HarnessError, OSError, KeyError, TypeError, ValueError):
         return None
 
@@ -40,7 +41,7 @@ def _digest(value: Any) -> str:
 
 
 def _snapshot_check_bindings(root: Path, receipt: dict[str, Any],
-                             plan: list[dict[str, Any]], paths: list[str]) -> list[Any]:
+                             plan: list[dict[str, Any]], paths: list[str], inventory) -> list[Any]:
     """Bind current input bytes to the previously selected command and build."""
     frozen = receipt["verification"].get("plannedChecks")
     selected = receipt["verification"].get("selectedChecks", [])
@@ -54,16 +55,21 @@ def _snapshot_check_bindings(root: Path, receipt: dict[str, Any],
         item = copy.deepcopy(entry["item"])
         requested = plan[index] if index < len(plan) else {}
         if item["kind"] == "runtime":
-            # These two existing CLI options are deliberately chosen at verify time.
-            # Reconstruct the wrapper command; never inherit arbitrary argv.
-            argv = requested.get("argv", [])
-            build_dir = argv[argv.index("--build-dir") + 1] if "--build-dir" in argv and argv.index("--build-dir") + 1 < len(argv) else None
-            checks.configure_runtime(root, item, build_dir=build_dir, desktop="--desktop" in argv)
+            # Reconstruct the wrapper command with the verified tree and desktop flag.
+            checks.configure_runtime(root, item, inventory=inventory)
         # The scope and resolved inputs are mandatory. Additional explicit
         # selection-reason paths are permitted and frozen at verification time.
         item["scopePaths"] = paths
         item["selectionReasons"] = requested.get("selectionReasons", [])
-        build = checks.ctest_build_identity(item)
+        build = None
+        if item["kind"] == "ctest":
+            tree, _ = inventory.build
+            expected = entry.get("build") or {}
+            if tree and str(tree.directory) == expected.get("buildDirectory"):
+                try:
+                    build = checks.ctest_build_identity(root, item, tree=tree)
+                except HarnessError:
+                    pass
         bindings.append({
             "selector": item["selector"],
             "kind": item["kind"],
@@ -120,6 +126,7 @@ def create_run_receipt(
     selected_journeys: list[dict[str, Any]] | None = None,
     *,
     evidence_level: str = "runtime",
+    inventory=None,
 ) -> tuple[dict[str, Any], Path]:
     if evidence_level not in {"static", "runtime"}:
         raise HarnessError("EVIDENCE_LEVEL_INVALID", "Evidence level must be static or runtime.")
@@ -135,6 +142,7 @@ def create_run_receipt(
 
     snapshot = repo_snapshot(root)
     run_id = f"run_{uuid.uuid4().hex}"
+    inventory = inventory or checks.Discovery(root)
     receipt = {
         "schema": "colosseum.harness.run.v1",
         "runId": run_id,
@@ -156,7 +164,7 @@ def create_run_receipt(
         },
         "verification": {
             "selectedChecks": selected_checks,
-            "plannedChecks": [_freeze_check(root.resolve(), spec) for spec in selected_checks],
+            "plannedChecks": [_freeze_check(root, spec, inventory) for spec in selected_checks],
             "selectedJourneys": list(selected_journeys or []),
             "warnings": list(warnings),
         },
@@ -234,6 +242,8 @@ def prepare_run_verification(
     root: Path,
     receipt: dict[str, Any],
     plan: list[dict[str, Any]],
+    *,
+    inventory=None,
 ) -> dict[str, Any]:
     """Freeze the edited source immediately before checks, never at consultation."""
     root = root.resolve()
@@ -274,7 +284,7 @@ def prepare_run_verification(
         "mapSha256": map_sha,
         "planSha256": plan_sha,
         "plannedChecksSha256": _digest(receipt["verification"].get("plannedChecks")),
-        "checkBindings": _snapshot_check_bindings(root, receipt, plan, paths),
+        "checkBindings": _snapshot_check_bindings(root, receipt, plan, paths, inventory or checks.Discovery(root)),
     }
     snapshot["checkBindingsSha256"] = _digest(snapshot["checkBindings"])
     snapshot["sourceSha256"] = hashlib.sha256(

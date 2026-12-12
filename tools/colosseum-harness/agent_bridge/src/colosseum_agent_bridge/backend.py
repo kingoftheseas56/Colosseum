@@ -81,8 +81,9 @@ class JsonCliBackend:
         payload = _decode_json_object(stdout_text)
 
         completion_verdict = is_completion_verdict(payload, operation, arguments)
+        blocked_plan = is_blocked_plan(payload, operation, arguments)
         if process.returncode != 0 and not (
-                process.returncode == 2 and completion_verdict and payload["ok"] is False):
+                process.returncode == 2 and (blocked_plan or completion_verdict and payload["ok"] is False)):
             detail = _failure_detail(payload, stderr_text, stdout_text)
             raise BackendError(
                 f"Colosseum harness exited {process.returncode}: {detail}"
@@ -96,7 +97,7 @@ class JsonCliBackend:
         if operation == "completion" and (
                 not completion_verdict or process.returncode != (0 if payload["ok"] else 2)):
             raise BackendError("Colosseum completion returned an invalid verdict")
-        if payload.get("ok") is False and not completion_verdict:
+        if payload.get("ok") is False and not (completion_verdict or blocked_plan and process.returncode == 2):
             raise BackendError(
                 "Colosseum harness reported failure: "
                 + json.dumps(payload, ensure_ascii=False, sort_keys=True)
@@ -203,6 +204,33 @@ def is_completion_verdict(payload: Any, operation: str, arguments: Sequence[str]
             and (isinstance(data.get("proofReport"), dict)
                  and data["proofReport"].get("runId") == arguments[1]
                  if "--proof" in arguments else "proofReport" not in data))
+
+
+def is_blocked_plan(payload: Any, operation: str, arguments: Sequence[str]) -> bool:
+    """Keep valid dry-run diagnostics as structured tool results."""
+    if operation not in ("test", "verify") or "--dry-run" not in arguments or "--run" in arguments:
+        return False
+    if not isinstance(payload, dict) or payload.get("command") != operation or payload.get("ok") is not False:
+        return False
+    data = payload.get("data")
+    if not isinstance(data, dict) or data.get("dryRun") is not True:
+        return False
+    if operation == "test":
+        return ("error" not in payload and data.get("status") == "BLOCKED"
+                and data.get("executed") is False and data.get("canRun") is False
+                and isinstance(data.get("selectedTests"), list) and isinstance(data.get("error"), dict))
+    scope = data.get("scope")
+    checks = data.get("checks")
+    if (not isinstance(scope, dict) or scope.get("kind") not in ("explicit-paths", "dirty-tree")
+            or not isinstance(scope.get("paths"), list) or data.get("completionReady") is not False
+            or not isinstance(data.get("selectedChecks"), list) or not isinstance(checks, list)
+            or len(data["selectedChecks"]) != len(checks)):
+        return False
+    if not checks:
+        return isinstance(payload.get("error"), dict) and payload["error"].get("code") == "NO_VERIFICATION_SURFACE"
+    return ("error" not in payload and all(isinstance(check, dict) and check.get("executed") is False
+                and check.get("status") in ("PLANNED", "BLOCKED") for check in checks)
+            and any(check["status"] == "BLOCKED" for check in checks))
 
 
 def read_only_arguments(operation: str, arguments: Sequence[str]) -> tuple[str, ...]:

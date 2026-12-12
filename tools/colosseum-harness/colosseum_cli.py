@@ -35,7 +35,8 @@ from harness.journeys import (
 )
 from harness.verification import (
     SCRIPT_SUFFIXES, discover_built_ctest_registry, discover_ctest_names,
-    discover_scripts, execute, find_ctest_runner, resolve_test, script_runner, verify_plan, configure_runtime,
+    discover_scripts, execute, find_ctest_runner, resolve_test, script_runner, verify_plan,
+    Discovery, blocked_check, blocker_groups, error_data, prepare,
 )
 from harness.context import (
     AUTHORITY_EXCERPT_MAX_BYTES, AUTHORITY_EXCERPT_MAX_LINES,
@@ -49,6 +50,7 @@ from harness.cli import (
 
 from harness.consultations import edit_check, record_consultation
 from harness.doctor import doctor
+from harness.build_tree import validate_build
 
 
 def execution_ok(data: dict[str, Any], dry_run: bool) -> bool:
@@ -93,13 +95,19 @@ def verify_run_receipt(
     if not isinstance(warnings, list) or any(not isinstance(item, str) for item in warnings):
         raise HarnessError("RUN_RECEIPT_INVALID", f"Run receipt warnings are invalid: {receipt_path}")
 
+    inventory = Discovery(root, build_dir, desktop)
     plan: list[dict[str, Any]] = []
     selected: list[dict[str, Any]] = []
     for spec in frozen:
         if not isinstance(spec, dict) or not isinstance(spec.get("selector"), str):
             raise HarnessError("RUN_RECEIPT_INVALID", f"Run has an invalid frozen check: {receipt_path}")
         selector = spec["selector"]
-        item = configure_runtime(root, resolve_test(root, selector), build_dir=build_dir, desktop=desktop)
+        try:
+            item = resolve_test(root, selector, inventory=inventory)
+        except HarnessError as exc:
+            plan.append(blocked_check(selector, exc))
+            selected.append(dict(spec))
+            continue
         expected_kind = spec.get("kind")
         expected_name = spec.get("name")
         expected_tests = spec.get("selectedTests")
@@ -130,7 +138,7 @@ def verify_run_receipt(
 
     snapshot = None
     if not dry_run:
-        snapshot = prepare_run_verification(root, receipt, plan)
+        snapshot = prepare_run_verification(root, receipt, plan, inventory=inventory)
         for item in plan:
             item["runId"] = run_id
             item["snapshotId"] = snapshot["snapshotId"]
@@ -175,6 +183,7 @@ def verify_run_receipt(
             "completionBlockers": blockers,
             "selectedChecks": selected,
             "checks": results,
+            "blockers": blocker_groups(results),
         },
         warnings=list(warnings),
         evidence=[{"kind": "verification-scope", **scope}],
@@ -309,10 +318,19 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
     if not getattr(ns, "map", None) and not os.environ.get("COLOSSEUM_MAP"):
         ns.map = str(root / "tools" / "colosseum-harness" / "intelligence" / "colosseum-map.json")
     if command == "doctor":
-        return envelope(command, root, data=doctor(root, getattr(ns, "map", None)))
+        snapshot = repo_snapshot(root)
+        data = doctor(root, getattr(ns, "map", None), snapshot=snapshot, build_dir=getattr(ns, "build_dir", None))
+        return envelope(command, root, data=data, snapshot=snapshot)
+    if command == "prepare":
+        data = prepare(root, targets=ns.target, selectors=ns.test, paths=ns.path,
+                       map_path=getattr(ns, "map", None), build_dir=getattr(ns, "build_dir", None), dry_run=ns.dry_run)
+        return envelope(command, root, ok=ns.dry_run or data["prepared"], data=data)
     if command == "build":
         argv = ["cmd.exe", "/d", "/c", "dev.bat", "--build-only"]
-        data = {"command": argv, "dryRun": ns.dry_run}
+        directory = (root / os.environ.get("COLOSSEUM_DEV_BUILD_DIR", "native/build-msvc")).resolve()
+        data = {"command": argv, "dryRun": ns.dry_run, "buildDirectory": str(directory)}
+        if (directory / "CMakeCache.txt").is_file() or (directory / "CTestTestfile.cmake").is_file():
+            validate_build(root, directory)
         if ns.dry_run:
             return envelope(command, root, data=data)
         if os.name != "nt":
@@ -438,10 +456,12 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                     "RUN_SCOPE_REQUIRED",
                     "--record-run requires at least one explicit --path.",
                 )
+            inventory = Discovery(root)
             plan, run_warnings = verify_plan(
                 root,
                 getattr(ns, "map", None),
                 paths=requested_paths,
+                inventory=inventory,
             )
             selected_checks = [
                 {
@@ -517,6 +537,7 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 run_warnings,
                 selected_journeys=selected_journeys,
                 evidence_level=getattr(ns, "evidence_level", "runtime"),
+                inventory=inventory,
             )
             data["runId"] = receipt["runId"]
             data["receiptPath"] = str(receipt_path)
@@ -552,11 +573,15 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
             }],
         )
     if command in {"test", "check"}:
-        item = resolve_test(root, ns.selector)
+        inventory = Discovery(root, getattr(ns, "build_dir", None), getattr(ns, "desktop", False))
+        try:
+            item = resolve_test(root, ns.selector, inventory=inventory)
+        except HarnessError as exc:
+            if command != "test" or not exc.code.startswith(("TEST_REGISTRY_", "BUILD_", "TEST_NOT_REGISTERED_")):
+                raise
+            item = blocked_check(ns.selector, exc)
         if command == "check" and item.get("kind") != "runtime":
             raise HarnessError("RUNTIME_CHECK_REQUIRED", "check selects only tests/runtime/check_*.py")
-        configure_runtime(root, item, build_dir=getattr(ns, "build_dir", None),
-                          desktop=getattr(ns, "desktop", False))
         data = execute(root, item, ns.dry_run)
         ok = execution_ok(data, ns.dry_run)
         return envelope(
@@ -638,25 +663,16 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 )
             return verify_run_receipt(root, run_id, dry_run=ns.dry_run,
                                       build_dir=getattr(ns, "build_dir", None), desktop=getattr(ns, "desktop", False))
-        if requested_paths is None and repo_snapshot(root).get("dirtyKnown") is False:
+        snapshot = repo_snapshot(root)
+        if requested_paths is None and snapshot.get("dirtyKnown") is False:
             raise HarnessError("SOURCE_DIFF_UNAVAILABLE", "Source archives require explicit --path values for verification.")
-        plan, warnings = verify_plan(
-            root,
-            getattr(ns, "map", None),
-            paths=requested_paths,
-        )
-        changed_paths = (
-            normalize_repo_paths(requested_paths, "verification path")
-            if requested_paths is not None
-            else dirty_paths(repo_snapshot(root))
-        )
-        map_freshness_data = None
-        if getattr(ns, "map", None) or os.environ.get("COLOSSEUM_MAP"):
-            try:
-                _map_path, verify_doc = load_map(getattr(ns, "map", None))
-                map_freshness_data = map_freshness(root, verify_doc)
-            except HarnessError:
-                map_freshness_data = None
+        inventory = Discovery(root, getattr(ns, "build_dir", None), getattr(ns, "desktop", False))
+        metadata = {}
+        plan, warnings = verify_plan(root, getattr(ns, "map", None), paths=requested_paths,
+                                     inventory=inventory, snapshot=snapshot, metadata=metadata)
+        changed_paths = (normalize_repo_paths(requested_paths, "verification path")
+                         if requested_paths is not None else dirty_paths(snapshot))
+        map_freshness_data = metadata.get("mapFreshness")
         scope = {
             "kind": "explicit-paths" if requested_paths is not None else "dirty-tree",
             "paths": changed_paths,
@@ -676,6 +692,7 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 },
                 warnings=warnings,
                 evidence=[{"kind": "verification-scope", **scope}],
+                snapshot=snapshot,
                 error={
                     "code": "NO_VERIFICATION_SURFACE",
                     "message": "No executable verification surface could be inferred safely.",
@@ -704,23 +721,10 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
         ok = True
         for item in plan:
             item["scopePaths"] = changed_paths
-            configure_runtime(root, item, build_dir=getattr(ns, "build_dir", None),
-                              desktop=getattr(ns, "desktop", False))
             data = execute(root, item, ns.dry_run)
             results.append(data)
             ok = ok and execution_ok(data, ns.dry_run)
 
-        warning_blocks_completion = any(
-            warning.startswith(
-                (
-                    "No mapped verification",
-                    "Map ignored",
-                    "Unresolved selector",
-                )
-            )
-            or ("no checks were guessed" in warning)
-            for warning in warnings
-        )
         # Only a run receipt binds the whole verification batch to one source snapshot.
         completion_ready = False
         return envelope(
@@ -734,9 +738,11 @@ def dispatch(ns: argparse.Namespace) -> dict[str, Any]:
                 "completionBlockers": [{"code": "RUN_RECEIPT_REQUIRED", "message": "Record and verify a scoped run before claiming completion."}],
                 "selectedChecks": selected,
                 "checks": results,
+                "blockers": blocker_groups(results),
             },
             warnings=warnings,
             evidence=[{"kind": "verification-scope", **scope}],
+            snapshot=snapshot,
         )
     raise HarnessError("UNKNOWN_COMMAND", f"Unknown command: {command}")
 
@@ -744,7 +750,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     json_requested = "--json" in argv
     root_hint = option_value(argv, "--root")
-    commands = {"status", "doctor", "build", "edit-check", "completion", "bind-session", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
+    commands = {"status", "doctor", "build", "prepare", "check", "edit-check", "completion", "bind-session", "inspect", "context-for-task", "test", "journeys", "journey", "verify"}
     command = next((arg for arg in argv if arg in commands), "unknown")
     try:
         ns = build_parser().parse_args(argv)
@@ -762,10 +768,8 @@ def main(argv: list[str] | None = None) -> int:
             "data": {},
             "evidence": [],
             "warnings": [],
-            "error": {
-                "code": exc.code,
-                "message": exc.message,
-                "details": exc.details,
+            "error": error_data(exc) if isinstance(exc.details, (dict, type(None))) else {
+                "code": exc.code, "message": exc.message, "details": exc.details,
             },
         }
     emit(payload, json_requested)
