@@ -1,5 +1,16 @@
 # native/cmake/android.cmake — Android-only target sources, runtime bundle staging,
 # manifest generation, and APK target properties extracted from native/CMakeLists.txt (A02).
+option(COLOSSEUM_ANDROID_QML_HOT_RELOAD "Enable ADB QML reload in the Android QA app" OFF)
+if(COLOSSEUM_ANDROID_QML_HOT_RELOAD)
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug"
+       OR NOT COLOSSEUM_ANDROID_APPLICATION_ID STREQUAL "world.getcolosseum.app.v160qa"
+       OR COLOSSEUM_ANDROID_PREVIEW_PACKAGE
+       OR COLOSSEUM_NUVIO_DIAGNOSTIC_PACKAGE)
+        message(FATAL_ERROR "QML hot reload requires the Debug world.getcolosseum.app.v160qa package")
+    endif()
+    target_compile_definitions(colosseum PRIVATE COLOSSEUM_ANDROID_QML_HOT_RELOAD=1)
+endif()
+
 set_property(SOURCE platform/android/AndroidBootstrap.cpp APPEND PROPERTY
     COMPILE_DEFINITIONS COLOSSEUM_VINYL_IN_APP=$<BOOL:${COLOSSEUM_VINYL_IN_APP}>)
 

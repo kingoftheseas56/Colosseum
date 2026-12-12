@@ -43,6 +43,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#ifdef COLOSSEUM_ANDROID_QML_HOT_RELOAD
+#include <QQmlComponent>
+#include <QSaveFile>
+#endif
 #include <QThread>
 #include <QTimer>
 
@@ -264,9 +268,8 @@ private:
 };
 #endif
 
-// Dev-only QML live-reloader: watches the qml/ tree and reloads the root window
-// on save, so editing QML feels like Electron's `npm run dev`. Constructed ONLY
-// when COLOSSEUM_DEV is set (dev.bat sets it); the normal launcher never makes one.
+// Desktop watches local saves. Android QA waits for the ADB launcher to publish
+// a completed batch of edits in the app's private runtime directory.
 class QmlReloader : public QObject {
 public:
     QmlReloader(QQmlApplicationEngine *engine, const QString &qmlPath, QObject *parent = nullptr)
@@ -285,7 +288,99 @@ public:
         qInfo("[dev] live-reload watching %s", qUtf8Printable(m_watchDir));
     }
 
+#ifdef COLOSSEUM_ANDROID_QML_HOT_RELOAD
+    QmlReloader(QQmlApplicationEngine *engine, const QString &qmlPath, const QString &stampPath,
+                std::function<void(QObject *)> attachRoot, QObject *parent)
+        : QObject(parent), m_engine(engine), m_qmlPath(qmlPath)
+    {
+        m_debounce.setInterval(200);
+        connect(&m_debounce, &QTimer::timeout, this, [this, stampPath, attachRoot] {
+            QFile stamp(stampPath);
+            if (!stamp.open(QIODevice::ReadOnly))
+                return;
+            const QByteArray revision = stamp.read(64).trimmed();
+            if (revision.isEmpty() || revision == m_revision)
+                return;
+            m_revision = revision;
+            reloadAndroid(attachRoot);
+        });
+        m_debounce.start();
+    }
+#endif
+
 private:
+#ifdef COLOSSEUM_ANDROID_QML_HOT_RELOAD
+    void reloadAndroid(const std::function<void(QObject *)> &attachRoot)
+    {
+        QObject *oldRoot = m_engine->rootObjects().value(0);
+        QVariant world;
+        if (oldRoot)
+            QMetaObject::invokeMethod(oldRoot, "runtimeWorld", Q_RETURN_ARG(QVariant, world));
+
+        const QString loaderName = QStringLiteral("worldLoader_") + world.toString();
+        const auto worldItem = [loaderName](QObject *root) -> QObject * {
+            auto *loader = root ? root->findChild<QObject *>(loaderName) : nullptr;
+            return loader ? loader->property("item").value<QObject *>() : nullptr;
+        };
+        const auto *oldWorld = worldItem(oldRoot);
+        const QVariant tab = oldWorld ? oldWorld->property("activeTab") : QVariant();
+
+        m_engine->clearComponentCache();
+        const QUrl url = QUrl::fromLocalFile(m_qmlPath);
+        QQmlComponent candidate(m_engine, url);
+        if (!candidate.isReady()) {
+            qWarning() << "[qml-qa] rejected" << m_revision << candidate.errors();
+            return;
+        }
+        // A component cache reset alone leaves QML singletons such as Theme alive.
+        // Validate first so a syntax error leaves the old window's instances intact.
+        m_engine->clearSingletons();
+        m_engine->load(url);
+        QObject *newRoot = m_engine->rootObjects().value(1);
+        if (!newRoot) {
+            qWarning("[qml-qa] rejected %s, keeping current window", m_revision.constData());
+            return;
+        }
+
+        // Startup prefetch can take seconds. The current process already has its
+        // artwork cache and catalogues, so finish the splash before restoring navigation.
+        if (auto *splash = newRoot->findChild<QQuickItem *>(QStringLiteral("bootSplash"))) {
+            splash->setProperty("skipWarmup", true);
+            QMetaObject::invokeMethod(splash, "complete");
+            splash->setVisible(false);
+        }
+        if (world.isValid())
+            QMetaObject::invokeMethod(newRoot, "openWorld", Q_ARG(QVariant, world),
+                                      Q_ARG(QVariant, QVariant()));
+        if (tab.isValid()) {
+            // World loaders incubate asynchronously, so the replacement's tab
+            // is addressable only once the world item has been created.
+            auto *restoreTab = new QTimer(newRoot);
+            connect(restoreTab, &QTimer::timeout, newRoot,
+                    [restoreTab, newRoot, worldItem, tab, attempts = 0]() mutable {
+                if (auto *item = worldItem(newRoot)) {
+                    item->setProperty("activeTab", tab);
+                    restoreTab->deleteLater();
+                } else if (++attempts >= 125) {
+                    restoreTab->deleteLater();
+                }
+            });
+            restoreTab->start(16);
+        }
+
+        attachRoot(newRoot);
+        if (oldRoot)
+            delete oldRoot;
+        qInfo("[qml-qa] loaded %s", m_revision.constData());
+        if (auto *window = qobject_cast<QQuickWindow *>(newRoot)) {
+            connect(window, &QQuickWindow::frameSwapped, window, [revision = m_revision] {
+                qInfo("[qml-qa] rendered %s", revision.constData());
+            }, Qt::SingleShotConnection);
+        }
+    }
+    QByteArray m_revision;
+#endif
+
     // (Re)watch every .qml/.js under the tree. Many editors save via temp-file +
     // rename, which silently drops that file's watch — so we re-add on every pass.
     void rescan() {
@@ -396,6 +491,10 @@ int main(int argc, char *argv[]) {
     // blast radius beyond finally letting HouseScrollBar's gold sliver take. Set via env (pure
     // QtCore) so no QuickControls2 C++ module needs linking; must precede the QML engine.
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+#ifdef COLOSSEUM_ANDROID_QML_HOT_RELOAD
+    // The sync overlay can replace a file more than once within one timestamp tick.
+    qputenv("QML_DISABLE_DISK_CACHE", "1");
+#endif
 
     // Diagnostic only (2026-07-29 stutter investigation): ProbedGuiApplication IS a QGuiApplication
     // and behaves identically unless COLOSSEUM_GUI_STALL_PROBE is set, in which case it times every
@@ -2980,6 +3079,30 @@ int main(int argc, char *argv[]) {
     });
 #endif
 
+#ifdef COLOSSEUM_ANDROID_QML_HOT_RELOAD
+    const QDir qaRuntime(startupLayout->resourceRoot);
+    QSaveFile qaEndpoint(QDir(instanceAppData).filePath(QStringLiteral("qml-hot-reload.runtime")));
+    const QByteArray endpoint = "1\n" + qaRuntime.absolutePath().toUtf8() + '\n'
+        + QByteArray::number(QCoreApplication::applicationPid()) + '\n';
+    if (!qaEndpoint.open(QIODevice::WriteOnly) || qaEndpoint.write(endpoint) != endpoint.size()
+        || !qaEndpoint.commit()) {
+        qWarning("[qml-qa] could not publish the ADB sync path");
+    } else {
+        auto attachQaRoot = [platformRuntime](QObject *root) {
+            QObject::connect(platformRuntime, &Colosseum::Platform::Runtime::backRequested,
+                             root, [root] {
+                QMetaObject::invokeMethod(root, "handleEscape", Qt::QueuedConnection);
+            });
+            if (auto *window = qobject_cast<QQuickWindow *>(root)) {
+                Colosseum::Platform::attachAndroidRootWindow(window);
+                platformRuntime->attachWindow(window);
+            }
+        };
+        new QmlReloader(&engine, qaRuntime.filePath(QStringLiteral("qml-hot-reload/Main.qml")),
+                        qaRuntime.filePath(QStringLiteral("qml-hot-reload.stamp")),
+                        attachQaRoot, &backendServices);
+    }
+#else
     // Live-reload only in dev (dev.bat sets COLOSSEUM_DEV). Production is untouched.
     if (qEnvironmentVariableIsSet("COLOSSEUM_DEV")) {
         new QmlReloader(&engine, qmlPath, &backendServices);
@@ -2989,6 +3112,7 @@ int main(int argc, char *argv[]) {
         // is keyed by the WC id and is proved by opening a real series page.
         manga->volumes(QString(), QStringLiteral("One Piece"));
     }
+#endif
 
     return app.exec();
 }
