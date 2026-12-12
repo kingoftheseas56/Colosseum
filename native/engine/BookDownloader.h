@@ -38,6 +38,8 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <functional>
+#include <utility>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -51,6 +53,9 @@ public:
     // served from the image disk-cache. Mirrors MangaDownloader's dlNam.
     explicit BookDownloader(QNetworkAccessManager* nam, QObject* parent = nullptr);
     ~BookDownloader() override;
+    void setCoverLookup(std::function<QString(const QString&, const QString&)> lookup) {
+        m_coverLookup = std::move(lookup);
+    }
 
     // ---- QML entry points ----
 
@@ -118,6 +123,7 @@ private:
         QString     lastFailure;
         int         attempt = 0;   // retry attempt for the current URL (0-based)
         QString     suggestedName;
+        QString     coverUrl;
         qint64      expectedBytes = 0;
 
         QPointer<QNetworkReply> reply;
@@ -160,10 +166,12 @@ private:
         QString path;
         QString title;
         QString author;    // optional; enables author clustering on the Downloads page
+        QString coverUrl;
         qint64  bytes = 0;
         qint64  addedAt = 0;
     };
 
+    std::function<QString(const QString&, const QString&)> m_coverLookup;
     QHash<QString, QString> m_pendingAuthor;   // md5 -> author, applied at writeEntry
 
     QNetworkAccessManager* m_nam = nullptr;

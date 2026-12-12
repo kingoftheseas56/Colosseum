@@ -386,6 +386,7 @@ int main(int argc, char** argv)
     record.id           = volumeId(QStringLiteral("mangadex:berserk"), QStringLiteral("2"));
     record.seriesId     = QStringLiteral("mangadex:berserk");
     record.seriesTitle  = QStringLiteral("Berserk");
+    record.coverUrl = QStringLiteral("https://covers.example/berserk.jpg");
     record.volumeNumber = QStringLiteral("2");
     record.sourceKind   = QStringLiteral("nyaa");
     record.releaseTitle = QStringLiteral("Berserk v02 (Digital) (danke)");
@@ -441,6 +442,8 @@ int main(int argc, char** argv)
         MangaVolumeIndex reopened(root.path());
         require(reopened.localPages(record.id).size() == 3,
                 "fresh index instance reads the persisted volume");
+        require(reopened.downloadedVolumes().first().toMap().value(QStringLiteral("art")).toString() == record.coverUrl,
+                "CBZ exposes its stored catalogue cover after reopening the ledger");
     }
 
     // Recovery sidecar repairs a corrupt archive-backed ledger row.
@@ -454,6 +457,7 @@ int main(int argc, char** argv)
             QJsonDocument::fromJson(ledgerFile.readAll()).object();
         ledgerFile.close();
         QJsonObject corrupt = ledgerRoot.value(record.id).toObject();
+        corrupt.remove(QStringLiteral("coverUrl"));
         corrupt[QStringLiteral("files")] =
             QJsonArray{QStringLiteral("wrong-entry.png")};
         ledgerRoot[record.id] = corrupt;
@@ -466,6 +470,8 @@ int main(int argc, char** argv)
                 "corrupt archive ledger is not falsely ready");
         index.heal();
         const QVariantList repaired = index.localPages(record.id);
+        require(index.downloadedVolumes().first().toMap().value(QStringLiteral("art")).toString() == record.coverUrl,
+                "sidecar reconciliation recovers the catalogue cover with the CBZ");
         require(repaired.size() == 3
                     && repaired.first().toMap().value(QStringLiteral("entry")).toString()
                         == QStringLiteral("001.png"),

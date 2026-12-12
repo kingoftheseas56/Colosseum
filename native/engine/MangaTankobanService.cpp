@@ -487,10 +487,13 @@ void MangaTankobanService::wireSignals()
 void MangaTankobanService::prepareSeries(QVariantMap descriptor, QVariantList volumes,
                                          QVariantList chapters)
 {
-    const SeriesSnapshot snap = MangaTankoban::prepareSeries(descriptor, volumes, chapters);
-    m_series[snap.seriesId] = snap;
-    for (const VolumeRecord& vol : snap.volumes)
+    SeriesSnapshot snap = MangaTankoban::prepareSeries(descriptor, volumes, chapters);
+    const QString coverUrl = m_seriesCoverLookup ? m_seriesCoverLookup(snap.seriesId) : QString();
+    for (auto &vol : snap.volumes) {
+        vol.seriesCoverUrl = coverUrl.isEmpty() ? vol.cover : coverUrl;
         m_volumes[vol.id] = vol;
+    }
+    m_series[snap.seriesId] = snap;
 
     // Canonical rendering never waits on synopsis — this is a lazy, best-effort
     // background pass that only augments (Task 3), keyed to the same volume ids.
@@ -1129,6 +1132,8 @@ void MangaTankobanService::onTransportFinished(const QString& volumeId, const QS
         vol.number    = MangaTankoban::normalizeVolumeNumber(row.volumeNumber);
         cand.infoHash = row.infoHash;
     }
+    // Use the acquisition snapshot even if the series was re-prepared during transfer.
+    vol.seriesCoverUrl = m_transport->ledgerRow(volumeId).coverUrl;
     // ONE façade owns the terminal step: the downloaded archive is ingested
     // through the REAL ingestor→index path (Task 5). onAcquired fires when the
     // index holds the ready volume.
@@ -1266,6 +1271,7 @@ VolumeProvenance MangaTankobanService::provenanceFor(const VolumeRecord& volume,
     p.id           = volume.id;
     p.seriesId     = volume.seriesId;
     p.seriesTitle  = m_series.value(volume.seriesId).title;
+    p.coverUrl = volume.seriesCoverUrl;
     p.volumeNumber = volume.number;
     p.sourceKind   = QStringLiteral("nyaa");
     p.releaseTitle = candidate.title;

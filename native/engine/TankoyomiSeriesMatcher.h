@@ -10,6 +10,7 @@ struct TankoyomiSeriesQuery {
     QString discoveryTitle;
     QStringList aliases;
     QStringList requiredTitleMarkers;
+    QString catalogueEnglishTitle;
 };
 struct TankoyomiSeriesMatch {
     QVariantMap row;
@@ -18,6 +19,9 @@ struct TankoyomiSeriesMatch {
 };
 namespace TankoyomiSeriesMatcher {
 QString foldTitle(const QString &title);
+int catalogueMalId(const QString &seriesId);
+TankoyomiSeriesQuery withCatalogueTitles(TankoyomiSeriesQuery query, const QVariantMap &manga);
+QString weebSearchTitle(const TankoyomiSeriesQuery &query);
 TankoyomiSeriesMatch match(const TankoyomiSeriesQuery &query,
                           const QVariantList &rows,
                           const QStringList &titleDecorators = {});

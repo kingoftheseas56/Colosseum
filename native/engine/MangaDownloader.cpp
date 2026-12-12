@@ -317,6 +317,7 @@ void MangaDownloader::loadIndex()
         Entry e;
         e.seriesId     = o.value(QStringLiteral("seriesId")).toString();
         e.seriesTitle  = o.value(QStringLiteral("seriesTitle")).toString();
+        e.coverUrl = o.value(QStringLiteral("coverUrl")).toString();
         e.chapterLabel = o.value(QStringLiteral("chapterLabel")).toString();
         e.dir          = DownloadMediaPaths::resolved(o.value(QStringLiteral("dir")).toString());
         e.archive      = DownloadMediaPaths::resolved(o.value(QStringLiteral("archive")).toString());
@@ -379,6 +380,7 @@ void MangaDownloader::saveIndex()
         entries.insert(it.key(), QJsonObject{
             {QStringLiteral("seriesId"),     e.seriesId},
             {QStringLiteral("seriesTitle"),  e.seriesTitle},
+            {QStringLiteral("coverUrl"), e.coverUrl},
             {QStringLiteral("chapterLabel"), e.chapterLabel},
             {QStringLiteral("dir"),          e.dir},
             {QStringLiteral("archive"),      e.archive},
@@ -457,6 +459,7 @@ void MangaDownloader::writeEntry(Job* job, qint64 archiveBytes)
     Entry e;
     e.seriesId     = job->seriesId;
     e.seriesTitle  = job->seriesTitle;
+    e.coverUrl = job->coverUrl;
     e.chapterLabel = job->chapterLabel;
     e.archive      = job->archive;
     e.files        = job->files;
@@ -605,6 +608,7 @@ void MangaDownloader::downloadChapter(const QString& chapterId, const QString& s
     job->chapterId    = chapterId;
     job->seriesId     = seriesId;
     job->seriesTitle  = seriesTitle;
+    if (m_seriesCoverLookup) job->coverUrl = m_seriesCoverLookup(seriesId);
     job->chapterLabel = chapterLabel;
     if (!DownloadMediaPaths::enabled())
         job->dir = chapterDir(seriesId, chapterId);
@@ -693,8 +697,8 @@ QVariantList MangaDownloader::downloadedChapters() const
             {QStringLiteral("bytes"), e.bytes},
             {QStringLiteral("addedAt"), e.addedAt},
             {QStringLiteral("missing"), missing},
-            // First page = the chapter's own local cover (Downloads-page art).
-            {QStringLiteral("art"), missing
+            // Legacy chapters keep their local first-page cover.
+            {QStringLiteral("art"), !e.coverUrl.isEmpty() ? e.coverUrl : missing
                 ? QString() : pageUrl(e, e.files.first())}
         });
     }

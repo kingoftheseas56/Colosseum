@@ -1015,7 +1015,8 @@ void VinylRecommendationService::queueHomeEnrichment(){
     }
     for(const QString &country:{"us","gb","jp","kr","in","br","ng","de","fr","mx"})
         for(const QString &kind:{"albums","songs"}){const auto feed="apple:"+country+":"+kind;enqueue("chartCandidates",feed,feed,{});}
-    for(const QString &feed:{"lastfm:tracks","lastfm:artists"})enqueue("chartCandidates",feed,feed,{});
+    for(const QString &feed:{"lastfm:tracks","lastfm:artists","listenbrainz:artists"})
+        enqueue("chartCandidates",feed,feed,{});
     auto artistMetadata=[&](const QVariantMap &seed,bool selected){
         const auto key=seed.value("key").toString();
         const auto identity=m_home->identities.value(key);
@@ -2108,13 +2109,18 @@ VinylRecommendationService::HomeComposition VinylRecommendationService::composeH
     QVariantList feeds;
     for(auto it=work.chartFeeds.cbegin();it!=work.chartFeeds.cend();++it){auto feed=it.value();const auto parts=it.key().split(':');
         feed["key"]=it.key();feed["source"]=feed.value("provenance").toMap().value("source");
-        feed["kind"]=it.key()=="lastfm:tracks"?"songs":it.key()=="lastfm:artists"?"artists":parts.value(2);
+        feed["kind"]=it.key()=="lastfm:tracks"?"songs":it.key().endsWith(":artists")?"artists":parts.value(2);
         feed["storefront"]=parts.value(1);feeds.append(feed);
     }
 
     for(const QString &kind:{"albums","songs","artists"}){
         auto items=VinylSourcePool::mergeCharts(feeds,kind);
-        for(auto &entry:items){auto item=entry.toMap();item["kind"]=kind;item["typedKey"]=item.value("ref");entry=item;}
+        for(auto it=items.begin();it!=items.end();) {
+            auto item=it->toMap();
+            if(appendSuppressed(item)){it=items.erase(it);continue;}
+            item["kind"]=kind;item["typedKey"]=item.value("ref");
+            *it=item;++it;
+        }
         work.charts[kind]=items;
         QDate oldest;
         for(const auto &entry:feeds){const auto feed=entry.toMap();if(feed.value("kind")!=kind||feed.value("items").toList().isEmpty())continue;
@@ -2259,7 +2265,10 @@ void VinylRecommendationService::publishHome(HomeComposition work){
         }if(!added)break;
     }
     crate=fillCrate(crate,m_source?listeningCards:QVariantList(),m_source?work.crateAlbums:QVariantList(),m_source?work.crateSongs:QVariantList(),m_saved);
-    const QVariantMap pool{{"rows",VinylSourcePool::homeRows(homeBuckets,m_home->history.value("qualifiedManualSessions").toInt()>0)},{"charts",charts},{"chartWeeks",work.chartWeeks},{"crate",crate},
+    crate=VinylSourcePool::fillCrateFromCharts(crate,charts);
+    const auto rows=VinylSourcePool::homeRows(homeBuckets,m_home->history.value("qualifiedManualSessions").toInt()>0);
+    const auto publicRows=VinylSourcePool::withPublicHomeRows(rows,charts,QDateTime::fromMSecsSinceEpoch(work.now,Qt::UTC).date());
+    const QVariantMap pool{{"rows",publicRows},{"charts",charts},{"chartWeeks",work.chartWeeks},{"crate",crate},
         {"forYou",m_home->carousel},{"songs",m_home->quickPicks},{"albums",legacy.value("from-your-artists")},{"artists",legacy.value("related-discoveries")},
         {"pendingCount",m_home->waiting.size()+m_home->active.size()+m_home->songWaiting.size()+m_home->songActive.size()+m_home->songCacheReads.size()}};
     if(pool!=m_home->pool){m_home->pool=pool;++m_home->revision;}

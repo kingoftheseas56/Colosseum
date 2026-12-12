@@ -23,4 +23,6 @@ public:
     static QVariantList newReleaseNeighbors(const QVariantList &seeds,
         const QVariantMap &similarBySeed, int ownRecentCount, int minimumItems = 8);
     static QVariantList homeRows(const QVariantMap &buckets, bool hasRetainedHistory);
+    static QVariantList fillCrateFromCharts(QVariantList crate, const QVariantMap &charts);
+    static QVariantList withPublicHomeRows(QVariantList rows, const QVariantMap &charts, const QDate &today);
 };

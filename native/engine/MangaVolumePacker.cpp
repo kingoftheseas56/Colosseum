@@ -233,6 +233,7 @@ void MangaVolumePacker::finalize(const std::shared_ptr<Job>& job)
     prov.id           = job->volumeId;
     prov.seriesId     = job->volume.seriesId;
     prov.seriesTitle  = job->seriesTitle;   // the SERIES title, not the volume title
+    prov.coverUrl = job->volume.seriesCoverUrl;
     prov.volumeNumber = job->volume.number;
     prov.sourceKind   = QStringLiteral("weebcentral");
     // A clear, always-non-empty release label (the volume title may be empty).

@@ -1680,6 +1680,14 @@ int main(int argc, char *argv[]) {
     // read-only seam, script-built db in data/, dormant when absent (live ladder runs).
     auto *malCatalog = new MalCatalog(contentApiConfigured ? QString() : malRes.path, &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("MalCatalog"), malCatalog);
+    manga->setMangaCatalogueLookup([malCatalog](int id) { return malCatalog->mangaById(id); });
+    const auto mangaCoverLookup = [malCatalog](const QString &seriesId) {
+        const int id = TankoyomiSeriesMatcher::catalogueMalId(seriesId);
+        if (id <= 0) return QString();
+        return malCatalog->mangaById(id).value(QStringLiteral("images")).toMap()
+            .value(QStringLiteral("jpg")).toMap().value(QStringLiteral("large_image_url")).toString();
+    };
+    downloads->setSeriesCoverLookup(mangaCoverLookup);
 
     // Baked Tankoban volume catalogue (catalogue-independence Slice 1, 2026-08-20): same
     // doctrine as MalCatalog — read-only seam, script-built db in data/, dormant when absent.
@@ -1697,6 +1705,19 @@ int main(int argc, char *argv[]) {
     // A local SQLite is explicitly opt-in for development and offline qualification.
     auto* audiobookCatalog = new AudiobookCatalog(qEnvironmentVariable("COLOSSEUM_AUDIOBOOK_CATALOG_PATH"), &backendServices);
     engine.rootContext()->setContextProperty(QStringLiteral("AudiobookCatalog"), audiobookCatalog);
+    audiobooks->setCoverLookup([audiobookCatalog](const QString &workId, const QString &recordingId) {
+        const auto work = audiobookCatalog->work(workId);
+        QString cover = work.value(QStringLiteral("coverUrl")).toString();
+        for (const auto &value : work.value(QStringLiteral("recordings")).toList()) {
+            const auto recording = value.toMap();
+            const auto recordingCover = recording.value(QStringLiteral("coverUrl")).toString();
+            if (recordingCover.isEmpty()) continue;
+            if (!recordingId.isEmpty() && recording.value(QStringLiteral("id")).toString() == recordingId)
+                return recordingCover;
+            if (cover.isEmpty()) cover = recordingCover;
+        }
+        return cover;
+    });
 
     if (contentApiConfigured) {
         comicsCatalog->configureRemote(catalogNam, contentEndpoint, catalogVaultDir + QStringLiteral("/comics_api_v1.json"));
@@ -1856,6 +1877,7 @@ int main(int argc, char *argv[]) {
     // WeebCentral chapter-pack fallback + synopsis enrichment over the plain
     // dlNam, and ingestion into a durable local index under AppDataLocation.
     auto *tankobanVolumes = new MangaTankobanService(searchNam, dlNam, torrentEngine, QString(), &backendServices);
+    tankobanVolumes->setSeriesCoverLookup(mangaCoverLookup);
     engine.rootContext()->setContextProperty(QStringLiteral("TankobanVolumes"), tankobanVolumes);
     if (qEnvironmentVariableIsSet("COLOSSEUM_TANKOBAN_DLTEST")) {
         // Honest end-to-end self-test (Task 11). Spec:
@@ -2273,6 +2295,27 @@ int main(int argc, char *argv[]) {
     auto *vinylCatalogueSource = new VinylCatalogueSource(vinylLocalSource, vinylProvider, nullptr, &backendServices);
     auto *accountRuntime = new AccountRuntime(&backendServices);
     auto *vaultProfileStores = accountRuntime->profileStores();
+    // Biblio saves its exact book card before starting either acquisition lane.
+    // Read the current profile at intake; persist the art with the job, not the profile.
+    const auto bookCoverLookup = [vaultProfileStores](const QString &title, const QString &author) {
+        const auto *collection = vaultProfileStores->collectionStore();
+        if (!collection || title.isEmpty()) return QString();
+        QString cover;
+        for (const auto &value : collection->items(QStringLiteral("biblio"))) {
+            const auto entry = value.toMap();
+            const auto book = entry.value(QStringLiteral("payload")).toMap().value(QStringLiteral("book")).toMap();
+            if (book.isEmpty() || entry.value(QStringLiteral("title")).toString() != title
+                || book.value(QStringLiteral("author")).toString() != author) continue;
+            QString candidate = entry.value(QStringLiteral("cover")).toString();
+            if (candidate.isEmpty()) candidate = book.value(QStringLiteral("coverUrl")).toString();
+            if (candidate.isEmpty()) continue;
+            if (!cover.isEmpty() && cover != candidate) return QString();
+            cover = candidate;
+        }
+        return cover;
+    };
+    books->setCoverLookup(bookCoverLookup);
+    bookTorrents->setCoverLookup(bookCoverLookup);
     QObject::connect(vaultProfileStores, &ProfileStoreRuntime::storesAboutToChange,
                      vaultLibrary, &VaultLibrary::cancelDuplicateImport);
     vaultLibrary->setImportCopyProgressGuard([vaultProfileStores](const QString& id, const QString& path) {

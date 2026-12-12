@@ -20,6 +20,7 @@ VolumeRequestRow fromJson(const QJsonObject& o)
     r.infoHash        = o.value(QStringLiteral("infoHash")).toString();
     r.magnetUri       = o.value(QStringLiteral("magnetUri")).toString();
     r.seriesId        = o.value(QStringLiteral("seriesId")).toString();
+    r.coverUrl        = o.value(QStringLiteral("coverUrl")).toString();
     r.volumeNumber    = o.value(QStringLiteral("volumeNumber")).toString();
     r.savePath        = o.value(QStringLiteral("savePath")).toString();
     r.pickedFileIndex = o.value(QStringLiteral("pickedFileIndex")).toInt(-1);
@@ -36,6 +37,7 @@ QJsonObject toJson(const VolumeRequestRow& r)
     o[QStringLiteral("infoHash")]        = r.infoHash;
     o[QStringLiteral("magnetUri")]       = r.magnetUri;
     o[QStringLiteral("seriesId")]        = r.seriesId;
+    if (!r.coverUrl.isEmpty()) o[QStringLiteral("coverUrl")] = r.coverUrl;
     o[QStringLiteral("volumeNumber")]    = r.volumeNumber;
     o[QStringLiteral("savePath")]        = r.savePath;
     o[QStringLiteral("pickedFileIndex")] = r.pickedFileIndex;

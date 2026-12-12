@@ -27,6 +27,8 @@
 #include <QSet>
 #include <QUrl>
 #include <QUrlQuery>
+#include <functional>
+#include <utility>
 
 class MangaEngine : public QObject {
     Q_OBJECT
@@ -170,27 +172,17 @@ public:
                                                   const QString &language) {
         m_tankoyomi->fetchCatalogue(requestId, title, language);
     }
+    void setMangaCatalogueLookup(std::function<QVariantMap(int)> lookup) {
+        m_mangaCatalogueLookup = std::move(lookup);
+    }
     Q_INVOKABLE void chapterCatalogueForProfile(const QString &requestId,
                                                  const QVariantMap &profile,
                                                  const QString &language) {
-        TankoyomiSeriesQuery query;
-        query.title = profile.value(QStringLiteral("title")).toString();
-        query.discoveryTitle = profile.value(QStringLiteral("discoveryTitle")).toString();
-        for (const QVariant &alias : profile.value(QStringLiteral("aliases")).toList())
-            query.aliases.append(alias.toString());
-        for (const QVariant &marker : profile.value(QStringLiteral("requiredTitleMarkers")).toList())
-            query.requiredTitleMarkers.append(marker.toString());
-        m_tankoyomi->fetchCatalogue(requestId, query, language);
+        m_tankoyomi->fetchCatalogue(requestId, chapterQuery(requestId, profile), language);
     }
     Q_INVOKABLE void weebChapterCatalogue(const QString &requestId, const QVariantMap &profile) {
-        TankoyomiSeriesQuery query;
-        query.title = profile.value(QStringLiteral("title")).toString().trimmed();
-        query.discoveryTitle = profile.value(QStringLiteral("discoveryTitle")).toString().trimmed();
-        for (const auto &alias : profile.value(QStringLiteral("aliases")).toList())
-            query.aliases.append(alias.toString());
-        for (const auto &marker : profile.value(QStringLiteral("requiredTitleMarkers")).toList())
-            query.requiredTitleMarkers.append(marker.toString());
-        const QString searchTitle = query.discoveryTitle.isEmpty() ? query.title : query.discoveryTitle;
+        const auto query = chapterQuery(requestId, profile);
+        const QString searchTitle = TankoyomiSeriesMatcher::weebSearchTitle(query);
         if (searchTitle.isEmpty()) {
             emit weebChapterCatalogueFailed(requestId, tr("Series title unavailable."));
             return;
@@ -427,6 +419,21 @@ signals:
     void engineError(const QString &message);
 
 private:
+    TankoyomiSeriesQuery chapterQuery(const QString &requestId, const QVariantMap &profile) const {
+        TankoyomiSeriesQuery query;
+        query.title = profile.value(QStringLiteral("title")).toString().trimmed();
+        query.discoveryTitle = profile.value(QStringLiteral("discoveryTitle")).toString().trimmed();
+        for (const auto &alias : profile.value(QStringLiteral("aliases")).toList())
+            query.aliases.append(alias.toString());
+        for (const auto &marker : profile.value(QStringLiteral("requiredTitleMarkers")).toList())
+            query.requiredTitleMarkers.append(marker.toString());
+        // Both series pages route chapter requests as <seriesId>|<generation>.
+        const int malId = TankoyomiSeriesMatcher::catalogueMalId(requestId.section(QLatin1Char('|'), 0, 0));
+        if (malId > 0 && m_mangaCatalogueLookup)
+            return TankoyomiSeriesMatcher::withCatalogueTitles(query, m_mangaCatalogueLookup(malId));
+        return query;
+    }
+    std::function<QVariantMap(int)> m_mangaCatalogueLookup;
     QNetworkAccessManager *m_nam;
     WeebCentralScraper *m_wc;
     TankoyomiChapterService *m_tankoyomi;

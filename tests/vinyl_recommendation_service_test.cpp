@@ -1699,7 +1699,7 @@ private slots:
         fixture.source.runtimeFixtures=true;
         fixture.source.cachedCharts.insert("apple:us:albums",chart);
         fixture.service.refreshHome(true);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.source.callsFor("chartCandidates").size(),21,10000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.source.callsFor("chartCandidates").size(),22,10000);
         QTRY_VERIFY_WITH_TIMEOUT(fixture.source.pendingRequests().isEmpty(),10000);
         for(const auto &call:fixture.source.callsFor("chartCandidates")){
             QVERIFY(call.value!="apple:us:albums");
@@ -1760,7 +1760,7 @@ private slots:
         QCOMPARE(crateKinds.value("albums"),5);QCOMPARE(crateKinds.value("songs"),4);
         QVERIFY(fixture.preferences.cratePins.isEmpty());QCOMPARE(fixture.preferences.cratePinWrites,0);
         QCOMPARE(fixture.preferences.tasteWrites,0);
-        QCOMPARE(fixture.source.callsFor("chartCandidates").size(),22);
+        QCOMPARE(fixture.source.callsFor("chartCandidates").size(),23);
         QSet<QString> spellings;
         for (const auto &call:fixture.source.callsFor("similarArtists"))
             if (call.options.value("source")=="lastfm") spellings.insert(call.options.value("artistName").toString());
@@ -1964,7 +1964,11 @@ private slots:
         runHomeVisit(fixture.service);
         QCOMPARE(fixture.service.onboardingState(),QString("unanswered"));
         QTRY_VERIFY_WITH_TIMEOUT(fixture.service.homeSourcePool().value("charts").toMap().value("albums").toList().size()>=5,10000);
-        QVERIFY(fixture.service.homeSourcePool().value("rows").toList().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!homeRow(fixture.service,"new-from-your-artists").isEmpty(),10000);
+        QCOMPARE(homeRow(fixture.service,"new-from-your-artists").value("title").toString(),QString("New releases"));
+        const auto pool=fixture.service.homeSourcePool();
+        QCOMPARE(pool.value("crate").toList().size(),16);
+        QVERIFY(!pool.value("charts").toMap().value("artists").toList().isEmpty());
         QVERIFY(fixture.source.callsFor("artistCandidates").isEmpty());
         QCOMPARE(fixture.preferences.tasteWrites,0);
         fixture.service.beginTasteEdit();

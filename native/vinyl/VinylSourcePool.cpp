@@ -60,7 +60,11 @@ bool VinylSourcePool::metadataOperation(const QString &operation) {
 
 QString VinylSourcePool::metadataSource(const QString &operation, const QString &value, const QVariantMap &options) {
     if (operation == "recommendationDiscography") return "musicbrainz";
-    if (operation == "chartCandidates") return value.startsWith("apple:") ? "apple-music" : "lastfm";
+    if (operation == "chartCandidates") {
+        if (value.startsWith("apple:")) return "apple-music";
+        if (value == "listenbrainz:artists") return "listenbrainz";
+        return "lastfm";
+    }
     if (operation == "artistTopTracks") return "lastfm";
     return options.value("source").toString();
 }
@@ -76,7 +80,7 @@ bool VinylSourcePool::validMetadataRequest(const QString &operation, const QStri
     if (options.contains("fetchedAt") && !boundedText(options.value("fetchedAt"),128,true)) return false;
     const auto seed = options.value("seed").toMap();
     if (operation == "chartCandidates") {
-        return seed.isEmpty() && (QStringList{"lastfm:tracks","lastfm:artists"}.contains(value)
+        return seed.isEmpty() && (QStringList{"lastfm:tracks","lastfm:artists","listenbrainz:artists"}.contains(value)
             || QRegularExpression("^apple:(us|gb|jp|kr|in|br|ng|de|fr|mx):(albums|songs)$").match(value).hasMatch());
     }
     if (operation == "artistTopTracks") {
@@ -190,12 +194,12 @@ bool VinylSourcePool::normalizeMetadataEnvelope(const QString &operation, const 
         || ((status == "ready" || status == "partial") == input.isEmpty())) return false;
     const auto source = metadataSource(operation,value,options);
     QString kind;
-    if (operation == "chartCandidates") kind = value == "lastfm:tracks" ? "songs" : value == "lastfm:artists" ? "artists" : value.section(':',2,2);
+    if (operation == "chartCandidates") kind = value == "lastfm:tracks" ? "songs" : value.endsWith(":artists") ? "artists" : value.section(':',2,2);
     else kind = "artists";
     if (status != "unavailable") {
         if (provenance.value("generator") != (operation == "chartCandidates" ? "chart-feed" : "artist-similarity")) return false;
         if (operation == "chartCandidates") {
-            if (source == "apple-music" ? provenance.value("feed") != value
+            if (source != "lastfm" ? provenance.value("feed") != value
                 : provenance.value("method") != (kind == "songs" ? "chart.getTopTracks" : "chart.getTopArtists")) return false;
         } else if (source == "lastfm") {
             if (provenance.value("method") != "artist.getSimilar" || provenance.value("artistName") != options.value("artistName")) return false;
@@ -315,8 +319,13 @@ QVariantList VinylSourcePool::mergeCandidates(const QVariantList &items) {
 QVariantList VinylSourcePool::mergeCharts(const QVariantList &feeds, const QString &kind) {
     struct Entry { QVariantMap item; QMap<QString,int> ranks; int score = 0, primaryRank = 0; };
     QMap<QString,Entry> entries;
+    const bool hasLastFmArtists = kind == "artists" && std::any_of(feeds.cbegin(), feeds.cend(), [](const auto &value) {
+        const auto feed = value.toMap();
+        return feed.value("kind") == "artists" && feed.value("source") == "lastfm" && usableFeed(feed);
+    });
     for (const auto &value : feeds) {
         const auto feed = value.toMap(); if (feed.value("kind") != kind || !usableFeed(feed)) continue;
+        if (hasLastFmArtists && feed.value("source") == "listenbrainz") continue;
         const auto storefront = feed.value("source").toString() + ":" + feed.value("storefront",feed.value("key")).toString();
         const auto items = feed.value("items").toList();
         for (int index = 0; index < items.size() && index < 100; ++index) {
@@ -325,7 +334,7 @@ QVariantList VinylSourcePool::mergeCharts(const QVariantList &feeds, const QStri
             auto &entry = entries[item.value("key").toString()];
             if (entry.item.isEmpty() || wire(item) < wire(entry.item)) entry.item = item;
             if (!entry.ranks.contains(storefront) || rank < entry.ranks.value(storefront)) entry.ranks[storefront] = rank;
-            if (kind == "songs" && feed.value("source") == "lastfm")
+            if ((kind == "songs" || kind == "artists") && feed.value("source") == "lastfm")
                 entry.primaryRank = entry.primaryRank ? qMin(entry.primaryRank,rank) : rank;
         }
     }
@@ -339,8 +348,8 @@ QVariantList VinylSourcePool::mergeCharts(const QVariantList &feeds, const QStri
         sorted.append(entry);
     }
     std::sort(sorted.begin(),sorted.end(),[](const auto &a,const auto &b) {
-        // Last.fm owns the global song order; Apple supplies corroboration and
-        // the fallback when the global list has no usable cached response.
+        // Last.fm leads when available; Apple and ListenBrainz also work
+        // without Last.fm credentials.
         if (bool(a.primaryRank) != bool(b.primaryRank)) return a.primaryRank > 0;
         if (a.primaryRank && a.primaryRank != b.primaryRank) return a.primaryRank < b.primaryRank;
         if (a.score != b.score) return a.score > b.score;
@@ -383,6 +392,58 @@ QVariantList VinylSourcePool::newReleaseNeighbors(const QVariantList &seeds, con
         }
     }
     return result;
+}
+
+QVariantList VinylSourcePool::fillCrateFromCharts(QVariantList crate, const QVariantMap &charts) {
+    QSet<QString> used;
+    for (const auto &entry : crate) used.insert(entry.toMap().value("key").toString());
+    const auto albums = charts.value("albums").toList(), artists = charts.value("artists").toList(),
+        songs = charts.value("songs").toList();
+    const auto count = std::max({albums.size(), artists.size(), songs.size()});
+    for (qsizetype index = 0; index < count && crate.size() < 16; ++index) {
+        for (const auto *list : {&albums, &artists, &songs}) {
+            if (crate.size() >= 16 || index >= list->size()) continue;
+            auto card = list->at(index).toMap();
+            const auto key = card.value("key").toString();
+            if (key.isEmpty() || used.contains(key)) continue;
+            used.insert(key);
+            card["pinned"] = false;
+            crate.append(card);
+        }
+    }
+    return crate;
+}
+
+QVariantList VinylSourcePool::withPublicHomeRows(QVariantList rows, const QVariantMap &charts, const QDate &today) {
+    auto addIfMissing = [&rows](const QString &key, const QString &title, const QString &reason,
+                               const QVariantList &cards) {
+        if (cards.isEmpty() || std::any_of(rows.cbegin(), rows.cend(), [&](const auto &row) {
+                return row.toMap().value("key") == key;
+            })) return;
+        QVariantList items;
+        for (const auto &entry : cards.mid(0,12)) {
+            auto item = entry.toMap();
+            item["reason"] = reason;
+            items.append(item);
+        }
+        rows.append(QVariantMap{{"key",key},{"id",key},{"title",title},
+            {"items",items},{"itemCount",items.size()},{"status","ready"}});
+    };
+    const auto albums = charts.value("albums").toList();
+    const auto releaseDate = [](const QVariant &entry) {
+        return entry.toMap().value("catalogueItem").toMap().value("hints").toMap()
+            .value("releaseDate").toString();
+    };
+    QVariantList recent;
+    for (const auto &entry : albums) {
+        if (isNewRelease(releaseDate(entry),today)) recent.append(entry);
+    }
+    std::stable_sort(recent.begin(), recent.end(), [&](const auto &a, const auto &b) {
+        return releaseDate(a) > releaseDate(b);
+    });
+    addIfMissing("new-from-your-artists", "New releases", "Recent releases from the charts", recent);
+    addIfMissing("albums-for-you", "Charting albums", "From the charts", albums);
+    return rows;
 }
 
 QVariantList VinylSourcePool::homeRows(const QVariantMap &buckets, bool history) {

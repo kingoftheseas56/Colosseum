@@ -379,7 +379,9 @@ void TankoyomiChapterService::tryProviderChain(
         failOrFallback(timeout);
     });
     attemptDeadline->start(m_providerAttemptTimeoutMs);
-    provider->searchSeries(searchToken, searchTitleForQuery(query));
+    const QString weebTitle = descriptor.id == QStringLiteral("weebcentral")
+        ? TankoyomiSeriesMatcher::weebSearchTitle(query) : QString();
+    provider->searchSeries(searchToken, weebTitle.isEmpty() ? searchTitleForQuery(query) : weebTitle);
 }
 
 QString TankoyomiChapterService::pageAccessPolicyForChapter(const QString &qualifiedChapterId) const

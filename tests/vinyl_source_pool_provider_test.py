@@ -91,6 +91,19 @@ class SourcePoolProviderTest(unittest.TestCase):
     def similar(self, transport, source="listenbrainz", **options):
         return self.fetch(dict(operation="similarArtists", value=MBID, seed=copy.deepcopy(SEED), source=source, **options), transport)
 
+    def test_public_artist_chart_does_not_use_lastfm_credentials(self):
+        payload = {"payload": {"artists": [{"artist_mbid": MBID, "artist_name": "Fixture artist"}]}}
+        with mock.patch.dict(os.environ, {"COLOSSEUM_VINYL_LASTFM_API_KEY": ""}), \
+             mock.patch.object(p, "_discover_read", return_value=None), \
+             mock.patch.object(p, "_discover_write"), \
+             mock.patch.object(p, "_discover_http", return_value=(payload, "", "", "", "")) as http:
+            data = self.chart("listenbrainz:artists", Transport())
+        http.assert_called_once_with("listenbrainz", "stats/sitewide/artists", {"range": "all_time", "count": 500})
+        self.assertEqual(data["status"], "ready")
+        self.assertEqual(data["provenance"]["feed"], "listenbrainz:artists")
+        self.assertEqual([(item["sourceIds"]["id"], item["chartKind"], item["rank"]) for item in data["items"]],
+                         [(MBID, "artists", 1)])
+
     def test_apple_all_ten_storefronts_and_both_feed_kinds(self):
         for cc in ("us","gb","jp","kr","in","br","ng","de","fr","mx"):
             for kind in ("albums","songs"):

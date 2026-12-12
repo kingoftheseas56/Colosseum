@@ -102,6 +102,7 @@ void MangaVolumeTorrentDownloader::writeLedgerRow(Job* job, const VolumeRecord& 
     row.infoHash        = job->infoHash;
     row.magnetUri       = job->magnetUri;
     row.seriesId        = volume.seriesId;
+    row.coverUrl        = volume.seriesCoverUrl;
     row.volumeNumber    = volume.number;
     row.savePath        = job->saveDir;
     row.pickedFileIndex = -1;

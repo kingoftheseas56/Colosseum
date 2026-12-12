@@ -581,29 +581,4 @@ TestCase {
             gateData.v1HomeRows=rows;
         }
     }
-    function test_zz_freshHomeOffersAnOptionalPicker() {
-        var hero = findChild(view, "vinylHero"), crate = findChild(view, "vinylCrate");
-        var spin = findChild(view, "vinylSpin"), tabs = findChild(view, "vinylFlowTabs");
-        var picker = findChild(view, "vinylTastePicker");
-        compare(findChild(crate, "vinylCrateTasteSetup"), null, "Returning listeners keep their existing Crate.");
-        gateData.picks = [];
-        gateData.pickerAnswered = false;
-        gateData.onboardingState = "unanswered";
-        gateData.crateItems = [];
-        gateData.v1HomeRows = [];
-        gateData.homeStatus = "loading";
-        verify(hero.visible && crate.visible && spin.visible && tabs.visible);
-        verify(!picker.visible);
-        var setup = findChild(crate, "vinylCrateTasteSetup");
-        verify(setup && setup.visible);
-        compare(setup.label, "Pick a few artists to personalise Home");
-        setup.activate(Qt.MouseFocusReason);
-        tryCompare(picker, "visible", true);
-        verify(hero.visible && tabs.visible, "Editing does not lock the rest of Vinyl.");
-        var cancel = findChild(picker, "vinylPickerCancel");
-        verify(cancel.visible && cancel.enabled);
-        cancel.activate(Qt.MouseFocusReason);
-        tryCompare(picker, "visible", false);
-        verify(findChild(crate, "vinylCrateTasteSetup").visible);
-    }
 }

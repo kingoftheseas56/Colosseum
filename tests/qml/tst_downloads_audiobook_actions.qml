@@ -135,6 +135,22 @@ Item {
             }
         }
 
+        function test_completed_art_uses_stored_cover_and_keeps_legacy_fallback() {
+            const page = createTemporaryObject(downloadsPage, parent)
+            verify(page)
+            page.abDone = [{id:"with-cover", title:"With cover", recordingKey:"with-cover",
+                            coverUrl:Qt.resolvedUrl("../../qml/vinyl/assets/record-ring.svg")},
+                           {id:"legacy-cover", title:"Legacy", recordingKey:"legacy-cover"}]
+            const cover = findChild(page, "downloadsAudiobookCover_with-cover")
+            verify(cover)
+            tryCompare(cover,"status",Image.Ready)
+            verify(cover.visible)
+            const legacy = findChild(page, "downloadsAudiobookCover_legacy-cover")
+            verify(legacy)
+            compare(legacy.status,Image.Null)
+            verify(!legacy.visible)
+        }
+
         function test_completed_actions_data() {
             return [
                 { tag: "standalone", key: "work|author#as:edition", bookPath: "", missing: false },

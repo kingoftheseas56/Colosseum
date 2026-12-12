@@ -1,5 +1,6 @@
 #include "TankoyomiSeriesMatcher.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace TankoyomiSeriesMatcher {
@@ -15,6 +16,39 @@ QString foldTitle(const QString &title)
         folded.append(character.isLetterOrNumber() ? character.toLower() : QLatin1Char(' '));
     }
     return folded.simplified();
+}
+
+int catalogueMalId(const QString &seriesId)
+{
+    // Edition overrides (mal:13:color, etc.) have their own explicit identities.
+    static const QRegularExpression canonical(QStringLiteral("^mal:([1-9][0-9]*)$"));
+    return canonical.match(seriesId).captured(1).toInt();
+}
+
+TankoyomiSeriesQuery withCatalogueTitles(TankoyomiSeriesQuery query, const QVariantMap &manga)
+{
+    if (manga.isEmpty() || !query.requiredTitleMarkers.isEmpty()) return query;
+    auto add = [&query](const QString &title) {
+        const QString clean = title.trimmed();
+        if (!clean.isEmpty() && clean != query.title && !query.aliases.contains(clean))
+            query.aliases.append(clean);
+    };
+    query.catalogueEnglishTitle = manga.value(QStringLiteral("title_english")).toString().trimmed();
+    add(query.catalogueEnglishTitle);
+    add(manga.value(QStringLiteral("title")).toString());
+    add(manga.value(QStringLiteral("title_japanese")).toString());
+    for (const auto &value : manga.value(QStringLiteral("title_synonyms")).toList())
+        add(value.toString());
+    for (const auto &value : manga.value(QStringLiteral("titles")).toList())
+        add(value.toMap().value(QStringLiteral("title")).toString());
+    return query;
+}
+
+QString weebSearchTitle(const TankoyomiSeriesQuery &query)
+{
+    if (!query.discoveryTitle.trimmed().isEmpty()) return query.discoveryTitle.trimmed();
+    if (!query.catalogueEnglishTitle.isEmpty()) return query.catalogueEnglishTitle;
+    return query.title.trimmed();
 }
 
 TankoyomiSeriesMatch match(const TankoyomiSeriesQuery &query,

@@ -41,6 +41,30 @@ int main(int argc, char **argv)
           "established apostrophe folding is preserved");
     alias.title = "Canonical"; alias.aliases = {"Alternate Name"};
     check(TankoyomiSeriesMatcher::match(alias, {row("alias", "alternate-name")}).accepted, "explicit discovery alias is accepted");
+    TankoyomiSeriesQuery titan;
+    titan.title = "Shingeki no Kyojin";
+    const QVariantMap manga{{"title", titan.title}, {"title_english", "Attack on Titan"},
+        {"title_synonyms", QVariantList{"Advancing Giants"}}};
+    check(!TankoyomiSeriesMatcher::match(titan, {row("titan", "Attack on Titan")}).accepted,
+          "English name is not guessed without catalogue evidence");
+    titan = TankoyomiSeriesMatcher::withCatalogueTitles(titan, manga);
+    check(TankoyomiSeriesMatcher::weebSearchTitle(titan) == QStringLiteral("Attack on Titan"),
+          "WeebCentral searches the known English title");
+    check(TankoyomiSeriesMatcher::match(titan, {row("titan", "Attack-on-Titan")}).accepted,
+          "catalogue English alias is an exact folded match");
+    check(TankoyomiSeriesMatcher::match(titan, {row("titan", "Advancing Giants")}).accepted,
+          "catalogue synonym is an exact match");
+    check(!TankoyomiSeriesMatcher::match(titan, {row("spinoff", "Attack on Titan Junior High")}).accepted,
+          "catalogue aliases never authorize a fuzzy match");
+    check(!TankoyomiSeriesMatcher::match(titan, {row("a", "Attack on Titan"), row("b", titan.title)}).accepted,
+          "distinct results for two known names are still ambiguous");
+    check(TankoyomiSeriesMatcher::catalogueMalId("mal:23390") == 23390
+          && TankoyomiSeriesMatcher::catalogueMalId("mal:13:color") == 0,
+          "only a canonical MAL identity can load base-series names");
+    TankoyomiSeriesQuery punch;
+    punch.title = "One-Punch Man";
+    check(TankoyomiSeriesMatcher::match(punch, {row("punch", "One Punch Man")}).accepted,
+          "One-Punch Man separator folding remains exact");
     TankoyomiSeriesQuery color;
     color.title = "One Piece (Color)";
     color.discoveryTitle = "One Piece Colored";

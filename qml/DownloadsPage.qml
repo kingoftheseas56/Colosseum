@@ -2092,10 +2092,20 @@ Item {
                                 Text {
                                     id: abMark
                                     anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                                    width: 22
-                                    text: abDoneRow.modelData.missing ? "✕" : "✓"
+                                    width: abCover.visible ? abCover.width : 22
+                                    text: abCover.visible ? "" : abDoneRow.modelData.missing ? "✕" : "✓"
                                     color: abDoneRow.modelData.missing ? theme.inkDimmer : theme.inkDim
                                     font.family: theme.ui; font.pixelSize: 13
+                                }
+                                Image {
+                                    id: abCover
+                                    objectName: "downloadsAudiobookCover_" + abDoneRow.modelData.id
+                                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                    width: 36; height: 48
+                                    source: abDoneRow.modelData.coverUrl || ""
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    visible: !abDoneRow.modelData.missing && status === Image.Ready
                                 }
                                 Column {
                                     anchors.left: abMark.right; anchors.leftMargin: 14
