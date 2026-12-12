@@ -1351,7 +1351,7 @@ Item {
                         objectName: "theatreDetailFacts"
                         visible: page.phoneNarrow && page.factRows.length > 0
                         width: parent.width
-                        columns: page.narrowPortrait && page.mediaType === "movie" ? 2 : 1
+                        columns: page.narrowPortrait ? 2 : 1
                         columnSpacing: 16
                         rowSpacing: 12
                         Repeater {
@@ -1377,6 +1377,7 @@ Item {
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     }
                     Flow {
+                        id: heroActions
                         width: parent.width
                         spacing: 12
                         topPadding: 8
@@ -1438,12 +1439,28 @@ Item {
                             touchTargetSize: page.narrowPortrait ? touchMetrics.touchTargetSize : 44
                             width: Math.min(implicitWidth, parent.width)
                         }
+                        // A full-width group starts a new line even when play leaves room.
+                        // Outside portrait the keep buttons still join the original flow.
+                        Flow {
+                            id: keepActions
+                            visible: page.narrowPortrait
+                            width: heroActions.width
+                            spacing: heroActions.spacing
+                        }
+                        states: State {
+                            when: page.narrowPortrait
+                            ParentChange { target: libraryAction; parent: keepActions }
+                            ParentChange { target: collectionsAction; parent: keepActions }
+                            ParentChange { target: notifPill; parent: keepActions }
+                        }
                         LibraryButton {
+                            id: libraryAction
                             world: "theatre"
                             entry: page.collectionEntry()
                             onRemoveRequested: (entry) => page.libraryRemovalRequested(entry)
                         }
                         CollectionsUi.AddToCollectionsButton {
+                            id: collectionsAction
                             objectName: "theatreAddToCollections"
                             reference: CollectionsReferences.theatre(page)
                         }
@@ -1451,6 +1468,7 @@ Item {
                         // Flips payload.libNotif; a silenced series stops badging + counting.
                         Rectangle {
                             id: notifPill
+                            objectName: "theatreSeriesNotifications"
                             visible: page.mediaType === "series" && (typeof Collection !== "undefined")
                                      && (Collection.revision, Collection.has("theatre", String(page.collectionEntry().id)))
                             readonly property bool on: (Collection.revision, page.libNotifOn())

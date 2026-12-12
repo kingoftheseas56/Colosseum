@@ -176,19 +176,147 @@ TestCase {
             verify(hero.y >= watch.y + watch.height)
         }
         verify(hero.x + hero.width <= flow.width)
-        const library = flow.children.find(item => item.world === "theatre")
+        const collections = findChild(page, "theatreAddToCollections")
+        const library = collections.parent.children.find(item => item.world === "theatre")
         verify(library && library.visible)
-        verify(library.x + library.width <= flow.width)
-        if (hero.x + hero.width + flow.spacing + library.width > flow.width)
-            verify(library.y >= hero.y + hero.height)
 
         host.width = data.height
         host.height = data.width
         tryVerify(() => !page.narrowPortrait && !hero.visible && ledger.visible)
+        compare(library.parent, flow)
+        compare(collections.parent, flow)
         host.androidHost = false
         host.width = 1280
         host.height = 720
         tryVerify(() => page.width === 1280 && !page.narrowPortrait && !hero.visible && ledger.visible)
+        flow.forceLayout()
+        verify(library.x < collections.x && library.y === collections.y)
+    }
+
+    function test_heroPortraitStructure_data() {
+        const cases = []
+        for (const file of ["TheatreSeries", "TheatreSeriesView"]) {
+            for (const width of [360, 412]) {
+                for (const type of ["movie", "series"])
+                    cases.push({ tag: file + "-" + type + "-" + width, file, type, width, height: 800 })
+            }
+            cases.push({ tag: file + "-series-520", file, type: "series", width: 520, height: 800 })
+        }
+        return cases
+    }
+
+    function verifyInsetAndNoOverlap(page, items) {
+        const rects = items.map(item => item.mapToItem(page, 0, 0, item.width, item.height))
+        const epsilon = 0.01
+        for (let i = 0; i < rects.length; ++i) {
+            const a = rects[i]
+            const name = items[i].objectName || items[i].toString()
+            verify(a.width > 0 && a.height > 0, name + " has no size")
+            verify(a.x >= page.bodyInset - epsilon
+                && a.x + a.width <= page.width - page.bodyInset + epsilon,
+                name + " overflows the page inset: " + a)
+            for (let j = 0; j < i; ++j) {
+                const b = rects[j]
+                verify(Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) <= epsilon
+                    || Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) <= epsilon,
+                    name + " overlaps " + items[j].objectName)
+            }
+        }
+    }
+
+    function test_heroPortraitStructure(data) {
+        const isSeries = data.type === "series"
+        const factRows = isSeries ? [
+            { k: "Country", v: "Japan" }, { k: "Aired", v: "2013–2023" }, { k: "Status", v: "Ended" }
+        ] : [
+            { k: "Director", v: "Brian Duffield" },
+            { k: "Writers", v: "Brian Duffield, Daniel Kraus, Christopher Golden, and Seanan McGuire" },
+            { k: "Country", v: "United States" }, { k: "Aired", v: "2026" }
+        ]
+        const page = makePage(data, {
+            mediaType: data.type, title: isSeries ? "Attack on Titan" : "Whalefall",
+            loading: false, factRows
+        })
+        if (isSeries) {
+            page.mediaType = "series"
+            page.loading = false
+            page.animeOrder = { absoluteComplete: true, defaultOrder: "seasons", episodes: [
+                { id: "tt2560140:1:1", sourceSeason: 1, sourceEpisode: 1, absoluteNumber: 1,
+                  kind: "episode", mapped: true, title: "To You, in 2000 Years" }
+            ] }
+            page.seasons = [1]
+            page.activeSeason = 1
+        }
+
+        compare(page.mediaType, data.type)
+        const facts = findChild(page, "theatreDetailFacts")
+        const watch = findChild(page, "theatreSeriesWatch")
+        const smart = findChild(page, "theatreHeroSmartPick")
+        const toggle = findChild(smart, "smartPickSwitch")
+        const info = findChild(smart, "smartPickInfo")
+        const collections = findChild(page, "theatreAddToCollections")
+        tryVerify(() => page.narrowPortrait && watch.visible && smart.visible && toggle.visible
+                        && info.visible && collections.visible && facts.visible)
+        facts.forceLayout()
+
+        compare(facts.columns, 2, "Movie and series use the same facts grid")
+        const cells = facts.children.filter(item => item.modelData !== undefined)
+        compare(cells.map(cell => cell.modelData.k), factRows.map(fact => fact.k))
+        compare(cells[0].y, cells[1].y)
+        verify(cells[1].x > cells[0].x)
+        compare(cells[2].x, cells[0].x)
+        verify(cells[2].y >= Math.max(cells[0].height, cells[1].height))
+        if (!isSeries) {
+            compare(cells[3].y, cells[2].y)
+            verify(cells[1].children[1].lineCount > 1, "Long values wrap inside their cell")
+        }
+
+        const play = watch.parent
+        tryVerify(() => collections.parent !== play, 1000,
+                  "Keep actions must have their own row, not rely on wrapping after Play")
+        const keep = collections.parent
+        const library = keep.children.find(item => item.world === "theatre")
+        verify(library && library.visible)
+        keep.forceLayout()
+        play.forceLayout()
+        compare(play.children.filter(item => item.visible && item !== keep), [watch, smart])
+        compare(toggle.mapToItem(play, 0, 0).y, info.mapToItem(play, 0, 0).y)
+        compare(smart.width, smart.implicitWidth)
+        if (watch.width + play.spacing + smart.width <= play.width) {
+            compare(smart.y, watch.y)
+            verify(smart.x >= watch.x + watch.width)
+        } else {
+            compare(smart.x, watch.x)
+            verify(smart.y >= watch.y + watch.height)
+        }
+        const libraryOrigin = library.mapToItem(play, 0, 0)
+        compare(libraryOrigin.x, watch.x)
+        verify(libraryOrigin.y >= Math.max(watch.y + watch.height, smart.y + smart.height),
+               "Keep row " + libraryOrigin.y + " must follow all play actions (last y: " + smart.y + ")")
+        compare(collections.y, library.y)
+        verify(collections.x >= library.x + library.width)
+        const items = [...cells, watch, toggle, info, library, collections]
+        verifyInsetAndNoOverlap(page, items)
+
+        const notifications = findChild(page, "theatreSeriesNotifications")
+        verify(notifications && !notifications.visible)
+        if (isSeries) {
+            // The stock QML runner doesn't provide the native Collection service.
+            // Expose the existing pill to exercise the saved-series geometry only.
+            notifications.visible = true
+            keep.forceLayout()
+            play.forceLayout()
+            compare(notifications.parent, keep)
+            if (data.width === 520) {
+                compare(notifications.y, library.y)
+                verify(notifications.x >= collections.x + collections.width)
+            } else {
+                compare(notifications.x, library.x)
+                verify(notifications.y >= Math.max(library.y + library.height,
+                                                   collections.y + collections.height))
+            }
+            verifyInsetAndNoOverlap(page, [...items, notifications])
+        }
     }
 
     function test_episodeRowsAndSeasonSelection_data() { return viewports() }
