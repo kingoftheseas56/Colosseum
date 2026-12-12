@@ -14,7 +14,9 @@ Item {
     // only Spin consumes the shared wallpaper frost now.
     readonly property real tilePadding: 0
     property real tileSizingWidth: width
-    property real tileSize: width >= 760
+    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
+    property real portraitSizingWidth: width
+    property real tileSize: narrowPortrait ? Math.max(0, (portraitSizingWidth - 32) / 2.5) : width >= 760
         ? Math.max(0, Math.min(196, Math.floor((width - 5 * tiles.columnSpacing) / 6))) : 120
     readonly property real tileExtent: tileSize + 2 * tilePadding
     property bool compact: false
@@ -22,10 +24,24 @@ Item {
     readonly property int count: items ? items.length : 0
     readonly property int columns: Math.max(1, Math.min(6, Math.floor((width + tiles.columnSpacing) / (tileExtent + tiles.columnSpacing))))
     readonly property int pageSize: columns // one row (Hemanth, 2026-11-28)
-    readonly property int pageCount: Math.ceil(count / pageSize)
-    readonly property var pageItems: items ? items.slice(page * pageSize, (page + 1) * pageSize) : []
-    readonly property int currentPage: page
+    readonly property real railEnd: Math.max(0, rail.contentWidth - rail.width)
+    readonly property real railStep: Math.max(1, columns * (tileExtent + tiles.columnSpacing))
+    readonly property int pageCount: narrowPortrait ? (count ? 1 + Math.ceil(railEnd / railStep) : 0)
+        : Math.ceil(count / pageSize)
+    readonly property var pageItems: items ? items.slice(currentPage * pageSize, (currentPage + 1) * pageSize) : []
+    readonly property int currentPage: !narrowPortrait ? page : rail.contentX >= railEnd
+        ? Math.max(0, pageCount - 1) : Math.floor(rail.contentX / railStep)
     implicitHeight: header.height + (tiles.height > 0 ? 12 + tiles.height : 0)
+    function step(direction) {
+        if (!narrowPortrait) {
+            page += direction;
+            return;
+        }
+        rail.cancelFlick();
+        const position = rail.contentX / railStep;
+        const target = direction > 0 ? Math.floor(position) + 1 : Math.ceil(position) - 1;
+        rail.contentX = Math.max(0, Math.min(railEnd, target * railStep));
+    }
     signal activateRequested(var item)
     signal openRequested(var item)
     signal radioRequested(var item)
@@ -65,23 +81,39 @@ Item {
         Row {
             id: arrows
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing:6
-            PageArrow { objectName:"vinylCratePrevious"; glyph:"\u2039"; accessibleName:qsTr("Previous"); enabled:root.page>0; onTriggered:root.page-- }
-            PageArrow { objectName:"vinylCrateNext"; glyph:"\u203a"; accessibleName:qsTr("Next"); enabled:root.page+1<root.pageCount; onTriggered:root.page++ }
+            PageArrow { objectName:"vinylCratePrevious"; glyph:"\u2039"; accessibleName:qsTr("Previous"); enabled:root.narrowPortrait ? rail.contentX > 0 : root.page>0; onTriggered:root.step(-1) }
+            PageArrow { objectName:"vinylCrateNext"; glyph:"\u203a"; accessibleName:qsTr("Next"); enabled:root.narrowPortrait ? rail.contentX < root.railEnd : root.page+1<root.pageCount; onTriggered:root.step(1) }
         }
+    }
+    Flickable {
+        id: rail
+        objectName: "vinylCrateRail"
+        y: header.height + (root.compact ? 8 : 12)
+        width: root.width + (root.narrowPortrait ? Math.max(0, (root.portraitSizingWidth - root.width) / 2) : 0)
+        height: root.narrowPortrait ? tiles.height : 0
+        contentWidth: root.narrowPortrait ? tiles.width : width
+        contentHeight: height
+        clip: root.narrowPortrait
+        interactive: root.narrowPortrait
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        onInteractiveChanged: if (!interactive) contentX = 0
     }
     Grid {
         id: tiles
-        y: header.height+(root.compact ? 8 : 12)
-        columns: root.columns
+        parent: root.narrowPortrait ? rail.contentItem : root
+        y: root.narrowPortrait ? 0 : rail.y
+        columns: root.narrowPortrait ? Math.max(1, root.count) : root.columns
         columnSpacing: 25
         rowSpacing: 12
         Repeater {
-            model: Math.max(0,Math.min(root.pageSize,(root.items || []).length-root.page*root.pageSize))
+            model: root.narrowPortrait ? root.count
+                : Math.max(0, Math.min(root.pageSize, root.count - root.page * root.pageSize))
             delegate: Item {
                 id: tile
                 readonly property var modelData: root.items[itemIndex]
                 required property int index
-                readonly property int itemIndex: root.page*root.pageSize+index
+                readonly property int itemIndex: root.narrowPortrait ? index : root.page*root.pageSize+index
                 readonly property string kind: Presentation.kind(modelData)
                 readonly property bool pinned: modelData.pinned===true
                 readonly property var resumeTrack: modelData.resumeTrack
@@ -111,6 +143,11 @@ Item {
                     bareHomeCard: true
                     backdrop: root.backdrop; pageFlick:root.pageFlick
                     opacity: tile.available ? 1 : 0.38
+                    onActiveFocusChanged: if (activeFocus && root.narrowPortrait) {
+                        const right = tile.x + tile.width;
+                        if (tile.x < rail.contentX) rail.contentX = tile.x;
+                        else if (right > rail.contentX + rail.width) rail.contentX = right - rail.width;
+                    }
                 }
             }
         }

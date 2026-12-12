@@ -13,6 +13,8 @@ Item {
     property bool homePageVisible: false
     property int exposureRevision: 0
     property real cardSize: 196
+    property real portraitSizingWidth: width
+    readonly property bool portraitRail: home && !songLines && Window.window?.narrowPortrait === true
     // Square, self-contained cassette/radio widgets like every other card (Hemanth 2026-11-28).
     readonly property bool wideListeningRow: false
     readonly property bool songLines: home && ["quick-picks"].includes(row.homeKey || row.key)
@@ -22,12 +24,13 @@ Item {
     readonly property bool homeSquareCards: home && !songLines && !wideListeningRow
         && (row.homeKey || row.key) !== "mixes-radio"
         && !["mixes", "radio"].includes(row.kind)
-    readonly property bool homeSixAcross: homeSquareCards && width >= 760
+    readonly property bool homeSixAcross: !portraitRail && homeSquareCards && width >= 760
     readonly property real effectiveSquareSpacing: homeSixAcross ? 25 : squareSpacing
-    readonly property real effectiveCardSize: homeSixAcross
-        ? Math.max(0, Math.min(196, Math.floor((width - 2 * cards.x - 5 * effectiveSquareSpacing) / 6)))
+    readonly property real effectiveCardSize: portraitRail ? Math.max(0, (portraitSizingWidth - 32) / 2.5)
+        : homeSixAcross ? Math.max(0, Math.min(196, Math.floor((width - 2 * cards.x - 5 * effectiveSquareSpacing) / 6)))
         : cardSize
-    property int previewCount: songLines ? 12 : homeSixAcross ? 6 : 8
+    property int previewCount: portraitRail && hasCards ? root.row.items.length
+        : songLines ? 12 : homeSixAcross ? 6 : 8
     property int currentIndex: 0
     property var openRowHandler: null
     property var retryRowHandler: null
@@ -184,7 +187,8 @@ Item {
     Flickable {
         id: rail
         y: header.height + rowStatusBar.height + 22
-        width: parent.width
+        // The portrait preview can show the partial next card through the right gutter.
+        width: root.width + (root.portraitRail ? Math.max(0, (root.portraitSizingWidth - root.width) / 2) : 0)
         height: root.hasCards ? cards.implicitHeight + 2 * cards.y : 0
         contentWidth: cards.implicitWidth + 2 * cards.x
         contentHeight: height
@@ -192,6 +196,7 @@ Item {
         onWidthChanged: root.exposureGeometryChanged()
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: root.portraitRail ? Flickable.HorizontalFlick : Flickable.AutoFlickDirection
         visible: root.hasCards && root.cardsRevealed
         enabled: visible
         opacity: root.reservedCardHeight <= 0 || (root.hasCards && root.cardsRevealed) ? 1 : 0
@@ -235,7 +240,8 @@ Item {
                     }
                     wide: root.wideListeningRow && (presentationKind === "mixes" || presentationKind === "radio")
                     songLine: root.songLines
-                    bareHomeCard: root.homeSquareCards
+                    // Use the existing two-line Home caption for the listening faces as well.
+                    bareHomeCard: root.homeSquareCards || root.portraitRail
                     width: songLine ? Math.max(220, (rail.width - 2 * cards.x - 2 * cards.columnSpacing) / 3)
                         : wide ? implicitWidth : root.effectiveCardSize
                     height: implicitHeight
@@ -245,7 +251,7 @@ Item {
     }
     Rectangle {
         visible:root.home && root.hasCards && !root.wideListeningRow && !root.songLines && !root.homeSixAcross
-        x:root.width*0.92; y:rail.y; width:root.width*0.08; height:rail.height
+        x:rail.width*0.92; y:rail.y; width:rail.width*0.08; height:rail.height
         gradient:Gradient { orientation:Gradient.Horizontal; GradientStop { position:0; color:"transparent" } GradientStop { position:1; color:"#06070b" } }
     }
     Connections {

@@ -57,12 +57,12 @@ Item {
         if (bar && bar.visible) {
             var barTop = bar.mapToItem(page.contentItem, 0, 0).y
             if (world._inside(item, bar))
-                return barTop - 12
+                return barTop + world.dockedViewportInset - 12
             if (top + item.height <= barTop)
                 return 0
         }
         var dock = bar && bar.visible ? world.parkDockSpace : 0
-        var room = page.height - dock - world.parkGap
+        var room = page.height + world.dockedViewportInset - dock - world.parkGap
         var anchor = item
         for (var node = item.parent; node && node !== page.contentItem && node !== board; node = node.parent) {
             if (node.height > room)
@@ -70,7 +70,7 @@ Item {
             if (node.height > 0)
                 anchor = node
         }
-        return anchor.mapToItem(page.contentItem, 0, 0).y - dock - world.parkGap
+        return anchor.mapToItem(page.contentItem, 0, 0).y + world.dockedViewportInset - dock - world.parkGap
     }
     function parkRow(item) {
         var y = world.parkY(item)
@@ -198,7 +198,8 @@ Item {
     function revealFocusedItem(item) {
         if (!item || !world.isInside(item, page)) return
         var point = item.mapToItem(page, 0, 0)
-        const topClearance = world.narrowPortrait && world.tabsDocked ? world.parkDockSpace + 18 : 18
+        const topClearance = world.narrowPortrait && world.tabsDocked
+            ? world.parkDockSpace + 18 - world.dockedViewportInset : 18
         if (point.y < topClearance)
             page.contentY = Math.max(0, page.contentY + point.y - topClearance)
         else if (point.y + item.height > page.height - page.bottomMargin - 18)
@@ -313,14 +314,16 @@ Item {
         // addressable without introducing a second scroller or a presentation shell.
         objectName: world.medium.length > 0 ? world.medium.toLowerCase() + "WorldScroll" : "worldPageScroll"
         anchors.left: parent.left; anchors.right: parent.right
-        y: topbar.y + topbar.height + (world.televisionMode ? 18 : (adaptive.compactChrome ? 8 : 10))
+        readonly property real undockedY: topbar.y + topbar.height
+            + (world.televisionMode ? 18 : (adaptive.compactChrome ? 8 : 10))
+        y: undockedY + world.dockedViewportInset
         // The board runs to the window's bottom edge, behind and beside the dock; the dock's
         // height comes back as scroll room so the last row can still be lifted clear of it
         // (Hemanth 2026-11-30: no dark band beside the dock).
         height: Math.max(0, world.height - y)
         contentWidth: width
         bottomMargin: world.narrowPortrait ? world.contentBottomInset : 0
-        contentHeight: board.implicitHeight + 50 + world.contentEndPadding
+        contentHeight: board.implicitHeight - world.dockedViewportInset + 50 + world.contentEndPadding
             + (world.narrowPortrait ? 0 : world.contentBottomInset)
         clip: true
         pixelAligned: false
@@ -350,6 +353,8 @@ Item {
         Column {
             id: board
             x: world.outerPageMargin
+            // Move the clip edge, not the content on screen or its scroll offset.
+            y: -world.dockedViewportInset
             width: world.width - world.outerPageMargin * 2
             topPadding: world.boardTopPadding; bottomPadding: 24
             spacing: adaptive.sectionSpacing
@@ -383,6 +388,9 @@ Item {
     // compact copy pins at the top of the board and the in-flow bar keeps its space, hidden.
     // A world opts in by pointing tabBarSource at its in-flow tab bar.
     property Item tabBarSource: null
+    property bool insetDockedPortraitViewport: false
+    readonly property real dockedViewportInset: insetDockedPortraitViewport && narrowPortrait && tabsDocked
+        ? 4 + tabDock.height : 0
     readonly property Item dockedTabBar: tabDock
     readonly property bool tabsHostIndex: narrowPortrait && !topBarBackOnly
         && tabBarSource !== null && tabBarSource.indexSpace !== undefined
@@ -396,7 +404,13 @@ Item {
     property real dockContentLeft: 0
     readonly property bool tabsDocked: {
         page.contentY;       // re-evaluate as the page scrolls
-        page.contentHeight;  // …and as content above the bar changes size
+        if (world.insetDockedPortraitViewport && world.narrowPortrait) {
+            board.implicitHeight;
+            // Compare in undocked coordinates, independent of the clip edge.
+            return !!world.tabBarSource && world.tabBarSource.visible && world.lifecycleActive
+                && world.tabBarSource.mapToItem(board, 0, 0).y < page.contentY
+        }
+        page.contentHeight; // …and as content above the bar changes size
         if (!world.tabBarSource || !world.tabBarSource.visible || !world.lifecycleActive)
             return false
         return world.tabBarSource.mapToItem(world, 0, 0).y < page.y
@@ -440,7 +454,7 @@ Item {
         anchors.rightMargin: world.narrowPortrait ? world.outerPageMargin
             : world.dockContentLeft > 0 ? (world.androidHost && adaptive.desktopPresentation
             ? world.outerPageMargin : theme.margin) : 0
-        y: page.y + 4
+        y: page.undockedY + 4
         visible: world.tabsDocked
         backdrop: world.backdrop
         track: page.contentY

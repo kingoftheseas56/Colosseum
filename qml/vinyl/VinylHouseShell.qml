@@ -60,6 +60,7 @@ WorldPage {
         {key:"library", label:qsTr("Library"), automationKey:"Library"}
     ]
     tabBarSource: contentVisible && navigationEnabled ? flowBar : null
+    insetDockedPortraitViewport: true
     dockTabPrefix: tabsDocked ? "vinylTab" : "vinylHiddenDockTab"
     dockContentLeft: discover.visible ? discover.contentLeft : explore.visible && explore.item ? explore.item.contentLeft : 0
     Binding {
@@ -114,7 +115,7 @@ WorldPage {
         for (var i = 0; i < homeShelves.count; ++i)
             sections.push(homeShelves.itemAt(i));
         homeLayout = sections.filter(item => item && item.visible && item.height > 0).map(function(item) {
-            var y = item.mapToItem(pageFlickable.contentItem, 0, 0).y;
+            var y = item.mapToItem(pageFlickable.contentItem, 0, 0).y + dockedViewportInset;
             return {item: item, y: y, bottom: y + item.height};
         });
         var top = pageFlickable.contentY;
@@ -259,8 +260,8 @@ WorldPage {
             pageFlick: root.pageFlickable
             flowHost: homeIndexHost
             visible: homeIndexHost.visible && visibleRows.length > 0
-            pinLine: root.parkDockSpace
-            currentOffset: root.parkDockSpace + root.parkGap
+            pinLine: root.parkDockSpace - root.dockedViewportInset
+            currentOffset: pinLine + root.parkGap
             backdrop: root.backdrop
             worldName: "Vinyl"
             automationPrefix: "vinylHomeRowIndex"
@@ -409,6 +410,7 @@ WorldPage {
             worldData: root.worldData
             backdrop: root.backdrop; pageFlick: root.pageFlickable
             home: true
+            portraitSizingWidth: root.width
             openRowHandler: function(row) { root.worldData.openList(row.key, true); }
         }
         // Short windows: frosted Crate frames add 12 px; VinylCrate/VinylItemCard trim 4+4+4 inside the row.
@@ -420,6 +422,7 @@ WorldPage {
             x: root.homeLeft
             width: root.homeWidth; height: implicitHeight
             tileSizingWidth: surface.width
+            portraitSizingWidth: root.width
             compact: true
             items: root.worldData.crateItems || []
             frost: homeFrost
@@ -516,6 +519,7 @@ WorldPage {
                             : Math.max(0, Math.floor((surface.width - 6 * 22) / 7))
                         squareSpacing: 22
                         home: true
+                        portraitSizingWidth: root.width
                     }
                 }
             }

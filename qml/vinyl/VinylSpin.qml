@@ -13,26 +13,29 @@ Item {
     property Item backdrop: null
     property Flickable pageFlick: null
     property VinylWallpaperFrost frost: null
-    readonly property bool hasSongPanel: !scrolling && pageItems.length > 0
+    readonly property bool hasSongPanel: pageItems.length > 0
     readonly property real songInsetX: 12
     readonly property real songInsetY: 10
     property int page:0
     readonly property var items: view==="albums" ? albums : view==="artists" ? artists : songs
     readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
-    readonly property bool albumGrid: narrowPortrait && view === "albums"
-    readonly property bool portraitSongs: narrowPortrait && view === "songs"
-    readonly property int columns: !narrowPortrait || view === "artists" ? 3 : albumGrid ? 2 : 1
-    readonly property int pageSize: 12
+    readonly property int columns: narrowPortrait ? 1 : 3
+    readonly property int pageSize: columns * 4
     readonly property int pageCount: Math.ceil((items ? items.length : 0)/pageSize)
     readonly property var pageItems: items ? items.slice(page*pageSize,(page+1)*pageSize) : []
     readonly property int currentPage:page
-    // All Spin views share the paged line panel; the rail never scrolls.
+    // Swipes turn the page; the line panel itself does not scroll.
     readonly property bool scrolling: false
+    readonly property bool chipsBelow: narrowPortrait
+        && spinTitle.width + 22 + switcher.width + 12 + arrows.width > width
+    readonly property real panelGap: narrowPortrait ? 12 : 20
+    readonly property bool showPager: narrowPortrait && pageCount > 1
     readonly property int firstIndex: page*pageSize
     readonly property bool canGoBack: page > 0
     readonly property bool canGoNext: page + 1 < pageCount
     implicitHeight: header.height + (grid.height > 0
-        ? 20 + grid.height + (hasSongPanel ? 2 * songInsetY : 0) : 0)
+        ? panelGap + grid.height + (hasSongPanel ? 2 * songInsetY : 0) : 0)
+        + (showPager ? pager.height + 10 : 0)
     signal activateRequested(var item, int index)
     signal openRequested(var item, int index)
     signal radioRequested(var item)
@@ -74,7 +77,8 @@ Item {
             var artist = Presentation.artist(item) || Presentation.names(item.artists);
             return [artist, albumYear(item)].filter(value => !!value).join(" \u00b7 ");
         }
-        return firstGenre(item.tags) || firstGenre(item.genres) || firstGenre(item.genre);
+        return firstGenre(item.tags) || firstGenre(item.genres) || firstGenre(item.genre)
+            || (narrowPortrait ? qsTr("Artist") : "");
     }
     function secondaryRequested(item, index) {
         if (view === "artists") radioRequested(item);
@@ -100,14 +104,14 @@ Item {
     }
     Item {
         id:header
-        width:parent.width; height:root.narrowPortrait ? 74 : 38
-        Text { id:spinTitle; y:root.narrowPortrait ? (38-height)/2 : (parent.height-height)/2; text:qsTr("The Spin"); textFormat:Text.PlainText; color:theme.ink; font.family:theme.display; font.pixelSize:24 }
+        width:parent.width; height:root.chipsBelow ? 74 : 38
+        Text { id:spinTitle; y:(38-height)/2; text:qsTr("The Spin"); textFormat:Text.PlainText; color:theme.ink; font.family:theme.display; font.pixelSize:24 }
         Rectangle { x:switcher.x-4; y:switcher.y-4; width:switcher.width+8; height:switcher.height+8; radius:12; color:Qt.rgba(1,1,1,0.045); border.width:1; border.color:Qt.rgba(1,1,1,26/255) }
         Row {
             id:switcher
             objectName:"vinylSpinSwitch"
             readonly property string view:root.view
-            x:root.narrowPortrait ? 4 : spinTitle.width+22; y:root.narrowPortrait ? 42 : 4
+            x:root.chipsBelow ? 4 : spinTitle.width+22; y:root.chipsBelow ? 42 : 4
             spacing:6
             Repeater {
                 model:[{key:"songs",label:qsTr("Songs")},{key:"albums",label:qsTr("Albums")},{key:"artists",label:qsTr("Artists")}]
@@ -121,13 +125,14 @@ Item {
             }
         }
         Row {
-            anchors.right:parent.right; y:root.narrowPortrait ? 4 : (parent.height-height)/2; spacing:6
+            id: arrows
+            anchors.right:parent.right; y:(38-height)/2; spacing:6
             PageArrow { objectName:"vinylSpinPrevious"; glyph:"\u2039"; accessibleName:qsTr("Previous"); enabled:root.canGoBack; onTriggered:root.step(-1) }
             PageArrow { objectName:"vinylSpinNext"; glyph:"\u203a"; accessibleName:qsTr("Next"); enabled:root.canGoNext; onTriggered:root.step(1) }
         }
     }
     Loader {
-        y: header.height + 20
+        y: header.height + root.panelGap
         width: root.width
         height: grid.height + 2 * root.songInsetY
         active: root.hasSongPanel
@@ -140,7 +145,7 @@ Item {
     Flickable {
         id:rail
         objectName:"vinylSpinRail"
-        x:0; y:header.height + 20
+        x:0; y:header.height + root.panelGap
         width:root.width
         height:grid.y + grid.height + (root.hasSongPanel ? root.songInsetY : 0)
         contentWidth:grid.x + grid.width
@@ -149,6 +154,18 @@ Item {
         interactive:root.scrolling
         flickableDirection:Flickable.HorizontalFlick
         boundsBehavior:Flickable.StopAtBounds
+        DragHandler {
+            id: swipe
+            enabled: root.narrowPortrait && root.pageCount > 1
+            target: null
+            xAxis.enabled: true
+            yAxis.enabled: false
+            onGrabChanged: (transition, point) => {
+                if (transition !== PointerDevice.UngrabExclusive) return;
+                const dx = point.scenePosition.x - point.scenePressPosition.x;
+                if (Math.abs(dx) >= 32) root.step(dx < 0 ? 1 : -1);
+            }
+        }
     Grid {
         id:grid
         objectName:"vinylSpinGrid"
@@ -156,7 +173,7 @@ Item {
         y: root.hasSongPanel ? root.songInsetY : 0
         columns:root.columns
         columnSpacing:20
-        rowSpacing:8
+        rowSpacing:root.narrowPortrait ? 0 : 8
         Repeater {
             model:root.pageItems.length
             delegate:Loader {
@@ -183,7 +200,7 @@ Item {
                             && root.worldData.session.unavailableCatalogueIds[String((item.catalogueItem || item).id || "")] === true
                         readonly property string secondaryLabel: root.view === "artists" ? qsTr("Artist radio")
                             : item.resumeTrack > 0 ? qsTr("Resume album") : qsTr("Play album")
-                        implicitHeight:root.albumGrid ? cover.height + 64 : 70
+                        implicitHeight:root.narrowPortrait ? 62 : 70
                         showFocusFrame:false // Hemanth 2026-11-28: "the songs in the spin are small"
                         enabled:item.available!==false && item.unavailable!==true && !markedUnavailable
                         accessibleName:root.view === "songs" ? item.title
@@ -223,27 +240,28 @@ Item {
                         RoundedPosterImage {
                             id: cover
                             objectName: song.objectName + "_cover"
-                            x: root.albumGrid ? 0 : 5
-                            y: root.albumGrid ? 0 : (parent.height - height) / 2
-                            width: root.albumGrid ? parent.width : root.portraitSongs ? 56 : 60
+                            x: 5
+                            y: (parent.height - height) / 2
+                            width: root.narrowPortrait ? 48 : 60
                             height: width
                             radius: root.view === "artists" ? width / 2 : 8
                             sources: [root.artwork(entry.modelData.cover)]
                         }
                         Column {
-                            x: root.albumGrid ? 0 : root.portraitSongs ? cover.x + cover.width + 10 : 78
-                            y:root.albumGrid ? cover.height + 6 : (parent.height-height)/2
-                            width: Math.max(0, parent.width - x - (root.albumGrid ? 0 : root.portraitSongs ? cover.x : 10))
-                            spacing: 5
+                            x: root.narrowPortrait ? cover.x + cover.width + 12 : 78
+                            y: (parent.height-height)/2
+                            width: Math.max(0, parent.width - x - 10)
+                            spacing: root.narrowPortrait ? 2 : 5
                             Text { objectName: song.objectName + "_captionTitle"; width:parent.width; text:entry.modelData.title; textFormat:Text.PlainText; color:theme.ink; font.family:theme.ui; font.pixelSize:16; font.weight:Font.Bold; elide:Text.ElideRight
-                                wrapMode: root.narrowPortrait && root.view !== "artists" ? Text.Wrap : Text.NoWrap
-                                maximumLineCount: root.narrowPortrait && root.view !== "artists" ? 2 : 1
+                                wrapMode: root.narrowPortrait ? Text.Wrap : Text.NoWrap
+                                maximumLineCount: root.narrowPortrait ? 2 : 1
                             }
                             Text { objectName: song.objectName + "_captionDetail"; width:parent.width; text:song.captionDetail; visible:root.view === "songs" || text.length > 0; textFormat:Text.PlainText; color:theme.inkDimmer; font.family:theme.ui; font.pixelSize:13; elide:Text.ElideRight }
                         }
                         Loader {
                             objectName: "vinylTileHint"
-                            x: 20; y: 20; width: 30; height: 30
+                            x: root.narrowPortrait ? cover.x + (cover.width - width) / 2 : 20
+                            y: (song.height - height) / 2; width: 30; height: 30
                             active: root.view === "songs" && song.enabled && (song.hovered || song.activeFocus)
                             sourceComponent: Rectangle {
                                 radius: width / 2
@@ -257,7 +275,8 @@ Item {
                             }
                         }
                         Loader {
-                            x:20; y:20; width:30; height:30; z:2
+                            x: root.narrowPortrait ? cover.x + (cover.width - width) / 2 : 20
+                            y: (song.height - height) / 2; width: 30; height: 30; z: 2
                             active: root.view !== "songs" && song.enabled
                             sourceComponent: VinylFeedbackBadge {
                                 objectName: song.objectName + (root.view === "artists" ? "_artistRadio" : "_albumPlay")
@@ -274,5 +293,22 @@ Item {
             }
         }
     }
+    }
+    Row {
+        id: pager
+        objectName: "vinylSpinPager"
+        visible: root.showPager
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: rail.y + rail.height + 10
+        spacing: 7
+        Repeater {
+            model: root.showPager ? root.pageCount : 0
+            delegate: Rectangle {
+                required property int index
+                width: index === root.page ? 22 : 7
+                height: 7; radius: 4
+                color: index === root.page ? theme.gold : Qt.rgba(1, 1, 1, 0.5)
+            }
+        }
     }
 }

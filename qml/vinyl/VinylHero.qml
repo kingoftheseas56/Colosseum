@@ -19,10 +19,20 @@ Item {
     property string selectedKind: ""
     property bool replacingSlides: false
     property int modelRevision: 0
-    readonly property bool narrow: width < 760
+    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
+    readonly property bool narrow: narrowPortrait || width < 760
+    // The same four ranked rows as the desktop Home hero (which is 260px high).
+    readonly property real portraitRowHeight: (260 - 48 - 32) / 4
+    // Two title lines, the artist, the primary control, and the two 5px gaps.
+    readonly property real portraitLeadHeight: Math.max(2 * Math.ceil(portraitTitleMetrics.lineSpacing) + 61,
+        Math.min(132, width * 0.27))
+    readonly property int portraitSideCount: Math.min(4, (currentSlide.sideItems || []).length)
     readonly property bool compact: !narrow && height<160
     property bool componentReady: false
-    implicitHeight: narrow ? (width < 480 ? 440 : 390) : 300
+    implicitHeight: narrowPortrait ? 16 + portraitLeadHeight
+        + (portraitSideCount ? 14 + 16 + portraitSideCount * portraitRowHeight + (portraitSideCount - 1) * 2 : 0)
+        + (slideCount > 1 ? 36 : 16)
+        : narrow ? (width < 480 ? 440 : 390) : 300
     signal playRequested(var item)
     signal radioRequested(var item)
     signal openRequested(var item)
@@ -215,6 +225,7 @@ Item {
     }
     Component.onCompleted: { componentReady = true; syncSlides(); }
     Theme { id: theme }
+    FontMetrics { id: portraitTitleMetrics; font.family: theme.display; font.pixelSize: 25 }
     HoverHandler { id: hover }
     Timer {
         id: advance
@@ -233,7 +244,7 @@ Item {
         dotAutomationPrefix: "vinylHeroDot"
         dotsBottomMargin: hero.narrow ? 4 : 6.5
         dotsRightMargin: 16
-        dotsLeftMargin: hero.narrow ? -1 : 19
+        dotsLeftMargin: hero.narrowPortrait ? 16 : hero.narrow ? -1 : 19
         kicker: qsTr("Vinyl highlights")
         onPrimaryClicked: index => hero.play(slides[index].item)
     }
@@ -247,10 +258,13 @@ Item {
             readonly property var slideData: hero.carouselData[index] || modelData
             readonly property var item: slideData.item || ({})
             readonly property real edgeMargin: 30
-            readonly property real mainHeight: hero.narrow ? (hero.width < 480 ? 210 : 180) : height
+            readonly property real mainHeight: hero.narrowPortrait ? 16 + hero.portraitLeadHeight
+                : hero.narrow ? (hero.width < 480 ? 210 : 180) : height
             readonly property real artSize: hero.narrow ? Math.min(132, width * 0.27) : Math.min(236, height - 64)
             readonly property real sideWidth: hero.narrow ? width - 32 : Math.min(300, width * 0.28)
-            readonly property real sideRowHeight: hero.narrow ? 30 : Math.max(30, Math.min(48, (height - 48 - 32) / 4))
+            readonly property bool desktopSideRows: hero.narrowPortrait || !hero.narrow
+            readonly property real sideRowHeight: hero.narrowPortrait ? hero.portraitRowHeight
+                : hero.narrow ? 30 : Math.max(30, Math.min(48, (height - 48 - 32) / 4))
             readonly property bool hasArt: hero.artwork(face.item).length > 0
             objectName: current ? "vinylHeroSlide" : "vinylHeroHiddenSlide_" + index
             Rectangle {
@@ -318,7 +332,9 @@ Item {
             }
             RoundedPosterImage {
                 id: cover
-                x: hero.narrow ? 16 : face.edgeMargin; y: hero.narrow ? 16 : (face.height-height)/2
+                x: hero.narrow ? 16 : face.edgeMargin
+                y: hero.narrowPortrait ? 16 + (hero.portraitLeadHeight - height) / 2
+                    : hero.narrow ? 16 : (face.height-height)/2
                 width: face.artSize; height: width
                 sources: face.hasArt ? [hero.artwork(face.item)] : []
                 radius: Presentation.kind(face.item) === "artists" ? width / 2 : (hero.narrow ? 8 : 14)
@@ -340,24 +356,28 @@ Item {
             Column {
                 id: copy
                 x: cover.x + cover.width + (hero.narrow ? 16 : face.edgeMargin)
-                y: hero.narrow ? 16 : Math.max(12, (face.height - height) / 2)
+                y: hero.narrowPortrait ? 16 + (hero.portraitLeadHeight - height) / 2
+                    : hero.narrow ? 16 : Math.max(12, (face.height - height) / 2)
                 width: Math.max(0,hero.narrow ? face.width - x - 16 : sidePanel.x - x - face.edgeMargin)
                 spacing: hero.narrow ? 5 : 0
                 KeyboardAction {
                     id: titleOpen
                     objectName: face.current ? "vinylHeroOpenTitle" : "vinylHeroHiddenOpenTitle_" + face.index
                     width: parent.width
-                    height: hero.narrow ? (hero.width < 480 ? 56 : 38) : 46
+                    height: hero.narrowPortrait ? leadTitle.implicitHeight
+                        : hero.narrow ? (hero.width < 480 ? 56 : 38) : 46
                     pointerEnabled: true; focusOnPointer: false
                     accessibleName: String(face.item.title || "")
                     focusRadius: 6
                     onTriggered: hero.selectCard(face.item)
                     Text {
-                        anchors.fill: parent
+                        id: leadTitle
+                        width: parent.width
+                        height: hero.narrowPortrait ? implicitHeight : parent.height
                         text: String(face.item.title || "")
                         textFormat: Text.PlainText; color: titleOpen.hovered ? theme.gold : theme.ink
                         font.family: theme.display; font.pixelSize: hero.narrow ? 25 : 46; font.weight: Font.Normal; lineHeight:1
-                        wrapMode: Text.WordWrap; maximumLineCount: hero.narrow && hero.width < 480 ? 2 : 1; elide: Text.ElideRight
+                        wrapMode: Text.WordWrap; maximumLineCount: hero.narrowPortrait || (hero.narrow && hero.width < 480) ? 2 : 1; elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
@@ -413,17 +433,20 @@ Item {
             }
             Rectangle {
                 id: sidePanel
-                visible: !hero.narrow
-                x: face.width - face.edgeMargin - face.sideWidth; y: 24
-                width: face.sideWidth; height: face.height - 48
+                visible: face.desktopSideRows && (!hero.narrowPortrait || side.height > 0)
+                x: hero.narrowPortrait ? 16 : face.width - face.edgeMargin - face.sideWidth
+                y: hero.narrowPortrait ? face.mainHeight + 14 : 24
+                width: face.sideWidth
+                height: hero.narrowPortrait ? side.height + 16 : face.height - 48
                 radius: 16; color: "#47000000"; border.width: 1; border.color: "#1affffff"
             }
             Column {
                 id: side
-                x: hero.narrow ? 16 : sidePanel.x + 16
-                y: hero.narrow ? face.mainHeight + 12 : sidePanel.y + Math.max(16, (sidePanel.height - height) / 2)
-                width: hero.narrow ? face.sideWidth : face.sideWidth - 32
-                spacing: hero.narrow ? 4 : 2
+                x: hero.narrowPortrait ? sidePanel.x + 10 : hero.narrow ? 16 : sidePanel.x + 16
+                y: hero.narrowPortrait ? sidePanel.y + 8
+                    : hero.narrow ? face.mainHeight + 12 : sidePanel.y + Math.max(16, (sidePanel.height - height) / 2)
+                width: hero.narrowPortrait ? face.sideWidth - 20 : hero.narrow ? face.sideWidth : face.sideWidth - 32
+                spacing: face.desktopSideRows ? 2 : 4
                 Repeater {
                     model: (face.slideData.sideItems || []).slice(0, 4)
                     delegate: KeyboardAction {
@@ -432,39 +455,40 @@ Item {
                         required property int index
                         readonly property var item: modelData
                         readonly property string subtitle: hero.sideSubtitle(item)
-                        readonly property real coverSize: hero.narrow ? 28 : Math.min(34, face.sideRowHeight - 8)
-                        readonly property real textX: hero.narrow ? 38 : 6+(face.slideData.kind==="forYou" ? 0 : 33)+coverSize+11
+                        readonly property real coverSize: face.desktopSideRows ? Math.min(34, face.sideRowHeight - 8) : 28
+                        readonly property real artX: !face.desktopSideRows ? 0 : face.slideData.kind === "forYou" ? 6 : 39
+                        readonly property real textX: face.desktopSideRows ? artX + coverSize + 11 : 38
                         objectName: face.current ? "vinylHeroSideRow_" + index : "vinylHeroHiddenSideRow_" + face.index + "_" + index
                         width: side.width; height: face.sideRowHeight
-                        pointerEnabled: true; focusRadius: hero.narrow ? 5 : 9
+                        pointerEnabled: true; focusRadius: face.desktopSideRows ? 9 : 5
                         accessibleName: String(item.title || "")
                         onTriggered: hero.selectCard(item)
                         Text {
-                            visible: !hero.narrow && face.slideData.kind!=="forYou"
+                            visible: face.desktopSideRows && face.slideData.kind!=="forYou"
                             x: 6; width: 22; anchors.verticalCenter: parent.verticalCenter
                             text: sideRow.item.rank ? String(sideRow.item.rank) : ""
                             textFormat: Text.PlainText; color: theme.inkDimmer
                             font.family: theme.display; font.pixelSize: 17
                         }
                         RoundedPosterImage {
-                            x: hero.narrow ? 0 : face.slideData.kind==="forYou" ? 6 : 39; y: hero.narrow ? 1 : (parent.height - height) / 2
+                            x: sideRow.artX; y: face.desktopSideRows ? (parent.height - height) / 2 : 1
                             width: sideRow.coverSize; height: width
                             sources: hero.artwork(sideRow.item) ? [hero.artwork(sideRow.item)] : []
-                            radius: Presentation.kind(sideRow.item) === "artists" ? width / 2 : (hero.narrow ? 3 : 6)
+                            radius: Presentation.kind(sideRow.item) === "artists" ? width / 2 : (face.desktopSideRows ? 6 : 3)
                         }
                         Text {
                             x: sideRow.textX; width: parent.width - x
-                            y: sideRow.subtitle ? (hero.narrow ? 0 : parent.height / 2 - 16) : (parent.height - height) / 2; height: 15
-                            text: (hero.narrow && sideRow.item.rank ? "#" + sideRow.item.rank + " · " : "") + String(sideRow.item.title || "")
+                            y: sideRow.subtitle ? (face.desktopSideRows ? parent.height / 2 - 16 : 0) : (parent.height - height) / 2; height: 15
+                            text: (!face.desktopSideRows && sideRow.item.rank ? "#" + sideRow.item.rank + " · " : "") + String(sideRow.item.title || "")
                             textFormat: Text.PlainText; color: theme.ink
                             font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideRight
                         }
                         Text {
                             objectName: face.current ? "vinylHeroSideSubtitle_" + sideRow.index : "vinylHeroHiddenSideSubtitle_" + face.index + "_" + sideRow.index
-                            x: sideRow.textX; y: hero.narrow ? 16 : parent.height / 2 + 1; width: parent.width - x; height: 14
+                            x: sideRow.textX; y: face.desktopSideRows ? parent.height / 2 + 1 : 16; width: parent.width - x; height: 14
                             visible: text.length > 0
                             text: sideRow.subtitle
-                            textFormat: Text.PlainText; color: hero.narrow ? theme.inkDim : theme.inkDimmer
+                            textFormat: Text.PlainText; color: face.desktopSideRows ? theme.inkDimmer : theme.inkDim
                             font.family: theme.ui; font.pixelSize: 10; elide: Text.ElideRight
                         }
                     }
