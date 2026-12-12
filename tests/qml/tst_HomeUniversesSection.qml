@@ -177,13 +177,41 @@ Item {
             const phone = createTemporaryObject(portraitHost, host, { width: 360, narrowPortrait: true })
             verify(phone)
             const shelf = phone.shelf
-            for (const key of ["universes", "tributes"]) {
-                const pill = findChild(shelf, "homeUniversesTab_" + key)
+            const tabs = findChild(shelf, "homeUniversesTabs")
+            const tray = findChild(tabs, "worldTabGlass")
+            const pills = ["universes", "tributes"].map(key => findChild(tabs, "homeUniversesTab_" + key))
+            for (const pill of pills) {
                 verify(pill && !pill.iconsOnly)
                 const label = findChild(pill, "navigationPillLabel")
-                tryVerify(() => label.visible && label.text === pill.label && !label.truncated, 2000,
-                    `${key}: label visible ${label.visible}, width ${label.width}/${label.implicitWidth}, pill ${pill.width}`)
+                verify(label)
+                tryVerify(() => label.visible && label.text === pill.label && !label.truncated
+                    && label.width >= label.implicitWidth)
+                verify(waitForPolish(label.parent.parent))
+                const left = label.mapToItem(pill, 0, 0).x
+                const right = pill.width - label.mapToItem(pill, label.width, 0).x
+                verify(left >= 14 && right >= 14, `${pill.label}: left clearance ${left}, right clearance ${right}`)
+                const icon = findChild(pill, "navigationPillIcon")
+                verify(icon)
+                compare(icon.width, 18)
+                compare(left - icon.mapToItem(pill, icon.width, 0).x, 8)
+                compare(label.font.pixelSize, 14)
+                compare(pill.faceHeight, 44)
+                compare(pill.faceRadius, 11)
+                const hit = pill.children.find(child => child.accessibleName === pill.label)
+                verify(hit && hit.height >= 44 && hit.width >= 44, `${pill.label}: touch target`)
             }
+            compare(pills[0].width, pills[1].width)
+            compare(tray.height, 44 + 2 * tabs.pillInset)
+            fuzzyCompare(tray.mapToItem(null, tray.width / 2, 0).x, phone.width / 2, 0.5)
+
+            // Even the outside end of a pill is tappable if the tray uses the gutter.
+            const tributes = pills[1]
+            const tap = tributes.mapToItem(phone.flick, tributes.width - 1, tributes.height / 2)
+            touchEvent(phone.flick).press(0, phone.flick, tap.x, tap.y).commit()
+            touchEvent(phone.flick).release(0, phone.flick, tap.x, tap.y).commit()
+            compare(shelf.currentTab, "tributes")
+            shelf.currentTab = "universes"
+
             const search = findChild(shelf, "universesSearch")
             const request = findChild(shelf, "requestUniverse")
             verify(search && request)

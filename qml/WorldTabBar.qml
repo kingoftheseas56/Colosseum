@@ -46,6 +46,7 @@ Item {
     readonly property int pillSpacing: narrowPortrait ? 4 : (compactLayout ? 3 : 6)
     readonly property int pillInset: narrowPortrait || compactLayout ? 4 : 6
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
+    readonly property bool labeledPortrait: narrowPortrait && portraitLabels
     readonly property bool compactIcons: compact || compactLayout || (tabs.Window.window?.height < 600
         && (touchMetrics.androidHost || tabs.Window.window?.phonePreviewActive === true))
     readonly property real pillTouchHeight: narrowPortrait ? (leadingSpace > 0 ? 44 : Math.max(48, touchMetrics.touchTargetSize))
@@ -132,13 +133,16 @@ Item {
         anchors.leftMargin: tabs.leadingSpace
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -tabs.indexSpace / 2
-        width: Math.max(0, Math.min(parent.width - tabs.leadingSpace,
-            tabs.narrowPortrait && !tabs.portraitLabels
+        // Home is centered in a narrow content column; let the named tray use the
+        // surrounding portrait gutters when it needs them for the full labels.
+        width: Math.max(0, tabs.labeledPortrait
+            ? Math.min(tabs.Window.window.width - 2 * tabs.pillInset, pillsFlow.labeledTrayWidth)
+            : Math.min(parent.width - tabs.leadingSpace, tabs.narrowPortrait
                 ? (tabs.leadingSpace > 0 ? 52 : 66) * tabs.tabModel.length + 2 * tabs.pillInset
-                : tabs.narrowPortrait ? pillsFlow.labeledTrayWidth
                 : Math.max((tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length), pillsFlow.labeledTrayWidth)))
-        height: Math.max(tabs.compact ? 46 : 54,
-                         tabs.narrowPortrait ? tabs.pillTouchHeight + 2 * tabs.pillInset : 0)
+        height: tabs.labeledPortrait ? 44 + 2 * tabs.pillInset
+            : Math.max(tabs.compact ? 46 : 54,
+                       tabs.narrowPortrait ? tabs.pillTouchHeight + 2 * tabs.pillInset : 0)
         backdrop: tabs.backdrop
         track: tabs.track
         radius: tabs.leadingSpace > 0 ? 20 : tabs.compact ? 15 : 18
@@ -176,17 +180,20 @@ Item {
                     label: modelData.label
                     iconKey: modelData.key
                     iconsOnly: tabs.narrowPortrait && !tabs.portraitLabels
-                    iconSize: iconsOnly ? (tabs.leadingSpace > 0 ? 20 : 22) : (tabs.compactIcons ? 16 : 18)
-                    iconSpacing: tabs.compactIcons ? 6 : 8
+                    iconSize: iconsOnly ? (tabs.leadingSpace > 0 ? 20 : 22)
+                        : (tabs.compactIcons && !tabs.labeledPortrait ? 16 : 18)
+                    iconSpacing: tabs.compactIcons && !tabs.labeledPortrait ? 6 : 8
                     active: modelData.key === tabs.currentTab
                     managedFocus: true
                     keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
                     shellStyle: false
                     minimumWidth: tabs.leadingSpace > 0 ? 40 : 48
-                    horizontalPadding: tabs.narrowPortrait ? 4 : 8
+                    // NavigationPill takes the sum of the left and right padding.
+                    horizontalPadding: tabs.labeledPortrait ? 36 : tabs.narrowPortrait ? 4 : 8
                     minimumTouchHeight: tabs.pillTouchHeight
-                    labelSize: tabs.compact || tabs.narrowPortrait ? 13 : 14
-                    faceRadius: tabs.leadingSpace > 0 ? 13 : tabs.compact ? 11 : 14
+                    labelSize: !tabs.labeledPortrait && (tabs.compact || tabs.narrowPortrait) ? 13 : 14
+                    faceRadius: !tabs.labeledPortrait && tabs.leadingSpace > 0 ? 13
+                        : (tabs.compact || tabs.labeledPortrait ? 11 : 14)
                     width: (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1))
                         / Math.max(1, tabs.tabModel.length)
                     height: bar.height - 2 * tabs.pillInset
