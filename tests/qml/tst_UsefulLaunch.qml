@@ -36,6 +36,30 @@ Item {
 
         SignalSpy { id: finishSpy; signalName: "finished" }
         SignalSpy { id: worldSpy; signalName: "worldRequested" }
+        SignalSpy { id: goHomeSpy; signalName: "homeRequested" }
+
+        Component {
+            id: localWorld
+            Item {
+                property Item shellTopBar: bar
+                Item {
+                    id: bar
+                    width: 400
+                    height: 0
+                }
+            }
+        }
+
+        Component {
+            id: localWorldLoader
+            Loader {
+                width: 800
+                height: 680
+                active: false
+                asynchronous: true
+                sourceComponent: localWorld
+            }
+        }
 
         function newSplash() {
             const splash = createTemporaryObject(splashComponent, root)
@@ -142,6 +166,91 @@ Item {
             carousel.active = true
             tryCompare(carousel, "launchReady", true, 600)
             compare(finishSpy.count, 1)
+        }
+
+        function newDestination(splash, properties) {
+            const component = Qt.createComponent("../../qml/LaunchDestination.qml")
+            compare(component.status, Component.Ready, component.errorString())
+            const destination = createTemporaryObject(component, root, Object.assign({
+                width: root.width,
+                height: root.height,
+                windowReady: true,
+                routesResolved: true,
+                awaitingReveal: true
+            }, properties))
+            verify(destination !== null)
+            splash.destinationReady = Qt.binding(() => destination.ready)
+            goHomeSpy.target = destination
+            goHomeSpy.clear()
+            return destination
+        }
+
+        function test_directWorldWaitsForItsControls() {
+            const splash = newSplash()
+            const world = createTemporaryObject(localWorldLoader, root)
+            newDestination(splash, { directRoute: "Theatre", routeLoader: world })
+            compare(finishSpy.count, 0)
+            world.active = true
+            tryCompare(world, "status", Loader.Ready)
+            wait(30)
+            compare(finishSpy.count, 0)
+            world.item.shellTopBar.height = 64
+            tryCompare(finishSpy, "count", 1, 500)
+        }
+
+        function test_failedDirectWorldCanReturnHome() {
+            const splash = newSplash()
+            const world = createTemporaryObject(localWorldLoader, root)
+            const destination = newDestination(splash, { directRoute: "Theatre", routeLoader: world })
+            ignoreWarning(/.*missing-useful-launch-world.qml: (File not found|No such file or directory).*/)
+            world.source = Qt.resolvedUrl("fixtures/missing-useful-launch-world.qml")
+            world.active = true
+            tryCompare(world, "status", Loader.Error)
+            tryCompare(finishSpy, "count", 1, 500)
+            const action = findChild(destination, "startupOpenHome")
+            verify(action && action.visible)
+            mouseClick(action)
+            compare(goHomeSpy.count, 1)
+        }
+
+        function test_pendingDirectWorldHasABoundedWait() {
+            const splash = newSplash()
+            const destination = newDestination(splash, { directRoute: "Theatre" })
+            compare(finishSpy.count, 0)
+            tryCompare(finishSpy, "count", 1, 1800)
+            verify(destination.focusFallback())
+            keyClick(Qt.Key_Return)
+            compare(goHomeSpy.count, 1)
+        }
+
+        function test_accountSurfaceCanSupersedePendingWorld() {
+            const splash = newSplash()
+            const account = newCarousel({ width: 0, active: false })
+            const destination = newDestination(splash, {
+                directRoute: "Theatre",
+                accountSurface: account,
+                routesResolved: false
+            })
+            wait(30)
+            compare(finishSpy.count, 0)
+            account.width = 700
+            tryCompare(finishSpy, "count", 1, 500)
+            verify(!findChild(destination, "startupOpenHome").visible)
+        }
+
+        function test_abandonedWorldCannotRevealNextRoute() {
+            const splash = newSplash()
+            const world = createTemporaryObject(localWorldLoader, root)
+            const destination = newDestination(splash, { directRoute: "Theatre", routeLoader: world })
+            world.active = true
+            tryCompare(world, "status", Loader.Ready)
+            destination.directRoute = ""
+            destination.routeLoader = null
+            world.item.shellTopBar.height = 64
+            wait(30)
+            compare(finishSpy.count, 0)
+            destination.homeReady = true
+            tryCompare(finishSpy, "count", 1, 500)
         }
 
         function test_readinessIsRecheckedAndFinishIsEmittedOnce() {

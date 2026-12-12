@@ -626,13 +626,52 @@ Window {
     }
     property bool startupIdleWorkArmed: false
     property bool auxiliaryFontsReady: false
+    property bool startupWindowInitialized: false
     property bool startupRoutesResolved: false
     property bool homeWidgetsRetained: false
+    readonly property Loader startupPageLoader: {
+        if (bakeoffStripLayer.active) return bakeoffStripLayer
+        if (extensionsLayer.active) return extensionsLayer
+        if (historyStatsLayer.active) return historyStatsLayer
+        if (syncCenterLayer.active) return syncCenterLayer
+        if (downloadsLayer.active) return downloadsLayer
+        if (vaultLayer.open) return vaultLayer
+        if (universeOpening.active || (universeLayer.active && !universeLayer.parkedForVinyl))
+            return universeLayer
+        return null
+    }
+    readonly property Loader startupWorldLoader: {
+        if (worldStack.current === "") return null
+        for (let i = 0; i < worldRepeater.count; ++i) {
+            const loader = worldRepeater.itemAt(i)
+            if (loader?.mode === worldStack.current)
+                return loader
+        }
+        return null
+    }
     readonly property bool homeWidgetForeground: page.visible && page.enabled
-        && !accountHost.visible && !fullWindowPageOpen && !downloadsLayer.active
-        && !extensionsLayer.active && !bakeoffStripLayer.active
-    readonly property bool startupUsesHomeWidget: homeWidgetForeground
-        && !phoneShell.phonePresentation && !phonePreviewActive
+        && !accountHost.visible && !fullWindowPageOpen && !startupPageLoader
+
+    function resolveStartupRoute() {
+        if (startupRoutesResolved || !startupWindowInitialized || accountHost.visible)
+            return
+        // The native reload handler restores the current route.
+        if (!boot.skipWarmup && !phoneShell.openPreviewStartPage())
+            phoneShell.enterAndroidStartWorld()
+        startupRoutesResolved = true
+    }
+
+    function recoverStartupHome() {
+        if (startupPageLoader === extensionsLayer) win.closeExtensionsPage()
+        else if (startupPageLoader === historyStatsLayer) win.closeHistoryStatsPage()
+        else if (startupPageLoader === syncCenterLayer) win.closeSyncCenterPage()
+        else if (startupPageLoader === downloadsLayer) win.closeDownloadsPage()
+        else if (startupPageLoader === vaultLayer) win.closeVaultPage()
+        else if (startupPageLoader === universeLayer) win.closeUniverse()
+        else if (startupPageLoader === bakeoffStripLayer) bakeoffStripLayer.active = false
+        else if (collectionsPanel.showing) win.closeNamedCollectionsPage(false)
+        win.openWorld("Home")
+    }
 
     onHomeWidgetForegroundChanged: {
         if (!startupRoutesResolved)
@@ -912,7 +951,10 @@ Window {
     Component.onCompleted: {
         // Let the synchronous native/window and direct-entry routing below settle before
         // admitting the desktop Home scene or resolving a different destination.
-        Qt.callLater(function() { win.startupRoutesResolved = true })
+        Qt.callLater(function() {
+            win.startupWindowInitialized = true
+            win.resolveStartupRoute()
+        })
         keyboardRegistry.registerCommand(openMediaCommand)
         keyboardRegistry.registerCommand(openVaultCommand)
         keyboardRegistry.registerCommand(openDownloadsCommand)
@@ -5708,8 +5750,7 @@ Window {
                 height: implicitHeight
                 backdrop: wall
                 track: page.contentY
-                active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground
-                    && (!boot.visible || win.startupUsesHomeWidget))
+                active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground)
                 awaitingLaunch: active && !win.homeWidgetsRetained
                 inViewport: !boot.visible && win.homeWidgetForeground && win.active && y + height >= page.contentY
                             && y <= page.contentY + page.height
@@ -8414,12 +8455,25 @@ Window {
         }
     }
 
-    // ---- OS-style boot loader. Desktop Home needs a usable scene; other routes own their UI. ----
+    LaunchDestination {
+        id: launchDestination
+        anchors.fill: parent
+        z: 899
+        windowReady: win.startupWindowInitialized && win.visible && win.width > 0 && win.height > 0
+        routesResolved: win.startupRoutesResolved
+        awaitingReveal: boot.visible
+        accountSurface: accountHost
+        routeSurface: collectionsPanel.showing ? collectionsPanel : null
+        directRoute: win.startupPageLoader || routeSurface || worldStack.current
+        routeLoader: win.startupPageLoader || (routeSurface ? null : win.startupWorldLoader)
+        homeReady: win.homeWidgetForeground && page.width > 0 && page.height > 0 && homeWidgetCarousel.launchReady
+        onHomeRequested: win.recoverStartupHome()
+    }
+
+    // ---- OS-style boot loader: reveal after the selected destination is usable. ----
     BootSplash {
         id: boot
-        destinationReady: win.startupRoutesResolved && win.visible && win.width > 0 && win.height > 0
-            && (!win.startupUsesHomeWidget
-                || (page.width > 0 && page.height > 0 && homeWidgetCarousel.launchReady))
+        destinationReady: launchDestination.ready
         includeVinyl: win.vinylEnabled
         reducedMotion: win.reducedMotion
         // Automation identity (Lanista): scenarios wait for `visible == false` here before
@@ -8428,10 +8482,7 @@ Window {
         objectName: "bootSplash"
         anchors.fill: parent
         z: 1000
-        onFinished: {
-            if (!phoneShell.openPreviewStartPage()) phoneShell.enterAndroidStartWorld()
-            bootFade.start()
-        }
+        onFinished: bootFade.start()
         NumberAnimation { id: bootFade; target: boot; property: "opacity"; to: 0
             duration: win.reducedMotion ? 0 : 180
             onFinished: boot.visible = false }
@@ -8448,6 +8499,8 @@ Window {
             // Android TV enters through TopBar; desktop dead-focus recovery keeps Arc 41 ignition.
             if (accountHost.visible)
                 accountHost.focusFirstInside()
+            else if (launchDestination.focusFallback())
+                return
             else if (win.televisionMode)
                 Qt.callLater(function() { topbar.focusFirst() })
             else
@@ -8548,6 +8601,7 @@ Window {
         controller: typeof AccountController !== "undefined" ? AccountController : null
         recoveryPresenter: typeof AccountRecoveryPresenter !== "undefined" ? AccountRecoveryPresenter : null
         backdrop: wall
+        onVisibleChanged: if (!visible && win.startupWindowInitialized) Qt.callLater(win.resolveStartupRoute)
         onTheatreSyncSettingsRequested: Qt.callLater(win.openTheatreSyncFromAccount)
         onTheatreProviderRequested: function(provider) {
             Qt.callLater(win.openStremioSyncPanel, provider === "nuvio")

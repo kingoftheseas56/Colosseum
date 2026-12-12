@@ -84,6 +84,15 @@ Need ($qmlCarouselScene.Contains('asynchronous: true') -and
       $qmlCarouselScene.Contains('sourceComponent: scene.sceneComponents[scene.sceneIndex]')) `
     'The scene loader must incubate just the selected widget asynchronously.'
 
+$routeResolver = [regex]::Match($qmlMain, '(?ms)^    function resolveStartupRoute\(\) \{(.+?)^    \}').Groups[1].Value
+Need ($routeResolver.Contains('phoneShell.openPreviewStartPage()') -and
+      $routeResolver.Contains('phoneShell.enterAndroidStartWorld()') -and
+      $routeResolver.IndexOf('phoneShell.enterAndroidStartWorld()') -lt $routeResolver.IndexOf('startupRoutesResolved = true')) `
+    'Phone and phone-preview destinations must be selected before startup readiness.'
+Need ($qmlMain.Contains('destinationReady: launchDestination.ready') -and
+      $qmlMain.Contains('routeLoader: win.startupPageLoader || (routeSurface ? null : win.startupWorldLoader)')) `
+    'Startup must gate on the selected surface and its actual World loader.'
+
 # The Home Continue rail must keep its visual footprint while deferring the synchronous Progress
 # snapshot and ContinueTile delegate construction until after the shell idle boundary.
 Need ($qmlMain.Contains('function armHomeContinueRail()')) `
