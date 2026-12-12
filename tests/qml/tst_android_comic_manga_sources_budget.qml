@@ -15,6 +15,7 @@ TestCase {
     Window {
         id: hostWindow
         width: 1280; height: 900; visible: true
+        property bool narrowPortrait: false
         property bool androidHost: false
         property bool desktopPresentation: true
         Item { id: surface; anchors.fill: parent }
@@ -37,8 +38,9 @@ TestCase {
                        kind: "nyaa", volumeId: "v1", sizeBytes: 1, label: "Release " + i })
         return out
     }
-    function build(component, w, h, android) {
+    function build(component, w, h, android, portrait) {
         hostWindow.width = w; hostWindow.height = h; hostWindow.androidHost = android
+        hostWindow.narrowPortrait = portrait === true
         const page = createTemporaryObject(component, surface)
         verify(page !== null)
         page.context = { issueId: "i1", volumeId: "v1", seriesTitle: "Saga", editionTitle: "Saga: Book One", cover: "" }
@@ -58,6 +60,48 @@ TestCase {
         verify(r.y + list.height <= page.height + 0.5, prefix + " list inside page")
         const title = find(page, prefix === "comic" ? "comicSourcesTitleBlock" : "tankobanSourcesTitleBlock")
         verify(title.y + title.height <= banner.height + 0.5, prefix + " title inside banner")
+    }
+
+    function test_portraitSources_data() {
+        return [
+            { tag: "manga-360", prefix: "tankoban", width: 360 },
+            { tag: "manga-412", prefix: "tankoban", width: 412 },
+            { tag: "comic-360", prefix: "comic", width: 360 },
+            { tag: "comic-412", prefix: "comic", width: 412 }
+        ]
+    }
+    function test_portraitSources(data) {
+        const manga = data.prefix === "tankoban"
+        const page = build(manga ? mangaComponent : comicComponent, data.width, 800, true, true)
+        page.rows = [{
+            releaseTitle: "Attack On Titan Digital Complete Edition", indexed: true, digital: true,
+            verifiedVolumeIds: Array.from({ length: 29 }, (_, i) => "v" + i), tier: 1,
+            title: "Saga: Book One Digital Edition", confidence: "strong", sourceName: "Pirate Bay",
+            evidence: ["ISSUES"], coverage: true, uploader: "TrustedLongUploaderName", trustTier: 1
+        }]
+        const list = find(page, data.prefix + "SourcesList")
+        tryVerify(() => list.currentItem !== null)
+        compare(list.width, data.width - 24) // list fills the card horizontally
+        compare(list.mapToItem(null, 0, 0).x, 12)
+        const row = list.currentItem
+        const button = find(row, manga ? "tankobanSourceDownload_0" : "comicSourceDownload")
+        verify(button && button.visible)
+        compare(button.width, 48)
+        compare(button.height, 48)
+        const evidence = find(row, data.prefix + "SourceEvidence")
+        verify(evidence && evidence.visible)
+        const chips = evidence.children.filter(chip => chip.visible && chip.width > 0)
+        compare(chips.length, 3)
+        if (manga) {
+            const verified = chips.find(chip => chip.modelData === "29 VERIFIED VOLUMES")
+            verify(verified)
+            verify(!verified.children[0].truncated, "The verified-volume count must remain readable")
+        }
+        for (const chip of chips) {
+            verify(chip.mapToItem(row, chip.width, 0).x <= button.mapToItem(row, 0, 0).x,
+                   "Evidence must not run under the download button")
+            verify(chip.mapToItem(row, 0, chip.height).y <= row.height)
+        }
     }
 
     function test_budget_data() {

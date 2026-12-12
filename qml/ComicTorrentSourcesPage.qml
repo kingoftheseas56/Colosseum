@@ -25,6 +25,10 @@ Item {
     // 300 banner + 56 query bar + 52 table head (results = H - 482). At Android desktop
     // presentation's launch-zoom heights (~556/533) that leaves no complete 150 result row, so
     // there the banner/chrome yield to keep one full row plus a peek. Desktop is unchanged.
+    readonly property bool narrowPortrait: !!(sheet.Window.window && sheet.Window.window.narrowPortrait)
+    readonly property int bannerInset: sheet.narrowPortrait ? 20 : theme.margin
+    readonly property int cardInset: sheet.narrowPortrait ? 12 : theme.margin
+    readonly property int headerInset: sheet.narrowPortrait ? 18 : 26
     readonly property bool androidDesktopPresentation: !!(sheet.Window.window
         && sheet.Window.window.androidHost && sheet.Window.window.desktopPresentation === true)
     readonly property real minResultBudget: 150 + 40
@@ -292,7 +296,7 @@ Item {
 
     BackAction {
         id: comicSourcesBack
-        x: theme.margin; y: sheet.compactHeight ? 12 : 30; z: 20
+        x: sheet.bannerInset; y: sheet.compactHeight ? 12 : 30; z: 20
         onTriggered: sheet.hide()
     }
 
@@ -301,8 +305,8 @@ Item {
         objectName: "comicSourcesTitleBlock"
         anchors.left: parent.left; anchors.right: parent.right
         // Short Android banners share the first line with Back instead of overlapping it.
-        anchors.leftMargin: sheet.compactHeight ? comicSourcesBack.x + comicSourcesBack.width + 16 : theme.margin
-        anchors.rightMargin: theme.margin
+        anchors.leftMargin: sheet.compactHeight ? comicSourcesBack.x + comicSourcesBack.width + 16 : sheet.bannerInset
+        anchors.rightMargin: sheet.bannerInset
         anchors.top: parent.top
         anchors.topMargin: sheet.compactHeight ? Math.max(comicSourcesBack.y, bannerStrip.height - height - 12)
             : bannerStrip.height - height - 26
@@ -399,7 +403,7 @@ Item {
         id: table
         backdrop: sheet.backdrop
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: theme.margin; anchors.rightMargin: theme.margin
+        anchors.leftMargin: sheet.cardInset; anchors.rightMargin: sheet.cardInset
         objectName: "comicSourcesTable"
         anchors.top: queryBar.bottom; anchors.topMargin: sheet.compactHeight ? 10 : 16
         anchors.bottom: parent.bottom; anchors.bottomMargin: sheet.compactHeight ? 12 : 26
@@ -417,15 +421,22 @@ Item {
                 height: sheet.compactHeight ? 44 : 52
                 visible: sheet.visibleRows.length > 0
                 Text {
-                    anchors.left: parent.left; anchors.leftMargin: 26
+                    id: resultCount
+                    anchors.left: parent.left; anchors.leftMargin: sheet.headerInset
                     anchors.verticalCenter: parent.verticalCenter
+                    width: sheet.narrowPortrait ? Math.min(implicitWidth, parent.width * 0.4) : undefined
+                    wrapMode: sheet.narrowPortrait ? Text.WordWrap : Text.NoWrap
                     text: sheet.visibleRows.length + (sheet.visibleRows.length === 1 ? " result" : " results")
                           + (sheet.loading ? "   ·   still searching…" : "")
                     color: theme.ink; font.family: theme.display; font.pixelSize: 16; font.weight: Font.DemiBold
                 }
                 Text {
-                    anchors.right: parent.right; anchors.rightMargin: 26
+                    anchors.right: parent.right; anchors.rightMargin: sheet.headerInset
+                    anchors.left: sheet.narrowPortrait ? resultCount.right : undefined
+                    anchors.leftMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
+                    wrapMode: sheet.narrowPortrait ? Text.WordWrap : Text.NoWrap
                     text: "Pirate Bay · ExtraTorrents · Torrents-CSV"
                     color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12; font.letterSpacing: 1
                 }
@@ -471,7 +482,7 @@ Item {
 
                     Rectangle {
                         id: srcBadge
-                        anchors.left: parent.left; anchors.leftMargin: 26
+                        anchors.left: parent.left; anchors.leftMargin: sheet.narrowPortrait ? 14 : 26
                         anchors.verticalCenter: parent.verticalCenter
                         width: 54; height: 54; radius: 12
                         color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: theme.edge
@@ -483,8 +494,9 @@ Item {
                     }
 
                     Column {
-                        anchors.left: srcBadge.right; anchors.leftMargin: 24
-                        anchors.right: pickBtn.left; anchors.rightMargin: 20
+                        id: sourceText
+                        anchors.left: srcBadge.right; anchors.leftMargin: sheet.narrowPortrait ? 14 : 24
+                        anchors.right: pickBtn.left; anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 
@@ -510,37 +522,51 @@ Item {
                         // Restrained evidence: a FORMAT RANGE / coverage badge, an ISSUES
                         // badge, and an uploader-trust marker — the SAME gold evidence
                         // styling as the confidence label above, no new color/emoji.
-                        Row {
+                        Flow {
+                            objectName: "comicSourceEvidence"
+                            width: sheet.narrowPortrait ? sourceText.width : undefined
                             spacing: 7
                             Rectangle {
                                 visible: !!row.modelData.coverage
-                                width: covText.implicitWidth + 16; height: 20; radius: 6
+                                width: sheet.narrowPortrait ? Math.min(covText.implicitWidth + 16, sourceText.width)
+                                                            : covText.implicitWidth + 16
+                                height: 20; radius: 6
                                 color: Qt.rgba(0.94, 0.77, 0.29, 0.12); border.width: 1
                                 border.color: Qt.rgba(0.94, 0.77, 0.29, 0.4)
                                 Text {
                                     id: covText; anchors.centerIn: parent; text: "FORMAT RANGE"
+                                    width: sheet.narrowPortrait ? Math.max(0, parent.width - 16) : undefined
+                                    elide: sheet.narrowPortrait ? Text.ElideRight : Text.ElideNone
                                     color: theme.gold; font.family: theme.ui; font.pixelSize: 10
                                     font.weight: Font.DemiBold; font.letterSpacing: 0.6
                                 }
                             }
                             Rectangle {
                                 visible: (row.modelData.evidence || []).indexOf("ISSUES") >= 0
-                                width: issText.implicitWidth + 16; height: 20; radius: 6
+                                width: sheet.narrowPortrait ? Math.min(issText.implicitWidth + 16, sourceText.width)
+                                                            : issText.implicitWidth + 16
+                                height: 20; radius: 6
                                 color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: theme.edge
                                 Text {
                                     id: issText; anchors.centerIn: parent; text: "ISSUES"
+                                    width: sheet.narrowPortrait ? Math.max(0, parent.width - 16) : undefined
+                                    elide: sheet.narrowPortrait ? Text.ElideRight : Text.ElideNone
                                     color: theme.inkDim; font.family: theme.ui; font.pixelSize: 10
                                     font.weight: Font.DemiBold; font.letterSpacing: 0.6
                                 }
                             }
                             Rectangle {
                                 visible: !!row.modelData.uploader && Number(row.modelData.trustTier) <= 2
-                                width: upText.implicitWidth + 16; height: 20; radius: 6
+                                width: sheet.narrowPortrait ? Math.min(upText.implicitWidth + 16, sourceText.width)
+                                                            : upText.implicitWidth + 16
+                                height: 20; radius: 6
                                 color: Qt.rgba(0.94, 0.77, 0.29, 0.12); border.width: 1
                                 border.color: Qt.rgba(0.94, 0.77, 0.29, 0.4)
                                 Text {
                                     id: upText; anchors.centerIn: parent
                                     text: "TRUSTED · " + String(row.modelData.uploader || "")
+                                    width: sheet.narrowPortrait ? Math.max(0, parent.width - 16) : undefined
+                                    elide: sheet.narrowPortrait ? Text.ElideRight : Text.ElideNone
                                     color: theme.gold; font.family: theme.ui; font.pixelSize: 10
                                     font.weight: Font.DemiBold; font.letterSpacing: 0.6
                                 }
@@ -559,9 +585,11 @@ Item {
 
                     Rectangle {
                         id: pickBtn
-                        anchors.right: parent.right; anchors.rightMargin: 30
+                        objectName: "comicSourceDownload"
+                        anchors.right: parent.right; anchors.rightMargin: sheet.narrowPortrait ? 14 : 30
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 56; height: 56; radius: 28; color: theme.gold
+                        width: sheet.narrowPortrait ? 48 : 56
+                        height: width; radius: width / 2; color: theme.gold
                         scale: rowMa.containsMouse ? 1.05 : 1.0
                         Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                         Text {

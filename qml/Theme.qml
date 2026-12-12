@@ -19,6 +19,19 @@ QtObject {
     readonly property color gold: "#f0c44a"
     readonly property color nuvioAccent: "#a3c3ff"
 
+    // World switcher app tiles (the taskbar keeps its glass faces).
+    readonly property color worldTankobanTile: "#f0c44a"
+    readonly property color worldTankobanTileDeep: "#8a6414"
+    readonly property color worldBiblioTile: "#a86b3c"
+    readonly property color worldBiblioTileDeep: "#4a2a16"
+    readonly property color worldTheatreTile: "#e8c46a"
+    readonly property color worldTheatreTileDeep: "#7a5a1a"
+    readonly property color worldVinylTile: "#d6444d"
+    readonly property color worldVinylTileDeep: "#6a1a20"
+    readonly property color worldFeriaTile: "#9b5ff0"
+    readonly property color worldFeriaTileDeep: "#42207a"
+    readonly property color worldTileInk: "#1a1408"
+
     // ink
     readonly property color ink: "#f7f7f5"
     readonly property color inkDim: "#c9c8d0"

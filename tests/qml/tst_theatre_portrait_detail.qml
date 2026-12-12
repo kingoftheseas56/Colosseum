@@ -45,6 +45,7 @@ TestCase {
     function makePage(data, properties) {
         tryCompare(uiFont, "status", FontLoader.Ready)
         tryCompare(boldFont, "status", FontLoader.Ready)
+        host.androidHost = true
         host.width = data.width
         host.height = data.height
         host.requestActivate()
@@ -133,6 +134,63 @@ TestCase {
         compare(smartPick.height, 44)
     }
 
+    function test_seriesSmartPickPlacement_data() {
+        const cases = []
+        for (const file of ["TheatreSeries", "TheatreSeriesView"]) {
+            for (const width of [360, 412])
+                cases.push({ tag: file + "-" + width, file, width, height: 800 })
+        }
+        return cases
+    }
+
+    function test_seriesSmartPickPlacement(data) {
+        const page = makePage(data, { title: "Attack on Titan" })
+        page.mediaType = "series"
+        page.loading = false
+        page.animeOrder = { absoluteComplete: true, defaultOrder: "seasons", episodes: [
+            { id: "tt2560140:1:1", sourceSeason: 1, sourceEpisode: 1, absoluteNumber: 1,
+              kind: "episode", mapped: true, title: "To You, in 2000 Years" }
+        ] }
+        page.seasons = [1]
+        page.activeSeason = 1
+
+        const hero = findChild(page, "theatreHeroSmartPick")
+        const watch = findChild(page, "theatreSeriesWatch")
+        tryVerify(() => page.narrowPortrait && page.mediaType === "series" && watch.visible)
+        verify(hero.visible, "Series must show Smart Pick in the portrait hero")
+        const ledger = findChild(page, "theatreLedgerSmartPick")
+        verify(ledger && !ledger.visible, "Do not duplicate Smart Pick in the portrait ledger")
+        const toggle = findChild(hero, "smartPickSwitch")
+        const info = findChild(hero, "smartPickInfo")
+        const flow = hero.parent
+        compare(watch.parent, flow)
+        flow.forceLayout()
+        verify(hero.fitContent)
+        compare(hero.width, hero.implicitWidth)
+        verify(toggle.height >= 48 && info.width >= 48 && info.height >= 48)
+        if (watch.width + flow.spacing + hero.width <= flow.width) {
+            compare(hero.y, watch.y)
+            verify(hero.x >= watch.x + watch.width)
+        } else {
+            compare(hero.x, 0)
+            verify(hero.y >= watch.y + watch.height)
+        }
+        verify(hero.x + hero.width <= flow.width)
+        const library = flow.children.find(item => item.world === "theatre")
+        verify(library && library.visible)
+        verify(library.x + library.width <= flow.width)
+        if (hero.x + hero.width + flow.spacing + library.width > flow.width)
+            verify(library.y >= hero.y + hero.height)
+
+        host.width = data.height
+        host.height = data.width
+        tryVerify(() => !page.narrowPortrait && !hero.visible && ledger.visible)
+        host.androidHost = false
+        host.width = 1280
+        host.height = 720
+        tryVerify(() => page.width === 1280 && !page.narrowPortrait && !hero.visible && ledger.visible)
+    }
+
     function test_episodeRowsAndSeasonSelection_data() { return viewports() }
 
     function test_episodeRowsAndSeasonSelection(data) {
@@ -172,7 +230,8 @@ TestCase {
         page.scrollToEpisodesTop()
         const menu = findChild(page, "theatreSeasonMenuButton")
         verify(menu.visible)
-        verify(!findChild(page, "theatreHeroSmartPick").visible)
+        verify(findChild(page, "theatreHeroSmartPick").visible)
+        verify(!findChild(page, "theatreLedgerSmartPick").visible)
         const first = findChild(page, "theatreEpisodeCopy_0")
         const second = findChild(page, "theatreEpisodeCopy_1")
         const third = findChild(page, "theatreEpisodeCopy_2")

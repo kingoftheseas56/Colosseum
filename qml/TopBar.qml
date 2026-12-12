@@ -22,15 +22,24 @@ Item {
     property string activeMedium: ""         // "" = home / no selection
     property bool compactBrowserChrome: false
     readonly property bool compactChrome: compactBrowserChrome || width < (androidHost ? 1100 : 1200)
+    readonly property bool compactPills: compactBrowserChrome || width < 1100 || Window.window?.phonePreviewActive === true
+        || (androidHost && Window.window?.height < 600)
     // Android uses the outer header space to keep every group in one row.
     property bool reserveHomeBackSpace: false
     readonly property real leftOtherWidth:
         (backSlot.visible ? backSlot.width : 0)
         + (leftTitle.visible ? leftTitle.implicitWidth : 0)
     readonly property int leftOtherCount: (backSlot.visible ? 1 : 0) + (leftTitle.visible ? 1 : 0)
-    readonly property real clockFreeSpace: width - systemChrome.implicitWidth
-        - (portraitLine ? worldPicker.width + 2 * portraitGap + portraitIndexSpace : pillsRow.implicitWidth + 38)
-        - leftOtherWidth - leftOtherCount * (bar.androidHost ? inputMetrics.chromeGap : 18)
+    readonly property int pickerChromeGap: 8
+    readonly property real pickerSpace: width - systemChrome.implicitWidth - leftOtherWidth - 2 * pickerChromeGap
+    readonly property real clockSpacing: leftOtherCount * leftChrome.spacing
+    // Measure the named row, not the adaptive row, so switching modes cannot change the decision.
+    readonly property bool pickerIconsOnly: narrowPortrait || (!backOnly
+        && pillsRow.namedWidth > pickerSpace - (compactBrowserChrome ? 0 : clockBlock.reservedWidth + clockSpacing))
+    readonly property real clockFreeSpace: portraitLine
+        ? width - systemChrome.implicitWidth - worldPicker.width - 2 * portraitGap - portraitIndexSpace
+            - leftOtherWidth - clockSpacing
+        : pickerSpace - worldPicker.width - clockSpacing
     readonly property bool clockFits: !backOnly && width > 0 && (portraitHome
         ? portraitClockSpace >= 40 : clockBlock.implicitWidth <= clockFreeSpace)
     property bool backOnly: false            // Extensions: only Back, no clock, pills or system icons
@@ -53,7 +62,6 @@ Item {
         && Window.window?.portraitPickerUtilities === true
     readonly property int portraitGap: 6
     readonly property int minimumPortraitGap: 2
-    readonly property int portraitPillPadding: width < 330 ? 4 : 10
     readonly property real portraitClockSpace: Math.max(0, worldPicker.x - portraitGap)
     readonly property real portraitActionWidth: Math.max(44, touchTargetSize)
     readonly property real portraitCoreWidth: pillsRow.coreWidth + 8
@@ -250,19 +258,21 @@ Item {
         objectName: "modePill_" + label
         inputObjectName: "modePillFocus_" + label
         active: !comingSoon && bar.activeMedium === label
-        showStatus: !bar.portraitLine
-        roundLabelWidth: bar.portraitLine
-        minimumWidth: bar.portraitLine ? (bar.width < 350 ? 44 : 52)
-            : (bar.androidHost ? inputMetrics.touchTargetSize : 0)
-        horizontalPadding: bar.portraitLine ? bar.portraitPillPadding
-            : (bar.androidHost ? inputMetrics.chromePillPadding
-               : (bar.width < 900 ? 16 : (bar.width < 1100 ? 24 : 34)))
+        iconKey: label.toLowerCase()
+        readonly property int namedIconSize: bar.compactPills ? 28 : 34
+        readonly property int namedPadding: bar.compactPills ? 13 : 15
+        readonly property real namedWidth: widthWithLabel(namedIconSize, namedPadding, bar.touchTargetSize)
+        iconsOnly: bar.pickerIconsOnly
+        iconSize: bar.narrowPortrait ? 32 : namedIconSize
+        iconSpacing: bar.compactPills ? 6 : 8
+        showStatus: !bar.narrowPortrait && !bar.androidHost
+        minimumWidth: iconsOnly ? Math.max(44, bar.touchTargetSize) : bar.touchTargetSize
+        horizontalPadding: iconsOnly ? 6 : namedPadding
+        hoverToolTip: !bar.androidHost
         minimumTouchHeight: bar.touchTargetSize
-        implicitHeight: bar.portraitLine ? Math.max(44, bar.touchTargetSize) : 34
-        faceHeight: bar.portraitLine ? 32 : height
-        labelSize: bar.androidHost ? inputMetrics.chromePillFontSize : 14
-        statusSize: bar.androidHost ? inputMetrics.chromeSoonFontSize : 8
-        statusSpacing: bar.androidHost ? inputMetrics.chromePillContentGap : 6
+        implicitHeight: iconsOnly ? Math.max(44, bar.touchTargetSize) : faceHeight
+        faceHeight: iconsOnly ? 38 : (bar.compactPills ? 34 : 40)
+        labelSize: bar.compactPills ? 13 : 14
         onTriggered: bar.mediumSelected(label)
     }
 
@@ -314,13 +324,13 @@ Item {
         Column {
             id: clockBlock
             objectName: "topBarClock"
-            readonly property real textWidth: Math.max(clockTime.implicitWidth + 5 + clockPeriod.implicitWidth,
-                                                       clockDate.implicitWidth)
-            readonly property real leftWidth: textWidth + (backAction.visible ? backAction.width + leftChrome.spacing : 0)
+            readonly property real timeWidth: clockTime.implicitWidth + 5 + clockPeriod.implicitWidth
+            readonly property real textWidth: Math.max(timeWidth, clockDate.implicitWidth)
+            readonly property real reservedWidth: bar.androidHost ? timeWidth : Math.max(timeWidth,
+                bar.activeMedium === "" ? shortDateMetrics.advanceWidth : fullDateMetrics.advanceWidth)
             visible: bar.portraitHome ? bar.clockFits : bar.portraitLine ? textWidth <= bar.clockFreeSpace
                 : bar.androidHost ? !bar.backOnly
-                : !bar.backOnly && !bar.compactBrowserChrome
-                     && leftWidth + 24 + worldPicker.width <= systemChrome.x
+                : !bar.backOnly && !bar.compactBrowserChrome && textWidth <= bar.clockFreeSpace
             spacing: 3
             anchors.verticalCenter: parent.verticalCenter
             Row {
@@ -342,8 +352,9 @@ Item {
             Text {
                 id: clockDate
                 objectName: "topBarDate"
-                text: bar.portraitHome && fullDateMetrics.advanceWidth > bar.portraitClockSpace
-                    ? bar.compactDate : bar.date
+                text: (bar.portraitHome && fullDateMetrics.advanceWidth > bar.portraitClockSpace)
+                    || (!bar.portraitLine && !bar.androidHost && bar.activeMedium === ""
+                        && fullDateMetrics.advanceWidth > bar.clockFreeSpace) ? bar.compactDate : bar.date
                 color: theme.inkDim; font.family: theme.ui
                 font.pixelSize: bar.androidHost ? inputMetrics.chromeDateSize : 13
                 width: bar.portraitHome ? Math.min(implicitWidth, bar.portraitClockSpace)
@@ -352,6 +363,7 @@ Item {
                 fontSizeMode: bar.portraitHome ? Text.HorizontalFit : bar.androidHost ? Text.Fit : Text.FixedSize
                 minimumPixelSize: inputMetrics.chromeMinimumDateSize
                 TextMetrics { id: fullDateMetrics; font: clockDate.font; text: bar.date }
+                TextMetrics { id: shortDateMetrics; font: clockDate.font; text: bar.compactDate }
             }
         }
     }
@@ -366,18 +378,24 @@ Item {
         x: bar.portraitHome ? (bar.width - width) / 2
             : bar.portraitLine ? Math.max(leftChrome.width > 0 ? leftChrome.width + bar.portraitChromeGap : 0,
             Math.min((bar.width - width) / 2, systemChrome.x - bar.portraitIndexSpace - width - bar.portraitChromeGap))
-            : Math.max(leftChrome.width + 12, Math.min((bar.width - width) / 2, systemChrome.x - width - 12))
+            : Math.max(leftChrome.width + bar.pickerChromeGap,
+                Math.min((bar.width - width) / 2, systemChrome.x - width - bar.pickerChromeGap))
         radius: 999
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
-        width: pillsRow.implicitWidth + (bar.portraitLine ? 8 : 14)
-        height: bar.portraitLine ? 42 : 46
+        width: pillsRow.implicitWidth + 8
+        height: bar.portraitLine ? 46 : (bar.compactPills ? 42 : 48)
         NavigationPillStrip {
             id: pillsRow
             anchors.verticalCenter: parent.verticalCenter
-            x: bar.portraitLine ? 4 : 7
-            spacing: bar.portraitLine && bar.width < 330 ? 2 : (bar.androidHost ? inputMetrics.chromePillGap : 4)
+            x: 4
+            spacing: bar.portraitLine ? 2 : 4
+            readonly property real namedWidth: {
+                const pills = children.filter(pill => pill.visible)
+                return 8 + Math.max(0, pills.length - 1) * spacing
+                    + pills.reduce((total, pill) => total + pill.namedWidth, 0)
+            }
             readonly property real coreWidth: tankobanPill.width + biblioPill.width
                 + theatrePill.width + vinylPill.width + 3 * spacing
             PickerPill { id: tankobanPill; label: "Tankoban" }

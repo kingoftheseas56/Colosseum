@@ -13,6 +13,7 @@
 // geometrically impossible rather than merely out-ordered.
 import QtQuick 2.15
 import QtQuick.Window 2.15
+import QtQuick.Controls as Controls
 import QtTest 1.3
 import "../../qml/comicreader" as ComicReader
 
@@ -20,7 +21,11 @@ TestCase {
     id: testCase
     name: "ComicReaderTitleControls"
 
-    Window { id: testWindow; width: 900; height: 600; visible: true }
+    Window {
+        id: testWindow
+        width: 900; height: 600; visible: true
+        property bool narrowPortrait: false
+    }
 
     // The ComicReaderShell-facing seam ComicReaderHud reads/writes (mirrors the FakeShell shape
     // tests/comicreader_chrome_harness.qml already uses for this same component).
@@ -96,6 +101,9 @@ TestCase {
         if (reader) reader.destroy()
         hud = null
         reader = null
+        testWindow.narrowPortrait = false
+        testWindow.width = 900
+        testWindow.height = 600
     }
 
     // ---- spy scaffolding: connect once per test, read the counts, no shared state across tests ----
@@ -223,6 +231,68 @@ TestCase {
             compare(c.adv + c.ret, 2, "the right page-turn strip must still turn a page below the chrome")
         })
     }
+
+    function test_portrait_commands_are_named_icons_with_hold_tooltips() {
+        testWindow.width = 360
+        testWindow.height = 800
+        testWindow.narrowPortrait = true
+        testWindow.requestActivate()
+        hud.width = 360
+        hud.height = 800
+        reader.layout = "paired_pages"
+        reader.order = "rtl"
+        reader.activeOverlay = "pages"
+        const labels = {bookmark: "Bookmark", pages: "Pages", loupe: "Loupe", image: "Image",
+                        layout: "Paired pages", order: "Manga order"}
+        const bar = byName(hud, "readerCommandBar")
+        verify(bar)
+        tryCompare(bar, "narrowPortrait", true)
+        waitForRendering(bar)
+        const slotWidth = byName(bar, "readerCommand_bookmark").width
+        const spy = createTemporaryObject(signalSpy, testCase, {target: bar, signalName: "commandTriggered"})
+        verify(spy.valid)
+        for (const key in labels) {
+            const slot = byName(bar, "readerCommand_" + key)
+            verify(slot)
+            verify(!slot.children.some(child => child.visible && typeof child.text === "string"
+                                              && child.text.length > 0), key + " prints a caption")
+            const action = byName(slot, "readerCommandAction")
+            const icon = byName(slot, "readerCommandIcon")
+            verify(action && icon)
+            compare(action.Accessible.name, labels[key])
+            compare(icon.width, 24)
+            compare(icon.height, 24)
+            compare(icon.iconSize, 24, "The painted SVG, not just its container, must be 24 px")
+            fuzzyCompare(icon.x + icon.width / 2, slot.width / 2, 0.5)
+            fuzzyCompare(icon.y + icon.height / 2, slot.height / 2, 0.5)
+            compare(slot.width, slotWidth)
+            verify(action.width >= 48 && action.height >= 48, key)
+            if (key === "pages") compare(icon.ink, "#f0c44a")
+            if (key === "layout") compare(icon.kind, "layoutPaired")
+            if (key === "order") compare(icon.kind, "orderRtl")
+
+            const touch = touchEvent(slot)
+            touch.press(0, slot, slot.width / 2, slot.height / 2).commit()
+            tryVerify(() => action.Controls.ToolTip.visible)
+            compare(action.Controls.ToolTip.text, labels[key])
+            touch.release(0, slot, slot.width / 2, slot.height / 2).commit()
+            tryVerify(() => !action.Controls.ToolTip.visible)
+            compare(spy.count, 0)
+        }
+        const order = byName(bar, "readerCommand_order")
+        mouseClick(order)
+        compare(spy.count, 1)
+        compare(spy.signalArguments[0][0], "order")
+        reader.layout = "single_page"
+        reader.order = "ltr"
+        compare(byName(order, "readerCommandIcon").kind, "orderLtr")
+        compare(byName(order, "readerCommandAction").Accessible.name, "Comic order")
+        const layout = byName(bar, "readerCommand_layout")
+        compare(byName(layout, "readerCommandIcon").kind, "layoutSingle")
+        compare(byName(layout, "readerCommandAction").Accessible.name, "Single page")
+    }
+
+    Component { id: signalSpy; SignalSpy {} }
 
     function test_navbars_are_geometrically_below_the_chrome_and_above_the_rail() {
         var navLeft = byName(hud, "hudNavLeft")

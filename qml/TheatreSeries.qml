@@ -1432,7 +1432,7 @@ Item {
                         }
                         SmartPickToggle {
                             objectName: "theatreHeroSmartPick"
-                            visible: page.mediaType !== "series"
+                            visible: page.narrowPortrait || page.mediaType !== "series"
                             sourcePicker: sources
                             fitContent: page.narrowPortrait
                             touchTargetSize: page.narrowPortrait ? touchMetrics.touchTargetSize : 44
@@ -2316,6 +2316,8 @@ Item {
                         width: Math.min(episodeLedgerHeader.width, singleRowWidth)
                         spacing: 10
                         SmartPickToggle {
+                            objectName: "theatreLedgerSmartPick"
+                            visible: !page.narrowPortrait
                             sourcePicker: sources
                             width: Math.min(implicitWidth, episodeLedgerHeader.width)
                         }

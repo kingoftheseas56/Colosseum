@@ -23,13 +23,14 @@
 
 import QtQuick
 import QtQuick.Window
-import "../"   // Theme (lives in qml/, the parent of qml/comicreader/)
+import QtQuick.Controls as Controls
+import "../"   // Theme and KeyboardAction live in qml/, the parent of qml/comicreader/.
 
 Item {
     id: bar
 
     readonly property bool narrowPortrait: !!(bar.Window.window && bar.Window.window.narrowPortrait === true)
-    readonly property real portraitInset: 8
+    readonly property real portraitInset: Math.min(8, Math.max(0, (width - commands.length * 48) / 2))
     readonly property bool compact: !bar.narrowPortrait && Qt.platform.os === "android" && width < 600
     objectName: "readerCommandBar"
 
@@ -45,7 +46,7 @@ Item {
 
     signal commandTriggered(string command)
 
-    implicitHeight: 46
+    implicitHeight: narrowPortrait ? 48 : 46
     height: implicitHeight
 
     Theme { id: theme }
@@ -169,27 +170,28 @@ Item {
                 id: cmd
                 required property string modelData
                 readonly property bool on: bar.activeFor(modelData)
-                readonly property color glyphInk: !theme ? "transparent"
-                    : cmd.on ? theme.gold : cmdMa.containsMouse ? theme.ink : theme.inkDim
-                // The portrait rail has room for all six labels below their glyphs. Give
-                // the longer words more space without letting their live text move the slots.
-                readonly property real slotWeight: modelData === "bookmark" ? 1.24
-                    : modelData === "layout" || modelData === "order" ? 1.12 : 0.84
+                readonly property string keyboardLabel: bar.labelFor(modelData)
+                readonly property color glyphInk: !theme ? "transparent" : cmd.on ? theme.gold
+                    : (bar.narrowPortrait ? portraitAction.hovered : cmdMa.containsMouse) ? theme.ink : theme.inkDim
                 objectName: "readerCommand_" + modelData
-                width: bar.narrowPortrait ? Math.max(0, bar.width - 2 * bar.portraitInset) * slotWeight / 6
+                width: bar.narrowPortrait ? Math.max(0, bar.width - 2 * bar.portraitInset) / bar.commands.length
                     : bar.compact ? 44 : commandIcon.width + 9 + Math.ceil(labelMetrics.advanceWidth)
                 height: bar.narrowPortrait ? bar.height : 30
 
                 ComicReaderIcon {
                     id: commandIcon
+                    objectName: "readerCommandIcon"
                     anchors.horizontalCenter: bar.narrowPortrait || bar.compact ? parent.horizontalCenter : undefined
-                    anchors.verticalCenter: bar.narrowPortrait ? undefined : parent.verticalCenter
-                    anchors.top: bar.narrowPortrait ? parent.top : undefined
-                    anchors.topMargin: 1
+                    anchors.verticalCenter: parent.verticalCenter
                     kind: bar.glyphFor(cmd.modelData)
-                    accessibleName: bar.labelFor(cmd.modelData)
-                    width: bar.narrowPortrait ? 16 : 18
+                    accessibleName: cmd.keyboardLabel
+                    Accessible.ignored: bar.narrowPortrait // The action owns the accessible name.
+                    width: bar.narrowPortrait ? 24 : 18
                     height: width
+                    Binding on iconSize {
+                        when: bar.narrowPortrait
+                        value: 24
+                    }
                     ink: cmd.glyphInk
                 }
                 TextMetrics {
@@ -199,16 +201,10 @@ Item {
                 }
                 Text {
                     id: commandLabel
-                    visible: !bar.compact
-                    x: bar.narrowPortrait ? 0 : commandIcon.width + 9
-                    anchors.verticalCenter: bar.narrowPortrait ? undefined : parent.verticalCenter
-                    anchors.top: bar.narrowPortrait ? commandIcon.bottom : undefined
-                    width: bar.narrowPortrait ? cmd.width : undefined
-                    horizontalAlignment: bar.narrowPortrait ? Text.AlignHCenter : Text.AlignLeft
-                    wrapMode: bar.narrowPortrait ? Text.Wrap : Text.NoWrap
-                    lineHeightMode: bar.narrowPortrait ? Text.FixedHeight : Text.ProportionalHeight
-                    lineHeight: bar.narrowPortrait ? 14 : 1
-                    text: bar.labelFor(cmd.modelData)
+                    visible: !bar.narrowPortrait && !bar.compact
+                    x: commandIcon.width + 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: bar.narrowPortrait ? "" : cmd.keyboardLabel
                     color: cmd.glyphInk
                     font.family: theme.hud
                     font.pixelSize: 14
@@ -217,15 +213,35 @@ Item {
 
                 ComicReaderKeyboardArea {
                     id: cmdMa
+                    visible: !bar.narrowPortrait
                     anchors.fill: parent
                     // a comfortable target without drawing a box for it
-                    anchors.margins: bar.narrowPortrait ? 0 : -8
-                    anchors.leftMargin: bar.compact || bar.narrowPortrait ? 0 : -8
-                    anchors.rightMargin: bar.compact || bar.narrowPortrait ? 0 : -8
+                    anchors.margins: -8
+                    anchors.leftMargin: bar.compact ? 0 : -8
+                    anchors.rightMargin: bar.compact ? 0 : -8
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    keyboardLabel: bar.labelFor(cmd.modelData)
+                    keyboardLabel: cmd.keyboardLabel
                     onClicked: bar.trigger(cmd.modelData)
+                }
+
+                KeyboardAction {
+                    id: portraitAction
+                    objectName: "readerCommandAction"
+                    visible: bar.narrowPortrait
+                    pointerEnabled: visible
+                    anchors.fill: parent
+                    // The HUD uses a 46 px strip. Expand upward, not into the page-turn zones below.
+                    anchors.topMargin: Math.min(0, cmd.height - 48)
+                    accessibleName: cmd.keyboardLabel
+                    spaceActivates: true
+                    longPressEnabled: true
+                    property bool held: false
+                    onLongPressed: held = true
+                    onPressedChanged: if (!pressed) held = false
+                    onTriggered: bar.trigger(cmd.modelData)
+                    Controls.ToolTip.text: cmd.keyboardLabel
+                    Controls.ToolTip.visible: visible && held
                 }
             }
         }

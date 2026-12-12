@@ -41,9 +41,11 @@ Item {
     }
     focusPolicy: Qt.TabFocus
     readonly property bool compactLayout: width < 600
-    readonly property int pillSpacing: compactLayout ? 3 : 6
-    readonly property int pillInset: compactLayout ? 4 : 6
+    readonly property int pillSpacing: narrowPortrait ? 4 : (compactLayout ? 3 : 6)
+    readonly property int pillInset: narrowPortrait || compactLayout ? 4 : 6
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
+    readonly property bool compactIcons: compact || compactLayout || (tabs.Window.window?.height < 600
+        && (touchMetrics.androidHost || tabs.Window.window?.phonePreviewActive === true))
     readonly property real pillTouchHeight: narrowPortrait ? Math.max(48, touchMetrics.touchTargetSize)
         : touchMetrics.touchTargetSize
     readonly property real stripHeight: bar.height + 4
@@ -111,7 +113,8 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -tabs.indexSpace / 2
-        width: Math.min(parent.width, (tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length))
+        width: Math.min(parent.width, tabs.narrowPortrait ? 66 * tabs.tabModel.length + 2 * tabs.pillInset
+            : Math.max((tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length), pillsFlow.labeledTrayWidth))
         height: Math.max(tabs.compact ? 46 : 54,
                          tabs.narrowPortrait ? tabs.pillTouchHeight + 2 * tabs.pillInset : 0)
         backdrop: tabs.backdrop
@@ -133,6 +136,13 @@ Item {
             width: bar.width
             spacing: tabs.pillSpacing
             availableWidth: bar.width - 2 * tabs.pillInset
+            // Keep equal-size faces, but size the tray for the largest label + icon.
+            readonly property real labeledTrayWidth: {
+                let largest = 0
+                for (const child of children) largest = Math.max(largest, child.implicitWidth)
+                const count = tabs.tabModel.length
+                return largest * count + Math.max(0, count - 1) * spacing + 2 * tabs.pillInset
+            }
 
             Repeater {
                 model: tabs.tabModel
@@ -142,13 +152,16 @@ Item {
                     required property int index
                     objectName: tabs.tabPrefix + "_" + (modelData.automationKey || modelData.key)
                     label: modelData.label
+                    iconKey: modelData.key
+                    iconsOnly: tabs.narrowPortrait
+                    iconSize: iconsOnly ? 22 : (tabs.compactIcons ? 16 : 18)
+                    iconSpacing: tabs.compactIcons ? 6 : 8
                     active: modelData.key === tabs.currentTab
                     managedFocus: true
                     keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
                     shellStyle: false
                     minimumWidth: 48
                     horizontalPadding: tabs.narrowPortrait ? 4 : 8
-                    roundLabelWidth: true
                     minimumTouchHeight: tabs.pillTouchHeight
                     labelSize: tabs.compact || tabs.narrowPortrait ? 13 : 14
                     faceRadius: tabs.compact ? 11 : 14

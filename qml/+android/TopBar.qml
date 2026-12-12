@@ -33,8 +33,11 @@ Item {
     // Android keeps the shared shell, but desktop window chrome has no meaning there.
     // This is writable so the viewport harness can exercise Android geometry on desktop CI.
     property bool androidHost: Qt.platform.os === "android"
-    AdaptiveLayout { id: adaptive; viewportWidth: bar.width }
+    AdaptiveLayout { id: adaptive; androidHost: bar.androidHost; viewportWidth: bar.width }
     readonly property bool compactLayout: adaptive.compactChrome
+    readonly property bool narrowPortrait: Window.window?.narrowPortrait === true
+    readonly property bool compactPills: !televisionMode && (compactLayout || width < 1100
+        || Window.window?.phonePreviewActive === true || (androidHost && Window.window?.height < 600))
     readonly property string layoutClass: adaptive.layoutClass
     readonly property bool desktopWindowControlsVisible: !bar.androidHost
     property string clock: "8:29"
@@ -215,61 +218,30 @@ Item {
         }
     }
 
-    // ---- inline: a library pill (selected when its label == activeMedium).
-    //      Clean centered TEXT — icons return later with proper active/inactive tinting.
-    //      comingSoon → a placeholder mode: muted "SOON" tag, not navigable. ----
-    component Pill: Item {
-        id: pill
-        // Automation identity (Lanista): the pills are plain Items made clickable by a child
-        // MouseArea — the one shape ui-snapshot's superclass walk documents it cannot detect —
-        // so a stable name is what makes mode navigation drivable at all.
-        objectName: "modePill_" + label
-        property string label
-        property url icon
-        property bool comingSoon: false
-        readonly property bool active: bar.activeMedium === pill.label
-        readonly property bool hot: pillInput.interactionActive && !pill.comingSoon
-        implicitWidth: pillContent.implicitWidth + (bar.televisionMode ? 44 : (bar.compactLayout ? 18 : 34))
-        implicitHeight: bar.televisionMode ? 42 : (bar.compactLayout ? 32 : 34)
+    readonly property int pickerChromeGap: 8
+    readonly property bool pickerIconsOnly: narrowPortrait || (!androidHost && !backOnly
+        && pillsRow.namedWidth + 2 * pickerChromeGap > systemChrome.x - leftCluster.width)
 
-        Rectangle {
-            anchors.fill: parent; radius: 999
-            color: pill.active ? theme.gold : (pill.hot ? theme.glassHi : "transparent")
-            border.width: 1
-            border.color: pill.active ? "transparent" : (pill.hot ? theme.edge : "transparent")
-        }
-        Row {
-            id: pillContent
-            anchors.centerIn: parent
-            spacing: 6
-            Text {
-                text: pill.label
-                color: pill.active ? "#1a1408" : (pillInput.interactionActive && !pill.comingSoon ? theme.ink : theme.inkDim)
-                opacity: pill.comingSoon ? 0.6 : 1.0
-                font.family: theme.ui; font.pixelSize: bar.televisionMode ? 16 : (bar.compactLayout ? 12 : 14)
-                font.weight: pill.active ? Font.DemiBold : Font.Medium
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Rectangle {   // "SOON" marker — placeholder mode, no world yet
-                visible: pill.comingSoon && !bar.compactLayout
-                anchors.verticalCenter: parent.verticalCenter
-                radius: 4; height: 15; width: soonText.implicitWidth + 10
-                color: Qt.rgba(1,1,1,0.10)
-                Text {
-                    id: soonText; anchors.centerIn: parent; text: "SOON"
-                    color: theme.inkDim; font.family: theme.ui; font.pixelSize: 8; font.letterSpacing: 0.8
-                }
-            }
-        }
-        KeyboardAction {
-            id: pillInput
-            objectName: "modePillFocus_" + pill.label
-            anchors.fill: parent
-            enabled: !pill.comingSoon
-            accessibleName: pill.label
-            focusRadius: pill.height / 2
-            onTriggered: bar.mediumSelected(pill.label)
-        }
+    component Pill: NavigationPill {
+        objectName: "modePill_" + label
+        inputObjectName: "modePillFocus_" + label
+        active: !comingSoon && bar.activeMedium === label
+        iconKey: label.toLowerCase()
+        readonly property int namedIconSize: bar.compactPills ? 28 : 34
+        readonly property int namedPadding: bar.compactPills ? 13 : 15
+        readonly property real namedWidth: widthWithLabel(namedIconSize, namedPadding, adaptive.touchTargetSize)
+        iconsOnly: bar.pickerIconsOnly
+        iconSize: bar.narrowPortrait ? 32 : namedIconSize
+        iconSpacing: bar.compactPills ? 6 : 8
+        showStatus: !bar.narrowPortrait && !bar.androidHost
+        minimumWidth: iconsOnly ? Math.max(44, adaptive.touchTargetSize) : adaptive.touchTargetSize
+        horizontalPadding: iconsOnly ? 6 : namedPadding
+        hoverToolTip: !bar.androidHost
+        minimumTouchHeight: adaptive.touchTargetSize
+        implicitHeight: iconsOnly ? Math.max(44, adaptive.touchTargetSize) : faceHeight
+        faceHeight: iconsOnly ? 38 : (bar.compactPills ? 34 : 40)
+        labelSize: bar.compactPills ? 13 : 14
+        onTriggered: bar.mediumSelected(label)
     }
 
     // ---- left: "‹ Home" (world only) + clock/date ----
@@ -327,18 +299,35 @@ Item {
         // Android's phone/tablet shell owns world switching; desktop keeps the existing capsule.
         visible: !bar.backOnly && !bar.androidHost
         backdrop: bar.backdrop
-        x: Math.round((bar.width - width) / 2)
+        x: bar.narrowPortrait ? Math.round((bar.width - width) / 2)
+            : Math.max(leftCluster.width + bar.pickerChromeGap,
+                Math.min((bar.width - width) / 2, systemChrome.x - width - bar.pickerChromeGap))
         y: bar.compactLayout ? bar.height - height : Math.round((bar.height - height) / 2)
         radius: 999
-        width: Math.min(bar.width, pillsRow.implicitWidth + (bar.televisionMode ? 18 : (bar.compactLayout ? 8 : 14)))
-        height: bar.televisionMode ? 56 : (bar.compactLayout ? 42 : 46)
+        width: pillsRow.implicitWidth + 8
+        height: bar.narrowPortrait ? 46 : (bar.compactPills ? 42 : 48)
         Row {
             id: pillsRow
             anchors.centerIn: parent
-            spacing: 4
+            spacing: bar.narrowPortrait ? 2 : 4
+            readonly property real namedWidth: {
+                const pills = children.filter(pill => pill.visible)
+                return 8 + Math.max(0, pills.length - 1) * spacing
+                    + pills.reduce((total, pill) => total + pill.namedWidth, 0)
+            }
             Pill { label: "Tankoban" }
             Pill { label: "Biblio" }
             Pill { label: "Theatre" }
+            Pill {
+                label: "Vinyl"
+                comingSoon: !((typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
+                              || typeof AndroidVinylResolver !== "undefined")
+            }
+            Pill {
+                label: "Feria"
+                comingSoon: bar.Window.window?.feriaComingSoon !== false
+                visible: bar.Window.window?.phonePreviewActive !== true && (!bar.narrowPortrait || !comingSoon)
+            }
         }
     }
 
@@ -349,6 +338,7 @@ Item {
     // are gated on activeMedium, the same home/world discriminator BackAction
     // uses above, so only one is ever present in the slot.
     Row {
+        id: systemChrome
         visible: !bar.backOnly
         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
         spacing: 20

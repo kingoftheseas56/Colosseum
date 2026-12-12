@@ -54,6 +54,11 @@ Item {
     // table head (results = H - 410). At Android desktop presentation's launch-zoom heights
     // (~556/533) no complete 150 volume row fits, so there the banner/chrome yield to keep one
     // full row plus a peek. Desktop is unchanged.
+    readonly property bool narrowPortrait: !!(sheet.Window.window && sheet.Window.window.narrowPortrait)
+    readonly property int bannerInset: sheet.narrowPortrait ? 20 : theme.margin
+    readonly property int cardInset: sheet.narrowPortrait ? 12 : theme.margin
+    readonly property int headerInset: sheet.narrowPortrait ? 18 : 26
+    readonly property int downloadSize: sheet.narrowPortrait ? 48 : 56
     readonly property bool androidDesktopPresentation: !!(sheet.Window.window
         && sheet.Window.window.androidHost && sheet.Window.window.desktopPresentation === true)
     readonly property real minResultBudget: 150 + 40
@@ -119,6 +124,11 @@ Item {
     property var liveProgress: ({})   // volumeId -> { done, total } from `progress` ticks
     property string livePhase: ""     // "" | "live" | "done" | "failed"
     property real liveFraction: -1    // aggregated done/total; -1 = indeterminate (resolving)
+    property string liveActivity: ""
+    property int stallInterval: 60000
+    property bool liveStalled: false
+    property bool _startingPick: false
+    property string _startFailure: ""
     property string pickedHash: ""    // the Nyaa release that was picked (row match key)
     property bool toastVisible: false
     property bool toastError: false
@@ -296,49 +306,78 @@ Item {
 
     function _resetLive() {
         liveIds = []; liveProgress = ({})
-        livePhase = ""; liveFraction = -1
+        livePhase = ""; liveFraction = -1; liveActivity = ""; liveStalled = false
         pickedHash = ""
         _liveCloseTimer.stop()
+        _liveFailTimer.stop()
+        _liveStallTimer.stop()
     }
 
-    // One place that recomputes the sheet-level phase + fraction from the service's
-    // own per-volume status (statusOf reads the façade's live acquisition map, so it
-    // is always the truth — never a QML-side guess).
-    function _refreshLive() {
-        if (!liveIds.length) return
+    function _status(vid) {
         var s = sheet.serviceObject
-        var done = 0, total = 0, anyTotal = false, anyLive = false
+        return (s && s.statusOf && s.statusOf(vid)) || { state: "none" }
+    }
+
+    function _stillRunning(vid) {
+        var state = _status(vid).state
+        return state === "resolving" || state === "downloading" || state === "ingesting" || state === "packing"
+    }
+
+    function _failLive(reason) {
+        if (livePhase === "failed") return // Later batch ticks must not postpone the unlock.
+        livePhase = "failed"
+        _liveCloseTimer.stop()
+        _liveStallTimer.stop()
+        var detail = String(reason || "").trim().replace(/[.!?]+$/, "") || qsTr("The download failed")
+        toast(qsTr("Couldn't get it from that source - %1. Pick another one.").arg(detail), true)
+        _liveFailTimer.restart()
+    }
+
+    // The service owns the phase; progress ticks supply the aggregate byte count.
+    function _refreshLive(progressChanged) {
+        if (livePhase !== "live" && livePhase !== "done") return
+        var done = 0, total = 0, allReady = true
+        var resolving = false, downloading = false, packing = false, ingesting = false
         for (var i = 0; i < liveIds.length; i++) {
             var vid = liveIds[i]
-            var st = s && s.statusOf ? String(s.statusOf(vid).state || "none") : "none"
-            if (st === "failed") { livePhase = "failed"; return }
-            if (st === "resolving" || st === "downloading" || st === "ingesting" || st === "packing")
-                anyLive = true
+            var status = _status(vid)
+            var st = status.state
+            if (st === "failed" || !st || st === "none") {
+                _failLive(status.reason || (st !== "failed" ? qsTr("The download stopped") : ""))
+                return
+            }
+            allReady = allReady && st === "ready"
+            resolving = resolving || st === "resolving"
+            downloading = downloading || st === "downloading"
+            packing = packing || st === "packing"
+            ingesting = ingesting || st === "ingesting"
             var p = liveProgress[vid]
             if (p && Number(p.total) > 0) {
                 done += Number(p.done) || 0
                 total += Number(p.total)
-                anyTotal = true
             }
         }
-        if (!anyLive) {
-            // Nothing is running any more. "done" only if EVERY volume this sheet
-            // started actually landed (statusOf flips to "ready"); a volume that
-            // vanished (cancelled from the Downloads page) must not wear the ✓.
-            var allReady = true
-            for (var j = 0; j < liveIds.length; j++) {
-                var end = s && s.statusOf ? String(s.statusOf(liveIds[j]).state || "none") : "none"
-                if (end !== "ready") { allReady = false; break }
-            }
-            livePhase = allReady ? "done" : "failed"
-            if (allReady)
+        if (allReady) {
+            if (livePhase !== "done") {
+                livePhase = "done"
+                _liveStallTimer.stop()
                 _liveCloseTimer.restart()   // the ✓ beat, then the sheet closes itself
-            else
-                _liveFailTimer.restart()    // hand the rows back for another pick
+            }
             return
         }
-        livePhase = "live"
-        liveFraction = anyTotal ? Math.max(0, Math.min(1, done / total)) : -1
+        if (livePhase === "done") {
+            _liveCloseTimer.stop()
+            livePhase = "live"
+        }
+        liveActivity = packing ? "packing" : resolving ? "resolving" : ingesting ? "ingesting" : "downloading"
+        liveFraction = total > 0 ? Math.max(0, Math.min(1, done / total)) : -1
+        if (!resolving && !downloading) {
+            _liveStallTimer.stop()
+            liveStalled = false
+        } else if (progressChanged || (!_liveStallTimer.running && !liveStalled)) {
+            liveStalled = false
+            _liveStallTimer.restart()
+        }
     }
 
     // The status line under the picked release: phase word first, % once bytes move.
@@ -347,17 +386,10 @@ Item {
             return String(context.intent || "") === "consume"
                 ? "Ready — opening reader" : "Done — added to your shelf"
         if (livePhase === "failed") return "Failed — pick another source"
-        var s = sheet.serviceObject
-        var resolving = false, packing = false, ingesting = false
-        for (var i = 0; i < liveIds.length; i++) {
-            var st = s && s.statusOf ? String(s.statusOf(liveIds[i]).state || "") : ""
-            if (st === "resolving") resolving = true
-            if (st === "packing") packing = true
-            if (st === "ingesting") ingesting = true
-        }
-        if (packing) return "Building from chapters…"
-        if (resolving) return "Resolving torrent…"
-        if (ingesting) return "Adding to library…"
+        if (liveStalled) return qsTr("No peers yet - try another source")
+        if (liveActivity === "packing") return "Building from chapters…"
+        if (liveActivity === "resolving") return "Resolving torrent…"
+        if (liveActivity === "ingesting") return "Adding to library…"
         return liveFraction >= 0 ? ("Downloading · " + Math.round(liveFraction * 100) + "%")
                                  : "Downloading…"
     }
@@ -369,28 +401,17 @@ Item {
         _toastTimer.restart()
     }
 
-    // Called right after the service kick: keeps only the ids that actually went
-    // in flight. A pick the service refused outright has ALREADY emitted `failed`
-    // (same-thread direct signal) before downloadNyaa returned, so liveIds ends up
-    // empty and the refusal surfaces as an error toast instead of a frozen disc.
-    function startLive(ids) {
-        var s = sheet.serviceObject
-        var live = []
-        for (var i = 0; i < ids.length; i++) {
-            var st = s && s.statusOf ? String(s.statusOf(String(ids[i])).state || "none") : "none"
-            if (st === "resolving" || st === "downloading" || st === "ingesting" || st === "packing")
-                live.push(String(ids[i]))
-        }
-        if (!live.length) {
-            toast(failureText.length ? failureText : "That source could not be started.", true)
-            pickedHash = ""
+    function startLive(switchedTitle) {
+        if (_startFailure || !liveIds.length) {
+            _failLive(_startFailure || qsTr("The download could not be started"))
             return
         }
-        liveIds = live
-        liveProgress = ({})
-        livePhase = "live"; liveFraction = -1
+        livePhase = "live"
         _refreshLive()
-        if (live.length === 1) {
+        if (livePhase === "failed") return
+        if (switchedTitle) {
+            toast(qsTr("Switched to %1").arg(switchedTitle), false)
+        } else if (liveIds.length === 1) {
             var n = (context.volumeNumber !== undefined && String(context.volumeNumber).length)
                     ? String(context.volumeNumber) : ""
             var consuming = String(context.intent || "") === "consume"
@@ -400,7 +421,7 @@ Item {
                   : (consuming ? "Downloading — it will open when ready"
                                : "Downloading — follow it on the volume shelf"), false)
         } else {
-            toast(live.length + " volumes are downloading — follow the shelf", false)
+            toast(liveIds.length + " volumes are downloading — follow the shelf", false)
         }
     }
 
@@ -428,20 +449,31 @@ Item {
     // isolate the volume reports why through the service's own `failed` reason —
     // no auto-fallback here.
     function pickNyaa(modelData) {
-        if (!sheet.sourcesEnabled) return
+        if (!sheet.sourcesEnabled || !modelData || modelData.enabled === false) return
+        var hash = String(modelData.infoHash || "")
+        if (!hash || hash === pickedHash) return
         var s = sheet.serviceObject
-        if (!s || !modelData || !modelData.infoHash) { hide(true); return }
-        pickedHash = String(modelData.infoHash)
+        // Detach before cancelling: native cancel emits removed synchronously. That
+        // signal must not start a failure beat for the pick we're replacing.
+        var previousIds = livePhase ? liveIds : liveIds.filter(_stillRunning)
+        _resetLive()
+        pickedHash = hash
+        if (!s) { _failLive(qsTr("The download service is unavailable")); return }
+        for (var i = 0; i < previousIds.length; i++) s.cancel(previousIds[i])
+        liveIds = sheet.isBatch ? sheet.batchIds.map(String) : [String(context.volumeId)]
+        _startFailure = ""
+        _startingPick = true
         if (sheet.isBatch) {
             // A batch acquires every volume from the ONE chosen torrent. The
             // transport is already multi-intent (one Job per infoHash holding an
             // Intent per volume, file priorities unioned), so this is N intents on
             // one download, not N downloads.
-            s.downloadNyaaBatch(sheet.batchIds, modelData.infoHash)
+            s.downloadNyaaBatch(sheet.batchIds, hash)
         } else {
-            s.downloadNyaa(context.volumeId, modelData.infoHash)
+            s.downloadNyaa(context.volumeId, hash)
         }
-        startLive(sheet.isBatch ? sheet.batchIds : [String(context.volumeId)])
+        _startingPick = false
+        startLive(previousIds.length > 0 ? String(modelData.releaseTitle || hash) : "")
     }
     // pickWeeb() (the WeebCentral compile-from-chapters kick) was REMOVED in
     // catalogue-independence Slice 4, 2026-08-20 — the picker is nyaa-only.
@@ -497,22 +529,27 @@ Item {
             if (sheet.open && sheet.sourcesEnabled) sheet.applyFailure(vid, reason)
         }
         function onFailed(vid, reason) {
-            sheet.applyFailure(vid, reason)
             if (sheet.liveIds.indexOf(String(vid)) < 0) return
-            // A volume THIS sheet started failed mid-flight: show the disc's "!" beat,
-            // tell him why, then hand the row back so another source can be picked.
-            sheet.livePhase = "failed"
-            sheet.toast("Couldn’t get it from that source — " + reason
-                        + ". Pick another one.", true)
-            sheet._liveFailTimer.restart()
+            if (sheet._startingPick) {
+                // A synchronous refusal can mean the volume was already running
+                // elsewhere. Do not adopt that job or cancel it on the next pick.
+                sheet.liveIds = sheet.liveIds.filter(function(id) { return id !== String(vid) })
+                if (!sheet._startFailure) sheet._startFailure = reason || qsTr("The download could not be started")
+            } else if (sheet.livePhase === "live" || sheet.livePhase === "done") {
+                sheet._failLive(reason)
+            }
         }
         function onProgress(vid, done, total) {
-            if (sheet.liveIds.indexOf(String(vid)) < 0) return
-            var out = {}
-            for (var k in sheet.liveProgress) out[k] = sheet.liveProgress[k]
-            out[String(vid)] = { "done": done, "total": total }
-            sheet.liveProgress = out
-            sheet._refreshLive()
+            if (sheet.liveIds.indexOf(String(vid)) < 0 || (!sheet._startingPick && sheet.livePhase !== "live")) return
+            var old = sheet.liveProgress[vid]
+            var changed = old ? old.done !== done || old.total !== total : done !== 0 || total !== 0
+            if (changed) {
+                var out = {}
+                for (var k in sheet.liveProgress) out[k] = sheet.liveProgress[k]
+                out[String(vid)] = { "done": done, "total": total }
+                sheet.liveProgress = out
+            }
+            sheet._refreshLive(changed)
         }
         function onFinished(vid) { if (sheet.liveIds.indexOf(String(vid)) >= 0) sheet._refreshLive() }
         function onRemoved(vid) { if (sheet.liveIds.indexOf(String(vid)) >= 0) sheet._refreshLive() }
@@ -536,9 +573,19 @@ Item {
         id: _liveFailTimer
         interval: 1600
         onTriggered: {
-            sheet.pickedHash = ""
-            sheet.liveIds = []; sheet.liveProgress = ({})
-            sheet.livePhase = ""; sheet.liveFraction = -1
+            // Native batches aren't transactions. Keep track of surviving jobs
+            // so another pick can replace them even after the failure beat ends.
+            var remaining = sheet.liveIds.filter(sheet._stillRunning)
+            sheet._resetLive()
+            sheet.liveIds = remaining
+        }
+    }
+    Timer {
+        id: _liveStallTimer
+        interval: sheet.stallInterval
+        onTriggered: {
+            sheet.liveStalled = true
+            sheet._refreshLive() // Recheck the service in case it has moved on to ingestion.
         }
     }
     Timer {
@@ -562,7 +609,7 @@ Item {
     // rides the sheet's aggregated live state: spinner while resolving, gold %
     // once bytes move, gold ✓ when every volume has landed, "!" on failure. ──
     component StatusDisc: Rectangle {
-        width: 56; height: 56; radius: 28
+        width: sheet.downloadSize; height: width; radius: width / 2
         color: sheet.livePhase === "done" ? theme.gold : Qt.rgba(0.04, 0.045, 0.06, 0.92)
         border.width: sheet.livePhase === "done" ? 0 : 1
         border.color: Qt.rgba(0.94, 0.77, 0.29, 0.6)
@@ -608,20 +655,25 @@ Item {
         }
     }
 
-    // ── the toast: one line of confirmation that leaves on its own ──
+    // ── the toast: a brief confirmation that can wrap on narrow screens ──
     Rectangle {
         visible: sheet.toastVisible && sheet.open
         z: 40
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: 34
-        width: toastText.implicitWidth + 44; height: 46; radius: 12
+        width: Math.min(parent.width - 24, toastText.implicitWidth + 44)
+        height: Math.max(46, toastText.height + 20); radius: 12
         color: Qt.rgba(0.04, 0.045, 0.06, 0.95)
         border.width: 1
         border.color: sheet.toastError ? Qt.rgba(0.9, 0.4, 0.4, 0.55)
                                        : Qt.rgba(0.94, 0.77, 0.29, 0.55)
         Text {
             id: toastText
+            objectName: "tankobanSourceToastText"
             anchors.centerIn: parent
+            width: parent.width - 44
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
             color: sheet.toastError ? "#e6a3a3" : theme.ink
             font.family: theme.ui; font.pixelSize: 13
         }
@@ -663,7 +715,7 @@ Item {
         // 2026-08-20): the Lanista smoke scenario needs to dismiss the picker
         // without knowing pixel coordinates. Mirrors tankobanReadingRoomBack.
         objectName: "tankobanSourcesBack"
-        x: theme.margin; y: sheet.compactHeight ? 12 : 30; z: 20
+        x: sheet.bannerInset; y: sheet.compactHeight ? 12 : 30; z: 20
         onTriggered: sheet.hide(true)
     }
 
@@ -672,8 +724,8 @@ Item {
         objectName: "tankobanSourcesTitleBlock"
         anchors.left: parent.left; anchors.right: parent.right
         // Short Android banners share the first line with Back instead of overlapping it.
-        anchors.leftMargin: sheet.compactHeight ? sourcesBack.x + sourcesBack.width + 16 : theme.margin
-        anchors.rightMargin: theme.margin
+        anchors.leftMargin: sheet.compactHeight ? sourcesBack.x + sourcesBack.width + 16 : sheet.bannerInset
+        anchors.rightMargin: sheet.bannerInset
         anchors.top: parent.top
         anchors.topMargin: sheet.compactHeight ? Math.max(sourcesBack.y, bannerStrip.height - height - 12)
             : bannerStrip.height - height - 26
@@ -721,7 +773,7 @@ Item {
         id: table
         backdrop: sheet.backdrop
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: theme.margin; anchors.rightMargin: theme.margin
+        anchors.leftMargin: sheet.cardInset; anchors.rightMargin: sheet.cardInset
         anchors.top: bannerStrip.bottom; anchors.topMargin: sheet.compactHeight ? 10 : 20
         anchors.bottom: parent.bottom; anchors.bottomMargin: sheet.compactHeight ? 12 : 26
         radius: 18
@@ -733,14 +785,14 @@ Item {
             height: sheet.compactHeight ? 44 : 52
             visible: sheet.rows.length > 0
             Text {
-                anchors.left: parent.left; anchors.leftMargin: 26
+                anchors.left: parent.left; anchors.leftMargin: sheet.headerInset
                 anchors.verticalCenter: parent.verticalCenter
                 text: sheet.rows.length + (sheet.rows.length === 1 ? " source" : " sources")
                       + (sheet.loading ? "   ·   still searching…" : "")
                 color: theme.ink; font.family: theme.display; font.pixelSize: 16; font.weight: Font.DemiBold
             }
             Text {
-                anchors.right: parent.right; anchors.rightMargin: 26
+                anchors.right: parent.right; anchors.rightMargin: sheet.headerInset
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Nyaa"
                 color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12; font.letterSpacing: 1
@@ -810,9 +862,7 @@ Item {
             KeyboardCollectionController {
                 id: sourceKeys; view: list; orientation: "vertical"; count: sheet.rows.length
                 onActivated: (index) => {
-                    if (sheet.liveIds.length > 0) return
-                    var row=sheet.rows[index]
-                    if (row && row.enabled !== false) sheet.pickNyaa(row)
+                    sheet.pickNyaa(sheet.rows[index])
                 }
             }
             ScrollBar.vertical: HouseScrollBar { flick: list }
@@ -834,7 +884,7 @@ Item {
                 readonly property bool carriesDisc: row.isPickRow && sheet.livePhase.length > 0
                 readonly property bool dimmed: sheet.livePhase.length > 0 && !row.carriesDisc
                 height: 150
-                opacity: row.dimmed ? 0.45 : 1
+                opacity: row.dimmed ? 0.7 : 1
                 Behavior on opacity { NumberAnimation { duration: 180 } }
 
                 Rectangle {
@@ -850,7 +900,7 @@ Item {
 
                     Rectangle {
                         id: srcBadge
-                        anchors.left: parent.left; anchors.leftMargin: 26
+                        anchors.left: parent.left; anchors.leftMargin: sheet.narrowPortrait ? 14 : 26
                         anchors.verticalCenter: parent.verticalCenter
                         width: 54; height: 54; radius: 12
                         color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: theme.edge
@@ -862,8 +912,9 @@ Item {
                     }
 
                     Column {
-                        anchors.left: srcBadge.right; anchors.leftMargin: 24
-                        anchors.right: pickBtn.left; anchors.rightMargin: 20
+                        id: sourceText
+                        anchors.left: srcBadge.right; anchors.leftMargin: sheet.narrowPortrait ? 14 : 24
+                        anchors.right: pickBtn.left; anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 
@@ -886,16 +937,22 @@ Item {
                             text: (row.modelData && row.modelData.releaseTitle) ? row.modelData.releaseTitle : ""
                             color: theme.ink; font.family: theme.ui; font.pixelSize: 14; elide: Text.ElideRight
                         }
-                        Row {
+                        Flow {
+                            objectName: "tankobanSourceEvidence"
+                            width: sheet.narrowPortrait ? sourceText.width : undefined
                             spacing: 7
                             Repeater {
                                 model: sheet.evidenceChips(row.modelData)
                                 delegate: Rectangle {
                                     required property string modelData
-                                    width: ev.implicitWidth + 16; height: 20; radius: 6
+                                    width: sheet.narrowPortrait ? Math.min(ev.implicitWidth + 16, sourceText.width)
+                                                                : ev.implicitWidth + 16
+                                    height: 20; radius: 6
                                     color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: theme.edge
                                     Text {
                                         id: ev; anchors.centerIn: parent; text: parent.modelData
+                                        width: sheet.narrowPortrait ? Math.max(0, parent.width - 16) : undefined
+                                        elide: sheet.narrowPortrait ? Text.ElideRight : Text.ElideNone
                                         color: theme.inkDim; font.family: theme.ui; font.pixelSize: 10
                                         font.weight: Font.DemiBold; font.letterSpacing: 0.6
                                     }
@@ -903,6 +960,9 @@ Item {
                             }
                         }
                         Text {
+                            objectName: "tankobanSourceStatus"
+                            width: parent.width
+                            wrapMode: Text.Wrap
                             text: {
                                 if (row.carriesDisc) return sheet.statusText()
                                 var p = []
@@ -922,9 +982,9 @@ Item {
                         // click target (the MouseArea fills it); this name exists so a driver
                         // can assert the button is actually drawn and hit it precisely.
                         objectName: "tankobanSourceDownload_" + row.index
-                        anchors.right: parent.right; anchors.rightMargin: 30
+                        anchors.right: parent.right; anchors.rightMargin: sheet.narrowPortrait ? 14 : 30
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 56; height: 56; radius: 28; color: theme.gold
+                        width: sheet.downloadSize; height: width; radius: width / 2; color: theme.gold
                         visible: !row.carriesDisc
                         scale: rowMa.containsMouse ? 1.05 : 1.0
                         Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
@@ -935,7 +995,7 @@ Item {
                     }
                     StatusDisc {
                         visible: row.carriesDisc
-                        anchors.right: parent.right; anchors.rightMargin: 30
+                        anchors.right: pickBtn.right
                         anchors.verticalCenter: parent.verticalCenter
                     }
                 }
@@ -947,11 +1007,11 @@ Item {
 
                 MouseArea {
                     id: rowMa; anchors.fill: parent; hoverEnabled: true
-                    cursorShape: row.rowEnabled && !sheet.liveIds.length ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: row.rowEnabled && !row.isPickRow ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: {
+                        if (!row.rowEnabled || row.isPickRow) return
                         list.currentIndex = row.index
                         list.forceActiveFocus(Qt.MouseFocusReason)
-                        if (sheet.liveIds.length > 0) return   // a pick is running — wait or back out
                         sheet.pickNyaa(row.modelData)
                     }
                 }

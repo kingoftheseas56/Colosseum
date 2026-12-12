@@ -1,5 +1,6 @@
 import QtQuick 2.15
 import QtQuick.Window 2.15
+import QtQuick.Controls as Controls
 import QtTest 1.3
 import "../../qml" as Colosseum
 
@@ -64,6 +65,45 @@ TestCase {
         bar.trackersEnabled = false
         bar.width = 1040
     }
+    function test_picker_falls_back_to_named_tiles_and_restores_labels() {
+        bar.width = 1040
+        bar.activeMedium = "Theatre"
+        bar.trackersEnabled = true
+        bar.accountController = localAccount
+        const picker = findChild(bar, "topBarWorldPicker")
+        const systems = findChild(bar, "topBarSystemChrome")
+        const left = findChild(bar, "topBarLeftChrome")
+        const names = ["Tankoban", "Biblio", "Theatre", "Vinyl", "Feria"]
+        try {
+            tryVerify(() => picker.x >= left.x + left.width + 8, 2000, "Picker must clear left chrome at 1040")
+            tryVerify(() => picker.x + picker.width + 8 <= systems.x, 2000, "Picker must clear system chrome at 1040")
+            // Font metrics can leave room for labels at 1040. Narrow further to exercise hover either way.
+            bar.width = 640
+            tryVerify(() => picker.x >= left.x + left.width + 8)
+            tryVerify(() => picker.x + picker.width + 8 <= systems.x)
+            for (const name of names) {
+                const pill = findChild(picker, "modePill_" + name)
+                verify(pill.visible && pill.iconsOnly, name)
+                mouseMove(pill)
+                tryVerify(() => pill.Controls.ToolTip.visible, 2000, name + " hover tooltip")
+                compare(pill.Controls.ToolTip.text, name)
+                mouseMove(testWindow.contentItem, 10, 10)
+                tryVerify(() => !pill.Controls.ToolTip.visible)
+            }
+            bar.width = 1172
+            for (const name of names) {
+                const pill = findChild(picker, "modePill_" + name)
+                tryCompare(pill, "iconsOnly", false)
+                const label = findChild(pill, "navigationPillLabel")
+                verify(label.visible && !label.truncated, name)
+            }
+        } finally {
+            bar.accountController = null
+            bar.trackersEnabled = false
+            bar.width = 1040
+        }
+    }
+
     function test_home_clock_stays_visible_when_it_fits() {
         bar.width = 1172
         bar.activeMedium = ""
@@ -73,6 +113,7 @@ TestCase {
         const picker = findChild(bar, "topBarWorldPicker")
         const systems = findChild(bar, "topBarSystemChrome")
         tryCompare(clock, "visible", true)
+        tryVerify(() => picker.x >= clock.width + 8 && picker.x + picker.width + 8 <= systems.x)
         verify(picker.x >= clock.width + 8)
         verify(picker.x + picker.width + 8 <= systems.x)
         bar.accountController = null
@@ -89,15 +130,17 @@ TestCase {
         verify(picker.x + picker.width + 8 <= systems.x,
                "World picker must leave space before system controls")
         var feria = findChild(bar, "modePillFocus_Feria")
-        var universes = findChild(bar, "modePillFocus_Universes")
-        verify(feria !== null)
+        // Exercise an actual picker target adjacent to other worlds, not the Home section tab.
+        const targetName = data.medium === "Theatre" ? "Biblio" : "Theatre"
+        const target = findChild(bar, "modePillFocus_" + targetName)
+        verify(feria !== null && target !== null)
         compare(feria.enabled, false)
         mediumSpy.clear(); searchSpy.clear()
         mouseClick(feria)
         compare(mediumSpy.count, 0)
-        mouseClick(universes)
+        mouseClick(target)
         compare(mediumSpy.count, 1)
-        compare(mediumSpy.signalArguments[0][0], "Universes")
+        compare(mediumSpy.signalArguments[0][0], targetName)
         compare(searchSpy.count, 0)
         bar.width = 1040
         bar.trackersEnabled = false

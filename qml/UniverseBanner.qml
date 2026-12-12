@@ -1,4 +1,4 @@
-// Fixed-height, direct-entry tile for the Universes list.
+// Direct-entry tile for the Universes list.
 import QtQuick
 import "HallArtwork.js" as HallArtwork
 
@@ -16,11 +16,14 @@ Item {
     property bool opening: false
     property bool subduedForOpening: false
     property bool openingFailed: false
+    property bool edgeToEdge: false
+    property real artworkScale: 1
     property bool artRequested: false
     onArtActiveChanged: if (artActive) artRequested = true
     Component.onCompleted: if (artActive) artRequested = true
 
-    readonly property bool compact: width < 550
+    readonly property bool compact: width / artworkScale < 550
+    readonly property real surfaceRadius: edgeToEdge ? 0 : 14
     readonly property bool reducedMotion: !!(Window.window && Window.window["reducedMotion"] === true)
     readonly property var artworkUrls: artRequested && spine !== ""
                                        ? HallArtwork.urls(spine, typeof Content !== "undefined" ? Content : null)
@@ -56,7 +59,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 14; clip: true
+        radius: bar.surfaceRadius; clip: true
         color: bar.baseColor
         border.width: 1
         border.color: bar.highlighted ? Qt.rgba(0.94, 0.77, 0.29, 0.65)
@@ -112,7 +115,8 @@ Item {
         Loader {
             id: spineArt
             anchors.fill: parent
-            anchors.margins: 1
+            // Scale the artwork's existing trim as well as the spine to retain its aspect ratio.
+            anchors.margins: bar.artworkScale
             active: bar.artRequested && bar.spine !== ""
             visible: bar.spineArtReady
             sourceComponent: {
@@ -240,7 +244,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 14
+        radius: bar.surfaceRadius
         visible: bar.subduedForOpening
         color: "#a20b0c0e"
     }
@@ -258,7 +262,7 @@ Item {
 
     FocusRing {
         anchors.fill: parent
-        radius: 14
+        radius: bar.surfaceRadius
         shown: bar.keyboardSelected
     }
 }

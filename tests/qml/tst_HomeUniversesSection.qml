@@ -31,6 +31,40 @@ Item {
     SignalSpy { id: universeOpened; target: section; signalName: "universeRequested" }
     SignalSpy { id: tributeOpened; target: section; signalName: "tributeRequested" }
 
+    Component {
+        id: portraitHost
+        Window {
+            id: phone
+            property bool narrowPortrait: false
+            property int gutter: 54
+            property int rowHeight: 80
+            property alias shelf: portraitShelf
+            property alias flick: portraitFlick
+            height: 650
+            visible: true
+            Flickable {
+                id: portraitFlick
+                anchors.fill: parent
+                clip: true
+                contentWidth: width
+                contentHeight: column.implicitHeight
+                flickableDirection: Flickable.VerticalFlick
+                Column {
+                    id: column
+                    x: phone.gutter
+                    width: portraitFlick.width - 2 * x
+                    App.UniversesSection {
+                        id: portraitShelf
+                        width: parent.width
+                        pageFlickable: portraitFlick
+                        spineHeight: phone.rowHeight
+                        tabsVisible: phone.rowHeight === 80
+                    }
+                }
+            }
+        }
+    }
+
     TestCase {
         name: "HomeUniversesSection"
         when: windowShown
@@ -77,6 +111,64 @@ Item {
             compare(gallery.slides[1].secondaryLabel, "")
             keyClick(Qt.Key_Left)
             compare(section.currentTab, "universes")
+        }
+
+        function test_portraitSpines_data() {
+            return [
+                { tag: "home-360", width: 360, gutter: 54, rowHeight: 80 },
+                { tag: "home-412", width: 412, gutter: 54, rowHeight: 80 },
+                { tag: "world-360", width: 360, gutter: 14, rowHeight: 64 },
+                { tag: "world-412", width: 412, gutter: 14, rowHeight: 64 }
+            ]
+        }
+        function test_portraitSpines(data) {
+            const phone = createTemporaryObject(portraitHost, host,
+                { width: data.width, gutter: data.gutter, rowHeight: data.rowHeight })
+            verify(phone)
+            const shelf = phone.shelf
+            const ledger = findChild(shelf, "universesLedger")
+            const tabs = findChild(shelf, "homeUniversesTabs")
+            const search = findChild(shelf, "universesSearchRow")
+            tryCompare(ledger, "width", data.width - 2 * data.gutter - 32)
+            ledger.forceLayout()
+            const spines = ledger.children.filter(item => item.entry !== undefined)
+            compare(spines.length, shelf.shown.length)
+            verify(spines.length > 1)
+            const ratios = spines.map(spine => spine.height / spine.width)
+            const searchX = search.mapToItem(null, 0, 0).x
+            const tabsX = tabs.mapToItem(null, 0, 0).x
+            phone.narrowPortrait = true
+            tryCompare(ledger, "width", phone.width)
+            ledger.forceLayout()
+            for (let i = 0; i < spines.length; ++i) {
+                const spine = spines[i]
+                compare(spine.mapToItem(null, 0, 0).x, 0)
+                compare(spine.mapToItem(null, spine.width, 0).x, phone.width)
+                fuzzyCompare(spine.height / spine.width, ratios[i], 0.0001)
+                if (i > 0)
+                    fuzzyCompare(spine.y - spines[i - 1].y - spines[i - 1].height, 24, 0.001)
+            }
+            compare(search.mapToItem(null, 0, 0).x, searchX)
+            compare(tabs.mapToItem(null, 0, 0).x, tabsX)
+
+            // A margin change must update the scene mapping even without a window resize.
+            phone.gutter += 4
+            tryVerify(() => spines[0].mapToItem(null, 0, 0).x === 0)
+
+            // The extended edge is interactive and still passes the real spine to the opener.
+            let opened = null
+            shelf.universeRequested.connect((entry, origin, spine) => { opened = spine })
+            mouseClick(phone.flick, 2, spines[0].mapToItem(phone.flick, 0, spines[0].height / 2).y)
+            compare(opened, spines[0])
+
+            ledger.forceActiveFocus()
+            for (let i = 1; i < spines.length; ++i) keyClick(Qt.Key_Down)
+            const last = spines[spines.length - 1]
+            verify(last.keyboardSelected)
+            verify(phone.flick.contentY > 0)
+            fuzzyCompare(last.mapToItem(phone.flick, 0, last.height).y, phone.flick.height, 1)
+            keyClick(Qt.Key_Return)
+            compare(opened, last)
         }
 
         function test_searchAndLedgerInvocationOrigins() {

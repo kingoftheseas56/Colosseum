@@ -10,6 +10,7 @@ Item {
     AdaptiveLayout {
         id: touchMetrics
         androidHost: Qt.platform.os === "android" || !!(tabs.Window.window && tabs.Window.window.androidHost === true)
+        viewportWidth: tabs.width
     }
     objectName: "theatreTabBar"
 
@@ -44,8 +45,10 @@ Item {
     focusPolicy: Qt.TabFocus
     readonly property bool compactLayout: width < 600
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
-    readonly property int pillSpacing: compactLayout ? 3 : 6
-    readonly property int pillInset: compactLayout ? 4 : 6
+    readonly property bool compactIcons: !televisionMode && (compactLayout || (tabs.Window.window?.height < 600
+        && (touchMetrics.androidHost || tabs.Window.window?.phonePreviewActive === true)))
+    readonly property int pillSpacing: narrowPortrait ? 4 : (compactLayout ? 3 : 6)
+    readonly property int pillInset: narrowPortrait || compactLayout ? 4 : 6
     readonly property real pillTouchHeight: narrowPortrait ? Math.max(48, touchMetrics.touchTargetSize)
         : touchMetrics.touchTargetSize
 
@@ -94,7 +97,8 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -tabs.indexSpace / 2
-        width: Math.min(parent.width, tabs.televisionMode ? 880 : 760)
+        width: Math.min(parent.width, tabs.narrowPortrait ? 66 * tabs.tabModel.length + 2 * tabs.pillInset
+            : (tabs.televisionMode ? 880 : 760))
         height: Math.max(tabs.televisionMode ? 64 : (tabs.compactLayout ? 50 : 54),
                          tabs.narrowPortrait ? tabs.pillTouchHeight + 2 * tabs.pillInset : 0)
         backdrop: tabs.backdrop
@@ -120,13 +124,16 @@ Item {
                     required property var modelData
                     required property int index
                     label: modelData.label
+                    iconKey: modelData.key
+                    iconsOnly: tabs.narrowPortrait
+                    iconSize: iconsOnly ? 22 : (tabs.compactIcons ? 16 : 18)
+                    iconSpacing: tabs.compactIcons ? 6 : 8
                     active: modelData.key === tabs.currentTab
                     managedFocus: true
                     keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
                     shellStyle: false
                     minimumWidth: 48
                     horizontalPadding: tabs.narrowPortrait ? 4 : 8
-                    roundLabelWidth: true
                     minimumTouchHeight: tabs.pillTouchHeight
                     labelSize: tabs.narrowPortrait ? 13 : (tabs.televisionMode ? 16 : (tabs.compactLayout ? 12 : 14))
                     faceRadius: 14
@@ -140,9 +147,9 @@ Item {
         }
 
         // Lanista automation layer: the rendered Repeater above remains the production
-        // visual tree. These transparent, same-geometry hit targets keep each tab
-        // addressable when Repeater delegates are not exposed consistently by the
-        // structural walker, and forward to the same signal as the visible pills.
+        // visual tree. Keep each tab addressable when Repeater delegates are not
+        // exposed by the structural walker. These items are geometry only: a click
+        // at their coordinates reaches the pill's KeyboardAction, as does a hold.
         Item {
             anchors.fill: parent
             z: 100
@@ -162,10 +169,6 @@ Item {
                 width: pill ? pill.width : 0
                 height: pill ? pill.height : 0
                 readonly property bool activeState: !!entry && tabs.currentTab === entry.key
-                MouseArea { anchors.fill: parent;
-                    anchors.topMargin: -touchMetrics.targetInset(parent.height)
-                    anchors.bottomMargin: -touchMetrics.targetInset(parent.height)
-                    onClicked: tabs.requestIndex(target.tabIndex, Qt.MouseFocusReason) }
             }
 
             AutomationPill { tabIndex: 0 }

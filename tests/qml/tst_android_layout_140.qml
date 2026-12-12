@@ -370,8 +370,8 @@ TestCase {
         wait(50)
         const pill = findChild(tabs, "theatreTab_movies")
         verify(pill)
-        const hit = pill.children[0]
-        verify(hit.height >= 48, "Tab hit area must meet Android minimum")
+        const hit = pill.pill.children.find(child => child.accessibleName === "Movies")
+        verify(hit && hit.height >= 48, "Tab hit area must meet Android minimum")
         verify(hit.y < 0, "The hit area should extend beyond the original visual")
         tabSpy.target = tabs
         tabSpy.clear()
@@ -421,17 +421,20 @@ TestCase {
         verify(left.x + left.width + 8 <= systems.x, "Clock and Back must clear system controls")
         verify(picker.x >= left.x + left.width + 8, "Tabs clear the clock and Back")
         verify(picker.x + picker.width + 8 <= systems.x, "Tabs clear system controls: " + JSON.stringify([left.width, picker.x, picker.width, systems.x, systems.width, bar.clockFreeSpace]))
-        verify(picker.x >= 0 && picker.x + picker.width <= bar.width, "All six world tabs fit")
+        verify(picker.x >= 0 && picker.x + picker.width <= bar.width, "All picker tabs fit")
         compare(bar.height, 56, "The header retains one row")
         compare(picker.y + picker.height / 2, bar.height / 2)
-        for (const label of ["Tankoban", "Biblio", "Theatre", "Universes", "Feria", "Vinyl"]) {
+        // Universes is a Home section, not a button in this picker. Check each real tile.
+        for (const label of ["Tankoban", "Biblio", "Theatre", "Feria", "Vinyl"]) {
             const text = textDescendant(picker, label)
-            verify(text)
-            compare(text.font.pixelSize, bar.width < 900 ? 13 : 14)
-            const pill = text.parent.parent
+            verify(text && text.visible, label)
+            compare(text.font.pixelSize, 13, "The tested Android landscape layouts use compact icons and labels")
+            const pill = findChild(bar, "modePill_" + label)
+            const tile = findChild(pill, "worldAppTile")
+            verify(tile && !text.truncated)
+            compare(tile.width, 28)
             const metrics = findChild(bar, "topBarInputMetrics")
-            const padding = bar.width < 900 ? 12 : 20
-            compare(pill.width, Math.max(metrics.touchTargetSize, text.parent.implicitWidth + padding))
+            verify(pill.width >= Math.max(metrics.touchTargetSize, text.implicitWidth + tile.width))
             const action = findChild(bar, "modePillFocus_" + label)
             verify(action.height * metrics.presentationScale >= 48 - 0.001)
             verify(action.width * metrics.presentationScale >= 48 - 0.001)

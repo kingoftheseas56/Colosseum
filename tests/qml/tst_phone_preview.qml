@@ -458,11 +458,15 @@ TestCase {
         verify(waitForPolish(pills[0].parent))
         tryVerify(() => pills.every(pill => pill.y === pills[0].y))
         verifyControlsFit(dock, pills)
-        for (const pill of pills) {
-            const paddedWidth = pill.labelWidth + pill.horizontalPadding
-            verify(pill.labelWidth > 0 && pill.width >= paddedWidth,
-                   pill.label + ": needs " + paddedWidth + " px with padding, has " + pill.width + " px")
-            compare(pill.y, pills[0].y)
+        for (const target of pills) {
+            const pill = target.pill || target
+            const label = findChild(pill, "navigationPillLabel")
+            const icon = findChild(pill, "navigationPillIcon")
+            verify(icon && label && !label.visible)
+            compare(icon.width, 22)
+            verify(pill.width >= icon.width + pill.horizontalPadding)
+            verify(pill.children.some(child => child.accessibleName === pill.label))
+            compare(target.y, pills[0].y)
         }
         verify(world.parkDockSpace >= dock.y + dock.height - world.pageFlickable.y)
         mouseClick(pills[pills.length - 1])
@@ -529,8 +533,11 @@ TestCase {
         verifyControlsFit(top, worldPills)
         const selected = worldPills.find(pill => pill.active)
         if (selected) {
-            compare(selected.faceHeight, 32)
-            verify(selected.width >= 1.6 * selected.faceHeight)
+            compare(selected.faceHeight, 38)
+            const icon = findChild(selected, "navigationPillIcon")
+            verify(icon && icon.parent.visible)
+            compare(findChild(selected, "worldAppTile").width, 32)
+            verify(selected.width >= 44)
             verify(selected.height >= 44)
         }
         const chrome = [findChild(top, "topBarLeftChrome"), picker, findChild(top, "topBarSystemChrome")].filter(item => item.width > 0)

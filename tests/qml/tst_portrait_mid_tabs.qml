@@ -18,6 +18,7 @@ TestCase {
             property alias universes: universes
             property alias biblio: biblio
             property alias theatre: theatre
+            property alias vinyl: vinyl
 
             Column {
                 id: page
@@ -51,6 +52,19 @@ TestCase {
                     backdrop: null
                     height: implicitHeight
                 }
+                App.WorldTabBar {
+                    id: vinyl
+                    tabPrefix: "vinylTab"
+                    backdrop: null
+                    height: implicitHeight
+                    tabModel: [{ key: "home", label: "Home" },
+                               { key: "discover", label: "Discover" },
+                               { key: "songs", label: "Songs" },
+                               { key: "albums", label: "Albums" },
+                               { key: "artists", label: "Artists" },
+                               { key: "library", label: "Library" }]
+                    currentTab: "home"
+                }
             }
         }
     }
@@ -64,17 +78,25 @@ TestCase {
         compare(pills.length, bar.tabModel.length)
         verify(tray && tray.height >= 48)
         compare(tray.radius, trayRadius)
+        compare(tray.width, Math.min(bar.width, pills.length * 66 + 2 * bar.pillInset))
+        fuzzyCompare(tray.x + tray.width / 2, bar.width / 2, 0.5)
         verify(pills[0] && waitForPolish(pills[0].parent))
-        for (const pill of pills) {
+        for (const [i, pill] of pills.entries()) {
             verify(pill)
             compare(pill.shellStyle, false, pill.label)
             verify(Math.abs(pill.width - pills[0].width) <= 1, pill.label + " tile width")
             compare(pill.y, pills[0].y, pill.label + " stays on the same row")
             compare(pill.faceRadius, faceRadius)
             compare(pill.faceHeight, tray.height - 2 * bar.pillInset)
-            const paddedWidth = pill.labelWidth + pill.horizontalPadding
-            verify(pill.labelWidth > 0 && paddedWidth <= pill.width,
-                   pill.label + ": needs " + paddedWidth + " px with padding, has " + pill.width + " px")
+            verify(pill.x + pill.width <= tray.width - 2 * bar.pillInset + 0.01, pill.label + " fits")
+            const label = findChild(pill, "navigationPillLabel")
+            const icon = findChild(pill, "navigationPillIcon")
+            verify(label && !label.visible)
+            compare(label.text, "")
+            verify(icon)
+            tryCompare(icon, "status", Image.Ready)
+            compare(icon.width, 22)
+            verify(icon.source.toString().endsWith("/tabs/" + bar.tabModel[i].key + ".svg"))
             const hit = pill.children.find(child => child.accessibleName === pill.label)
             verify(hit && hit.width >= 48 && hit.height >= 48, pill.label + " hit area")
         }
@@ -88,8 +110,6 @@ TestCase {
         const home = host.universes
         const homeTray = findChild(home, "worldTabGlass")
         verify(homeTray && homeTray.width < home.width)
-        compare(homeTray.width, 320)
-        fuzzyCompare(homeTray.x + homeTray.width / 2, home.width / 2, 0.5)
         verifyTiles(home, homeTray, home.tabModel.map(tab => findChild(home, "homeUniversesTab_" + tab.key)), 18, 14)
 
         const biblio = host.biblio
@@ -105,9 +125,49 @@ TestCase {
         const pills = targets.map(target => target.pill)
         const tray = theatre.children.find(child => child.radius !== undefined && child.track !== undefined)
         verifyTiles(theatre, tray, pills, 18, 14)
-        for (const target of targets) {
-            const hit = target.children[0]
-            verify(hit && hit.width >= 48 && hit.height >= 48, target.objectName + " proxy hit area")
+        const vinyl = host.vinyl
+        const vinylTray = findChild(vinyl, "worldTabGlass")
+        verifyTiles(vinyl, vinylTray, vinyl.tabModel.map(tab => findChild(vinyl, "vinylTab_" + tab.key)), 18, 14)
+    }
+
+    function test_desktop_labels_fit() {
+        const host = createTemporaryObject(portraitWindow, suite, {width: 1280, narrowPortrait: false, androidHost: false})
+        verify(host)
+        tryCompare(host.contentItem, "width", 1280)
+        for (const bar of [host.universes, host.biblio, host.theatre, host.vinyl]) {
+            for (const entry of bar.tabModel) {
+                const target = findChild(bar, bar.tabPrefix + "_" + entry.key)
+                const pill = target.pill || target
+                const label = findChild(pill, "navigationPillLabel")
+                const icon = findChild(pill, "navigationPillIcon")
+                compare(label.text, entry.label)
+                verify(label.visible && !label.truncated,
+                       `${entry.label}: window=${host.width}, contentItem=${host.contentItem.width}, `
+                       + `pill=${pill.width}/${pill.implicitWidth}, label=${label.width}/${label.implicitWidth}, `
+                       + `visible=${label.visible}, truncated=${label.truncated}`)
+                tryCompare(icon, "status", Image.Ready)
+                compare(icon.width, 18)
+                compare(icon.parent.ink, label.color)
+                compare(label.color, Qt.color(pill.active ? "#17120a" : "#f7f7f5"))
+                verify(pill.width >= pill.implicitWidth, entry.label)
+            }
         }
+    }
+
+    function test_desktop_tray_grows_for_longer_label() {
+        const host = createTemporaryObject(portraitWindow, suite, {width: 1280, narrowPortrait: false, androidHost: false})
+        verify(host)
+        tryCompare(host.contentItem, "width", 1280)
+        const tabs = host.universes
+        const tray = findChild(tabs, "worldTabGlass")
+        const initialWidth = tray.width
+        tabs.tabModel = [{key: "universes", label: "Universes and their related works"},
+                         {key: "tributes", label: "Tributes"}]
+        tryVerify(() => tray.width > initialWidth)
+        const pill = findChild(tabs, "homeUniversesTab_universes")
+        const label = findChild(pill, "navigationPillLabel")
+        compare(label.font.pixelSize, 14)
+        verify(label.visible && !label.truncated)
+        verify(pill.width >= pill.implicitWidth)
     }
 }

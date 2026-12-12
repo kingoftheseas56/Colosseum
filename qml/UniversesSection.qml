@@ -25,6 +25,15 @@ Column {
     signal tributeRequested(var entry, Item origin)
     signal revealRequested(Item item)
 
+    readonly property bool narrowPortrait: !!(Window.window && Window.window.narrowPortrait)
+    readonly property real portraitLedgerX: {
+        if (!narrowPortrait) return 0
+        // mapToItem does not track geometry changes on its own. Watch the x/parent
+        // chain so this also updates when the host column changes its gutter.
+        for (let item = universes; item; item = item.parent) item.x
+        return -universes.mapToItem(null, 0, 0).x
+    }
+
     readonly property real viewportContentY: pageFlickable ? pageFlickable.contentY : 0
     readonly property real viewportHeight: pageFlickable ? pageFlickable.height : 0
     readonly property bool hallVisible: !tabsVisible || currentTab === "universes"
@@ -297,15 +306,19 @@ Column {
         id: ledgerSurface
         objectName: "universesLedgerSurface"
         visible: universes.hallVisible
-        width: parent.width
+        x: universes.portraitLedgerX
+        width: universes.narrowPortrait ? universes.Window.window.width : universes.width
         height: pile.implicitHeight + 2 * inset
-        readonly property int inset: width < 550 ? 16 : 24
-        radius: 20
+        readonly property int inset: universes.width < 550 ? 16 : 24
+        // Scale from the width the spine would have had inside the inset card.
+        readonly property real spineScale: universes.narrowPortrait
+            ? width / Math.max(1, universes.width - 2 * inset) : 1
+        radius: universes.narrowPortrait ? 0 : 20
         gradient: Gradient {
             GradientStop { position: 0.0; color: Qt.rgba(0.08, 0.085, 0.10, 0.90) }
             GradientStop { position: 1.0; color: Qt.rgba(0.025, 0.028, 0.04, 0.94) }
         }
-        border.width: 1
+        border.width: universes.narrowPortrait ? 0 : 1
         border.color: theme.edgeSubtle
 
         Column {
@@ -314,7 +327,9 @@ Column {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.margins: ledgerSurface.inset
+            anchors.topMargin: ledgerSurface.inset
+            anchors.leftMargin: universes.narrowPortrait ? 0 : ledgerSurface.inset
+            anchors.rightMargin: anchors.leftMargin
             spacing: 24
 
             property int currentIndex: universes.shown.length > 0 ? 0 : -1
@@ -336,7 +351,9 @@ Column {
                     id: bar
                     required property var modelData
                     required property int index
-                    height: universes.spineHeight
+                    height: universes.spineHeight * ledgerSurface.spineScale
+                    edgeToEdge: universes.narrowPortrait
+                    artworkScale: ledgerSurface.spineScale
                     entry: bar.modelData
                     spine: universes.hallSpines[bar.modelData.name]?.artwork || ""
                     baseColor: Universes.configFor(bar.modelData.name).c1 || "#14161d"
@@ -381,6 +398,7 @@ Column {
                 text: qsTr("No matching universes.")
                 color: theme.inkDim
                 font.family: theme.ui; font.pixelSize: 14
+                leftPadding: universes.narrowPortrait ? 18 : 0
                 topPadding: 24; bottomPadding: 24
             }
 
