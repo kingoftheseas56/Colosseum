@@ -319,8 +319,15 @@ private:
 
         const QString loaderName = QStringLiteral("worldLoader_") + world.toString();
         const auto worldItem = [loaderName](QObject *root) -> QObject * {
-            auto *loader = root ? root->findChild<QObject *>(loaderName) : nullptr;
-            return loader ? loader->property("item").value<QObject *>() : nullptr;
+            auto *stack = root ? root->findChild<QQuickItem *>(QStringLiteral("shellWorldStack")) : nullptr;
+            if (stack) {
+                // Repeater delegates belong to the visual tree of its parent.
+                for (QQuickItem *loader : stack->childItems()) {
+                    if (loader->objectName() == loaderName)
+                        return loader->property("item").value<QObject *>();
+                }
+            }
+            return nullptr;
         };
         const auto *oldWorld = worldItem(oldRoot);
         const QVariant tab = oldWorld ? oldWorld->property("activeTab") : QVariant();
@@ -492,8 +499,9 @@ int main(int argc, char *argv[]) {
     // QtCore) so no QuickControls2 C++ module needs linking; must precede the QML engine.
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
 #ifdef COLOSSEUM_ANDROID_QML_HOT_RELOAD
-    // The sync overlay can replace a file more than once within one timestamp tick.
-    qputenv("QML_DISABLE_DISK_CACHE", "1");
+    // The launcher gives every replacement a fresh timestamp. Keep compiled
+    // units for other files so a save does not recompile the whole window.
+    qputenv("QML_FORCE_DISK_CACHE", "1");
 #endif
 
     // Diagnostic only (2026-07-29 stutter investigation): ProbedGuiApplication IS a QGuiApplication

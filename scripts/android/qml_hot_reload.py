@@ -142,6 +142,8 @@ def make_batch(source, changed, current):
 
 def sync(adb, root, payload, *, initial):
     revision = uuid.uuid4().hex
+    seconds, millis = divmod(time.time_ns() // 1_000_000, 1000)
+    modified = f"@{seconds}.{millis:03d}"
     initialize = 'cp -R "$root/qml/." "$live/"' if initial else ""
     command = f"""
 set -eu
@@ -153,6 +155,9 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/files"
 base64 -d > "$stage/batch.tar"
 tar -xf "$stage/batch.tar" -C "$stage"
+# Android tar rounds file times to whole seconds. Set millisecond precision so
+# Qt can distinguish two saves of the same file within one second.
+find "$stage/files" -type f -exec touch -m -d {modified} {{}} +
 mkdir -p "$live"
 {initialize}
 cd "$stage/files"
