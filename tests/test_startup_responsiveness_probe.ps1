@@ -67,17 +67,19 @@ Need ($qmlMain.Contains('setGuiStallContext("open", "Reader")')) `
 Need ($search.Contains('GuiStallProbe.setContext("search", surf.searchMode)')) `
     'Search dispatch must attribute its world surface to the GUI stall probe.'
 
-# The Home carousel builds only its selected scene behind the post-splash boundary.
+# The Home carousel builds only the selected scene for the current destination.
 $qmlCarousel = Get-Content (Join-Path $root 'qml/HomeWidgetCarousel.qml') -Raw
 $qmlCarouselScene = Get-Content (Join-Path $root 'qml/WidgetCarouselScene.qml') -Raw
 Need ($qmlMain.Contains('function armStartupIdleWork()')) `
     'Post-frame work must have a named idle gate after the splash boundary.'
 Need ($qmlMain.Contains('id: startupIdleGate') -and $qmlMain.Contains('startupIdleGate.start()')) `
     'The first-frame and splash paths must start the delayed work gate.'
-Need ($qmlMain.Contains('function armHomeWidgets()') -and $qmlMain.Contains('homeWidgetsTimer.start()')) `
-    'Home widgets must be armed by their post-splash timer.'
-Need ($qmlMain.Contains('active: win.homeWidgetsArmed') -and $qmlCarousel.Contains('active: carousel.active')) `
-    'Only the selected Home widget should activate after the shell arms it.'
+Need ($qmlMain.Contains('awaitingLaunch: active && !win.homeWidgetsRetained') -and
+      $qmlMain.Contains('homeWidgetCarousel.launchReady')) `
+    'Only a useful selected Home scene should satisfy the desktop Home launch gate.'
+Need ($qmlMain.Contains('active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground') -and
+      $qmlCarousel.Contains('active: carousel.active')) `
+    'Home must stop admitting an unready scene after another route takes the foreground.'
 Need ($qmlCarouselScene.Contains('asynchronous: true') -and
       $qmlCarouselScene.Contains('sourceComponent: scene.sceneComponents[scene.sceneIndex]')) `
     'The scene loader must incubate just the selected widget asynchronously.'
@@ -104,7 +106,7 @@ Need ($qmlMain.Contains('onResumeRequested: win.resumeContinue(modelData)')) `
     'The deferred Continue rail must preserve resume routing.'
 Need ($qmlMain.Contains('onDetailRequested: win.detailContinue(modelData)')) `
     'The deferred Continue rail must preserve detail routing.'
-Need ($qmlMain.Contains('onRemoveRequested: Progress.forget(modelData.kind, modelData.id)')) `
+Need ($qmlMain.Contains('onRemoveRequested: Progress.dismissContinue(modelData.kind, modelData.id)')) `
     'The deferred Continue rail must preserve remove routing.'
 
 Need ($qmlMain.Contains('property bool auxiliaryFontsReady: false')) `

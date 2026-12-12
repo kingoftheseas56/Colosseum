@@ -626,6 +626,26 @@ Window {
     }
     property bool startupIdleWorkArmed: false
     property bool auxiliaryFontsReady: false
+    property bool startupRoutesResolved: false
+    property bool homeWidgetsRetained: false
+    readonly property bool homeWidgetForeground: page.visible && page.enabled
+        && !accountHost.visible && !fullWindowPageOpen && !downloadsLayer.active
+        && !extensionsLayer.active && !bakeoffStripLayer.active
+    readonly property bool startupUsesHomeWidget: homeWidgetForeground
+        && !phoneShell.phonePresentation && !phonePreviewActive
+
+    onHomeWidgetForegroundChanged: {
+        if (!startupRoutesResolved)
+            return
+        if (homeWidgetForeground) {
+            win.armHomeContinueRail()
+        } else if (homeContinueRailRequested && !homeContinueRailLoaded) {
+            homeContinueRailTimer.stop()
+            homeContinueRailLoader.active = false
+            homeContinueRailRequested = false
+        }
+    }
+
     Timer {
         id: startupIdleGate
         interval: 2500
@@ -637,19 +657,19 @@ Window {
                 postFrameStartupWork.start()
                 return
             }
-            if (worldStack.current !== "" || win.immersiveSurfaceOpen) {
+            if (!win.homeWidgetForeground) {
                 startupIdleWorkArmed = false
                 win.armStartupIdleWork()
                 return
             }
             auxiliaryFontsReady = true
             postFrameStartupWork.start()
-            win.armHomeWidgets()
+            win.warmTankobanDiscover()
             win.armHomeContinueRail()
         }
     }
-    // Hosted catalogues only: queue Tankoban Discover's first page and filter lists while the
-    // boot splash is up, so the first Manga/Comics Discover open reads the query cache instead
+    // Hosted catalogues only: warm Tankoban Discover once the Home shell is idle, so a
+    // subsequent Manga/Comics Discover open reads the query cache instead
     // of waiting on two sequential static-shard round trips. Same native calls and arguments
     // as TankobanDiscoverApi's default view ("popular", no filters, first 24). A local SQLite
     // catalogue reports source "local" and is skipped, so nothing runs SQL on the GUI thread.
@@ -677,17 +697,6 @@ Window {
         startupIdleWorkArmed = true
         startupIdleGate.start()
     }
-    property bool homeWidgetsArmed: false
-    Timer {
-        id: homeWidgetsTimer
-        interval: 850
-        onTriggered: if (page.visible) win.homeWidgetsArmed = true
-    }
-    function armHomeWidgets() {
-        if (!homeWidgetsArmed && !homeWidgetsTimer.running && !boot.visible && page.visible)
-            homeWidgetsTimer.start()
-    }
-
     // Continue is the only Home rail that queries the Progress store while its delegates are
     // created. Keep a fixed reservation so loading it later cannot reflow the Home board, but move
     // the query and ContinueTile object tree behind the post-splash idle boundary.
@@ -702,13 +711,13 @@ Window {
     }
     function armHomeContinueRail() {
         if (homeContinueRailLoaded || homeContinueRailRequested) return
-        if (boot.visible || worldStack.current !== "" || win.immersiveSurfaceOpen) return
+        if (boot.visible || !homeWidgetForeground) return
         homeContinueRailRequested = true
         homeContinueRailTimer.start()
     }
     function loadHomeContinueRail() {
         if (homeContinueRailLoaded) return
-        if (worldStack.current !== "" || win.immersiveSurfaceOpen) {
+        if (!homeWidgetForeground) {
             homeContinueRailRequested = false
             return
         }
@@ -901,6 +910,9 @@ Window {
     }
 
     Component.onCompleted: {
+        // Let the synchronous native/window and direct-entry routing below settle before
+        // admitting the desktop Home scene or resolving a different destination.
+        Qt.callLater(function() { win.startupRoutesResolved = true })
         keyboardRegistry.registerCommand(openMediaCommand)
         keyboardRegistry.registerCommand(openVaultCommand)
         keyboardRegistry.registerCommand(openDownloadsCommand)
@@ -921,7 +933,6 @@ Window {
         } else if (typeof Extensions !== "undefined") {
             UniverseApi.setReader(function (file) { return Extensions.universePayload(file) })
         }
-        Qt.callLater(win.warmTankobanDiscover)
         // Efficiency gate: play a given local file through the real player as soon as the shell is
         // up, so both backends can be measured under identical conditions.
         if (typeof DevAbbaClip !== "undefined" && String(DevAbbaClip).length > 0) {
@@ -976,7 +987,7 @@ Window {
             TheatreApi.setExtensions(Extensions.installed())
             Subtitles.setExtensions(Extensions.installed())
         }
-        // Task 9: push the global Explicit Content preference into TheatreApi so the boot-time
+        // Task 9: push the global Explicit Content preference into TheatreApi so its
         // marquee rows (loadTheatre/loadHome, airing-anime top-10) honour it. Sexually-explicit
         // ONLY — Berserk/GoT/Ecchi/Mature/TV-MA stay visible; only EXPLICIT_TAGS gate.
         TheatreApi.setShowExplicit(contentPreferences.showExplicit)
@@ -2058,8 +2069,6 @@ Window {
         phoneShell.recordWorldOpened("Home")
         setGuiStallContext("navigate", "Home")
         refreshWallpaper()
-        win.armHomeWidgets()
-        win.armHomeContinueRail()
     }
 
     function openGenre(name) {
@@ -5611,7 +5620,6 @@ Window {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: win.wideWorldNavigationLeftInset
         enabled: !universeLayer.active || universeLayer.parkedForVinyl || universeOpening.active
-        onVisibleChanged: if (visible) win.armHomeWidgets()
         y: topbar.y + topbar.height + 10
         height: Math.max(0, win.height - y)
         contentWidth: width
@@ -5700,8 +5708,10 @@ Window {
                 height: implicitHeight
                 backdrop: wall
                 track: page.contentY
-                active: win.homeWidgetsArmed
-                inViewport: page.visible && page.enabled && win.active && y + height >= page.contentY
+                active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground
+                    && (!boot.visible || win.startupUsesHomeWidget))
+                awaitingLaunch: active && !win.homeWidgetsRetained
+                inViewport: !boot.visible && win.homeWidgetForeground && win.active && y + height >= page.contentY
                             && y <= page.contentY + page.height
                 vinylEnabled: win.vinylEnabled
                 reducedMotion: win.reducedMotion
@@ -5718,6 +5728,10 @@ Window {
                     win.openBiblioGenre(name)
                 }
                 onFocusEntered: item => page.revealFocusedItem(item)
+                onSceneReadyChanged: {
+                    if (sceneReady && !boot.visible && win.homeWidgetForeground)
+                        win.homeWidgetsRetained = true
+                }
             }
 
             // ---- 3. CONTINUE (one unified row, all mediums mixed; scrolls horizontally) ----
@@ -8400,11 +8414,12 @@ Window {
         }
     }
 
-    // ---- OS-style boot loader: prefetch covers, then fade away to reveal the shell with art warm ----
+    // ---- OS-style boot loader. Desktop Home needs a usable scene; other routes own their UI. ----
     BootSplash {
         id: boot
-        skipWarmup: win.phonePreviewActive
-        prefetchEnabled: BootSplashPrefetchEnabled
+        destinationReady: win.startupRoutesResolved && win.visible && win.width > 0 && win.height > 0
+            && (!win.startupUsesHomeWidget
+                || (page.width > 0 && page.height > 0 && homeWidgetCarousel.launchReady))
         includeVinyl: win.vinylEnabled
         reducedMotion: win.reducedMotion
         // Automation identity (Lanista): scenarios wait for `visible == false` here before
@@ -8418,7 +8433,7 @@ Window {
             bootFade.start()
         }
         NumberAnimation { id: bootFade; target: boot; property: "opacity"; to: 0
-            duration: win.reducedMotion ? 0 : 400
+            duration: win.reducedMotion ? 0 : 180
             onFinished: boot.visible = false }
     }
     Connections {
@@ -8426,6 +8441,8 @@ Window {
         function onVisibleChanged() {
             if (boot.visible)
                 return
+            if (win.homeWidgetForeground && homeWidgetCarousel.sceneReady)
+                win.homeWidgetsRetained = true
             win.armStartupIdleWork()
             // Onboarding is the topmost startup surface and must retain first focus. Otherwise
             // Android TV enters through TopBar; desktop dead-focus recovery keeps Arc 41 ignition.
