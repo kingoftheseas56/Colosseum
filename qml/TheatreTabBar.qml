@@ -44,9 +44,10 @@ Item {
     focusPolicy: Qt.TabFocus
     readonly property bool compactLayout: width < 600
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
-    readonly property int pillSpacing: narrowPortrait ? 4 : (compactLayout ? 3 : 6)
+    readonly property int pillSpacing: compactLayout ? 3 : 6
     readonly property int pillInset: compactLayout ? 4 : 6
-    readonly property real portraitPillHeight: Math.max(touchMetrics.touchTargetSize, 42)
+    readonly property real pillTouchHeight: narrowPortrait ? Math.max(48, touchMetrics.touchTargetSize)
+        : touchMetrics.touchTargetSize
 
     function syncKeyboardIndex() {
         for (var i = 0; i < tabs.tabModel.length; ++i) {
@@ -94,11 +95,11 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -tabs.indexSpace / 2
         width: Math.min(parent.width, tabs.televisionMode ? 880 : 760)
-        height: tabs.narrowPortrait ? pillsFlow.implicitHeight + 2 * tabs.pillInset
-            : (tabs.televisionMode ? 64 : (tabs.compactLayout ? 50 : 54))
+        height: Math.max(tabs.televisionMode ? 64 : (tabs.compactLayout ? 50 : 54),
+                         tabs.narrowPortrait ? tabs.pillTouchHeight + 2 * tabs.pillInset : 0)
         backdrop: tabs.backdrop
         track: tabs.track
-        radius: tabs.narrowPortrait ? height / 2 : 18
+        radius: 18
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
@@ -107,9 +108,8 @@ Item {
             id: pillsFlow
             x: tabs.pillInset
             y: tabs.pillInset
-            width: tabs.narrowPortrait ? availableWidth : glass.width
+            width: glass.width
             spacing: tabs.pillSpacing
-            pillCount: tabs.tabModel.length
             availableWidth: glass.width - 2 * tabs.pillInset
 
             Repeater {
@@ -123,18 +123,16 @@ Item {
                     active: modelData.key === tabs.currentTab
                     managedFocus: true
                     keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
-                    shellStyle: tabs.narrowPortrait
+                    shellStyle: false
                     minimumWidth: 48
-                    horizontalPadding: 8
+                    horizontalPadding: tabs.narrowPortrait ? 4 : 8
                     roundLabelWidth: true
-                    minimumTouchHeight: touchMetrics.touchTargetSize
-                    labelSize: tabs.televisionMode ? 16 : (tabs.compactLayout ? 12 : 14)
-                    faceHeight: tabs.narrowPortrait ? 32 : height
-                    faceRadius: tabs.narrowPortrait ? faceHeight / 2 : (14)
-                    width: tabs.narrowPortrait ? implicitWidth + pillsFlow.sparePerPill
-                        : (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1)
-                           - (tabs.compactLayout ? 0 : 12)) / tabs.tabModel.length
-                    height: tabs.narrowPortrait ? tabs.portraitPillHeight : glass.height - 2 * tabs.pillInset
+                    minimumTouchHeight: tabs.pillTouchHeight
+                    labelSize: tabs.narrowPortrait ? 13 : (tabs.televisionMode ? 16 : (tabs.compactLayout ? 12 : 14))
+                    faceRadius: 14
+                    width: (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1)
+                            - (tabs.narrowPortrait || tabs.compactLayout ? 0 : 12)) / tabs.tabModel.length
+                    height: glass.height - 2 * tabs.pillInset
                     onTriggered: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
                 }
             }

@@ -41,11 +41,11 @@ Item {
     }
     focusPolicy: Qt.TabFocus
     readonly property bool compactLayout: width < 600
-    readonly property int pillSpacing: narrowPortrait ? 4 : (compactLayout ? 3 : 6)
+    readonly property int pillSpacing: compactLayout ? 3 : 6
     readonly property int pillInset: compactLayout ? 4 : 6
     readonly property bool narrowPortrait: !!(tabs.Window.window && tabs.Window.window.narrowPortrait === true)
-    readonly property real portraitPillHeight: Math.max(touchMetrics.touchTargetSize,
-        (tabs.compact ? 46 : 54) - 2 * tabs.pillInset)
+    readonly property real pillTouchHeight: narrowPortrait ? Math.max(48, touchMetrics.touchTargetSize)
+        : touchMetrics.touchTargetSize
     readonly property real stripHeight: bar.height + 4
     property real indexSpace: 0
 
@@ -111,12 +111,12 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -tabs.indexSpace / 2
-        width: tabs.narrowPortrait ? parent.width
-            : Math.min(parent.width, (tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length))
-        height: tabs.narrowPortrait ? pillsFlow.implicitHeight + 2 * tabs.pillInset : (tabs.compact ? 46 : 54)
+        width: Math.min(parent.width, (tabs.compact ? 130 : 160) * Math.max(1, tabs.tabModel.length))
+        height: Math.max(tabs.compact ? 46 : 54,
+                         tabs.narrowPortrait ? tabs.pillTouchHeight + 2 * tabs.pillInset : 0)
         backdrop: tabs.backdrop
         track: tabs.track
-        radius: tabs.narrowPortrait ? height / 2 : (tabs.compact ? 15 : 18)
+        radius: tabs.compact ? 15 : 18
         tint: theme.glassTint.a
         edge: theme.edge
         scrim: 0
@@ -129,10 +129,9 @@ Item {
             id: pillsFlow
             x: tabs.pillInset
             y: tabs.pillInset
-            // Leave the desktop flow extra room so fractional equal widths always stay on one line.
-            width: tabs.narrowPortrait ? availableWidth : bar.width
+            // Leave the flow extra room so fractional equal widths always stay on one line.
+            width: bar.width
             spacing: tabs.pillSpacing
-            pillCount: tabs.tabModel.length
             availableWidth: bar.width - 2 * tabs.pillInset
 
             Repeater {
@@ -146,18 +145,16 @@ Item {
                     active: modelData.key === tabs.currentTab
                     managedFocus: true
                     keyboardFocused: tabs.activeFocus && index === tabs.keyboardIndex
-                    shellStyle: tabs.narrowPortrait
+                    shellStyle: false
                     minimumWidth: 48
-                    horizontalPadding: 8
+                    horizontalPadding: tabs.narrowPortrait ? 4 : 8
                     roundLabelWidth: true
-                    minimumTouchHeight: touchMetrics.touchTargetSize
-                    labelSize: tabs.compact ? 13 : 14
-                    faceHeight: tabs.narrowPortrait ? 32 : height
-                    faceRadius: tabs.narrowPortrait ? faceHeight / 2 : (tabs.compact ? 11 : 14)
-                    width: tabs.narrowPortrait ? implicitWidth + pillsFlow.sparePerPill
-                        : (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1))
-                          / Math.max(1, tabs.tabModel.length)
-                    height: tabs.narrowPortrait ? tabs.portraitPillHeight : bar.height - 2 * tabs.pillInset
+                    minimumTouchHeight: tabs.pillTouchHeight
+                    labelSize: tabs.compact || tabs.narrowPortrait ? 13 : 14
+                    faceRadius: tabs.compact ? 11 : 14
+                    width: (pillsFlow.availableWidth - tabs.pillSpacing * (tabs.tabModel.length - 1))
+                        / Math.max(1, tabs.tabModel.length)
+                    height: bar.height - 2 * tabs.pillInset
                     onTriggered: tabs.requestIndex(pill.index, Qt.MouseFocusReason)
                 }
             }

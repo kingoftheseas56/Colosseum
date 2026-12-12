@@ -454,10 +454,14 @@ TestCase {
         compare(dock.width, world.width - 2 * world.outerPageMargin)
         const pills = world.tabs.map(tab => findChild(dock, "theatreTabDock_" + tab.key))
         tryVerify(() => dock.height >= 48)
+        // The tray now reserves its height before the flow positions the tiles.
+        verify(waitForPolish(pills[0].parent))
         tryVerify(() => pills.every(pill => pill.y === pills[0].y))
         verifyControlsFit(dock, pills)
         for (const pill of pills) {
-            verify(pill.labelWidth > 0 && pill.width >= pill.labelWidth + 8)
+            const paddedWidth = pill.labelWidth + pill.horizontalPadding
+            verify(pill.labelWidth > 0 && pill.width >= paddedWidth,
+                   pill.label + ": needs " + paddedWidth + " px with padding, has " + pill.width + " px")
             compare(pill.y, pills[0].y)
         }
         verify(world.parkDockSpace >= dock.y + dock.height - world.pageFlickable.y)
