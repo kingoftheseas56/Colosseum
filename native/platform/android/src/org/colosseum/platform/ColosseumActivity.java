@@ -106,6 +106,10 @@ public final class ColosseumActivity extends QtActivity {
     @Override public void onCreate(Bundle state) {
         configureDesktopScale();
         super.onCreate(state);
+        // Ask Android to crossfade instead of stretching the old frame while Qt relays out.
+        android.view.WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.rotationAnimation = android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE;
+        getWindow().setAttributes(attributes);
         surfaceRedrawGate = new QtSurfaceRedrawGate(this);
         layoutSizeResync = new QtLayoutSizeResync(this);
         DownloadService.handleIntent(getIntent());
