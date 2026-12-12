@@ -32,7 +32,7 @@ public:
     Q_INVOKABLE bool    isDownloaded(const QString& infoHash) const;
     Q_INVOKABLE QVariantMap statusOf(const QString& infoHash) const; // {state,received,total}
     Q_INVOKABLE void cancelDownload(const QString& infoHash);
-    Q_INVOKABLE void deleteDownload(const QString& infoHash);   // remove the copy + files (one-per-book replace)
+    Q_INVOKABLE void deleteDownload(const QString& infoHash);   // remove the copy and its files
     bool busy() const { return !m_active.isEmpty() || !m_deleting.isEmpty(); }
     QList<DownloadLocation::Item> managedDownloadItems() const;
     void refreshDownloadPaths();
@@ -40,6 +40,7 @@ public:
     QVariantList downloadedBooks() const;
     QVariantList activeBookJobs() const;
     QVariantMap removeCompletedBook(const QString &infoHash);
+    QVariantMap dismissMissingBook(const QString &infoHash, const QString &expectedPath, qint64 expectedAddedAt);
 
     void selfTest(const QString& infoHash, const QString& title); // COLOSSEUM_TORRENT_DLTEST
 

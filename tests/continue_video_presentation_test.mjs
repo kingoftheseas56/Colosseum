@@ -64,6 +64,8 @@ const calls = [];
 context.VideoPresentation = { forEntry: context.forEntry };
 context.win = {
     resumeContinue: context.resumeContinue,
+    cancelPendingVinylContinueOpen: () => {},
+    openMissingDownloadSources: () => false,
     openTheatreSeries: (item) => calls.push(["detail", item.id, item.type]),
     openLocalVideoSession: (item) => calls.push(["local", item.path]),
     openMovieSession: (infoHash) => calls.push(["torrent", infoHash]),

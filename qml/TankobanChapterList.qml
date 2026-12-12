@@ -68,6 +68,9 @@ Item {
     signal readModeRequested(bool live)
     signal openExtensionsRequested()
 
+    onSeriesIdChanged: removalDialog.close()
+    onVisibleChanged: if (!visible) removalDialog.close()
+
     function requestExtensions() {
         // The series listens for registry changes and loads this chapter list once enabled.
         if (!EssentialInstall.request(root, root.Window.window, "colosseum.well.tankoyomi"))
@@ -457,7 +460,7 @@ Item {
                     }
                     function runTrailing() {
                         if (!root.downloader) return
-                        if (row.dlState === "done") root.downloader.deleteChapter(row.chapterId)
+                        if (row.dlState === "done") removalDialog.request(row.chapterId, row.chapterLabel, trailingAction)
                         else if (row.inFlight) root.downloader.cancelDownload(row.chapterId)
                         else row.download()
                     }
@@ -609,7 +612,7 @@ Item {
                         }
                         Text {
                             anchors.centerIn: parent
-                            text: row.dlState === "done" ? (trailingAction.interactionActive ? "✕" : "✓")
+                            text: row.dlState === "done" ? "✓"
                                 : row.inFlight ? "✕" : row.dlState === "error" ? "↻" : "↓"
                             color: row.dlState === "done" ? theme.gold : (trailingAction.interactionActive ? theme.gold : theme.inkDim)
                             font.pixelSize: 16
@@ -620,9 +623,12 @@ Item {
                             anchors.fill: parent
                             focusRadius: 20
                             focusColor: root.focusGold
-                            accessibleName: row.dlState === "done" ? ("Delete download of " + row.chapterLabel)
-                                          : row.inFlight ? ("Cancel download of " + row.chapterLabel)
-                                          : ("Download " + row.chapterLabel)
+                            accessibleName: row.dlState === "done" ? qsTr("Remove download of %1").arg(row.chapterLabel)
+                                          : row.inFlight ? qsTr("Cancel download of %1").arg(row.chapterLabel)
+                                          : qsTr("Download %1").arg(row.chapterLabel)
+                            ToolTip.text: accessibleName
+                            ToolTip.visible: hovered && !pressed && !removalDialog.visible
+                            ToolTip.delay: 450
                             onTriggered: row.runTrailing()
                             Keys.onLeftPressed: row.takeFocus()
                         }
@@ -669,6 +675,10 @@ Item {
                 }
             }
         }
+    }
+    TankobanChapterRemovalDialog {
+        id: removalDialog
+        downloader: root.downloader
     }
     ScrollGlide { id: chapterGlide; flick: scroll }
 }

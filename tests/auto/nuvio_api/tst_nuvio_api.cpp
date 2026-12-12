@@ -688,7 +688,16 @@ void tst_nuvio_api::offlineRemovalsSurviveReloadAndReachNuvio() {
     for (const auto &receipt : receipts)
         QVERIFY(receipt.toObject().value("confirmedAt").toInteger() > 0);
 
-    fixture.progress.dismissContinue("video", second);
+    QVERIFY(fixture.progress.dismissContinue("video", second));
+    fixture.account.syncNow();
+    QTRY_VERIFY(!fixture.account.busy());
+    QVERIFY(!fixture.progress.get("video", second).isEmpty());
+    for (const auto &entry : fixture.progress.recent("video"))
+        QVERIFY(!entry.toMap().value("id").toString().startsWith(show + QLatin1Char(':')));
+    QCOMPARE(fixture.deletes.value("sync_delete_watch_progress"),
+        QJsonArray({show + QStringLiteral("_s1e1")}));
+
+    fixture.progress.resetVideoProgress(second);
     fixture.account.syncNow();
     QTRY_VERIFY(!fixture.account.busy());
     QVERIFY(fixture.progress.get("video", second).isEmpty());

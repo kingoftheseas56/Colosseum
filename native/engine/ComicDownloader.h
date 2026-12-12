@@ -191,6 +191,7 @@ public:
 
     Q_INVOKABLE void cancelDownload(const QString& issueId);
     Q_INVOKABLE QVariantMap deleteIssue(const QString& issueId);
+    QVariantMap dismissMissingIssue(const QString &issueId, const QString &expectedPath, qint64 expectedAddedAt);
     Q_INVOKABLE QVariantMap removeIncompleteDownloads();
 
     // Headless smoke (COLOSSEUM_COMIC_DLTEST=<postUrl>): resolve → download →
@@ -351,7 +352,7 @@ private:
     QString baseDir() const;
     QString issueDir(const QString& seriesId, const QString& label, const QString& id) const;
     void loadIndex();
-    void saveIndex() const;
+    bool saveIndex() const;
 
     // Boot-time legacy migration (Task 7, CBZ-in-place plan): every western
     // comic downloaded before this arc is a loose page_NNN.<ext> folder (a

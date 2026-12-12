@@ -63,6 +63,8 @@ public:
 
     Q_INVOKABLE void cancel(const QString &world, const QString &id);
     Q_INVOKABLE QVariantMap remove(const QString &world, const QString &id);
+    Q_INVOKABLE QVariantMap dismissMissing(const QString &world, const QString &itemKind,
+                                         const QString &id, const QString &expectedPath, qint64 expectedAddedAt);
     Q_INVOKABLE QVariantMap removeIncompleteDownloads();
     Q_INVOKABLE void retry(const QString &world, const QString &id);   // theatre only in v1
     Q_INVOKABLE void pause(const QString &world, const QString &id);    // theatre only in v1

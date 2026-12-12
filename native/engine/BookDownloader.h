@@ -94,6 +94,7 @@ public:
 
     // Delete a downloaded book (file + index entry). Emits removed().
     Q_INVOKABLE QVariantMap deleteBook(const QString& md5);
+    QVariantMap dismissMissingBook(const QString &md5, const QString &expectedPath, qint64 expectedAddedAt);
     Q_INVOKABLE QVariantMap removeIncompleteDownloads();
 
     // Dev smoke (env COLOSSEUM_BOOK_DLTEST=<md5>): resolve + download a book,
@@ -153,13 +154,14 @@ private:
     void closeAndDeletePart(InFlight& f);
     bool detectStaleHtml(const QByteArray& firstChunk, const QString& contentType) const;
     bool pickTargetFilename(InFlight& f);
+    QString availablePrivatePath(const QString& name) const;
 
     bool isActive(const QString& md5) const;
 
     // ── disk + index ──
     QString baseDir() const;                 // <appdata>/books
     void loadIndex();
-    void saveIndex() const;
+    bool saveIndex() const;
     void writeEntry(const InFlight& f);
 
     struct Entry {

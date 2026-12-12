@@ -1170,8 +1170,10 @@ void VinylBackendSession::naturalEnd(const PlaybackWorkToken &token) {
     if(!m_backend->adapter.validateWorkToken(token).ok)return;
     endPlayback("natural-eof");
     QScopedValueRollback<bool> continuation(m_naturalAdvancing,true);
-    if(m_repeat=="one"){playQueue(activeIndex());return;}
-    if(activeIndex()+1<m_backend->queue.size()||m_repeat=="all"){next(1);return;}
+    if(!activeRow().value("ephemeralTrailer").toBool()) {
+        if(m_repeat=="one"){playQueue(activeIndex());return;}
+        if(activeIndex()+1<m_backend->queue.size()||m_repeat=="all"){next(1);return;}
+    }
     m_backend->callbacks.ended(token);m_resume=m_duration;m_loaded=false;m_paused=true;m_state="ended";publishState();
 }
 void VinylBackendSession::setSkippedNotice(const QString &notice) {

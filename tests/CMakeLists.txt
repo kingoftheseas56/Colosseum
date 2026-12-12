@@ -5090,6 +5090,11 @@ set_tests_properties(colosseum.player1_runtime_recovery PROPERTIES
 
 find_program(COLOSSEUM_PLAYER_TEST_NODE NAMES node)
 if(COLOSSEUM_PLAYER_TEST_NODE)
+    add_test(NAME colosseum.theatre_selection_intent
+             COMMAND "${COLOSSEUM_PLAYER_TEST_NODE}"
+                     "${CMAKE_CURRENT_SOURCE_DIR}/theatre_selection_intent_test.mjs")
+    set_tests_properties(colosseum.theatre_selection_intent PROPERTIES
+        LABELS "unit;theatre;player" TIMEOUT 30)
     add_test(NAME colosseum.player_loader_failure
              COMMAND "${COLOSSEUM_PLAYER_TEST_NODE}"
                      "${CMAKE_CURRENT_SOURCE_DIR}/player_loader_failure_test.mjs")

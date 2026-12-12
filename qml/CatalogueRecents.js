@@ -2,9 +2,9 @@
 
 // Catalogue rails exclude local-file identities before applying their row cap.
 // This presentation filter depends only on Progress, never on a local-media UI.
-function recent(progress, kind, limit) {
+function recent(progress, kind, limit, includeDismissed) {
     if (!progress) return []
-    var all = progress.recent(kind || "", 0)
+    var all = progress.recent(kind || "", 0, includeDismissed === true)
     var n = Number(limit || 0)
     var cap = isFinite(n) && n > 0 ? Math.floor(n) : 0
     var out = []

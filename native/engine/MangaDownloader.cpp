@@ -697,6 +697,7 @@ QVariantList MangaDownloader::downloadedChapters() const
             {QStringLiteral("bytes"), e.bytes},
             {QStringLiteral("addedAt"), e.addedAt},
             {QStringLiteral("missing"), missing},
+            {QStringLiteral("dismissPath"), e.archive.isEmpty() ? e.dir : e.archive},
             // Legacy chapters keep their local first-page cover.
             {QStringLiteral("art"), !e.coverUrl.isEmpty() ? e.coverUrl : missing
                 ? QString() : pageUrl(e, e.files.first())}
@@ -760,6 +761,27 @@ QVariantList MangaDownloader::activeChapterJobs() const
 // ---------------------------------------------------------------------------
 // delete / cancel
 // ---------------------------------------------------------------------------
+QVariantMap MangaDownloader::dismissMissingChapter(const QString &chapterId, const QString &expectedPath, qint64 expectedAddedAt)
+{
+    auto it = m_index.find(chapterId);
+    if (it == m_index.end())
+        return DownloadFileOps::toMap({true, {}});
+    if (m_active.contains(chapterId))
+        return DownloadFileOps::toMap({false, tr("The chapter download is still finishing.")});
+    const QString &path = it->archive.isEmpty() ? it->dir : it->archive;
+    const QString firstPage = it->archive.isEmpty() && !it->files.value(0).isEmpty()
+        ? QDir(it->dir).filePath(it->files.first()) : QString();
+    const auto result = DownloadFileOps::checkMissingDismissal(path, expectedPath,
+        it->addedAt, expectedAddedAt, firstPage);
+    if (!result.success)
+        return DownloadFileOps::toMap(result);
+    m_index.erase(it);
+    m_thumbCache.remove(chapterId);
+    saveIndex();
+    emit removed(chapterId);
+    return DownloadFileOps::toMap(result);
+}
+
 QVariantMap MangaDownloader::deleteChapter(const QString& chapterId)
 {
     const auto it = m_index.constFind(chapterId);

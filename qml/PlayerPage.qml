@@ -1908,6 +1908,7 @@ Item {
     }
 
     function playTorrent(infoHash, fileIdx, title, posterUrl, subType, subId, streamCandidates, playbackContext) {
+        root.adjacentResolveGen += 1
         root.smartPickLoading = false
         root.homePlaybackActive = false
         if (root.homePlaybackKey) root.invalidateHomeServerRoute()
@@ -3158,6 +3159,7 @@ Item {
 
 
     function playUrl(url, title) {
+        root.adjacentResolveGen += 1
         root.homePlaybackActive = false
         if (root.homePlaybackKey) root.invalidateHomeServerRoute()
         root.explicitResumePosition = false
@@ -3255,6 +3257,7 @@ Item {
     }
 
     function playLocalFile(target) {
+        root.adjacentResolveGen += 1
         root.homePlaybackActive = false
         if (root.homePlaybackKey) root.invalidateHomeServerRoute()
         root.explicitResumePosition = false
@@ -3334,6 +3337,7 @@ Item {
     // grade like playLocalFile: subtitles + progress key off the video id, so the
     // landed copy resumes where this live watch leaves off.
     function playRemoteUrl(target) {
+        root.adjacentResolveGen += 1
         root.homePlaybackActive = false
         if (root.homePlaybackKey) root.invalidateHomeServerRoute()
         root.explicitResumePosition = false
@@ -3503,6 +3507,9 @@ Item {
     }
 
     function stop() {
+        root.adjacentResolveGen += 1
+        root.cancelUpNext()
+        streamWatchdog.stop()
         root.smartPickLoading = false
         root.homePlaybackActive = false
         root.streamDemandActive = false

@@ -107,6 +107,7 @@ public:
 
     // Delete the chapter archive or legacy page folder and its index entry.
     Q_INVOKABLE QVariantMap deleteChapter(const QString& chapterId);
+    QVariantMap dismissMissingChapter(const QString &chapterId, const QString &expectedPath, qint64 expectedAddedAt);
     Q_INVOKABLE QVariantMap removeIncompleteDownloads();
     // Cancel a queued or in-flight download (aborts replies, drops partials). Emits removed().
     Q_INVOKABLE void cancelDownload(const QString& chapterId);

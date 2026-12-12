@@ -12,13 +12,12 @@ FocusScope {
     property string kind: "bug"
     property url backdropUrl
     property var availableUniverses: []
-    property var service: typeof FeedbackRequests !== "undefined" ? FeedbackRequests : null
-    property var drafts: ({})
+    required property FeedbackDraftStore draftStore
+    readonly property var service: draftStore.service
     property bool touchInput: Qt.platform.os === "android"
     property var inputMethod: Qt.inputMethod
     property var keyboardPlatform: typeof PlatformRuntime !== "undefined" ? PlatformRuntime : null
     signal closeRequested()
-    signal draftChanged()
 
     Theme { id: theme }
 
@@ -66,6 +65,7 @@ FocusScope {
     property bool manualName: false
     property var articles: []
     property string statusText: ""
+    property string searchedQuery: ""
     property bool searching: false
     property bool sending: false
     property bool sent: false
@@ -79,7 +79,9 @@ FocusScope {
     readonly property var suggestions: articles.filter(function(article) {
         return !root.alreadyAvailable(article.title)
     })
-    readonly property bool canSend: !!service && !sending && !sent && query.length > 0
+    readonly property bool hasDraft: Object.values(values).some(text => text.length > 0)
+    readonly property bool canSend: !!service && !!draftStore.profileId && !draftStore.busy
+        && !sending && !sent && query.length > 0
         && (universe
             ? (selectedArticle && !alreadyAvailable(selectedArticle.title)) || (manualName && !alreadyAvailable(query))
             : (values.message || "").trim().length >= 20)
@@ -93,12 +95,13 @@ FocusScope {
     }
 
     function saveDraft() {
-        drafts[kind] = {values: values, article: selectedArticle, manualName: manualName, reference: reference}
-        draftChanged()
+        draftStore.writeDraft(kind, hasDraft
+            ? {values: values, article: selectedArticle, manualName: manualName, reference: reference}
+            : null)
     }
 
     function restoreDraft() {
-        const draft = drafts[kind]
+        const draft = draftStore.readDraft(kind)
         values = draft ? draft.values : ({})
         selectedArticle = draft ? draft.article : null
         manualName = draft ? draft.manualName : false
@@ -109,6 +112,12 @@ FocusScope {
         statusText = ""
         scheduleSearch()
         Qt.callLater(root.focusInitialControl)
+    }
+
+    function discardDraft() {
+        draftStore.writeDraft(kind, null)
+        restoreDraft()
+        closeRequested()
     }
 
     function focusInitialControl() {
@@ -124,6 +133,7 @@ FocusScope {
 
     function scheduleSearch() {
         wikiSearch.stop()
+        searchedQuery = ""
         searching = universe && !!service && query.length >= 2
         if (searching)
             wikiSearch.start()
@@ -180,15 +190,15 @@ FocusScope {
             : Object.assign({}, values, {title: query, message: values.message.trim(), email: email})
         if (universe && selectedArticle)
             payload.wikipedia_page_id = selectedArticle.pageid
-        if (!reference && typeof service.newReference === "function") {
+        if (!reference) {
             reference = service.newReference()
             saveDraft()
         }
-        if (reference)
-            payload.reference = reference
+        payload.reference = reference
         statusText = ""
         sending = true
-        service.submit(kind, payload)
+        if (!draftStore.submit(kind, payload))
+            sending = false
     }
 
     onKindChanged: if (ready) restoreDraft()
@@ -221,26 +231,37 @@ FocusScope {
     Timer {
         id: wikiSearch
         interval: 300
-        onTriggered: if (root.service) root.service.searchUniverses(root.query)
+        onTriggered: {
+            if (root.service) {
+                root.searchedQuery = root.query
+                root.service.searchUniverses(root.searchedQuery)
+            }
+        }
     }
 
     Connections {
         target: root.service
         function onUniverseResults(query, rows) {
-            if (!root.universe || query !== root.query)
+            if (!root.universe || query !== root.searchedQuery)
                 return
             root.searching = false
             root.articles = rows || []
         }
-        function onSubmissionFinished(ok, message) {
-            if (!root.sending)
+    }
+
+    Connections {
+        target: root.draftStore
+        function onProfileIdChanged() {
+            if (root.ready)
+                root.restoreDraft()
+        }
+        function onSubmissionFinished(profileId, kind, reference, ok, message) {
+            if (profileId !== root.draftStore.profileId || kind !== root.kind || reference !== root.reference)
                 return
             root.sending = false
             root.sent = ok
             root.statusText = message || (ok ? qsTr("Thank you. Your request was sent.") : qsTr("Could not send your request."))
             if (ok) {
-                delete root.drafts[root.kind]
-                root.draftChanged()
                 closeButton.forceActiveFocus()
                 if (root.keyboardVisible)
                     root.inputMethod.hide()
@@ -316,7 +337,7 @@ FocusScope {
                     Layout.preferredHeight: root.keyboardVisible ? 26 : 40
                     Layout.preferredWidth: root.keyboardVisible ? implicitWidth : 40
                     text: root.keyboardVisible ? qsTr("Close") : "×"
-                    Accessible.name: qsTr("Close")
+                    Accessible.name: root.hasDraft && !root.sent ? qsTr("Close and keep draft") : qsTr("Close")
                     enabled: !root.sending
                     onClicked: root.closeRequested()
                     background: Rectangle {
@@ -556,7 +577,7 @@ FocusScope {
                 Label {
                     Layout.fillWidth: true
                     visible: !root.keyboardVisible
-                    text: root.touchInput ? "" : qsTr("Draft saved on this device.")
+                    text: root.hasDraft && !root.touchInput ? qsTr("Draft saved on this device.") : ""
                     color: "#aeb2bc"
                     font.family: theme.ui
                     font.pixelSize: 11
@@ -565,9 +586,17 @@ FocusScope {
                     objectName: "requestFormCancel"
                     visible: !root.touchInput
                     Layout.preferredHeight: 44
-                    text: qsTr("Cancel")
+                    text: root.hasDraft ? qsTr("Keep draft") : qsTr("Close")
                     enabled: !root.sending
                     onClicked: root.closeRequested()
+                }
+                FormButton {
+                    objectName: "requestFormDiscard"
+                    visible: root.hasDraft
+                    Layout.preferredHeight: root.keyboardVisible ? 28 : root.touchInput ? 36 : 44
+                    text: root.touchInput ? qsTr("Discard") : qsTr("Discard draft")
+                    enabled: !root.sending
+                    onClicked: root.discardDraft()
                 }
                 FormButton {
                     objectName: "requestFormSend"

@@ -69,14 +69,14 @@ Assert-Contains $api "resumeTarget" "buildRows must carry the resumeTarget field
 Assert-Contains $api "resumeLane" "buildRows must carry the resumeLane field"
 Assert-Contains $api "normalizedTitle" "buildRows reuses the module's normalizedTitle helper for the legacy fallback"
 Assert-Contains $tab "typeof Progress" "page must typeof-guard Progress so it constructs offscreen"
-Assert-Contains $tab "Progress.recent(`"manga`", 0)" "page must feed the manga Progress list into buildRows"
+Assert-Contains $tab "Progress.recent(`"manga`", 0, true)" "page must feed the manga Progress list into buildRows"
 Assert-Contains $tab "signal resumeRequested(var record)" "page must expose a resumeRequested signal for started rows"
 Assert-Contains $tab "handleCardTap" "page must route card taps through handleCardTap (started->resume, else details)"
 
 # --- TB-003: the volume lane + comic lane feeds, and the multi-lane matcher picks the
 #     most-recent lane when a manga series holds both chapter and volume progress ---
-Assert-Contains $tab "Progress.recent(`"tankoban`", 0)" "page must feed the volume-lane Progress list into buildRows"
-Assert-Contains $tab "Progress.recent(`"comic`", 0)" "page must feed the comic-lane Progress list into buildRows"
+Assert-Contains $tab "Progress.recent(`"tankoban`", 0, true)" "page must feed the volume-lane Progress list into buildRows"
+Assert-Contains $tab "Progress.recent(`"comic`", 0, true)" "page must feed the comic-lane Progress list into buildRows"
 Assert-Contains $api "_matchProgressOfKind" "buildRows must use the kind-filtered matcher for all three lanes"
 Assert-Contains $api '"tankoban"' "buildRows must recognize the tankoban (volume) lane"
 Assert-Contains $api '"comic"' "buildRows must recognize the comic lane"

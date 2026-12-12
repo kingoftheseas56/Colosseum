@@ -135,6 +135,80 @@ struct OwnedRoot {
     }
 };
 
+bool missingVideoDismissal(const QString &name) {
+    OwnedRoot owned(name);
+    const QString originalId = QStringLiteral("returned-original");
+    const QString replacementId = QStringLiteral("returned-replacement");
+    const QString missingId = QStringLiteral("still-missing");
+    constexpr qint64 addedAt = 650;
+    const auto fixturePath = [&](const QString &id) { return owned.root + '/' + id + ".mp4"; };
+    QVariantMap index;
+    for (const QString &id : {originalId, replacementId, missingId}) {
+        owned.files << fixturePath(id);
+        index.insert(id, QVariantMap{{"kind", "movie"}, {"path", fixturePath(id)}, {"addedAt", addedAt}});
+    }
+    if (!require(QDir().mkpath(owned.root + "/videos"), "create disposable video index directory"))
+        return false;
+    QFile ledger(owned.root + "/videos/index.json");
+    const auto ledgerBytes = QJsonDocument::fromVariant(index).toJson(QJsonDocument::Compact);
+    if (!require(ledger.open(QIODevice::WriteOnly) && ledger.write(ledgerBytes) == ledgerBytes.size(),
+                 "seed three indexed video fixtures"))
+        return false;
+    ledger.close();
+
+    {
+        DownloadStore store;
+        const auto row = [&](const QString &id) {
+            for (const auto &value : store.downloadedVideos()) {
+                const auto candidate = value.toMap();
+                if (candidate.value("id") == id)
+                    return candidate;
+            }
+            return QVariantMap{};
+        };
+        const auto original = row(originalId);
+        const auto replacement = row(replacementId);
+        const auto missing = row(missingId);
+        if (!require(original.value("missing").toBool() && replacement.value("missing").toBool()
+            && missing.value("missing").toBool(), "capture missing entries before the files return"))
+            return false;
+
+        for (const auto &confirmedRow : {original, replacement}) {
+            const QString id = confirmedRow.value("id").toString();
+            const QString path = confirmedRow.value("path").toString();
+            const QByteArray fixture = id == originalId ? "original media bytes" : "unrelated replacement bytes";
+            QFile file(path);
+            if (!require(file.open(QIODevice::WriteOnly) && file.write(fixture) == fixture.size(),
+                         "restore bytes before confirming the stale dismissal"))
+                return false;
+            file.close();
+            const auto refused = store.dismissMissingVideo(id, path, confirmedRow.value("addedAt").toLongLong());
+            if (!require(!refused.value("success").toBool() && !row(id).isEmpty()
+                && !row(id).value("missing").toBool() && file.open(QIODevice::ReadOnly)
+                && file.readAll() == fixture, "a returned copy stays indexed with exactly its original bytes"))
+                return false;
+        }
+
+        if (!require(!store.dismissMissingVideo(missingId, fixturePath(missingId), addedAt + 1)
+                .value("success").toBool() && !row(missingId).isEmpty(),
+            "a stale confirmation with a changed entry identity must leave the index intact"))
+            return false;
+        if (!require(store.dismissMissingVideo(missingId, fixturePath(missingId), addedAt)
+                .value("success").toBool() && row(missingId).isEmpty(),
+            "a still-missing payload can have its entry dismissed"))
+            return false;
+        if (!require(store.removeVideo(originalId).value("success").toBool()
+            && !QFileInfo::exists(fixturePath(originalId)) && QFileInfo::exists(fixturePath(replacementId)),
+            "explicit delete removes only the selected file"))
+            return false;
+    }
+
+    DownloadStore restarted;
+    const auto remaining = restarted.downloadedVideos();
+    return require(remaining.size() == 1 && remaining.first().toMap().value("id") == replacementId,
+                   "restart retains the returned entry and no dismissed or deleted entry");
+}
+
 bool completionRestart(const QString &name, ByteServer &server) {
     OwnedRoot owned(name);
     const auto original = album(videoA);
@@ -315,6 +389,49 @@ bool outsidePath(const QString &name, ByteServer &server) {
     store.cancelJob(id);
     return require(accepted, "outside-path fixture must otherwise be a valid music request");
 }
+
+bool pairedRecordingRestart(const QString &name, ByteServer &server) {
+    OwnedRoot owned(name);
+    auto original = album(videoA);
+    auto track = original.value("tracks").toList().first().toMap();
+    track["audioVideoId"] = videoB;
+    original["tracks"] = QVariantList{track};
+    const auto legacyId = "music-" + QString::fromLatin1(QCryptographicHash::hash(
+        scopeA.toUtf8() + QByteArray(1, '\0') + videoA.toUtf8(), QCryptographicHash::Sha256).toHex());
+    {
+        DownloadStore store;
+        store.setMusicProfileScope(scopeA);
+        owned.remember(store, scopeA, videoA);
+        owned.remember(store, scopeA, videoB);
+        store.enqueue({{"id", legacyId}, {"kind", "music"}, {"profileScope", scopeA},
+            {"music", QVariantMap{{"album", original}, {"trackIndex", 0}, {"videoId", videoA}}}});
+        store.feedMusicSource(legacyId, server.resource(videoA));
+        if (!require(until([&] { return !store.musicResource(scopeA, videoA).isEmpty(); })
+            && store.musicResource(scopeA, videoB).isEmpty(),
+            "legacy video file must not masquerade as the paired album audio")) return false;
+        const auto id = store.enqueueMusic(original, 0, scopeA);
+        const auto target = store.musicRequest(id).value("music").toMap();
+        if (!require(!id.isEmpty() && id != legacyId && target.value("videoId") == videoB
+            && QJsonDocument::fromVariant(target.value("album")) == QJsonDocument::fromVariant(original)
+            && store.musicJobState(scopeA, videoA).isEmpty() && store.musicJobState(scopeA, videoB) == "resolving",
+            "paired music must resolve and track job state by audio ID with intact catalogue metadata")) return false;
+        store.feedMusicSource(id, server.resource(videoA));
+        if (!require(store.musicJobState(scopeA, videoB) == "failed" && store.musicResource(scopeA, videoB).isEmpty(),
+            "the wrong recording must fail instead of replacing the album audio")) return false;
+        if (!require(store.enqueueMusic(original, 0, scopeA) == id, "retry must retain the audio identity")) return false;
+        store.feedMusicSource(id, server.resource(videoB));
+        if (!require(until([&] { return store.downloadedMusic(scopeA).size() == 2; }),
+            "paired recording transfer did not complete beside the legacy video")) return false;
+    }
+    DownloadStore restarted;
+    restarted.setMusicProfileScope(scopeA);
+    const QUrl legacy(restarted.musicResource(scopeA, videoA).value("url").toString());
+    const QUrl audio(restarted.musicResource(scopeA, videoB).value("url").toString());
+    return require(legacy.isLocalFile() && audio.isLocalFile()
+        && QFileInfo(legacy.toLocalFile()).completeBaseName() == videoA
+        && QFileInfo(audio.toLocalFile()).completeBaseName() == videoB,
+        "restart must reopen both saved recordings by their own IDs");
+}
 }
 
 int main(int argc, char **argv) {
@@ -322,12 +439,14 @@ int main(int argc, char **argv) {
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication::setOrganizationName(QStringLiteral("ColosseumAudit"));
     const QString base = "VinylMusicDownload-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (!missingVideoDismissal(base + "-missing-video")) return 1;
     ByteServer server;
     if (!require(server.listen(), "loopback fixture listener unavailable")) return 1;
     if (!completionRestart(base + "-restart", server) || !profileFence(base + "-profiles", server)) return 1;
     for (int variant = 0; variant < 3; ++variant)
         if (!rejectedResource(base + "-reject-" + QString::number(variant), server, variant)) return 1;
     if (!outsidePath(base + "-outside", server) || !admissionAndRetry(base + "-admission")) return 1;
-    std::printf("PASS: music transfer/restart, profile fences, admission, job controls, deletion, and contained output.\n");
+    if (!pairedRecordingRestart(base + "-paired", server)) return 1;
+    std::printf("PASS: music transfer/restart, paired recording identity, profile fences, admission, job controls, deletion, contained output, and safe missing-video dismissal.\n");
     return 0;
 }

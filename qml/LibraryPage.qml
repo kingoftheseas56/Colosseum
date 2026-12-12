@@ -96,7 +96,7 @@ Item {
     function computeRows(cr, pr, isActive) {
         if (!isActive || typeof Collection === "undefined" || typeof Progress === "undefined") return []
         var entries = Collection.items("theatre")
-        var plist = Progress.recent("video", 0)
+        var plist = Progress.recent("video", 0, true)
         return Api.buildRows(entries, plist,
             function (id) {
                 return ({ mark: Progress.watchedMark(id),
@@ -751,7 +751,7 @@ Item {
             }
             Rectangle { width: parent.width - 16; x: 8; height: 1; color: theme.edge }
             MenuItem {
-                actionId: "dismiss"; file: "rotate-ccw"; label: "Dismiss progress"
+                actionId: "dismiss"; file: "rotate-ccw"; label: qsTr("Clear progress")
                 visible: root.menuRow && root.menuRow.progress > 0
                 height: visible ? 38 : 0
                 onPicked: root.triggerMenuAction("dismiss")

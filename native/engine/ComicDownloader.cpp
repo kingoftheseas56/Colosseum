@@ -600,7 +600,7 @@ void ComicDownloader::migrateLegacyComicsInPlace()
     if (changed) saveIndex();
 }
 
-void ComicDownloader::saveIndex() const
+bool ComicDownloader::saveIndex() const
 {
     QDir().mkpath(baseDir());
     QJsonObject root;
@@ -631,10 +631,11 @@ void ComicDownloader::saveIndex() const
     // Atomic write (mirrors MangaDownloader.cpp) so a crash or a failed commit
     // (e.g. the destination locked) never corrupts the previously-saved file.
     QSaveFile f(baseDir() + QStringLiteral("/index.json"));
-    if (!f.open(QIODevice::WriteOnly)) return;
-    f.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
-    if (!f.commit())
-        qWarning() << "[comics] saveIndex commit failed -- previous index.json left intact";
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
+    const bool saved = f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit();
+    if (!saved)
+        qWarning() << "[comics] saveIndex failed -- previous index.json left intact";
+    return saved;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1232,6 +1233,29 @@ QVariantMap ComicDownloader::removeIncompleteDownloads()
     const auto result = DownloadFileOps::removeTree(baseDir());
     if (result.success)
         m_packs.clear();
+    return DownloadFileOps::toMap(result);
+}
+
+QVariantMap ComicDownloader::dismissMissingIssue(const QString &issueId, const QString &expectedPath, qint64 expectedAddedAt)
+{
+    const QString id = issueId.trimmed();
+    auto it = m_index.find(id);
+    if (it == m_index.end())
+        return DownloadFileOps::toMap({true, {}});
+    const QString &path = it->usesArchive() ? it->archive : it->dir;
+    const QString firstPage = !it->usesArchive() && !it->files.value(0).isEmpty()
+        ? QDir(it->dir).filePath(it->files.first()) : QString();
+    const auto result = DownloadFileOps::checkMissingDismissal(path, expectedPath,
+        it->addedAt, expectedAddedAt, firstPage);
+    if (!result.success)
+        return DownloadFileOps::toMap(result);
+    const Entry previous = it.value();
+    m_index.erase(it);
+    if (!saveIndex()) {
+        m_index.insert(id, previous);
+        return DownloadFileOps::toMap({false, tr("The Downloads entry could not be saved.")});
+    }
+    emit removed(id);
     return DownloadFileOps::toMap(result);
 }
 
@@ -2957,6 +2981,7 @@ QVariantMap ComicDownloader::downloadedIssueRow(const QString& id, const Entry& 
         {QStringLiteral("addedAt"), e.addedAt},
         {QStringLiteral("missing"), missing},
         {QStringLiteral("art"), art},
+        {QStringLiteral("dismissPath"), e.usesArchive() ? e.archive : e.dir},
         // Pack-demux fields (Slice 1): absent/empty on every ordinary issue;
         // a demuxed volume carries its parsed role ("main"/"extra") and the
         // deterministic order the shelf/reader consume. Existing QML that

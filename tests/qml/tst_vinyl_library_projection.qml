@@ -141,6 +141,22 @@ TestCase {
         compare(item.artist,"Download artist");compare(JSON.stringify(input),before);
         verify(item.id!==b.id); // Queue job identity never replaces the original track.
     }
+    function test_pairedDownloadUsesAudioIdentityAndPreservesCatalogueReference() {
+        const audio = downloaded(0,200);
+        const track = audio.music.album.tracks[0];
+        track.audioVideoId = "AUDIO000000";
+        const legacy = JSON.parse(JSON.stringify(audio));
+        legacy.addedAt = 50;
+        audio.music.videoId = track.audioVideoId;
+        const other = downloaded(1,100);
+        other.music.album.tracks[0].title = track.title;
+        const cards = Projection.downloadCards([legacy,other,audio]);
+        compare(cards.map(card => card.trackId), [track.id,other.music.album.tracks[0].id]);
+        compare(cards[0].videoId, track.videoId);
+        compare(cards[0].libraryItem.album.tracks[0].audioVideoId, audio.music.videoId);
+        track.id = "ytm:video:" + track.videoId;
+        compare(Projection.downloadRecordingId(track), track.videoId);
+    }
     function test_downloadsRejectVideoMissingUnavailableAndMismatchedRecords() {
         var good=downloaded(0,100), invalid=[];
         function changed(change) {var entry=JSON.parse(JSON.stringify(good));change(entry);invalid.push(entry);}

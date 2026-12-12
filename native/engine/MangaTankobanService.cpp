@@ -814,6 +814,19 @@ void MangaTankobanService::cancel(QString volumeId)
     emit removed(volumeId);
 }
 
+QVariantMap MangaTankobanService::dismissMissingVolume(const QString &volumeId, const QString &expectedPath, qint64 expectedAddedAt)
+{
+    if (!m_recoveryReady || m_acq.contains(volumeId))
+        return DownloadFileOps::toMap({false, tr("The volume download is still being prepared.")});
+    const auto result = m_index->dismissMissingVolume(volumeId, expectedPath, expectedAddedAt);
+    if (result.value(QStringLiteral("success")).toBool()) {
+        emit removed(volumeId);
+        if (m_volumes.contains(volumeId))
+            emit volumesChanged(m_volumes.value(volumeId).seriesId);
+    }
+    return result;
+}
+
 QVariantMap MangaTankobanService::remove(QString volumeId)
 {
     if (DownloadMediaPaths::moving())

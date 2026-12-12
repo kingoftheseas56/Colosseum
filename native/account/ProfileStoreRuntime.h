@@ -25,6 +25,7 @@ class AudioPairingStore;
 
 class ProfileStoreRuntime final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString activeProfileId READ activeProfileId NOTIFY storesChanged)
 
 public:
     explicit ProfileStoreRuntime(
@@ -38,6 +39,7 @@ public:
     ~ProfileStoreRuntime() override;
 
     const ProfilePaths &activeProfile() const;
+    QString activeProfileId() const;
     const LegacyPersonalStateStorage &legacyStorage() const;
 
     CollectionStore *collectionStore() const;

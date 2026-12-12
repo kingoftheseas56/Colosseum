@@ -633,7 +633,8 @@ private slots:
         QCOMPARE(done.last()[2].toMap().value("trackId").toString(),localTrack);
         QCOMPARE(QUrl(done.last()[2].toMap().value("url").toString()).toLocalFile(),path);
         QCOMPARE(helper.size(),0);
-        const int download=source.request("download","resolve","remote-download-track",{{"source","youtube"}});
+        const int download=source.request("download","resolve","remote-download-track",
+            {{"source","youtube"},{"downloadVideoId","abcdefghijk"}});
         QVERIFY(download>0);QTRY_COMPARE_WITH_TIMEOUT(done.size(),2,10000);
         QVERIFY2(done.last()[3].toString().isEmpty(),qPrintable(done.last()[3].toString()));
         QCOMPARE(done.last()[0].toString(),QString("download"));QCOMPARE(done.last()[1].toInt(),download);
@@ -905,6 +906,51 @@ private slots:
         QCOMPARE(helper.size(),1);QCOMPARE(helper.first()[0].toString(),QString("play"));
         QCOMPARE(torrent.serial,0);
     }
+    void pairedDownloadsResolveOfflineByAlbumRecording(){
+        QTemporaryDir dir;
+        VaultIdentity identity(dir.filePath("identity.json"));
+        VinylLocalSource local(&identity);
+        VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT),nullptr,128LL*1024*1024,{},dir.filePath("cache"));
+        VinylCatalogueSource source(&local,&provider,nullptr);
+        QSignalSpy done(&source,&VinylCatalogueSource::completed), helper(&provider,&VinylProvider::completed);
+        const QString video="musicVideo1", audio="audioTrack1", alternate="audioTrack2", id="paired-song";
+        QVariantMap track{{"id",id},{"videoId",video},{"audioVideoId",audio},{"musicVideoId",video},{"title","Same title"}};
+        source.registerRemoteAlbum({{"id","album-1"},{"browseId","MPRE_first"},
+            {"origin","youtube-music"},{"tracks",QVariantList{track}}});
+        track["audioVideoId"]=alternate;
+        source.registerRemoteAlbum({{"id","album-2"},{"browseId","MPRE_second"},
+            {"origin","youtube-music"},{"tracks",QVariantList{track}}});
+        track["id"]="ytm:video:"+video;
+        source.registerRemoteAlbum({{"id","video-album"},{"browseId","MPRE_video"},
+            {"origin","youtube-music"},{"tracks",QVariantList{track}}});
+        QStringList lookedUp;
+        source.setDownloadedMusicResolver([&](const QString &recording) -> QVariantMap {
+            lookedUp.append(recording);
+            if(recording!=video&&recording!=audio&&recording!=alternate)return {};
+            return {{"url",QUrl::fromLocalFile(dir.filePath(recording+".m4a")).toString()},
+                {"videoId",recording},{"qualityLabel","Downloaded"}};
+        });
+        const auto prior=qgetenv("COLOSSEUM_VINYL_PYTHON");
+        const auto restore=qScopeGuard([prior]{qputenv("COLOSSEUM_VINYL_PYTHON",prior);});
+        qputenv("COLOSSEUM_VINYL_PYTHON","missing-offline-runtime.exe");
+        const auto verifyLocal = [&](const QString &browseId,const QString &trackId,const QString &recording) {
+            QVERIFY(source.request("play","resolve",trackId,{{"browseId",browseId}})>0);
+            QTRY_VERIFY(!done.isEmpty());
+            const auto reply=done.takeFirst();
+            QVERIFY(reply[3].toString().isEmpty());
+            const auto resource=reply[2].toMap();
+            QCOMPARE(resource.value("trackId").toString(),trackId);
+            QCOMPARE(resource.value("videoId").toString(),recording);
+            QCOMPARE(resource.value("provider").toString(),QString("local"));
+            QCOMPARE(QUrl(resource.value("url").toString()).toLocalFile(),dir.filePath(recording+".m4a"));
+        };
+        verifyLocal("MPRE_first",id,audio);
+        verifyLocal("MPRE_second",id,alternate);
+        verifyLocal("MPRE_video","ytm:video:"+video,video);
+        QCOMPARE(lookedUp,(QStringList{audio,alternate,video}));
+        QCOMPARE(helper.size(),0);
+    }
+
     void playbackKeepsTheAlbumRecordingAndOfficialVideoSeparate(){
         QTemporaryDir dir;VaultIdentity identity(dir.filePath("identity.json"));VinylLocalSource local(&identity);
         VinylProvider provider(QStringLiteral(VINYL_FAKE_TRANSPORT));VinylCatalogueSource source(&local,&provider,nullptr);
@@ -925,6 +971,14 @@ private slots:
             QCOMPARE(reply[1].toInt(),request);
             QCOMPARE(reply[2].toMap().value("trackId").toString(),id);
             QCOMPARE(reply[2].toMap().value("videoId").toString(),audio);
+        }
+        for (const auto &recording : {audio, video}) {
+            QVERIFY(source.request("download","resolve",id,{{"source","youtube"},{"downloadVideoId",recording}})>0);
+            QTRY_VERIFY_WITH_TIMEOUT(!done.isEmpty(),10000);
+            const auto reply=done.takeFirst();
+            QVERIFY2(reply[3].toString().isEmpty(),qPrintable(reply[3].toString()));
+            QCOMPARE(reply[2].toMap().value("trackId").toString(),id);
+            QCOMPARE(reply[2].toMap().value("videoId").toString(),recording);
         }
         QVERIFY(source.request("video-match","relatedVideo",id,options)>0);
         QTRY_VERIFY_WITH_TIMEOUT(!done.isEmpty(),10000);

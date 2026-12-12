@@ -112,6 +112,7 @@ public:
     // Delete the CBZ, recovery sidecar, and ledger row. Legacy loose directories
     // remain supported only so pre-migration data can be retired safely.
     Q_INVOKABLE bool remove(const QString& volumeId);
+    QVariantMap dismissMissingVolume(const QString &volumeId, const QString &expectedPath, qint64 expectedAddedAt);
 
     // Re-read the ledger from disk (proves atomic persistence across a restart).
     void reload();

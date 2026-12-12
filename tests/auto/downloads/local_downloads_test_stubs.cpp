@@ -31,6 +31,7 @@ QVariantMap MangaDownloader::liveStatus(QString) const { return {}; }
 void MangaDownloader::cancelDownload(const QString&) {}
 bool MangaDownloader::isDownloaded(const QString&) const { return false; }
 QVariantMap MangaDownloader::deleteChapter(const QString&) { return {}; }
+QVariantMap MangaDownloader::dismissMissingChapter(const QString&, const QString&, qint64) { return {}; }
 QVariantMap MangaDownloader::removeIncompleteDownloads() { return {{QStringLiteral("success"), true}}; }
 void MangaDownloader::fetchThumb(const QString&, const QString&) {}
 void MangaDownloader::indexSelfTest() {}
@@ -43,6 +44,7 @@ QVariantList BookDownloader::downloadedBooks() const { return {}; }
 QVariantList BookDownloader::activeBookJobs() const { return {}; }
 void BookDownloader::cancelDownload(const QString&) {}
 QVariantMap BookDownloader::deleteBook(const QString&) { return {}; }
+QVariantMap BookDownloader::dismissMissingBook(const QString&, const QString&, qint64) { return {}; }
 QVariantMap BookDownloader::removeIncompleteDownloads() { return {{QStringLiteral("success"), true}}; }
 
 void ComicDownloader::downloadIssue(const QString&, const QString&, const QString&,
@@ -71,6 +73,7 @@ QVariantList ComicDownloader::downloadedIssues() const { return {}; }
 QVariantList ComicDownloader::activeIssueJobs() const { return {}; }
 void ComicDownloader::cancelDownload(const QString&) {}
 QVariantMap ComicDownloader::deleteIssue(const QString&) { return {}; }
+QVariantMap ComicDownloader::dismissMissingIssue(const QString&, const QString&, qint64) { return {}; }
 QVariantMap ComicDownloader::removeIncompleteDownloads() { return {{QStringLiteral("success"), true}}; }
 QVariantMap ComicDownloader::packVolumes(const QString&) const { return {}; }
 void ComicDownloader::selfTest(const QString&) {}
@@ -100,6 +103,7 @@ void DownloadStore::pauseJob(const QString&) {}
 void DownloadStore::resumeJob(const QString&) {}
 void DownloadStore::cancelJob(const QString&) {}
 QVariantMap DownloadStore::removeVideo(const QString&) { return {}; }
+QVariantMap DownloadStore::dismissMissingVideo(const QString&, const QString&, qint64) { return {}; }
 void DownloadStore::selfTest(const QString&) {}
 
 void MangaTankobanService::prepareSeries(QVariantMap, QVariantList, QVariantList) {}
@@ -117,4 +121,5 @@ QVariantList MangaTankobanService::downloadedVolumes() const { return {}; }
 QVariantList MangaTankobanService::activeVolumeJobs() const { return {}; }
 void MangaTankobanService::cancel(QString) {}
 QVariantMap MangaTankobanService::remove(QString) { return {}; }
+QVariantMap MangaTankobanService::dismissMissingVolume(const QString&, const QString&, qint64) { return {}; }
 void MangaTankobanService::runDownloadSelfTest(const QString&) {}
