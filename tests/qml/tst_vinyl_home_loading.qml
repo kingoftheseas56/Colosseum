@@ -41,6 +41,7 @@ TestCase {
             property bool tasteGateLocked:false
             property bool pickerAnswered:true
             property string onboardingState:"answered"
+            property int savedArtistCount:5
             property string pickerQuery:""
             property var pickerDraft:[]
             property var savedPicks:[]
@@ -97,6 +98,33 @@ TestCase {
         verify(view!==null); verify(waitForRendering(view));
     }
     function cleanupTestCase(){view.destroy();gateData.destroy();wait(0);}
+    function test_03_unansweredHomeShowsPublicCardsWithoutTastePrompt() {
+        const artist={id:"chart-artist",kind:"artists",title:"Top artist",cover:""};
+        const album={id:"chart-album",kind:"albums",title:"New release",cover:""};
+        const cold=dataFactory.createObject(test, {savedArtistCount:0,pickerAnswered:false,
+            onboardingState:"unanswered",picks:[],crateItems:[album,artist],spinArtists:[artist]});
+        const shell=createTemporaryObject(shellFactory,test,{worldData:cold,runtimeReady:true,hostReady:true});
+        try {
+            verify(shell);
+            const crate=findChild(shell,"vinylCrate"), spin=findChild(shell,"vinylSpin");
+            tryCompare(crate,"count",2);
+            verify(crate.visible);
+            compare(findChild(crate,"vinylCrateTasteSetup"),null);
+            verify(!findChild(shell,"vinylTastePicker").visible);
+            function hasPicksPrompt(item) {
+                return item.text === "Your picks will grow as you listen."
+                    || Array.from(item.children || []).some(hasPicksPrompt);
+            }
+            verify(!hasPicksPrompt(findChild(shell,"vinylHome")));
+            cold.v1HomeRows=[{key:"v1:new-from-your-artists",homeKey:"new-from-your-artists",
+                title:"New releases",items:[album]}];
+            spin.view="artists";
+            tryCompare(spin,"visible",true);
+            tryVerify(function(){return spin.items.length===1 && spin.items[0].id===artist.id;});
+            const shelf=findChild(shell,"vinylHomeRow_new-from-your-artists");
+            tryCompare(shelf,"visible",true);
+        } finally { if(shell) shell.destroy(); cold.destroy(); }
+    }
     function test_00_homeLoadingFollowsPendingWork() {
         var loading=findChild(view,"vinylHomeLoading"),bar=findChild(view,"vinylHomeLoadingBar");
         verify(loading!==null); verify(bar!==null); verify(!loading.visible);

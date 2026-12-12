@@ -26,7 +26,8 @@ public:
     BookTorrentDownloader(TorrentEngine* engine, QObject* parent = nullptr);
     ~BookTorrentDownloader() override;
 
-    Q_INVOKABLE void download(const QString& infoHash, const QString& title, const QString& author);
+    Q_INVOKABLE void download(const QString& infoHash, const QString& title, const QString& author,
+                              const QString& coverUrl = {});
     Q_INVOKABLE QString localFile(const QString& infoHash) const;   // path or ""
     Q_INVOKABLE bool    isDownloaded(const QString& infoHash) const;
     Q_INVOKABLE QVariantMap statusOf(const QString& infoHash) const; // {state,received,total}
@@ -51,7 +52,7 @@ signals:
 
 private:
     struct Job {
-        QString infoHash, title, author;
+        QString infoHash, title, author, coverUrl;
         int     pickedIdx = -1;
         QString fileName;              // torrent-relative path from metadata (forward-slashed)
         QString settlementToken;
@@ -65,7 +66,7 @@ private:
 
     struct DeferredDownload {
         QString title;
-        QString author;
+        QString author, coverUrl;
     };
 
     // engine handlers (TorrentEngine's addMagnet -> metadataReady -> progress/finished/error)
@@ -86,7 +87,7 @@ private:
     void loadIndex();
     bool saveIndex() const;
 
-    struct Entry { QString path, title, author; qint64 bytes = 0, addedAt = 0; };
+    struct Entry { QString path, title, author; qint64 bytes = 0, addedAt = 0; QString coverUrl; };
 
     TorrentEngine* m_engine = nullptr;
     QHash<QString, Job*> m_active;       // infoHash(lowercased) -> job

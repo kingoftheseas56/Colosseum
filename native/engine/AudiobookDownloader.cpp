@@ -209,6 +209,7 @@ void AudiobookDownloader::loadIndex()
         e.dir = DownloadMediaPaths::resolved(o.value(QStringLiteral("dir")).toString());
         e.title = o.value(QStringLiteral("title")).toString();
         e.author = o.value(QStringLiteral("author")).toString();
+        e.coverUrl = o.value(QStringLiteral("coverUrl")).toString();
         if (!e.bundle) e.workId = o.value(QStringLiteral("workId")).toString();
         e.audiosiloRecordingId = o.value(QStringLiteral("audiosiloRecordingId")).toString();
         e.format = o.value(QStringLiteral("format")).toString();
@@ -243,6 +244,7 @@ bool AudiobookDownloader::saveIndex() const
         o[QStringLiteral("dir")] = e.dir;
         o[QStringLiteral("title")] = e.title;
         o[QStringLiteral("author")] = e.author;
+        if (!e.coverUrl.isEmpty()) o[QStringLiteral("coverUrl")] = e.coverUrl;
         if (!e.workId.isEmpty()) o[QStringLiteral("workId")] = e.workId;
         o[QStringLiteral("audiosiloRecordingId")] = e.audiosiloRecordingId;
         o[QStringLiteral("narrators")] = QJsonArray::fromStringList(e.narrators);
@@ -417,6 +419,7 @@ QVariantList AudiobookDownloader::activeDownloads() const
             {QStringLiteral("total"),static_cast<double>(j->totalBytes)}
         };
         if (!j->workId.isEmpty()) row.insert(QStringLiteral("workId"), j->workId);
+        if (!j->coverUrl.isEmpty()) row.insert(QStringLiteral("coverUrl"), j->coverUrl);
         if (!j->smartIntent.isEmpty()) row.insert(QStringLiteral("smartIntent"), j->smartIntent);
         return row;
     };
@@ -457,6 +460,7 @@ QVariantList AudiobookDownloader::downloadedAudiobooks() const
                 || (isLegacyLibriVox(e.sourceKind, e.recordingKey)
                     ? !allFilesPresent(e.files) : e.files.isEmpty() || !QFileInfo::exists(e.files.first()))}
         };
+        if (!e.coverUrl.isEmpty()) row.insert(QStringLiteral("coverUrl"), e.coverUrl);
         if (!e.workId.isEmpty()) row.insert(QStringLiteral("workId"), e.workId);
         out.append(row);
     }
@@ -649,6 +653,8 @@ bool AudiobookDownloader::beginDownload(const QVariantMap& request, bool legacyC
     job->title = title;
     job->author = author;
     job->workId = workId;
+    if (!workId.isEmpty() && m_coverLookup)
+        job->coverUrl = m_coverLookup(workId, request.value(QStringLiteral("audiosiloRecordingId")).toString());
     job->audiosiloRecordingId = asid;
     job->bundle = bundle;
     job->format = request.value(QStringLiteral("format")).toString();
@@ -936,6 +942,7 @@ void AudiobookDownloader::finalizeJob(Job* job)
     e.dir = job->nativeTorrent ? job->completedDir : job->downloadDir;
     e.title = job->title;
     e.author = job->author;
+    e.coverUrl = job->coverUrl;
     e.workId = job->workId;
     e.audiosiloRecordingId = job->audiosiloRecordingId;
     e.narrators = job->narrators;

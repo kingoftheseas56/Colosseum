@@ -51,6 +51,7 @@ struct VolumeProvenance {
     QString uploader;        // nyaa
     QString infoHash;        // nyaa
     QStringList chapterIds;  // weebcentral
+    QString coverUrl;        // optional catalogue series cover
 };
 
 class MangaVolumeIndex : public QObject
@@ -100,8 +101,8 @@ public:
     Q_INVOKABLE QVariantMap statusOf(const QString& volumeId) const;
 
     // Every published volume as a Downloads-page row: {id, seriesId, seriesTitle,
-    // label "Vol. N", pages, bytes, addedAt, missing, art (file:// URL of the
-    // first page — the volume's own honest local cover)}. Mirrors
+    // label "Vol. N", pages, bytes, addedAt, missing, art (catalogue cover,
+    // or a file:// first page for legacy loose downloads)}. Mirrors
     // MangaDownloader::downloadedChapters so LocalDownloads composes both lanes
     // with one shape.
     Q_INVOKABLE QVariantList downloadedVolumes() const;
@@ -138,6 +139,7 @@ private:
         QString infoHash;
         QStringList chapterIds;
         qint64 addedAt = 0;
+        QString coverUrl;
     };
 
     QString indexPath() const;

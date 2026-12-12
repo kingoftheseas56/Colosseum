@@ -17,12 +17,14 @@ call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build
 
 set "CMAKE=C:\Qt\Tools\CMake_64\bin\cmake.exe"
 set "NINJA=C:\Qt\Tools\Ninja\ninja.exe"
+if not defined COLOSSEUM_CONTENT_API_URL set "COLOSSEUM_CONTENT_API_URL=https://colosseum-content-api.colosseum-watchparty-relay.workers.dev"
 
 REM 2) Configure (Release => /MD CRT, matches the Qt msvc kit + release-only MpvQt).
 REM    CMakeLists is toolchain-aware: MSVC picks mpvqt-msvc-install + mpv.lib.
 "%CMAKE%" -S . -B build-msvc -G Ninja ^
   -DCMAKE_MAKE_PROGRAM="%NINJA%" ^
   -DCMAKE_BUILD_TYPE=Release ^
+  "-DCOLOSSEUM_CONTENT_API_URL:STRING=%COLOSSEUM_CONTENT_API_URL%" ^
   -DCMAKE_PREFIX_PATH="C:/Qt/6.11.1/msvc2022_64" || (echo CONFIGURE FAILED & exit /b 1)
 
 REM 3) Build.

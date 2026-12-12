@@ -36,6 +36,7 @@ struct VolumeRequestRow {
     int     expectedFileIndex = -1;
     QString expectedFilePath;
     QString state;  // awaiting_metadata / downloading / validating / completed / failed / cancelled
+    QString coverUrl;
 };
 
 class MangaVolumeRequestLedger {

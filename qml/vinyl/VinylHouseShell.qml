@@ -110,7 +110,7 @@ WorldPage {
     function updateHomeLayout() {
         if (!trackHomeLayout) return;
         var previous = homeLayout;
-        var sections = [hero, flowBar, continueShelf, crate, spin, homeTitle];
+        var sections = [hero, flowBar, continueShelf, crate, spin];
         for (var i = 0; i < homeShelves.count; ++i)
             sections.push(homeShelves.itemAt(i));
         homeLayout = sections.filter(item => item && item.visible && item.height > 0).map(function(item) {
@@ -417,8 +417,6 @@ WorldPage {
             id: crate
             objectName: "vinylCrate"
             visible: root.navigationEnabled && !homeLoading.visible && root.currentTab === "home" && !root.listKey
-            showTasteSetup: !root.worldData.tastePickerOpen && root.worldData.savedArtistCount === 0
-            onTasteSetupRequested: root.worldData.beginTasteEdit()
             x: root.homeLeft
             width: root.homeWidth; height: implicitHeight
             tileSizingWidth: surface.width
@@ -476,14 +474,6 @@ WorldPage {
                 onPositioningComplete: if (root.trackHomeLayout) {
                     surface.forceLayout();
                     root.updateHomeLayout();
-                }
-                Text {
-                    id: homeTitle
-                    visible: !picker.visible && !homeLoading.visible && !(root.worldData.v1HomeRows || []).length
-                    text: qsTr("Your picks will grow as you listen.")
-                    color: theme.ink
-                    font.family: theme.display
-                    font.pixelSize: 22
                 }
                 VinylTastePicker {
                     id: picker

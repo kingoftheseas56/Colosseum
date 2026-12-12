@@ -101,6 +101,7 @@ void MangaVolumeIndex::load()
         Entry e;
         e.seriesId     = o.value(QStringLiteral("seriesId")).toString();
         e.seriesTitle  = o.value(QStringLiteral("seriesTitle")).toString();
+        e.coverUrl = o.value(QStringLiteral("coverUrl")).toString();
         e.volumeNumber = o.value(QStringLiteral("volumeNumber")).toString();
         e.dir          = DownloadMediaPaths::resolved(o.value(QStringLiteral("dir")).toString());
         e.archive      = DownloadMediaPaths::resolved(o.value(QStringLiteral("archive")).toString());
@@ -129,6 +130,7 @@ bool MangaVolumeIndex::save() const
         QJsonObject o;
         o[QStringLiteral("seriesId")]     = e.seriesId;
         o[QStringLiteral("seriesTitle")]  = e.seriesTitle;
+        if (!e.coverUrl.isEmpty()) o[QStringLiteral("coverUrl")] = e.coverUrl;
         o[QStringLiteral("volumeNumber")] = e.volumeNumber;
         o[QStringLiteral("dir")]          = e.dir;
         o[QStringLiteral("archive")]      = e.archive;
@@ -198,6 +200,7 @@ bool MangaVolumeIndex::writeSidecar(const QString& id, const Entry& e) const
     o[QStringLiteral("volumeId")] = id;
     o[QStringLiteral("seriesId")] = e.seriesId;
     o[QStringLiteral("seriesTitle")] = e.seriesTitle;
+    if (!e.coverUrl.isEmpty()) o[QStringLiteral("coverUrl")] = e.coverUrl;
     o[QStringLiteral("volumeNumber")] = e.volumeNumber;
     o[QStringLiteral("archive")] = e.archive;
     o[QStringLiteral("bytes")] = static_cast<double>(e.bytes);
@@ -242,6 +245,7 @@ bool MangaVolumeIndex::reconcileSidecar(const QString& id, Entry& e) const
 
     e.seriesId = o.value(QStringLiteral("seriesId")).toString(e.seriesId);
     e.seriesTitle = o.value(QStringLiteral("seriesTitle")).toString(e.seriesTitle);
+    e.coverUrl = o.value(QStringLiteral("coverUrl")).toString(e.coverUrl);
     e.volumeNumber = o.value(QStringLiteral("volumeNumber")).toString(e.volumeNumber);
     e.bytes = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble(e.bytes));
     e.sourceKind = o.value(QStringLiteral("sourceKind")).toString(e.sourceKind);
@@ -310,6 +314,7 @@ bool MangaVolumeIndex::migrateLegacy(const QString& id, Entry& e)
     record.seriesId = manifest.value(QStringLiteral("seriesId")).toString(e.seriesId);
     record.seriesTitle =
         manifest.value(QStringLiteral("seriesTitle")).toString(e.seriesTitle);
+    record.coverUrl = manifest.value(QStringLiteral("coverUrl")).toString(e.coverUrl);
     record.volumeNumber =
         manifest.value(QStringLiteral("volumeNumber")).toString(e.volumeNumber);
     record.sourceKind =
@@ -342,6 +347,7 @@ bool MangaVolumeIndex::migrateLegacy(const QString& id, Entry& e)
     Entry migrated = e;
     migrated.seriesId = record.seriesId;
     migrated.seriesTitle = record.seriesTitle;
+    migrated.coverUrl = record.coverUrl;
     migrated.volumeNumber = record.volumeNumber;
     migrated.sourceKind = record.sourceKind;
     migrated.archive = archive;
@@ -384,6 +390,7 @@ bool MangaVolumeIndex::publish(const VolumeProvenance& record, const QString& fi
     Entry e;
     e.seriesId     = record.seriesId;
     e.seriesTitle  = record.seriesTitle;
+    e.coverUrl = record.coverUrl;
     e.volumeNumber = record.volumeNumber;
     e.dir          = QDir::cleanPath(finalDir);
     e.files        = orderedFiles;
@@ -434,6 +441,7 @@ bool MangaVolumeIndex::publishArchiveImpl(const VolumeProvenance& record,
     Entry e;
     e.seriesId = record.seriesId;
     e.seriesTitle = record.seriesTitle;
+    e.coverUrl = record.coverUrl;
     e.volumeNumber = record.volumeNumber;
     e.archive = QDir::cleanPath(archivePath);
     e.files = orderedFiles;
@@ -505,7 +513,7 @@ QVariantList MangaVolumeIndex::downloadedVolumes() const
                 {QStringLiteral("bytes"), e.bytes},
                 {QStringLiteral("addedAt"), e.addedAt},
                 {QStringLiteral("missing"), missing},
-                {QStringLiteral("art"), QString()}
+                {QStringLiteral("art"), e.coverUrl}
             });
             continue;
         }
@@ -522,8 +530,8 @@ QVariantList MangaVolumeIndex::downloadedVolumes() const
             {QStringLiteral("bytes"), e.bytes},
             {QStringLiteral("addedAt"), e.addedAt},
             {QStringLiteral("missing"), missing},
-            // First page = the volume's own local cover; honest blank when gone.
-            {QStringLiteral("art"), missing
+            // Older loose volumes still have their original first-page fallback.
+            {QStringLiteral("art"), !e.coverUrl.isEmpty() ? e.coverUrl : missing
                 ? QString() : QUrl::fromLocalFile(first).toString()}
         });
     }

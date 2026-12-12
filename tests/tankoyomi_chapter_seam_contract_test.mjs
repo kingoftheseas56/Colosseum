@@ -27,7 +27,7 @@ check(engine.includes('m_tankoyomi->fetchCatalogue(requestId, title, language)')
   'language-aware Chapter Mode delegates to Tankoyomi');
 
 const methodStart = engine.indexOf('Q_INVOKABLE void chapterCatalogue(');
-const methodEnd = engine.indexOf('// Reader:', methodStart);
+const methodEnd = engine.indexOf('Q_INVOKABLE void weebChapterCatalogue(', methodStart);
 const chapterBlock = methodStart >= 0 && methodEnd > methodStart
   ? engine.slice(methodStart, methodEnd) : '';
 check(!chapterBlock.includes('new WeebCentralScraper'),
@@ -44,8 +44,15 @@ check(cpp.includes('row.insert(QStringLiteral("source"), descriptor.id)'),
 check(cpp.includes('row.insert(QStringLiteral("language"), language)'),
   'all chapter rows retain their selected language');
 
-check(engine.includes('chapterCatalogueForProfile(') && engine.includes('requiredTitleMarkers') && engine.includes('m_tankoyomi->fetchCatalogue(requestId, query, language)'),
-  'profile-aware entry point preserves aliases and edition markers');
+check(chapterBlock.includes('chapterCatalogueForProfile(')
+    && chapterBlock.includes('m_tankoyomi->fetchCatalogue(requestId, chapterQuery(requestId, profile), language)')
+    && engine.includes('profile.value(QStringLiteral("aliases"))')
+    && engine.includes('profile.value(QStringLiteral("requiredTitleMarkers"))')
+    && engine.includes('TankoyomiSeriesMatcher::withCatalogueTitles(query, m_mangaCatalogueLookup(malId))'),
+  'profile-aware entry point adds exact catalogue aliases and keeps explicit edition markers');
+check(engine.includes('const auto query = chapterQuery(requestId, profile);')
+    && engine.includes('TankoyomiSeriesMatcher::weebSearchTitle(query)'),
+  'metadata-only WeebCentral uses the same catalogue title evidence');
 check(cpp.includes('TankoyomiSeriesMatcher::match') && !cpp.includes('results.first()'),
   'service rejects first-row identity guessing through the pure matcher');
 if (failures) process.exit(1);

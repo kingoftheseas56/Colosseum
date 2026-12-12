@@ -26,6 +26,7 @@ struct VolumeRecord {
     // WeebCentral fallback builds only from a COMPLETE map — a volume with 1 of 10
     // chapters is not buildable and must not be offered as such.
     bool chapterMapComplete = false;
+    QString seriesCoverUrl;
 };
 
 struct SeriesSnapshot {

@@ -69,6 +69,7 @@ public:
                              TankoyomiChapterService* tankoyomi = nullptr,
                              RetryScheduler retryScheduler = {});
     ~MangaDownloader() override;
+    void setSeriesCoverLookup(const std::function<QString(const QString&)> &lookup) { m_seriesCoverLookup = lookup; }
 
     // Host → IPv4 pins (dead-IPv6 machine). Manga art hosts publish AAAA records, so
     // on this ISP's dead IPv6 route Qt would stall ~21s/connection — same scar the
@@ -157,7 +158,9 @@ private:
         Job* job = nullptr;
     };
 
+    std::function<QString(const QString&)> m_seriesCoverLookup;
     struct Job {
+        QString coverUrl;
         std::shared_ptr<JobLifetime> lifetime;
         QString chapterId;
         QString seriesId;
@@ -192,6 +195,7 @@ private:
     };
 
     struct Entry {
+        QString coverUrl;
         QString seriesId;
         QString seriesTitle;
         QString chapterLabel;

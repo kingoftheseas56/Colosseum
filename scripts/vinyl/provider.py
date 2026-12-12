@@ -5738,7 +5738,8 @@ def _pool_wire_fits(result):
 
 def source_pool_metadata(request, transport=None):
     operation, value, source = request.get("operation"), request.get("value"), request.get("source")
-    origin = "apple-music" if type(value) is str and value.startswith("apple:") else ("listenbrainz" if source == "listenbrainz" else "lastfm")
+    origin = "apple-music" if type(value) is str and value.startswith("apple:") else (
+        "listenbrainz" if source == "listenbrainz" or value == "listenbrainz:artists" else "lastfm")
     seed = request.get("seed")
     top_tracks = operation == "artistTopTracks"
     safe_seed = seed if type(seed) is dict and set(seed) == {"identity", "kind", "mbid"} and all(type(v) is str and len(v) < 128 for v in seed.values()) else {}
@@ -5768,6 +5769,13 @@ def source_pool_metadata(request, transport=None):
                 items, provenance, complete = _pool_apple_rows(request, transport, parts[1], parts[2])
             elif value in ("lastfm:tracks", "lastfm:artists"):
                 items, provenance, complete = _pool_lastfm_rows(request, transport, True)
+            elif value == "listenbrainz:artists":
+                # Public fallback for installs without a Last.fm key. Keep the
+                # chart typed as ListenBrainz, including the artist MBID.
+                rows, _, stale = _listenbrainz_popular("artists", request.get("refresh", False))
+                items = [dict(item, rank=rank, chartKind="artists")
+                         for rank, item in enumerate(rows[:50], 1)]
+                provenance, complete = {"feed": value}, not stale
             else:
                 raise InvalidArgumentError("Unsupported global chart feed.")
             limit = 50

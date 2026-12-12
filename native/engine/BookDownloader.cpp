@@ -150,6 +150,7 @@ void BookDownloader::loadIndex()
         e.path    = DownloadMediaPaths::resolved(o.value(QStringLiteral("path")).toString());
         e.title   = o.value(QStringLiteral("title")).toString();
         e.author  = o.value(QStringLiteral("author")).toString();
+        e.coverUrl = o.value(QStringLiteral("coverUrl")).toString();
         e.bytes   = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble());
         e.addedAt = static_cast<qint64>(o.value(QStringLiteral("addedAt")).toDouble());
         if (e.path.isEmpty()) continue;
@@ -178,6 +179,7 @@ void BookDownloader::saveIndex() const
         o[QStringLiteral("path")]    = it.value().path;
         o[QStringLiteral("title")]   = it.value().title;
         o[QStringLiteral("author")]  = it.value().author;
+        if (!it.value().coverUrl.isEmpty()) o[QStringLiteral("coverUrl")] = it.value().coverUrl;
         o[QStringLiteral("bytes")]   = static_cast<double>(it.value().bytes);
         o[QStringLiteral("addedAt")] = static_cast<double>(it.value().addedAt);
         root[it.key()] = o;
@@ -194,6 +196,7 @@ void BookDownloader::writeEntry(const InFlight& f)
     e.path    = f.finalPath;
     e.title   = f.title;
     e.author  = m_pendingAuthor.take(f.md5);
+    e.coverUrl = f.coverUrl;
     e.bytes   = f.receivedBytes;
     e.addedAt = QDateTime::currentMSecsSinceEpoch();
     m_index.insert(f.md5, e);
@@ -276,6 +279,7 @@ void BookDownloader::downloadBook(const QString& md5In, const QString& suggested
     job.generation = ++m_nextGeneration;
     job.md5 = md5;
     job.title = title;
+    if (m_coverLookup) job.coverUrl = m_coverLookup(title, author);
     job.suggestedName = suggestedName.isEmpty() ? (md5 + QStringLiteral(".epub")) : suggestedName;
     job.expectedBytes = static_cast<qint64>(expectedBytes);
     m_queue.append(std::move(job));
@@ -762,6 +766,7 @@ QVariantList BookDownloader::downloadedBooks() const
             {QStringLiteral("id"), it.key()},
             {QStringLiteral("title"), e.title},
             {QStringLiteral("author"), e.author},
+            {QStringLiteral("art"), e.coverUrl},
             {QStringLiteral("path"), e.path},
             {QStringLiteral("bytes"), e.bytes},
             {QStringLiteral("addedAt"), e.addedAt},

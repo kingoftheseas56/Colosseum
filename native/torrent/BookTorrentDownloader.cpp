@@ -73,7 +73,8 @@ BookTorrentDownloader::Job* BookTorrentDownloader::jobForHash(const QString& inf
 
 // ── entry point ────────────────────────────────────────────────────────────────
 
-void BookTorrentDownloader::download(const QString& infoHashIn, const QString& title, const QString& author)
+void BookTorrentDownloader::download(const QString& infoHashIn, const QString& title,
+                                      const QString& author, const QString& coverUrl)
 {
     const QString infoHash = infoHashIn.trimmed().toLower();
     if (DownloadMediaPaths::moving()) {
@@ -85,7 +86,7 @@ void BookTorrentDownloader::download(const QString& infoHashIn, const QString& t
         // The old hash directory is still being removed on the worker. Retain
         // the latest replacement request so it starts only after that worker
         // has settled, avoiding a stale delete racing a new download.
-        m_deferredDownloads.insert(infoHash, DeferredDownload{title, author});
+        m_deferredDownloads.insert(infoHash, DeferredDownload{title, author, coverUrl});
         return;
     }
     if (isDownloaded(infoHash)) { emit finished(infoHash, m_index.value(infoHash).path); return; }
@@ -96,7 +97,7 @@ void BookTorrentDownloader::download(const QString& infoHashIn, const QString& t
     if (!m_engine->isRunning()) m_engine->start();
 
     auto* job = new Job{};
-    job->infoHash = infoHash; job->title = title; job->author = author;
+    job->infoHash = infoHash; job->title = title; job->author = author; job->coverUrl = coverUrl;
     m_active.insert(infoHash, job);
     emit resolving(infoHash);
 
@@ -259,7 +260,7 @@ void BookTorrentDownloader::downloadLocationAvailable()
 
 void BookTorrentDownloader::indexFinishedJob(Job *job, const QString &path)
 {
-    Entry e{ path, job->title, job->author, job->totalBytes, QDateTime::currentMSecsSinceEpoch() };
+    Entry e{ path, job->title, job->author, job->totalBytes, QDateTime::currentMSecsSinceEpoch(), job->coverUrl };
     m_index.insert(job->infoHash, e);
     if (!saveIndex()) {
         m_index.remove(job->infoHash);
@@ -323,7 +324,7 @@ void BookTorrentDownloader::deleteDownload(const QString& infoHash)
         const bool hasDeferred = m_deferredDownloads.contains(h);
         const auto deferred = m_deferredDownloads.take(h);
         if (hasDeferred)
-            download(h, deferred.title, deferred.author);
+            download(h, deferred.title, deferred.author, deferred.coverUrl);
     });
     watcher->setFuture(QtConcurrent::run([path, file]() {
         if (!file.isEmpty() && !DownloadMediaPaths::isWithin(path, file))
@@ -392,6 +393,7 @@ void BookTorrentDownloader::loadIndex()
         e.path    = DownloadMediaPaths::resolved(o.value(QStringLiteral("path")).toString());
         e.title   = o.value(QStringLiteral("title")).toString();
         e.author  = o.value(QStringLiteral("author")).toString();
+        e.coverUrl = o.value(QStringLiteral("coverUrl")).toString();
         e.bytes   = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble());
         e.addedAt = static_cast<qint64>(o.value(QStringLiteral("addedAt")).toDouble());
         if (!e.path.isEmpty() && (QFileInfo::exists(e.path) || DownloadMediaPaths::waitingForDrive(e.path)))
@@ -408,6 +410,7 @@ bool BookTorrentDownloader::saveIndex() const
         o[QStringLiteral("path")]    = it.value().path;
         o[QStringLiteral("title")]   = it.value().title;
         o[QStringLiteral("author")]  = it.value().author;
+        if (!it.value().coverUrl.isEmpty()) o[QStringLiteral("coverUrl")] = it.value().coverUrl;
         o[QStringLiteral("bytes")]   = static_cast<double>(it.value().bytes);
         o[QStringLiteral("addedAt")] = static_cast<double>(it.value().addedAt);
         root[it.key()] = o;
@@ -441,6 +444,7 @@ QVariantList BookTorrentDownloader::downloadedBooks() const
         rows.append(QVariantMap{
             {QStringLiteral("id"), it.key()}, {QStringLiteral("title"), it->title},
             {QStringLiteral("author"), it->author}, {QStringLiteral("path"), it->path},
+            {QStringLiteral("art"), it->coverUrl},
             {QStringLiteral("bytes"), it->bytes}, {QStringLiteral("addedAt"), it->addedAt},
             {QStringLiteral("missing"), localFile(it.key()).isEmpty()}});
     }

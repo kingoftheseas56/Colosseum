@@ -6,6 +6,8 @@
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
+#include <functional>
+#include <utility>
 
 class QNetworkAccessManager;
 class TorrentEngine;
@@ -22,6 +24,9 @@ public:
     // engine: the imported libtorrent TorrentEngine that carries the download bytes.
     BookTorrents(QNetworkAccessManager* searchNam, TorrentEngine* engine, QObject* parent = nullptr);
 
+    void setCoverLookup(std::function<QString(const QString&, const QString&)> lookup) {
+        m_coverLookup = std::move(lookup);
+    }
     Q_INVOKABLE void search(const QString& title, const QString& author);
     Q_INVOKABLE void download(const QString& infoHash, const QString& title, const QString& author);
     Q_INVOKABLE void deleteDownload(const QString& infoHash);   // remove the copy + files (one-per-book replace)
@@ -54,5 +59,6 @@ private:
     TankorentSearchService* m_search;
     BookTorrentDownloader*  m_dl;
     QString m_handle, m_title, m_author;
+    std::function<QString(const QString&, const QString&)> m_coverLookup;
     QList<TorrentResult> m_accum;   // accumulator for the ACTIVE handle; reset per search — no heap, no lambda capture
 };

@@ -77,11 +77,9 @@ option(COLOSSEUM_VINYL_IN_APP
 option(COLOSSEUM_FERIA_IN_APP
     "Enable the Feria world in the application"
     ON)
-# The semantic catalogue endpoint is NEVER enabled by an edition switch: the
-# staging endpoint ships only in explicit qualification builds
-# (-DCOLOSSEUM_CONTENT_API_URL=...), and a release build compiles it in only
-# after data readiness, deployed API contracts and native-to-Worker tests
-# pass. An explicitly cached empty value always stays empty.
+# General configurations opt into semantic catalogue delivery through
+# -DCOLOSSEUM_CONTENT_API_URL. The named Android QA package uses the same
+# production origin as the release recipes when its cache is empty.
 
 set(COLOSSEUM_CONTENT_API_URL "" CACHE STRING
     "Qualified HTTPS semantic catalogue endpoint; empty disables remote enrichment")
@@ -1205,6 +1203,13 @@ if(COLOSSEUM_UPDATE_TESTING)
         target_compile_definitions(colosseum PRIVATE
             COLOSSEUM_UPDATE_TEST_FEED_URL="${COLOSSEUM_UPDATE_TEST_FEED_URL}")
     endif()
+endif()
+# The standalone QA launchers configure this project directly, including when
+# reusing an older cache with an empty origin. Match the release catalogue.
+if(ANDROID AND COLOSSEUM_ANDROID_APPLICATION_ID STREQUAL "world.getcolosseum.app.v160qa"
+   AND COLOSSEUM_CONTENT_API_URL STREQUAL "")
+    set(COLOSSEUM_CONTENT_API_URL "https://colosseum-content-api.colosseum-watchparty-relay.workers.dev"
+        CACHE STRING "Colosseum content API HTTPS origin" FORCE)
 endif()
 if(COLOSSEUM_CONTENT_API_URL)
     if(NOT COLOSSEUM_CONTENT_API_URL MATCHES "^https://[A-Za-z0-9.-]+(:[0-9]+)?$")

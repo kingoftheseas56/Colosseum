@@ -65,7 +65,7 @@ void BookTorrents::onSearchDone(const QString& handle)
 
 void BookTorrents::download(const QString& infoHash, const QString& title, const QString& author)
 {
-    m_dl->download(infoHash, title, author);
+    m_dl->download(infoHash, title, author, m_coverLookup ? m_coverLookup(title, author) : QString());
 }
 void BookTorrents::deleteDownload(const QString& h) { m_dl->deleteDownload(h); }
 bool BookTorrents::busy() const { return m_dl->busy(); }

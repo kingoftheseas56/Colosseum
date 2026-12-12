@@ -39,6 +39,8 @@
 #include <QVector>
 #include <QVariantList>
 #include <QVariantMap>
+#include <functional>
+#include <utility>
 
 class QNetworkAccessManager;
 class TorrentEngine;
@@ -168,6 +170,9 @@ public:
                          QObject* parent = nullptr);
 
     // ── QML API ─────────────────────────────────────────────────────────────
+    void setSeriesCoverLookup(std::function<QString(const QString&)> lookup) {
+        m_seriesCoverLookup = std::move(lookup);
+    }
     Q_INVOKABLE void prepareSeries(QVariantMap descriptor, QVariantList volumes,
                                    QVariantList chapters);
     Q_INVOKABLE QVariantList volumesForSeries(QString seriesId) const;
@@ -232,6 +237,7 @@ signals:
     void recoveryReadyChanged();
 
 private:
+    std::function<QString(const QString&)> m_seriesCoverLookup;
     void wireSignals();
     void onSourcesFound(const QString& volumeId,
                         const QList<MangaTankoban::MangaNyaaCandidate>& rows);

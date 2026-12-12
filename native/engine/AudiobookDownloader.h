@@ -55,6 +55,9 @@ public:
     AudiobookDownloader(QNetworkAccessManager* nam, StreamServer* stream, QObject* parent = nullptr);
     ~AudiobookDownloader() override;
     void setSourceEnabledCheck(std::function<bool()> check) { m_sourceEnabledCheck = std::move(check); }
+    void setCoverLookup(std::function<QString(const QString&, const QString&)> lookup) {
+        m_coverLookup = std::move(lookup);
+    }
     void setTankorentEnabledCheck(std::function<bool()> check) { m_tankorentEnabledCheck = std::move(check); }
     // C++ wiring only; Android injects the existing download-to-keep engine.
     void setTorrentTransport(AudiobookTorrentTransport* transport);
@@ -134,6 +137,7 @@ signals:
 private:
     std::function<bool()> m_sourceEnabledCheck;
     std::function<bool()> m_tankorentEnabledCheck;
+    std::function<QString(const QString&, const QString&)> m_coverLookup;
     struct FileJob {
         int     fileIdx = 0;       // index into the manifest files[] = the streaming URL segment
         QString name;              // sanitized "NN - basename.ext"
@@ -146,7 +150,7 @@ private:
         QString pairKey, recordingKey, signalKey, infoHash, title, author;
         QString workId, audiosiloRecordingId, format, abridgement, language, sourceKind, sourceRef;
         QStringList narrators;
-        QString smartIntent;
+        QString smartIntent, coverUrl;
         bool bundle = false;
         quint64 generation = 0;
         bool nativeTorrent = false;
@@ -215,7 +219,7 @@ private:
         QString workId, audiosiloRecordingId, format, abridgement, language, sourceKind, sourceRef;
         QStringList narrators;
         bool bundle = false, preferred = false;
-        QString bookId, bookPath;
+        QString bookId, bookPath, coverUrl;
         qint64 bytes = 0, addedAt = 0, lastPlayedAt = 0;
     };
 

@@ -170,13 +170,13 @@ def _metadata(source, kind, key, title, artist, **hints):
 
 
 def _chart(feed):
-    source = "apple-music" if feed.startswith("apple:") else "lastfm"
+    source = "apple-music" if feed.startswith("apple:") else "listenbrainz" if feed.startswith("listenbrainz:") else "lastfm"
     parts = feed.split(":")
     if source=="apple-music":
         if len(parts)!=3 or parts[1] not in STOREFRONTS or parts[2] not in ("albums","songs"):
             raise ValueError("Unknown fixture Apple feed.")
         kind = parts[2]
-    elif feed in ("lastfm:tracks","lastfm:artists"):
+    elif feed in ("lastfm:tracks","lastfm:artists","listenbrainz:artists"):
         kind = "songs" if parts[1]=="tracks" else "artists"
     else:
         raise ValueError("Unknown fixture chart feed.")
@@ -184,7 +184,9 @@ def _chart(feed):
     for i,artist in enumerate(ARTISTS[:12]):
         title = artist["label"] if kind=="artists" else _album_title(artist,0) if kind=="albums" else f'{artist["label"]} · Song 1'
         key = str(700000+i+(100 if kind=="songs" else 0)) if source=="apple-music" else "https://www.last.fm/music/"+quote(artist["label"],safe="")+("/_/Song1" if kind=="songs" else "")
+        if source=="listenbrainz": key=artist["mbid"]
         card = _metadata(source,kind,key,title,artist)
+        if source=="apple-music" and kind=="albums": card["hints"]["releaseDate"]="2026-10-01"
         card.update(rank=i+1,chartKind=kind)
         if source=="apple-music": card.update(storefront=parts[1])
         rows.append((card,artist,kind,0))
@@ -206,7 +208,7 @@ def _similar(artist, source):
 
 
 def _known_cards():
-    for feed in [f"apple:{cc}:{kind}" for cc in STOREFRONTS for kind in ("albums","songs")]+["lastfm:tracks","lastfm:artists"]:
+    for feed in [f"apple:{cc}:{kind}" for cc in STOREFRONTS for kind in ("albums","songs")]+["lastfm:tracks","lastfm:artists","listenbrainz:artists"]:
         yield from _chart(feed)[1]
     for artist in ARTISTS:
         for source in ("lastfm","listenbrainz"):
@@ -278,7 +280,7 @@ def _handle(request):
         _check_fields(request,{"seed"})
         if type(request.get("seed")) is not dict or request["seed"]!={}: raise ValueError("Charts require empty seed.")
         source,rows=_chart(request.get("value",""))
-        result=_home(request,source,[row[0] for row in rows]);result["provenance"].update(generator="chart-feed",**{"feed":request["value"]} if source=="apple-music" else {"method":"chart.getTopTracks" if request["value"].endswith("tracks") else "chart.getTopArtists"})
+        result=_home(request,source,[row[0] for row in rows]);result["provenance"].update(generator="chart-feed",**{"feed":request["value"]} if source!="lastfm" else {"method":"chart.getTopTracks" if request["value"].endswith("tracks") else "chart.getTopArtists"})
         return result
     if operation=="similarArtists":
         _check_fields(request,{"seed","source","artistName"})
