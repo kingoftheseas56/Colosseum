@@ -155,7 +155,9 @@ class LanistaPlayback:
                 process.wait(timeout=5)
 
     def _wait_for_ping(self):
-        deadline = time.monotonic() + 30
+        # A cold disk can take more than two 15-second pings. Retry only
+        # this process's read-only ping, never the launch or a mutation.
+        deadline = time.monotonic() + 60
         while self._process.poll() is None:
             try:
                 return _request(self.lanista, self.pipe, "ping", env=self._lanista_env)

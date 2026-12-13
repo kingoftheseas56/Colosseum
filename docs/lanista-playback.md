@@ -140,3 +140,18 @@ foreach ($suite in 'core','catalogues','video','reading') {
 ```
 
 These checks exercise local flows, including rejection of bad targets. Passing an unavailable-state check does not prove provider playback, populated libraries, real downloads or every action's success path. The API reports application state. Check rendering and accessibility separately.
+
+## Exercise positive command paths
+
+These Windows checks extend the four suites above. Use the same generated clip for Continue. Run sequentially in a developer checkout with Python 3.11 and FFmpeg available. Keep assertions enabled. Each test launches a separate tagged local profile and leaves the profile available for inspection.
+
+```powershell
+python -B tests/lanista_positive_shell.py --video $clip
+if ($LASTEXITCODE) { throw 'Continue failed' }
+foreach ($area in 'audiobooks','downloads','vault','vinyl','theatre','tankoban') {
+    python -B "tests/lanista_positive_$area.py"
+    if ($LASTEXITCODE) { throw "$area failed" }
+}
+```
+
+Theatre and Tankoban use live, read-only public catalogue queries. Theatre inspects a controlled local source in the native picker. Downloads verifies direct HTTP range resumption against a loopback server. Vinyl uses a local album and seeded provider cache for paging and queue insertion. Vault and Audiobooks use synthetic media. These checks require neither personal accounts nor live torrent transfers. They do not establish live remote streaming or torrent behavior.

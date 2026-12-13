@@ -79,6 +79,19 @@ class LanistaPlaybackClientTest(unittest.TestCase):
         self.process.terminate.assert_called_once_with()
         self.process.wait.assert_called_once_with(timeout=5)
 
+    def test_slow_boot_retries_ping_on_the_same_process(self):
+        self.player._process = self.process
+        self.player.pipe = "isolated-test"
+        timeout = playback.LanistaError("TIMEOUT", "cold boot")
+        ping = {"pid": 42, "pipe": self.player.pipe}
+        with patch.object(playback, "_request", side_effect=[timeout, timeout, ping]) as request, \
+                patch.object(playback.time, "monotonic", side_effect=[0, 15, 31]), \
+                patch.object(playback.time, "sleep"):
+            self.assertEqual(self.player._wait_for_ping(), ping)
+        self.assertEqual([call.args[1:] for call in request.call_args_list],
+                         [("isolated-test", "ping")] * 3)
+        self.launch.assert_not_called()
+
     def test_context_refuses_a_pipe_owned_by_another_process(self):
         self.wire.side_effect = lambda args, **_: self.reply(args, pid=99, sessionId="foreign", pipe=args[2])
         with self.assertRaisesRegex(playback.LanistaError, "IDENTITY_MISMATCH"):

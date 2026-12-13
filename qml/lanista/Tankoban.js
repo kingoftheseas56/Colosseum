@@ -98,7 +98,7 @@ function searchResults(page, args) {
     return result
 }
 
-function openResult(page, args) {
+function openResult(win, page, args) {
     if (typeof args.id !== "string" || !identity(args.id))
         return error("INVALID_ARGUMENT", "Specify a Tankoban search result id.")
     var status = searchStatus(page)
@@ -107,7 +107,13 @@ function openResult(page, args) {
     for (var i = 0; i < page.results.length; ++i) {
         var row = page.results[i]
         if (resultIdentity(row) !== args.id) continue
-        page.openItem(row.data)
+        if (args.id.startsWith("mal:")) {
+            // The search owner already resolved this ID. Keep it stable while title facts load.
+            win.closeWorldSearch()
+            win.openSeries(row.data.title, row.data.malId, { seriesId: args.id })
+        } else {
+            page.openItem(row.data)
+        }
         return { accepted: true, id: args.id }
     }
     return error("WRONG_TARGET", "This title is absent from the current Tankoban search results.")
@@ -155,7 +161,11 @@ function loadChapters(args) {
         return error("WRONG_TARGET", "The requested manga title is not the open title.")
     if (page.fromVault || page.openChapterId || searchPage())
         return error("UNAVAILABLE", "Open the manga title's own catalogue first.")
-    if (!page.tankoyomiEnabled)
+    // The standard title page can load English metadata without the acquisition addon.
+    var metadataOnlyAvailable = page.chapterCatalogueOnly !== undefined
+        && page.selectedChapterLanguage === "en" && page.mangaEngineRef
+        && typeof page.mangaEngineRef.weebChapterCatalogue === "function"
+    if (!page.tankoyomiEnabled && !metadataOnlyAvailable)
         return error("UNAVAILABLE", "Tankoyomi is required to request this chapter catalogue.")
     if (!page.chaptersLoading) page.requestChapterMode()
     return { accepted: true, seriesId: args.seriesId }
@@ -304,7 +314,7 @@ function run(win, command, args) {
     case "tankoban.open_result":
         var search = searchPage()
         if (!search) return error("UNAVAILABLE", "Tankoban search is not open.")
-        return command === "tankoban.search_results" ? searchResults(search, args) : openResult(search, args)
+        return command === "tankoban.search_results" ? searchResults(search, args) : openResult(win, search, args)
     case "tankoban.series_state": return titleState(args)
     case "tankoban.load_chapters": return loadChapters(args)
     case "tankoban.downloads": return downloads(win, args, false)
