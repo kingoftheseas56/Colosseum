@@ -33,14 +33,16 @@ Assert-Contains $progress 'return parts\.value\(0\)' `
 Assert-Contains $progress "return parts\.value\(0\) \+ QLatin1Char\(':'\) \+ parts\.value\(1\)" `
     "Anime episode ids must group by provider plus series id."
 
-Assert-Contains $player 'root\.mediaId\s*=\s*\(subType === "series" && subId\)\s*\?\s*subId' `
+Assert-Contains $player 'root\.mediaId\s*=\s*(?:\(\s*subType\s*===\s*"series"\s*&&\s*subId\s*\)|subType\s*===\s*"series"\s*&&\s*subId)\s*\?\s*subId\b' `
     "PlayerPage must record series progress under the exact episode id."
 Assert-Contains $player '"subType": root\.subStreamType' `
     "PlayerPage resume payload must preserve stream type."
 Assert-Contains $player '"subId": root\.subStreamId' `
     "PlayerPage resume payload must preserve stream id."
-Assert-Contains $main 'r\.subType \|\| ""\s*,\s*r\.subId \|\| ""' `
-    "Main resumeContinue must pass subtitle/episode identity back into player sessions."
+Assert-Contains $main 'const movieId\s*=\s*r\.subType\s*===\s*"movie"\s*\?\s*entry\.id\s*:\s*""' `
+    "Main resumeContinue may use the Continue entry id only for a movie."
+Assert-Contains $main 'win\.openMovieSession\([^)]*r\.subType \|\| ""\s*,\s*r\.subId \|\| movieId \|\| ""\s*,' `
+    "Main resumeContinue must prefer the saved stream id, with a movie-only fallback."
 
 Assert-Contains $series 'Progress\.get\("video", episodeStreamId\(v\)\)' `
     "TheatreSeries must read per-episode Progress entries."
