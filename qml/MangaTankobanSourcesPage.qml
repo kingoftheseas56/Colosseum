@@ -63,9 +63,9 @@ Item {
         && sheet.Window.window.androidHost && sheet.Window.window.desktopPresentation === true)
     readonly property real minResultBudget: 150 + 40
     readonly property bool compactHeight: sheet.androidDesktopPresentation
-        && sheet.height - (300 + 20 + 52 + 12 + 26) < sheet.minResultBudget
-    readonly property real bannerHeight: !sheet.compactHeight ? 300
-        : Math.round(Math.max(76, Math.min(300, sheet.height - (10 + 44 + 12 + 12) - sheet.minResultBudget)))
+        && sheet.height - (176 + 20 + 52 + 12 + 26) < sheet.minResultBudget
+    readonly property real bannerHeight: !sheet.compactHeight ? 176
+        : Math.round(Math.max(76, Math.min(176, sheet.height - (10 + 44 + 12 + 12) - sheet.minResultBudget)))
 
     // Injection seam (same as MangaTankobanLibrary): the harness assigns a fake; the
     // app leaves this null and the calls fall through to the TankobanVolumes context

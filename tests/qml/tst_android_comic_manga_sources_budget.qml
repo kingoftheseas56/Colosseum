@@ -5,7 +5,7 @@ import "../../qml" as App
 
 // PF-02b: the Comic (GetComics alternate sources) and Manga (Tankoban volume) Sources pages
 // keep at least one complete 150-unit result row inside the page at the Android desktop-
-// presentation launch heights (640/zoom: 556 at 1.15, 533 at 1.20); desktop keeps its 300
+// presentation launch heights (640/zoom: 556 at 1.15, 533 at 1.20); desktop keeps its 176 (Theatre parity)
 // banner. Calculated logical viewports, not measured device rectangles.
 TestCase {
     id: testCase
@@ -52,7 +52,7 @@ TestCase {
     function check(page, prefix, bannerName, listName, android, h) {
         const banner = find(page, bannerName)
         verify(banner !== null, bannerName)
-        if (!android) { compare(banner.height, 300); return }
+        if (!android) { compare(banner.height, 176); return }
         const list = find(page, listName)
         verify(list !== null, listName)
         const r = list.mapToItem(page, 0, 0)
