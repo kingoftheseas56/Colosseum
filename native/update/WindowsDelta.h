@@ -21,7 +21,10 @@ struct WindowsManagedFile {
     QString path;
     qint64 size = 0;
     QByteArray sha256;
-    bool operator==(const WindowsManagedFile&) const = default;
+    bool operator==(const WindowsManagedFile& other) const
+    {
+        return path == other.path && size == other.size && sha256 == other.sha256;
+    }
 };
 
 struct WindowsInventory {
