@@ -65,6 +65,49 @@ class FakeGitHub:
 
 
 class UpdateReleaseToolingTests(unittest.TestCase):
+    def test_windows_delta_preserves_current_manifest_and_includes_only_changed_files(self):
+        from zipfile import ZipFile
+        from generate_windows_delta import DESCRIPTOR, INVENTORY, build_delta, inventory
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            base = root / "base"
+            target = root / "target"
+            for stage in (base, target):
+                (stage / "native/build-msvc").mkdir(parents=True)
+                (stage / "qml").mkdir()
+                (stage / "native/build-msvc/colosseum.exe").write_bytes(b"common")
+                (stage / "qml/Main.qml").write_text("Item {}", encoding="utf-8")
+            (base / "old.txt").write_bytes(b"retired")
+            (target / "new.txt").write_bytes(b"added")
+            (base / INVENTORY).write_bytes(inventory(base, "1.7.0"))
+            (target / INVENTORY).write_bytes(inventory(target, "1.7.1"))
+            manifest = root / LEGACY_MANIFEST
+            metadata = b'{"schemaVersion":1,"version":"1.7.1","installer":{"size":1000000}}\n'
+            manifest.write_bytes(metadata)
+            signer = root / "fixture.key"
+            public = root / "fixture.der"
+            subprocess.run([OPENSSL, "genpkey", "-algorithm", "ed25519", "-out", signer],
+                           check=True, capture_output=True)
+            subprocess.run([OPENSSL, "pkey", "-in", signer, "-pubout", "-outform", "DER", "-out", public],
+                           check=True, capture_output=True)
+            output = root / "output"
+            build_delta(base / INVENTORY, target, manifest, signer, output)
+            descriptor = output / DESCRIPTOR
+            verify_signature(descriptor, output / (DESCRIPTOR + ".sig"), public)
+            signed = json.loads(descriptor.read_bytes())
+            self.assertEqual(manifest.read_bytes(), metadata)
+            self.assertEqual(signed["releaseManifestSha256"], hashlib.sha256(metadata).hexdigest())
+            self.assertEqual(signed["baseInventorySha256"], hashlib.sha256((base / INVENTORY).read_bytes()).hexdigest())
+            self.assertEqual(signed["targetInventorySha256"], hashlib.sha256((target / INVENTORY).read_bytes()).hexdigest())
+            asset = output / signed["asset"]["name"]
+            self.assertEqual(signed["asset"]["sha256"], hashlib.sha256(asset.read_bytes()).hexdigest())
+            with ZipFile(asset) as zipped:
+                self.assertEqual(set(zipped.namelist()), {INVENTORY, "new.txt"})
+            (target / "new.txt").write_bytes(b"stage drift")
+            with self.assertRaisesRegex(ValueError, "differs from the actual packaged stage"):
+                build_delta(base / INVENTORY, target, manifest, signer, root / "other")
+
     def test_production_chronicle_matches_embedded_key_and_1_3_0(self):
         manifest = ROOT / "resources/installed-chronicle/installed-manifest.json"
         signature = ROOT / "resources/installed-chronicle/installed-manifest.json.sig"

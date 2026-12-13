@@ -197,11 +197,27 @@ EOF
 echo "[5b/6] stage weight (top-level, before makensis) -- watch this for future bloat"
 du -sh "$STAGE"/*/ "$STAGE"/* 2>/dev/null | sort -rh | head -20 || true
 
+DELTA_HELPER_ARGS=()
+if python -c 'import sys; sys.exit(tuple(map(int,sys.argv[1].split("."))) < (1,7,0))' "$VERSION"; then
+  RUNTIME="$STAGE/native/build-msvc"
+  [ -f "$RUNTIME/colosseum-update.exe" ] || { echo "Windows delta launcher missing"; exit 1; }
+  UPDATER_STAGE="$(mktemp -d "$DIST/windows-updater.XXXXXX")"
+  trap 'if [[ "$UPDATER_STAGE" == "$DIST/windows-updater."* ]]; then rm -rf -- "$UPDATER_STAGE"; fi' EXIT
+  mv "$RUNTIME/colosseum-update.exe" "$UPDATER_STAGE/"
+  for dll in "$RUNTIME"/Qt6Core.dll "$RUNTIME"/libcrypto-3*.dll "$RUNTIME"/msvcp*.dll \
+             "$RUNTIME"/vcruntime*.dll "$RUNTIME"/concrt*.dll "$RUNTIME"/icu*.dll; do
+    if [[ -f "$dll" ]]; then cp "$dll" "$UPDATER_STAGE/"; fi
+  done
+  python "$REPO/scripts/update/generate_windows_delta.py" inventory --stage "$STAGE" --version "$VERSION"
+  DELTA_HELPER_ARGS+=("/DDELTA_HELPER_STAGE=$(cygpath -w "$UPDATER_STAGE")")
+fi
+
 echo "[6/6] makensis -> $OUT"
 # MSYS_NO_PATHCONV: stop Git Bash from rewriting the /D... define flags into bogus paths.
 MSYS_NO_PATHCONV=1 "$MAKENSIS" \
     "/DSTAGE=$(cygpath -w "$STAGE")" "/DVERSION=$VERSION" \
-    "/DOUTFILE=$(cygpath -w "$OUT")" "$(cygpath -w "$REPO/scripts/installer/colosseum.nsi")"
+    "/DOUTFILE=$(cygpath -w "$OUT")" "${DELTA_HELPER_ARGS[@]}" \
+    "$(cygpath -w "$REPO/scripts/installer/colosseum.nsi")"
 
 echo "DONE -> $OUT"
 EXPECTED_NAME="Colosseum-$VERSION-setup.exe"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "update/UpdateManifest.h"
+#include "update/WindowsDelta.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -26,6 +27,9 @@ struct ReleaseCheckResult {
     // re-verifies these bytes before loading them after a restart.
     QByteArray verifiedManifestBytes;
     QByteArray verifiedSignatureBytes;
+    std::optional<WindowsDelta> windowsDelta;
+    QByteArray windowsDeltaBytes;
+    QByteArray windowsDeltaSignature;
 };
 
 struct ReleaseClientConfig {
@@ -38,6 +42,7 @@ struct ReleaseClientConfig {
     // Non-Windows builds discover platform downloads and never run the EXE.
     bool automaticInstallerSupported = false;
 #endif
+    bool windowsDeltaSupported = false;
     int timeoutMs = 15000;
 };
 

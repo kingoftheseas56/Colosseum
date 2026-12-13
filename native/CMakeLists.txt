@@ -941,6 +941,8 @@ target_sources(colosseum PRIVATE
     update/UpdateVersion.h
     update/UpdateManifest.cpp
     update/UpdateManifest.h
+    update/WindowsDelta.cpp
+    update/WindowsDelta.h
     update/UpdateTrust.cpp
     update/UpdateTrust.h
     update/UpdatePublicKey.h
@@ -960,6 +962,31 @@ target_link_libraries(colosseum PRIVATE colosseum_update_crypto)
 
 if(WIN32)
     target_sources(colosseum PRIVATE update/UpdateInstallBridge.cpp update/UpdateInstallBridge.h)
+
+    add_executable(colosseum-update WIN32
+        update/WindowsDeltaMain.cpp update/WindowsDelta.cpp update/UpdateVersion.cpp
+        update/UpdateTrust.cpp update/UpdateManifest.cpp third_party/miniz/miniz.c)
+    target_include_directories(colosseum-update PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(colosseum-update PRIVATE Qt6::Core colosseum_update_crypto)
+    target_compile_definitions(colosseum-update PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    set(COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX "" CACHE STRING "Ephemeral public key for updater test builds")
+    if(COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX AND NOT COLOSSEUM_UPDATE_TESTING)
+        message(FATAL_ERROR "The updater fixture key requires COLOSSEUM_UPDATE_TESTING")
+    endif()
+    if(COLOSSEUM_UPDATE_TESTING)
+        target_compile_definitions(colosseum-update PRIVATE COLOSSEUM_UPDATE_TESTING=1)
+        if(COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX)
+            string(LENGTH "${COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX}" _update_key_length)
+            if(NOT _update_key_length EQUAL 64 OR COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX MATCHES "[^a-fA-F0-9]")
+                message(FATAL_ERROR "Updater fixture key must be exactly 32 hex-encoded bytes")
+            endif()
+            target_compile_definitions(colosseum-update PRIVATE
+                COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX="${COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX}")
+            target_compile_definitions(colosseum PRIVATE
+                COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX="${COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX}")
+        endif()
+    endif()
+    add_dependencies(colosseum colosseum-update)
 endif()
 
 # Vault engine: built on every platform (Android reads real folder paths after All files access).
@@ -1551,6 +1578,8 @@ add_executable(update_manifest_trust_harness
     update/UpdateVersion.h
     update/UpdateManifest.cpp
     update/UpdateManifest.h
+    update/WindowsDelta.cpp
+    update/WindowsDelta.h
     update/UpdateTrust.cpp
     update/UpdateTrust.h
     update/UpdatePublicKey.h
@@ -1566,6 +1595,8 @@ add_executable(update_release_client_harness
     update/UpdateVersion.h
     update/UpdateManifest.cpp
     update/UpdateManifest.h
+    update/WindowsDelta.cpp
+    update/WindowsDelta.h
     update/UpdateTrust.cpp
     update/UpdateTrust.h
     update/UpdatePublicKey.h
@@ -1605,6 +1636,8 @@ add_executable(update_service_harness
     update/UpdateVersion.h
     update/UpdateManifest.cpp
     update/UpdateManifest.h
+    update/WindowsDelta.cpp
+    update/WindowsDelta.h
     update/UpdateTrust.cpp
     update/UpdateTrust.h
     update/UpdatePublicKey.h
@@ -1628,6 +1661,8 @@ target_link_libraries(update_service_harness PRIVATE Qt6::Core Qt6::Network Qt6:
 
 add_executable(update_install_bridge_harness
     ../tests/update_install_bridge_harness.cpp
+    update/WindowsDelta.cpp
+    update/UpdateTrust.cpp
     update/UpdateInstallBridge.cpp
     update/UpdateInstallBridge.h
     update/UpdateCache.cpp
@@ -1636,7 +1671,7 @@ add_executable(update_install_bridge_harness
     update/UpdateVersion.h
 )
 target_include_directories(update_install_bridge_harness PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(update_install_bridge_harness PRIVATE Qt6::Core Qt6::Network)
+target_link_libraries(update_install_bridge_harness PRIVATE Qt6::Core Qt6::Network colosseum_update_crypto)
 
 
 add_executable(search_history_store_harness

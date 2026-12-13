@@ -5,6 +5,7 @@
 #include "update/UpdateTrust.h"
 #include "update/UpdateVersion.h"
 
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -396,7 +397,52 @@ void UpdateReleaseClient::checkLatest(const QString& priorEtag, Callback done)
                                   result.verifiedSignatureBytes = signature.body;
                                   for (auto it = state->assets.constBegin(); it != state->assets.constEnd(); ++it)
                                       result.assetUrls.insert(it.key(), it->url);
-                                  finish(result);
+
+                                  const auto descriptorName = QString::fromLatin1(kWindowsDeltaDescriptor);
+                                  const auto descriptorAsset = state->assets.value(descriptorName);
+                                  const auto signatureAsset = state->assets.value(descriptorName + QStringLiteral(".sig"));
+                                  if (!m_config.windowsDeltaSupported || descriptorAsset.size <= 0
+                                      || descriptorAsset.size > kWindowsDescriptorLimit || signatureAsset.size != 64) {
+                                      finish(result);
+                                      return;
+                                  }
+                                  fetch(descriptorAsset.url, kWindowsDescriptorLimit, {},
+                                        [this, state, result, descriptorAsset, signatureAsset, key]
+                                        (const FetchResult& descriptor) {
+                                      if (m_cancelled)
+                                          return;
+                                      if (!descriptor.transportOk || descriptor.body.size() != descriptorAsset.size
+                                          || QCryptographicHash::hash(descriptor.body, QCryptographicHash::Sha256)
+                                              != descriptorAsset.sha256) {
+                                          finish(result);
+                                          return;
+                                      }
+                                      fetch(signatureAsset.url, 64, {},
+                                            [this, state, result, bytes = descriptor.body, signatureAsset, key]
+                                            (const FetchResult& detached) mutable {
+                                          if (m_cancelled)
+                                              return;
+                                          if (detached.transportOk && detached.body.size() == 64
+                                              && QCryptographicHash::hash(detached.body, QCryptographicHash::Sha256)
+                                                  == signatureAsset.sha256
+                                              && verifyEd25519Raw(bytes, detached.body, key, nullptr)) {
+                                              const auto delta = parseWindowsDelta(bytes);
+                                              const auto releaseHash = QCryptographicHash::hash(
+                                                  result.verifiedManifestBytes, QCryptographicHash::Sha256);
+                                              if (delta && delta->targetVersion.compare(result.manifest.version) == 0
+                                                  && delta->releaseManifestSha256 == releaseHash
+                                                  && delta->assetSize < result.manifest.installerSize) {
+                                                  const auto asset = state->assets.value(delta->assetName);
+                                                  if (asset.size == delta->assetSize && asset.sha256 == delta->assetSha256) {
+                                                      result.windowsDelta = delta;
+                                                      result.windowsDeltaBytes = bytes;
+                                                      result.windowsDeltaSignature = detached.body;
+                                                  }
+                                              }
+                                          }
+                                          finish(result);
+                                      });
+                                  });
                               });
                     });
           });

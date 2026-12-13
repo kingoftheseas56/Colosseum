@@ -88,6 +88,8 @@ Var UpdateWaitResult
 Var UpdateError
 Var UpdateLogHandle
 Var UpdateLaunchHandle
+Var UpdateLauncher
+Var UpdateLauncherDir
 
 Function .onInit
   StrCpy $UpdateMode "0"
@@ -123,6 +125,14 @@ Function .onInit
 FunctionEnd
 
 Section "Colosseum"
+!ifdef DELTA_HELPER_STAGE
+  ${If} $INSTDIR == "${COLOSSEUM_INSTALL_ROOT}"
+    ${GetParent} "$INSTDIR" $UpdateParent
+    ${If} ${FileExists} "$UpdateParent\Colosseum.__updater\delta-journal"
+      Abort "Open Colosseum from its installed shortcut to recover the interrupted update."
+    ${EndIf}
+  ${EndIf}
+!endif
   ${If} $UpdateMode == "1"
     Call UpdateInstall
   ${Else}
@@ -147,9 +157,9 @@ Section "Colosseum"
   ${If} $UpdateMode == "1"
     Call UpdateFinish
   ${Else}
-    ; shortcuts — straight to the exe (it anchors its own working directory)
-    CreateShortCut "${COLOSSEUM_DESKTOP_LINK}" "$INSTDIR\native\build-msvc\colosseum.exe" "" "" 0
-    CreateShortCut "${COLOSSEUM_START_LINK}" "$INSTDIR\native\build-msvc\colosseum.exe" "" "" 0
+    Call InstallUpdateLauncher
+    CreateShortCut "${COLOSSEUM_DESKTOP_LINK}" "$UpdateLauncher" "" "" 0
+    CreateShortCut "${COLOSSEUM_START_LINK}" "$UpdateLauncher" "" "" 0
 
     ; uninstaller + Apps-list entry (per-user hive)
     WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -172,6 +182,31 @@ Section "Colosseum"
   ${EndIf}
 SectionEnd
 
+Function InstallUpdateLauncher
+  StrCpy $UpdateLauncher "$INSTDIR\native\build-msvc\colosseum.exe"
+!ifdef DELTA_HELPER_STAGE
+  ${If} $INSTDIR == "${COLOSSEUM_INSTALL_ROOT}"
+    ${GetParent} "$INSTDIR" $UpdateParent
+    StrCpy $UpdateLauncherDir "$UpdateParent\Colosseum.__updater"
+    Push "$UpdateLauncherDir"
+    Call UpdateCheckPath
+    Push "$UpdateLauncherDir\colosseum-update.exe"
+    Call UpdateCheckPath
+    ${IfNot} ${FileExists} "$UpdateLauncherDir\colosseum-update.exe"
+      SetOutPath "$UpdateLauncherDir"
+      ClearErrors
+      File /r "${DELTA_HELPER_STAGE}\*.*"
+      ${If} ${Errors}
+        StrCpy $UpdateError "updater_bootstrap_copy_failed"
+        Call UpdateAbort
+      ${EndIf}
+      SetOutPath "$TEMP"
+    ${EndIf}
+    StrCpy $UpdateLauncher "$UpdateLauncherDir\colosseum-update.exe"
+  ${EndIf}
+!endif
+FunctionEnd
+
 Function UpdateFinish
   ; File extraction changes the process current directory to the new sibling;
   ; leave it before any rename so Windows does not reject the swap.
@@ -179,6 +214,31 @@ Function UpdateFinish
   IfFileExists "$UpdateNew\native\build-msvc\colosseum.exe" 0 update_extract_failed
   Push "VALIDATED $UpdateNew\native\build-msvc\colosseum.exe"
   Call UpdateLogLine
+
+!ifdef DELTA_HELPER_STAGE
+  ${If} $INSTDIR == "${COLOSSEUM_INSTALL_ROOT}"
+    ${GetParent} "$INSTDIR" $UpdateParent
+    StrCpy $UpdateLauncherDir "$UpdateParent\Colosseum.__updater"
+    ${If} ${FileExists} "$UpdateLauncherDir\delta-journal"
+      StrCpy $UpdateError "delta_recovery_pending"
+      Call UpdateAbort
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\windows-install-inventory.json"
+      Push "$UpdateLauncherDir"
+      Call UpdateCheckPath
+      Push "$UpdateLauncherDir\colosseum-update.exe"
+      Call UpdateCheckPath
+      nsExec::ExecToStack '"$UpdateLauncherDir\colosseum-update.exe" --preserve-full'
+      Pop $0
+      Pop $1
+      ${If} $0 != 0
+        StrCpy $UpdateError "unmanaged_preservation_failed"
+        Call UpdateAbort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!endif
+  Call InstallUpdateLauncher
 
   Push "$UpdateOld"
   Call UpdateCheckPath
@@ -201,8 +261,8 @@ Function UpdateFinish
   ; keep QuietUninstallString fresh so a self-update also heals silent uninstall
   WriteRegStr HKCU "${COLOSSEUM_REGKEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
   WriteRegStr HKCU "${COLOSSEUM_REGKEY}" "InstallLocation" "$INSTDIR"
-  CreateShortCut "${COLOSSEUM_DESKTOP_LINK}" "$INSTDIR\native\build-msvc\colosseum.exe" "" "" 0
-  CreateShortCut "${COLOSSEUM_START_LINK}" "$INSTDIR\native\build-msvc\colosseum.exe" "" "" 0
+  CreateShortCut "${COLOSSEUM_DESKTOP_LINK}" "$UpdateLauncher" "" "" 0
+  CreateShortCut "${COLOSSEUM_START_LINK}" "$UpdateLauncher" "" "" 0
   Push "SWAP success old=$UpdateOld"
   Call UpdateLogLine
   ${If} $UpdateRestart == "1"
@@ -329,6 +389,22 @@ Section "Uninstall"
   ${EndIf}
   ; NOTE: the library (downloads, reading progress, catalogs) lives inside the install
   ; folder in 0.1 — uninstalling removes it all. The confirm page says as much.
+!ifdef DELTA_HELPER_STAGE
+  ${If} $INSTDIR == "${COLOSSEUM_INSTALL_ROOT}"
+    ${GetParent} "$INSTDIR" $UpdateParent
+    StrCpy $UpdateLauncherDir "$UpdateParent\Colosseum.__updater"
+    ${If} ${FileExists} "$UpdateLauncherDir\delta-journal"
+      Abort "Let Colosseum recover the interrupted update before uninstalling."
+    ${EndIf}
+    System::Call 'kernel32::GetFileAttributes(t rUpdateLauncherDir) i .r0'
+    ${If} $0 != -1
+      IntOp $0 $0 & 0x400
+      ${If} $0 == 0
+        RMDir /r "$UpdateLauncherDir"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!endif
   RMDir /r "$INSTDIR"
   Delete "${COLOSSEUM_DESKTOP_LINK}"
   Delete "${COLOSSEUM_START_LINK}"

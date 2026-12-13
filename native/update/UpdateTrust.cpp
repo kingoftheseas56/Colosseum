@@ -14,7 +14,10 @@ namespace Colosseum::Update {
 
 QByteArrayView embeddedUpdatePublicKey()
 {
-#ifdef COLOSSEUM_UPDATE_TESTING
+#if defined(COLOSSEUM_UPDATE_TESTING) && defined(COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX)
+    static const QByteArray ephemeral = QByteArray::fromHex(COLOSSEUM_UPDATE_TEST_PUBLIC_KEY_HEX);
+    return QByteArrayView(ephemeral);
+#elif defined(COLOSSEUM_UPDATE_TESTING)
     return QByteArrayView(reinterpret_cast<const char*>(kUpdateTestPublicKey.data()),
                           static_cast<qsizetype>(kUpdateTestPublicKey.size()));
 #else
