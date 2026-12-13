@@ -111,6 +111,7 @@ FocusScope {
     property var bookToc: []
     property int currentTocIndex: -1
     property real lastFraction: 0
+    readonly property alias lanistaPaper: paper
     // Is the current page real prose (vs a cover / full-image page)? From relocated.textPage.
     // The reading ruler only shows on text pages — a focus band over a cover image is a bug.
     property bool currentPageIsText: true

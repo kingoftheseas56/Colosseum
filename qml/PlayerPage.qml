@@ -46,6 +46,7 @@ Item {
     property bool smartPickLoading: false
     readonly property real playbackPosition: mpv.position
     readonly property real playbackDuration: mpv.duration
+    readonly property alias lanistaVideoBackend: mpv
     readonly property bool playerActive:     root.visible   // player item is the shown surface
     // (root.errored is already a readable bool on this root — no proxy needed.)
 
@@ -995,9 +996,11 @@ Item {
         root.pickSubtitle(root.autoSubtitleTrackId)
     }
 
-    function pickAudioTrack(trackId) {
+    function pickAudioTrack(trackId, persistPreference) {
         root.userTouchedAudio = true
         mpv.audioTrack = trackId
+        if (persistPreference === false)
+            return
         var row = root.selectedAudioRow()
         if (!row || String(row.id) !== String(trackId)) {
             for (var i = 0; i < root.audioRows.length; i++)
@@ -1010,9 +1013,13 @@ Item {
         })
     }
 
-    function pickSubtitleTrack(trackId) {
+    function pickSubtitleTrack(trackId, persistPreference) {
         root.streamRouteRestoreSubtitle = null
         root.userTouchedSubs = true
+        if (persistPreference === false) {
+            root.pickSubtitle(trackId)
+            return
+        }
         var row = null
         for (var i = 0; i < root.subRows.length; i++)
             if (String(root.subRows[i].id) === String(trackId)) row = root.subRows[i]
@@ -1025,11 +1032,12 @@ Item {
         })
     }
 
-    function turnSubtitlesOff() {
+    function turnSubtitlesOff(persistPreference) {
         root.streamRouteRestoreSubtitle = null
         root.userTouchedSubs = true
         mpv.subtitleTrack = ""
-        root.saveTrackPreference({ "subtitlesOff": true, "subDelay": mpv.subDelay })
+        if (persistPreference !== false)
+            root.saveTrackPreference({ "subtitlesOff": true, "subDelay": mpv.subDelay })
     }
 
     function adjustAudioDelay(delta) {

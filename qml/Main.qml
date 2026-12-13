@@ -36,6 +36,18 @@ import "AudiobookShelfApi.js" as AudiobookShelfApi
 import "AudiobookBridgeData.js" as AudiobookBridge
 import "CollectionBackfill.js" as CollectionBackfill
 import "WarmingQueue.js" as Warming
+import "lanista/Account.js" as LanistaAccount
+import "lanista/Audiobooks.js" as LanistaAudiobooks
+import "lanista/Biblio.js" as LanistaBiblio
+import "lanista/Downloads.js" as LanistaDownloads
+import "lanista/Settings.js" as LanistaSettings
+import "lanista/Shell.js" as LanistaShell
+import "lanista/Tankoban.js" as LanistaTankoban
+import "lanista/Theatre.js" as LanistaTheatre
+import "lanista/Universes.js" as LanistaUniverses
+import "lanista/Vault.js" as LanistaVault
+import "lanista/Video.js" as LanistaVideo
+import "lanista/Vinyl.js" as LanistaVinyl
 import "ShellBackPolicy.js" as ShellBackPolicy
 import "WallpaperApi.js" as Wallpapers
 
@@ -2212,8 +2224,7 @@ Window {
     function restoreSeriesEditionProfile(seriesId) {
         var sid = String(seriesId || "")
         if (sid !== "mal:13:color") {
-            var malId = canonicalMalId(sid)
-            if (malId.length) applySeriesEditionProfile(null, malId)
+            if (sid.length) applySeriesEditionProfile({ seriesId: sid }, canonicalMalId(sid))
             else clearSeriesEditionProfile()
             return
         }
@@ -4812,10 +4823,56 @@ Window {
         })
     }
 
+    function lanistaUniverseRoster(tribute) {
+        return tribute ? UniverseCanon.tributes(win.installedUniverses) : UniverseCanon.worldRoster(win.installedUniverses)
+    }
+    function lanistaUniverseBackAction() { return ShellBackPolicy.actionFor(win.shellEscapeState()) }
+
+    // Only the commands advertised by these modules are callable. Never resolve user input on a QObject.
+    function lanistaApp(request) {
+        const modules = [
+            [LanistaAccount.commands, LanistaAccount.run],
+            [LanistaAudiobooks.commands, LanistaAudiobooks.run],
+            [LanistaBiblio.commands, LanistaBiblio.run],
+            [LanistaDownloads.commands, LanistaDownloads.run],
+            [LanistaSettings.commands, LanistaSettings.run],
+            [LanistaShell.commands, LanistaShell.run],
+            [LanistaTankoban.commands, LanistaTankoban.run],
+            [LanistaTheatre.commands, LanistaTheatre.run],
+            [LanistaUniverses.commands, LanistaUniverses.run],
+            [LanistaVault.commands, LanistaVault.run],
+            [LanistaVideo.commands, LanistaVideo.run],
+            [LanistaVinyl.commands, LanistaVinyl.run]
+        ]
+        const descriptions = []
+        for (const [describe, run] of modules) {
+            const entries = describe()
+            if (request.command === "app.commands") {
+                descriptions.push(...entries)
+                continue
+            }
+            if (!entries.some(entry => entry.name === request.action))
+                continue
+            if (boot.visible || !AccountController || AccountController.busy)
+                return { error: "APP_NOT_READY", message: "Wait for Colosseum to finish starting." }
+            if (AccountController.onboardingRequired)
+                AccountController.continueWithoutAccount()
+            if (AccountController.mode !== "localOnly")
+                return { error: "PROFILE_REQUIRED", message: "Use an isolated local profile." }
+            const result = run(win, request.action, request.args)
+            return result.error ? result : { result: result }
+        }
+        if (request.command === "app.commands")
+            return { commands: descriptions }
+        return { error: "UNKNOWN_CMD", message: "See app.commands for supported actions." }
+    }
+
     function lanistaPlayback(request) {
         const fail = (code, message) => ({ error: code, message: message })
         if (!request || request.isolated !== true)
             return fail("PLAYBACK_PROFILE_REQUIRED", "Playback requires an isolated test profile.")
+        if (request.command === "app.commands" || request.command === "app.call")
+            return lanistaApp(request)
         if (win.usePlayer2)
             return fail("PLAYER1_REQUIRED", "Lanista playback requires Theatre Player 1.")
         if (boot.visible || typeof AccountController === "undefined" || !AccountController || AccountController.busy)

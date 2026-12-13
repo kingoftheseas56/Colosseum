@@ -1190,6 +1190,7 @@ Item {
     // MangaSeries' reader. `western: true` flips its page/download source to Comics.
     property string openChapterId: ""
     property string openChapterLabel: ""
+    readonly property alias lanistaReader: readerLayer
     function requestReaderEscape() {
         if (readerLayer.visible) readerLayer.closeTop()
     }

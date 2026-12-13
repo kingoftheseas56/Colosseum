@@ -357,6 +357,7 @@ Item {
         root.loading = true
         root.loadError = ""
         StoreApi.fetchAll(function(all, error) {
+            if (!root) return // Back can unload the page before the reply arrives.
             root.catalogue = all
             root.loadError = error
             root.loading = false

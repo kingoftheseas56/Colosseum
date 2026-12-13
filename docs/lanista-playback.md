@@ -39,6 +39,27 @@ with LanistaPlayback(media_root="C:/test-media") as player:
     print(player.wait_for_state(session, lambda state: state["status"] == "paused"))
 ```
 
+## Control the app and its Worlds
+
+The same isolated instance also supports app commands. You can use these without opening a video. Point `media_root` at an existing, dedicated test folder. It may be empty. The first recognized action can choose local-only onboarding in that fresh profile. Discovery alone leaves onboarding alone.
+
+```python
+from native.tools.lanista_playback import LanistaPlayback
+
+with LanistaPlayback(media_root="C:/test-media") as app:
+    for command in app.app_commands():
+        print(command["name"], command["arguments"])
+    print(app.call("shell.open", world="Theatre"))
+    print(app.call("shell.state"))
+    print(app.call("universes.list", query="Dexter"))
+```
+
+Use the returned names and argument descriptions for this build. Available groups include shell, account, settings, downloads, theatre, video, tankoban, biblio, audiobooks, vinyl, universes and vault. Some commands need a loaded World, available provider, local media, or active session. An isolated profile starts without your personal library. The app's ordinary catalogue and provider requests can still use the network. State and discovery are separate. A listed command may report that its target is unavailable.
+
+Use IDs returned by that running instance. For example, pass the playback session from `app.open(path)["sessionId"]` to `app.call("video.state", sessionId=session)`. After navigation, poll the destination state with a deadline before acting on it. Avoid replaying an accepted action while waiting.
+
+For direct Lanista clients, `app.commands` returns `commands` and `app.call` takes `action` plus an optional `args` object. Its reply wraps successful output in `result`. Both require the same tagged launch, Drive gate and process identity fields as playback controls.
+
 ## Drive an isolated launch directly
 
 Set these variables for a fresh Colosseum launch. Use a different tag each time.
@@ -100,3 +121,22 @@ State can report `idle`, `loading`, `playing`, `paused`, `ended`, or `error`. Be
 ```
 
 A rejected request returns `type: "error"`, the matching `seq`, a `code`, and a `message`. Inspect the reply before continuing. A decoder failure after an accepted open appears in playback state.
+
+## Check the running Windows app
+
+Run the suites separately from the checkout root. Each launches a fresh tagged profile and stops its own process. The reading suite seeds only its new Windows profile. The video suite needs a 40-second clip with two audio tracks and a subtitle track. To make that fixture with FFmpeg and use it across all four suites, run this in PowerShell.
+
+```powershell
+$media = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("lanista-" + [guid]::NewGuid().ToString('N')))
+$clip = Join-Path $media 'control.mkv'
+$sub = Join-Path $media 'captions.srt'
+@('1','00:00:00,000 --> 00:00:39,000','Lanista test','') | Set-Content -Encoding ascii $sub
+ffmpeg -nostdin -n -f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i anullsrc=r=44100:cl=mono -i $sub -map 0:v -map 1:a -map 1:a -map 2:s -t 40 -c:v libx264 -preset ultrafast -c:a aac -c:s srt $clip
+if ($LASTEXITCODE) { throw 'Fixture generation failed' }
+foreach ($suite in 'core','catalogues','video','reading') {
+    python -B tests/lanista_live.py $suite --video $clip
+    if ($LASTEXITCODE) { throw "$suite failed" }
+}
+```
+
+These checks exercise local flows, including rejection of bad targets. Passing an unavailable-state check does not prove provider playback, populated libraries, real downloads or every action's success path. The API reports application state. Check rendering and accessibility separately.

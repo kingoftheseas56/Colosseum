@@ -1145,7 +1145,8 @@ Item {
     // or unmatched titles get the honest shelf-less page — never a guess.
     function resolve() {
         loading = true; errorMsg = ""
-        seriesId = ""; resolvedMalId = 0; catalogRow = ({})
+        // A saved series key anchors the local reader while catalogue facts resolve.
+        seriesId = seriesIdOverride; resolvedMalId = 0; catalogRow = ({})
         banner = ""; cover = ""; author = ""; status = ""; year = 0
         synopsis = ""; genres = []; score = 0
         volumes = []
@@ -1181,8 +1182,8 @@ Item {
                 page.seriesId = page.seriesIdOverride.length ? page.seriesIdOverride : ("mal:" + id)
                 page._prepareTankoban()
             }
-            // id>0 but no row found (db not ready / id unknown): resolvedMalId/seriesId stay
-            // unresolved — same honest shelf-less page as an ambiguous/unmatched title.
+            // No row was found. The catalogue identity remains unresolved unless the
+            // explicit MAL fallback above supplied it.
         }
         // Bridge automation surface (closing-sweep fix, 2026-08-21): displayTitle is
         // committed here, in resolve()'s own synchronous call, rather than left as a
@@ -1472,6 +1473,7 @@ Item {
     }
     // Shell Escape is not reader Back. ComicReaderShell owns Escape as a local
     // overlay/chrome close, while the visible Back control keeps raising readerBackRequested.
+    readonly property alias lanistaReader: readerLayer
     function requestReaderEscape() {
         if (readerLayer.visible) readerLayer.closeTop()
     }

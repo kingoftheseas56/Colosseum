@@ -368,6 +368,11 @@ LanistaServer::LanistaServer(QQmlApplicationEngine* engine, QObject* parent)
             [this](const QJsonObject&, Replier reply) { reply.reply(cmdPing()); });
     addRead(QStringLiteral("get-state"),
             [this](const QJsonObject&, Replier reply) { reply.reply(cmdGetState()); });
+    for (const QString& verb : {QStringLiteral("app.commands"), QStringLiteral("app.call")}) {
+        addDrive(verb, [this, verb](const QJsonObject& payload, Replier reply) {
+            cmdPlayback(verb, payload, std::move(reply));
+        });
+    }
     const QJsonArray playbackCommands = LanistaPlayback::commands();
     addRead(QStringLiteral("playback.commands"), [this, playbackCommands](const QJsonObject&, Replier reply) {
         PlaybackAccess access = playbackAccess(m_server->serverName());
@@ -1276,7 +1281,25 @@ void LanistaServer::cmdPlayback(const QString& action, const QJsonObject& payloa
     }
 
     QVariantMap request{{QStringLiteral("command"), action}, {QStringLiteral("isolated"), true}};
-    if (action == QLatin1String("open")) {
+    if (action == QLatin1String("app.call")) {
+        const QString name = payload.value(QStringLiteral("action")).toString();
+        auto args = payload.value(QStringLiteral("args"));
+        // The stock Lanista CLI transports nested JSON as a string.
+        if (args.isString()) {
+            const auto decoded = QJsonDocument::fromJson(args.toString().toUtf8());
+            if (!decoded.isObject()) {
+                reply.fail("BAD_ARGUMENT", QStringLiteral("args must encode a JSON object."));
+                return;
+            }
+            args = decoded.object();
+        }
+        if (name.isEmpty() || (!args.isUndefined() && !args.isObject())) {
+            reply.fail("BAD_ARGUMENT", QStringLiteral("Supply an action and optional args object."));
+            return;
+        }
+        request.insert(QStringLiteral("action"), name);
+        request.insert(QStringLiteral("args"), args.toObject().toVariantMap());
+    } else if (action == QLatin1String("open")) {
         const QString supplied = payload.value(QStringLiteral("path")).toString();
         if (!isAbsolutePlaybackPath(supplied)) {
             reply.fail("PATH_NOT_ALLOWED", QStringLiteral("Supply an absolute local video path under the media root."));
@@ -1297,7 +1320,8 @@ void LanistaServer::cmdPlayback(const QString& action, const QJsonObject& payloa
         request.insert(QStringLiteral("path"), QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
         request.insert(QStringLiteral("mediaId"), QStringLiteral("agent-video:") + QString::fromLatin1(hash.toHex()));
         request.insert(QStringLiteral("title"), canonicalFile.completeBaseName().left(180));
-    } else if (action != QLatin1String("state") || payload.contains(QStringLiteral("sessionId"))) {
+    } else if (action != QLatin1String("app.commands")
+               && (action != QLatin1String("state") || payload.contains(QStringLiteral("sessionId")))) {
         const QString sessionId = payload.value(QStringLiteral("sessionId")).toString();
         if (sessionId.trimmed().isEmpty()) {
             reply.fail("BAD_ARGUMENT", QStringLiteral("sessionId must be a non-empty playback session ID."));

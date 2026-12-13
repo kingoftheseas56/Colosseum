@@ -41,6 +41,10 @@ def _runtime_env(executable, qml=None):
         # Test builds can have Qt DLLs beside the executable, outside the Qt kit.
         if entries.get("Qt6_ROOT"):
             qt = Path(entries["Qt6_ROOT"])
+            if (qt / "bin/QtWebEngineProcess.exe").is_file():
+                env["QTWEBENGINEPROCESS_PATH"] = str(qt / "bin/QtWebEngineProcess.exe")
+                env["QTWEBENGINE_RESOURCES_PATH"] = str(qt / "resources")
+                env["QTWEBENGINE_LOCALES_PATH"] = str(qt / "translations/qtwebengine_locales")
             for key, folder in (("QML_IMPORT_PATH", "qml"), ("QT_PLUGIN_PATH", "plugins")):
                 env[key] = os.pathsep.join(filter(None, (str(qt / folder), env.get(key))))
         bins = [Path(entries[key]) / "bin" for key in ("LIBMPV_PREFIX", "MPVQT_PREFIX", "Qt6_ROOT")
@@ -169,6 +173,22 @@ class LanistaPlayback:
 
     def commands(self):
         return self._call("playback.commands")
+
+    def app_commands(self):
+        """List the actions provided by this build's World modules."""
+        return self._call("app.commands")["commands"]
+
+    def call(self, action, /, **args):
+        """Invoke a named World command in this isolated launch."""
+        encoded = json.dumps(args, allow_nan=False, separators=(",", ":"))
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                return self._call("app.call", action=action, args=encoded)["result"]
+            except LanistaError as error:
+                if error.code != "APP_NOT_READY" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.2)
 
     def open(self, path):
         path = Path(path).resolve(strict=True)

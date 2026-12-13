@@ -48,6 +48,7 @@ Gates are enforced centrally in dispatch, checked before any grab is taken.
 | Command | Gate | What it does | Honest limits |
 |---|---|---|---|
 | `ping` | Read | schema, pid, pipe, gate states, sorted command list | authoritative capability probe — trust this over any doc, including this one |
+| `app.commands`, `app.call` | Drive + isolated launch | [Discover and call World actions](lanista-playback.md#control-the-app-and-its-worlds) | tagged local profile, media root and launch identity required |
 | `playback.commands` | Read | discover the five local-video commands and current availability | [Playback quickstart and protocol](lanista-playback.md) |
 | `playback.open`, `playback.state`, `playback.pause`, `playback.resume`, `playback.seek` | Drive + isolated launch | control an API-opened local test video | process identity and configured media root required |
 | `get-state` | Read | root windows (title, geometry, visible, active, **`state`** — added J1-Tray-Bridge, 2026-08-14) + artifact runDir + **resolved `appDataRoot`/`cacheRoot`** (the isolation-proof seam, added 2026-08-06) | **root windows only** |
