@@ -410,6 +410,15 @@ Window {
     property string wallpaperSource: win.defaultWallpaperSource
     onDefaultWallpaperSourceChanged: Qt.callLater(win.refreshWallpaper)
     property alias androidHost: phoneShell.androidHost
+    readonly property real layoutWidth: rotationCover.layoutSize.width
+    readonly property real layoutHeight: rotationCover.layoutSize.height
+    AndroidRotationCover {
+        id: rotationCover
+        host: win
+        androidHost: phoneShell.nativeAndroid && win.androidHost
+        wallpaperSource: win.wallpaperSource
+        color: win.color
+    }
     readonly property bool phonePreviewActive: phoneShell.preview.enabled
     // Three older settings files otherwise write beside qml/ regardless of the AppData tag.
     readonly property string phonePreviewSettingsRoot: phonePreviewActive
@@ -417,8 +426,8 @@ Window {
     readonly property real browseBottomInset: win.androidHost ? phoneShell.contentBottomInset : 0
     AdaptiveLayout {
         id: presentationPolicy
-        viewportWidth: win.width
-        viewportHeight: win.height
+        viewportWidth: win.layoutWidth
+        viewportHeight: win.layoutHeight
         bottomInset: win.browseBottomInset
         androidHost: win.androidHost
     }
@@ -5359,14 +5368,17 @@ Window {
     // BACKDROP — the persistent wallpaper everything composites over.
     // =====================================================================
     // The launcher captures this scene once, below the taskbar and modal layers.
+    // It also gives the retained pages one size to hold during an Android rotation.
     Item {
         id: dockScene
-        anchors.fill: parent
+        width: win.layoutWidth
+        height: win.layoutHeight
     }
 
-    Item {
+    ShellWallpaper {
         id: wall
         parent: dockScene
+        wallpaperSource: win.wallpaperSource
         // Keep the wallpaper behind the pages that share the dock snapshot.
         z: -1
         anchors.fill: parent
@@ -5377,10 +5389,15 @@ Window {
         // re-shows instantly with no re-fetch. (2026-07-29 render-load diet.)
         visible: !win.immersiveSurfaceOpen
             && !win.vinylVideoFullscreen
-        // Glass composites over the default or chosen wallpaper in `wall`.
+    }
+
+    component ShellWallpaper: Rectangle {
+        id: backdrop
+        property string wallpaperSource
+        color: "transparent"
         Image {
             anchors.fill: parent
-            source: win.wallpaperSource
+            source: backdrop.wallpaperSource
             fillMode: Image.PreserveAspectCrop
             cache: true
         }
@@ -5393,7 +5410,104 @@ Window {
         // so a bright image still looks like itself. Dark picks keep the baseline untouched.
         WallpaperVeil {
             objectName: "wallVignette"
-            source: Qt.resolvedUrl(win.wallpaperSource)
+            source: Qt.resolvedUrl(backdrop.wallpaperSource)
+        }
+    }
+
+    component ShellLoadingText: Text {
+        anchors.centerIn: parent
+        color: "#9a99a5"; font.family: "Segoe UI"; font.pixelSize: 14
+    }
+
+    component AndroidRotationCover: Item {
+        id: rotationGate
+        required property Window host
+        required property bool androidHost
+        property string wallpaperSource
+        property color color
+        readonly property size windowSize: Qt.size(host.width, host.height)
+        property size layoutSize
+        readonly property bool canDefer: androidHost && host.visible
+        property int syncCount: 0
+
+        property string phase: "idle"
+        width: windowSize.width
+        height: windowSize.height
+        z: 2000000 // above the shell and in-window Qt Quick Controls overlays
+        visible: phase !== "idle"
+
+        function resize() {
+            const next = windowSize
+            const previous = layoutSize
+            if (!canDefer || next.width <= 0 || next.height <= 0) {
+                fade.stop()
+                phase = "idle"
+            } else if (phase === "cover"
+                       || (previous.width > 0 && previous.height > 0
+                           && (previous.width > previous.height) !== (next.width > next.height))) {
+                fade.stop()
+                opacity = 1
+                phase = "cover"
+                syncCount = 0
+                host.update()
+                return
+            }
+            layoutSize = next
+            if (phase === "layout") {
+                syncCount = 0
+                host.update()
+            }
+        }
+        onCanDeferChanged: if (!canDefer) resize()
+        Component.onCompleted: resize()
+
+        Connections {
+            target: rotationGate.host
+            function onWidthChanged() { rotationGate.resize() }
+            function onHeightChanged() { rotationGate.resize() }
+        }
+        Connections {
+            target: rotationGate.phase === "cover" || rotationGate.phase === "layout"
+                ? rotationGate.host : null
+            function onAfterAnimating() { ++rotationGate.syncCount }
+            function onFrameSwapped() {
+                // A queued swap can belong to the previous scene. Wait through a second
+                // GUI-to-render sync so at least one swap includes this phase's changes.
+                if (rotationGate.syncCount < 2) {
+                    rotationGate.host.update()
+                    return
+                }
+                if (rotationGate.phase === "cover") {
+                    rotationGate.phase = "layout"
+                    rotationGate.syncCount = 0
+                    rotationGate.layoutSize = rotationGate.windowSize
+                    rotationGate.host.update()
+                } else {
+                    rotationGate.phase = "fade"
+                    fade.start()
+                }
+            }
+        }
+
+        // Keep the wallpaper warm on Android; do not load a second backdrop on desktop.
+        Loader {
+            active: rotationGate.androidHost
+            anchors.fill: parent
+            sourceComponent: ShellWallpaper {
+                wallpaperSource: rotationGate.wallpaperSource
+                color: rotationGate.color
+            }
+        }
+        ShellLoadingText { text: rotationGate.windowSize.width > rotationGate.windowSize.height ? qsTr("Loading landscape mode…") : qsTr("Loading portrait mode…") }
+        MouseArea { anchors.fill: parent }
+        NumberAnimation {
+            id: fade
+            target: rotationGate
+            property: "opacity"
+            from: 1
+            to: 0
+            duration: 150
+            onFinished: rotationGate.phase = "idle"
         }
     }
 
@@ -5465,7 +5579,7 @@ Window {
         reserveHomeBackSpace: true
         x: win.headerOuterMargin
         y: win.androidHost ? presentationPolicy.topInset : 18
-        width: win.width - win.headerOuterMargin * 2
+        width: win.layoutWidth - win.headerOuterMargin * 2
         onMediumSelected: (medium) => win.openWorld(medium)
         onWallpaperClicked: win.openWallpaperSearch("Home")
         onDlnaClicked: (anchorRight, anchorBottom) => dlnaSharePopup.toggleAt(anchorRight, anchorBottom)
@@ -5613,7 +5727,7 @@ Window {
         enabled: !universeLayer.active || universeLayer.parkedForVinyl || universeOpening.active
         onVisibleChanged: if (visible) win.armHomeWidgets()
         y: topbar.y + topbar.height + 10
-        height: Math.max(0, win.height - y)
+        height: Math.max(0, win.layoutHeight - y)
         contentWidth: width
         // Keep the viewport behind the Android dock, but let the final row clear it.
         contentHeight: contentCol.implicitHeight + 40 + win.browseBottomInset
@@ -5881,8 +5995,7 @@ Window {
                 anchors.fill: parent
                 visible: worldStack.current === mode && !win.immersiveSurfaceOpen
                 readonly property bool continuousVinylLoading: mode === "Vinyl" && !win.androidHost
-                Text {
-                    anchors.centerIn: parent
+                ShellLoadingText {
                     visible: worldLoader.mode === "Vinyl"
                         ? (win.hasPendingVinylResume() || win.hasPendingUniverseVinyl()
                             || (!worldLoader.continuousVinylLoading && worldLoader.status !== Loader.Ready))
@@ -5897,7 +6010,6 @@ Window {
                             return qsTr("Opening %1…").arg(win.pendingUniverseVinyl.title)
                         return qsTr("Loading %1…").arg(worldLoader.mode)
                     }
-                    color: "#9a99a5"; font.family: "Segoe UI"; font.pixelSize: 14
                 }
                 Loader {
                     active: worldLoader.continuousVinylLoading
@@ -6113,6 +6225,7 @@ Window {
 
     PhoneShellHost {
         id: phoneShell
+        anchors.fill: dockScene
         window: win
         previewScreenshot: typeof DockScreenshot !== "undefined" ? DockScreenshot : null
         previewVideoRecorder: win.applicationQuitPending ? null : win.dockVideoRecorder
@@ -6650,7 +6763,7 @@ Window {
     StremioSyncPanel {
         id: stremioPanel
         objectName: "stremioSyncOverlay"
-        anchors.fill: parent
+        anchors.fill: dockScene
         z: 960
         syncState: typeof stremioSyncState !== "undefined" ? stremioSyncState : null
         actions: typeof StremioActions !== "undefined" ? StremioActions : null
@@ -6660,7 +6773,7 @@ Window {
     TheatreRemovalDialog {
         id: theatreRemoval
         objectName: "theatreRemovalOverlay"
-        anchors.fill: parent
+        anchors.fill: dockScene
         z: 961
         syncState: typeof stremioSyncState !== "undefined" ? stremioSyncState : null
         actions: typeof StremioActions !== "undefined" ? StremioActions : null
@@ -6721,7 +6834,7 @@ Window {
     }
 
     PlayerLoadFailure {
-        anchors.fill: parent
+        anchors.fill: dockScene
         z: 61
         visible: win.playerOpen && playerLayer.status === Loader.Error
         onRetryRequested: win.retryPlayerLayerLoading()
@@ -7788,7 +7901,7 @@ Window {
     Loader {
         id: feedbackLayer
         objectName: "feedbackLayer"
-        anchors.fill: parent
+        anchors.fill: dockScene
         z: 950
         active: false
         visible: active
@@ -7942,6 +8055,7 @@ Window {
 
     Taskbar {
         id: taskbar
+        anchors.fill: dockScene
         pickerScene: dockScene
         pickerPicks: dockCatalog.picks
         searchAvailable: win.portraitDockSearch
@@ -8113,8 +8227,8 @@ Window {
     WatchPartyJoinSheet {
         id: watchPartyJoinSheet
         controller: typeof WatchPartyUi !== "undefined" ? WatchPartyUi : null
-        x: Math.round((win.width - width) / 2)
-        y: Math.round((win.height - height) / 2)
+        x: Math.round((win.layoutWidth - width) / 2)
+        y: Math.round((win.layoutHeight - height) / 2)
     }
 
     // ── Vault launch entry points (execution plan Slice 8): Open Media…, drag-drop, Ctrl+O ──
@@ -8317,7 +8431,7 @@ Window {
     // Slice 21: launch sessions use the same seedable ceremony component as VaultPage.
     LocalIdentityDialog {
         id: identityCeremonyDialog
-        anchors.centerIn: parent
+        anchors.centerIn: dockScene
         z: 960
         onChoiceMade: (relationship, choice) => win.decidePendingIdentity(choice)
         onCancelRequested: win.cancelPendingIdentityCeremony()
@@ -8371,7 +8485,7 @@ Window {
 
     Loader {
         id: wallpaperLayer
-        anchors.fill: parent
+        anchors.fill: dockScene
         z: 920
         active: false
         visible: active
@@ -8411,7 +8525,7 @@ Window {
         // driving anything — the first pilot run proved every click lands "green" on the
         // occluded tree while this splash still owns the screen (vacuous pass, 2026-08-06).
         objectName: "bootSplash"
-        anchors.fill: parent
+        anchors.fill: dockScene
         z: 1000
         onFinished: {
             if (!phoneShell.openPreviewStartPage()) phoneShell.enterAndroidStartWorld()
@@ -8442,6 +8556,7 @@ Window {
     AccountCenter {
         id: accountCenter
         objectName: "accountCenter"
+        anchors.fill: dockScene
         onMinimizeRequested: win.minimizeShell()
         onFullscreenRequested: win.toggleFullscreenShell()
         onQuitRequested: win.requestApplicationQuit()
@@ -8498,6 +8613,7 @@ Window {
     AccountFlyout {
         id: accountFlyout
         objectName: "accountFlyout"
+        anchors.fill: dockScene
         controller: typeof AccountController !== "undefined" ? AccountController : null
         accountSettings: accountCenter
         onTheatreSyncRequested: function(invoker) { win.openTheatreSyncFromAccount(invoker) }
@@ -8525,7 +8641,7 @@ Window {
     AccountOnboardingHost {
         id: accountHost
         objectName: "accountHost"
-        anchors.fill: parent
+        anchors.fill: dockScene
         z: 900   // above all chrome; below the boot splash (1000)
         topInset: 0   // full-bleed cover: no app chrome peeks above the flow
         controller: typeof AccountController !== "undefined" ? AccountController : null
