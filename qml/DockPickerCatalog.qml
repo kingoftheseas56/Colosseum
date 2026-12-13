@@ -8,7 +8,8 @@ import "Universes.js" as Universes
 Item {
     id: catalog
     visible: false
-    property bool active: false
+    property int page: -1
+    readonly property bool active: page >= 0
     property bool showExplicit: false
     property var installedAddons: []
     property var installedUniverses: []
@@ -20,6 +21,7 @@ Item {
     property double theatreRefreshedAt: 0
     property bool theatreLoading: false
     property int theatreGeneration: 0
+    property var theatreRows: null
     property int refreshStep: 0
     property var vinylSourceOverride: null
 
@@ -31,6 +33,7 @@ Item {
         && typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled ? VinylProvider : null)
     property var songRequest: null
     property var songItems: []
+    property bool songArtPending: false
     property double songsRefreshedAt: 0
 
     function publish(key, rows, convert) {
@@ -58,7 +61,7 @@ Item {
         }
     }
     function updateReading(key, shelf) {
-        if (!active || readingRequests[key] || !(key === "comics" ? comics : manga)) return
+        if (page !== 1 || readingRequests[key] || !(key === "comics" ? comics : manga)) return
         if (Date.now() - (readingRefreshedAt[key] || 0) < 300000) return
         readingRequests[key] = true
         const adapter = Tankoban.create(manga, comics, installedAddons, showExplicit)
@@ -76,10 +79,19 @@ Item {
                  subtitle: item.artist || item.subtitle || "", raw: item }
     }
     function updateSongs() {
-        if (!active || !vinylSource || songRequest || Date.now() - songsRefreshedAt < 300000) return
+        if (page !== 1 || !vinylSource || songRequest) return
+        if (songArtPending) updateSongArt()
+        if (songRequest || Date.now() - songsRefreshedAt < 300000) return
         const id = vinylSource.requestPayload("dock-songs", "browseCatalogue", "songs",
             { catalogueSource: "vinyl", list: "chartWeek", genre: "all", cursor: {}, pageSize: 5 })
         if (id >= 0) songRequest = { id: id, stage: "list" }
+    }
+    function updateSongArt() {
+        if (page !== 1 || !vinylSource || songRequest || !songArtPending) return
+        songArtPending = false
+        const missing = songItems.filter(item => !item.cover)
+        const id = vinylSource.requestPayload("dock-song-art", "resolveCatalogueArt", "kworb", { items: missing })
+        if (id >= 0) songRequest = { id: id, stage: "art" }
     }
     function acceptSongs(id, data, error) {
         const request = songRequest
@@ -94,17 +106,15 @@ Item {
             songsRefreshedAt = Date.now()
             songItems = items
             publish("songs", items, item => songEntry(item))
-            const missing = items.filter(item => !item.cover)
-            if (missing.length) {
-                const artId = vinylSource.requestPayload("dock-song-art", "resolveCatalogueArt", "kworb", { items: missing })
-                if (artId >= 0) songRequest = { id: artId, stage: "art" }
-            }
+            songArtPending = items.some(item => !item.cover)
+            updateSongArt()
         } else if (!error && data && data.covers) {
             // Covers only fill in blank artwork, so the cards stay where they are.
-            const entries = songItems.map(item => songEntry(item, typeof data.covers[item.id] === "string"
-                                                                  ? data.covers[item.id] : ""))
-            picks = Object.assign({}, picks, { songs: entries })
-            delete pendingPicks.songs
+            const withCover = item => songEntry(item, typeof data.covers[item.id] === "string"
+                                                ? data.covers[item.id] : "")
+            // A newer list may itself be waiting to replace the visible cards.
+            if (pendingPicks.songs) publish("songs", songItems, withCover)
+            else picks = Object.assign({}, picks, { songs: songItems.map(withCover) })
         }
     }
     Connections {
@@ -115,9 +125,9 @@ Item {
         }
     }
     function updateBooks() {
-        if (!active || !biblio || !biblio.ready) return
-        const page = biblio.discoverPage("popular", "", "", showExplicit, 0, 10)
-        publish("books", page && page.items, Books.normalizeBook)
+        if (page !== 2 || !biblio || !biblio.ready) return
+        const result = biblio.discoverPage("popular", "", "", showExplicit, 0, 10)
+        publish("books", result && result.items, Books.normalizeBook)
     }
     function updateUniverses() {
         const roster = Universes.worldRoster(installedUniverses).filter(item => item.logo)
@@ -137,19 +147,32 @@ Item {
         }))
     }
     function updateTheatre() {
-        if (theatreLoading || Date.now() - theatreRefreshedAt < 300000) return
+        if (page !== 0 || theatreLoading) return
+        if (theatreRows) {
+            publishTheatre()
+            return
+        }
+        if (Date.now() - theatreRefreshedAt < 300000) return
         theatreLoading = true
         const request = ++theatreGeneration
         Theatre.loadTheatre(function(rows) {
             if (request !== catalog.theatreGeneration) return
             catalog.theatreLoading = false
-            if (rows.movies.length || rows.series.length || rows.anime.length)
-                catalog.theatreRefreshedAt = Date.now()
-            const anime = new Set(rows.anime.map(item => item.id))
-            catalog.publishVideo("movies", "movie", rows.movies, request)
-            catalog.publishVideo("tv", "series", rows.series.filter(item => !anime.has(item.id)), request)
-            catalog.publishVideo("anime", "anime", rows.anime, request)
+            catalog.theatreRows = rows
+            catalog.publishTheatre()
         })
+    }
+    function publishTheatre() {
+        // Retain finished base rows while away; only start add-on requests on the video page.
+        if (page !== 0 || !theatreRows) return
+        const rows = theatreRows
+        theatreRows = null
+        if (rows.movies.length || rows.series.length || rows.anime.length)
+            theatreRefreshedAt = Date.now()
+        const anime = new Set(rows.anime.map(item => item.id))
+        publishVideo("movies", "movie", rows.movies, theatreGeneration)
+        publishVideo("tv", "series", rows.series.filter(item => !anime.has(item.id)), theatreGeneration)
+        publishVideo("anime", "anime", rows.anime, theatreGeneration)
     }
     function publishVideo(key, type, rows, generation) {
         const ranked = rows.filter(item => Theatre.visibleTheatreItem(item, item, showExplicit))
@@ -174,23 +197,20 @@ Item {
             if (mixed.length) catalog.publish(key, mixed, item => item)
         })
     }
-    onActiveChanged: {
-        if (active) {
-            refreshStep = 0
-        } else {
-            openRefresh.stop()
-            if (Object.keys(pendingPicks).length) {
-                picks = Object.assign({}, picks, pendingPicks)
-                pendingPicks = ({})
-            }
+    onPageChanged: {
+        openRefresh.stop()
+        refreshStep = 0
+        if (page < 0 && Object.keys(pendingPicks).length) {
+            picks = Object.assign({}, picks, pendingPicks)
+            pendingPicks = ({})
         }
     }
     Connections {
         target: catalog.active && catalog.refreshStep === 0 ? catalog.Window.window : null
         function onFrameSwapped() {
             catalog.refreshStep = 1
-            catalog.updateTheatre()
-            openRefresh.start()
+            if (catalog.page === 0) catalog.updateTheatre()
+            else openRefresh.start()
         }
     }
     Timer {
@@ -200,14 +220,17 @@ Item {
         onTriggered: {
             // The native discover queries run synchronously. Give rendering a
             // turn between them and avoid starting another query after dismissal.
-            switch (catalog.refreshStep++) {
-            case 1: catalog.updateUniverses(); break
-            case 2: catalog.updateTributes(); break
-            case 3: catalog.updateReading("manga", "trending"); break
-            case 4: catalog.updateSongs(); break
-            case 5: catalog.updateReading("comics", "new-releases"); break
-            case 6: catalog.updateBooks(); stop(); break
+            const step = catalog.refreshStep++
+            if (catalog.page === 1) {
+                if (step === 1) catalog.updateReading("manga", "trending")
+                else if (step === 2) catalog.updateSongs()
+                else catalog.updateReading("comics", "new-releases")
+            } else if (catalog.page === 2) {
+                if (step === 1) catalog.updateUniverses()
+                else if (step === 2) catalog.updateTributes()
+                else catalog.updateBooks()
             }
+            if (step === 3) stop()
         }
     }
     onShowExplicitChanged: {
@@ -219,6 +242,7 @@ Item {
         theatreGeneration++
         theatreLoading = false
         theatreRefreshedAt = 0
+        theatreRows = null
         if (active) {
             openRefresh.stop()
             refreshStep = 0
@@ -228,9 +252,10 @@ Item {
         theatreGeneration++
         theatreLoading = false
         theatreRefreshedAt = 0
+        theatreRows = null
         if (active && refreshStep) updateTheatre()
     }
-    onInstalledUniversesChanged: if (active && refreshStep) {
+    onInstalledUniversesChanged: if (page === 2 && refreshStep) {
         updateUniverses()
         updateTributes()
     }

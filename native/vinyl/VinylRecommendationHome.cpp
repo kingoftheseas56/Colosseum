@@ -714,6 +714,8 @@ void VinylRecommendationService::initializeHome(std::function<qint64()> clock){
         if(!m_home->visited||!canEnterVinyl())return;
         if(m_home->dirty)flushHomeInputs();
         else refreshHome(false);
+        queueHomeEnrichment();
+        if(!m_home->waiting.isEmpty())pumpHome();
     });
     connect(m_home->publishTimer,&QTimer::timeout,this,[this]{if(m_active&&m_home->visited)rebuildHome();});
     m_home->songDeadline=new QTimer(this);m_home->songDeadline->setSingleShot(true);
@@ -940,6 +942,7 @@ void VinylRecommendationService::queueHomeEnrichment(){
     // Listening and anchor callbacks must not start a batch ahead of the new
     // seed refresh or its first core publication.
     if(!m_home->refreshed||m_home->seedCachePending||m_home->firstCorePublicationPending)return;
+    if(!m_home->visited&&!m_home->forceMetadata)return;
     const auto today=QDateTime::fromMSecsSinceEpoch(m_home->evaluatedAt,Qt::UTC).date();
     const HomeCache cache(m_source);
     QMap<QString,HomeCacheQuery> reads;
@@ -1125,6 +1128,8 @@ void VinylRecommendationService::pumpHome(bool publishNow){
     while(m_active&&m_home->active.size()+m_home->songActive.size()<2&&!m_home->waiting.isEmpty()){
         int at=-1;QString lane;
         for(int i=0;i<m_home->waiting.size();++i){const auto &job=m_home->waiting[i];
+            // Allow an explicit retry and core seed work to finish after leaving.
+            if(!m_home->visited&&job.enrichment&&!job.force)continue;
             if(job.operation=="artistCandidates")lane=!m_home->active.contains("home-seed-0")?"home-seed-0":"home-seed-1";
             else if(VinylSourcePool::metadataOperation(job.operation))lane=!m_home->active.contains("home-metadata-0")?"home-metadata-0":"home-metadata-1";
             else lane=job.operation=="recommendationIdentity"?"home-identity":"home-population";
@@ -1154,7 +1159,8 @@ void VinylRecommendationService::pumpHome(bool publishNow){
     if(!m_home->corePending())m_home->deadline->stop();
     // Several optional replies can arrive together. Publish one ranked model
     // for the batch instead of rebuilding every shelf for each metadata packet.
-    if(publishNow||m_home->corePending()){m_home->publishTimer->stop();rebuildHome();}
+    if(!m_home->visited)markHomeDirty();
+    else if(publishNow||m_home->corePending()){m_home->publishTimer->stop();rebuildHome();}
     else if(!m_home->publishTimer->isActive())m_home->publishTimer->start();
     // The synchronous owner/fixture path can notify blocking observers. The
     // native path only queues the value composition before starting the timer.

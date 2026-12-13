@@ -19,6 +19,7 @@ import "NextUp.js" as NextUp
 
 WorldPage {
     id: tanko
+    _retainedDiscover: discoverPage
     property real rowIndexContentLeft: 80
     dockContentLeft: discoverPage.visible ? discoverPage.contentLeft
                      : (tanko.activeTab === "manga" || tanko.activeTab === "comics")
@@ -297,7 +298,8 @@ WorldPage {
         width: parent.width
         pageFlick: tanko.pageFlickable
         backdrop: tanko.backdrop
-        height: visible ? discoverPage.flowHeight : 0
+        // Reading Room hides the World without leaving the selected tab.
+        height: tanko.activeTab === "discover" ? discoverPage.flowHeight : 0
         active: tanko.lifecycleActive && visible
         malCatalog: (typeof MalCatalog !== "undefined") ? MalCatalog : null
         comicsCatalog: (typeof ComicsCatalog !== "undefined") ? ComicsCatalog : null

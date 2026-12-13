@@ -1,14 +1,36 @@
 import QtQuick
 import QtTest
 import "@@APP_URL@@" as App
-import "." as Probe
 
 Item {
     width: 1280; height: 720
     App.ShelvesUniversePage { id: shelves }
-    Probe.BootSplash { id: boot; width: 600; height: 200; visible: false; prefetchEnabled: false; property int completions: 0; onFinished: completions++ }
     App.CarouselSlide { width: 600; height: 200; visible: false }
     App.UniverseBanner { id: cancellationBanner; width: 600; height: 200; visible: false }
+    Component {
+        id: homeLaunch
+        Item {
+            width: 900
+            height: 500
+            App.HomeWidgetCarousel {
+                id: homeCarousel
+                width: parent.width
+                height: implicitHeight
+                backdrop: null
+                reducedMotion: true
+                awaitingLaunch: splash.visible
+                mangaBooks: [{ title: "Slow artwork", cover: "@@BASE_URL@@/slow-home.svg", c1: "#735751", c2: "#342724" }]
+            }
+            App.BootSplash {
+                id: splash
+                anchors.fill: parent
+                reducedMotion: true
+                destinationReady: homeCarousel.launchReady
+                onFinished: visible = false
+            }
+            property alias boot: splash
+        }
+    }
     TestCase {
         name: "ShelvesImageRequests"
         when: windowShown
@@ -32,29 +54,14 @@ Item {
             tryVerify(function() { return complete }, 3000)
             return counts
         }
-        function test_bootCompletionCancelsUnfinishedPrefetch() {
+        function test_homeRevealsWhileSelectedArtworkIsStalled() {
             if (@@BASELINE@@) return
-            boot.prefetchEnabled = true
-            boot.visible = true
-            boot.startPrefetch(["@@BASE_URL@@/cached-boot.svg", "@@BASE_URL@@/slow-boot.svg"])
-            tryVerify(function(){return boot.done === 1 && readCounts()["/slow-boot.svg"] === 1},5000)
-            var aborts = readCounts().aborted || 0
-            boot.visible = false
-            tryVerify(function(){return readCounts().aborted === aborts + 1},3000)
-            boot.visible = true
-            tryVerify(function(){return readCounts()["/slow-boot.svg"] === 2},3000)
-            boot.complete()
-            tryVerify(function(){return readCounts().aborted === aborts + 2},3000)
-            boot.complete()
-            compare(boot.completions,1,"completion signal remains idempotent")
-            boot.startPrefetch(["@@BASE_URL@@/late-boot.svg"])
-            verify(!readCounts()["/late-boot.svg"],"late catalogue callback cannot restart finished boot")
-            boot.visible = false
-            boot.visible = true
-            wait(100)
-            compare(readCounts()["/cached-boot.svg"],1,"finished boot image retained")
-            compare(readCounts()["/slow-boot.svg"],2,"completed boot never resumes abandoned work")
-            boot.visible = false
+            const launch = createTemporaryObject(homeLaunch, cancellationBanner.parent)
+            verify(launch !== null)
+            tryCompare(launch.boot, "visible", false, 1200)
+            const shelf = findChild(launch, "homeWidgetTankoban")
+            verify(shelf && shelf.visible && shelf.width > 0 && shelf.height > 0)
+            tryVerify(() => readCounts()["/slow-home.svg"] === 1)
         }
         function test_hiddenPageCancelsAndCachedRevisit() {
             if (@@BASELINE@@) return
@@ -64,7 +71,8 @@ Item {
             var priorAborts = readCounts().aborted || 0
             cancellationBanner.visible = false
             tryVerify(function(){return readCounts().aborted === priorAborts + 1},3000)
-            var image = findChild(cancellationBanner,"universeBannerArt")
+            var image = findChild(cancellationBanner,"universeLedgerArt")
+            verify(image !== null)
             compare(String(image.source),"")
             cancellationBanner.entry = {banner:"@@BASE_URL@@/cached.svg",logo:""}
             cancellationBanner.visible = true

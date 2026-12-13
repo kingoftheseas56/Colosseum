@@ -37,6 +37,10 @@ struct UpdateServiceHooks final {
     CancelDownload cancelDownload;
     Clock nowMs;
     InstallLauncher installLauncher;
+    std::function<void(const QString&, const Manifest&, std::function<void(bool)>)> verifyAndInstallFull;
+    std::function<bool(const WindowsDelta&)> canUseWindowsDelta;
+    std::function<bool(const QString&, const WindowsDelta&, const QByteArray&, const QByteArray&,
+                       const QByteArray&, const QByteArray&, QString*)> installWindowsDelta;
     // Fires after a successful launch + persist() in restartAndUpdate(), so the
     // installer's /WAITPID=<our PID> wait resolves instead of running out its
     // 120s timeout. Unset is a no-op (null-checked before invoke).
@@ -143,6 +147,8 @@ private:
     void setState(State state);
     void emitChanged();
     void handleRelease(const ReleaseCheckResult& result);
+    void startPackageDownload(bool useDelta);
+    void finishInstallHandoff(bool launched);
     void handleDownloadFailed(const QString& errorCode, bool resumable);
     void rebuildPresentation();
     void fetchMissingArtwork();
@@ -183,6 +189,10 @@ private:
     qint64 m_receivedBytes = 0;
     qint64 m_totalBytes = 0;
     QString m_installerPath;
+    std::optional<WindowsDelta> m_windowsDelta;
+    QByteArray m_windowsDeltaBytes;
+    QByteArray m_windowsDeltaSignature;
+    bool m_readyWindowsDelta = false;
     QHash<QString, QUrl> m_assetUrls;
     Manifest m_manifest;
     QByteArray m_verifiedManifestBytes;

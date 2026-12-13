@@ -239,21 +239,98 @@ Item {
 
         function test_catalogueRefreshWaitsForPickerFrame() {
             const state = createTemporaryObject(catalogueComponent, root)
-            state.active = true
+            state.page = 2
             verify(!state.picks.universes)
-            state.active = false
+            state.page = -1
             wait(200)
             verify(!state.picks.universes)
-            state.active = true
+            state.page = 2
             bar.open = true
             tryVerify(() => state.picks.universes && state.picks.universes.length > 1)
+        }
+
+        function test_pickerOnlyRefreshesTheSelectedPageAndStopsOnMap() {
+            const source = createTemporaryObject(vinylSourceComponent, root)
+            const state = createTemporaryObject(catalogueComponent, root, { vinylSourceOverride: source })
+            state.page = Qt.binding(() => bar ? bar.pickerCataloguePage : -1)
+            // Supply completed base rows in place of a real Theatre request.
+            state.theatreRows = { movies: [{ id: "film", title: "Film" }], series: [], anime: [] }
+            bar.pickerReducedMotion = true
+            bar.pickerMapSlide = mapComponent
+            bar.open = true
+            const picker = findChild(bar, "dockPicker")
+            tryVerify(() => state.picks.movies && state.picks.movies[0].id === "film")
+            wait(400)
+            compare(source.requests.length, 0, "The video page does not consume the song chart")
+            verify(!state.picks.universes, "The video page does not consume the franchise deck")
+
+            mouseClick(findChild(picker, "dockMapNext"))
+            tryCompare(picker, "showingMap", true)
+            wait(400)
+            compare(source.requests.length, 0)
+            verify(!state.picks.universes)
+
+            mouseClick(findChild(picker, "dockMapBack"))
+            tryCompare(picker, "showingMap", false)
+            mouseClick(findChild(picker, "dockDeckDot_1"))
+            tryCompare(picker, "deckPage", 1)
+            tryVerify(() => source.requests.length === 1)
+            compare(source.requests[0].lane, "dock-songs")
+            mouseClick(findChild(picker, "dockDeckDot_2"))
+            tryVerify(() => state.picks.universes && state.picks.universes.length > 1)
+            compare(source.requests.length, 1)
+        }
+
+        function test_songChartLateReplyDefersArtAndPreservesVisiblePick() {
+            const source = createTemporaryObject(vinylSourceComponent, root)
+            const state = createTemporaryObject(catalogueComponent, root, { vinylSourceOverride: source })
+            state.page = Qt.binding(() => bar ? bar.pickerCataloguePage : -1)
+            state.theatreRefreshedAt = Date.now()
+            bar.pickerReducedMotion = true
+            bar.pickerMapSlide = mapComponent
+            bar.pickerPicks = Qt.binding(() => state.picks)
+            bar.open = true
+            const picker = findChild(bar, "dockPicker")
+            picker.selectDeckPage(1)
+            tryVerify(() => source.requests.length === 1)
+            const list = source.requests[0]
+            mouseClick(findChild(picker, "dockMapNext"))
+            tryCompare(picker, "showingMap", true)
+            const first = { id: "first", kind: "songs", catalogueCard: true, title: "First" }
+            source.completed(list.lane, list.id, { items: [first] }, "")
+            compare(source.requests.length, 1, "A Map-only visit must not admit the follow-up art job")
+            compare(state.picks.songs[0].id, first.id)
+
+            mouseClick(findChild(picker, "dockMapBack"))
+            tryCompare(picker, "showingMap", false)
+            tryVerify(() => source.requests.length === 2)
+            const art = source.requests[1]
+            compare(art.lane, "dock-song-art")
+            compare(art.payload.items[0].id, first.id)
+            source.completed(art.lane, art.id, { covers: { first: Qt.resolvedUrl("../../assets/wallpaper/cold-ripple.jpg") } }, "")
+            compare(state.picks.songs[0].id, first.id)
+            verify(state.picks.songs[0].cover)
+
+            state.songsRefreshedAt = 0
+            state.updateSongs()
+            const refreshedList = source.requests[2]
+            const newer = { id: "newer", kind: "songs", catalogueCard: true, title: "Newer" }
+            source.completed(refreshedList.lane, refreshedList.id, { items: [newer] }, "")
+            const refreshedArt = source.requests[3]
+            source.completed(refreshedArt.lane, refreshedArt.id,
+                             { covers: { newer: Qt.resolvedUrl("../../assets/wallpaper/sagas/dune.jpg") } }, "")
+            compare(state.picks.songs[0].id, first.id)
+            mouseClick(findChild(picker, "dockPickCard_songs"))
+            compare(picks.count, 1)
+            compare(picks.signalArguments[0][1].id, first.id)
+            compare(state.picks.songs[0].id, newer.id)
         }
 
         function test_songChartArtworkAndSelectionUseDedicatedLanes() {
             const source = createTemporaryObject(vinylSourceComponent, root)
             const state = createTemporaryObject(catalogueComponent, root, { vinylSourceOverride: source })
             verify(source !== null && state !== null)
-            state.active = true
+            state.page = 1
             state.refreshStep = 7
             state.updateSongs()
 

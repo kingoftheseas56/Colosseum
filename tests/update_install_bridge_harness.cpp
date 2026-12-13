@@ -167,6 +167,21 @@ int main(int argc, char **argv)
     });
     require(!QDir(oldRoot).exists(), "exact sibling backup is cleaned after healthy boot");
 
+    touch(QDir(oldRoot).filePath("user-file.txt"));
+    bridge.acknowledgeHealthyBoot({
+        QStringLiteral("colosseum.exe"),
+        QStringLiteral("--update-result=success"),
+        QStringLiteral("--update-backup=") + oldRoot,
+        QStringLiteral("--update-retain-backup=1")
+    });
+    const auto retained = QDir(updateParent).entryList(
+        {QStringLiteral("Colosseum.__full-recovery-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+    require(retained.size() == 1 && !QDir(oldRoot).exists(),
+            "unclassified previous tree is retained without blocking later updates");
+    QFile retainedFile(QDir(updateParent).filePath(retained.first() + QStringLiteral("/user-file.txt")));
+    require(retainedFile.open(QIODevice::ReadOnly) && retainedFile.readAll() == QByteArray("fixture"),
+            "the retained recovery copy preserves user bytes");
+
     const QString unsafe = QDir(root).filePath("unsafe-backup");
     touch(QDir(unsafe).filePath("sentinel.txt"));
     bridge.acknowledgeHealthyBoot({

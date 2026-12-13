@@ -974,5 +974,70 @@ int main()
                 "fresh check resolves to installed version");
     }
 
+    {
+        QTemporaryDir cache;
+        require(cache.isValid(), "delta service cache");
+        auto update = validResult(manifestFor("1.7.1"));
+        WindowsDelta delta;
+        delta.baseVersion = version("1.7.0");
+        delta.targetVersion = version("1.7.1");
+        delta.assetName = QStringLiteral("Colosseum-1.7.0-to-1.7.1-win-x64-delta.zip");
+        delta.assetSize = 7;
+        delta.assetSha256 = QByteArray(32, '\x22');
+        update.windowsDelta = delta;
+        update.assetUrls.insert(delta.assetName, QUrl(QStringLiteral("http://127.0.0.1/delta")));
+        QList<DownloadRequest> requests;
+        UpdateServiceHooks::DownloadCompleted completed;
+        UpdateServiceHooks::DownloadFailed failed;
+        bool launchedDelta = false;
+        int verifiedFull = 0;
+        UpdateServiceHooks deltaHooks;
+        deltaHooks.checkLatest = [&update](const QString&, UpdateReleaseClient::Callback done) { done(update); };
+        deltaHooks.canUseWindowsDelta = [](const WindowsDelta&) { return true; };
+        deltaHooks.installWindowsDelta = [&](const QString&, const WindowsDelta&, const QByteArray&,
+                                              const QByteArray&, const QByteArray&, const QByteArray&, QString*) {
+            launchedDelta = true;
+            return true;
+        };
+        deltaHooks.verifyAndInstallFull = [&](const QString&, const Manifest& manifest,
+                                               std::function<void(bool)> finish) {
+            require(manifest.installerSha256 == update.manifest.installerSha256,
+                    "full launch receives authenticated installer digest");
+            ++verifiedFull;
+            finish(false);
+        };
+        deltaHooks.startDownload = [&](const DownloadRequest& request, UpdateServiceHooks::DownloadProgress,
+                                        UpdateServiceHooks::DownloadCompleted success,
+                                        UpdateServiceHooks::DownloadFailed failure) {
+            requests.append(request);
+            completed = std::move(success);
+            failed = std::move(failure);
+        };
+        {
+            UpdateService deltaService(version("1.7.0"), cache.path(), deltaHooks);
+            deltaService.checkNow();
+            deltaService.download();
+            require(requests.size() == 1 && requests.last().assetName == delta.assetName
+                        && requests.last().expectedSha256 == delta.assetSha256, "eligible base chooses delta");
+            const auto rejectDelta = failed;
+            rejectDelta(QStringLiteral("sha256_mismatch"), false);
+            require(requests.size() == 2 && requests.last().assetName == update.manifest.installerAsset
+                        && requests.last().expectedSize == update.manifest.installerSize
+                        && requests.last().expectedSha256 == update.manifest.installerSha256,
+                    "rejected delta downloads full with its own authenticated size and hash");
+            completed(QStringLiteral("test-setup.exe"));
+            deltaService.restartAndUpdate();
+            require(!launchedDelta && verifiedFull == 1 && deltaService.state() == UpdateService::RecoverableError,
+                    "unverified full handoff is refused independently of the delta");
+        }
+        {
+            UpdateService oldService(version("1.6.4"), cache.path(), deltaHooks);
+            oldService.checkNow();
+            oldService.download();
+            require(requests.size() == 3 && requests.last().assetName == update.manifest.installerAsset,
+                    "different installed version chooses full upfront");
+        }
+    }
+
     std::cout << "UPDATE_SERVICE_OK\n";
 }
