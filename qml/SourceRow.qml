@@ -20,6 +20,13 @@ Item {
     property string note: ""
     property string compatibilityWarning: ""
     property string locationText: ""
+    property bool bookSource: false
+    property var metaDetails: []
+    property bool activationEnabled: true
+    property string primaryObjectName: "sourcePlay" + suffix
+    property string primaryIcon: choosingDownload ? "arrowDown" : "play"
+    property string primaryLabel: choosingDownload ? qsTr("Choose source") : qsTr("Play")
+    property Component primaryReplacement: null
 
     signal activated()
     signal copyRequested()
@@ -30,31 +37,45 @@ Item {
     readonly property string kind: source.vaultLocal ? qsTr("Vault local")
         : source.homeServer ? qsTr("Home server") : String(source.streamKind || "Torrent")
     readonly property bool torrent: kind === "Torrent"
-    readonly property string release: String(source.release || source.title || source.label || source.filename || "-")
+    readonly property string release: bookSource ? String(source.release ?? "")
+        : String(source.release || source.title || source.label || source.filename || "-")
     // Stremio's mapper keeps title line one as release and behaviorHints.filename
     // as the selected member. A differing hint alone isn't proof of a series pack.
     readonly property string filename: String(source.filename || "")
     readonly property var explicitEpisodeRange: release.match(/(?:\bEP\.?\s*|E(?=\d))([0-9]{1,4})\s*[-–—~]\s*(?:EP?\.?\s*)?([0-9]{1,4})\b/i)
-    readonly property bool pack: episodeSource && torrent && (!!explicitEpisodeRange || AddonClient.isSeasonPack(source, season)
+    readonly property var bookVolumeRange: bookSource ? bookRange(/vol(?:ume)?s?\.?\s*|v\.?\s*/, source.coverageLo, source.coverageHi) : null
+    readonly property var bookChapterRange: bookSource && !bookVolumeRange ? bookRange(/ch(?:apter)?s?\.?\s*|c\.?\s*/) : null
+    readonly property bool pack: bookSource ? !!(bookVolumeRange || bookChapterRange)
+        : episodeSource && torrent && (!!explicitEpisodeRange || AddonClient.isSeasonPack(source, season)
         || (filename.length > 0 && filename !== release && /\b(?:season\s*\d+|s\d{1,2}|all\s+seasons|collection|pack)\b/i.test(release)
             && !/\b(?:s\d{1,2}[ ._-]?e\d+|ep\.?\s*\d+)\b/i.test(release)))
     readonly property var episodeRange: explicitEpisodeRange
         || (pack ? release.match(/(?:^|[\s([])(\d{1,4})\s*[-–—~]\s*(\d{1,4})(?=$|[\s)\]])/) : null)
-    readonly property string packText: !pack ? "" : episodeRange && Number(episodeRange[1]) < Number(episodeRange[2])
+    readonly property string packText: !pack ? "" : bookSource
+        ? (bookVolumeRange ? qsTr("PACK · VOL %1–%2").arg(bookVolumeRange[0]).arg(bookVolumeRange[1])
+           : qsTr("PACK · CH %1–%2").arg(bookChapterRange[0]).arg(bookChapterRange[1]))
+        : episodeRange && Number(episodeRange[1]) < Number(episodeRange[2])
         ? qsTr("PACK · EP%1–%2").arg(episodeRange[1]).arg(episodeRange[2]) : qsTr("PACK")
     readonly property string provider: String(source.addonName || (torrent ? "" : source.sourceName) || "")
     readonly property string site: {
         let name = String(source.site || source.sourceName || "").replace(/^\s*⚙\uFE0F?\s*/, "").trim()
+        if (row.bookSource) return name.toLowerCase() === row.provider.toLowerCase() ? "" : name
         if (!name || /^(?:p2p|torrentio(?:\s+.*)?|\d+p|4k|sd)$/i.test(name)
                 || /\.(?:mkv|mp4|avi|m4v|webm|ts)$/i.test(name) || name === provider)
             return torrent && provider ? "EXT" : ""
         return name
     }
-    readonly property bool multiSubs: !!source.multiSubs
-        || /\b(?:multi(?:ple)?[ ._-]*sub(?:s|titles?)|msubs)\b/i.test(release + " " + filename + " " + (source.sourceName || ""))
-    readonly property var flags: [...new Set((source.languages || []).map(LanguageFlags.countryForLanguage).filter(Boolean))]
+    readonly property bool multiSubs: !bookSource && (!!source.multiSubs
+        || /\b(?:multi(?:ple)?[ ._-]*sub(?:s|titles?)|msubs)\b/i.test(release + " " + filename + " " + (source.sourceName || "")))
+    readonly property var flags: {
+        const languages = row.bookSource
+            ? LanguageFlags.bookLanguages(source.languages, source.language, release, source.languageFallback)
+            : (source.languages || [])
+        return [...new Set(languages.map(LanguageFlags.countryForLanguage).filter(Boolean))]
+    }
     readonly property string quality: /^(?:2160p|4k|uhd)$/i.test(source.quality) ? "4K"
         : /^(?:1080p|720p)$/i.test(source.quality) ? String(source.quality).toLowerCase() : "SD"
+    readonly property string tileText: bookSource ? bookFormat() : quality
     readonly property real seeders: torrent && source.seeders !== null && source.seeders !== ""
         && Number.isFinite(Number(source.seeders)) && Number(source.seeders) >= 0 ? Number(source.seeders) : -1
     readonly property string sizeText: {
@@ -70,11 +91,27 @@ Item {
         return bytes.toLocaleString(Qt.locale(), "f", unit > 0 ? 2 : 0) + " " + units[unit]
     }
 
+    function bookRange(prefix, coverageLo, coverageHi) {
+        const pattern = new RegExp("(?:^|[^a-z0-9])(?:" + prefix.source + ")(\\d{1,4})\\s*[-–—~]\\s*(?:"
+                                   + prefix.source + ")?(\\d{1,4})(?![a-z0-9])", "i")
+        const match = release.match(pattern)
+        const lo = Number(match ? match[1] : coverageLo)
+        const hi = Number(match ? match[2] : coverageHi)
+        return lo > 0 && hi > lo ? [lo, hi] : null
+    }
+    function bookFormat() {
+        const explicit = String(source.format || "").trim().match(/^\.?(CBZ|CBR|EPUB|PDF|MOBI)$/i)
+        const file = String(source.filePath || "").match(/\.(CBZ|CBR|EPUB|PDF|MOBI)$/i)
+        const named = release.match(/(?:^|[^a-z0-9])(CBZ|CBR|EPUB|PDF|MOBI)(?![a-z0-9])/i)
+        const match = explicit || file || named
+        return match ? match[1].toUpperCase() : ""
+    }
+
     // Match the mock's 72 | flex | 92 | 96 | 150 grid. At very narrow landscape
     // widths reclaim spare column space without shrinking the action targets.
     readonly property bool narrow: width < 540
     readonly property int padding: narrow ? 10 : 20
-    readonly property int qualityWidth: narrow ? 60 : 72
+    readonly property int qualityWidth: !headings && !tileText ? 0 : narrow ? 60 : 72
     readonly property int sizeWidth: narrow ? 48 : 92
     readonly property int seedWidth: narrow ? 60 : 96
     readonly property int actionWidth: narrow ? 116 : 150
@@ -117,10 +154,14 @@ Item {
             : hover.hovered ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.glassSubtle }
-    HoverHandler { id: hover; enabled: !row.headings; cursorShape: Qt.PointingHandCursor }
+    HoverHandler {
+        id: hover
+        enabled: !row.headings
+        cursorShape: row.activationEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+    }
     MouseArea {
         anchors.fill: parent
-        enabled: !row.headings
+        enabled: !row.headings && row.activationEnabled
         onClicked: row.activated()
     }
 
@@ -131,17 +172,17 @@ Item {
 
         Item {
             width: row.qualityWidth; height: row.height
-            Heading { objectName: "sourceQualityHeading"; text: qsTr("QUALITY") }
+            Heading { objectName: "sourceQualityHeading"; text: row.bookSource ? qsTr("FORMAT") : qsTr("QUALITY") }
             Rectangle {
                 objectName: "sourceQualityTile" + row.suffix
-                visible: !row.headings
+                visible: !row.headings && row.tileText.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 width: 56; height: 34; radius: 8
                 color: "transparent"; border.width: 1
                 border.color: row.quality === "4K" ? theme.gold : theme.edge
                 Text {
                     anchors.centerIn: parent
-                    text: row.quality
+                    text: row.tileText
                     color: row.quality === "4K" ? theme.gold : theme.ink
                     font.family: theme.ui; font.pixelSize: 13
                     font.bold: true; font.letterSpacing: 0.5
@@ -192,7 +233,7 @@ Item {
                 }
                 Text {
                     objectName: "sourceEpisodeFile" + row.suffix
-                    visible: row.pack && row.filename.length > 0 && row.filename !== row.release
+                    visible: !row.bookSource && row.pack && row.filename.length > 0 && row.filename !== row.release
                     width: parent.width; topPadding: 3
                     text: "↳ " + row.filename
                     textFormat: Text.PlainText
@@ -201,6 +242,7 @@ Item {
                 }
                 Item { height: 6; width: 1 }
                 Flow {
+                    id: meta
                     objectName: "sourceMeta" + row.suffix
                     width: parent.width
                     spacing: 6
@@ -208,7 +250,9 @@ Item {
                         objectName: "sourceProviderWide" + row.suffix
                         width: Math.min(implicitWidth, parent.width)
                         text: [row.provider, row.site, row.torrent ? "" : row.kind].filter(Boolean).join(" · ")
-                            + ((row.multiSubs || row.flags.length) && (row.provider || row.site || !row.torrent) ? " ·" : "")
+                            + ((row.multiSubs || row.flags.length || row.metaDetails.length) && (row.provider || row.site || !row.torrent) ? " ·" : "")
+                        wrapMode: row.bookSource ? Text.Wrap : Text.NoWrap
+                        elide: row.bookSource ? Text.ElideNone : Text.ElideRight
                         visible: text.length > 0
                     }
                     MetaLabel {
@@ -232,10 +276,24 @@ Item {
                         text: "+" + (row.flags.length - 4)
                         color: theme.inkDim; font.pixelSize: 11; font.weight: Font.DemiBold
                     }
+                    Repeater {
+                        model: row.metaDetails
+                        delegate: MetaLabel {
+                            required property string modelData
+                            required property int index
+                            objectName: "sourceMetaDetail" + row.suffix + "_" + index
+                            width: Math.min(implicitWidth, meta.width)
+                            text: (index > 0 || row.flags.length || row.multiSubs ? "· " : "") + modelData
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
+                        }
+                    }
                 }
                 Text {
                     objectName: "sourceBestMatch" + row.suffix
                     visible: row.note.length > 0
+                    width: row.bookSource ? parent.width : implicitWidth
+                    wrapMode: row.bookSource ? Text.Wrap : Text.NoWrap
                     text: row.note; color: theme.gold; font.family: theme.ui; font.pixelSize: 11
                 }
                 Text {
@@ -315,20 +373,26 @@ Item {
                 }
                 Rectangle {
                     id: playButton
-                    objectName: "sourcePlay" + row.suffix
+                    objectName: row.primaryObjectName
+                    visible: !row.primaryReplacement
+                    enabled: row.activationEnabled
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: 40; height: 40; radius: 20
                     color: theme.gold
                     MediaControlIcon {
                         anchors.centerIn: parent
                         width: 18; height: 18
-                        symbol: row.choosingDownload ? "arrowDown" : "play"
+                        symbol: row.primaryIcon
                         color: theme.worldTileInk
                     }
                     MouseArea { anchors.fill: parent; onClicked: row.activated() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: row.choosingDownload ? qsTr("Choose source") : qsTr("Play")
-                    Accessible.onPressAction: row.activated()
+                    Accessible.name: row.primaryLabel
+                    Accessible.onPressAction: if (row.activationEnabled) row.activated()
+                }
+                Loader {
+                    anchors.centerIn: playButton
+                    sourceComponent: row.primaryReplacement
                 }
             }
         }

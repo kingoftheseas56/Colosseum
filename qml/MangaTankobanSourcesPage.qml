@@ -504,7 +504,7 @@ Item {
         return sheet.isTightMatch(row) ? "STRONG" : "POSSIBLE"
     }
     // Evidence chips EXPLAIN coverage; they never claim the spreads inside are intact.
-    function evidenceChips(modelData) {
+    function evidenceChips(modelData, packVolumeRange) {
         var out = []
         if (!modelData) return out
         if (modelData.digital) out.push("DIGITAL")
@@ -513,7 +513,9 @@ Item {
             out.push(count > 1 ? qsTr("%1 VERIFIED VOLUMES").arg(count) : qsTr("VERIFIED VOLUME"))
         } else if (modelData.standalone) {
             out.push("SINGLE VOLUME")
-        } else if (modelData.coverageLo && modelData.coverageHi) {
+        } else if (modelData.coverageLo && modelData.coverageHi && !(packVolumeRange
+                   && Number(modelData.coverageLo) === packVolumeRange[0]
+                   && Number(modelData.coverageHi) === packVolumeRange[1])) {
             out.push("VOLS " + modelData.coverageLo + "–" + modelData.coverageHi)
         }
         if (Number(modelData.tier) < 99) out.push("TRUSTED")
@@ -800,6 +802,16 @@ Item {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
         }
 
+        SourceRow {
+            id: columnHead
+            objectName: "tankobanSourcesColumns"
+            headings: true
+            bookSource: true
+            visible: !sheet.narrowPortrait && tableHead.visible
+            anchors.top: tableHead.bottom
+            anchors.left: parent.left; anchors.right: parent.right
+        }
+
         Loader {
             readonly property bool setupRequired: !sheet.sourcesEnabled || sheet.installingTankorent
             anchors.centerIn: parent
@@ -851,7 +863,8 @@ Item {
             // `count` behind qml-get answers "did the search return anything" without pixels.
             objectName: "tankobanSourcesList"
             anchors.left: parent.left; anchors.right: parent.right
-            anchors.top: tableHead.bottom; anchors.bottom: parent.bottom
+            anchors.top: sheet.narrowPortrait ? tableHead.bottom : columnHead.bottom
+            anchors.bottom: parent.bottom
             anchors.topMargin: 4; anchors.bottomMargin: 8
             clip: true
             visible: sheet.rows.length > 0
@@ -883,19 +896,69 @@ Item {
                     && String(row.modelData.infoHash || "") === sheet.pickedHash
                 readonly property bool carriesDisc: row.isPickRow && sheet.livePhase.length > 0
                 readonly property bool dimmed: sheet.livePhase.length > 0 && !row.carriesDisc
-                height: 150
+                height: sheet.narrowPortrait ? 150 : wideRow.implicitHeight
                 opacity: row.dimmed ? 0.7 : 1
                 Behavior on opacity { NumberAnimation { duration: 180 } }
 
+                function pick() {
+                    if (!row.rowEnabled || row.isPickRow) return
+                    list.currentIndex = row.index
+                    list.forceActiveFocus(Qt.MouseFocusReason)
+                    sheet.pickNyaa(row.modelData)
+                }
+
+                Loader {
+                    id: wideRow
+                    width: parent.width
+                    active: !sheet.narrowPortrait
+                    sourceComponent: SourceRow {
+                        objectName: "tankobanWideSource_" + row.index
+                        bookSource: true
+                        rowIndex: row.index
+                        source: ({
+                            release: row.modelData.releaseTitle,
+                            addonName: row.modelData.uploader || row.modelData.sourceName,
+                            site: "Nyaa",
+                            format: row.modelData.format,
+                            filePath: row.modelData.filePath,
+                            language: row.modelData.language,
+                            languages: row.modelData.languages,
+                            // Native Nyaa manga lookup: English-translated literature (3_1).
+                            languageFallback: "en",
+                            coverageLo: row.modelData.coverageLo,
+                            coverageHi: row.modelData.coverageHi,
+                            sizeText: sheet.fmtSize(row.modelData.sizeBytes),
+                            seeders: Number(row.modelData.seeders || 0)
+                        })
+                        metaDetails: [sheet.confidenceLabel(row.modelData)].concat(
+                            sheet.evidenceChips(row.modelData, bookVolumeRange))
+                        note: row.carriesDisc ? sheet.statusText() : ""
+                        keyboardSelected: list.activeFocus && list.currentIndex === row.index
+                        activationEnabled: row.rowEnabled && !row.isPickRow
+                        copyAvailable: false
+                        primaryObjectName: "tankobanSourceDownload_" + row.index
+                        primaryIcon: "arrowDown"
+                        primaryLabel: qsTr("Download")
+                        primaryReplacement: row.carriesDisc ? wideStatusDisc : null
+                        onActivated: row.pick()
+                    }
+                }
+                Component {
+                    id: wideStatusDisc
+                    StatusDisc { width: 40 }
+                }
+
                 Rectangle {
+                    visible: sheet.narrowPortrait
                     anchors.fill: parent
                     color: list.activeFocus && list.currentIndex === row.index
                         ? Qt.rgba(0.94, 0.77, 0.29, 0.08)
                         : ((rowMa.containsMouse && row.rowEnabled) ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
                 }
 
-                // ── NYAA release row (the only kind this sheet renders — Slice 4) ──
+                // Existing phone composition.
                 Item {
+                    visible: sheet.narrowPortrait
                     anchors.fill: parent
 
                     Rectangle {
@@ -981,7 +1044,7 @@ Item {
                         // THE download button for a Nyaa release. Note the whole row is the
                         // click target (the MouseArea fills it); this name exists so a driver
                         // can assert the button is actually drawn and hit it precisely.
-                        objectName: "tankobanSourceDownload_" + row.index
+                        objectName: sheet.narrowPortrait ? "tankobanSourceDownload_" + row.index : ""
                         anchors.right: parent.right; anchors.rightMargin: sheet.narrowPortrait ? 14 : 30
                         anchors.verticalCenter: parent.verticalCenter
                         width: sheet.downloadSize; height: width; radius: width / 2; color: theme.gold
@@ -1007,13 +1070,9 @@ Item {
 
                 MouseArea {
                     id: rowMa; anchors.fill: parent; hoverEnabled: true
+                    visible: sheet.narrowPortrait
                     cursorShape: row.rowEnabled && !row.isPickRow ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: {
-                        if (!row.rowEnabled || row.isPickRow) return
-                        list.currentIndex = row.index
-                        list.forceActiveFocus(Qt.MouseFocusReason)
-                        sheet.pickNyaa(row.modelData)
-                    }
+                    onClicked: row.pick()
                 }
             }
         }

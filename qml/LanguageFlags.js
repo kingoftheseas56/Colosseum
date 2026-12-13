@@ -8,6 +8,37 @@ var countries = {
     pol: "PL", tur: "TR", hin: "IN"
 }
 
+// Book indexers may send a language name, an ISO code, or only a tagged title.
+// Do not treat arbitrary words (or the application's locale) as release languages.
+function bookLanguages(languages, language, title, fallback) {
+    const names = {
+        english: "en", japanese: "ja", french: "fr", spanish: "es", german: "de",
+        italian: "it", portuguese: "pt", chinese: "zh", korean: "ko", russian: "ru",
+        arabic: "ar", dutch: "nl", polish: "pl", turkish: "tr", hindi: "hi"
+    }
+    const explicit = []
+    function add(value) {
+        const code = String(value || "").trim()
+        if (!code) return
+        const key = code.toLowerCase()
+        explicit.push(Object.prototype.hasOwnProperty.call(names, key) ? names[key] : code)
+    }
+    if (Array.isArray(languages)) languages.forEach(add)
+    else add(languages)
+    add(language)
+    if (explicit.length) return explicit
+    const tags = /[\[(]\s*([a-z]+)\s*[\])]/gi
+    const tagged = []
+    let match
+    while ((match = tags.exec(String(title || "")))) {
+        const key = match[1].toLowerCase()
+        if (Object.prototype.hasOwnProperty.call(names, key)) tagged.push(names[key])
+        else if ((key.length === 3 || /^[A-Z]{2}$/.test(match[1]))
+                 && Object.prototype.hasOwnProperty.call(countries, key)) tagged.push(key)
+    }
+    return tagged.length ? tagged : fallback ? [fallback] : []
+}
+
 function countryForLanguage(code) {
     const value = String(code || "").trim()
     // Uppercase ISO countries are already normalized. Lowercase language

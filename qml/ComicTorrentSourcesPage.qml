@@ -443,6 +443,16 @@ Item {
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
             }
 
+            SourceRow {
+                id: columnHead
+                objectName: "comicSourcesColumns"
+                headings: true
+                bookSource: true
+                visible: !sheet.narrowPortrait && tableHead.visible
+                anchors.top: tableHead.bottom
+                anchors.left: parent.left; anchors.right: parent.right
+            }
+
             Text {
                 anchors.centerIn: parent
                 width: parent.width - 80
@@ -461,7 +471,8 @@ Item {
                 id: list
                 objectName: "comicSourcesList"
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.top: tableHead.bottom; anchors.bottom: parent.bottom
+                anchors.top: sheet.narrowPortrait ? tableHead.bottom : columnHead.bottom
+                anchors.bottom: parent.bottom
                 anchors.topMargin: 4; anchors.bottomMargin: 8
                 clip: true
                 visible: sheet.visibleRows.length > 0
@@ -472,16 +483,53 @@ Item {
                 delegate: Item {
                     id: row
                     required property var modelData
+                    required property int index
                     width: ListView.view.width
-                    height: 150
+                    height: sheet.narrowPortrait ? 150 : wideRow.implicitHeight
 
+                    Loader {
+                        id: wideRow
+                        width: parent.width
+                        active: !sheet.narrowPortrait
+                        sourceComponent: SourceRow {
+                            objectName: "comicWideSource_" + row.index
+                            bookSource: true
+                            rowIndex: row.index
+                            source: ({
+                                release: row.modelData.title,
+                                addonName: row.modelData.sourceName || (row.modelData.site ? "" : qsTr("Torrent")),
+                                site: row.modelData.site,
+                                format: row.modelData.format,
+                                language: row.modelData.language,
+                                languages: row.modelData.languages,
+                                sizeText: row.modelData.sizeText,
+                                sizeBytes: row.modelData.sizeBytes,
+                                seeders: row.modelData.seeders
+                            })
+                            metaDetails: [sheet.confidenceLabel(row.modelData.confidence),
+                                row.modelData.coverage ? qsTr("FORMAT RANGE") : "",
+                                (row.modelData.evidence || []).indexOf("ISSUES") >= 0 ? qsTr("ISSUES") : "",
+                                row.modelData.uploader && Number(row.modelData.trustTier) <= 2
+                                    ? qsTr("TRUSTED · %1").arg(row.modelData.uploader) : ""].filter(Boolean)
+                            keyboardSelected: sourceKeyboard.activeFocus
+                            copyAvailable: false
+                            primaryObjectName: "comicSourceDownload"
+                            primaryIcon: "arrowDown"
+                            primaryLabel: qsTr("Download")
+                            onActivated: sheet.selectRow(row.modelData)
+                        }
+                    }
+
+                    // Existing phone composition.
                     Rectangle {
+                        visible: sheet.narrowPortrait
                         anchors.fill: parent
                         color: rowMa.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
                     }
 
                     Rectangle {
                         id: srcBadge
+                        visible: sheet.narrowPortrait
                         anchors.left: parent.left; anchors.leftMargin: sheet.narrowPortrait ? 14 : 26
                         anchors.verticalCenter: parent.verticalCenter
                         width: 54; height: 54; radius: 12
@@ -495,6 +543,7 @@ Item {
 
                     Column {
                         id: sourceText
+                        visible: sheet.narrowPortrait
                         anchors.left: srcBadge.right; anchors.leftMargin: sheet.narrowPortrait ? 14 : 24
                         anchors.right: pickBtn.left; anchors.rightMargin: sheet.narrowPortrait ? 12 : 20
                         anchors.verticalCenter: parent.verticalCenter
@@ -585,7 +634,8 @@ Item {
 
                     Rectangle {
                         id: pickBtn
-                        objectName: "comicSourceDownload"
+                        objectName: sheet.narrowPortrait ? "comicSourceDownload" : ""
+                        visible: sheet.narrowPortrait
                         anchors.right: parent.right; anchors.rightMargin: sheet.narrowPortrait ? 14 : 30
                         anchors.verticalCenter: parent.verticalCenter
                         width: sheet.narrowPortrait ? 48 : 56
@@ -599,6 +649,7 @@ Item {
                     }
                     MouseArea {
                         id: rowMa; anchors.fill: parent; hoverEnabled: true
+                        visible: sheet.narrowPortrait
                         cursorShape: Qt.PointingHandCursor
                         onClicked: sheet.selectRow(row.modelData)
                     }
