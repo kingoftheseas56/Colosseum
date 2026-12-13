@@ -45,7 +45,28 @@ Window {
     // (fullscreen by default; developer-windowed if that was the last stable mode).
     visible: false
     flags: Qt.Window | Qt.FramelessWindowHint
-    color: "#05060a"
+    // Request an alpha-capable Qt surface before the Android window is created.
+    // Keep the original opaque shell colour in the scene when no native video is showing.
+    color: Qt.platform.os === "android" ? "transparent" : "#05060a"
+    readonly property bool nativeVideoPresenting: Qt.platform.os === "android" && win.playerOpen
+        && playerLayer.item?.nativeVideoPresenting === true
+    onNativeVideoPresentingChanged: {
+        // Order matters: the live page must never inherit a hidden parent during a switch.
+        if (win.nativeVideoPresenting) {
+            playerLayer.parent = nativePlayerSlot
+            dockScene.visible = false
+        } else {
+            dockScene.visible = true
+            playerLayer.parent = dockScene
+        }
+    }
+    Rectangle {
+        objectName: "androidShellClearColor"
+        anchors.fill: parent
+        z: -1000000
+        color: "#05060a"
+        visible: Qt.platform.os === "android" && !win.nativeVideoPresenting
+    }
     title: "Colosseum"
 
     property bool applicationQuitPending: false
@@ -426,7 +447,8 @@ Window {
         host: win
         androidHost: phoneShell.nativeAndroid && win.androidHost
         wallpaperSource: win.wallpaperSource
-        color: win.color
+        // The rotation cover must stay opaque even when the window clears to alpha.
+        color: win.nativeVideoPresenting ? "#000000" : "#05060a"
     }
     readonly property bool phonePreviewActive: phoneShell.preview.enabled
     // Three older settings files otherwise write beside qml/ regardless of the AppData tag.
@@ -5517,8 +5539,15 @@ Window {
     // It also gives the retained pages one size to hold during an Android rotation.
     Item {
         id: dockScene
+        objectName: "retainedDockScene"
         width: win.layoutWidth
         height: win.layoutHeight
+        // Hidden as a unit while presenting natively; its loaders and scroll stay alive.
+    }
+
+    Item {
+        id: nativePlayerSlot
+        anchors.fill: dockScene
     }
 
     ShellWallpaper {
@@ -6371,6 +6400,7 @@ Window {
 
     PhoneShellHost {
         id: phoneShell
+        visible: !win.nativeVideoPresenting
         anchors.fill: dockScene
         window: win
         previewScreenshot: typeof DockScreenshot !== "undefined" ? DockScreenshot : null
@@ -6961,6 +6991,8 @@ Window {
     // ---- video player layer: above every detail/series layer (mpv under house glass) ----
     Loader {
         id: playerLayer
+        // Windows: the D3D11 controls window hosts the page. Android: onNativeVideoPresentingChanged
+        // moves only the live native page out of the retained scene (texture playback stays here).
         parent: win.nativePlayerControlsActive && nativePlayerControls.status === Loader.Ready
                 ? nativePlayerControls.item.contentItem : dockScene
         objectName: "playerPageLoader"
@@ -8112,7 +8144,7 @@ Window {
         anchors.fill: dockScene
         z: 950
         active: false
-        visible: active
+        visible: active && !win.nativeVideoPresenting
         property bool universeRequest: false
         property string homeFeedbackKind: ""
         readonly property bool requestForm: universeRequest || (homeFeedbackKind.length > 0 && homeFeedbackKind !== "support")
@@ -8690,7 +8722,7 @@ Window {
         anchors.fill: dockScene
         z: 920
         active: false
-        visible: active
+        visible: active && !win.nativeVideoPresenting
         property string targetWorld: "Home"
         source: "WallpaperSearch.qml"
         onLoaded: {

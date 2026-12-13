@@ -43,6 +43,8 @@ class AndroidMedia3Item : public QQuickItem, public PlayerBackendContract
     Q_PROPERTY(double panscan READ panscan WRITE setPanscan NOTIFY videoFillChanged)
     Q_PROPERTY(double videoZoom READ videoZoom WRITE setVideoZoom NOTIFY videoFillChanged)
     Q_PROPERTY(QString videoAspect READ videoAspect WRITE setVideoAspect NOTIFY videoFillChanged)
+    Q_PROPERTY(QString videoPresenter READ videoPresenter NOTIFY videoPresenterChanged)
+    Q_PROPERTY(double nativeVideoAspect READ nativeVideoAspect NOTIFY videoReconfig)
     Q_PROPERTY(QUrl currentUrl READ currentUrl NOTIFY currentUrlChanged)
     Q_PROPERTY(int decodedWidth READ decodedWidth NOTIFY decodedDimensionsChanged)
     Q_PROPERTY(int decodedHeight READ decodedHeight NOTIFY decodedDimensionsChanged)
@@ -89,6 +91,10 @@ public:
     void setVideoZoom(double value);
     QString videoAspect() const;
     void setVideoAspect(const QString &value);
+    QString videoPresenter() const { return m_videoPresenter; }
+    double nativeVideoAspect() const;
+    Q_INVOKABLE void setNativeVideoPageVisible(bool visible);
+    Q_INVOKABLE void setNativeVideoFillMode(const QString &mode);
     QUrl currentUrl() const;
     int decodedWidth() const;
     int decodedHeight() const;
@@ -136,6 +142,7 @@ public:
                      const QString &code, const QString &message);
     void handleTimeline(quint64 generation, qint64 durationMs, bool seekable, bool live);
     void handleVideoSize(quint64 generation, int width, int height, double pixelRatio);
+    void handleVideoPresenter(quint64 generation, const QString &presenter);
     void handleFirstFrame(quint64 generation);
     void handleSeekDiscontinuity(quint64 generation, qint64 oldPositionMs, qint64 newPositionMs);
     void handleTracks(quint64 generation, const QString &json);
@@ -160,6 +167,7 @@ Q_SIGNALS:
     void audioDelayChanged();
     void subDelayChanged();
     void videoFillChanged();
+    void videoPresenterChanged();
     void cacheTimeChanged();
     void cacheBufferingStateChanged();
     void coreSeekingChanged();
@@ -218,6 +226,7 @@ private:
     double m_panscan = 0.0;
     double m_videoZoom = 0.0;
     QString m_videoAspect = QStringLiteral("auto");
+    QString m_videoPresenter = QStringLiteral("texture");
     QSize m_videoSize;
     bool m_fileLoadedEmitted = false;
     bool m_seekable = false;

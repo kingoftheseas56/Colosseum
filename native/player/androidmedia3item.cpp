@@ -374,6 +374,25 @@ void AndroidMedia3Item::setVideoAspect(const QString &value)
     emit videoFillChanged();
 }
 
+double AndroidMedia3Item::nativeVideoAspect() const
+{
+    return m_videoSize.height() > 0 ? double(m_videoSize.width()) / m_videoSize.height() : 0.0;
+}
+
+void AndroidMedia3Item::setNativeVideoPageVisible(bool visible)
+{
+    if (m_host.isValid())
+        m_host.callMethod<void>("setNativeVideoPageVisible", "(Z)V", jboolean(visible));
+}
+
+void AndroidMedia3Item::setNativeVideoFillMode(const QString &mode)
+{
+    if (m_host.isValid()) {
+        const QJniObject javaMode = QJniObject::fromString(mode);
+        m_host.callMethod<void>("setVideoFillMode", "(Ljava/lang/String;)V", javaMode.object<jstring>());
+    }
+}
+
 void AndroidMedia3Item::loadSource(const QString &url)
 {
     loadSource(url, {});
@@ -395,6 +414,8 @@ void AndroidMedia3Item::reloadSourceForRecovery(const QString &url, const QVaria
 void AndroidMedia3Item::loadVinylSource(const QString &url, const QString &audio,
                                          const QVariantMap &headers, bool autoplay)
 {
+    // Vinyl owns an embedded video rect in its own scene, not the full Qt viewport.
+    setNativeVideoPageVisible(false);
     openSource(url, headers, 0, autoplay, audio);
 }
 
@@ -416,6 +437,7 @@ void AndroidMedia3Item::openSource(const QString &url, const QVariantMap &header
     m_restoreLifecycleEpoch = 0;
     m_surfaceReleased = false;
     m_videoSize = {};
+    handleVideoPresenter(generation, QStringLiteral("texture"));
     publishSnapshotChanges(before);
     if (!m_mediaTitle.isEmpty()) {
         m_mediaTitle.clear();
@@ -454,6 +476,7 @@ void AndroidMedia3Item::stopPlayback()
         return;
     const auto before = m_state.snapshot();
     m_state.noteStopped(m_state.generation());
+    handleVideoPresenter(m_state.generation(), QStringLiteral("texture"));
     m_restoreLifecycleEpoch = 0;
     publishSnapshotChanges(before);
     callHost("stopAndClear");
@@ -513,6 +536,9 @@ void AndroidMedia3Item::releaseVideoSurface()
     const auto before = m_state.snapshot();
     m_state.resetVideoSurface();
     m_surfaceReleased = true;
+    if (m_host.isValid())
+        m_host.callMethod<void>("setVideoOutputSuspended", "(Z)V", jboolean(true));
+    handleVideoPresenter(m_state.generation(), QStringLiteral("texture"));
     publishSnapshotChanges(before);
     update();
 }
@@ -522,6 +548,8 @@ void AndroidMedia3Item::restoreVideoSurface()
     if (!m_surfaceReleased)
         return;
     m_surfaceReleased = false;
+    if (m_host.isValid())
+        m_host.callMethod<void>("setVideoOutputSuspended", "(Z)V", jboolean(false));
     update();
 }
 
@@ -917,6 +945,16 @@ void AndroidMedia3Item::handleVideoSize(quint64 generation, int width, int heigh
     update();
 }
 
+void AndroidMedia3Item::handleVideoPresenter(quint64 generation, const QString &presenter)
+{
+    if (!m_state.accepts(generation) || m_videoPresenter == presenter
+            || (m_surfaceReleased && presenter == QStringLiteral("surface")))
+        return;
+    m_videoPresenter = presenter;
+    emit videoPresenterChanged();
+    update();
+}
+
 void AndroidMedia3Item::handleFirstFrame(quint64 generation)
 {
     if (!m_state.accepts(generation))
@@ -1007,7 +1045,7 @@ void AndroidMedia3Item::handleCues(quint64 generation, const QString &json)
 QSGNode *AndroidMedia3Item::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
 {
     Q_UNUSED(data)
-    if (m_surfaceReleased) {
+    if (m_surfaceReleased || m_videoPresenter == QStringLiteral("surface")) {
         delete oldNode;
         return nullptr;
     }
@@ -1126,6 +1164,18 @@ Java_org_colosseum_player_Media3PlayerHost_nativeOnVideoSize(
         [generation, width, height, pixelRatio](AndroidMedia3Item *item) {
             item->handleVideoSize(quint64(generation), int(width), int(height), double(pixelRatio));
         });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_colosseum_player_Media3PlayerHost_nativeOnVideoPresenter(
+        JNIEnv *, jclass, jlong nativeHandle, jlong generation, jstring presenter)
+{
+    if (generation <= 0)
+        return;
+    const QString value = fromJString(presenter);
+    postToMedia3Item(nativeHandle, [generation, value](AndroidMedia3Item *item) {
+        item->handleVideoPresenter(quint64(generation), value);
+    });
 }
 
 extern "C" JNIEXPORT void JNICALL

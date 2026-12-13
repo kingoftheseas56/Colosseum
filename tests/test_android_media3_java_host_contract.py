@@ -28,7 +28,7 @@ class AndroidMedia3JavaHostContract(unittest.TestCase):
         text = host_text()
         self.assertRegex(
             text, r"public void load\(long generation, String sourceUrl, Map<String, String> headers,"
-                  r"\s+long positionMs, boolean autoplay\)",
+                  r"\s+long positionMs, boolean autoplay, String audioUrl\)",
         )
         self.assertIn("new LinkedHashMap<>()", text)
         self.assertIn("Collections.unmodifiableMap", text)
@@ -70,7 +70,7 @@ class AndroidMedia3JavaHostContract(unittest.TestCase):
             "public void play()", "public void pause()", "public void stopAndClear()",
             "public void seekTo(long positionMs)", "public void setVolume(float volume)",
             "public void setMuted(boolean muted)", "public void setSpeed(float speed)",
-            "public void setVideoSurface(Surface surface)", "public void clearVideoSurface()",
+            "public void setVideoSurface(Surface surface)", "public void setVideoOutputSuspended(boolean suspended)",
             "public void release()",
         ):
             with self.subTest(signature=signature):
@@ -83,7 +83,8 @@ class AndroidMedia3JavaHostContract(unittest.TestCase):
             with self.subTest(call=call):
                 self.assertIn(call, text)
         self.assertIn("public void clearVideoSurface(Surface surface)", text)
-        self.assertIn("player.clearVideoSurface(surface)", text)
+        self.assertIn("player.clearVideoSurface(textureSurface)", text)
+        self.assertIn("textureSurface.equals(surface)", text)
         self.assertRegex(text, r"public void clearVideoSurface\(Surface surface\)\s*\{\s*runOnMainSync\(")
         self.assertRegex(text, r"public void release\(\)\s*\{\s*runOnMainSync\(")
 
@@ -91,7 +92,7 @@ class AndroidMedia3JavaHostContract(unittest.TestCase):
         text = host_text()
         callbacks = (
             "nativeOnReady", "nativeOnEnded", "nativeOnError", "nativeOnTimeline",
-            "nativeOnVideoSize", "nativeOnFirstFrame", "nativeOnSeekDiscontinuity",
+            "nativeOnVideoSize", "nativeOnVideoPresenter", "nativeOnFirstFrame", "nativeOnSeekDiscontinuity",
             "nativeOnTracks", "nativeOnMetadata", "nativeOnCues",
         )
         for callback in callbacks:
@@ -111,6 +112,18 @@ class AndroidMedia3JavaHostContract(unittest.TestCase):
             "onCues(CueGroup cueGroup)",
         ):
             self.assertIn(listener, text)
+
+    def test_native_presentation_is_scoped_and_texture_survives_fallback(self):
+        text = host_text()
+        presenter = HOST_PATH.with_name("NativeVideoSurface.java").read_text(encoding="utf-8")
+        self.assertIn('"texture".equals(Os.getenv("COLOSSEUM_ANDROID_VIDEO_PRESENTER"))', text)
+        self.assertIn('nativeVideoPageVisible && !FORCE_TEXTURE && !nativeFailed', text)
+        self.assertIn('tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)', text)
+        self.assertIn('nativeFailed = true;', text)
+        self.assertIn('player.setVideoSurface(textureSurface)', text)
+        self.assertIn('player.setVideoSurfaceView(videoSurface)', presenter)
+        self.assertIn('player.clearVideoSurfaceView(videoSurface)', presenter)
+        self.assertIn('handler.removeCallbacks(retry)', presenter)
 
     def test_error_policy_is_bounded_and_ui_classes_are_forbidden(self):
         text = host_text()
