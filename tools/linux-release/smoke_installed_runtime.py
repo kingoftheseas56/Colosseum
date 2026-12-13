@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -94,9 +95,39 @@ def run_phase(phase, profile, output, url, transcript, env):
         stop_owned_process(proc)
 
 
+def enable_loopback_tls(server, profile, home):
+    """Trust a short-lived CA only inside the disposable Chromium profile."""
+    ca, ca_key = profile / 'ca.pem', profile / 'ca.key'
+    cert, key = profile / 'loopback.pem', profile / 'loopback.key'
+    csr, extensions = profile / 'loopback.csr', profile / 'loopback.ext'
+    extensions.write_text('subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n')
+    for command in (
+        ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+         '-subj', '/CN=Colosseum qualification CA', '-addext', 'basicConstraints=critical,CA:TRUE',
+         '-out', ca, '-keyout', ca_key],
+        ['openssl', 'req', '-new', '-newkey', 'rsa:2048', '-nodes',
+         '-subj', '/CN=127.0.0.1', '-out', csr, '-keyout', key],
+        ['openssl', 'x509', '-req', '-in', csr, '-CA', ca, '-CAkey', ca_key,
+         '-CAcreateserial', '-days', '1', '-extfile', extensions, '-out', cert],
+    ):
+        subprocess.run(command, check=True, capture_output=True)
+    # Chromium uses this database when present, including versions that default
+    # to a newer path for fresh profiles.
+    database = home / '.pki' / 'nssdb'
+    database.mkdir(parents=True)
+    db = f'sql:{database}'
+    subprocess.run(['certutil', '-N', '-d', db, '--empty-password'], check=True)
+    subprocess.run(['certutil', '-A', '-d', db, '-n', 'Colosseum qualification CA',
+                    '-t', 'C,,', '-i', ca], check=True)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--output', type=Path, required=True)
+    ap.add_argument('--https', action='store_true', help='Load the loopback test page over verified TLS')
     args = ap.parse_args()
     if os.getuid() == 0:
         ap.error('Run as a normal user')
@@ -108,12 +139,15 @@ def main():
         with tempfile.TemporaryDirectory(prefix='colosseum-runtime-') as directory, \
                 http.server.ThreadingHTTPServer(('127.0.0.1', 0), PageHandler) as server, \
                 (output / 'runtime-lanista.jsonl').open('w') as transcript:
+            profile = Path(directory)
+            env = clean_environment(profile)
+            if args.https:
+                enable_loopback_tls(server, profile, Path(env['HOME']))
+            scheme = 'https' if args.https else 'http'
+            url = f'{scheme}://127.0.0.1:{server.server_port}/qualification'
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                url = f'http://127.0.0.1:{server.server_port}/qualification'
-                profile = Path(directory)
-                env = clean_environment(profile)
                 env.update(COLOSSEUM_LANISTA_PIPE=str(profile / 'runtime.sock'), COLOSSEUM_LANISTA_DRIVE='1')
                 first = run_phase('first', profile, output, url, transcript, env)
                 second = run_phase('restart', profile, output, url, transcript, env)

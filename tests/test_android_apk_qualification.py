@@ -14,6 +14,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "android"))
@@ -42,6 +43,46 @@ class ProductionUpgradeTests(unittest.TestCase):
             qualify_apk.compare_upgrade(old, {**new, "versionCode": 1500000}, "1.6.0")
         with self.assertRaisesRegex(ValueError, "excludes Android versions"):
             qualify_apk.compare_upgrade(old, {**new, "minSdk": 29}, "1.6.0")
+
+    def test_cli_reports_size_for_verified_arm64_release_only(self):
+        signer = "Signer #1 certificate SHA-256 digest: " + "a" * 64
+        old_badging = ("package: name='world.getcolosseum.app' versionCode='1604000' versionName='1.6.4'\n"
+                       "sdkVersion:'28'\nnative-code: 'arm64-v8a'\n")
+        new_badging = old_badging.replace("1604000", "1700000").replace("1.6.4", "1.7.0")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            previous = Path(tmp) / "baseline.apk"
+            candidate = Path(tmp) / "candidate.pending.apk"
+            output = Path(tmp) / "upgrade.json"
+            previous.write_bytes(b"previous APK")
+            candidate.write_bytes(b"candidate APK")
+            args = ["upgrade", "--previous-apk", str(previous), "--apk", str(candidate),
+                    "--version-name", "1.7.0", "--build-tools", "sdk", "--output", str(output)]
+
+            with patch.object(qualify_apk.subprocess, "check_output",
+                              side_effect=[old_badging, signer, new_badging, signer]), \
+                    patch.object(qualify_apk.subprocess, "run") as run:
+                self.assertEqual(qualify_apk.main(args), 0)
+                run.assert_called_once_with(
+                    [sys.executable, str(ROOT / "tools/package_size.py"), "android", str(candidate)],
+                    stdout=sys.stderr, check=True)
+                receipt = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(receipt["candidate"]["versionCode"], 1700000)
+
+            with patch.object(qualify_apk.subprocess, "check_output",
+                              side_effect=[old_badging, signer, new_badging, signer.replace("a" * 64, "b" * 64)]), \
+                    patch.object(qualify_apk.subprocess, "run") as run:
+                self.assertEqual(qualify_apk.main(args), 2)
+                run.assert_not_called()
+
+            hybrid = new_badging.replace("'arm64-v8a'", "'arm64-v8a' 'x86_64'")
+            with patch.object(qualify_apk.subprocess, "check_output",
+                              side_effect=[old_badging, signer, hybrid, signer]), \
+                    patch.object(qualify_apk.subprocess, "run") as run, \
+                    contextlib.redirect_stderr(io.StringIO()) as diagnostics:
+                self.assertEqual(qualify_apk.main(args), 0)
+                run.assert_not_called()
+                self.assertIn("ANDROID_SIZE_SKIPPED", diagnostics.getvalue())
 
 
 def elf(machine=183, align=16384, cls=2, offset=0, vaddr=0, filesz=120, memsz=120):

@@ -28,6 +28,9 @@ class PackagingBoundary(unittest.TestCase):
         resources = root / 'Colosseum.app/Contents/Resources'
         resources.mkdir(parents=True)
         (resources / 'BUILD-IDENTITY.json').write_text(json.dumps(identity))
+        executable = resources.parent / 'MacOS/colosseum'
+        executable.parent.mkdir()
+        executable.write_bytes(b'\xcf\xfa\xed\xfe')
         archive = root / f'Colosseum-{version}-macOS-arm64-preview.zip'
         archive.write_bytes(b'checked archive')
         return receipt, archive
@@ -61,7 +64,7 @@ class PackagingBoundary(unittest.TestCase):
             root = Path(directory)
             receipt, archive = self.release_inputs(root)
             dmg = root / 'Colosseum-1.4.0-macOS-arm64.dmg'
-            with patch.object(package, 'run') as run, \
+            with patch.object(package, 'run', return_value='arm64') as run, \
                     patch.object(package, 'verify_archive') as audit, \
                     patch.object(package, 'create_dmg', side_effect=lambda app, image: image.write_bytes(b'dmg')) as create, \
                     patch.object(package, 'smoke') as smoke:
@@ -70,7 +73,80 @@ class PackagingBoundary(unittest.TestCase):
             create.assert_called_once_with(root / 'Colosseum.app', dmg)
             smoke.assert_called_once_with(root, archive=archive, dmg=dmg)
             self.assertTrue((root / (dmg.name + '.sha256')).read_text().endswith('  ' + dmg.name + '\n'))
-            run.assert_called_once_with('codesign', '--verify', '--deep', '--strict', '--verbose=2', root / 'Colosseum.app')
+            app = root / 'Colosseum.app'
+            self.assertEqual(run.call_args_list, [
+                call('lipo', app / 'Contents/MacOS/colosseum', '-archs'),
+                call('codesign', '--verify', '--deep', '--strict', '--verbose=2', app),
+            ])
+
+    def test_release_dmg_rejects_unthinned_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt, _ = self.release_inputs(root)
+            with patch.object(package, 'verify_archive'), \
+                    patch.object(package, 'run', return_value='x86_64 arm64'), \
+                    patch.object(package, 'create_dmg') as create:
+                with self.assertRaisesRegex(RuntimeError, 'Expected arm64 only'):
+                    package.release_dmg(receipt, root)
+                create.assert_not_called()
+
+    def test_thinning_preserves_arm64_files_and_replaces_only_verified_slice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / 'Colosseum.app'
+            helper = app / 'Frameworks/QtWebEngineProcess.app/QtWebEngineProcess'
+            helper.parent.mkdir(parents=True)
+            helper.write_bytes(b'universal helper')
+            helper.chmod(0o755)
+            mode = stat.S_IMODE(helper.stat().st_mode)
+            executable = app / 'colosseum'
+            executable.write_bytes(b'arm64')
+
+            def lipo(tool, path, option, *args):
+                self.assertEqual(tool, 'lipo')
+                if option == '-archs':
+                    return 'x86_64 arm64' if path == helper else 'arm64'
+                self.assertEqual((path, option, args[:2]), (helper, '-thin', ('arm64', '-output')))
+                args[2].write_bytes(b'arm64 slice')
+                return ''
+
+            with patch.object(package, 'run', side_effect=lipo) as run:
+                thinned = package.thin_bundle_to_arm64(app, [executable, helper])
+            self.assertEqual(thinned, [dict(path=str(helper.relative_to(app)), before_bytes=16, after_bytes=11)])
+            self.assertEqual(executable.read_bytes(), b'arm64')
+            self.assertEqual(helper.read_bytes(), b'arm64 slice')
+            self.assertEqual(stat.S_IMODE(helper.stat().st_mode), mode)
+            self.assertEqual(list(helper.parent.iterdir()), [helper])
+            self.assertEqual(run.call_count, 4)
+
+    def test_thinning_leaves_original_if_lipo_output_fails_architecture_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / 'Colosseum.app'
+            app.mkdir()
+            helper = app / 'QtWebEngineProcess'
+            helper.write_bytes(b'universal helper')
+
+            def lipo(tool, path, option, *args):
+                if option == '-archs':
+                    return 'x86_64 arm64' if path == helper else 'x86_64'
+                args[2].write_bytes(b'wrong slice')
+                return ''
+
+            with patch.object(package, 'run', side_effect=lipo):
+                with self.assertRaisesRegex(RuntimeError, 'Expected arm64 only'):
+                    package.thin_bundle_to_arm64(app, [helper])
+            self.assertEqual(helper.read_bytes(), b'universal helper')
+            self.assertEqual(list(app.iterdir()), [helper])
+
+    def test_thinning_rejects_non_arm64_inputs_before_replacing_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            image = app / 'plugin.dylib'
+            image.write_bytes(b'binary')
+            with patch.object(package, 'run', return_value='x86_64') as run:
+                with self.assertRaisesRegex(RuntimeError, 'Unexpected Mach-O architectures'):
+                    package.thin_bundle_to_arm64(app, [image])
+            run.assert_called_once_with('lipo', image, '-archs')
+            self.assertEqual(image.read_bytes(), b'binary')
 
     def test_release_dmg_uses_signed_app_and_ad_hoc_signs_compressed_image(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -83,7 +159,7 @@ class PackagingBoundary(unittest.TestCase):
             self.assertEqual(run.call_args_list, [
                 call('ditto', app, stage / 'Colosseum.app'),
                 call('hdiutil', 'create', '-volname', 'Colosseum', '-srcfolder', stage,
-                     '-format', 'UDZO', '-fs', 'HFS+', dmg),
+                     '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-fs', 'HFS+', dmg),
                 call('codesign', '--sign', '-', '--identifier', 'world.getcolosseum.Colosseum.dmg', dmg),
                 call('codesign', '--verify', '--strict', dmg),
                 call('hdiutil', 'verify', dmg),
@@ -127,9 +203,12 @@ class PackagingBoundary(unittest.TestCase):
             source = root / 'contract.c'
             binary = root / 'contract-arm64'
             source.write_text('int main(void) { return 0; }\n')
-            subprocess.run(['xcrun', 'clang', '-arch', 'arm64', '-mmacosx-version-min=26.1',
+            subprocess.run(['xcrun', 'clang', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=26.1',
                             '-x', 'c', str(source), '-o', str(binary)], check=True,
                            capture_output=True, text=True)
+            self.assertEqual(package.macho_architectures(binary), {'arm64', 'x86_64'})
+            self.assertEqual(len(package.thin_bundle_to_arm64(root, [binary])), 1)
+            package.require_arm64_only(binary)
             dependencies, rpaths, minimums = package.inspect_macho(binary)
             self.assertTrue(minimums)
             self.assertTrue(all(package.version(value) <= package.version('26.1') for value in minimums))

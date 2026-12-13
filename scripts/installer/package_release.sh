@@ -162,6 +162,8 @@ echo "[4/6] strip build intermediates (keeps ALL runtime: dlls, platforms/, imag
   rm -f ./_a0_* ./_slice* ./_engine_harness* ./*.log
   rm -f ./*.ninja_log ./*.ninja_deps ./*.ninja*
   rm -f ./*.obj ./*.ilk ./*.pdb ./*.lib ./*.exp CMakeCache.txt cmake_install.cmake ./*.cmake Makefile CTestTestfile.cmake 2>/dev/null || true )
+RUNTIME="$STAGE/native/build-msvc"
+python "$REPO/scripts/installer/prune_windows_build.py" "$RUNTIME"
 [ -f "$STAGE/native/build-msvc/colosseum-nuvio-host.exe" ] \
   || { echo "Nuvio host missing after runtime pruning"; exit 1; }
 
@@ -197,9 +199,10 @@ EOF
 echo "[5b/6] stage weight (top-level, before makensis) -- watch this for future bloat"
 du -sh "$STAGE"/*/ "$STAGE"/* 2>/dev/null | sort -rh | head -20 || true
 
+# Reject build outputs before either the delta inventory or NSIS can include them.
+python "$REPO/scripts/installer/prune_windows_build.py" --check "$RUNTIME"
 DELTA_HELPER_ARGS=()
 if python -c 'import sys; sys.exit(tuple(map(int,sys.argv[1].split("."))) < (1,7,0))' "$VERSION"; then
-  RUNTIME="$STAGE/native/build-msvc"
   [ -f "$RUNTIME/colosseum-update.exe" ] || { echo "Windows delta launcher missing"; exit 1; }
   UPDATER_STAGE="$(mktemp -d "$DIST/windows-updater.XXXXXX")"
   trap 'if [[ "$UPDATER_STAGE" == "$DIST/windows-updater."* ]]; then rm -rf -- "$UPDATER_STAGE"; fi' EXIT

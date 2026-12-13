@@ -13,7 +13,8 @@ scripts/android/build_apk.sh (or a local lane):
   identity    parse `aapt dump badging` output and compare package/versionCode/versionName with
               the expected identity; the package must be inside the Colosseum lanes (default:
               the authorized Beta world.getcolosseum.app.beta, see native/cmake/AndroidPackageIdentity.cmake).
-  upgrade     compare verified production APKs for package, signing and version continuity.
+  upgrade     compare verified production ARM64 APKs for package, signing and version
+              continuity, then report final signed candidate size.
   snapshot    source provenance: commit, tree, index digest, and - instead of pretending the
               tracked tree alone describes the artifact - the list and digest of dirty tracked
               files plus an optional overlay manifest ({"files":[{"path","sha256"}]}) whose
@@ -120,17 +121,24 @@ def verify_upgrade(previous: Path, candidate: Path, version: str, tools: Path, j
     aapt = tools / ("aapt.exe" if sys.platform == "win32" else "aapt")
     apksigner = tools / "lib/apksigner.jar"
 
-    def read(apk: Path) -> dict:
+    def read(apk: Path) -> tuple[dict, bool]:
         badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], encoding="utf-8")
         signing = subprocess.check_output([java, "-jar", str(apksigner), "verify", "--print-certs", str(apk)],
                                           encoding="utf-8")
         identity = upgrade_identity(badging, signing)
         with apk.open("rb") as stream:
             identity["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
-        return identity
+        arm64_only = re.search(r"^native-code: 'arm64-v8a'[ \t]*$", badging, re.MULTILINE) is not None
+        return identity, arm64_only
 
-    baseline, target = read(previous), read(candidate)
+    baseline, baseline_arm64_only = read(previous)
+    target, target_arm64_only = read(candidate)
     compare_upgrade(baseline, target, version)
+    if baseline_arm64_only and target_arm64_only:
+        reporter = Path(__file__).resolve().parents[2] / "tools/package_size.py"
+        subprocess.run([sys.executable, str(reporter), "android", str(candidate)], stdout=sys.stderr, check=True)
+    else:
+        print("ANDROID_SIZE_SKIPPED size comparison requires single-ABI ARM64 APKs", file=sys.stderr)
     return {"previous": baseline, "candidate": target}
 
 

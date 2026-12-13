@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import unittest
 
 from scripts.update.generate_update_manifest import load_presentation
@@ -7,10 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseInstallerSmokeContract(unittest.TestCase):
-    def test_1_5_version_keeps_published_1_3_smoke_default(self):
+    def test_development_version_keeps_published_1_3_smoke_default(self):
         cmake = (ROOT / 'native/CMakeLists.txt').read_text(encoding='utf-8')
         workflow = (ROOT / '.github/workflows/release-installer-smoke.yml').read_text(encoding='utf-8')
-        self.assertIn('project(colosseum VERSION 1.5.0 ', cmake)
+        version = re.search(r'^project\(colosseum VERSION (\d+)\.(\d+)\.(\d+) ', cmake, re.MULTILINE)
+        self.assertIsNotNone(version)
+        self.assertGreaterEqual(tuple(map(int, version.groups())), (1, 5, 0))
         # Published installer qualification still defaults to the approved 1.3.0;
         # development candidates do not publish or rewrite that release record.
         self.assertIn("default: \"1.3.0\"", workflow)

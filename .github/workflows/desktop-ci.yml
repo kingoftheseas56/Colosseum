@@ -28,6 +28,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Check package size reporting and packaging policies
+        run: >-
+          python -m unittest -v tests.test_package_size tests.test_android_vinyl_packaging
+          tests.test_linux_appimage_policy tests.test_linux_release_policy
       - name: Public path guard tests
         run: python -m unittest -v tests.test_public_path_guard
       - name: Reject maintainer-private paths

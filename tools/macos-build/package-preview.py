@@ -118,6 +118,40 @@ def resolve_dependency(name, loader, executable, rpaths, app):
     return matches.pop()
 
 
+def macho_architectures(path):
+    return set(run('lipo', path, '-archs').split())
+
+
+def require_arm64_only(path):
+    architectures = macho_architectures(path)
+    if architectures != {'arm64'}:
+        raise RuntimeError(f'Expected arm64 only: {path}: {sorted(architectures)}')
+
+
+def thin_bundle_to_arm64(app, files):
+    thinned = []
+    for path in files:
+        architectures = macho_architectures(path)
+        if architectures == {'arm64'}:
+            continue
+        if architectures != {'arm64', 'x86_64'}:
+            raise RuntimeError(f'Unexpected Mach-O architectures: {path}: {sorted(architectures)}')
+        before = path.stat().st_size
+        # lipo extracts the existing arm64 slice, including its embedded signing
+        # metadata. Replace the staged file only after checking the result.
+        with tempfile.TemporaryDirectory(prefix='.arm64-', dir=path.parent) as directory:
+            candidate = Path(directory) / path.name
+            run('lipo', path, '-thin', 'arm64', '-output', candidate)
+            require_arm64_only(candidate)
+            after = candidate.stat().st_size
+            if after >= before:
+                raise RuntimeError(f'Thinned Mach-O did not shrink: {path}: {before} -> {after}')
+            shutil.copystat(path, candidate)
+            candidate.replace(path)
+        thinned.append(dict(path=str(path.relative_to(app)), before_bytes=before, after_bytes=after))
+    return thinned
+
+
 def inspect_macho(path):
     run('lipo', path, '-verify_arch', 'arm64')
     return parse_load_commands(run('otool', '-arch', 'arm64', '-l', path))
@@ -454,8 +488,12 @@ def package(receipt_path, output):
         '-executable=' + str(app / 'Contents/MacOS/ffprobe'), '-codesign=-', '-verbose=2')
     sql_policy = select_sqlite_driver(app)
     (output / 'sql-driver-policy.json').write_text(json.dumps(sql_policy, indent=2))
-    normalize_rpaths(app, macho_files(app))
+    files = macho_files(app)
+    thinned = thin_bundle_to_arm64(app, files)
+    normalize_rpaths(app, files)
     report = audit(app)
+    report['arm64_only'] = True
+    report['thinned_binaries'] = thinned
     (output / 'dependency-audit.json').write_text(json.dumps(report, indent=2))
     identity = dict(version=app_version, source_sha=actual_sha, architecture='arm64',
                     minimum_macos='26.1', signing='ad-hoc', developer_id=False, notarized=False,
@@ -586,7 +624,7 @@ def create_dmg(app, dmg):
         run('ditto', app, stage / 'Colosseum.app')
         (stage / 'Applications').symlink_to('/Applications')
         run('hdiutil', 'create', '-volname', 'Colosseum', '-srcfolder', stage,
-            '-format', 'UDZO', '-fs', 'HFS+', dmg)
+            '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-fs', 'HFS+', dmg)
     run('codesign', '--sign', '-', '--identifier', 'world.getcolosseum.Colosseum.dmg', dmg)
     run('codesign', '--verify', '--strict', dmg)
     run('hdiutil', 'verify', dmg)
@@ -754,6 +792,8 @@ def release_dmg(receipt_path, output):
     require_vinyl_bundle(app, app_version)
     archive = output / f'Colosseum-{app_version}-macOS-arm64-preview.zip'
     verify_archive(archive)
+    for binary in macho_files(app):
+        require_arm64_only(binary)
     run('codesign', '--verify', '--deep', '--strict', '--verbose=2', app)
     dmg = output / f'Colosseum-{app_version}-macOS-arm64.dmg'
     if dmg.exists():
