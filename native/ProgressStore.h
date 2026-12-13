@@ -290,7 +290,7 @@ class ProgressStore : public QObject {
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(bool healthy READ healthy NOTIFY healthChanged)
     Q_PROPERTY(QString persistenceError READ persistenceError NOTIFY healthChanged)
-    Q_PROPERTY(bool homeContinueReady READ homeContinueReady NOTIFY homeContinueChanged)
+    Q_PROPERTY(int homeContinueSnapshotRevision READ homeContinueSnapshotRevision NOTIFY homeContinueSnapshotRevisionChanged)
     Q_PROPERTY(QVariantList homeContinueRows READ homeContinueRows NOTIFY homeContinueChanged)
 public:
     using RemoteCommitCallback = std::function<void(bool, const QString &)>;
@@ -392,7 +392,7 @@ public:
     }
 
     int revision() const { return m_revision; }
-    bool homeContinueReady() const { return m_homeContinueSnapshotRevision >= 0; }
+    int homeContinueSnapshotRevision() const { return m_homeContinueSnapshotRevision; }
     QVariantList homeContinueRows() const { return m_homeContinueRows; }
 
     Q_INVOKABLE void requestHomeContinue() {
@@ -412,11 +412,12 @@ public:
                 return;
             }
             const auto rows = watcher->result();
-            const bool changed = !homeContinueReady() || rows != m_homeContinueRows;
+            const bool rowsChanged = rows != m_homeContinueRows;
             m_homeContinueSnapshotRevision = snapshotRevision;
             m_homeContinueRows = rows;
-            if (changed)
+            if (rowsChanged)
                 emit homeContinueChanged();
+            emit homeContinueSnapshotRevisionChanged();
         });
         QPromise<QVariantList> result;
         watcher->setFuture(result.future());
@@ -1595,6 +1596,7 @@ public:
 signals:
     void changed();
     void homeContinueChanged();
+    void homeContinueSnapshotRevisionChanged();
     void durableSnapshotCurrent();
     void durableEntryCurrent(const QString &kind, const QString &id);
     void healthChanged();

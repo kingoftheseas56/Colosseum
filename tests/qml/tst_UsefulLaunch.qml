@@ -64,7 +64,8 @@ Item {
         Component {
             id: continueProfile
             QtObject {
-                property bool homeContinueReady: false
+                property int revision: 0
+                property int homeContinueSnapshotRevision: -1
                 property var homeContinueRows: []
                 property int requests: 0
                 signal changed()
@@ -297,7 +298,7 @@ Item {
             board.rail.progressOwner = profile
             compare(board.rail.layoutReady, false)
             profile.homeContinueRows = data.rows
-            profile.homeContinueReady = true
+            profile.homeContinueSnapshotRevision = profile.revision
             tryCompare(board.rail, "layoutReady", true)
             compare(board.rail.height, data.height)
             tryCompare(board.hall, "y", data.height ? 356 : 132)
@@ -323,7 +324,7 @@ Item {
             tryCompare(board.hall, "y", 356)
             board.rail.revealed = true
             profile.homeContinueRows = data.rows
-            profile.homeContinueReady = true
+            profile.homeContinueSnapshotRevision = profile.revision
             if (data.rows.length)
                 tryVerify(() => !!board.rail.item, 900)
             else
@@ -341,7 +342,7 @@ Item {
             board.rail.foreground = true
             compare(profile.requests, 1)
             tryCompare(board.hall, "y", 356)
-            profile.homeContinueReady = true
+            profile.homeContinueSnapshotRevision = profile.revision
             compare(board.hall.y, 356)
 
             board.rail.foreground = false
@@ -349,11 +350,66 @@ Item {
             tryCompare(board.hall, "y", 132)
         }
 
+        function test_returnWithStaleContinueKeepsHallGeometry_data() {
+            return [{ tag: "emptyToPopulated", initial: [], refreshed: [{ id: "first-title" }] },
+                    { tag: "populatedToEmpty", initial: [{ id: "finished-title" }], refreshed: [] }]
+        }
+
+        function test_returnWithStaleContinueKeepsHallGeometry(data) {
+            const board = makeContinueBoard()
+            const profile = createTemporaryObject(continueProfile, root,
+                { homeContinueSnapshotRevision: 0, homeContinueRows: data.initial })
+            board.rail.progressOwner = profile
+            board.rail.revealed = true
+            tryCompare(board.hall, "y", data.initial.length ? 356 : 132)
+
+            board.rail.foreground = false
+            const previousRequests = profile.requests
+            profile.revision++
+            profile.changed()
+            compare(profile.requests, previousRequests)
+            board.rail.foreground = true
+            compare(profile.requests, previousRequests + 1)
+            compare(board.rail.rows.length, data.initial.length)
+            tryCompare(board.hall, "y", 356)
+
+            profile.homeContinueRows = data.refreshed
+            profile.homeContinueSnapshotRevision = profile.revision
+            board.forceLayout()
+            compare(board.hall.y, 356)
+            compare(board.rail.rows.length, data.refreshed.length)
+
+            board.rail.foreground = false
+            board.rail.foreground = true
+            tryCompare(board.hall, "y", data.refreshed.length ? 356 : 132)
+        }
+
+        function test_activeContinueChangesUpdateTheRail() {
+            const board = makeContinueBoard()
+            const profile = createTemporaryObject(continueProfile, root, { homeContinueSnapshotRevision: 0 })
+            board.rail.progressOwner = profile
+            board.rail.revealed = true
+            tryCompare(board.hall, "y", 132)
+
+            profile.revision++
+            profile.changed()
+            compare(board.hall.y, 132)
+            profile.homeContinueRows = [{ id: "new-title" }]
+            profile.homeContinueSnapshotRevision = profile.revision
+            tryCompare(board.hall, "y", 356)
+
+            profile.revision++
+            profile.changed()
+            profile.homeContinueRows = []
+            profile.homeContinueSnapshotRevision = profile.revision
+            tryCompare(board.hall, "y", 132)
+        }
+
         function test_continueOwnerChangeClearsThePreviousRail() {
             const board = makeContinueBoard()
             const populated = createTemporaryObject(continueProfile, root,
-                { homeContinueReady: true, homeContinueRows: [{ id: "previous-profile" }] })
-            const empty = createTemporaryObject(continueProfile, root, { homeContinueReady: true })
+                { homeContinueSnapshotRevision: 0, homeContinueRows: [{ id: "previous-profile" }] })
+            const empty = createTemporaryObject(continueProfile, root, { homeContinueSnapshotRevision: 0 })
             board.rail.progressOwner = populated
             board.rail.revealed = true
             tryVerify(() => !!board.rail.item, 900)

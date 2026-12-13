@@ -70,21 +70,42 @@ void runHomeContinueSnapshotSuite()
 
     empty.requestHomeContinue();
     populated.requestHomeContinue();
-    require(!populated.homeContinueReady(), "the worker must not publish a synchronous scan");
+    const auto snapshotIsCurrent = [](const ProgressStore &store) {
+        return store.homeContinueSnapshotRevision() == store.revision();
+    };
+    require(!snapshotIsCurrent(populated), "the worker must not publish a synchronous scan");
     populated.record(videoEntry(QStringLiteral("current"), QStringLiteral("Current title"), 0.3));
     populated.requestHomeContinue();
 
-    QElapsedTimer deadline;
-    deadline.start();
-    while ((!empty.homeContinueReady() || !populated.homeContinueReady()) && deadline.elapsed() < 5000) {
-        QCoreApplication::processEvents();
-        QThread::msleep(1);
-    }
-    require(empty.homeContinueReady() && populated.homeContinueReady(), "both profiles resolve their geometry");
+    const auto waitForCurrentSnapshot = [&](const ProgressStore &store) {
+        QElapsedTimer deadline;
+        deadline.start();
+        while (!snapshotIsCurrent(store) && deadline.elapsed() < 5000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(1);
+        }
+        require(snapshotIsCurrent(store), "the profile snapshot reaches its current revision");
+    };
+    waitForCurrentSnapshot(empty);
+    waitForCurrentSnapshot(populated);
     require(empty.homeContinueRows().isEmpty(), "standalone audio positions do not reserve the Home rail");
     const auto rows = populated.homeContinueRows();
     require(rows.size() == 1 && hasIdContaining(rows, QStringLiteral("current")),
             "a newer profile revision wins and dismissed rows remain absent");
+
+    int revisionNotifications = 0;
+    int rowNotifications = 0;
+    QObject::connect(&empty, &ProgressStore::homeContinueSnapshotRevisionChanged, &empty,
+                     [&] { ++revisionNotifications; });
+    QObject::connect(&empty, &ProgressStore::homeContinueChanged, &empty,
+                     [&] { ++rowNotifications; });
+    audiobook.insert(QStringLiteral("id"), QStringLiteral("more-audio"));
+    empty.record(audiobook);
+    require(!snapshotIsCurrent(empty), "a hidden revision can make a retained snapshot stale");
+    empty.requestHomeContinue();
+    waitForCurrentSnapshot(empty);
+    require(empty.homeContinueRows().isEmpty() && revisionNotifications == 1 && rowNotifications == 0,
+            "unchanged rows still signal the new snapshot revision without rebuilding the model");
 }
 
 void runSuite()

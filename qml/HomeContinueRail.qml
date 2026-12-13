@@ -13,7 +13,8 @@ Loader {
 
     readonly property bool hasProjection: !!progressOwner
         && typeof progressOwner.requestHomeContinue === "function"
-    readonly property bool snapshotPending: hasProjection && !progressOwner.homeContinueReady
+    readonly property bool snapshotPending: hasProjection
+        && progressOwner.homeContinueSnapshotRevision !== progressOwner.revision
     readonly property bool layoutReady: !snapshotPending || reserveForVisit
     readonly property var rows: hasProjection ? progressOwner.homeContinueRows : []
 
