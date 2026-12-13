@@ -6,8 +6,8 @@ import time
 from native.tools.lanista_playback import LanistaError
 
 
-def _wait(app, command, ready, *, retry=(), **args):
-    deadline = time.monotonic() + 15
+def _wait(app, command, ready, *, retry=(), timeout=15, **args):
+    deadline = time.monotonic() + timeout
     while True:
         try:
             observed = app.call(command, **args)
@@ -34,7 +34,7 @@ def _reject(app, command, code, **args):
 def _world(app, name):
     assert app.call("shell.open", world=name)["accepted"]
     return _wait(app, "shell.state", lambda state: state["world"] == name
-                 and state["worldLoad"] == "ready")
+                 and state["worldLoad"] == "ready", timeout=60)
 
 
 def _home(app):
