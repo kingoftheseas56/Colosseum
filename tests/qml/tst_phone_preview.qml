@@ -595,7 +595,6 @@ TestCase {
         const midpoint = picker.mapToItem(host.contentItem, picker.width / 2, 0).x
         fuzzyCompare(midpoint, data.width / 2, 0.5)
         verifyControlsFit(top, pills)
-        compare(top.feriaInPicker, true)
         if (clock.visible)
             verify(clock.mapToItem(top, clock.width, 0).x <= picker.x)
         if (data.width >= 390) {
@@ -661,7 +660,6 @@ TestCase {
         const top = world.shellTopBar
         const index = createTemporaryObject(indexAction, top.shelfIndexHeaderHost)
         tryCompare(top, "indexInPicker", true)
-        tryCompare(top, "feriaInPicker", true)
         tryCompare(top, "showSearch", false)
         compare(index.enabled, false)
         top.openShelfIndex()
@@ -674,10 +672,9 @@ TestCase {
 
         host.width = 500
         tryCompare(host.contentItem, "width", 500)
-        tryCompare(top, "feriaInPicker", false)
         tryCompare(top, "indexInPicker", false)
         compare(index.enabled, true)
-        verify(findChild(picker, "modePill_Feria").visible)
+        compare(findChild(picker, "modePill_Feria"), null)
     }
 
     function test_landscape_tabs_keep_sidebar_reservation() {

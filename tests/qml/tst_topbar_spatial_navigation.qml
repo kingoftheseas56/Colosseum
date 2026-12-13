@@ -34,8 +34,7 @@ TestCase {
         return [{tag: "Tankoban", medium: "Tankoban"},
                 {tag: "Biblio", medium: "Biblio"},
                 {tag: "Theatre", medium: "Theatre"},
-                {tag: "Universes", medium: "Universes"},
-                {tag: "Feria", medium: "Feria"}]
+                {tag: "Universes", medium: "Universes"}]
     }
     QtObject {
         id: localAccount
@@ -73,7 +72,7 @@ TestCase {
         const picker = findChild(bar, "topBarWorldPicker")
         const systems = findChild(bar, "topBarSystemChrome")
         const left = findChild(bar, "topBarLeftChrome")
-        const names = ["Tankoban", "Biblio", "Theatre", "Vinyl", "Feria"]
+        const names = ["Tankoban", "Biblio", "Theatre", "Vinyl"]
         try {
             tryVerify(() => picker.x >= left.x + left.width + 8, 2000, "Picker must clear left chrome at 1040")
             tryVerify(() => picker.x + picker.width + 8 <= systems.x, 2000, "Picker must clear system chrome at 1040")
@@ -129,15 +128,11 @@ TestCase {
         var systems = findChild(bar, "topBarSystemChrome")
         verify(picker.x + picker.width + 8 <= systems.x,
                "World picker must leave space before system controls")
-        var feria = findChild(bar, "modePillFocus_Feria")
         // Exercise an actual picker target adjacent to other worlds, not the Home section tab.
         const targetName = data.medium === "Theatre" ? "Biblio" : "Theatre"
         const target = findChild(bar, "modePillFocus_" + targetName)
-        verify(feria !== null && target !== null)
-        compare(feria.enabled, false)
+        verify(target !== null)
         mediumSpy.clear(); searchSpy.clear()
-        mouseClick(feria)
-        compare(mediumSpy.count, 0)
         mouseClick(target)
         compare(mediumSpy.count, 1)
         compare(mediumSpy.signalArguments[0][0], targetName)
@@ -180,17 +175,6 @@ TestCase {
         wait(20)
     }
 
-    function test_feria_follows_host_availability() {
-        var feria = findChild(bar, "modePillFocus_Feria")
-        compare(feria.enabled, false)
-        testWindow.feriaComingSoon = false
-        wait(0)
-        compare(feria.enabled, true)
-        mouseClick(feria)
-        compare(mediumSpy.count, 1)
-        compare(mediumSpy.signalArguments[0][0], "Feria")
-    }
-
     function test_stremio_lives_in_trackers_not_the_topbar() {
         bar.activeMedium = "Theatre"
         wait(0)
@@ -218,17 +202,14 @@ TestCase {
         compare(boundarySpy.signalArguments[0][0], Qt.Key_Down)
     }
 
-    function test_universes_is_the_fourth_world_and_feria_is_non_navigable_while_coming_soon() {
+    function test_universes_is_the_fourth_world_and_feria_has_no_tab() {
         var theatre = focusableFace(findChild(bar, "modePill_Theatre"))
         var universesPill = findChild(bar, "modePill_Universes")
         var universes = focusableFace(universesPill)
-        var feriaPill = findChild(bar, "modePill_Feria")
-        var feriaFocus = findChild(bar, "modePillFocus_Feria")
+        compare(findChild(bar, "modePill_Feria"), null)
         var vinylFocus = findChild(bar, "modePillFocus_Vinyl")
         verify(theatre !== null && universes !== null)
-        verify(feriaPill !== null && feriaFocus !== null && vinylFocus !== null)
-        compare(feriaPill.comingSoon, true)
-        verify(!feriaFocus.enabled)
+        verify(vinylFocus !== null)
         verify(!vinylFocus.enabled)
         theatre.forceActiveFocus(Qt.OtherFocusReason)
         keyClick(Qt.Key_Right)
@@ -239,8 +220,6 @@ TestCase {
         bar.activeMedium = "Universes"
         compare(universesPill.active, true)
         compare(findChild(bar, "modePill_Theatre").active, false)
-        bar.activeMedium = "Feria"
-        compare(feriaPill.active, false)
     }
 
     function test_desktop_picker_owns_moved_utilities() {

@@ -89,8 +89,6 @@ Item {
         const gapCount = searchFits ? portraitSearchGapCount : 2
         return Math.max(0, Math.min(portraitGap, Math.floor((width - occupiedWidth) / gapCount)))
     }
-    readonly property bool feriaInPicker: portraitUtilitiesInPicker && !feriaPill.comingSoon
-        && (portraitHome || portraitPrimarySpace + feriaPill.width + pillsRow.spacing + portraitIndexSpace > width)
     readonly property Item shelfIndexHeaderHost: narrowPortrait ? shelfIndexHost : null
     readonly property real backHeaderActionsSpace: Math.max(0, width - leftChrome.width - portraitGap)
     AdaptiveLayout { id: inputMetrics; objectName: "topBarInputMetrics"; androidHost: bar.androidHost; viewportWidth: bar.width }
@@ -413,13 +411,6 @@ Item {
                     anchors.fill: parent
                     objectName: (bar.visible && bar.lifecycleActive && vinylPill.qualificationEnabled) ? "modePill_Vinyl" : ""
                 }
-            }
-            PickerPill {
-                id: feriaPill
-                label: "Feria"
-                visible: !(bar.Window.window && bar.Window.window.phonePreviewActive === true)
-                    && (!bar.portraitLine || (!comingSoon && !bar.feriaInPicker))
-                comingSoon: !bar.Window.window || bar.Window.window.feriaComingSoon !== false
             }
         }
     }

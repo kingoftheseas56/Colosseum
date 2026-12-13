@@ -21,7 +21,7 @@ assert.match(main, /function openFeriaPage\(\) \{\s*if \(!win\.ensureFeriaRuntim
 assert.doesNotMatch(main, /ComingNextPreview|ComingNextSection|comingNextLayer|openComingNextPreview/);
 assert.doesNotMatch(main, /text: "Coming Next"/);
 const topbar = fs.readFileSync(new URL('../qml/TopBar.qml', import.meta.url), 'utf8');
-assert.match(topbar, /Pill \{ label: "Feria"; comingSoon: true \}/);
+assert.doesNotMatch(topbar, /label: "Feria"/);
 assert.match(topbar, /readonly property bool qualificationEnabled: typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled/);
 assert.match(topbar, /comingSoon: !qualificationEnabled/);
 assert.match(topbar, /text: "SOON"/);

@@ -8335,11 +8335,6 @@ Window {
             badge: () => topbar.updateAvailable ? "#f2f2ef" : "transparent",
             accessibleTitle: () => topbar.updateAvailable ? qsTr("Update available") : qsTr("Updates"),
             run: () => topbar.updateClicked()
-        },
-        {
-            key: "feria", title: qsTr("Feria"), icon: "projector-theatre.svg",
-            available: portraitPickerTopBar?.feriaInPicker === true, utility: true,
-            run: () => win.openWorld("Feria")
         }
     ].filter(shortcut => shortcut.available) : []
 

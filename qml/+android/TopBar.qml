@@ -323,11 +323,6 @@ Item {
                 comingSoon: !((typeof VinylLiveEnabled !== "undefined" && VinylLiveEnabled)
                               || typeof AndroidVinylResolver !== "undefined")
             }
-            Pill {
-                label: "Feria"
-                comingSoon: bar.Window.window?.feriaComingSoon !== false
-                visible: bar.Window.window?.phonePreviewActive !== true && (!bar.narrowPortrait || !comingSoon)
-            }
         }
     }
 

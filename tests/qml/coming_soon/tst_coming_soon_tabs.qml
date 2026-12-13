@@ -15,7 +15,7 @@ TestCase {
     }
     SignalSpy { id: selection; target: bar; signalName: "mediumSelected" }
     function init() { testWindow.requestActivate(); selection.clear(); bar.activeMedium = ""; bar.width = 1040; bar.trackersEnabled = false }
-    function test_disabled_data() { return [{ tag: "Feria", label: "Feria" }, { tag: "Vinyl", label: "Vinyl" }] }
+    function test_disabled_data() { return [{ tag: "Vinyl", label: "Vinyl" }] }
     function test_disabled(data) {
         var pill = findChild(bar, "modePill_" + data.label)
         var action = findChild(bar, "modePillFocus_" + data.label)

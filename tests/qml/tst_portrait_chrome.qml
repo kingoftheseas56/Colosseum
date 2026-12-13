@@ -126,7 +126,7 @@ TestCase {
         }
         verify(picker.x >= left.x + left.width)
         verify(!chrome.width || picker.x + picker.width <= chrome.x)
-        compare(findChild(picker, "modePill_Feria").visible, !bar.feriaInPicker)
+        compare(findChild(picker, "modePill_Feria"), null)
 
         let selected = ""
         bar.mediumSelected.connect(medium => selected = medium)
