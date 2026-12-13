@@ -224,7 +224,7 @@ def run_transaction(args, root, case):
                           "library/reading-progress.dat": b"chapter=12\n"})
     if case == "wrong-base":
         (app / "qml/Main.qml").write_bytes(b"// Rehearsal differing base\n")
-    if case == "unsupported":
+    if case in {"unsupported", "full-stage-unknown-base"}:
         (app / INVENTORY).unlink()
     if case == "corrupt-payload":
         with payload.open("ab") as stream:
@@ -237,7 +237,7 @@ def run_transaction(args, root, case):
                COLOSSEUM_DELTA_FIXTURE_RELEASE=str(control))
     if args.runtime_dll_dir:
         env["PATH"] = str(args.runtime_dll_dir.resolve()) + os.pathsep + env.get("PATH", "")
-    if case in {"full-stage-retention", "full-stage-corrupt"}:
+    if case in {"full-stage-retention", "full-stage-corrupt", "full-stage-unknown-base"}:
         full_stage = programs / "Colosseum.__update-new"
         shutil.copytree(fixtures / "target", full_stage)
         if case == "full-stage-corrupt":
@@ -250,7 +250,8 @@ def run_transaction(args, root, case):
             check(result == 0, "full staging did not preserve unmanaged files")
             expected = {**initial_stage, **{name: before[name] for name in unmanaged}}
         else:
-            check(result != 0, "corrupt full staging was accepted")
+            expected_status = 3 if case == "full-stage-unknown-base" else 1
+            check(result == expected_status, f"{case}: unexpected full staging result {result}")
             expected = initial_stage
         check(snapshot(full_stage) == expected, f"{case}: unexpected full staging tree")
         check(snapshot(app) == before and snapshot(profile) == initial_profile,
@@ -355,7 +356,8 @@ def rehearse(args):
     root = args.output.resolve()
     root.mkdir()
     cases = args.case or ["success", "corrupt-payload", "untrusted", "corrupt-release", "wrong-base",
-                          "unsupported", "failed-health", "interruption", "full-stage-retention", "full-stage-corrupt"]
+                          "unsupported", "failed-health", "interruption", "full-stage-retention", "full-stage-corrupt",
+                          "full-stage-unknown-base"]
     results = []
     for case in cases:
         results.append(run_transaction(args, root / case, case))
@@ -380,7 +382,8 @@ def main():
     check_run.add_argument("--output", type=Path, required=True)
     check_run.add_argument("--case", action="append",
                            choices=["success", "corrupt-payload", "untrusted", "corrupt-release", "wrong-base",
-                                    "unsupported", "failed-health", "interruption", "full-stage-retention", "full-stage-corrupt"])
+                                    "unsupported", "failed-health", "interruption", "full-stage-retention", "full-stage-corrupt",
+                          "full-stage-unknown-base"])
     check_run.set_defaults(run=rehearse)
     args = cli.parse_args()
     args.run(args)
