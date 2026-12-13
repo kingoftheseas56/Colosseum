@@ -21,6 +21,8 @@ public final class AndroidPlayerOrientationTest {
         expect(policy.update(false, 6), 6); // app sensorLandscape baseline
         expect(policy.update(true, 0), 6);
         expect(policy.update(false, 6), 0); // app fixed-landscape baseline
+        expect(policy.update(true, 13), 6);
+        expect(policy.update(false, 6), 13); // 1.7.0 fullUser browsing baseline
         System.out.println("PASS: sensor landscape, repeated enter/resume, previous request, repeated exit");
     }
 }

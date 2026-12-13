@@ -29,7 +29,7 @@ class AndroidDesktopScaleTest(unittest.TestCase):
         manifest = ET.parse(ROOT / "native/platform/android/AndroidManifest.xml")
         ns = "{http://schemas.android.com/apk/res/android}"
         activity = manifest.find("./application/activity")
-        self.assertEqual(activity.get(ns + "screenOrientation"), "sensorLandscape")
+        self.assertEqual(activity.get(ns + "screenOrientation"), "fullUser")
         compatibility = activity.find("./property[@" + ns + "name='android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY']")
         self.assertIsNotNone(compatibility)
         self.assertEqual(compatibility.get(ns + "value"), "true")
