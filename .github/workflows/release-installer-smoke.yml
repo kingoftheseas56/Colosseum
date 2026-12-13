@@ -170,9 +170,14 @@ jobs:
           tar -xf $archive -C $sourceRoot
           $source = Get-ChildItem $sourceRoot -Directory -Filter "mpvqt-*" | Select-Object -First 1
           if (-not $source) { throw "MpvQt source directory missing" }
-          $patch = Join-Path $env:GITHUB_WORKSPACE "patches/mpvqt-1.2.0-windows-native-video.patch"
+          $patchPath = "patches/mpvqt-1.2.0-windows-native-video.patch"
           # The input can be a historical source commit from before the patch.
-          if (Test-Path -LiteralPath $patch) {
+          if (Test-Path -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $patchPath)) {
+            # Use the Git blob as raw bytes. A Windows checkout can convert the patch
+            # to CRLF, but the checksum-pinned upstream archive contains LF sources.
+            $patch = Join-Path $env:RUNNER_TEMP "mpvqt-native-video.patch"
+            python -c 'from pathlib import Path; import subprocess, sys; Path(sys.argv[1]).write_bytes(subprocess.check_output(["git", "show", "HEAD:" + sys.argv[2]]))' $patch $patchPath
+            if ($LASTEXITCODE -ne 0) { throw "Could not read the pinned MpvQt patch bytes" }
             git -C $source.FullName apply $patch
             if ($LASTEXITCODE -ne 0) { throw "Pinned Windows MpvQt patch failed to apply" }
           }
