@@ -59,6 +59,7 @@ Item {
 
         SourcesSheet {
             id: sheet
+            onSmartPickStarted: sheet.chooseSourceManually()
             nuvioSourceService: nuvio
             extensionsService: stremio
             loadStremioStreams: stremio.load
@@ -149,14 +150,8 @@ Item {
             tryVerify(function() { return findChild(sheet, "sourceRow_0") !== null })
             var row = findChild(sheet, "sourceRow_0")
             compare(row.providerName, "Fixture plugin")
-            var heading = findChild(row, "nuvioSourceHeading")
-            var brand = findChild(heading, "nuvioSourceBrandChip")
-            var direct = findChild(heading, "nuvioSourceDirectChip")
-            compare(brand.text, "NUVIO")
-            compare(direct.text, "DIRECT")
-            tryCompare(direct, "y", brand.y)
-            tryCompare(findChild(heading, "nuvioSourceQuality"), "y", direct.y)
-            verify(!findChild(row, "sourceStreamType").visible)
+            compare(findChild(row, "sourceReleaseWide_0").text, "Fixture release")
+            compare(findChild(row, "sourceProviderWide_0").text, "Fixture plugin · video.example.org · Direct")
             compare(sheet.visibleRows[0].headers.Referer, "https://nuvio.example.org/")
             sheet.openSourceContext(0)
 
@@ -265,7 +260,7 @@ Item {
             compare(sheet.visibleRows[0].addonName, "Torrentio")
         }
 
-        function test_badgesAndDockClearance() {
+        function test_dockClearance() {
             sheet.show("movie", "tt1234567", "Movie")
             var batch = []
             for (var i = 0; i < 8; ++i)
@@ -274,17 +269,26 @@ Item {
             tryCompare(sheet, "rowCount", 8)
             var list = findChild(sheet, "sourcesSheetList")
             var dock = findChild(taskbar, "taskbarDock")
+            tryCompare(list, "visible", true)
+            waitForRendering(sheet)
             list.positionViewAtEnd()
             tryVerify(function() { return list.itemAtIndex(7) !== null })
             var row = list.itemAtIndex(7)
-            verify(row.mapToItem(sheet, 0, row.height).y <= dock.mapToItem(sheet, 0, 0).y)
+            var rowBottom = row.mapToItem(sheet, 0, row.height).y
+            var dockTop = dock.mapToItem(sheet, 0, 0).y
+            verify(rowBottom <= dockTop + 0.5, "Last row bottom " + rowBottom + " vs dock top " + dockTop)
+        }
 
+        function test_phoneBadgesUnchanged() {
             hostWindow.width = 400
             hostWindow.androidHost = true
+            sheet.show("movie", "tt1234567", "Movie")
+            nuvio.streamsReady(nuvio.lastId, [stream("https://video.example.org/master.m3u8")])
             tryCompare(sheet, "phoneLayout", true)
-            list.positionViewAtBeginning()
+            compare(sheet.bannerHeight, 200)
+            var list = findChild(sheet, "sourcesSheetList")
             tryVerify(function() { return list.itemAtIndex(0) !== null })
-            row = list.itemAtIndex(0)
+            var row = list.itemAtIndex(0)
             var heading = findChild(row, "nuvioSourceHeadingPhone")
             verify(heading.visible)
             compare(findChild(heading, "nuvioSourceBrandChip").text, "NUVIO")

@@ -37,6 +37,7 @@ Item {
         property int theatreSourcesDockInset: 0
         SourcesSheet {
             id: sheet
+            onSmartPickStarted: sheet.chooseSourceManually()
             homeServerSourceService: homeService
             nuvioSourceService: null
             extensionsService: extensions
@@ -136,11 +137,11 @@ Item {
                 let row = list.itemAtIndex(0)
                 let provider = findChild(row, "sourceProviderWide_0")
                 let title = findChild(row, "sourceReleaseWide_0")
-                compare(provider.text, "Your server · <b>Server</b>")
+                compare(provider.text, "Your server · <b>Server</b> · Home server")
                 compare(provider.textFormat, Text.PlainText)
                 compare(title.text, "<b>Movie title</b>")
                 compare(title.textFormat, Text.PlainText)
-                compare(findChild(list.itemAtIndex(1), "sourceProviderWide_1").textFormat, Text.AutoText)
+                compare(findChild(list.itemAtIndex(1), "sourceProviderWide_1").textFormat, Text.PlainText)
                 sheet.openExtMenu(null)
                 tryVerify(function() { return findChild(sheet, "extPickLabel_1") !== null })
                 let option = findChild(sheet, "extPickLabel_1")

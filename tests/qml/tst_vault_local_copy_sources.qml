@@ -153,7 +153,14 @@ Item {
             const locations = findChild(list.headerItem, "theatreVaultCopyLocations")
             tryVerify(() => list.itemAtIndex(0) !== null && list.itemAtIndex(1) !== null)
             const first = list.itemAtIndex(0)
-            compare(findChild(first, "theatreVaultCopyLabel_0").text, "1080p BluRay · MKV")
+            if (data.phone) {
+                compare(findChild(first, "theatreVaultCopyLabel_0").text, "1080p BluRay · MKV")
+            } else {
+                compare(findChild(first, "sourceReleaseWide_0").text, sheet.visibleRows[0].release)
+                compare(findChild(first, "sourceProviderWide_0").text, "Your Copy · Vault local")
+                verify(!findChild(first, "sourceCopyWide_0").visible)
+                verify(!findChild(first, "sourceDownloadWide_0").visible)
+            }
             const path = findChild(first, "theatreVaultCopyPath_0")
             verify(!path.visible)
             mouseClick(locations)

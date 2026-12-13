@@ -109,19 +109,20 @@ TestCase {
         ]
     }
 
-    function test_desktop_composition_unchanged() {
-        openSheet(1280, 900, false, makeRows(6, ["1080p", "720p"], ["Torrentio"]))
+    function test_desktop_composition_matches_short_banner_and_table() {
+        openSheet(1280, 672, false, makeRows(6, ["1080p", "720p"], ["Torrentio"]))
         verify(!sheet.compactHeight)
-        compare(findChild(sheet, "sourcesSheetBanner").height, 300)
+        compare(findChild(sheet, "sourcesSheetBanner").height, 176)
+        compare(findChild(sheet, "sourcesSheetTable").y, 262)
         var r = listRect()
-        // H - 544 with one quality-pill row (desktop budget, Windows behavior unchanged).
-        compare(Math.round(r.rect.height), 900 - 544)
+        compare(r.rect.y, 262 + 44 + 30)
+        compare(r.rect.height, 672 - r.rect.y - 26 - 8)
     }
 
     function test_desktop_short_window_yields_banner_to_list() {
-        openSheet(1280, 600, false, makeRows(6, ["1080p"], ["Torrentio"]))
+        openSheet(1280, 470, false, makeRows(6, ["1080p"], ["Torrentio"]))
         verify(sheet.compactHeight)
-        verify(findChild(sheet, "sourcesSheetBanner").height < 300)
+        verify(findChild(sheet, "sourcesSheetBanner").height < 176)
         verify(listRect().rect.height >= 150)
     }
 
@@ -144,7 +145,7 @@ TestCase {
     function test_android_tall_viewport_keeps_desktop_banner() {
         openSheet(1422, 900, true, makeRows(6, ["1080p", "720p"], ["Torrentio"]))
         verify(!sheet.compactHeight)
-        compare(findChild(sheet, "sourcesSheetBanner").height, 300)
+        compare(findChild(sheet, "sourcesSheetBanner").height, 176)
     }
 
     function test_android_supported_viewports_show_complete_row() {
@@ -212,7 +213,7 @@ TestCase {
         verify(label !== null && label.visible)
         verify(label.text.indexOf("Unsupported on this device") === 0)
         var p = label.mapToItem(first, 0, 0)
-        verify(p.y >= 0 && p.y + label.height <= first.height + 0.5, "label inside the 150 row")
+        verify(p.y >= 0 && p.y + label.height <= first.height + 0.5, "label inside the row")
         var second = r.list.itemAtIndex(1)
         verify(!findChild(second, "sourceCompatibilityWide_1").visible, "unknown stays silent")
         sheet.activateSource(0)

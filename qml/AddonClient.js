@@ -412,14 +412,34 @@ function _qualityLine(tags, q) {
     return left;
 }
 
+var _multiSubs = /\b(?:multi(?:ple)?[ ._-]*sub(?:s|titles?)|msubs)\b/i;
+var _multiAudio = /\bmulti[ ._-]*audio\b/i;
+var _languageSeparator = /[\r\n/|•,]+/;
+// QML's Array.from(string) can split surrogate pairs into code units. Match
+// two complete regional indicators explicitly instead.
+var _regionalFlag = /(\uD83C[\uDDE6-\uDDFF]\uD83C[\uDDE6-\uDDFF])/g;
+var _languageNames = {
+    english: "GB", italian: "IT", portuguese: "PT", spanish: "ES", chinese: "CN",
+    french: "FR", german: "DE", arabic: "SA", japanese: "JP", korean: "KR",
+    russian: "RU", dutch: "NL", polish: "PL", turkish: "TR", hindi: "IN"
+};
+
+function _namedLanguage(text) {
+    var name = text.trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(_languageNames, name) ? _languageNames[name] : "";
+}
+
 function _sourceName(s, fallback) {
     var lines = (s.title || "").split("\n");
     for (var i = 1; i < lines.length; ++i) {
         var line = lines[i].replace(/\u{1F464}\s*\d+/gu, "")
-                           .replace(/\u{1F4BE}\s*[\d.]+\s*[KMGT]B/gu, "")
-                           .replace(/[|•]/g, " ")
-                           .replace(/\s+/g, " ")
-                           .trim();
+                           .replace(/\u{1F4BE}\s*[\d.]+\s*[KMGT]B/gu, "");
+        // A language-only metadata line isn't a tracker or a site name.
+        var remainder = line.replace(_regionalFlag, "").replace(_multiSubs, "").replace(_multiAudio, "");
+        if (remainder.split(_languageSeparator).every(function(part) {
+            return !part.trim() || _namedLanguage(part);
+        })) continue;
+        line = line.replace(/[|•]/g, " ").replace(/\s+/g, " ").trim();
         if (line.length > 0 && line.length < 40) return line;
     }
     if (s.name && s.name.length && s.name.length < 40) return s.name;
@@ -427,16 +447,22 @@ function _sourceName(s, fallback) {
 }
 
 function _languages(s) {
-    var t = String(s.title || "");
-    var chars = Array.from(t);
+    var title = String(s.title || "");
+    var firstBreak = title.indexOf("\n");
+    // Names such as "English" are metadata only after the release line.
+    var fields = firstBreak === -1 ? [title]
+        : [title.slice(0, firstBreak)].concat(title.slice(firstBreak + 1).split(_languageSeparator));
     var out = [];
-    for (var i = 0; i < chars.length - 1; ++i) {
-        var a = chars[i].codePointAt(0);
-        var b = chars[i + 1].codePointAt(0);
-        if (a >= 0x1F1E6 && a <= 0x1F1FF && b >= 0x1F1E6 && b <= 0x1F1FF) {
-            var code = String.fromCharCode(65 + (a - 0x1F1E6)) + String.fromCharCode(65 + (b - 0x1F1E6));
-            if (out.indexOf(code) === -1) out.push(code);
-            ++i;
+    for (var i = 0; i < fields.length; ++i) {
+        // Capturing the flags makes them the odd entries, interleaved with
+        // text. Keep first-seen order across flags and plain language names.
+        var parts = fields[i].split(_regionalFlag);
+        for (var j = 0; j < parts.length; ++j) {
+            var part = parts[j];
+            var code = j % 2
+                ? String.fromCharCode(65 + part.charCodeAt(1) - 0xDDE6, 65 + part.charCodeAt(3) - 0xDDE6)
+                : (i > 0 ? _namedLanguage(part) : "");
+            _pushTag(out, code);
         }
     }
     return out;
@@ -517,6 +543,8 @@ function parseStream(s, addonName, addonPriority, addonId, platformRuntime) {
     var q = _quality(s);
     var tags = _tags(s, q);
     var langs = _languages(s);
+    var multiSubs = _multiSubs.test(s.title || "");
+    var multiAudio = _multiAudio.test(s.title || "");
     var multi = /\bmulti\b|multi[\s.\-]?audio|dual[\s.\-]?audio/.test(_hay(s));
     var videoCodec = _videoDescriptor(s);
     var videoCompatibility = _videoCompatibility(videoCodec, platformRuntime);
@@ -531,7 +559,9 @@ function parseStream(s, addonName, addonPriority, addonId, platformRuntime) {
         qualityLine: _qualityLine(tags, q),
         sourceName: isTorrent ? _sourceName(s, "P2P") : (_host(directUrl) || addonName),
         languages: langs,
-        audio: (multi || langs.length > 1) ? "Multi Audio" : "English",
+        multiSubs: multiSubs,
+        multiAudio: multiAudio,
+        audio: (multiAudio || multi || langs.length > 1) ? "Multi Audio" : "English",
         streamKind: isTorrent ? "Torrent" : "Direct",
         streamLabel: isTorrent ? "P2P stream" : "HTTP stream",
         addonName: addonName,

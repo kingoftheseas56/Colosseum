@@ -1,8 +1,5 @@
 // SourcesSheet - source picker in the Colosseum house language (approved mock, 2026-06-27).
-// The full source-picker content is the JOB, not clutter: provider, the quality TOP BAR + quick-filter
-// pills, release, seeders/size/source, audio + language, format chips, stream type, and an always-on
-// action button. House craft on top: a GLASS table floating over the wallpaper, warm Colosseum ink
-// (never cold blue), real glyphs, and gold kept to the active pill / quality line / play button.
+// Wide sources use a shared comparison row; portrait retains its stacked source picker.
 // Public API (show/hide/properties) is unchanged.
 //
 // Un-soldered 2026-07-05 (extensions spec Phase 2): the sheet asks EVERY enabled
@@ -39,40 +36,31 @@ Item {
     readonly property int dockBottomInset: sheet.Window.window
                                         ? (sheet.Window.window.theatreSourcesDockInset || 0) : 0
 
-    readonly property real outerPageMargin: theme.margin
+    readonly property real outerPageMargin: Math.min(theme.margin, Math.max(16, (sheet.width - 360) / 2))
 
-    readonly property real headerOuterMargin: theme.margin
+    readonly property real headerOuterMargin: sheet.outerPageMargin
 
-    // Height budget (PF-02). The desktop composition pins a 300 banner, 64 filter bar,
-    // quality pills and a 52 table head, leaving H-544 for results. Android desktop
-    // presentation at launch zoom (logical height ~640/zoom, e.g. 556 at 1.15 or 533 at 1.20)
-    // would leave little or no result viewport, so there the banner and fixed chrome yield
-    // to keep at least one complete 150-unit source row plus a peek of the next. Windows and
-    // desktop geometry are unchanged; the phone branch keeps its own layout.
-    readonly property bool androidDesktopPresentation: !!(sheet.Window.window
-        && sheet.Window.window.androidHost && sheet.Window.window.desktopPresentation === true)
-    readonly property real sourceRowHeight: 150
-    readonly property real minResultBudget: sheet.sourceRowHeight + 40
-    readonly property real desktopChromeReserve: (topBar.visible ? 20 + 64 : 0)
-        + (pills.visible ? 14 + pills.height : 0) + 16 + 26 + (tableHead.visible ? 52 : 0) + 12
+    // PF-02: yield the wide banner on short windows before starving the results viewport.
+    readonly property real wideBannerHeight: 176
+    readonly property real minResultBudget: 190
+    readonly property real desktopChromeReserve: (topBar.visible ? -26 + 50 : 0)
+        + (pills.visible ? 12 + pills.height : 0) + 12 + 26 + (tableHead.visible ? 44 : 0)
+        + (columnHead.visible ? 30 : 0) + 8
     readonly property bool compactHeight: !sheet.phoneLayout
-        && sheet.height - 300 - sheet.desktopChromeReserve < sheet.minResultBudget
-    readonly property real compactChromeReserve: (topBar.visible ? 10 + 52 : 0)
-        + (pills.visible ? 8 + pills.height : 0) + 10 + 12 + (tableHead.visible ? 44 : 0) + 12
+        && sheet.height - sheet.wideBannerHeight - sheet.desktopChromeReserve < sheet.minResultBudget
+    readonly property real compactChromeReserve: (topBar.visible ? 10 + 50 : 0)
+        + (pills.visible ? 8 + pills.height : 0) + 10 + 12 + (tableHead.visible ? 44 : 0)
+        + (columnHead.visible ? 30 : 0) + 8
     readonly property real compactBannerMin: 76
     readonly property real dockClearance: sheet.dockBottomInset > 0 ? sheet.dockBottomInset + 8 : 0
-    // Keep space for two direct rows on short desktop windows while Nuvio is in use.
     readonly property real bannerHeight: sheet.phoneLayout ? 200
-        : !sheet.compactHeight ? (sheet.nuvioAsked ? Math.min(300, Math.max(164, sheet.height - 556)) : 300)
+        : !sheet.compactHeight ? sheet.wideBannerHeight
         : Math.round(Math.max(sheet.compactBannerMin,
-              Math.min(300, sheet.height - sheet.compactChromeReserve - sheet.minResultBudget)))
-    readonly property bool compactControls: sheet.compactHeight
-        || (!sheet.phoneLayout && sheet.nuvioAsked
-            && sheet.height - sheet.bannerHeight - sheet.desktopChromeReserve < 2 * sheet.sourceRowHeight + 2)
+              Math.min(sheet.wideBannerHeight, sheet.height - sheet.compactChromeReserve - sheet.minResultBudget)))
     // The dock floats over the bottom-left corner only, so the table runs to the window
     // bottom; the list keeps dockClearance as scroll padding (list.bottomMargin) so the last
     // row can scroll clear of the dock instead of the table stopping above it.
-    readonly property real tableBottomMargin: sheet.phoneLayout ? 16 : (sheet.compactControls ? 12 : 26)
+    readonly property real tableBottomMargin: sheet.phoneLayout ? 16 : (sheet.compactHeight ? 12 : 26)
 
     property Item backdrop
     property string label: ""
@@ -244,6 +232,8 @@ Item {
     // would be silently ignored — every row's button shows the tick instead of
     // offering a choice that can't be honored.
     property bool titleQueued: false
+    property var clipboardService: typeof Clipboard !== "undefined" ? Clipboard : null
+    property bool canDownloadFromRows: typeof Download !== "undefined"
     property string downloadError: ""
     // A world that reports a refused start by state alone (Vinyl) keeps the sheet open (any non-empty
     // downloadError does) but turns the sentence off. Default true: every other world is unchanged.
@@ -293,8 +283,8 @@ Item {
     function copySource(index) {
         if (index < 0 || index >= sheet.visibleRows.length) return
         if (sheet.visibleRows[index].vaultLocal || sheet.visibleRows[index].homeServer || String(sheet.visibleRows[index].infoHash || "").indexOf("home-server:") === 0) return
-        var link=Magnet.linkFor(sheet.visibleRows[index]); if(!link.length) return
-        Clipboard.copy(link)
+        var link=Magnet.linkFor(sheet.visibleRows[index]); if(!link.length || !sheet.clipboardService) return
+        sheet.clipboardService.copy(link)
         if (list.itemAtIndex) { var item=list.itemAtIndex(index); if(item && item.markCopied) item.markCopied() }
     }
     function downloadSource(index) {
@@ -950,13 +940,12 @@ Item {
         objectName: "sourcesSheetTitleBlock"
         anchors.left: parent.left; anchors.right: parent.right
         // Short Android banners share the first line with Back instead of overlapping it.
-        anchors.leftMargin: sheet.phoneLayout ? 16
-            : sheet.compactHeight ? sourcesBack.x + sourcesBack.width + 16 : sheet.headerOuterMargin
+        anchors.leftMargin: sheet.phoneLayout ? 16 : sourcesBack.x + sourcesBack.width + 16
         anchors.rightMargin: sheet.phoneLayout ? 16 : sheet.headerOuterMargin
         anchors.top: parent.top
-        anchors.topMargin: sheet.compactHeight ? Math.max(sourcesBack.y, bannerStrip.height - height - 12)
-            : bannerStrip.height - height - (bannerStrip.compact ? 14 : 26)
-        spacing: sheet.compactHeight ? 4 : (bannerStrip.compact ? 8 : 12)
+        anchors.topMargin: sheet.phoneLayout ? bannerStrip.height - height - 14
+            : sheet.compactHeight ? Math.max(sourcesBack.y, bannerStrip.height - height - 12) : 84
+        spacing: sheet.phoneLayout ? 8 : sheet.compactHeight ? 4 : 6
         Text {
             visible: sheet.mode !== "play" || sheet.metaLine.length > 0
             width: parent.width
@@ -975,7 +964,7 @@ Item {
             width: parent.width
             text: sheet.title.length ? sheet.title : "Sources"
             color: theme.ink; font.family: theme.display
-            font.pixelSize: sheet.phoneLayout ? 30 : (sheet.compactHeight ? 34 : 56); font.weight: Font.DemiBold
+            font.pixelSize: sheet.phoneLayout ? 30 : 34; font.weight: Font.DemiBold
             wrapMode: sheet.phoneLayout ? Text.WordWrap : Text.NoWrap
             maximumLineCount: sheet.phoneLayout ? 3 : 1; elide: Text.ElideRight
             style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
@@ -990,8 +979,8 @@ Item {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: sheet.phoneLayout ? 16 : sheet.outerPageMargin
         anchors.rightMargin: sheet.phoneLayout ? 16 : sheet.outerPageMargin
-        anchors.top: bannerStrip.bottom; anchors.topMargin: sheet.phoneLayout || sheet.compactControls ? 10 : 20
-        height: sheet.phoneLayout || sheet.compactControls ? 52 : 64; radius: 16
+        anchors.top: bannerStrip.bottom; anchors.topMargin: sheet.phoneLayout || sheet.compactHeight ? 10 : -26
+        height: sheet.phoneLayout ? 52 : 50; radius: 16
         color: tbMa.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.06)
         border.width: 1
         border.color: tbMa.containsMouse ? Qt.rgba(0.94, 0.77, 0.29, 0.45) : theme.edge
@@ -1067,9 +1056,9 @@ Item {
         property int currentIndex: 0
         anchors.left: parent.left
         anchors.leftMargin: sheet.phoneLayout ? 16 : sheet.outerPageMargin
-        anchors.top: topBar.bottom; anchors.topMargin: sheet.phoneLayout ? 10 : (sheet.compactControls ? 8 : 14)
+        anchors.top: topBar.bottom; anchors.topMargin: sheet.phoneLayout ? 10 : (sheet.compactHeight ? 8 : 12)
         width: Math.max(0, sheet.width - (sheet.phoneLayout ? 32 : 2 * sheet.outerPageMargin))
-        spacing: sheet.phoneLayout ? 8 : 12
+        spacing: sheet.phoneLayout ? 8 : 10
         visible: topBar.visible
         focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
         Keys.onPressed: (event) => qualityKeys.handle(event)
@@ -1088,7 +1077,7 @@ Item {
                 property int n: sheet.countFor(pill.modelData)
                 visible: n > 0 || pill.modelData === "all"
                 width: pillRow.implicitWidth + (sheet.phoneLayout ? 24 : 36)
-                height: 40; radius: 20
+                height: sheet.phoneLayout ? 40 : 38; radius: height / 2
                 color: pill.on ? theme.gold : (pMa.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05))
                 border.width: pills.activeFocus && pills.currentIndex === index ? 2 : (pill.on ? 0 : 1)
                 border.color: pills.activeFocus && pills.currentIndex === index ? theme.gold : theme.edge
@@ -1128,7 +1117,7 @@ Item {
         anchors.rightMargin: sheet.phoneLayout ? 16 : sheet.outerPageMargin
         objectName: "sourcesSheetTable"
         anchors.top: pills.visible ? pills.bottom : bannerStrip.bottom
-        anchors.topMargin: sheet.phoneLayout ? 12 : (sheet.compactControls ? 10 : 16)
+        anchors.topMargin: sheet.phoneLayout || !sheet.compactHeight ? 12 : 10
         anchors.bottom: parent.bottom
         anchors.bottomMargin: sheet.tableBottomMargin
         radius: 18
@@ -1137,7 +1126,7 @@ Item {
         Item {
             id: tableHead
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-            height: sheet.phoneLayout ? 70 : (sheet.compactControls ? 44 : 52)
+            height: sheet.phoneLayout ? 70 : 44
             visible: sheet.visibleRows.length > 0 || sheet.vaultLocalRows.length > 0
             Text {
                 objectName: "sourcesSheetCount"
@@ -1183,6 +1172,15 @@ Item {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.edge }
         }
 
+        SourceRow {
+            id: columnHead
+            objectName: "sourcesSheetColumns"
+            headings: true
+            visible: !sheet.phoneLayout && sheet.visibleRows.length > 0
+            anchors.top: tableHead.bottom
+            anchors.left: parent.left; anchors.right: parent.right
+        }
+
         SourceExtensionPrompt {
             anchors.centerIn: parent
             visible: sheet.visibleRows.length === 0
@@ -1216,8 +1214,8 @@ Item {
             id: list
             objectName: "sourcesSheetList"
             anchors.left: parent.left; anchors.right: parent.right
-            anchors.top: tableHead.bottom; anchors.bottom: parent.bottom
-            anchors.topMargin: 4; anchors.bottomMargin: 8
+            anchors.top: columnHead.visible ? columnHead.bottom : tableHead.bottom; anchors.bottom: parent.bottom
+            anchors.topMargin: sheet.phoneLayout ? 4 : 0; anchors.bottomMargin: 8
             bottomMargin: Math.max(0, sheet.dockClearance - sheet.tableBottomMargin - 8)
             clip: true
             visible: !sheet.smartPicking && sheet.visibleRows.length > 0
@@ -1257,8 +1255,13 @@ Item {
                     }
                 }
             }
+            property bool pointerSelected: false
+            onActiveFocusChanged: if (!activeFocus) pointerSelected = false
             focusPolicy: visible ? Qt.TabFocus : Qt.NoFocus
-            Keys.onPressed: (event) => sourceKeys.handle(event)
+            Keys.onPressed: (event) => {
+                list.pointerSelected = false
+                sourceKeys.handle(event)
+            }
             KeyboardCollectionController {
                 id: sourceKeys; view: list; orientation: "vertical"; count: sheet.visibleRows.length
                 contextEnabled: true
@@ -1314,130 +1317,55 @@ Item {
                 // Slice 7 flips this when a series pre-picks the source that worked last episode.
                 property bool preselected: false
                 Text {
-                    objectName: "sourceBestMatch_" + row.index
-                    visible: row.index === sheet.smartPlayVisibleIndex
+                    objectName: sheet.phoneLayout ? "sourceBestMatch_" + row.index : ""
+                    visible: sheet.phoneLayout && row.index === sheet.smartPlayVisibleIndex
                     x: row.width - width - (sheet.phoneLayout ? 14 : 30); y: 4
                     text: qsTr("Best match")
                     color: theme.gold; font.family: theme.ui; font.pixelSize: 11
                 }
                 width: ListView.view.width
-                height: row.localCopy ? Math.max(64, localContent.implicitHeight + 20)
-                        : sheet.phoneLayout ? Math.max(44, mobileContent.implicitHeight + 28 + (row.index === sheet.smartPlayVisibleIndex ? 20 : 0))
-                        : row.modelData.nuvio ? Math.max(96, desktopContent.implicitHeight + 20)
-                        : 150
+                height: !sheet.phoneLayout ? wide.implicitHeight
+                    : row.localCopy ? Math.max(64, localContent.implicitHeight + 20)
+                    : Math.max(44, mobileContent.implicitHeight + 28 + (row.index === sheet.smartPlayVisibleIndex ? 20 : 0))
 
-                Rectangle { anchors.fill: parent; color: list.activeFocus && list.currentIndex === row.index
-                    ? Qt.rgba(0.94, 0.77, 0.29, 0.08)
-                    : (rowMa.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent") }
+                SourceRow {
+                    id: wide
+                    width: parent.width
+                    visible: !sheet.phoneLayout
+                    source: row.modelData
+                    rowIndex: sheet.phoneLayout ? -1 : row.index
+                    episodeSource: sheet.subType === "series" || sheet.subType === "tv"
+                    season: sheet.pickSeason
+                    keyboardSelected: list.activeFocus && list.currentIndex === row.index && !list.pointerSelected
+                    choosingDownload: sheet.mode !== "play"
+                    copyAvailable: !row.modelData.homeServer && !row.localCopy
+                    downloadAvailable: copyAvailable && !choosingDownload && sheet.canDownloadFromRows
+                    copied: row.copiedTick
+                    queued: sheet.titleQueued
+                    note: row.index === sheet.smartPlayVisibleIndex ? qsTr("Best match") : ""
+                    compatibilityWarning: row.codecCompatibilityLabel
+                    locationText: row.localCopy && sheet.showLocalLocations ? row.modelData.localPath || "" : ""
 
-                // provider logo
-                Rectangle {
-                    id: logo
-                    visible: !sheet.phoneLayout && !row.localCopy
-                    anchors.left: parent.left; anchors.leftMargin: 26
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 54; height: 54; radius: 12
-                    color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: theme.edge
-                    Text { anchors.centerIn: parent
-                        text: (row.modelData.addonName || "?").charAt(0)
-                        color: theme.ink
-                        font.family: theme.display; font.pixelSize: 24; font.weight: Font.DemiBold }
+                    function selectRow() {
+                        list.pointerSelected = true
+                        list.currentIndex = row.index
+                        list.forceActiveFocus(Qt.MouseFocusReason)
+                    }
+                    onActivated: { selectRow(); sheet.activateSource(row.index) }
+                    onCopyRequested: { selectRow(); sheet.copySource(row.index) }
+                    onDownloadRequested: { selectRow(); sheet.downloadSource(row.index) }
                 }
 
-                // copy column — every element, clean hierarchy
-                Column {
-                    id: desktopContent
-                    visible: !sheet.phoneLayout && !row.localCopy
-                    anchors.left: logo.right; anchors.leftMargin: 24
-                    anchors.right: dlBtn.visible ? dlBtn.left : copyBtn.visible ? copyBtn.left : play.left
-                    anchors.rightMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: row.modelData.nuvio ? 5 : 7
-
-                    Row {
-                        visible: !row.modelData.nuvio
-                        spacing: 12
-                        Text { text: row.modelData.addonName; color: theme.ink
-                            objectName: "sourceProviderWide_" + row.index
-                            textFormat: (row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
-                            font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
-                            anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: row.modelData.qualityLine || row.modelData.quality
-                            color: theme.gold
-                            font.family: theme.ui; font.pixelSize: 13; font.weight: Font.DemiBold; font.letterSpacing: 0.5
-                            anchors.verticalCenter: parent.verticalCenter }
-                    }
-                    NuvioHeading {
-                        objectName: "nuvioSourceHeading"
-                        visible: !!row.modelData.nuvio
-                        width: parent.width
-                        providerName: row.providerName
-                        quality: row.modelData.qualityLine || row.modelData.quality || ""
-                        palette: theme
-                    }
-                    Text {
-                        width: parent.width
-                        text: row.modelData.release
-                        objectName: "sourceReleaseWide_" + row.index
-                        textFormat: (sheet.sourceQuery.length || row.modelData.homeServer || row.modelData.vaultLocal) ? Text.PlainText : Text.AutoText
-                        color: theme.ink; font.family: theme.ui; font.pixelSize: 14; elide: Text.ElideRight
-                    }
-                    Text {
-                        width: parent.width
-                        text: sheet.metaText(row.modelData)
-                        color: theme.inkDim; font.family: theme.ui; font.pixelSize: 13; elide: Text.ElideRight
-                    }
-                    Text {
-                        objectName: "sourceCompatibilityWide_" + row.index
-                        visible: row.codecUnsupported
-                        width: parent.width
-                        text: row.codecCompatibilityLabel
-                        color: "#e6a3a3"; font.family: theme.ui; font.pixelSize: 12; elide: Text.ElideRight
-                    }
-                    Row {
-                        spacing: 8
-                        visible: row.modelData.audio !== undefined
-                        Text { text: row.modelData.audio || ""; color: theme.ink
-                            font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
-                            anchors.verticalCenter: parent.verticalCenter }
-                        Repeater {
-                            model: row.modelData.languages || []
-                            delegate: Rectangle {
-                                required property string modelData
-                                width: lg.implicitWidth + 12; height: 18; radius: 4
-                                color: "transparent"; border.width: 1; border.color: theme.edge
-                                anchors.verticalCenter: parent.verticalCenter
-                                Text { id: lg; anchors.centerIn: parent; text: parent.modelData
-                                    color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 10; font.letterSpacing: 1 }
-                            }
-                        }
-                    }
-                    Row {
-                        spacing: 7
-                        Repeater {
-                            model: row.modelData.nuvio
-                                   ? (row.modelData.tags || []).filter(tag => tag !== row.modelData.quality)
-                                   : row.modelData.tags || []
-                            delegate: Rectangle {
-                                required property string modelData
-                                width: tg.implicitWidth + 16; height: 20; radius: 6
-                                color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: theme.edge
-                                Text { id: tg; anchors.centerIn: parent; text: parent.modelData; color: theme.inkDim
-                                    font.family: theme.ui; font.pixelSize: 10; font.weight: Font.DemiBold; font.letterSpacing: 0.6 }
-                            }
-                        }
-                    }
-                    Text {
-                        objectName: "sourceStreamType"
-                        visible: !row.modelData.nuvio
-                        text: sheet.streamTypeText(row.modelData)
-                        color: theme.inkDimmer; font.family: theme.ui; font.pixelSize: 12; font.weight: Font.DemiBold
-                    }
+                Rectangle {
+                    anchors.fill: parent
+                    visible: sheet.phoneLayout
+                    color: list.activeFocus && list.currentIndex === row.index
+                        ? Qt.rgba(0.94, 0.77, 0.29, 0.08) : "transparent"
                 }
 
                 Column {
                     id: localContent
-                    visible: row.localCopy
+                    visible: sheet.phoneLayout && row.localCopy
                     anchors.left: parent.left
                     anchors.leftMargin: sheet.phoneLayout ? 14 : 26
                     anchors.right: play.left
@@ -1467,7 +1395,7 @@ Item {
                         elide: Text.ElideRight
                     }
                     Text {
-                        objectName: "theatreVaultCopyPath_" + row.index
+                        objectName: sheet.phoneLayout ? "theatreVaultCopyPath_" + row.index : ""
                         visible: sheet.showLocalLocations && text.length > 0
                         width: parent.width
                         text: row.modelData.localPath || ""
@@ -1479,17 +1407,15 @@ Item {
                     }
                 }
 
-                // always-visible action button — solid gold, real triangle glyph
+                // Portrait local copy keeps its original action and hit target.
                 Rectangle {
                     id: play
-                    objectName: row.localCopy ? "sourcePlay_" + row.index : ""
-                    visible: !sheet.phoneLayout || row.localCopy
-                    anchors.right: parent.right; anchors.rightMargin: sheet.phoneLayout ? 14 : 30
+                    objectName: sheet.phoneLayout && row.localCopy ? "sourcePlay_" + row.index : ""
+                    visible: sheet.phoneLayout && row.localCopy
+                    anchors.right: parent.right; anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    width: row.localCopy ? 44 : 56
+                    width: 44
                     height: width; radius: width / 2; color: theme.gold
-                    scale: rowMa.containsMouse ? 1.05 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                     Text { anchors.centerIn: parent
                         anchors.horizontalCenterOffset: sheet.mode === "play" ? 2 : 0
                         text: sheet.mode === "play" ? "▶" : "↓"
@@ -1497,77 +1423,7 @@ Item {
                         font.weight: sheet.mode === "play" ? Font.Normal : Font.DemiBold }
                 }
 
-                MouseArea {
-                    id: rowMa; anchors.fill: parent; hoverEnabled: true
-                    visible: !sheet.phoneLayout
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        list.currentIndex = row.index
-                        list.forceActiveFocus(Qt.MouseFocusReason)
-                        sheet.activateSource(row.index)
-                    }
-                }
-
-                // copy link — the row's second verb (spec 2026-07-08). Torrents copy a
-                // magnet, direct-HTTP rows copy their url; a brief tick confirms, playback
-                // stays on the row click / gold button, untouched. Declared AFTER rowMa so
-                // it stacks ABOVE it — copy clicks never fall through into playback.
-                Rectangle {
-                    id: copyBtn
-                    objectName: "sourceCopyWide_" + row.index
-                    visible: !sheet.phoneLayout && !row.modelData.homeServer && !row.modelData.vaultLocal
-                    anchors.right: play.left; anchors.rightMargin: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 40; height: 40; radius: 20
-                    color: copyMa.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
-                    border.width: 1; border.color: theme.edge
-                    Text {
-                        anchors.centerIn: parent
-                        text: row.copiedTick ? "✓" : "⧉"   // ✓ tick / ⧉ two-squares copy glyph
-                        color: row.copiedTick ? theme.gold : (copyMa.containsMouse ? theme.ink : theme.inkDim)
-                        font.family: theme.ui; font.pixelSize: 15
-                    }
-                    MouseArea {
-                        id: copyMa; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            list.currentIndex = row.index
-                            list.forceActiveFocus(Qt.MouseFocusReason)
-                            sheet.copySource(row.index)
-                        }
-                    }
-                }
                 Timer { id: copyTickTimer; interval: 1200; onTriggered: row.copiedTick = false }
-
-                // download — the row's third verb (2026-07-19), beside the copy: queue
-                // THIS title for download pinned to THIS torrent. Play-mode only (in
-                // download mode the whole row already IS the download pick). Stays on
-                // the sheet; the tick is per-TITLE, not per-row — see titleQueued above.
-                Rectangle {
-                    id: dlBtn
-                    objectName: "sourceDownloadWide_" + row.index
-                    visible: !sheet.phoneLayout && !row.modelData.homeServer && !row.modelData.vaultLocal && sheet.mode === "play" && typeof Download !== "undefined"
-                    anchors.right: copyBtn.left; anchors.rightMargin: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 40; height: 40; radius: 20
-                    color: dlMa.containsMouse && !sheet.titleQueued ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
-                    border.width: 1; border.color: theme.edge
-                    Text {
-                        anchors.centerIn: parent
-                        text: sheet.titleQueued ? "✓" : "↓"   // ✓ on its way / ↓ download this torrent
-                        color: sheet.titleQueued ? theme.gold : (dlMa.containsMouse ? theme.ink : theme.inkDim)
-                        font.family: theme.ui; font.pixelSize: 15; font.weight: Font.DemiBold
-                    }
-                    MouseArea {
-                        id: dlMa; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: sheet.titleQueued ? Qt.ArrowCursor : Qt.PointingHandCursor
-                        onClicked: {
-                            list.currentIndex = row.index
-                            list.forceActiveFocus(Qt.MouseFocusReason)
-                            sheet.downloadSource(row.index)
-                        }
-                    }
-                }
 
                 // Phone-only row: one readable vertical stack, with the same data and actions.
                 MouseArea {
