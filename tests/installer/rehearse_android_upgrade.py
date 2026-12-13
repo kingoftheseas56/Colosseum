@@ -185,6 +185,12 @@ def exercise_android(stage: Path):
                  and after['userId'] == before['userId'] and after['dataDir'] == before['dataDir']
                  and shell('cat', sentinel) == marker, 'Android update did not preserve the installed profile')
             open_app()
+            # The new app follows device rotation. On a narrow portrait Home,
+            # Updates is a utility inside the taskbar rather than a top-bar item.
+            wait_for_label(stage, 'updated-home', ('Open Colosseum taskbar', 'Updates', 'Update available'))
+            labels = {node.get('content-desc', '') for node in screen_nodes(stage, 'updated-layout')}
+            if 'Open Colosseum taskbar' in labels and not labels.intersection({'Updates', 'Update available'}):
+                wait_for_label(stage, 'updated-taskbar', ('Open Colosseum taskbar',), click=True)
             wait_for_label(stage, 'updated-app', ('Updates',))
             (stage / 'upgrade-receipt.json').write_text(json.dumps({
                 'status': 'PASS', 'platform_package': 'android', 'from': OLD, 'to': NEW,
