@@ -106,9 +106,21 @@ Item {
         property bool customized: false
     }
 
+    property int subtitlePositionLimit: 100
+    readonly property int effectiveSubtitlePosition: Math.min(subtitlePositionLimit,
+        subtitleStylePrefs.customized ? subtitleStylePrefs.position : 100)
+
+    function applySubtitlePosition() {
+        if (menu.player && menu.player.setSubOption)
+            menu.player.setSubOption("sub-pos", menu.effectiveSubtitlePosition)
+    }
+    onEffectiveSubtitlePositionChanged: applySubtitlePosition()
+
     function setStyleOption(key, value) {
         subtitleStylePrefs.customized = true
-        if (menu.player && menu.player.setSubOption)
+        if (key === "sub-pos")
+            menu.applySubtitlePosition()
+        else if (menu.player && menu.player.setSubOption)
             menu.player.setSubOption(key, value)
     }
     function applyStyle() {
@@ -119,7 +131,7 @@ Item {
         menu.player.setSubOption("sub-color", subtitleStylePrefs.textColor)
         menu.player.setSubOption("sub-border-size", subtitleStylePrefs.outlineSize)
         menu.player.setSubOption("sub-border-color", subtitleStylePrefs.outlineColor)
-        menu.player.setSubOption("sub-pos", subtitleStylePrefs.position)
+        menu.applySubtitlePosition()
         menu.player.setSubOption("sub-ass-override", subtitleStylePrefs.assOverride)
     }
     function resetAppearance() {

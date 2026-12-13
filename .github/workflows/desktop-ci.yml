@@ -182,6 +182,9 @@ jobs:
           tar -xf $archive -C $sourceRoot
           $source = Get-ChildItem $sourceRoot -Directory -Filter "mpvqt-*" | Select-Object -First 1
           if (-not $source) { throw "MpvQt source directory missing" }
+          $patch = Join-Path $env:GITHUB_WORKSPACE "patches/mpvqt-1.2.0-windows-native-video.patch"
+          git -C $source.FullName apply $patch
+          if ($LASTEXITCODE -ne 0) { throw "Pinned Windows MpvQt patch failed to apply" }
           $prefix = "$env:QT_ROOT_DIR;$env:VCPKG_ROOT/installed/x64-windows"
           cmake -S $source.FullName -B $build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `

@@ -479,6 +479,15 @@ Item {
         }
     }
     property string currentDvrId: ""
+    property Window nativeVideoHost: null
+    readonly property Window playbackHost: root.nativeVideoHost || root.Window.window
+
+    function enableNativeVideo(host) {
+        if (typeof mpv.enableNativeVideo !== "function" || !mpv.enableNativeVideo(host))
+            return false
+        root.nativeVideoHost = host
+        return true
+    }
     property bool pipMode: typeof WindowMode !== "undefined" && WindowMode.pipMode
     readonly property bool desktopWindowControls: Qt.platform.os !== "android"
         && root.Window.window?.androidHost !== true
@@ -487,7 +496,7 @@ Item {
     // Harbor pause-on-minimize (pauseMinimized:true default): pause when the window is
     // minimized, resume on restore — but only ever undoing a pause we caused.
     property bool autoPausedInactive: false
-    readonly property bool windowMinimized: root.Window.window ? (root.Window.window.visibility === Window.Minimized) : false
+    readonly property bool windowMinimized: root.playbackHost?.visibility === Window.Minimized
     onWindowMinimizedChanged: {
         root.handleWindowMinimize()
         root.syncWatchPartyPlayerObservation()
@@ -1151,7 +1160,7 @@ Item {
     // solved by chrome z:99999 over mpv z:-1). So chrome fills the TRUE window.
     readonly property real chromeVisibleWidth: width
     readonly property real chromeVisibleHeight: height
-    readonly property bool portraitPlayer: root.Window.window?.narrowPortrait === true
+    readonly property bool portraitPlayer: root.playbackHost?.narrowPortrait === true
     readonly property bool touchPlayback: !root.desktopWindowControls
     readonly property real pictureAspect: mpv.decodedWidth > 0 && mpv.decodedHeight > 0
         ? mpv.decodedWidth / mpv.decodedHeight : 16 / 9
@@ -4247,7 +4256,7 @@ Item {
         if (kind === "shortcuts") { root.shortcutsOpen = true; return }
         if (kind === "pip") {
             if (typeof WindowMode === "undefined") return
-            var w = root.Window.window
+            var w = root.playbackHost
             if (!w) return
             if (root.pipMode) WindowMode.exitPip(w)
             else WindowMode.enterPip(w)
@@ -4365,7 +4374,7 @@ Item {
 
     Theme { id: theme }
 
-    Rectangle { anchors.fill: parent; z: -1; color: "#000000" }
+    Rectangle { anchors.fill: parent; z: -1; color: "#000000"; visible: !root.nativeVideoHost }
 
     // F9 seek thumbnails: hover state + the extraction seam (C++ owns ffmpeg/cache).
     property string hoverThumbUrl: ""
@@ -7138,6 +7147,9 @@ Item {
                         syncValue: mpv.subDelay
                         syncAvailable: root.subtitleDelayAvailable
                         active: mpv.subtitleTrack !== ""
+                        subtitlePositionLimit: root.nativeVideoHost && chrome.visible && bottomDock.visible && root.height > 0
+                            ? Math.max(0, Math.floor(100 * (1 - (bottomDock.height + 14) / root.height)))
+                            : 100
                         onTrackPicked: function(trackId) { root.pickSubtitleTrack(trackId) }
                         onOffPicked: root.turnSubtitlesOff()
                         onDelayStep: function(delta) { root.adjustSubtitleDelay(delta) }

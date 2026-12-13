@@ -35,6 +35,33 @@ $OpenSsl = "$Deps\openssl"
 
 Before configuring, verify that those prefixes contain the headers and libraries described above. All dependencies must match the 64-bit MSVC toolchain used by Qt. Boost headers must also match the version used to build libtorrent: mixing Asio layouts can link successfully and crash during shutdown. The Windows static-library fallback runs a session shutdown ABI probe during configuration and rejects an incompatible pair.
 
+## Build MpvQt for native Theatre video
+
+Windows CI and the installer build use KDE MpvQt 1.2.0 with the repository's Windows video patch. For the same path in a local build, prepare Extra CMake Modules (ECM) for the MSVC kit and run from the Colosseum repository root:
+
+~~~powershell
+$Ecm = "$Deps\ecm"
+$Archive = "$Deps\mpvqt-1.2.0.tar.xz"
+$Source = "$Deps\mpvqt-1.2.0"
+$Patch = (Resolve-Path .\patches\mpvqt-1.2.0-windows-native-video.patch).Path
+Invoke-WebRequest 'https://download.kde.org/stable/mpvqt/mpvqt-1.2.0.tar.xz' -OutFile $Archive
+if ((Get-FileHash $Archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne `
+    '8660ad79c0d60fed77f29b36e1742841466af5405de702c81a121e6eeb625ebb') {
+    throw 'MpvQt checksum mismatch'
+}
+tar -xf $Archive -C $Deps
+if ($LASTEXITCODE -ne 0) { throw 'MpvQt extraction failed' }
+git -C $Source apply $Patch
+if ($LASTEXITCODE -ne 0) { throw 'MpvQt patch failed to apply' }
+cmake -S $Source -B "$Deps\mpvqt-build" -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  "-DCMAKE_INSTALL_PREFIX=$MpvQt" "-DCMAKE_PREFIX_PATH=$QtRoot;$Ecm" `
+  "-DLibmpv_INCLUDE_DIRS=$LibMpv/include" "-DLibmpv_LIBRARIES=$LibMpv/lib/mpv.lib" `
+  -DBUILD_EXAMPLES=OFF
+cmake --build "$Deps\mpvqt-build" --target install
+~~~
+
+Point MPVQT_PREFIX and the runtime DLL search path at this install. The packaged app uses the MpvQt DLL from that dependency alongside libmpv. Stock MpvQt remains supported for source builds and uses the embedded OpenGL presentation.
+
 ## Configure
 
 From the repository root:

@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QWindow>
 #include <memory>
 #include <atomic>
 
@@ -30,6 +31,8 @@ class MpvItem : public MpvAbstractItem, public PlayerBackendContract
 public:
     explicit MpvItem(QQuickItem *parent = nullptr);
     ~MpvItem() override;
+    static bool nativeVideoAvailable();
+    Q_INVOKABLE bool enableNativeVideo(QWindow *host);
 
     enum class AsyncIds {
         None,

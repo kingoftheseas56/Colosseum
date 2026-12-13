@@ -62,7 +62,16 @@ Window {
         }
         applicationQuitReady = true
         console.info("[quit] Feria drained")
-        Qt.callLater(function() { Qt.quit() })
+        Qt.callLater(function() {
+            if (win.nativePlayerControlsActive && playerLayer.item) {
+                // Retire mpv while its Windows host and event loop are still alive.
+                playerLayer.item.stop()
+                playerLayer.active = false
+                Qt.callLater(function() { Qt.quit() })
+            } else {
+                Qt.quit()
+            }
+        })
     }
     function failApplicationQuit(reason) {
         if (!applicationQuitPending) return
@@ -2920,6 +2929,10 @@ Window {
     // fallback in a Player 2 boot - mpv cannot render on D3D11 - so failures surface on the
     // player page's error screen instead of swapping engines.
     readonly property bool usePlayer2: Player2Available === true
+    readonly property bool nativePlayerControlsAvailable: Qt.platform.os === "windows"
+        && !win.usePlayer2 && !win.phonePreviewActive
+        && typeof NativeTheatreVideoAvailable !== "undefined" && NativeTheatreVideoAvailable
+    property bool nativePlayerControlsActive: false
 
     // Every immersive manga/comic/reader/player surface suppresses the OS-shell taskbar.
     // A Tankoban series detail is itself an immersive Reading Room now: the fixed rail and
@@ -6827,15 +6840,50 @@ Window {
         onAccepted: (message) => localLaunchToast.flash(message, false)
     }
 
+    Loader {
+        id: nativePlayerControls
+        active: win.nativePlayerControlsAvailable && (win.playerOpen || playerLayer.active)
+        sourceComponent: Window {
+            transientParent: win
+            flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
+            color: Qt.rgba(0, 0, 0, 1 / 255)
+            title: qsTr("Colosseum player controls")
+            x: win.x
+            y: win.y
+            // A monitor-sized translucent controls surface can be occluded by
+            // D3D11 presentation. Keep a one-pixel inset on the controls only.
+            width: Math.max(1, win.width - (win.width === win.screen?.width ? 1 : 0))
+            height: win.height
+            visible: win.nativePlayerControlsActive && win.playerOpen
+                     && win.visible && win.visibility !== Window.Minimized
+            onVisibleChanged: {
+                if (visible && playerLayer.item) {
+                    if (win.active)
+                        requestActivate()
+                    playerLayer.item.forceActiveFocus(Qt.OtherFocusReason)
+                }
+            }
+            onClosing: event => {
+                if (win.applicationQuitReady)
+                    return
+                event.accepted = false
+                win.requestApplicationQuit()
+            }
+        }
+    }
+
     // ---- video player layer: above every detail/series layer (mpv under house glass) ----
     Loader {
         id: playerLayer
-        parent: dockScene
+        parent: win.nativePlayerControlsActive && nativePlayerControls.status === Loader.Ready
+                ? nativePlayerControls.item.contentItem : dockScene
         objectName: "playerPageLoader"
         anchors.fill: parent
         z: 60
         active: false
-        visible: win.playerOpen
+        property bool presentationReady: false
+        // Let the native path opt in before Qt can allocate an embedded framebuffer.
+        visible: win.playerOpen && (!win.nativePlayerControlsAvailable || presentationReady)
         // Spread first construction across event-loop turns. After the first load this Loader stays
         // active forever, preserving the existing warm player/minimize behavior and avoiding churn.
         asynchronous: true
@@ -6843,10 +6891,18 @@ Window {
         // same interface as PlayerPage.qml, so every playerLayer.item.* call site below stays as-is.
         source: win.usePlayer2 ? "player2host/Player2Page.qml" : "PlayerPage.qml"
         onStatusChanged: {
+            if (status !== Loader.Ready) {
+                presentationReady = false
+                win.nativePlayerControlsActive = false
+            }
             if (status === Loader.Error)
                 console.error("[player] page load failed; pending playback retained for retry")
         }
         onLoaded: {
+            if (win.nativePlayerControlsAvailable && nativePlayerControls.status === Loader.Ready
+                    && item.enableNativeVideo)
+                win.nativePlayerControlsActive = item.enableNativeVideo(win)
+            presentationReady = true
             // Say which engine is driving, every time the player opens. Without this, telling the two
             // apart means reading process paths after the fact - which is exactly what happened on the
             // first swap attempt (2026-07-25).

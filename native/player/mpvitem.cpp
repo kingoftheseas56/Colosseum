@@ -14,6 +14,7 @@
 #include <QNetworkReply>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QQuickWindow>
 #include <QSet>
 #include <QThread>
 #include <QTemporaryDir>
@@ -168,6 +169,28 @@ QVariantMap MpvItem::capabilities() const
     caps.insert(QStringLiteral("audioOutputRefresh"), true);
     caps.insert(QStringLiteral("pictureInPicture"), true);
     return caps;
+}
+
+bool MpvItem::nativeVideoAvailable()
+{
+#if defined(Q_OS_WIN)
+    // Query the linked library at runtime. The stock MpvQt headers and DLL
+    // remain usable and never select the separate controls window.
+    return QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL
+        && MpvAbstractItem::staticMetaObject.indexOfMethod("enableNativeD3D11(QWindow*)") >= 0;
+#else
+    return false;
+#endif
+}
+
+bool MpvItem::enableNativeVideo(QWindow *host)
+{
+    if (!host || !m_currentUrl.isEmpty() || !nativeVideoAvailable())
+        return false;
+    bool enabled = false;
+    QMetaObject::invokeMethod(this, "enableNativeD3D11", Qt::DirectConnection,
+                              Q_RETURN_ARG(bool, enabled), Q_ARG(QWindow *, host));
+    return enabled;
 }
 
 MpvItem::~MpvItem()
@@ -1302,7 +1325,9 @@ void MpvItem::setAudioTrack(const QString &value)
 
 QString MpvItem::subtitleTrack()
 {
-    return stringifyId(getProperty(MpvProperties::self()->SubtitleId));
+    const auto id = stringifyId(getProperty(MpvProperties::self()->SubtitleId));
+    // mpv exposes no selected subtitle as "no", false, or the numeric choice -2.
+    return id == QStringLiteral("false") || id == QStringLiteral("-2") ? QString() : id;
 }
 
 void MpvItem::setSubtitleTrack(const QString &value)

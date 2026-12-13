@@ -2221,6 +2221,11 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("Player2Available"), false);
 #endif
 
+#ifdef Q_OS_WIN
+    engine.rootContext()->setContextProperty(QStringLiteral("NativeTheatreVideoAvailable"),
+                                             MpvItem::nativeVideoAvailable());
+#endif
+
     // Build edition identity (1.1.9 no-account edition): surfaces the compiled
     // edition to QML and diagnostics so edition-specific behavior and future
     // update targeting have one authoritative in-process source.

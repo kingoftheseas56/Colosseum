@@ -1,0 +1,372 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -45,6 +45,10 @@
+         Libmpv::Libmpv
+ )
+ 
++if (WIN32)
++    target_link_libraries(MpvQt PRIVATE d3d11 gdi32 user32)
++endif()
++
+ ecm_generate_headers(MpvQt_HEADERS
+     HEADER_NAMES MpvAbstractItem
+                  MpvController
+diff --git a/src/mpvabstractitem.cpp b/src/mpvabstractitem.cpp
+--- a/src/mpvabstractitem.cpp
++++ b/src/mpvabstractitem.cpp
+@@ -13,6 +13,9 @@
+ 
+ #include "mpvcontroller.h"
+ #include "mpvrenderer.h"
++#ifdef Q_OS_WIN
++#include "natived3d11video_p.h"
++#endif
+ 
+ Q_LOGGING_CATEGORY(MpvQt_MpvAbstractItem, "MpvQt.MpvAbstractItem")
+ 
+@@ -49,10 +52,71 @@
+     d_ptr->m_mpvResourceManager = std::make_shared<MpvResourceManager>(renderContext, mpvHandleManager);
+ }
+ 
++#ifdef Q_OS_WIN
++bool MpvAbstractItem::enableNativeD3D11(QWindow *host)
++{
++    if (d_ptr->m_nativeVideo)
++        return true;
++    if (!host || !host->handle() || d_ptr->m_isRendererReady
++        || QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL
++        || d_ptr->m_mpvResourceManager->mpvRenderContext || !NativeD3D11Video::supportsDevice())
++        return false;
++
++    auto video = std::make_unique<NativeD3D11Video>(this, host);
++    if (!video->winId())
++        return false;
++
++    const QList<QPair<QString, QVariant>> options{
++        {QStringLiteral("options/wid"), video->winId()},
++        {QStringLiteral("options/gpu-api"), QStringLiteral("d3d11")},
++        {QStringLiteral("options/gpu-context"), QStringLiteral("d3d11")},
++        {QStringLiteral("options/input-vo-keyboard"), QStringLiteral("no")},
++        {QStringLiteral("options/input-cursor"), QStringLiteral("no")},
++        {QStringLiteral("options/vo"), QStringLiteral("gpu-next")},
++    };
++    QList<QPair<QString, QVariant>> restore;
++    for (const auto &[name, value] : options) {
++        const auto previous = getProperty(name);
++        if (setPropertyBlocking(name, value) < 0) {
++            for (auto it = restore.crbegin(); it != restore.crend(); ++it)
++                setPropertyBlocking(it->first, it->second);
++            return false;
++        }
++        restore.append({name, previous});
++    }
++
++    setFlag(QQuickItem::ItemHasContents, false);
++    d_ptr->m_nativeVideo = video.release();
++    return true;
++}
++
++static void waitForThreadWithWindowMessages(QThread *thread)
++{
++    // Keep servicing synchronous Win32 messages while mpv joins its VO.
++    while (!thread->wait(20)) {
++        MSG message{};
++        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
++    }
++}
++#endif
++
+ MpvAbstractItem::~MpvAbstractItem()
+ {
+     d_ptr->m_workerThread->quit();
+-    d_ptr->m_workerThread->wait();
++#ifdef Q_OS_WIN
++    if (d_ptr->m_nativeVideo) {
++        waitForThreadWithWindowMessages(d_ptr->m_workerThread);
++        // Keep the HWND valid until libmpv has released its renderer and swap chain.
++        std::unique_ptr<QThread> release(QThread::create(
++            [resources = std::move(d_ptr->m_mpvResourceManager)]() mutable { resources.reset(); }));
++        release->start();
++        waitForThreadWithWindowMessages(release.get());
++        delete d_ptr->m_nativeVideo;
++    } else
++#endif
++    {
++        d_ptr->m_workerThread->wait();
++    }
+     d_ptr->m_workerThread->deleteLater();
+ }
+ 
+diff --git a/src/mpvabstractitem.h b/src/mpvabstractitem.h
+--- a/src/mpvabstractitem.h
++++ b/src/mpvabstractitem.h
+@@ -65,6 +65,11 @@
+ 
+     Renderer *createRenderer() const override;
+ 
++#ifdef Q_OS_WIN
++    // A caller must opt in before loading media and provide a distinct controls window.
++    Q_INVOKABLE bool enableNativeD3D11(QWindow *host);
++#endif
++
+     Q_INVOKABLE void observeProperty(const QString &property, mpv_format format, uint64_t id = 0);
+     Q_INVOKABLE int unobserveProperty(uint64_t id);
+ 
+diff --git a/src/mpvabstractitem_p.h b/src/mpvabstractitem_p.h
+--- a/src/mpvabstractitem_p.h
++++ b/src/mpvabstractitem_p.h
+@@ -9,6 +9,8 @@
+ 
+ #include "mpvabstractitem.h"
+ 
++class NativeD3D11Video;
++
+ class MpvAbstractItemPrivate
+ {
+ public:
+@@ -18,6 +20,9 @@
+     QThread *m_workerThread{nullptr};
+     MpvController *m_mpvController{nullptr};
+     bool m_isRendererReady{false};
++#ifdef Q_OS_WIN
++    NativeD3D11Video *m_nativeVideo{nullptr};
++#endif
+     std::shared_ptr<MpvResourceManager> m_mpvResourceManager;
+ };
+ 
+diff --git a/src/natived3d11video_p.h b/src/natived3d11video_p.h
+new file mode 100644
+--- /dev/null
++++ b/src/natived3d11video_p.h
+@@ -0,0 +1,230 @@
++/*
++ * SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
++ */
++
++#pragma once
++
++#include "mpvabstractitem.h"
++
++#include <QPlatformSurfaceEvent>
++#include <QPointer>
++#include <QQuickWindow>
++#include <QTimer>
++
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <d3d11.h>
++
++class NativeD3D11Video final : public QObject
++{
++public:
++    static bool supportsDevice()
++    {
++        constexpr D3D_FEATURE_LEVEL minimum[] = {D3D_FEATURE_LEVEL_11_0};
++        ID3D11Device *device = nullptr;
++        const HRESULT result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
++            minimum, ARRAYSIZE(minimum), D3D11_SDK_VERSION, &device, nullptr, nullptr);
++        if (device)
++            device->Release();
++        return SUCCEEDED(result);
++    }
++
++    NativeD3D11Video(MpvAbstractItem *item, QWindow *host)
++        : QObject(item), m_item(item), m_host(host)
++    {
++        const auto instance = GetModuleHandleW(nullptr);
++        static const ATOM windowClass = [instance] {
++            WNDCLASSW wc{};
++            wc.lpfnWndProc = DefWindowProcW;
++            wc.hInstance = instance;
++            wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
++            wc.lpszClassName = L"ColosseumNativeVideoTarget";
++            return RegisterClassW(&wc);
++        }();
++        if (!windowClass)
++            return;
++
++        m_window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
++            MAKEINTATOM(windowClass), L"", WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
++            0, 0, 1, 1, nullptr, nullptr, instance, nullptr);
++        if (!m_window || !attachToHost())
++            return;
++
++        m_host->installEventFilter(this);
++        connect(m_item, &QQuickItem::windowChanged, this, [this](QQuickWindow *window) {
++            observeOverlay(window);
++        });
++        connect(m_item, &QQuickItem::visibleChanged, this, &NativeD3D11Video::scheduleSync);
++        observeOverlay(m_item->window());
++    }
++
++    ~NativeD3D11Video() override
++    {
++        if (m_window && IsWindow(m_window))
++            DestroyWindow(m_window);
++        restoreHostStyle();
++    }
++
++    qlonglong winId() const
++    {
++        return m_parent ? static_cast<qlonglong>(reinterpret_cast<quintptr>(m_window)) : 0;
++    }
++
++private:
++    bool eventFilter(QObject *watched, QEvent *event) override
++    {
++        switch (event->type()) {
++        case QEvent::PlatformSurface:
++            if (static_cast<QPlatformSurfaceEvent *>(event)->surfaceEventType()
++                == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
++                hideVideo();
++                if (watched == m_host)
++                    detachFromHost();
++                break;
++            }
++            scheduleSync();
++            break;
++        case QEvent::Hide:
++            hideVideo();
++            break;
++        case QEvent::Show:
++        case QEvent::Move:
++        case QEvent::Resize:
++        case QEvent::WindowStateChange:
++        case QEvent::Expose:
++            scheduleSync();
++            break;
++        default:
++            break;
++        }
++        return false;
++    }
++
++    void observeOverlay(QQuickWindow *overlay)
++    {
++        if (m_overlay)
++            m_overlay->removeEventFilter(this);
++        m_overlay = overlay == m_host ? nullptr : overlay;
++        if (m_overlay)
++            m_overlay->installEventFilter(this);
++        else
++            hideVideo();
++        scheduleSync();
++    }
++
++    void scheduleSync()
++    {
++        if (m_syncPending)
++            return;
++        m_syncPending = true;
++        QTimer::singleShot(0, this, [this] {
++            m_syncPending = false;
++            syncVideo();
++        });
++    }
++
++    bool attachToHost()
++    {
++        if (!m_host || !m_host->handle())
++            return false;
++        const auto parent = reinterpret_cast<HWND>(m_host->winId());
++        if (m_parent == parent)
++            return true;
++        const LONG_PTR style = GetWindowLongPtrW(m_window, GWL_STYLE);
++        SetWindowLongPtrW(m_window, GWL_STYLE, (style & ~WS_POPUP) | WS_CHILD);
++        SetParent(m_window, parent);
++        if (GetParent(m_window) != parent) {
++            SetWindowLongPtrW(m_window, GWL_STYLE, style);
++            return false;
++        }
++        m_clientSize = {};
++        m_parent = parent;
++        const LONG_PTR hostStyle = GetWindowLongPtrW(parent, GWL_STYLE);
++        m_addedClipChildren = !(hostStyle & WS_CLIPCHILDREN);
++        if (m_addedClipChildren)
++            SetWindowLongPtrW(parent, GWL_STYLE, hostStyle | WS_CLIPCHILDREN);
++        return true;
++    }
++
++    void restoreHostStyle()
++    {
++        if (m_addedClipChildren && m_parent && IsWindow(m_parent))
++            SetWindowLongPtrW(m_parent, GWL_STYLE, GetWindowLongPtrW(m_parent, GWL_STYLE) & ~WS_CLIPCHILDREN);
++        m_addedClipChildren = false;
++    }
++
++    void detachFromHost()
++    {
++        if (!m_parent)
++            return;
++        // Qt can recreate the host HWND when activating or leaving PiP.
++        // Move the hidden target away before Windows destroys the old host's children.
++        SetParent(m_window, nullptr);
++        SetWindowLongPtrW(m_window, GWL_STYLE, (GetWindowLongPtrW(m_window, GWL_STYLE) & ~WS_CHILD) | WS_POPUP);
++        restoreHostStyle();
++        m_parent = nullptr;
++    }
++
++    void hideVideo()
++    {
++        if (IsWindowVisible(m_window))
++            ShowWindow(m_window, SW_HIDE);
++    }
++
++    void insetFullscreenControls(const RECT &client) const
++    {
++        MONITORINFO display{sizeof(MONITORINFO)};
++        if (!GetMonitorInfoW(MonitorFromWindow(m_parent, MONITOR_DEFAULTTONEAREST), &display)
++            || client.right != display.rcMonitor.right - display.rcMonitor.left
++            || client.bottom != display.rcMonitor.bottom - display.rcMonitor.top)
++            return;
++
++        // QML's geometry is expressed in logical pixels. At a scaled DPI, enforce
++        // the exact one-physical-pixel inset without reducing the video client.
++        const auto overlay = reinterpret_cast<HWND>(m_overlay->winId());
++        RECT controls{};
++        RECT frame{};
++        if (!GetClientRect(overlay, &controls) || !GetWindowRect(overlay, &frame)
++            || controls.right == client.right - 1)
++            return;
++        SetWindowPos(overlay, nullptr, 0, 0, frame.right - frame.left - controls.right + client.right - 1,
++                     frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
++    }
++
++    void syncVideo()
++    {
++        if (!m_host || !m_host->isVisible() || m_host->visibility() == QWindow::Minimized
++            || !m_overlay || !m_overlay->isVisible() || !m_overlay->handle()
++            || !m_item->isVisible() || !attachToHost()) {
++            hideVideo();
++            return;
++        }
++
++        RECT client{};
++        if (!GetClientRect(m_parent, &client) || client.right <= 0 || client.bottom <= 0) {
++            hideVideo();
++            return;
++        }
++        insetFullscreenControls(client);
++        const QSize size(client.right, client.bottom);
++        if ((m_clientSize != size || !IsWindowVisible(m_window))
++            && SetWindowPos(m_window, HWND_TOP, 0, 0, size.width(), size.height(), SWP_SHOWWINDOW | SWP_NOACTIVATE))
++            m_clientSize = size;
++        if (!m_ready && IsWindowVisible(m_window)) {
++            m_ready = true;
++            Q_EMIT m_item->ready();
++        }
++    }
++
++    MpvAbstractItem *m_item;
++    QPointer<QWindow> m_host;
++    QPointer<QQuickWindow> m_overlay;
++    HWND m_window{};
++    HWND m_parent{};
++    QSize m_clientSize;
++    bool m_addedClipChildren = false;
++    bool m_ready = false;
++    bool m_syncPending = false;
++};
