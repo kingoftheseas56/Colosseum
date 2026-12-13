@@ -1,6 +1,7 @@
 package org.colosseum.platform;
 
 import android.app.Activity;
+import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -22,6 +23,7 @@ final class QtSurfaceRedrawGate implements SurfaceHolder.Callback2,
     private SurfaceView surfaceView;
     private long bridgeHandle;
     private long token;
+    private int requestedOrientation;
     private Runnable timeout;
     private static native void nativeRequestRedraw(long handle, long token, int width, int height);
 
@@ -92,14 +94,21 @@ final class QtSurfaceRedrawGate implements SurfaceHolder.Callback2,
         handler.postDelayed(timeout, 2000);
         int width = holder.getSurfaceFrame().width();
         int height = holder.getSurfaceFrame().height();
+        requestedOrientation = width > height ? Configuration.ORIENTATION_LANDSCAPE
+            : width < height ? Configuration.ORIENTATION_PORTRAIT : Configuration.ORIENTATION_UNDEFINED;
         Log.i(TAG, "redraw requested token=" + requested + " size=" + width + "x" + height);
         nativeRequestRedraw(bridgeHandle, requested, width, height);
     }
 
-    void framePresented(long completedToken) {
-        if (completedToken != token || completions.isEmpty()) return;
+    long latestRequestedToken() { return token; }
+
+    int framePresented(long completedToken) {
+        if (completedToken != token || completions.isEmpty()) return Configuration.ORIENTATION_UNDEFINED;
+        // Qt acknowledges the size sent with this token, not the holder's current size.
+        int presentedOrientation = requestedOrientation;
         Log.i(TAG, "redraw presented token=" + completedToken);
         finishPending();
+        return presentedOrientation;
     }
 
     private void finishPending() {

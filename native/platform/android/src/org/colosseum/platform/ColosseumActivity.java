@@ -1,9 +1,13 @@
 package org.colosseum.platform;
 
 import android.content.Intent;
-import android.os.Bundle;
-import android.os.Build;
 import android.content.res.Configuration;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.widget.FrameLayout;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public final class ColosseumActivity extends QtActivity {
@@ -14,6 +18,11 @@ public final class ColosseumActivity extends QtActivity {
     private float previousWindowBrightness;
     private QtSurfaceRedrawGate surfaceRedrawGate;
     private QtLayoutSizeResync layoutSizeResync;
+    private final Handler rotationHandler = new Handler(Looper.getMainLooper());
+    private final Runnable rotationTimeout = this::hideRotationSheet;
+    private View rotationSheet;
+    private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
+    private long rotationStartToken;
     private static native void nativeBackGesture(long handle, int phase, float progress, int edge);
     private static native void nativePlaybackBrightness(long handle, float value);
     private static native void nativeFontScale(long handle, float value);
@@ -112,6 +121,19 @@ public final class ColosseumActivity extends QtActivity {
         getWindow().setAttributes(attributes);
         surfaceRedrawGate = new QtSurfaceRedrawGate(this);
         layoutSizeResync = new QtLayoutSizeResync(this);
+        lastOrientation = getResources().getConfiguration().orientation;
+        // Attach to the decor so Qt can replace its content without replacing the sheet.
+        View decor = getWindow().getDecorView();
+        if (decor instanceof FrameLayout) {
+            rotationSheet = new View(this);
+            rotationSheet.setBackgroundColor(0xff05060a); // qml/Main.qml: win.color
+            rotationSheet.setClickable(true); // Consume touches, but never take focus.
+            rotationSheet.setFocusable(false);
+            rotationSheet.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            rotationSheet.setVisibility(View.GONE);
+            ((FrameLayout) decor).addView(rotationSheet, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
         DownloadService.handleIntent(getIntent());
     }
 
@@ -179,8 +201,33 @@ public final class ColosseumActivity extends QtActivity {
     }
 
     @Override public void onConfigurationChanged(Configuration configuration) {
+        int orientation = configuration.orientation;
+        if ((orientation == Configuration.ORIENTATION_PORTRAIT
+                || orientation == Configuration.ORIENTATION_LANDSCAPE)
+                && orientation != lastOrientation) {
+            boolean hadOrientation = lastOrientation != Configuration.ORIENTATION_UNDEFINED;
+            lastOrientation = orientation;
+            if (hadOrientation && rotationSheet != null && !isInPictureInPictureMode()) {
+                // Cover before Qt handles the turn. A redraw from before this flip (even
+                // one with the right shape after a quick turn back) must not uncover it.
+                rotationStartToken = surfaceRedrawGate.latestRequestedToken();
+                rotationSheet.setVisibility(View.VISIBLE);
+                rotationHandler.removeCallbacks(rotationTimeout);
+                rotationHandler.postDelayed(rotationTimeout, 1500);
+            }
+        }
         super.onConfigurationChanged(configuration);
         if (backBridgeHandle != 0) nativeFontScale(backBridgeHandle, configuration.fontScale);
+    }
+
+    private void hideRotationSheet() {
+        rotationHandler.removeCallbacks(rotationTimeout);
+        if (rotationSheet != null) rotationSheet.setVisibility(View.GONE);
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration configuration) {
+        if (inPip) hideRotationSheet();
+        super.onPictureInPictureModeChanged(inPip, configuration);
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions,
@@ -190,6 +237,7 @@ public final class ColosseumActivity extends QtActivity {
     }
 
     @Override public void onDestroy() {
+        hideRotationSheet();
         setPlayerLandscape(false);
         if (surfaceRedrawGate != null) surfaceRedrawGate.dispose();
         if (layoutSizeResync != null) layoutSizeResync.dispose();
@@ -203,7 +251,12 @@ public final class ColosseumActivity extends QtActivity {
         if (hasFocus && layoutSizeResync != null) layoutSizeResync.onFocusOrResume();
     }
 
+    // PlatformRuntime delivers the Qt acknowledgement on the Android UI thread.
     public void onSurfaceRedrawComplete(long token) {
-        if (surfaceRedrawGate != null) surfaceRedrawGate.framePresented(token);
+        if (surfaceRedrawGate == null) return;
+        int presentedOrientation = surfaceRedrawGate.framePresented(token);
+        if (rotationSheet != null && rotationSheet.getVisibility() == View.VISIBLE
+                && token > rotationStartToken && presentedOrientation == lastOrientation)
+            hideRotationSheet();
     }
 }
