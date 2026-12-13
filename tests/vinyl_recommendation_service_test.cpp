@@ -159,6 +159,7 @@ public:
     bool manualDiscography = false;
     bool manualSimilarity = false;
     bool manualListening = false;
+    bool manualCharts = false;
     QList<QString> cancelledLanes;
     QList<Request> requests;
     QSet<QString> freshCachedArtistIds;
@@ -183,7 +184,7 @@ public:
         // bounded Home concurrency fixtures.
         if (lane.startsWith(QStringLiteral("home-listening-")) && !runtimeFixtures && !manualListening)
             return -1;
-        if (!runtimeFixtures && (operation=="chartCandidates" || (operation=="similarArtists" && !manualSimilarity)
+        if (!runtimeFixtures && ((operation=="chartCandidates" && !manualCharts) || (operation=="similarArtists" && !manualSimilarity)
                                  || (operation=="recommendationDiscography" && !manualDiscography)))
             return -1; // Existing ranker fixtures deliberately provide no optional metadata.
         Request call{lane, operation, value, options, ++m_nextId};
@@ -1686,6 +1687,69 @@ private slots:
         QVERIFY(fixture.service.homeError().isEmpty());
         QVERIFY(!fixture.source.cancelledLanes.contains("home-identity"));
     }
+    void optionalHomeChartsPauseAndResumeWithoutRepeatingAdmissions()
+    {
+        HomeFixture fixture({}, kFixedNowMs, false, false);
+        auto &source = fixture.source;
+        auto &service = fixture.service;
+        source.manualCharts = true;
+        runHomeVisit(service);
+        const auto admitted = source.pendingRequests("chartCandidates");
+        QCOMPARE(admitted.size(), 2);
+        QCOMPARE(admitted.first().value, QString("apple:us:albums"));
+        QFile file(QFINDTESTDATA("fixtures/vinyl-source-pool/transport-envelopes.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto examples = QJsonDocument::fromJson(file.readAll()).object().value("examples").toArray();
+        const auto lateChart = examples.first().toObject().value("response").toObject().toVariantMap();
+        const auto cancelled = source.cancelledLanes;
+
+        service.leaveHome();
+        source.complete(admitted.first(), lateChart);
+        source.complete(admitted.last(), {}, "Fixture chart unavailable");
+        QCoreApplication::sendPostedEvents(&service, QEvent::MetaCall);
+        QCOMPARE(source.callsFor("chartCandidates").size(), admitted.size());
+        QVERIFY(source.pendingRequests().isEmpty());
+        QCOMPARE(source.cancelledLanes, cancelled);
+
+        runHomeVisit(service);
+        QTRY_COMPARE(source.pendingRequests("chartCandidates").size(), 2);
+        QTRY_VERIFY(service.homeSourcePool().value("chartWeeks").toMap().contains("albums"));
+        pumpAllHomeReplies(source);
+        const auto requests = source.callsFor("chartCandidates");
+        QCOMPARE(requests.size(), 23);
+        QSet<QString> feeds;
+        for (const auto &call : requests)
+            feeds.insert(call.value);
+        QCOMPARE(feeds.size(), requests.size());
+        QCOMPARE(source.maxConcurrent, 2);
+    }
+
+    void profileChangeDiscardsPausedHomeWork()
+    {
+        HomeFixture fixture({}, kFixedNowMs, false, false);
+        auto &source = fixture.source;
+        auto &service = fixture.service;
+        source.manualCharts = true;
+        runHomeVisit(service);
+        const auto admitted = source.pendingRequests("chartCandidates");
+        QCOMPARE(admitted.size(), 2);
+
+        service.leaveHome();
+        service.setProfileGeneration(service.profileGeneration() + 1);
+        QVERIFY(source.pendingRequests().isEmpty());
+        for (const auto &call : admitted)
+            source.completeLate(call, {}, "Old profile chart error");
+        QCoreApplication::sendPostedEvents(&service, QEvent::MetaCall);
+        QCOMPARE(source.callsFor("chartCandidates").size(), admitted.size());
+        QVERIFY(service.homeSnapshot().isEmpty());
+        QVERIFY(service.homeError().isEmpty());
+
+        runHomeVisit(service);
+        QTRY_COMPARE(source.pendingRequests("chartCandidates").size(), 2);
+        QCOMPARE(source.pendingRequests("chartCandidates").first().value, admitted.first().value);
+        QVERIFY(source.pendingRequests("chartCandidates").first().id != admitted.first().id);
+    }
+
     void homeRetryReusesFreshChartsButRequestsMissingFeeds()
     {
         QFile file(QFINDTESTDATA("fixtures/vinyl-source-pool/transport-envelopes.json"));

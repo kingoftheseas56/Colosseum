@@ -7957,7 +7957,7 @@ Window {
 
     DockPickerCatalog {
         id: dockCatalog
-        active: taskbar.pickerShown
+        page: taskbar.pickerCataloguePage
         installedAddons: win.installedExtensions
         installedUniverses: win.installedUniverses
         showExplicit: contentPreferences.showExplicit
