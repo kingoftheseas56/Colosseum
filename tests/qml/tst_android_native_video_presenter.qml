@@ -43,7 +43,6 @@ TestCase {
         const page = extract(playerSource, /^    readonly property bool nativeVideoPresenting:[\s\S]*?^    \}/m)
         const backend = extract(playerSource, /^    PlayerItem \{\n        id: mpv\b[\s\S]*?^        z: 0/m)
         const modes = extract(playerSource, /^    readonly property var fillModes: \[[\s\S]*?^    \]/m)
-        const picture = extract(playerSource, /^    readonly property real pictureAspect:[\s\S]*?(?=^    \/\/ mpv's plain text)/m)
         const apply = extract(playerSource, /^    function applyFill\(index\) \{[\s\S]*?^    \}/m)
         const testQml = [
             'import QtQuick',
@@ -70,7 +69,7 @@ TestCase {
             'function supportsPlayerCapability(name) { return name === "videoTransform" && win.desktopTransform }',
             'function wakeChrome() {}',
             'QtObject { id: fillMenu; property bool panelOpen: false }',
-            page.replace('PlatformRuntime', 'platformRuntime'), modes, picture, apply,
+            page.replace('PlatformRuntime', 'platformRuntime'), modes, apply,
             backend.replace('PlayerItem', 'Item'),
             'property string videoPresenter: win.presenter',
             'property string chosenMode: ""',
@@ -149,7 +148,5 @@ TestCase {
         verify(!player().videoTransformAvailable)
         player().applyFill(1)
         compare(player().fillModeIndex, 0)
-        compare(player().fittedPictureWidth, 240)
-        fuzzyCompare(player().fittedPictureHeight, 180, 0.02) // the fixture picture is 4:3
     }
 }

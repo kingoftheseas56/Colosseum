@@ -54,8 +54,7 @@ TestCase {
             'import "../../qml/PlayerFocusContainment.js" as FocusContainment',
             'Item { id: root; anchors.fill: parent',
             'property alias android: platformRuntime.android',
-            'property bool portraitPlayer: false',
-            'readonly property bool touchPlayback: android || portraitPlayer',
+            'readonly property bool touchPlayback: android',
             'Item { id: bottomDock; height: 174 }',
             'property alias morePanel: overflowPanel',
             'property alias gestureSurface: playerTouchSurface',
@@ -183,20 +182,6 @@ TestCase {
         compare(actions.signalArguments[0][0], "touch")
         wait(Qt.styleHints.mouseDoubleClickInterval + 30)
         compare(taps.count, 0)
-    }
-    function test_more_panel_keeps_utility_actions_above_portrait_transport() {
-        window.width = 390; window.height = 844
-        host.android = false
-        host.portraitPlayer = true
-        host.openContextMenu(Qt.point(0, 0))
-        waitForRendering(host.morePanel)
-        verify(inside(host.morePanel, host))
-        verify(host.morePanel.y + host.morePanel.height <= 844 - 174)
-        compare(row(host.morePanel, "browser").visible, false)
-        compare(row(host.morePanel, "audio").visible, false)
-        compare(row(host.morePanel, "speed").visible, false)
-        verify(row(host.morePanel, "stream").visible)
-        verify(row(host.morePanel, "download").visible)
     }
     function test_more_panel_fits_short_landscape_and_scrolls_rows_without_activation() {
         host.openContextMenu(Qt.point(320, 177))
