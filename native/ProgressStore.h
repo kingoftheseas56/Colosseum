@@ -58,6 +58,9 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <QRegularExpression>
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
 #include <memory>
 #include <algorithm>
 #include <cmath>
@@ -287,6 +290,8 @@ class ProgressStore : public QObject {
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(bool healthy READ healthy NOTIFY healthChanged)
     Q_PROPERTY(QString persistenceError READ persistenceError NOTIFY healthChanged)
+    Q_PROPERTY(int homeContinueSnapshotRevision READ homeContinueSnapshotRevision NOTIFY homeContinueSnapshotRevisionChanged)
+    Q_PROPERTY(QVariantList homeContinueRows READ homeContinueRows NOTIFY homeContinueChanged)
 public:
     using RemoteCommitCallback = std::function<void(bool, const QString &)>;
     using TrackerProgressRemovalCallback =
@@ -387,6 +392,53 @@ public:
     }
 
     int revision() const { return m_revision; }
+    int homeContinueSnapshotRevision() const { return m_homeContinueSnapshotRevision; }
+    QVariantList homeContinueRows() const { return m_homeContinueRows; }
+
+    Q_INVOKABLE void requestHomeContinue() {
+        m_homeContinueRequestedRevision = m_revision;
+        if (m_homeContinueReadPending || m_homeContinueSnapshotRevision == m_revision)
+            return;
+        m_homeContinueReadPending = true;
+
+        const int snapshotRevision = m_revision;
+        auto *watcher = new QFutureWatcher<QVariantList>(this);
+        connect(watcher, &QFutureWatcher<QVariantList>::finished, this, [this, watcher, snapshotRevision] {
+            watcher->deleteLater();
+            m_homeContinueReadPending = false;
+            if (snapshotRevision != m_revision) {
+                if (m_homeContinueRequestedRevision == m_revision)
+                    requestHomeContinue();
+                return;
+            }
+            const auto rows = watcher->result();
+            const bool rowsChanged = rows != m_homeContinueRows;
+            m_homeContinueSnapshotRevision = snapshotRevision;
+            m_homeContinueRows = rows;
+            if (rowsChanged)
+                emit homeContinueChanged();
+            emit homeContinueSnapshotRevisionChanged();
+        });
+        QPromise<QVariantList> result;
+        watcher->setFuture(result.future());
+        // The worker sees only value snapshots. Destroying this profile's store
+        // removes the watcher, so its results cannot publish to the next profile.
+        QThreadPool::globalInstance()->start(
+            [entries = m_map, dismissed = m_dismissedContinueGroups, result = std::move(result)]() mutable {
+                result.start();
+                auto rows = recentEntries(entries, dismissed, {}, 12, false);
+                rows.erase(std::remove_if(rows.begin(), rows.end(), [](const QVariant &value) {
+                    return value.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("audiobook");
+                }), rows.end());
+                std::stable_partition(rows.begin(), rows.end(), [](const QVariant &value) {
+                    const auto watched = value.toMap().value(QStringLiteral("watched"));
+                    return watched.metaType().id() != QMetaType::Bool || !watched.toBool();
+                });
+                result.addResult(std::move(rows));
+                result.finish();
+            });
+    }
+
     bool healthy(QString *error = nullptr) const {
         if (error)
             *error = m_loadError.isEmpty() ? m_persistenceError : m_loadError;
@@ -838,8 +890,15 @@ public:
     // Library and detail views can opt in to positions hidden from the Continue rails.
     Q_INVOKABLE QVariantList recent(const QString &kind = QString(), int limit = 0,
                                     bool includeDismissed = false) const {
+        return recentEntries(m_map, m_dismissedContinueGroups, kind, limit, includeDismissed);
+    }
+
+private:
+    static QVariantList recentEntries(const QHash<QString, QVariant> &entries,
+                                      const QSet<QString> &dismissedGroups,
+                                      const QString &kind, int limit, bool includeDismissed) {
         QVariantList out;
-        for (auto it = m_map.constBegin(); it != m_map.constEnd(); ++it) {
+        for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
             const QVariantMap rec = it.value().toMap();
             const QVariant hidden = rec.value(QStringLiteral("_homeServerHidden"));
             if (hidden.metaType().id() == QMetaType::Bool && hidden.toBool())
@@ -850,8 +909,8 @@ public:
                 continue;
             if (!kind.isEmpty() && rec.value(QStringLiteral("kind")).toString() != kind)
                 continue;
-            if (!includeDismissed && !m_dismissedContinueGroups.isEmpty()
-                && m_dismissedContinueGroups.contains(continueGroupKey(rec)))
+            if (!includeDismissed && !dismissedGroups.isEmpty()
+                && dismissedGroups.contains(continueGroupKey(rec)))
                 continue;
             out.append(ProgressStoreDetail::withoutTrackerPrivateMetadata(rec));
         }
@@ -886,6 +945,7 @@ public:
         return out;
     }
 
+public:
     using LocalVideoRemovalGuard = std::function<bool(const QString &, bool, const QVariantMap &)>;
     void setLocalVideoRemovalGuard(LocalVideoRemovalGuard guard) {
         m_localVideoRemovalGuard = std::move(guard);
@@ -1559,6 +1619,8 @@ public:
 
 signals:
     void changed();
+    void homeContinueChanged();
+    void homeContinueSnapshotRevisionChanged();
     void durableSnapshotCurrent();
     void durableEntryCurrent(const QString &kind, const QString &id);
     void healthChanged();
@@ -2363,6 +2425,10 @@ private:
     QHash<QString, QVariantMap> m_trackerProgressSuppressedSources;
     QHash<QString, QPair<QString, QString>> m_trackerPendingEntries;
     int m_revision = 0;
+    QVariantList m_homeContinueRows;
+    int m_homeContinueSnapshotRevision = -1;
+    int m_homeContinueRequestedRevision = -1;
+    bool m_homeContinueReadPending = false;
     QString m_loadError;
     QString m_persistenceError;
     quint64 m_nextRemoteRequest = 1;

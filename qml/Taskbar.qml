@@ -30,6 +30,7 @@ Item {
     property Component pickerMapSlide
     property bool pickerReducedMotion: false
     readonly property bool pickerShown: visible && open && !autoRevealed && !!pickerScene
+    readonly property int pickerCataloguePage: pickerShown && !picker.showingMap ? picker.deckPage : -1
     readonly property bool legacyExpanded: open && !pickerScene
     readonly property bool dockExpanded: pickerShown || legacyExpanded
     readonly property real pickerWidth: Math.max(0, width - leftEdge * 2)

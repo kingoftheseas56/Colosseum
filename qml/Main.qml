@@ -677,6 +677,55 @@ Window {
     }
     property bool startupIdleWorkArmed: false
     property bool auxiliaryFontsReady: false
+    property bool startupWindowInitialized: false
+    property bool startupRoutesResolved: false
+    property bool homeWidgetsRetained: false
+    readonly property Loader startupPageLoader: {
+        if (bakeoffStripLayer.active) return bakeoffStripLayer
+        if (extensionsLayer.active) return extensionsLayer
+        if (historyStatsLayer.active) return historyStatsLayer
+        if (syncCenterLayer.active) return syncCenterLayer
+        if (downloadsLayer.active) return downloadsLayer
+        if (vaultLayer.open) return vaultLayer
+        if (feriaLayer.open) return feriaLayer
+        if (universeOpening.active || (universeLayer.active && !universeLayer.parkedForVinyl))
+            return universeLayer
+        return null
+    }
+    readonly property Loader startupWorldLoader: {
+        if (worldStack.current === "") return null
+        for (let i = 0; i < worldRepeater.count; ++i) {
+            const loader = worldRepeater.itemAt(i)
+            if (loader?.mode === worldStack.current)
+                return loader
+        }
+        return null
+    }
+    readonly property bool homeWidgetForeground: page.visible && page.enabled
+        && !accountHost.visible && !fullWindowPageOpen && !startupPageLoader
+
+    function resolveStartupRoute() {
+        if (startupRoutesResolved || !startupWindowInitialized || accountHost.visible)
+            return
+        // The native reload handler restores the current route.
+        if (!boot.skipWarmup && !phoneShell.openPreviewStartPage())
+            phoneShell.enterAndroidStartWorld()
+        startupRoutesResolved = true
+    }
+
+    function recoverStartupHome() {
+        if (startupPageLoader === feriaLayer) win.closeFeriaPage()
+        else if (startupPageLoader === extensionsLayer) win.closeExtensionsPage()
+        else if (startupPageLoader === historyStatsLayer) win.closeHistoryStatsPage()
+        else if (startupPageLoader === syncCenterLayer) win.closeSyncCenterPage()
+        else if (startupPageLoader === downloadsLayer) win.closeDownloadsPage()
+        else if (startupPageLoader === vaultLayer) win.closeVaultPage()
+        else if (startupPageLoader === universeLayer) win.closeUniverse()
+        else if (startupPageLoader === bakeoffStripLayer) bakeoffStripLayer.active = false
+        else if (collectionsPanel.showing) win.closeNamedCollectionsPage(false)
+        win.openWorld("Home")
+    }
+
     Timer {
         id: startupIdleGate
         interval: 2500
@@ -688,19 +737,18 @@ Window {
                 postFrameStartupWork.start()
                 return
             }
-            if (worldStack.current !== "" || win.immersiveSurfaceOpen) {
+            if (!win.homeWidgetForeground) {
                 startupIdleWorkArmed = false
                 win.armStartupIdleWork()
                 return
             }
             auxiliaryFontsReady = true
             postFrameStartupWork.start()
-            win.armHomeWidgets()
-            win.armHomeContinueRail()
+            win.warmTankobanDiscover()
         }
     }
-    // Hosted catalogues only: queue Tankoban Discover's first page and filter lists while the
-    // boot splash is up, so the first Manga/Comics Discover open reads the query cache instead
+    // Hosted catalogues only: warm Tankoban Discover once the Home shell is idle, so a
+    // subsequent Manga/Comics Discover open reads the query cache instead
     // of waiting on two sequential static-shard round trips. Same native calls and arguments
     // as TankobanDiscoverApi's default view ("popular", no filters, first 24). A local SQLite
     // catalogue reports source "local" and is skipped, so nothing runs SQL on the GUI thread.
@@ -727,44 +775,6 @@ Window {
         if (startupIdleWorkArmed || boot.visible) return
         startupIdleWorkArmed = true
         startupIdleGate.start()
-    }
-    property bool homeWidgetsArmed: false
-    Timer {
-        id: homeWidgetsTimer
-        interval: 850
-        onTriggered: if (page.visible) win.homeWidgetsArmed = true
-    }
-    function armHomeWidgets() {
-        if (!homeWidgetsArmed && !homeWidgetsTimer.running && !boot.visible && page.visible)
-            homeWidgetsTimer.start()
-    }
-
-    // Continue is the only Home rail that queries the Progress store while its delegates are
-    // created. Keep a fixed reservation so loading it later cannot reflow the Home board, but move
-    // the query and ContinueTile object tree behind the post-splash idle boundary.
-    property bool homeContinueRailRequested: false
-    property bool homeContinueRailLoaded: false
-    readonly property int homeContinueRailPlaceholderHeight: 192
-    Timer {
-        id: homeContinueRailTimer
-        interval: 500
-        repeat: false
-        onTriggered: win.loadHomeContinueRail()
-    }
-    function armHomeContinueRail() {
-        if (homeContinueRailLoaded || homeContinueRailRequested) return
-        if (boot.visible || worldStack.current !== "" || win.immersiveSurfaceOpen) return
-        homeContinueRailRequested = true
-        homeContinueRailTimer.start()
-    }
-    function loadHomeContinueRail() {
-        if (homeContinueRailLoaded) return
-        if (worldStack.current !== "" || win.immersiveSurfaceOpen) {
-            homeContinueRailRequested = false
-            return
-        }
-        homeContinueRailLoader.sourceComponent = homeContinueRailComponent
-        homeContinueRailLoader.active = true
     }
     Connections {
         target: (typeof GuiStallProbe !== "undefined") ? GuiStallProbe : null
@@ -935,6 +945,12 @@ Window {
     }
 
     Component.onCompleted: {
+        // Let the synchronous native/window and direct-entry routing below settle before
+        // admitting the desktop Home scene or resolving a different destination.
+        Qt.callLater(function() {
+            win.startupWindowInitialized = true
+            win.resolveStartupRoute()
+        })
         keyboardRegistry.registerCommand(openMediaCommand)
         keyboardRegistry.registerCommand(openVaultCommand)
         keyboardRegistry.registerCommand(openDownloadsCommand)
@@ -955,7 +971,6 @@ Window {
         } else if (typeof Extensions !== "undefined") {
             UniverseApi.setReader(function (file) { return Extensions.universePayload(file) })
         }
-        Qt.callLater(win.warmTankobanDiscover)
         // Efficiency gate: play a given local file through the real player as soon as the shell is
         // up, so both backends can be measured under identical conditions.
         if (typeof DevAbbaClip !== "undefined" && String(DevAbbaClip).length > 0) {
@@ -1010,7 +1025,7 @@ Window {
             TheatreApi.setExtensions(Extensions.installed())
             Subtitles.setExtensions(Extensions.installed())
         }
-        // Task 9: push the global Explicit Content preference into TheatreApi so the boot-time
+        // Task 9: push the global Explicit Content preference into TheatreApi so its
         // marquee rows (loadTheatre/loadHome, airing-anime top-10) honour it. Sexually-explicit
         // ONLY — Berserk/GoT/Ecchi/Mature/TV-MA stay visible; only EXPLICIT_TAGS gate.
         TheatreApi.setShowExplicit(contentPreferences.showExplicit)
@@ -2114,8 +2129,6 @@ Window {
         phoneShell.recordWorldOpened("Home")
         setGuiStallContext("navigate", "Home")
         refreshWallpaper()
-        win.armHomeWidgets()
-        win.armHomeContinueRail()
     }
 
     function openGenre(name) {
@@ -2952,11 +2965,11 @@ Window {
         property string path: ""
         interval: 2500
         repeat: false
-        onTriggered: {
+        onTriggered: win.openMediaAfterStartup(function() {
             console.log("[abba] auto-playing " + abbaTimer.path)
             win.openLocalVideoSession({ "id": "abba:clip", "title": "ABBA measurement clip",
                                         "path": abbaTimer.path })
-        }
+        })
     }
 
     // The backend is a BOOT fact: COLOSSEUM_PLAYER2 selects the D3D11 RHI in C++, and
@@ -5050,6 +5063,29 @@ Window {
         else if (r.family === "video") win.openLocalVideoSession(win.videoTargetFor(r.path, r.vaultId, r.title))
     }
     readonly property bool localMediaAvailable: typeof LocalLaunch !== "undefined" && LocalLaunch !== null
+    // A player or reader would hide the destination whose readiness dismisses the splash.
+    // Hold the original intent until both reveal and startup account/route selection settle.
+    readonly property bool startupMediaReady: boot?.visible === false
+        && startupRoutesResolved && accountHost?.visible === false
+    property var pendingStartupMedia: []
+    onStartupMediaReadyChanged: {
+        if (startupMediaReady && pendingStartupMedia.length)
+            Qt.callLater(win.flushStartupMedia)
+    }
+    function openMediaAfterStartup(open) {
+        if (!startupMediaReady || pendingStartupMedia.length)
+            pendingStartupMedia.push(open)
+        else
+            open()
+    }
+    function flushStartupMedia() {
+        if (!startupMediaReady)
+            return
+        const requests = pendingStartupMedia
+        pendingStartupMedia = []
+        for (const open of requests)
+            win.openMediaAfterStartup(open)
+    }
     property var dockPickAudiobookReturn: null
 
     // A pick returns through the route it opened. Keep the picker snapshot on that
@@ -5146,7 +5182,10 @@ Window {
     function openLocalMedia(paths) {
         if (!paths || !paths.length) return
         if (!win.localMediaAvailable) return
-        LocalLaunch.openAsync(paths)
+        win.openMediaAfterStartup(function() {
+            if (win.localMediaAvailable)
+                LocalLaunch.openAsync(paths)
+        })
     }
     function openNextToOpen(index) {
         if (typeof LocalLaunch === "undefined") return
@@ -5847,24 +5886,15 @@ Window {
         controller: win.androidHost ? null : WindowMode
     }
 
-    // Kept as a Component so Progress.recent() and the ContinueTile delegates are not evaluated
-    // while Main.qml's Home object tree is being constructed. The Loader below owns the same
-    // bindings and signals as the former inline rail once the shell is idle.
+    // The existing ContinueTile tree is still deferred. Its local projection also
+    // supplies the rail height before the Home page becomes interactive.
     Component {
         id: homeContinueRailComponent
         Column {
             id: contCol
             width: parent ? parent.width : 0
             spacing: 14
-            // watched episodes sink below unfinished entries (both halves keep recency order)
-            property var contItems: (Progress.revision, (function() {
-                // 'audiobook' records persist ONLY as resume positions for the reader's
-                // read-along (Hemanth 2026-07-18: audio progress rides the BOOK — the
-                // book's own tile represents both). Never surface them as tiles.
-                var a = Progress.recent("", 12).filter(function(e) { return e.kind !== "audiobook" })
-                return a.filter(function(e) { return e.watched !== true })
-                        .concat(a.filter(function(e) { return e.watched === true }))
-            })())
+            readonly property var contItems: homeContinueRailLoader.rows
             property bool hasResumeItems: contItems.length > 0
             property int currentIndex: contItems.length > 0 ? 0 : -1
             onContItemsChanged: currentIndex = contItems.length > 0
@@ -5956,7 +5986,6 @@ Window {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: win.wideWorldNavigationLeftInset
         enabled: !universeLayer.active || universeLayer.parkedForVinyl || universeOpening.active
-        onVisibleChanged: if (visible) win.armHomeWidgets()
         y: topbar.y + topbar.height + 10
         height: Math.max(0, win.layoutHeight - y)
         contentWidth: width
@@ -6045,8 +6074,9 @@ Window {
                 height: implicitHeight
                 backdrop: wall
                 track: page.contentY
-                active: win.homeWidgetsArmed
-                inViewport: page.visible && page.enabled && win.active && y + height >= page.contentY
+                active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground)
+                awaitingLaunch: active && !win.homeWidgetsRetained
+                inViewport: !boot.visible && win.homeWidgetForeground && win.active && y + height >= page.contentY
                             && y <= page.contentY + page.height
                 vinylEnabled: win.vinylEnabled
                 reducedMotion: win.reducedMotion
@@ -6063,27 +6093,20 @@ Window {
                     win.openBiblioGenre(name)
                 }
                 onFocusEntered: item => page.revealFocusedItem(item)
+                onSceneReadyChanged: {
+                    if (sceneReady && !boot.visible && win.homeWidgetForeground)
+                        win.homeWidgetsRetained = true
+                }
             }
 
             // ---- 3. CONTINUE (one unified row, all mediums mixed; scrolls horizontally) ----
-            //      Reserve the old rail footprint until the idle Loader resolves its data. If
-            //      there is no resume history, the reservation collapses after the same check that
-            //      previously hid this entire Column.
-            Loader {
+            HomeContinueRail {
                 id: homeContinueRailLoader
                 width: parent.width
-                height: !homeContinueRailLoaded
-                         || (item && item.hasResumeItems)
-                         ? homeContinueRailPlaceholderHeight : 0
-                asynchronous: true
-                onLoaded: {
-                    homeContinueRailRequested = false
-                    homeContinueRailLoaded = true
-                }
-                onStatusChanged: if (status === Loader.Error) {
-                    homeContinueRailRequested = false
-                    homeContinueRailLoaded = true
-                }
+                contents: homeContinueRailComponent
+                progressOwner: typeof Progress !== "undefined" ? Progress : null
+                foreground: win.startupRoutesResolved && win.homeWidgetForeground
+                revealed: !boot.visible
             }
 
             UniversesSection {
@@ -8343,7 +8366,7 @@ Window {
 
     DockPickerCatalog {
         id: dockCatalog
-        active: taskbar.pickerShown
+        page: taskbar.pickerCataloguePage
         installedAddons: win.installedExtensions
         installedUniverses: win.installedUniverses
         showExplicit: contentPreferences.showExplicit
@@ -8804,11 +8827,26 @@ Window {
         }
     }
 
-    // ---- OS-style boot loader: prefetch covers, then fade away to reveal the shell with art warm ----
+    LaunchDestination {
+        id: launchDestination
+        anchors.fill: parent
+        z: 899
+        windowReady: win.startupWindowInitialized && win.visible && win.width > 0 && win.height > 0
+        routesResolved: win.startupRoutesResolved
+        awaitingReveal: boot.visible
+        accountSurface: accountHost
+        routeSurface: collectionsPanel.showing ? collectionsPanel : null
+        directRoute: win.startupPageLoader || routeSurface || worldStack.current
+        routeLoader: win.startupPageLoader || (routeSurface ? null : win.startupWorldLoader)
+        homeReady: win.homeWidgetForeground && page.width > 0 && page.height > 0
+            && homeWidgetCarousel.launchReady && homeContinueRailLoader.layoutReady
+        onHomeRequested: win.recoverStartupHome()
+    }
+
+    // ---- OS-style boot loader: reveal after the selected destination is usable. ----
     BootSplash {
         id: boot
-        skipWarmup: win.phonePreviewActive
-        prefetchEnabled: BootSplashPrefetchEnabled
+        destinationReady: launchDestination.ready
         includeVinyl: win.vinylEnabled
         reducedMotion: win.reducedMotion
         // Automation identity (Lanista): scenarios wait for `visible == false` here before
@@ -8817,12 +8855,9 @@ Window {
         objectName: "bootSplash"
         anchors.fill: dockScene
         z: 1000
-        onFinished: {
-            if (!phoneShell.openPreviewStartPage()) phoneShell.enterAndroidStartWorld()
-            bootFade.start()
-        }
+        onFinished: bootFade.start()
         NumberAnimation { id: bootFade; target: boot; property: "opacity"; to: 0
-            duration: win.reducedMotion ? 0 : 400
+            duration: win.reducedMotion ? 0 : 180
             onFinished: boot.visible = false }
     }
     Connections {
@@ -8830,11 +8865,15 @@ Window {
         function onVisibleChanged() {
             if (boot.visible)
                 return
+            if (win.homeWidgetForeground && homeWidgetCarousel.sceneReady)
+                win.homeWidgetsRetained = true
             win.armStartupIdleWork()
             // Onboarding is the topmost startup surface and must retain first focus. Otherwise
             // Android TV enters through TopBar; desktop dead-focus recovery keeps Arc 41 ignition.
             if (accountHost.visible)
                 accountHost.focusFirstInside()
+            else if (launchDestination.focusFallback())
+                return
             else if (win.televisionMode)
                 Qt.callLater(function() { topbar.focusFirst() })
             else
@@ -8937,6 +8976,7 @@ Window {
         controller: typeof AccountController !== "undefined" ? AccountController : null
         recoveryPresenter: typeof AccountRecoveryPresenter !== "undefined" ? AccountRecoveryPresenter : null
         backdrop: wall
+        onVisibleChanged: if (!visible && win.startupWindowInitialized) Qt.callLater(win.resolveStartupRoute)
         onTheatreSyncSettingsRequested: Qt.callLater(win.openTheatreSyncFromAccount)
         onTheatreProviderRequested: function(provider) {
             Qt.callLater(win.openStremioSyncPanel, provider === "nuvio")

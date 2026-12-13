@@ -708,12 +708,22 @@ int main(int argc, char *argv[]) {
 
     const QString updateCacheRoot = Colosseum::Update::UpdateCache::productionRoot();
 #ifdef Q_OS_WIN
+    Colosseum::Update::UpdateInstallBridge updateBridgeStorage(&app);
+    auto *updateBridge = &updateBridgeStorage;
+    updateBridge->beginWindowsDeltaBoot(QCoreApplication::arguments());
+    if (updateBridge->windowsDeltaBootBlocked()) {
+        qWarning("[update] use the installed shortcut to recover the interrupted update");
+        return 1;
+    }
     auto updateCacheOwner = std::make_unique<Colosseum::Update::UpdateCache>(
         updateCacheRoot);
     auto *updateDownloader = new Colosseum::Update::UpdateDownload(
         catalogNam, std::move(updateCacheOwner), &app);
 #endif
     Colosseum::Update::ReleaseClientConfig updateConfig;
+#ifdef Q_OS_WIN
+    updateConfig.windowsDeltaSupported = updateBridge->windowsDeltaAvailable();
+#endif
 #if defined(COLOSSEUM_UPDATE_TESTING) && defined(COLOSSEUM_UPDATE_TEST_FEED_URL)
     updateConfig.latestReleaseUrl = QUrl(QStringLiteral(COLOSSEUM_UPDATE_TEST_FEED_URL));
 #else
@@ -730,9 +740,6 @@ int main(int argc, char *argv[]) {
         updateClient->checkLatest(priorEtag, std::move(done));
     };
 #ifdef Q_OS_WIN
-    Colosseum::Update::UpdateInstallBridge updateBridgeStorage(&app);
-    auto *updateBridge = &updateBridgeStorage;
-
     struct ActiveUpdateCallbacks final {
         std::function<void(qint64, qint64, qint64)> progress;
         std::function<void(const QString&)> completed;
@@ -751,9 +758,12 @@ int main(int argc, char *argv[]) {
     });
     QObject::connect(updateDownloader, &Colosseum::Update::UpdateDownload::failed,
                      &app, [updateCallbacks](const QString& code, bool resumable) {
-        if (updateCallbacks->failed)
-            updateCallbacks->failed(code, resumable);
-    });
+        // A delta failure can immediately start the verified full download,
+        // replacing the callback set while this invocation is in progress.
+        const auto failed = updateCallbacks->failed;
+        if (failed)
+            failed(code, resumable);
+    }, Qt::QueuedConnection);
 
     updateHooks.startDownload = [updateDownloader, updateCallbacks](
         const Colosseum::Update::DownloadRequest& request,
@@ -766,11 +776,28 @@ int main(int argc, char *argv[]) {
         updateDownloader->start(request);
     };
     updateHooks.cancelDownload = [updateDownloader] { updateDownloader->cancel(); };
-    updateHooks.installLauncher = [updateBridge](const QString& installer,
-                                                 const Colosseum::Update::Version& target,
-                                                 QString* error) {
-        const auto launch = updateBridge->prepare(installer, target, error);
-        return launch.has_value() && updateBridge->launchDetached(*launch, error);
+    updateHooks.canUseWindowsDelta = [updateBridge](const Colosseum::Update::WindowsDelta& delta) {
+        return updateBridge->canUseWindowsDelta(delta);
+    };
+    updateHooks.installWindowsDelta = [updateBridge](
+            const QString& zip, const Colosseum::Update::WindowsDelta& delta,
+            const QByteArray& descriptor, const QByteArray& descriptorSignature,
+            const QByteArray& manifest, const QByteArray& manifestSignature, QString* error) {
+        const auto launch = updateBridge->prepareWindowsDelta(
+            zip, delta, descriptor, descriptorSignature, manifest, manifestSignature, error);
+        return launch && updateBridge->launchDetached(*launch, error);
+    };
+    updateHooks.verifyAndInstallFull = [updateBridge, &app](
+            const QString& installer, const Colosseum::Update::Manifest& manifest,
+            std::function<void(bool)> complete) {
+        const auto launch = updateBridge->prepare(installer, manifest.version, nullptr);
+        if (!launch) {
+            complete(false);
+            return;
+        }
+        QtConcurrent::run([launch = *launch, manifest] {
+            return Colosseum::Update::UpdateInstallBridge::verifyAndLaunchFull(launch, manifest);
+        }).then(&app, std::move(complete));
     };
     // Installer waits on /WAITPID=<our PID>; the shell must drain browsers
     // before ending the event loop, just as it does for a user-requested quit.
@@ -2895,6 +2922,8 @@ int main(int argc, char *argv[]) {
         guiStallProbe.notifyFirstFrame();
 #ifdef Q_OS_WIN
         updateBridge->acknowledgeHealthyBoot(launchArguments);
+        if (context == QStringLiteral("first-frame"))
+            updateBridge->notifyWindowsDeltaBoot(true);
 #endif
         QTimer::singleShot(0, biblioCatalog, [biblioCatalog] { biblioCatalog->refreshIfDue(); });
         if (scheduleUpdateChecks)
@@ -2923,15 +2952,23 @@ int main(int argc, char *argv[]) {
     // BootSplash owns the last startup boundary. Its visibleChanged signal fires after the
     // reveal fade, so this is the first point at which the shell is actually interactive.
     if (auto *bootSplash = rootObject->findChild<QQuickItem*>(QStringLiteral("bootSplash"))) {
-        if (!bootSplash->isVisible()) {
+        const auto reveal = [&app
+#ifdef Q_OS_WIN
+                             , updateBridge
+#endif
+                             ] {
             app.markShellInteractive();
             app.setStallContext({}, {});
+#ifdef Q_OS_WIN
+            updateBridge->notifyWindowsDeltaBoot(false);
+#endif
+        };
+        if (!bootSplash->isVisible()) {
+            reveal();
         } else {
-            QObject::connect(bootSplash, &QQuickItem::visibleChanged, &app, [bootSplash, &app] {
-                if (!bootSplash->isVisible()) {
-                    app.markShellInteractive();
-                    app.setStallContext({}, {});
-                }
+            QObject::connect(bootSplash, &QQuickItem::visibleChanged, &app, [bootSplash, reveal] {
+                if (!bootSplash->isVisible())
+                    reveal();
             });
         }
     } else {

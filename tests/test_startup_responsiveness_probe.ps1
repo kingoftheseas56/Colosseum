@@ -67,44 +67,52 @@ Need ($qmlMain.Contains('setGuiStallContext("open", "Reader")')) `
 Need ($search.Contains('GuiStallProbe.setContext("search", surf.searchMode)')) `
     'Search dispatch must attribute its world surface to the GUI stall probe.'
 
-# The Home carousel builds only its selected scene behind the post-splash boundary.
+# The Home carousel builds only the selected scene for the current destination.
 $qmlCarousel = Get-Content (Join-Path $root 'qml/HomeWidgetCarousel.qml') -Raw
 $qmlCarouselScene = Get-Content (Join-Path $root 'qml/WidgetCarouselScene.qml') -Raw
 Need ($qmlMain.Contains('function armStartupIdleWork()')) `
     'Post-frame work must have a named idle gate after the splash boundary.'
 Need ($qmlMain.Contains('id: startupIdleGate') -and $qmlMain.Contains('startupIdleGate.start()')) `
     'The first-frame and splash paths must start the delayed work gate.'
-Need ($qmlMain.Contains('function armHomeWidgets()') -and $qmlMain.Contains('homeWidgetsTimer.start()')) `
-    'Home widgets must be armed by their post-splash timer.'
-Need ($qmlMain.Contains('active: win.homeWidgetsArmed') -and $qmlCarousel.Contains('active: carousel.active')) `
-    'Only the selected Home widget should activate after the shell arms it.'
+Need ($qmlMain.Contains('awaitingLaunch: active && !win.homeWidgetsRetained') -and
+      $qmlMain.Contains('homeWidgetCarousel.launchReady')) `
+    'Only a useful selected Home scene should satisfy the desktop Home launch gate.'
+Need ($qmlMain.Contains('active: win.homeWidgetsRetained || (win.startupRoutesResolved && win.homeWidgetForeground') -and
+      $qmlCarousel.Contains('active: carousel.active')) `
+    'Home must stop admitting an unready scene after another route takes the foreground.'
 Need ($qmlCarouselScene.Contains('asynchronous: true') -and
       $qmlCarouselScene.Contains('sourceComponent: scene.sceneComponents[scene.sceneIndex]')) `
     'The scene loader must incubate just the selected widget asynchronously.'
 
-# The Home Continue rail must keep its visual footprint while deferring the synchronous Progress
-# snapshot and ContinueTile delegate construction until after the shell idle boundary.
-Need ($qmlMain.Contains('function armHomeContinueRail()')) `
-    'The Home Continue rail must have a named shell-ready arming gate.'
-Need ($qmlMain.Contains('function loadHomeContinueRail()')) `
-    'The Home Continue rail must have an explicit deferred loading function.'
-Need ($qmlMain.Contains('id: homeContinueRailTimer')) `
-    'The Home Continue rail must use a named post-splash timer.'
-Need ($qmlMain.Contains('id: homeContinueRailLoader')) `
-    'The Home Continue rail must be owned by a deferred Loader.'
-Need ($qmlMain.Contains('homeContinueRailPlaceholderHeight: 192')) `
-    'The Home Continue rail must reserve its existing fixed-height footprint before loading.'
-Need ($qmlMain.Contains('homeContinueRailLoader.sourceComponent = homeContinueRailComponent')) `
-    'The Home Continue rail source must be assigned only from its deferred loading function.'
-Need ($qmlMain.Contains('property var contItems: (Progress.revision')) `
-    'The deferred Continue rail must preserve its live Progress.revision binding.'
+$routeResolver = [regex]::Match($qmlMain, '(?ms)^    function resolveStartupRoute\(\) \{(.+?)^    \}').Groups[1].Value
+Need ($routeResolver.Contains('phoneShell.openPreviewStartPage()') -and
+      $routeResolver.Contains('phoneShell.enterAndroidStartWorld()') -and
+      $routeResolver.IndexOf('phoneShell.enterAndroidStartWorld()') -lt $routeResolver.IndexOf('startupRoutesResolved = true')) `
+    'Phone and phone-preview destinations must be selected before startup readiness.'
+Need ($qmlMain.Contains('destinationReady: launchDestination.ready') -and
+      $qmlMain.Contains('routeLoader: win.startupPageLoader || (routeSurface ? null : win.startupWorldLoader)')) `
+    'Startup must gate on the selected surface and its actual World loader.'
+Need ($qmlMain.Contains('if (feriaLayer.open) return feriaLayer') -and
+      $qmlMain.Contains('if (startupPageLoader === feriaLayer) win.closeFeriaPage()')) `
+    'Direct Feria launch must use its loader and close it when the startup fallback opens Home.'
+
+# Determine the footprint from the active store projection. Leave tile creation after reveal.
+$qmlContinue = Get-Content (Join-Path $root 'qml/HomeContinueRail.qml') -Raw
+Need ($qmlMain.Contains('&& homeWidgetCarousel.launchReady && homeContinueRailLoader.layoutReady') -and
+      $qmlMain.Contains('progressOwner: typeof Progress !== "undefined" ? Progress : null')) `
+    'Home reveal must use the active profile and a decided Continue layout.'
+Need ($qmlMain.Contains('contents: homeContinueRailComponent') -and
+      $qmlContinue.Contains('running: rail.foreground && rail.revealed && rail.rows.length > 0')) `
+    'The existing Continue tiles must load only after the current Home visit becomes interactive.'
+Need ($qmlMain.Contains('readonly property var contItems: homeContinueRailLoader.rows')) `
+    'ContinueTile delegates must consume the same projection that decided their rail footprint.'
 Need ($qmlMain.Contains('model: contCol.contItems')) `
     'The deferred Continue rail must preserve the ContinueTile repeater model.'
 Need ($qmlMain.Contains('onResumeRequested: win.resumeContinue(modelData)')) `
     'The deferred Continue rail must preserve resume routing.'
 Need ($qmlMain.Contains('onDetailRequested: win.detailContinue(modelData)')) `
     'The deferred Continue rail must preserve detail routing.'
-Need ($qmlMain.Contains('onRemoveRequested: Progress.forget(modelData.kind, modelData.id)')) `
+Need ($qmlMain.Contains('onRemoveRequested: Progress.dismissContinue(modelData.kind, modelData.id)')) `
     'The deferred Continue rail must preserve remove routing.'
 
 Need ($qmlMain.Contains('property bool auxiliaryFontsReady: false')) `

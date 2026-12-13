@@ -1,6 +1,8 @@
 #pragma once
 
+#include "update/UpdateManifest.h"
 #include "update/UpdateVersion.h"
+#include "update/WindowsDelta.h"
 
 #include <QObject>
 #include <QString>
@@ -35,9 +37,19 @@ public:
     explicit UpdateInstallBridge(Paths paths, QObject* parent = nullptr);
 
     bool installedBuildEligible() const;
+    bool windowsDeltaAvailable() const;
+    bool canUseWindowsDelta(const WindowsDelta& delta) const;
+    std::optional<InstallLaunch> prepareWindowsDelta(
+        const QString& package, const WindowsDelta& delta, const QByteArray& descriptor,
+        const QByteArray& descriptorSignature, const QByteArray& manifest,
+        const QByteArray& manifestSignature, QString* error) const;
+    void beginWindowsDeltaBoot(const QStringList& arguments);
+    bool windowsDeltaBootBlocked() const;
+    void notifyWindowsDeltaBoot(bool realFrame);
     std::optional<InstallLaunch> prepare(const QString& verifiedInstaller,
                                          const Version& target, QString* error) const;
-    bool launchDetached(const InstallLaunch& launch, QString* error) const;
+    static bool verifyAndLaunchFull(const InstallLaunch& launch, const Manifest& manifest);
+    static bool launchDetached(const InstallLaunch& launch, QString* error);
     void acknowledgeHealthyBoot(const QStringList& arguments);
 
 private:
@@ -53,6 +65,9 @@ private:
     static void setError(QString* error, const QString& message);
 
     Paths m_paths;
+    QString m_deltaHealthEvent;
+    bool m_deltaFrame = false;
+    bool m_deltaShell = false;
 };
 
 } // namespace Colosseum::Update

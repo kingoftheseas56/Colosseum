@@ -10,6 +10,7 @@ Item {
 
     required property Item backdrop
     property bool active: true
+    property bool awaitingLaunch: false
     property real track: 0
     property bool inViewport: true
     property bool reducedMotion: false
@@ -24,6 +25,7 @@ Item {
 
     readonly property list<Component> widgets: vinylEnabled
         ? [tankoban, theatre, biblio, vinyl] : [tankoban, theatre, biblio]
+    readonly property list<string> widgetWorlds: ["Tankoban", "Theatre", "Biblio", "Vinyl"]
     readonly property var widgetNames: [qsTr("Tankoban"), qsTr("Theatre"), qsTr("Biblio"), qsTr("Vinyl")]
     readonly property int widgetCount: widgets.length
     property int currentIndex: 0
@@ -32,6 +34,12 @@ Item {
     property real lastPortraitWidgetHeight: 0
     readonly property real widgetHeight: scene.status === Loader.Ready ? scene.height
         : portrait && lastPortraitWidgetHeight > 0 ? lastPortraitWidgetHeight : (width < 600 ? 235 : 318)
+    readonly property bool sceneReady: scene.status === Loader.Ready && scene.item !== null
+        && scene.item.visible && scene.item.enabled && scene.item.width > 0 && scene.item.height > 0
+    readonly property bool launchReady: active && visible && enabled && width > 0 && height > 0
+        && pager.visible && pager.enabled && pager.width > 0
+        && (sceneReady || (fallback.visible && fallback.width > 0))
+    property bool launchTimedOut: false
 
     implicitHeight: widgetHeight + pager.height
     Accessible.role: Accessible.Pane
@@ -42,6 +50,8 @@ Item {
             lastPortraitWidgetHeight = widgetHeight
     }
     onPortraitChanged: if (!portrait) lastPortraitWidgetHeight = 0
+    onActiveChanged: if (!active) launchTimedOut = false
+    onSceneReadyChanged: if (sceneReady) launchTimedOut = false
 
     function selectAdjacent(step: int, moveFocus: bool): void {
         selectPage((currentIndex + step + widgetCount) % widgetCount, moveFocus)
@@ -64,6 +74,13 @@ Item {
     TapHandler {
         id: carouselPress
         gesturePolicy: TapHandler.DragThreshold
+    }
+
+    Timer {
+        interval: 900
+        running: carousel.active && carousel.awaitingLaunch && !carousel.sceneReady
+                 && scene.status !== Loader.Error && !carousel.launchTimedOut
+        onTriggered: carousel.launchTimedOut = true
     }
 
     Timer {
@@ -106,13 +123,26 @@ Item {
         }
     }
 
-    Text {
+    KeyboardAction {
+        id: fallback
+        objectName: "homeWidgetFallbackOpen"
         anchors.horizontalCenter: parent.horizontalCenter
         y: (carousel.widgetHeight - height) / 2
-        visible: scene.status === Loader.Error
-        text: qsTr("Widget unavailable")
-        color: theme.inkDim
-        font.family: theme.ui
+        width: Math.min(carousel.width, fallbackLabel.implicitWidth + 32)
+        height: 44
+        visible: carousel.active && !carousel.sceneReady
+                 && (scene.status === Loader.Error || carousel.launchTimedOut)
+        accessibleName: qsTr("Open %1").arg(carousel.widgetNames[carousel.currentIndex])
+        onTriggered: carousel.worldRequested(carousel.widgetWorlds[carousel.currentIndex], "")
+
+        Text {
+            id: fallbackLabel
+            anchors.centerIn: parent
+            text: fallback.accessibleName
+            color: fallback.interactionActive ? theme.gold : theme.ink
+            font.family: theme.ui
+            font.pixelSize: 18
+        }
     }
 
     Row {

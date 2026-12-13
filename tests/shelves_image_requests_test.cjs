@@ -45,12 +45,6 @@ server.listen(0, '127.0.0.1', () => {
             fs.cpSync(path.join(root, 'assets', relative), target, {recursive: true});
         }
     }
-    // Exercise the production boot owner without live catalogue/provider calls.
-    fs.writeFileSync(path.join(directory, 'BootSplash.qml'), fs.readFileSync(path.join(root, 'qml/BootSplash.qml'), 'utf8')
-        .replace('"Catalog.js"', '"StubCatalog.js"').replace('"TheatreApi.js"', '"StubTheatre.js"')
-        .replace('../assets/icons/colosseum.svg', pathToFileURL(path.join(root, 'assets/icons/colosseum.svg')).href));
-    fs.writeFileSync(path.join(directory, 'StubCatalog.js'), '.pragma library\nfunction allImageUrls(){return []}\n');
-    fs.writeFileSync(path.join(directory, 'StubTheatre.js'), '.pragma library\nfunction loadTheatre(callback){}\nfunction normalizeArtUrl(value){return value}\n');
     fs.writeFileSync(input, template.replaceAll('@@APP_URL@@', pathToFileURL(app).href)
         .replaceAll('@@BASELINE@@', baseline ? 'true' : 'false')
         .replaceAll('@@BASE_URL@@', 'http://127.0.0.1:' + server.address().port));

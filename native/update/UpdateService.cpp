@@ -617,10 +617,15 @@ void UpdateService::persist()
         return;
     QJsonObject object;
     object.insert(QStringLiteral("schemaVersion"), kServiceSchemaVersion);
-    object.insert(QStringLiteral("state"), stateName(m_state));
+    // Rediscover the separate signed descriptor after restarting the app.
+    // A cached ZIP must never be restored through the full-installer path.
+    const bool deltaState = m_windowsDelta.has_value();
+    object.insert(QStringLiteral("state"), stateName(
+        deltaState && (m_readyWindowsDelta || m_state == Downloading || m_state == Verifying)
+            ? Available : m_state));
     object.insert(QStringLiteral("latestVersion"), m_latestVersion);
     object.insert(QStringLiteral("lastCheckMs"), m_lastCheckMs);
-    object.insert(QStringLiteral("etag"), m_etag);
+    object.insert(QStringLiteral("etag"), deltaState ? QString{} : m_etag);
     // loadPersisted() re-keys the seen latch from this flag after restoring
     // the manifest; writing it keeps a seen release seen across restarts
     // (legacy and sequenced release keys alike). Older state files without
@@ -636,7 +641,7 @@ void UpdateService::persist()
     object.insert(QStringLiteral("failedVersion"), m_failedVersion);
     object.insert(QStringLiteral("receivedBytes"), m_receivedBytes);
     object.insert(QStringLiteral("totalBytes"), m_totalBytes);
-    object.insert(QStringLiteral("installerPath"), m_installerPath);
+    object.insert(QStringLiteral("installerPath"), m_readyWindowsDelta ? QString{} : m_installerPath);
     object.insert(QStringLiteral("installerUrl"),
                   m_assetUrls.value(m_manifest.installerAsset).toString());
     object.insert(QStringLiteral("manifestBase64"), QString::fromLatin1(
@@ -666,7 +671,7 @@ void UpdateService::startAutomaticChecks()
 
 void UpdateService::checkNow()
 {
-    if (m_checkInFlight)
+    if (m_checkInFlight || m_state == Installing)
         return;
     if (!m_hooks.checkLatest) {
         if (m_hasChronicle)
@@ -731,6 +736,10 @@ void UpdateService::handleRelease(const ReleaseCheckResult& result)
     }
     m_etag = result.etag;
     m_assetUrls = result.assetUrls;
+    m_windowsDelta = result.windowsDelta;
+    m_windowsDeltaBytes = result.windowsDeltaBytes;
+    m_windowsDeltaSignature = result.windowsDeltaSignature;
+    m_readyWindowsDelta = false;
     m_installerPath.clear();
     m_receivedBytes = 0;
     m_totalBytes = result.manifest.installerSize;
@@ -749,12 +758,21 @@ void UpdateService::download()
         return;
     }
 
+    const bool useDelta = m_windowsDelta && m_hooks.canUseWindowsDelta && m_hooks.installWindowsDelta
+        && m_windowsDelta->baseVersion.compare(m_installedVersion) == 0
+        && m_hooks.canUseWindowsDelta(*m_windowsDelta);
+    startPackageDownload(useDelta);
+}
+
+void UpdateService::startPackageDownload(bool useDelta)
+{
     DownloadRequest request;
     request.version = m_manifest.version;
-    request.url = m_assetUrls.value(m_manifest.installerAsset);
-    request.assetName = m_manifest.installerAsset;
-    request.expectedSize = m_manifest.installerSize;
-    request.expectedSha256 = m_manifest.installerSha256;
+    request.assetName = useDelta ? m_windowsDelta->assetName : m_manifest.installerAsset;
+    request.url = m_assetUrls.value(request.assetName);
+    request.expectedSize = useDelta ? m_windowsDelta->assetSize : m_manifest.installerSize;
+    request.expectedSha256 = useDelta ? m_windowsDelta->assetSha256 : m_manifest.installerSha256;
+    m_readyWindowsDelta = false;
     m_state = Downloading;
     m_receivedBytes = 0;
     m_totalBytes = request.expectedSize;
@@ -769,14 +787,21 @@ void UpdateService::download()
             emitChanged();
             persist();
         },
-        [this](const QString& path) {
+        [this, useDelta](const QString& path) {
+            m_readyWindowsDelta = useDelta;
             m_installerPath = path;
             m_receivedBytes = m_totalBytes;
             setState(Ready);
             persist();
             emitChanged();
         },
-        [this](const QString& errorCode, bool resumable) {
+        [this, useDelta](const QString& errorCode, bool resumable) {
+            if (useDelta && errorCode != QStringLiteral("cancelled")) {
+                m_windowsDelta.reset();
+                m_etag.clear();
+                startPackageDownload(false);
+                return;
+            }
             handleDownloadFailed(errorCode, resumable);
         });
 }
@@ -821,11 +846,37 @@ void UpdateService::markSeen()
 
 void UpdateService::restartAndUpdate()
 {
-    if (m_state != Ready || m_installerPath.isEmpty() || !m_hooks.installLauncher)
+    if (m_state != Ready || m_installerPath.isEmpty()
+        || (!m_hooks.installLauncher && !m_hooks.verifyAndInstallFull))
         return;
     QString error;
     setState(Installing);
-    if (!m_hooks.installLauncher(m_installerPath, m_manifest.version, &error)) {
+    if (m_readyWindowsDelta) {
+        if (!m_windowsDelta || !m_hooks.installWindowsDelta(
+                m_installerPath, *m_windowsDelta, m_windowsDeltaBytes, m_windowsDeltaSignature,
+                m_verifiedManifestBytes, m_verifiedSignatureBytes, &error)) {
+            m_windowsDelta.reset();
+            m_readyWindowsDelta = false;
+            m_installerPath.clear();
+            m_etag.clear();
+            startPackageDownload(false);
+            return;
+        }
+    } else if (m_hooks.verifyAndInstallFull) {
+        m_hooks.verifyAndInstallFull(m_installerPath, m_manifest,
+                                    [this](bool launched) { finishInstallHandoff(launched); });
+        return;
+    } else if (!m_hooks.installLauncher(m_installerPath, m_manifest.version, &error)) {
+        finishInstallHandoff(false);
+        return;
+    }
+    finishInstallHandoff(true);
+}
+
+void UpdateService::finishInstallHandoff(bool launched)
+{
+    if (!launched) {
+        m_installerPath.clear();
         setState(RecoverableError);
         persist();
         return;
