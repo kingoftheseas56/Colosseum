@@ -61,6 +61,10 @@ if errorlevel 1 (
   echo Build failed. Check the output above. 1>&2
   exit /b 1
 )
+if not defined COLOSSEUM_VINYL_PYTHON if not exist "%COLOSSEUM_DEV_BUILD_DIR%\scripts\vinyl\runtime\python.exe" (
+  powershell.exe -NoProfile -NonInteractive -File "%~dp0scripts\vinyl\prepare-runtime.ps1" -Destination "%COLOSSEUM_DEV_BUILD_DIR%\scripts\vinyl\runtime"
+  if errorlevel 1 echo Vinyl catalogue runtime unavailable. Local playback remains available. 1>&2
+)
 if defined COLOSSEUM_DEV_BUILD_ONLY exit /b 0
 
 for /f "tokens=1,* delims==" %%K in ('findstr /b /l /c:"MPVQT_PREFIX:PATH=" /c:"LIBMPV_PREFIX:PATH=" "%DEV_CMAKE_CACHE%"') do if exist "%%L\bin" call :add_to_path "%%L\bin"

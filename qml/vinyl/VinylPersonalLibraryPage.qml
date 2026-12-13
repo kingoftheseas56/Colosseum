@@ -79,8 +79,7 @@ Item {
                 deletePlaylistError = qsTr("The playlist could not be deleted. Try again.");
                 return false;
             }
-            playlistDialog.close();
-            showPlaylistList();
+            // Clearing selectedPlaylistId closes the dialog and can unload this page immediately.
             return true;
         }
         var name = String(nameField.text || "").trim();

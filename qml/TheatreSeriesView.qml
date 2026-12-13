@@ -580,9 +580,8 @@ Item {
             actions.push({ key: "download", label: qsTr("Download"), activate: () => page.openEpisodeDownload(episode) })
 
         const nuvio = page.nuvioAccount
-        if (!nuvio || !nuvio.available || nuvio.primaryProvider !== "nuvio")
-            return actions
-        if (typeof nuvio.canUnwatchEpisode === "function" && typeof nuvio.unwatchEpisode === "function"
+        if (nuvio && nuvio.available && nuvio.primaryProvider === "nuvio"
+                && typeof nuvio.canUnwatchEpisode === "function" && typeof nuvio.unwatchEpisode === "function"
                 && nuvio.canUnwatchEpisode(sid) && page.episodeWatched(episode))
             actions.push({ key: "unwatch", label: qsTr("Mark unwatched"), activate: () => nuvio.unwatchEpisode(sid) })
         if (typeof Progress !== "undefined" && Progress && typeof Progress.clearVideoResume === "function"

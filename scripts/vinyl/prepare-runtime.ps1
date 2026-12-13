@@ -141,7 +141,7 @@ $resolvedLockPath = Join-Path $stage 'requirements.lock.txt'
 try {
     New-Item -ItemType Directory -Path $payload -Force | Out-Null
 
-    Invoke-WebRequest -Uri $pythonUrl -OutFile $archivePath
+    Invoke-WebRequest -UseBasicParsing -Uri $pythonUrl -OutFile $archivePath
     $actualSha256 = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actualSha256 -ne $pythonSha256) {
         throw "python.org embeddable archive SHA-256 mismatch: expected $pythonSha256, got $actualSha256"
