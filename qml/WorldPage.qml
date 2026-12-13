@@ -102,22 +102,122 @@ Item {
     readonly property var keyboardSectionCoordinator: keyboardSections
     readonly property string automationFocusedObject: spatialNav.automationActiveFocusIdentity
     readonly property bool automationFocusedObjectFullyVisible: spatialNav.automationActiveFocusFullyVisible
+    // Opt-in for the retained Discover routes. Other World tabs keep their
+    // existing navigation behavior, including surfaces rebuilt on activation.
+    property Item _retainedDiscover: null
+    readonly property bool _discoverSelected: _retainedDiscover !== null
+        && tabBarSource !== null && tabBarSource.currentTab === "discover"
+    property Item _discoverFocus: null
+    property var _discoverItems: null
+    property real _discoverScrollY: 0
+    property real _discoverTop: 0
+    property real _discoverWidth: 0
+    property real _discoverYOnReturn: NaN
+    property bool _discoverReturning: false
+    on_DiscoverSelectedChanged: if (!_discoverSelected) world._discardDiscoverReturn()
+    function _discardDiscoverReturn() {
+        _discoverFocus = null
+        _discoverItems = null
+        _discoverReturning = false
+        _discoverYOnReturn = NaN
+    }
+    Connections {
+        target: world._retainedDiscover && typeof NamedCollectionsProfileScope !== "undefined"
+            ? NamedCollectionsProfileScope : null
+        function onStoresChanged() { world._discardDiscoverReturn() }
+    }
+    function _trackDiscoverPosition() {
+        if (!_discoverSelected || !visible || !lifecycleActive || _discoverReturning)
+            return
+        _discoverItems = _retainedDiscover.items
+        _discoverScrollY = page.contentY
+        _discoverTop = _retainedDiscover.y
+        _discoverWidth = page.width
+    }
+    Connections {
+        target: world._retainedDiscover
+        function onYChanged() { world._trackDiscoverPosition() }
+        function onItemsChanged() { world._trackDiscoverPosition() }
+    }
+    Connections {
+        target: world._retainedDiscover ? world.Window.window : null
+        function onActiveFocusItemChanged() {
+            if (!world._discoverSelected || !world.visible || !world.lifecycleActive
+                    || world._discoverReturning)
+                return
+            const item = target.activeFocusItem
+            if (!item || item === world || !world._inside(item, world))
+                return
+            world._discoverFocus = world._inside(item, world._retainedDiscover)
+                    || world._inside(item, world.tabBarSource) || world._inside(item, tabDock)
+                ? item : null
+        }
+    }
+    function _parkWorld() {
+        keyboardSections.clear()
+        if (world._discoverSelected && world._discoverItems) {
+            world._discoverReturning = true
+            world._discoverYOnReturn = NaN
+        }
+    }
+    function _queueWorldReturn(focusTopbar) {
+        if (world._discoverReturning && isNaN(world._discoverYOnReturn))
+            world._discoverYOnReturn = page.contentY
+        Qt.callLater(world._claimKeyboardFocus, focusTopbar)
+    }
+    function _claimKeyboardFocus(focusTopbar) {
+        if (!world.visible || !world.lifecycleActive)
+            return
+        if (world._discoverReturning) {
+            const sameItems = world._discoverItems === world._retainedDiscover.items
+            const target = sameItems ? world._discoverFocus : null
+            if (sameItems && world._discoverWidth === page.width && page.height > 0 && !page.moving
+                    && world._discoverYOnReturn === page.contentY) {
+                // Continue and Next Up can shrink while suspended. Use the
+                // selected section's position after the board has laid out.
+                board.forceLayout()
+                const shift = world._discoverScrollY >= world._discoverTop
+                    ? world._retainedDiscover.y - world._discoverTop : 0
+                const minimum = page.originY - page.topMargin
+                const maximum = Math.max(minimum,
+                    page.originY + page.contentHeight - page.height + page.bottomMargin)
+                page.contentY = Math.max(minimum, Math.min(maximum, world._discoverScrollY + shift))
+            }
+            world._discoverReturning = false
+            world._discoverYOnReturn = NaN
+            world._trackDiscoverPosition()
+            const current = world.Window.window?.activeFocusItem
+            // Discover gives its grid focus on activation. Respect any other
+            // live control that has already taken focus during the return.
+            const activationFocus = current === world
+                || (current instanceof GridView && world._inside(current, world._retainedDiscover))
+            if (!activationFocus && current && current.visible && current.enabled
+                    && current.width > 0 && current.height > 0)
+                return
+            if (spatialNav._centerVisibleThroughClips(target)) {
+                target.forceActiveFocus(Qt.OtherFocusReason)
+                return
+            }
+            if (current && current !== world && current.visible && current.enabled)
+                return
+        }
+        world._trackDiscoverPosition()
+        if (focusTopbar)
+            topbar.focusFirst()
+        else
+            world.forceActiveFocus(Qt.TabFocusReason)
+    }
     onLifecycleActiveChanged: {
         if (!lifecycleActive)
-            keyboardSections.clear()
+            world._parkWorld()
         else if (visible)
-            Qt.callLater(function() { if (world.visible && world.lifecycleActive) world.forceActiveFocus(Qt.TabFocusReason) })
+            world._queueWorldReturn(false)
     }
     onVisibleChanged: {
         if (!visible)
-            keyboardSections.clear()
-        else if (lifecycleActive) {
-            Qt.callLater(function() {
-                if (!world.visible || !world.lifecycleActive) return
-                if (world.televisionMode) topbar.focusFirst()
-                else world.forceActiveFocus(Qt.TabFocusReason)
-            })
-        }
+            world._parkWorld()
+        else if (lifecycleActive)
+            world._queueWorldReturn(world.televisionMode)
     }
     onEnabledChanged: if (!enabled) keyboardSections.clear()
     property string medium: ""               // which library pill reads as selected
@@ -329,6 +429,8 @@ Item {
         pixelAligned: false
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
+        onContentYChanged: world._trackDiscoverPosition()
+        onMovementStarted: world._discoverYOnReturn = NaN
         ScrollBar.vertical: HouseScrollBar {
             objectName: world.medium.length ? world.medium.toLowerCase() + "WorldScrollBar" : "worldPageScrollBar"
             flick: page
@@ -377,7 +479,11 @@ Item {
         }
     }
 
-    ScrollGlide { id: pageGlide; flick: page }
+    ScrollGlide {
+        id: pageGlide
+        flick: page
+        onWheelInput: world._discoverYOnReturn = NaN
+    }
     // The world shell is the only vertical viewport for its board. Register
     // its keyboard face so nested collection boundaries can spend their
     // directional budget on this viewport before exporting to another route.
@@ -468,7 +574,8 @@ Item {
     onTabsDockedChanged: {
         var from = world.tabsDocked ? world.tabBarSource : tabDock
         var to = world.tabsDocked ? tabDock : world.tabBarSource
-        if (from && to && from.activeFocus) {
+        if ((!world._retainedDiscover || (world.visible && world.lifecycleActive))
+                && from && to && from.activeFocus) {
             to.keyboardIndex = from.keyboardIndex
             to.forceActiveFocus(Qt.OtherFocusReason)
         }
