@@ -270,6 +270,11 @@ jobs:
           "sha256=$hash" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "bytes=$bytes" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "CANONICAL_INSTALLER SHA256=$hash BYTES=$bytes"
+          # The selected release source may predate size reporting.
+          if (Test-Path -LiteralPath "tools/package_size.py" -PathType Leaf) {
+            python tools/package_size.py windows $installer
+            if ($LASTEXITCODE -ne 0) { throw "installer size reporting failed" }
+          }
       - name: Upload canonical installer artifact
         uses: actions/upload-artifact@v4
         with:

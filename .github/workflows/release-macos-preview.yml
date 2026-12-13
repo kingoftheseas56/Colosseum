@@ -120,6 +120,10 @@ jobs:
           python3 tools/macos-build/package-preview.py release-dmg \
             --receipt "$COLOSSEUM_MAC_RECEIPT_PATH" --output "$PREVIEW_OUTPUT" \
             2>&1 | tee "$PREVIEW_OUTPUT/dmg-qualification.log"
+          git show "$GITHUB_SHA:tools/package_size.py" > "$RUNNER_TEMP/colosseum-package-size.py"
+          python3 "$RUNNER_TEMP/colosseum-package-size.py" macos \
+            "$PREVIEW_OUTPUT/Colosseum-${MAC_RELEASE_VERSION}-macOS-arm64.dmg" \
+            2>&1 | tee "$PREVIEW_OUTPUT/dmg-size.log"
       - name: Upload verified release DMG and checksum
         if: inputs.release_dmg
         uses: actions/upload-artifact@v4

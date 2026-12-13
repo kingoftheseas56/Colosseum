@@ -5,6 +5,16 @@ import importlib.util
 from pathlib import Path
 
 SYSTEM = re.compile(r'^(ld-linux[^/]*|lib(c|m|dl|pthread|rt|resolv|util|anl)\.so\..*|lib(GL|EGL|GLX|GLdispatch|OpenGL|drm[^/]*|gbm|vulkan|va(?!-wayland)[^/]*)\.so\..*)$')
+# Chromium loads some NSS modules dynamically. Keeping the entire family on the
+# host prevents mixing bundled libraries with host PKCS #11 modules.
+HOST_NSS = re.compile(
+    r'lib(?:nss3|nssutil3|smime3|ssl3|nspr4|plc4|plds4|softokn3|'
+    r'freebl(?:priv)?3|nssckbi|nssdbm3|nsspem|nsssysinit)\.so(?:\.[0-9]+)*'
+)
+
+def system_library(name):
+    return bool(SYSTEM.fullmatch(name) or HOST_NSS.fullmatch(name))
+
 def elf(p):
     try:
         with p.open('rb') as f:return f.read(4)==b'\x7fELF'
@@ -131,6 +141,8 @@ def main():
     for name in a.runtime_lib:
         p=Path(name).resolve(); soname=re.search(r'\(SONAME\).*?\[(.*?)\]',run(['readelf','-d',str(p)]))
         if not soname:raise SystemExit('Runtime library has no SONAME: '+str(p))
+        if HOST_NSS.fullmatch(soname.group(1)):
+            raise SystemExit('NSS/NSPR is provided by the host: ' + soname.group(1))
         target=lib/soname.group(1);shutil.copy2(p,target);explicit[target.name]={'origin':str(p),'sha256_before_relocation':sha(target)}
     for p in a.binary:shutil.copy2(p,bind/Path(p).name)
     pixbuf=None
@@ -154,7 +166,7 @@ def main():
             m=re.match(r'\s*(\S+) => (/.+?) \(',line)
             if not m:continue
             name,where=m.groups(); origin=Path(where)
-            if SYSTEM.match(name):external[name]=where;continue
+            if system_library(name):external[name]=where;continue
             if p.is_relative_to(vinyl_runtime) and origin.resolve().is_relative_to(vinyl_runtime):
                 continue
             target=lib/name

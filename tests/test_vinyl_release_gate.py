@@ -21,7 +21,7 @@ class VinylReleaseGateTests(unittest.TestCase):
         self.assertIn('QStringLiteral("FeriaLiveEnabled")', main)
         self.assertIn('if (!Colosseum::feriaLiveEnabled() || feriaDiscovery)', main)
         shell = (ROOT / 'qml/Main.qml').read_text(encoding='utf-8')
-        self.assertIn('readonly property bool feriaComingSoon: typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled', shell)
+        self.assertIn('readonly property bool feriaComingSoon: !win.feriaAvailable || typeof FeriaLiveEnabled === "undefined" || !FeriaLiveEnabled', shell)
         for workflow in ('release-installer-smoke.yml', 'release-linux-deb.yml'):
             self.assertIn('-DCOLOSSEUM_FERIA_IN_APP=OFF',
                           (ROOT / '.github/workflows' / workflow).read_text(encoding='utf-8'))

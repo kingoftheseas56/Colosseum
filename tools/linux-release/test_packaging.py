@@ -169,6 +169,13 @@ class PackageTests(unittest.TestCase):
     def test_outside_symlink_rejected(self):
         (self.stage/'external').symlink_to('/etc/hosts');self.assertNotEqual(self.check()[0],0)
     def test_deb_contains_the_qualified_payload_and_launcher(self):
+        notices = Path('licenses/dependency-0-notices/host-copyrights/usr/share/doc')
+        first = self.stage / notices / 'one/copyright'
+        second = self.stage / notices / 'two/copyright'
+        first.parent.mkdir(parents=True)
+        second.parent.mkdir(parents=True)
+        first.write_bytes(b'same copyright notice')
+        shutil.copy2(first, second)
         out=self.p/'colosseum.deb'
         proc=subprocess.run(['python3',str(HERE/'package_deb.py'),'--stage',str(self.stage),'--output',str(out)],text=True,capture_output=True)
         self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr)
@@ -182,7 +189,14 @@ class PackageTests(unittest.TestCase):
         self.assertIn('libopengl0',[entry.strip() for entry in depends.split(',')])
         self.assertIn('ca-certificates',[entry.strip() for entry in depends.split(',')])
         self.assertIn('libgtk-3-common',[entry.strip() for entry in depends.split(',')])
+        self.assertIn('libnss3',[entry.strip() for entry in depends.split(',')])
+        self.assertIn('libnspr4',[entry.strip() for entry in depends.split(',')])
         extracted=self.p/'deb-extracted';subprocess.run(['dpkg-deb','--extract',str(out),str(extracted)],check=True)
+        extracted_first, extracted_second = (extracted / 'opt/colosseum' / path.relative_to(self.stage)
+                                             for path in (first, second))
+        self.assertFalse(first.samefile(second))
+        self.assertTrue(extracted_first.samefile(extracted_second))
+        self.assertEqual(extracted_second.read_bytes(), second.read_bytes())
         self.assertEqual((extracted/'opt/colosseum/usr/bin/colosseum').read_bytes(),(self.stage/'usr/bin/colosseum').read_bytes())
         self.assertEqual((extracted/'opt/colosseum/usr/bin/colosseum-nuvio-host').read_bytes(),(self.stage/'usr/bin/colosseum-nuvio-host').read_bytes())
         self.assertTrue((extracted/'opt/colosseum/licenses/Nuvio/QuickJS/LICENSE').is_file())

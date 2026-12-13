@@ -9,6 +9,7 @@ tools/
 # Keep root-level scratch ignored, but track the Colosseum Harness source.
 !/tools/
 /tools/*
+!/tools/package_size.py
 !/tools/colosseum-harness/
 !/tools/colosseum-harness/**
 !/tools/linux-release/

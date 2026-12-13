@@ -54,6 +54,7 @@ def main():
     ap.add_argument('--fixture', type=Path, required=True)
     ap.add_argument('--output', type=Path, required=True)
     ap.add_argument('--prepare', action='store_true')
+    ap.add_argument('--https', action='store_true', help='Exercise TLS in the WebEngine runtime proof')
     args = ap.parse_args()
     image, output = args.image.resolve(), args.output.resolve()
     identity = json.loads(args.identity.read_text())
@@ -142,7 +143,7 @@ def main():
                 sys.argv = ['player-proof', '--fixture', str(args.fixture.resolve()), '--output', str(output)]
                 if player.main() != 0:
                     raise RuntimeError('AppImage local mpv playback proof failed')
-                sys.argv = ['runtime-proof', '--output', str(output)]
+                sys.argv = ['runtime-proof', '--output', str(output)] + (['--https'] if args.https else [])
                 if runtime.main() != 0:
                     raise RuntimeError('AppImage Home/WebEngine/profile restart proof failed')
             finally:

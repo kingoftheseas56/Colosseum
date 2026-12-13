@@ -11,9 +11,16 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 sys.path.insert(0, str(ROOT / 'tools/linux-release'))
 from check_package import baseline_library_name
+from assemble import HOST_NSS, system_library
 
 
 class AppImageIdentityTests(unittest.TestCase):
+    def test_higher_compression_is_opt_in(self):
+        self.assertEqual(module.compression_arguments(False), ['--comp', 'zstd'])
+        self.assertEqual(module.compression_arguments(True),
+                         ['--comp', 'zstd', '--mksquashfs-opt=-b', '--mksquashfs-opt=1M',
+                          '--mksquashfs-opt=-Xcompression-level', '--mksquashfs-opt=19'])
+
     def test_arch_absolute_loader_remains_system_baseline(self):
         self.assertTrue(baseline_library_name('ld-linux-x86-64.so.2'))
         self.assertTrue(baseline_library_name('/lib64/ld-linux-x86-64.so.2'))
@@ -22,6 +29,17 @@ class AppImageIdentityTests(unittest.TestCase):
     def test_absolute_nonbaseline_and_untrusted_loader_paths_rejected(self):
         for name in ['/usr/lib/libssl.so.3', '/tmp/ld-linux-x86-64.so.2', '/lib64/not-the-loader.so', 'usr/lib64/ld-linux-x86-64.so.2']:
             self.assertFalse(baseline_library_name(name), name)
+
+    def test_nss_libraries_and_runtime_modules_are_host_provided(self):
+        for name in ('libnss3.so', 'libnssutil3.so', 'libsmime3.so', 'libnspr4.so',
+                     'libplc4.so', 'libplds4.so', 'libsoftokn3.so', 'libfreeblpriv3.so',
+                     'libfreebl3.so', 'libnssckbi.so', 'libssl3.so.1'):
+            with self.subTest(name=name):
+                self.assertTrue(system_library(name))
+                self.assertTrue(baseline_library_name(name))
+                self.assertIsNotNone(HOST_NSS.fullmatch(name))
+        for name in ('libssl.so.3', 'libnss_resolve.so.2', 'libfreebl3.so.backup'):
+            self.assertFalse(system_library(name), name)
 
     def test_changed_or_missing_original_file_rejected(self):
         original = {'AppRun': {'sha256': 'original', 'mode': 493}}

@@ -78,10 +78,43 @@ class UpdateReleaseToolingTests(unittest.TestCase):
                 (stage / "qml").mkdir()
                 (stage / "native/build-msvc/colosseum.exe").write_bytes(b"common")
                 (stage / "qml/Main.qml").write_text("Item {}", encoding="utf-8")
+                runtime = stage / "native/build-msvc"
+                (runtime / "resources").mkdir()
+                (runtime / "resources/model.obj").write_bytes(b"v 0 0 0\n")
+                (runtime / "resources/LICENSE.txt").write_bytes(b"runtime notice")
+                (runtime / "feria/CMakeFiles/feria.dir").mkdir(parents=True)
+                (runtime / "feria/CMakeFiles/feria.dir/source.cpp.obj").write_bytes(b"compiled")
+                (runtime / "feria/feria_discovery_autogen").mkdir()
+                (runtime / "feria/feria_discovery_autogen/mocs_compilation.cpp").write_bytes(b"generated")
+                (runtime / "feria/feria_discovery.lib").write_bytes(b"static library")
+                (runtime / "feria/cmake_install.cmake").write_bytes(b"installation recipe")
+                (runtime / ".ninja_deps").write_bytes(b"dependency graph")
             (base / "old.txt").write_bytes(b"retired")
             (target / "new.txt").write_bytes(b"added")
             (base / INVENTORY).write_bytes(inventory(base, "1.7.0"))
+
+            prune = ROOT / "scripts/installer/prune_windows_build.py"
+            runtime = target / "native/build-msvc"
+            check_args = [sys.executable, prune, "--check", runtime]
+            before = subprocess.run(check_args, capture_output=True, text=True)
+            self.assertEqual(before.returncode, 1, before.stderr)
+            self.assertIn("feria/feria_discovery.lib", before.stderr)
+            self.assertIn(".ninja_deps", before.stderr)
+            subprocess.run([sys.executable, prune, runtime], check=True, capture_output=True)
+            subprocess.run(check_args, check=True, capture_output=True)
             (target / INVENTORY).write_bytes(inventory(target, "1.7.1"))
+            base_files = {entry["path"] for entry in json.loads((base / INVENTORY).read_bytes())["files"]}
+            target_files = {entry["path"] for entry in json.loads((target / INVENTORY).read_bytes())["files"]}
+            self.assertEqual(base_files - target_files, {
+                "old.txt",
+                "native/build-msvc/feria/CMakeFiles/feria.dir/source.cpp.obj",
+                "native/build-msvc/feria/feria_discovery_autogen/mocs_compilation.cpp",
+                "native/build-msvc/feria/feria_discovery.lib",
+                "native/build-msvc/feria/cmake_install.cmake",
+                "native/build-msvc/.ninja_deps",
+            })
+            self.assertEqual((runtime / "resources/model.obj").read_bytes(), b"v 0 0 0\n")
+            self.assertEqual((runtime / "resources/LICENSE.txt").read_bytes(), b"runtime notice")
             manifest = root / LEGACY_MANIFEST
             metadata = b'{"schemaVersion":1,"version":"1.7.1","installer":{"size":1000000}}\n'
             manifest.write_bytes(metadata)

@@ -3,9 +3,11 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,51 @@ def deb_build_command(root, output):
     # dpkg defaults (or a host's compression environment) must not grow assets.
     return ['dpkg-deb', '--root-owner-group', '-Zxz', '-z6',
             '--uniform-compression', '--build', str(root), str(output)]
+
+
+def deduplicate_payload(payload):
+    payload = payload.resolve()
+    paths = list(payload.glob('licenses/dependency-*-notices/host-copyrights/**/copyright'))
+    paths.extend((payload / 'usr/bin/scripts/vinyl/runtime/lib').glob('libpython3.*.so*'))
+    canonical = {}
+    count = saved = 0
+    for path in sorted(paths):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or path.resolve() != path:
+            continue
+        if path.name == 'copyright':
+            family = 'copyright'
+        elif re.fullmatch(r'libpython3\.[0-9]+\.so(?:\.1\.0)?', path.name):
+            family = path.name.removesuffix('.1.0')
+        else:
+            continue
+        attributes = ()
+        if hasattr(os, 'listxattr'):
+            attributes = tuple((name, os.getxattr(path, name)) for name in sorted(os.listxattr(path)))
+        with path.open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').digest()
+        # dpkg-deb writes a GNU tar data member, which stores whole seconds.
+        packaged_mtime = info.st_mtime_ns // 1_000_000_000
+        key = (family, info.st_size, info.st_mode, info.st_uid, info.st_gid,
+               packaged_mtime, attributes, digest)
+        target = canonical.setdefault(key, path)
+        if target != path and not target.samefile(path):
+            # Only the private DEB staging tree is changed. The checked AppDir
+            # stays intact for AppImage packaging.
+            path.unlink()
+            os.link(target, path)
+            count += 1
+            saved += info.st_size
+    return count, saved
+
+
+def installed_bytes(root):
+    sizes = {}
+    for path in root.rglob('*'):
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            sizes[(info.st_dev, info.st_ino)] = info.st_size
+    return sum(sizes.values())
 
 
 def main():
@@ -55,6 +102,7 @@ def main():
         root = temporary / 'root'
         payload = root / 'opt/colosseum'
         shutil.copytree(stage, payload, symlinks=True)
+        hardlink_count, hardlink_savings = deduplicate_payload(payload)
         launcher = root / 'usr/bin/colosseum'
         launcher.parent.mkdir(parents=True)
         launcher.write_text('#!/bin/sh\nexec /opt/colosseum/AppRun "$@"\n')
@@ -69,7 +117,7 @@ def main():
         shutil.copy2(icon, installed_icon)
         control = root / 'DEBIAN/control'
         control.parent.mkdir()
-        size = sum(p.stat().st_size for p in root.rglob('*') if p.is_file())
+        size = installed_bytes(root)
         # Qt Network (OpenSSL) and WebEngine verify HTTPS against the distro CA
         # store, which only ca-certificates provides. A hard dependency, never a
         # recommendation and never a bundled copy: distro trust-root updates must
@@ -82,7 +130,7 @@ def main():
                            'Depends: libc6 (>= 2.39), libgl1, libegl1, libglx0, libglvnd0, libopengl0, '
                            'libdrm2, libgbm1, libvulkan1, libva2, libva-drm2, libva-x11-2, '
                            'libasound2-data, fontconfig, fonts-dejavu-core, xdg-utils, ca-certificates, '
-                           'libgtk-3-common\n'
+                           'libgtk-3-common, libnss3, libnspr4\n'
                            'Homepage: https://getcolosseum.world\n'
                            'Description: Colosseum native media application\n'
                            ' Manga, comics, books and Theatre with optional accounts.\n'
@@ -96,7 +144,8 @@ def main():
     Path(str(output) + '.sha256').write_text(digest + '  ' + output.name + '\n')
     print(json.dumps({'package': str(output), 'version': version, 'architecture': 'amd64',
                       'source_commit': identity['source_commit'], 'sha256': digest,
-                      'bytes': output.stat().st_size}))
+                      'bytes': output.stat().st_size, 'hardlink_count': hardlink_count,
+                      'hardlink_logical_bytes_saved': hardlink_savings}))
 
 
 if __name__ == '__main__':

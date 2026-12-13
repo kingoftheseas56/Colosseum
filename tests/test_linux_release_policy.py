@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -21,6 +22,41 @@ class LinuxReleasePolicyTests(unittest.TestCase):
         self.assertEqual(deb.deb_build_command(Path("payload"), Path("candidate.deb")),
                          ["dpkg-deb", "--root-owner-group", "-Zxz", "-z6",
                           "--uniform-compression", "--build", "payload", "candidate.deb"])
+
+    def test_deb_deduplicates_only_matching_notice_and_python_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            notices = root / 'licenses/dependency-0-notices/host-copyrights/usr/share/doc'
+            python = root / 'usr/bin/scripts/vinyl/runtime/lib'
+            first = notices / 'first/copyright'
+            second = notices / 'second/copyright'
+            altered = notices / 'altered/copyright'
+            different_time = notices / 'older/copyright'
+            other = root / 'assets/copyright'
+            alias = python / 'libpython3.14.so'
+            library = python / 'libpython3.14.so.1.0'
+            unrelated = python / 'libpython3.13.so'
+            for path in (first, second, altered, different_time, other, alias, library, unrelated):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'actual file' if path != altered else b'other bytes')
+                timestamp = 1_000_000_000_000_000_000
+                if path == different_time:
+                    timestamp += 1_000_000_000
+                elif path == library:
+                    timestamp += 500_000_000
+                os.utime(path, ns=(timestamp, timestamp))
+
+            before = deb.installed_bytes(root)
+            self.assertEqual(deb.deduplicate_payload(root), (2, 2 * len(b'actual file')))
+            self.assertTrue(first.samefile(second))
+            self.assertTrue(alias.samefile(library))
+            for path in (altered, different_time, other, alias):
+                self.assertFalse(first.samefile(path))
+            self.assertFalse(library.samefile(unrelated))
+            self.assertEqual(second.read_bytes(), b'actual file')
+            self.assertEqual(library.read_bytes(), b'actual file')
+            self.assertEqual(deb.installed_bytes(root), before - 2 * len(b'actual file'))
+            self.assertEqual(deb.deduplicate_payload(root), (0, 0))
 
     def test_linux_release_entrypoints_enable_vinyl_with_its_catalogue_runtime(self):
         for path in (".github/workflows/release-linux-deb.yml", "tools/linux-release/build_release.sh"):

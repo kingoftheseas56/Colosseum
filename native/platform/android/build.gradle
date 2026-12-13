@@ -93,6 +93,12 @@ android {
     }
 
     packagingOptions {
+        // Internal size/startup trial. Keep AGP's default otherwise.
+        if (providers.environmentVariable('COLOSSEUM_ANDROID_COMPRESS_DEX').orNull == '1') {
+            dex {
+                useLegacyPackaging = true
+            }
+        }
         jniLibs {
             useLegacyPackaging = legacyPackaging.toBoolean() || file('assets/vinyl/catalogue.zip').isFile()
             // Keep the verified private engine artifact unchanged through packaging.

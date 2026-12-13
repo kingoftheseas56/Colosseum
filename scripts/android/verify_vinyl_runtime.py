@@ -26,6 +26,8 @@ def verify(apk):
                 assert package.read(f"lib/{abi}/{library}").startswith(b"\x7fELF"), \
                     f"Missing native runtime {abi}/{library}"
             with ZipFile(BytesIO(package.read(runtime))) as python:
+                assert "usr/lib/quickjs/libquickjs.a" not in python.namelist(), \
+                    "The QuickJS development archive was bundled with the runtime"
                 links = json.loads(package.read(runtime.removesuffix(".zip") + ".links.json"))
                 expected = {entry.filename: python.read(entry).decode("utf-8")
                             for entry in python.infolist()
