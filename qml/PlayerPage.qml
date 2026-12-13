@@ -481,11 +481,14 @@ Item {
     property string currentDvrId: ""
     property Window nativeVideoHost: null
     readonly property Window playbackHost: root.nativeVideoHost || root.Window.window
+    readonly property bool nativeX11Video: Qt.platform.os === "linux" && root.nativeVideoHost !== null
 
     function enableNativeVideo(host) {
         if (typeof mpv.enableNativeVideo !== "function" || !mpv.enableNativeVideo(host))
             return false
         root.nativeVideoHost = host
+        if (root.nativeX11Video)
+            mpv.setNativeVideoPageVisible(root.visible)
         return true
     }
     property bool pipMode: typeof WindowMode !== "undefined" && WindowMode.pipMode
@@ -4347,6 +4350,8 @@ Item {
     onVisibleChanged: {
         if (visible) root.refreshSmartPlayQuality()
         if (!visible) root.cancelTouchInteraction()
+        if (root.nativeX11Video)
+            mpv.setNativeVideoPageVisible(visible)
         if (PlatformRuntime.android) {
             PlatformRuntime.setPlayerLandscape(visible)
             if (mpv && mpv.setNativeVideoPageVisible)
@@ -4397,7 +4402,7 @@ Item {
         objectName: "playerBlackBackdrop"
         anchors.fill: parent
         z: -1
-        // Windows D3D11 (nativeVideoHost) and Android SurfaceView both show video beneath Qt.
+        // Native desktop and Android surfaces show video beneath Qt.
         visible: !root.nativeVideoHost && !root.nativeVideoPresenting
         color: "#000000"
     }
@@ -4563,7 +4568,7 @@ Item {
     PlayerItem {
         id: mpv
         objectName: "playerMpv"
-        visible: !root.nativeVideoPresenting
+        visible: !root.nativeVideoPresenting && !root.nativeX11Video
         anchors.fill: parent
         z: 0
         Connections {

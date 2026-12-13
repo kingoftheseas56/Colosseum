@@ -29,7 +29,88 @@
 #include "mpvproperties.h"
 #include "http_header_fields.h"
 
+#ifdef COLOSSEUM_MPV_X11
+#include <QGuiApplication>
+#if QT_CONFIG(xcb)
+#define COLOSSEUM_MPV_XCB
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <xcb/xcb.h>
+#include <cstdlib>
+#endif
+#endif
+
 namespace {
+#ifdef COLOSSEUM_MPV_XCB
+xcb_connection_t *x11Connection()
+{
+    const auto *x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
+    return x11 ? x11->connection() : nullptr;
+}
+
+bool x11HasCompositor(xcb_connection_t *connection, xcb_window_t window)
+{
+    auto *geometry = xcb_get_geometry_reply(connection, xcb_get_geometry(connection, window), nullptr);
+    if (!geometry)
+        return false;
+    const auto root = geometry->root;
+    std::free(geometry);
+
+    auto screen = xcb_setup_roots_iterator(xcb_get_setup(connection));
+    int screenNumber = 0;
+    while (screen.rem && screen.data->root != root) {
+        ++screenNumber;
+        xcb_screen_next(&screen);
+    }
+    if (!screen.rem)
+        return false;
+
+    const QByteArray name = QByteArrayLiteral("_NET_WM_CM_S") + QByteArray::number(screenNumber);
+    auto *atom = xcb_intern_atom_reply(connection,
+        xcb_intern_atom(connection, true, uint16_t(name.size()), name.constData()), nullptr);
+    if (!atom)
+        return false;
+    const auto selection = atom->atom;
+    std::free(atom);
+    if (selection == XCB_ATOM_NONE)
+        return false;
+
+    auto *owner = xcb_get_selection_owner_reply(connection,
+        xcb_get_selection_owner(connection, selection), nullptr);
+    const bool composited = owner && owner->owner != XCB_WINDOW_NONE;
+    std::free(owner);
+    return composited;
+}
+
+bool x11HasAcceleratedOpenGL(QScreen *screen)
+{
+    QOpenGLContext context;
+    context.setScreen(screen);
+    if (!context.create())
+        return false;
+
+    QOffscreenSurface surface(screen);
+    surface.setFormat(context.format());
+    surface.create();
+    auto *previous = QOpenGLContext::currentContext();
+    auto *previousSurface = previous ? previous->surface() : nullptr;
+    if (!context.makeCurrent(&surface))
+        return false;
+    const auto *rendererName = context.functions()->glGetString(GL_RENDERER);
+    const QByteArray renderer = QByteArray(reinterpret_cast<const char *>(rendererName)).toLower();
+    context.doneCurrent();
+    if (previousSurface)
+        previous->makeCurrent(previousSurface);
+
+    // The native GPU output requires an accelerated renderer. Remote/headless
+    // XCB can expose a compositor even when the only OpenGL driver is software.
+    return !renderer.isEmpty() && !renderer.contains("llvmpipe")
+        && !renderer.contains("softpipe") && !renderer.contains("swrast")
+        && !renderer.contains("software rasterizer") && !renderer.contains("swiftshader");
+}
+#endif
+
 qint64 monotonicMillisecondsSinceEpoch() noexcept
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -178,6 +259,8 @@ bool MpvItem::nativeVideoAvailable()
     // remain usable and never select the separate controls window.
     return QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL
         && MpvAbstractItem::staticMetaObject.indexOfMethod("enableNativeD3D11(QWindow*)") >= 0;
+#elif defined(COLOSSEUM_MPV_XCB)
+    return QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL && x11Connection();
 #else
     return false;
 #endif
@@ -187,10 +270,69 @@ bool MpvItem::enableNativeVideo(QWindow *host)
 {
     if (!host || !m_currentUrl.isEmpty() || !nativeVideoAvailable())
         return false;
+#ifdef COLOSSEUM_MPV_XCB
+    if (m_nativeVideoWindow)
+        return m_nativeVideoWindow->parent() == host;
+    if (!x11HasCompositor(x11Connection(), host->winId()) || !x11HasAcceleratedOpenGL(host->screen()))
+        return false;
+
+    auto surface = std::make_unique<QWindow>(host);
+    surface->setFlag(Qt::WindowTransparentForInput);
+    auto fitHost = [host, video = surface.get()] {
+        video->setGeometry(QRect(QPoint(), host->size()));
+    };
+    fitHost();
+    const qlonglong wid = surface->winId();
+    if (!wid)
+        return false;
+
+    // The original controller still owns decoding, audio, subtitles and commands.
+    // Choose its video output before the first file or Qt render context exists.
+    struct Option {
+        QString name;
+        QVariant value;
+        QVariant previous;
+    };
+    Option options[] = {
+        {QStringLiteral("wid"), wid, {}},
+        {QStringLiteral("gpu-api"), QStringLiteral("opengl"), {}},
+        {QStringLiteral("gpu-context"), QStringLiteral("x11egl"), {}},
+        {QStringLiteral("vo"), QStringLiteral("gpu"), {}}
+    };
+    for (auto &option : options) {
+        option.previous = getProperty(option.name);
+        if (setPropertyBlocking(option.name, option.value) < 0) {
+            for (auto *prior = &option; prior != options;) {
+                --prior;
+                setPropertyBlocking(prior->name, prior->previous);
+            }
+            qWarning() << "[player] X11 native video unavailable, using Qt:" << option.name;
+            return false;
+        }
+    }
+
+    m_nativeVideoWindow = surface.release();
+    connect(host, &QWindow::widthChanged, m_nativeVideoWindow, fitHost);
+    connect(host, &QWindow::heightChanged, m_nativeVideoWindow, fitHost);
+    // Keep the XID until MpvAbstractItem has joined the controller thread and
+    // libmpv has torn down its child window. The host owns the surface as a fallback.
+    connect(this, &QObject::destroyed, m_nativeVideoWindow, &QObject::deleteLater);
+    qInfo() << "[player] native X11/EGL video enabled";
+    return true;
+#elif defined(Q_OS_WIN)
     bool enabled = false;
     QMetaObject::invokeMethod(this, "enableNativeD3D11", Qt::DirectConnection,
                               Q_RETURN_ARG(bool, enabled), Q_ARG(QWindow *, host));
     return enabled;
+#else
+    return false;
+#endif
+}
+
+void MpvItem::setNativeVideoPageVisible(bool visible)
+{
+    if (m_nativeVideoWindow)
+        m_nativeVideoWindow->setVisible(visible);
 }
 
 MpvItem::~MpvItem()

@@ -1265,6 +1265,14 @@ if(NOT ANDROID)
         Qt6::WebEngineQuick Qt6::WebChannel
         ${Libmpv_LIBRARIES})
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(X11 QUIET)
+        if(TARGET X11::xcb)
+            target_link_libraries(colosseum PRIVATE X11::xcb)
+            target_compile_definitions(colosseum PRIVATE COLOSSEUM_MPV_X11)
+        endif()
+    endif()
+
     add_subdirectory(feria)
     target_link_libraries(colosseum PRIVATE feria_discovery)
 endif()

@@ -85,7 +85,7 @@ Window {
         console.info("[quit] Feria drained")
         Qt.callLater(function() {
             if (win.nativePlayerControlsActive && playerLayer.item) {
-                // Retire mpv while its Windows host and event loop are still alive.
+                // Retire mpv while the host window and event loop are still alive.
                 playerLayer.item.stop()
                 playerLayer.active = false
                 Qt.callLater(function() { Qt.quit() })
@@ -2953,8 +2953,7 @@ Window {
     // fallback in a Player 2 boot - mpv cannot render on D3D11 - so failures surface on the
     // player page's error screen instead of swapping engines.
     readonly property bool usePlayer2: Player2Available === true
-    readonly property bool nativePlayerControlsAvailable: Qt.platform.os === "windows"
-        && !win.usePlayer2 && !win.phonePreviewActive
+    readonly property bool nativePlayerControlsAvailable: !win.usePlayer2 && !win.phonePreviewActive
         && typeof NativeTheatreVideoAvailable !== "undefined" && NativeTheatreVideoAvailable
     property bool nativePlayerControlsActive: false
 
@@ -6968,7 +6967,7 @@ Window {
             y: win.y
             // A monitor-sized translucent controls surface can be occluded by
             // D3D11 presentation. Keep a one-pixel inset on the controls only.
-            width: Math.max(1, win.width - (win.width === win.screen?.width ? 1 : 0))
+            width: Math.max(1, win.width - (Qt.platform.os === "windows" && win.width === win.screen?.width ? 1 : 0))
             height: win.height
             visible: win.nativePlayerControlsActive && win.playerOpen
                      && win.visible && win.visibility !== Window.Minimized
@@ -6991,8 +6990,8 @@ Window {
     // ---- video player layer: above every detail/series layer (mpv under house glass) ----
     Loader {
         id: playerLayer
-        // Windows: the D3D11 controls window hosts the page. Android: onNativeVideoPresentingChanged
-        // moves only the live native page out of the retained scene (texture playback stays here).
+        // Desktop native video uses the separate controls window. Android surface playback
+        // moves the live page out of the retained scene via onNativeVideoPresentingChanged.
         parent: win.nativePlayerControlsActive && nativePlayerControls.status === Loader.Ready
                 ? nativePlayerControls.item.contentItem : dockScene
         objectName: "playerPageLoader"
