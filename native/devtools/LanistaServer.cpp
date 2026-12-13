@@ -1,6 +1,7 @@
 #include "devtools/LanistaServer.h"
 
 #include "devtools/LanistaEventLog.h"
+#include "devtools/LanistaPlayback.h"
 #include "devtools/RuntimeIntrospection.h"
 #include "devtools/RuntimeDirector.h"
 #if !defined(Q_OS_ANDROID)
@@ -8,11 +9,13 @@
 #endif
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QImage>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeyEvent>
@@ -34,12 +37,62 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVariant>
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
+struct PlaybackAccess {
+    const char* error = nullptr;
+    QString message;
+    QString mediaRoot;
+};
+
+bool isAbsolutePlaybackPath(const QString& path)
+{
+    if (path.contains(QChar::Null))
+        return false;
+    const QString normalized = QDir::fromNativeSeparators(path);
+#ifdef Q_OS_WIN
+    // Require a native drive path and exclude UNC/device paths and alternate streams.
+    static const QRegularExpression drivePath(QStringLiteral("\\A[a-zA-Z]:/"));
+    return drivePath.match(normalized).hasMatch() && !normalized.sliced(2).contains(QLatin1Char(':'));
+#else
+    return normalized.startsWith(QLatin1Char('/')) && !normalized.startsWith(QLatin1String("//"));
+#endif
+}
+
+PlaybackAccess playbackAccess(const QString& pipe)
+{
+    if (qEnvironmentVariable("COLOSSEUM_LANISTA_DRIVE") != QLatin1String("1"))
+        return {"DRIVE_DISABLED", QStringLiteral("Set COLOSSEUM_LANISTA_DRIVE=1 for playback."), {}};
+
+    const QString tag = qEnvironmentVariable("COLOSSEUM_APPDATA_TAG");
+    static const QRegularExpression playbackTag(QStringLiteral("\\Aplayback-[0-9a-f]{32}\\z"));
+    const QString appName = QStringLiteral("Colosseum-dltest-") + tag;
+    const QFileInfo appData(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    const QString appDataParent = QDir(appData.absolutePath()).canonicalPath();
+    if (!playbackTag.match(tag).hasMatch()
+        || pipe != QStringLiteral("ColosseumLanista-") + tag
+        || QCoreApplication::applicationName() != appName
+        || appData.fileName() != appName || !appData.isDir() || appDataParent.isEmpty()
+        || appData.canonicalFilePath() != QDir(appDataParent).filePath(appName)) {
+        return {"ISOLATION_REQUIRED", QStringLiteral("Use an isolated playback profile and its matching Lanista pipe."), {}};
+    }
+
+    const QString configured = qEnvironmentVariable("COLOSSEUM_PLAYBACK_MEDIA_ROOT");
+    const QFileInfo directory(configured);
+    const QString canonical = isAbsolutePlaybackPath(configured) && directory.isDir()
+        ? directory.canonicalFilePath() : QString();
+    if (canonical.isEmpty() || !isAbsolutePlaybackPath(canonical) || QDir(canonical).isRoot()) {
+        return {"MEDIA_ROOT_REQUIRED", QStringLiteral("Set COLOSSEUM_PLAYBACK_MEDIA_ROOT to an absolute local directory below a filesystem root."), {}};
+    }
+    return {nullptr, {}, canonical};
+}
+
 QJsonObject runtimeCaptureStatus(QObject* object)
 {
     QJsonObject status;
@@ -315,6 +368,42 @@ LanistaServer::LanistaServer(QQmlApplicationEngine* engine, QObject* parent)
             [this](const QJsonObject&, Replier reply) { reply.reply(cmdPing()); });
     addRead(QStringLiteral("get-state"),
             [this](const QJsonObject&, Replier reply) { reply.reply(cmdGetState()); });
+    const QJsonArray playbackCommands = LanistaPlayback::commands();
+    addRead(QStringLiteral("playback.commands"), [this, playbackCommands](const QJsonObject&, Replier reply) {
+        PlaybackAccess access = playbackAccess(m_server->serverName());
+        if (!access.error) {
+            const QQuickWindow* window = playbackWindow();
+            if (!window) {
+                access.error = "APP_NOT_READY";
+                access.message = QStringLiteral("The playback bridge is unavailable in the app window.");
+            } else if (window->property("usePlayer2").toBool()) {
+                access.error = "PLAYER1_REQUIRED";
+                access.message = QStringLiteral("Lanista playback requires Theatre Player 1.");
+            }
+        }
+        QJsonObject result{
+            {QStringLiteral("commands"), playbackCommands},
+            {QStringLiteral("enabled"), !access.error},
+            {QStringLiteral("requirements"), QJsonArray{
+                QStringLiteral("COLOSSEUM_LANISTA_DRIVE=1"),
+                QStringLiteral("COLOSSEUM_APPDATA_TAG=playback-<32 lowercase hex digits> and COLOSSEUM_LANISTA_PIPE=ColosseumLanista-<tag>"),
+                QStringLiteral("COLOSSEUM_PLAYBACK_MEDIA_ROOT set to an absolute local media directory"),
+                QStringLiteral("Theatre Player 1 (set COLOSSEUM_PLAYER1=1 on launch)"),
+                QStringLiteral("expectedPid and expectedSessionId from ping in each playback command payload")}}
+        };
+        if (access.error) {
+            result.insert(QStringLiteral("reason"), QString::fromLatin1(access.error));
+            result.insert(QStringLiteral("message"), access.message);
+        }
+        reply.reply(result);
+    });
+    for (const QJsonValue& description : playbackCommands) {
+        const QString name = description.toObject().value(QStringLiteral("name")).toString();
+        const QString action = name.sliced(QLatin1String("playback.").size());
+        addDrive(name, [this, action](const QJsonObject& payload, Replier reply) {
+            cmdPlayback(action, payload, std::move(reply));
+        });
+    }
     // Task 3 reads. qml-get/ui-query own their reply so a missing target can
     // fail("NO_SUCH_ITEM", ...) after a single findItem(); dump-ui always answers.
     addRead(QStringLiteral("qml-get"),
@@ -1163,6 +1252,86 @@ QQuickWindow* LanistaServer::mainWindow() const
         if (auto* w = qobject_cast<QQuickWindow*>(root))
             return w;
     return nullptr;
+}
+
+QQuickWindow* LanistaServer::playbackWindow() const
+{
+    QQuickWindow* window = mainWindow();
+    return window && window->metaObject()->indexOfMethod("lanistaPlayback(QVariant)") >= 0
+        ? window : nullptr;
+}
+
+void LanistaServer::cmdPlayback(const QString& action, const QJsonObject& payload, Replier reply) const
+{
+    const PlaybackAccess access = playbackAccess(m_server->serverName());
+    if (access.error) {
+        reply.fail(access.error, access.message);
+        return;
+    }
+    // dispatch() has already verified any supplied identity. Here verify both were present.
+    if (payload.value(QStringLiteral("expectedPid")).toInteger(-1) <= 0
+        || payload.value(QStringLiteral("expectedSessionId")).toString().isEmpty()) {
+        reply.fail("IDENTITY_REQUIRED", QStringLiteral("Supply expectedPid and expectedSessionId from ping."));
+        return;
+    }
+
+    QVariantMap request{{QStringLiteral("command"), action}, {QStringLiteral("isolated"), true}};
+    if (action == QLatin1String("open")) {
+        const QString supplied = payload.value(QStringLiteral("path")).toString();
+        if (!isAbsolutePlaybackPath(supplied)) {
+            reply.fail("PATH_NOT_ALLOWED", QStringLiteral("Supply an absolute local video path under the media root."));
+            return;
+        }
+        const QFileInfo file(supplied);
+        const QString path = file.canonicalFilePath();
+        const QFileInfo canonicalFile(path);
+        const QString suffix = canonicalFile.suffix().toLower();
+        static const QSet<QString> videoSuffixes{
+            QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("webm"), QStringLiteral("mov")};
+        if (!path.startsWith(access.mediaRoot + QLatin1Char('/'))
+            || !canonicalFile.isFile() || !canonicalFile.isReadable() || !videoSuffixes.contains(suffix)) {
+            reply.fail("PATH_NOT_ALLOWED", QStringLiteral("Use a readable MP4, MKV, WebM, or MOV file within the media root."));
+            return;
+        }
+        const QByteArray hash = QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256);
+        request.insert(QStringLiteral("path"), QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded));
+        request.insert(QStringLiteral("mediaId"), QStringLiteral("agent-video:") + QString::fromLatin1(hash.toHex()));
+        request.insert(QStringLiteral("title"), canonicalFile.completeBaseName().left(180));
+    } else if (action != QLatin1String("state") || payload.contains(QStringLiteral("sessionId"))) {
+        const QString sessionId = payload.value(QStringLiteral("sessionId")).toString();
+        if (sessionId.trimmed().isEmpty()) {
+            reply.fail("BAD_ARGUMENT", QStringLiteral("sessionId must be a non-empty playback session ID."));
+            return;
+        }
+        request.insert(QStringLiteral("sessionId"), sessionId);
+    }
+    if (action == QLatin1String("seek")) {
+        const double seconds = payload.value(QStringLiteral("seconds")).toDouble(-1);
+        if (!std::isfinite(seconds) || seconds < 0) {
+            reply.fail("BAD_ARGUMENT", QStringLiteral("seconds must be a finite, non-negative number."));
+            return;
+        }
+        request.insert(QStringLiteral("seconds"), seconds);
+    }
+
+    QQuickWindow* window = playbackWindow();
+    QVariant result;
+    if (!window || !QMetaObject::invokeMethod(window, "lanistaPlayback", Qt::DirectConnection,
+                                              Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, QVariant(request)))) {
+        reply.fail("APP_NOT_READY", QStringLiteral("The playback bridge is unavailable in the app window."));
+        return;
+    }
+    const QVariantMap body = result.metaType() == QMetaType::fromType<QJSValue>()
+        ? result.value<QJSValue>().toVariant().toMap() : result.toMap();
+    if (body.isEmpty()) {
+        reply.fail("INTERNAL", QStringLiteral("The playback bridge returned no result."));
+        return;
+    }
+    if (const QByteArray error = body.value(QStringLiteral("error")).toString().toLatin1(); !error.isEmpty()) {
+        reply.fail(error.constData(), body.value(QStringLiteral("message")).toString());
+        return;
+    }
+    reply.reply(QJsonObject::fromVariantMap(body));
 }
 
 QQuickItem* LanistaServer::findItem(const QString& objectName) const

@@ -2824,6 +2824,8 @@ Window {
     // The movie session the player minimized while still loaded. Reopening it from the
     // taskbar finds the stream warm — we resume in place instead of re-streaming.
     property string warmPlayerSessionId: ""
+    property string lanistaPlaybackStoreId: ""
+    property int lanistaPlaybackOpenSerial: 0
     // First PlayerPage construction is large enough to block weak machines for visible chunks.
     // Keep the Loader cold until first use, incubate it across event-loop turns, then replay the
     // one latest open request after onLoaded. Once created, the existing keep-alive policy wins.
@@ -3112,6 +3114,8 @@ Window {
     Connections {
         target: typeof Sessions !== "undefined" ? Sessions : null
         function onTargetReplaced(id) {
+            if (win.lanistaPlaybackStoreId === id)
+                win.lanistaPlaybackStoreId = ""
             // one-tab-per-show: the tile now points at NEW content — a warm-kept old
             // stream must not resume as if it were the new pick, and if the record is
             // somehow active (taskbar path) the live surface follows the new target.
@@ -3121,6 +3125,8 @@ Window {
                 win.activateSession(Sessions.get(id))
         }
         function onSourceReplaced(id) {
+            if (win.lanistaPlaybackStoreId === id)
+                win.lanistaPlaybackStoreId = ""
             // Same content, a different chosen source (BR-SOURCE-REPLACEMENT). The record
             // already carries the new target. A parked (warm) session must not resume the
             // old stream: drop warm ownership so the pending setActive loads the new target
@@ -4788,17 +4794,95 @@ Window {
         var location = typeof LocalDownloads !== "undefined" && LocalDownloads ? LocalDownloads.location : null
         return location ? location.resolveLocalPath(String(path || "")) : path
     }
-    function openLocalVideoSession(v) {
+    function openLocalVideoSession(v, forLanista) {
         win.cancelCatalogueRoute()
         setGuiStallContext("open", "Player")
-        Sessions.openOrSwitch({
+        const target = { "showKey": EpisodeBrowser.seriesRootId(v.id || ""),
+                         "localPath": forLanista === true ? v.path : win.resolvedDownloadPath(v.path),
+                         "id": v.id || "", "title": v.title || "",
+                         "playbackContext": v.playbackContext || ({}),
+                         "art": v.art || "", "kind": v.kind || "", "position": v.position || 0 }
+        if (forLanista === true) {
+            target.lanistaPlayback = true
+            target.showKey = "lanista-playback:" + (++win.lanistaPlaybackOpenSerial)
+        }
+        return Sessions.openOrSwitch({
             "appType": "theatre", "contentKind": "movie", "title": v.title || "Video",
-            "target": { "showKey": EpisodeBrowser.seriesRootId(v.id || ""),
-                        "localPath": win.resolvedDownloadPath(v.path), "id": v.id || "", "title": v.title || "",
-                        "playbackContext": v.playbackContext || ({}),
-                        "art": v.art || "", "kind": v.kind || "", "position": v.position || 0 }
+            "target": target
         })
     }
+
+    function lanistaPlayback(request) {
+        const fail = (code, message) => ({ error: code, message: message })
+        if (!request || request.isolated !== true)
+            return fail("PLAYBACK_PROFILE_REQUIRED", "Playback requires an isolated test profile.")
+        if (win.usePlayer2)
+            return fail("PLAYER1_REQUIRED", "Lanista playback requires Theatre Player 1.")
+        if (boot.visible || typeof AccountController === "undefined" || !AccountController || AccountController.busy)
+            return fail("APP_NOT_READY", "Colosseum is still starting.")
+
+        const command = request.command
+        if (command !== "state" && typeof WatchPartySync !== "undefined" && WatchPartySync.active)
+            return fail("WATCH_PARTY_ACTIVE", "Leave Watch Party before driving local playback.")
+        if (command === "open" && AccountController.onboardingRequired)
+            AccountController.continueWithoutAccount()
+        if (AccountController.mode !== "localOnly")
+            return fail("APP_NOT_READY", "The isolated local profile is not ready.")
+
+        const active = Sessions.get(Sessions.activeId) || ({})
+        const target = active.target || ({})
+        const selected = win.playerOpen && active.id && active.id === win.lanistaPlaybackStoreId
+                       && active.contentKind === "movie" && target.lanistaPlayback === true
+        const player = playerLayer.status === Loader.Ready ? playerLayer.item : null
+        const matches = selected && player && win.warmPlayerSessionId === active.id
+                     && player.mediaId === target.id && player.mediaLocalPath === target.localPath
+        const pending = selected && win.pendingPlayerOpen && win.pendingPlayerOpen.kind === "session"
+                     && win.pendingPlayerOpen.sessionId === active.id
+        const sessionId = matches || pending ? "playback-" + active.id : ""
+        const ready = matches && player.playerReady && !player.starting && !player.resumeChoiceOpen
+
+        if (command === "open") {
+            if (win.playerOpen && !sessionId)
+                return fail("PLAYBACK_IN_USE", "The active player was opened outside Lanista.")
+            if (sessionId)
+                win.closeSession(active.id)
+            const opened = win.openLocalVideoSession({ path: request.path, id: request.mediaId,
+                                                       title: request.title, kind: "video" }, true)
+            if (!opened)
+                return fail("OPEN_NOT_ACCEPTED", "The Theatre session could not be opened.")
+            win.lanistaPlaybackStoreId = opened
+            return { accepted: true, sessionId: "playback-" + opened }
+        }
+
+        if ((command !== "state" || request.sessionId) && (!sessionId || request.sessionId !== sessionId))
+            return fail("SESSION_MISMATCH", "The requested playback session is no longer active.")
+        if (command === "state") {
+            let status = "idle"
+            if (sessionId) {
+                if (playerLayer.status === Loader.Error || (matches && player.errored)) status = "error"
+                else if (matches && player.playbackEnded && !player.starting) status = "ended"
+                else if (!ready) status = "loading"
+                else status = player.playbackPaused ? "paused" : "playing"
+            }
+            return { sessionId: sessionId, status: status,
+                     positionSeconds: ready ? player.playbackPosition : null,
+                     durationSeconds: ready ? player.playbackDuration : null }
+        }
+        if (!ready)
+            return fail("PLAYER_NOT_READY", "The requested video is not ready for playback controls.")
+        if (command === "seek") {
+            if (!Number.isFinite(request.seconds) || request.seconds < 0 || request.seconds >= player.playbackDuration)
+                return fail("BAD_ARGUMENT", "Seek seconds must be inside the video duration.")
+            player.requestUserSeekTo(request.seconds)
+        } else if (command === "pause" || command === "resume") {
+            if (player.playbackPaused !== (command === "pause"))
+                player.togglePlayPause()
+        } else {
+            return fail("UNKNOWN_COMMAND", "Unknown Lanista playback command.")
+        }
+        return { accepted: true }
+    }
+
     // entryKind "tankoban" marks a VOLUME read (the same manga series, Tankoban Mode
     // ON); anything else is a chapter read. It rides the target so restore/resume
     // rebuilds the right surface.
@@ -5194,7 +5278,9 @@ Window {
         } else {
             win.requestTheatreAudio()
             if (t.localPath && String(t.localPath).length) {
-                t.localPath = win.resolvedDownloadPath(t.localPath)
+                // Lanista already admitted a canonical fixture path. Download moves must not remap it.
+                if (t.lanistaPlayback !== true)
+                    t.localPath = win.resolvedDownloadPath(t.localPath)
                 playerLayer.item.playLocalFile(t)
             } else if (t.streamUrl && String(t.streamUrl).length) {
                 var landed = win.downloadedVideoPath(t.id || "")
@@ -7211,6 +7297,8 @@ Window {
     Connections {
         target: Sessions
         function onActiveChanged(prevId, nextId) {
+            if (prevId && win.lanistaPlaybackStoreId === prevId)
+                win.lanistaPlaybackStoreId = ""
             if (win.dockPickAudiobookReturn && win.dockPickAudiobookReturn.sessionId === prevId)
                 win.dockPickAudiobookReturn = null
             var prev = Sessions.get(prevId)

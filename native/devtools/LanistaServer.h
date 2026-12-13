@@ -209,6 +209,8 @@ private:
     // Task 1
     QJsonObject cmdPing() const;
     QJsonObject cmdGetState() const;
+    void cmdPlayback(const QString& action, const QJsonObject& payload, Replier reply) const;
+    QQuickWindow* playbackWindow() const;
     // Task 2 — never called directly: dispatch() installs it as the Replier's
     // hook, and it answers `reply` on every path (including its own deadline).
     void attachGrab(const QJsonObject& payload, QJsonObject body, Replier reply);

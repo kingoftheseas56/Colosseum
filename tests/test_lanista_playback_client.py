@@ -1,0 +1,104 @@
+"""Focused client checks with a fake process and an actual Lanista-shaped reply."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native" / "tools"))
+import lanista_playback as playback
+
+
+class LanistaPlaybackClientTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.exe = self.root / "colosseum"
+        self.exe.touch()
+        self.lanista = self.root / "lanista"
+        self.lanista.touch()
+        self.media_root = self.root / "media"
+        self.media_root.mkdir()
+        self.video = self.media_root / "test video.mp4"
+        self.video.touch()
+        self.player = playback.LanistaPlayback(exe=self.exe, lanista=self.lanista,
+                                              media_root=self.media_root)
+        self.process = Mock(pid=42)
+        self.process.poll.return_value = None
+        self.launch = self.enterContext(patch.object(playback.subprocess, "Popen", return_value=self.process))
+        self.wire = self.enterContext(patch.object(playback.subprocess, "run"))
+
+    @staticmethod
+    def reply(args, **body):
+        return subprocess.CompletedProcess(args, 0, json.dumps({"type": "reply", "seq": 1, **body}), "")
+
+    def test_context_binds_commands_to_the_isolated_process_and_tears_it_down(self):
+        open_attempts = 0
+
+        def run(args, **_kwargs):
+            nonlocal open_attempts
+            pipe = args[2]
+            self.assertEqual(pipe, self.player.pipe)
+            command = args[5]
+            if command == "ping":
+                return self.reply(args, pid=42, sessionId="process-1", pipe=pipe)
+            self.assertEqual(args[6:8], ["expectedPid=42", "expectedSessionId=process-1"])
+            tag = self.launch.call_args.kwargs["env"]["COLOSSEUM_APPDATA_TAG"]
+            if command == "get-state":
+                marker = self.root / f"Colosseum-dltest-{tag}"
+                return self.reply(args, appDataRoot=str(marker), cacheRoot=str(marker / "cache"))
+            if command == "playback.commands":
+                return self.reply(args, enabled=True)
+            if command == "playback.open":
+                self.assertEqual(args[8:], [f"path={self.video.resolve()}"])
+                open_attempts += 1
+                if open_attempts == 1:
+                    return subprocess.CompletedProcess(args, 1, json.dumps({
+                        "type": "error", "seq": 1, "code": "APP_NOT_READY",
+                    }), "")
+                return self.reply(args, accepted=True, sessionId="video-1")
+            self.assertEqual(command, "playback.seek")
+            self.assertEqual(args[8:], ["sessionId=video-1", "seconds=8.0"])
+            return self.reply(args, accepted=True)
+
+        self.wire.side_effect = run
+        with self.player as player:
+            env = self.launch.call_args.kwargs["env"]
+            self.assertRegex(env["COLOSSEUM_APPDATA_TAG"], r"^playback-[a-f0-9]{32}$")
+            self.assertEqual(env["COLOSSEUM_LANISTA_PIPE"], f"ColosseumLanista-{env['COLOSSEUM_APPDATA_TAG']}")
+            self.assertEqual(env["COLOSSEUM_LANISTA_DRIVE"], "1")
+            self.assertEqual(env["COLOSSEUM_PLAYBACK_MEDIA_ROOT"], str(self.media_root.resolve()))
+            opened = player.open(self.video)
+            self.assertEqual(opened, {"accepted": True, "sessionId": "video-1"})
+            self.assertEqual(player.seek(opened["sessionId"], 8), {"accepted": True})
+            with self.assertRaises(ValueError):
+                player.open(self.exe)
+        self.assertEqual(open_attempts, 2)
+        self.process.terminate.assert_called_once_with()
+        self.process.wait.assert_called_once_with(timeout=5)
+
+    def test_context_refuses_a_pipe_owned_by_another_process(self):
+        self.wire.side_effect = lambda args, **_: self.reply(args, pid=99, sessionId="foreign", pipe=args[2])
+        with self.assertRaisesRegex(playback.LanistaError, "IDENTITY_MISMATCH"):
+            with self.player:
+                self.fail("a foreign process must not become usable")
+        self.assertEqual(self.wire.call_count, 1)
+        self.process.terminate.assert_called_once_with()
+
+    def test_source_qml_requires_a_build_cache(self):
+        with self.assertRaisesRegex(ValueError, "Cannot verify source checkout"):
+            playback._runtime_env(self.exe, self.root / "qml" / "Main.qml")
+
+    def test_source_qml_refuses_a_build_configured_for_another_checkout(self):
+        qml = self.root / "qml" / "Main.qml"
+        (self.root / "CMakeCache.txt").write_text(
+            f"CMAKE_HOME_DIRECTORY:INTERNAL={self.root / 'other' / 'native'}\n", encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "configured for a different checkout"):
+            playback._runtime_env(self.exe, qml)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -48,6 +48,8 @@ Gates are enforced centrally in dispatch, checked before any grab is taken.
 | Command | Gate | What it does | Honest limits |
 |---|---|---|---|
 | `ping` | Read | schema, pid, pipe, gate states, sorted command list | authoritative capability probe — trust this over any doc, including this one |
+| `playback.commands` | Read | discover the five local-video commands and current availability | [Playback quickstart and protocol](lanista-playback.md) |
+| `playback.open`, `playback.state`, `playback.pause`, `playback.resume`, `playback.seek` | Drive + isolated launch | control an API-opened local test video | process identity and configured media root required |
 | `get-state` | Read | root windows (title, geometry, visible, active, **`state`** — added J1-Tray-Bridge, 2026-08-14) + artifact runDir + **resolved `appDataRoot`/`cacheRoot`** (the isolation-proof seam, added 2026-08-06) | **root windows only** |
 | `qml-get` | Read | read named QML properties off an item (by objectName or handle) | property equality only, values as QVariant→JSON |
 | `ui-query` | Read | one item's geometry + the full structural vocabulary (handle, parent handle/name, childCount, z, enabled, opacity, localRect, sceneRect, **clipChain**) — L1-Bridge, 2026-08-13 | legacy fields unchanged; `clippedByWindow` still root-window-only, but `clipChain` now answers real ancestor clipping (see Structural dump below) |
