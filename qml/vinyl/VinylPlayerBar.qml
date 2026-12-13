@@ -31,6 +31,14 @@ Item {
     readonly property real portraitSliderWidth: Math.max(0, Math.min(108, width - 5 * toolWidth - 28))
     readonly property real portraitToolsLeft: (width - 5 * toolWidth - portraitSliderWidth - 8) / 2
     readonly property bool slim: page !== "song"
+    readonly property bool portraitVideoHud: !slim && !shellControls && !trailerControls && videoShown
+        && root.Window.window?.narrowPortrait === true
+    // The host positions the HUD; override only its horizontal geometry for portrait video.
+    Binding {
+        when: root.portraitVideoHud && root.parent !== null
+        root.x: 0
+        root.width: root.parent ? root.parent.width : 0
+    }
     readonly property bool narrow: width < 700
     readonly property bool slimTight: slim && width < 440
     readonly property real songHeight: portraitLayout ? 152 + portraitIdentityInset : narrow ? 164 : 104
@@ -51,7 +59,17 @@ Item {
     readonly property bool videoBusy: !pendingSong && pageData.videoBusy === true
     readonly property bool videoShown: pageData.videoShown === true
     readonly property real minimiseLeft: width - identityLeft - toolWidth
-    readonly property real toolsLeft: portraitLayout ? portraitToolsLeft + 2 * toolsStep : slim ? minimiseLeft - toolsStep * (shellControls ? 0 : showVideoTool ? 2 : 1) : width - 281
+    readonly property real inlineVolumeGap: 5
+    readonly property real songVolumeOffset: 95
+    // Keep both sides padded when the tool row needs to borrow space from the slider.
+    readonly property real inlineVolumeWidth: portraitLayout ? portraitSliderWidth : portraitVideoHud
+        ? Math.max(0, Math.min(123, width - 2 * identityLeft - 2 * toolsStep
+            - songVolumeOffset - toolWidth - inlineVolumeGap))
+        : 123
+    readonly property real toolsLeft: portraitLayout ? portraitToolsLeft + 2 * toolsStep
+        : slim ? minimiseLeft - toolsStep * (shellControls ? 0 : showVideoTool ? 2 : 1)
+        : portraitVideoHud ? width - identityLeft - inlineVolumeWidth - toolWidth - inlineVolumeGap - songVolumeOffset
+        : width - 281
     // A phone-narrow slim bar has no room for it (phones have hardware volume keys).
     readonly property bool showVolumeTool: !slim || width >= 340
     // Download and Like sit just left of the video tool on the full song bar only.
@@ -69,7 +87,7 @@ Item {
         return typeof state === "function" ? !!state.call(songData) : state === true
     }
     readonly property real volumeLeft: portraitLayout ? portraitToolsLeft + 4 * toolsStep
-        : slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + 95
+        : slim ? toolsLeft - (showVolumeTool ? toolsStep : 0) : toolsLeft + songVolumeOffset
     readonly property bool volumeMuted: pageData.mute === true || Number(pageData.volume) <= 0
     readonly property real toolsTop: portraitLayout ? portraitIdentityInset + 100 : slim ? (height - 40) / 2 : narrow ? 74 : 14
     property bool scrubbing: false
@@ -565,9 +583,9 @@ Item {
     VolumeSlider {
         objectName: "vinylBarVolumeInline"
         visible: !root.slim
-        x: root.volumeLeft + root.toolWidth + 5
+        x: root.volumeLeft + root.toolWidth + root.inlineVolumeGap
         y: root.toolsTop + (root.portraitLayout ? 5 : 3)
-        width: root.portraitLayout ? root.portraitSliderWidth : 123
+        width: root.inlineVolumeWidth
         height: 34
         enabled: !root.pendingSong
     }
