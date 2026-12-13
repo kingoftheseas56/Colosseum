@@ -28,6 +28,9 @@ public final class ColosseumActivity extends QtActivity {
         hideRotationSheet();
     };
     private View rotationSheet;
+    private android.widget.PopupWindow topRotationSheet;
+    private boolean nativeVideoSurfaceActive;
+    private static final int ROTATION_SHEET_COLOR = 0xff05060a;
     private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
     private long rotationReceiptToken;
     private int rotationFrameWidth;
@@ -140,7 +143,7 @@ public final class ColosseumActivity extends QtActivity {
         View decor = getWindow().getDecorView();
         if (decor instanceof FrameLayout) {
             rotationSheet = new View(this);
-            rotationSheet.setBackgroundColor(0xff05060a); // qml/Main.qml: win.color
+            rotationSheet.setBackgroundColor(ROTATION_SHEET_COLOR);
             rotationSheet.setClickable(true); // Consume touches, but never take focus.
             rotationSheet.setFocusable(false);
             rotationSheet.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -225,6 +228,7 @@ public final class ColosseumActivity extends QtActivity {
                 // Cover before Qt handles the turn and reject a receipt from any earlier turn.
                 cancelRotationReceipt();
                 rotationSheet.setVisibility(View.VISIBLE);
+                syncTopRotationSheet();
                 rotationHandler.removeCallbacks(rotationTimeout);
                 rotationHandler.postDelayed(rotationTimeout, 1500);
             }
@@ -262,10 +266,43 @@ public final class ColosseumActivity extends QtActivity {
         rotationReceiptToken = 0;
     }
 
+    public void setNativeVideoSurfaceActive(boolean active) {
+        nativeVideoSurfaceActive = active;
+        syncTopRotationSheet();
+    }
+
+    private void syncTopRotationSheet() {
+        if (nativeVideoSurfaceActive && isRotationSheetVisible() && !isFinishing()) {
+            if (topRotationSheet != null) return;
+            View decor = getWindow().getDecorView();
+            if (decor.getWindowToken() == null) return;
+            // A decor View covers the video, but an on-top Qt SurfaceView is above
+            // all ordinary Views in this window. Use an attached panel above Qt too.
+            View cover = new View(this);
+            cover.setBackgroundColor(ROTATION_SHEET_COLOR);
+            cover.setClickable(true);
+            cover.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            android.widget.PopupWindow panel = new android.widget.PopupWindow(cover,
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, false);
+            panel.setAnimationStyle(0);
+            panel.setWindowLayoutType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL);
+            try {
+                panel.showAtLocation(decor, android.view.Gravity.TOP | android.view.Gravity.LEFT, 0, 0);
+                topRotationSheet = panel;
+            } catch (android.view.WindowManager.BadTokenException ignored) {
+                // Activity lost its window during the flip. The original covers remain in place.
+            }
+        } else if (topRotationSheet != null) {
+            topRotationSheet.dismiss();
+            topRotationSheet = null;
+        }
+    }
+
     private void hideRotationSheet() {
         rotationHandler.removeCallbacks(rotationTimeout);
         cancelRotationReceipt();
         if (rotationSheet != null) rotationSheet.setVisibility(View.GONE);
+        syncTopRotationSheet();
     }
 
     @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration configuration) {

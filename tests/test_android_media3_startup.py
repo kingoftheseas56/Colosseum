@@ -29,15 +29,21 @@ class Media3StartupOrdering(unittest.TestCase):
             "public Media3PlayerHost(", "private void runOnMain(",
             "private void runOnMainSync(", "private <T> T callOnMain(",
             "public void play()", "public void pause()", "public void release()",
+            "private void detachNativeSurface()", "private void unbindTexture()",
         ))
         player_field = re.search(r"private (?:final )?ExoPlayer player;", text)[0]
         harness = r'''
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 public final class Media3PlayerHost {
     private final Context appContext;
+    private final WeakReference<Activity> activity;
     private final long nativeHandle;
+    private NativeVideoSurface nativeSurface;
+    private Surface textureSurface;
+    private boolean textureBound, surfacePresenting;
     private final Handler mainHandler;
     PLAYER_FIELD
     private final Player.Listener listener;
@@ -57,7 +63,12 @@ public final class Media3PlayerHost {
     private static void requireMain() {
         if (Looper.myLooper() != Looper.getMainLooper()) throw new AssertionError("wrong player owner");
     }
-    private static final class Context { Context getApplicationContext() { return this; } }
+    private static class Context { Context getApplicationContext() { return this; } }
+    private static final class Activity extends Context {}
+    private static final class Surface {}
+    private static final class NativeVideoSurface {
+        void detach() { requireMain(); events.add("detach"); }
+    }
     private static final class Player { interface Listener {} }
     private static final class Looper {
         static final Looper MAIN = new Looper();
@@ -76,6 +87,7 @@ public final class Media3PlayerHost {
         void play() { requireMain(); events.add("play"); }
         void pause() { requireMain(); events.add("pause"); }
         void clearVideoSurface() { requireMain(); }
+        void clearVideoSurface(Surface surface) { requireMain(); events.add("clearTexture"); }
         void stop() { requireMain(); }
         void clearMediaItems() { requireMain(); }
         void release() { requireMain(); events.add("release"); }
@@ -99,14 +111,18 @@ public final class Media3PlayerHost {
         if (failure.get() != null) throw new AssertionError(failure.get());
         if (host.get() == null || !events.isEmpty()) throw new AssertionError("player ran before main dispatch");
         for (Runnable task; (task = Handler.queue.poll()) != null;) task.run();
+        host.get().nativeSurface = new NativeVideoSurface();
         host.get().release();
         host.get().release();
-        if (!events.equals(List.of("create", "listener", "play", "pause", "release")))
+        if (!events.equals(List.of("create", "listener", "play", "pause", "detach", "release")))
             throw new AssertionError("startup/command/shutdown ordering: " + events);
         events.clear();
         Media3PlayerHost onMain = new Media3PlayerHost(new Context(), 8);
-        onMain.play(); onMain.pause(); onMain.release();
-        if (!events.equals(List.of("create", "listener", "play", "pause", "release")))
+        onMain.play(); onMain.pause();
+        onMain.textureSurface = new Surface();
+        onMain.textureBound = true;
+        onMain.release();
+        if (!events.equals(List.of("create", "listener", "play", "pause", "clearTexture", "release")))
             throw new AssertionError("main-thread construction failed: " + events);
         System.out.println("MEDIA3_STARTUP_ORDERING_OK");
     }

@@ -9,6 +9,7 @@
 
 #include <QElapsedTimer>
 #include <QMutex>
+#include <QPointer>
 #include <MpvAbstractItem>
 #include <QTimer>
 #include <QStringList>
@@ -33,6 +34,7 @@ public:
     ~MpvItem() override;
     static bool nativeVideoAvailable();
     Q_INVOKABLE bool enableNativeVideo(QWindow *host);
+    Q_INVOKABLE void setNativeVideoPageVisible(bool visible);
 
     enum class AsyncIds {
         None,
@@ -322,6 +324,7 @@ private:
     double m_duration{0.0};
     QString m_formattedDuration;
     QUrl m_currentUrl;
+    QPointer<QWindow> m_nativeVideoWindow;
     // generation is advanced on the GUI thread; event state belongs exclusively
     // to MpvQt's controller thread, at the ordered load-command boundary.
     quint64 m_decodeGeneration{0};

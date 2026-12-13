@@ -1,9 +1,11 @@
 package org.colosseum.player;
 
+import android.app.Activity;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.system.Os;
 import android.util.Log;
 import android.view.Surface;
 
@@ -37,6 +39,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.text.TextOutput;
 
+import java.lang.ref.WeakReference;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -57,7 +60,11 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 @UnstableApi
 public final class Media3PlayerHost {
+    private static final boolean FORCE_TEXTURE =
+        "texture".equals(Os.getenv("COLOSSEUM_ANDROID_VIDEO_PRESENTER"));
+
     private final Context appContext;
+    private final WeakReference<Activity> activity;
     private final long nativeHandle;
     private final Handler mainHandler;
     private ExoPlayer player; // Created and accessed only on the main looper.
@@ -72,6 +79,18 @@ public final class Media3PlayerHost {
     private boolean muted;
     private boolean userWantsPlay;
     private boolean released;
+    private NativeVideoSurface nativeSurface;
+    private Surface textureSurface;
+    private boolean textureBound;
+    private boolean surfacePresenting;
+    private boolean nativeVideoPageVisible;
+    private boolean surfaceSuspended;
+    private boolean outputStopped = true;
+    private boolean nativeFailed;
+    private boolean tracksKnown;
+    private boolean videoSelected;
+    private VideoSize videoSize = VideoSize.UNKNOWN;
+    private String fillMode = "fit";
     private final TreeMap<Long, String> chaptersByStartMs = new TreeMap<>();
 
     private final Runnable telemetryRunnable = new Runnable() {
@@ -88,6 +107,7 @@ public final class Media3PlayerHost {
         if (context == null)
             throw new IllegalArgumentException("context is required");
         this.appContext = context.getApplicationContext();
+        this.activity = new WeakReference<>(context instanceof Activity ? (Activity) context : null);
         this.nativeHandle = nativeHandle;
         this.mainHandler = new Handler(Looper.getMainLooper());
         this.listener = createListener();
@@ -150,6 +170,15 @@ public final class Media3PlayerHost {
                 return;
             stopTelemetry();
             activeGeneration = generation;
+            detachNativeSurface();
+            publishPresenter();
+            tracksKnown = false;
+            videoSelected = false;
+            videoSize = VideoSize.UNKNOWN;
+            nativeFailed = false;
+            surfaceSuspended = false;
+            outputStopped = !sourceAllowed;
+            updateVideoOutput();
             chaptersByStartMs.clear();
             if (!sourceAllowed) {
                 player.stop();
@@ -210,6 +239,8 @@ public final class Media3PlayerHost {
                 return;
             userWantsPlay = false;
             stopTelemetry();
+            outputStopped = true;
+            updateVideoOutput();
             player.stop();
             player.clearMediaItems();
             chaptersByStartMs.clear();
@@ -222,6 +253,8 @@ public final class Media3PlayerHost {
             if (released)
                 return;
             stopTelemetry();
+            outputStopped = true;
+            updateVideoOutput();
             player.setPlayWhenReady(false);
             player.stop();
         });
@@ -231,6 +264,8 @@ public final class Media3PlayerHost {
         runOnMain(() -> {
             if (released || activeGeneration == 0)
                 return;
+            outputStopped = false;
+            updateVideoOutput();
             player.prepare();
             player.setPlayWhenReady(userWantsPlay);
             if (userWantsPlay) {
@@ -339,25 +374,112 @@ public final class Media3PlayerHost {
         player.setTrackSelectionParameters(builder.build());
     }
 
+    public void setNativeVideoPageVisible(boolean visible) {
+        runOnMain(() -> {
+            if (released || nativeVideoPageVisible == visible)
+                return;
+            nativeVideoPageVisible = visible;
+            updateVideoOutput();
+        });
+    }
+
+    public void setVideoOutputSuspended(boolean suspended) {
+        runOnMain(() -> {
+            if (released)
+                return;
+            surfaceSuspended = suspended;
+            updateVideoOutput();
+        });
+    }
+
+    public void setVideoFillMode(String mode) {
+        runOnMain(() -> {
+            if (released)
+                return;
+            fillMode = mode;
+            if (nativeSurface != null)
+                nativeSurface.setFillMode(mode);
+        });
+    }
+
     public void setVideoSurface(Surface surface) {
         runOnMain(() -> {
-            if (!released)
-                player.setVideoSurface(surface);
+            if (released || textureSurface == surface)
+                return;
+            unbindTexture();
+            textureSurface = surface;
+            updateVideoOutput();
         });
     }
 
+    // The scene graph owns this Surface and may release it as soon as we return.
     public void clearVideoSurface(Surface surface) {
         runOnMainSync(() -> {
-            if (!released && surface != null)
-                player.clearVideoSurface(surface);
+            if (!released && textureSurface != null && textureSurface.equals(surface)) {
+                unbindTexture();
+                textureSurface = null;
+            }
         });
     }
 
-    public void clearVideoSurface() {
-        runOnMain(() -> {
-            if (!released)
-                player.clearVideoSurface();
-        });
+    private void unbindTexture() {
+        if (textureBound) {
+            player.clearVideoSurface(textureSurface);
+            textureBound = false;
+        }
+    }
+
+    private void updateVideoOutput() {
+        boolean canOutput = !outputStopped && !surfaceSuspended;
+        boolean wantNative = canOutput && nativeVideoPageVisible && !FORCE_TEXTURE && !nativeFailed
+                && (!tracksKnown || videoSelected);
+        if (!wantNative) {
+            boolean wasPresenting = surfacePresenting;
+            detachNativeSurface();
+            if (wasPresenting)
+                publishPresenter();
+            if (canOutput && textureSurface != null && !textureBound) {
+                player.setVideoSurface(textureSurface);
+                textureBound = true;
+            } else if (!canOutput) {
+                unbindTexture();
+            }
+            return;
+        }
+
+        // Wait for tracks so audio-only playback never changes the Qt surface. Do not
+        // send frames to OES during this attempt; its cached Surface is the fallback.
+        unbindTexture();
+        if (!tracksKnown || nativeSurface != null)
+            return;
+        nativeSurface = new NativeVideoSurface(activity.get(), mainHandler, player,
+            () -> {
+                surfacePresenting = true;
+                publishPresenter();
+            }, () -> {
+                nativeFailed = true;
+                boolean wasPresenting = surfacePresenting;
+                Log.i(NativeVideoSurface.TAG, "fallback presenter=texture (native surface unavailable)");
+                updateVideoOutput();
+                if (!wasPresenting)
+                    publishPresenter();
+            });
+        nativeSurface.setFillMode(fillMode);
+        nativeSurface.setVideoSize(videoSize);
+        nativeSurface.attach();
+    }
+
+    private void detachNativeSurface() {
+        NativeVideoSurface old = nativeSurface;
+        nativeSurface = null;
+        surfacePresenting = false;
+        if (old != null)
+            old.detach();
+    }
+
+    private void publishPresenter() {
+        if (activeGeneration != 0)
+            nativeOnVideoPresenter(nativeHandle, activeGeneration, surfacePresenting ? "surface" : "texture");
     }
 
     public void release() {
@@ -370,6 +492,9 @@ public final class Media3PlayerHost {
             activeGeneration = 0;
             chaptersByStartMs.clear();
             player.removeListener(listener);
+            detachNativeSurface();
+            unbindTexture();
+            textureSurface = null;
             player.clearVideoSurface();
             player.stop();
             player.clearMediaItems();
@@ -649,6 +774,12 @@ public final class Media3PlayerHost {
         return result.get();
     }
 
+    private void updateVideoTracks(Tracks tracks) {
+        tracksKnown = true;
+        videoSelected = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO);
+        updateVideoOutput();
+    }
+
     private Player.Listener createListener() {
         return new Player.Listener() {
             @Override
@@ -656,6 +787,8 @@ public final class Media3PlayerHost {
                 if (released)
                     return;
                 if (playbackState == Player.STATE_READY) {
+                    if (!tracksKnown)
+                        updateVideoTracks(player.getCurrentTracks());
                     nativeOnReady(nativeHandle, activeGeneration,
                         player.getDuration(), player.getCurrentPosition(), player.getPlayWhenReady());
                     startTelemetry();
@@ -673,6 +806,8 @@ public final class Media3PlayerHost {
                 if (released)
                     return;
                 stopTelemetry();
+                outputStopped = true;
+                updateVideoOutput();
                 String family = classifyErrorFamily(error.errorCode);
                 emitError(activeGeneration, family, family + "_error", "Playback failed");
             }
@@ -689,6 +824,9 @@ public final class Media3PlayerHost {
             @Override
             public void onVideoSizeChanged(VideoSize videoSize) {
                 if (!released) {
+                    Media3PlayerHost.this.videoSize = videoSize;
+                    if (nativeSurface != null)
+                        nativeSurface.setVideoSize(videoSize);
                     nativeOnVideoSize(nativeHandle, activeGeneration,
                         videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio);
                 }
@@ -715,6 +853,8 @@ public final class Media3PlayerHost {
             public void onTracksChanged(Tracks tracks) {
                 if (released)
                     return;
+                if (!tracks.getGroups().isEmpty())
+                    updateVideoTracks(tracks);
                 nativeOnTracks(nativeHandle, activeGeneration, tracksToJson(tracks));
                 accumulateChaptersFromTracks(tracks);
             }
@@ -921,6 +1061,7 @@ public final class Media3PlayerHost {
         long nativeHandle, long generation, String family, String code, String message);
     private static native void nativeOnTimeline(
         long nativeHandle, long generation, long durationMs, boolean seekable, boolean live);
+    private static native void nativeOnVideoPresenter(long nativeHandle, long generation, String presenter);
     private static native void nativeOnVideoSize(
         long nativeHandle, long generation, int width, int height, float pixelWidthHeightRatio);
     private static native void nativeOnFirstFrame(long nativeHandle, long generation);

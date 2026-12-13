@@ -482,11 +482,14 @@ Item {
     property string currentDvrId: ""
     property Window nativeVideoHost: null
     readonly property Window playbackHost: root.nativeVideoHost || root.Window.window
+    readonly property bool nativeX11Video: Qt.platform.os === "linux" && root.nativeVideoHost !== null
 
     function enableNativeVideo(host) {
         if (typeof mpv.enableNativeVideo !== "function" || !mpv.enableNativeVideo(host))
             return false
         root.nativeVideoHost = host
+        if (root.nativeX11Video)
+            mpv.setNativeVideoPageVisible(root.visible)
         return true
     }
     property bool pipMode: typeof WindowMode !== "undefined" && WindowMode.pipMode
@@ -1170,10 +1173,23 @@ Item {
     readonly property real chromeVisibleHeight: height
     readonly property bool portraitPlayer: root.playbackHost?.narrowPortrait === true
     readonly property bool touchPlayback: !root.desktopWindowControls
-    readonly property real pictureAspect: mpv.decodedWidth > 0 && mpv.decodedHeight > 0
-        ? mpv.decodedWidth / mpv.decodedHeight : 16 / 9
-    readonly property real fittedPictureHeight: Math.min(height, width / pictureAspect)
-    readonly property real fittedPictureWidth: Math.min(width, height * pictureAspect)
+    readonly property real pictureAspect: {
+        if (root.nativeVideoPresenting) {
+            const forced = root.fillModes[root.fillModeIndex]?.aspect.split(":")
+            if (forced?.length === 2)
+                return Number(forced[0]) / Number(forced[1])
+            if (mpv.nativeVideoAspect > 0)
+                return mpv.nativeVideoAspect
+        }
+        return mpv.decodedWidth > 0 && mpv.decodedHeight > 0 ? mpv.decodedWidth / mpv.decodedHeight : 16 / 9
+    }
+    // Portrait Media3 subtitle placement follows the visible picture, including native fit/crop.
+    readonly property real pictureZoom: root.nativeVideoPresenting && root.fillModeIndex === 2
+        ? Math.pow(2, root.fillModes[2].zoom) : 1
+    readonly property real fittedPictureHeight: root.nativeVideoPresenting && root.fillModeIndex === 1
+        ? height : Math.min(height, width / pictureAspect * pictureZoom)
+    readonly property real fittedPictureWidth: root.nativeVideoPresenting && root.fillModeIndex === 1
+        ? width : Math.min(width, height * pictureAspect * pictureZoom)
     // mpv's plain text font size is expressed against a 720px reference. Give very short
     // letterboxed pictures a legible base size before libmpv applies the saved user scale.
     readonly property real defaultSubtitleFontSize: 38
@@ -4131,13 +4147,15 @@ Item {
         root.pictureSubtitlePlacementApplied = root.portraitPlayer
     }
     function applyFill(index) {
-        if (!root.supportsPlayerCapability("videoTransform"))
+        if (!root.videoTransformAvailable)
             return
         root.fillModeIndex = root.clamp(index, 0, root.fillModes.length - 1)
         var mode = root.fillModes[root.fillModeIndex]
         mpv.panscan = mode.panscan
         mpv.videoZoom = mode.zoom
         mpv.videoAspect = mode.aspect
+        if (root.nativeVideoPresenting)
+            mpv.setNativeVideoFillMode(mode.id)
         fillMenu.panelOpen = false
         root.wakeChrome()
     }
@@ -4340,8 +4358,12 @@ Item {
     onVisibleChanged: {
         if (visible) root.refreshSmartPlayQuality()
         if (!visible) root.cancelTouchInteraction()
+        if (root.nativeX11Video)
+            mpv.setNativeVideoPageVisible(visible)
         if (PlatformRuntime.android) {
             PlatformRuntime.setPlayerLandscape(visible)
+            if (mpv && mpv.setNativeVideoPageVisible)
+                mpv.setNativeVideoPageVisible(visible)
             if (visible) {
                 PlatformRuntime.beginPlaybackBrightness()
                 root.restoreRetiredStreamRoute()
@@ -4382,7 +4404,16 @@ Item {
 
     Theme { id: theme }
 
-    Rectangle { anchors.fill: parent; z: -1; color: "#000000"; visible: !root.nativeVideoHost }
+    readonly property bool nativeVideoPresenting: PlatformRuntime.android && mpv.videoPresenter === "surface"
+    readonly property bool videoTransformAvailable: supportsPlayerCapability("videoTransform")
+    Rectangle {
+        objectName: "playerBlackBackdrop"
+        anchors.fill: parent
+        z: -1
+        // Native desktop and Android surfaces show video beneath Qt.
+        visible: !root.nativeVideoHost && !root.nativeVideoPresenting
+        color: "#000000"
+    }
 
     // F9 seek thumbnails: hover state + the extraction seam (C++ owns ffmpeg/cache).
     property string hoverThumbUrl: ""
@@ -4545,6 +4576,7 @@ Item {
     PlayerItem {
         id: mpv
         objectName: "playerMpv"
+        visible: !root.nativeVideoPresenting && !root.nativeX11Video
         anchors.fill: parent
         z: 0
         Connections {
@@ -4590,6 +4622,8 @@ Item {
             // low-spec hardware (mpv#9417 family). Costs some scaling finesse — Hemanth's eyes
             // are the gate; revert this one block to restore mpv's quality defaults.
             mpv.applyPlaybackProfile()
+            if (PlatformRuntime.android && mpv.setNativeVideoPageVisible)
+                mpv.setNativeVideoPageVisible(root.visible)
         }
         onCurrentUrlChanged: {
             seekThumbs.reset()          // new file = new frames; stale thumbs must not survive
@@ -5130,7 +5164,7 @@ Item {
             && !root.anyMenuOpen && !root.shortcutsOpen && !root.seeking && mpv.duration > 0
             && mpv["seekable"] === true && (!root.watchPartySyncActive || root.watchPartyCanControlTimeline)
         adjustmentsEnabled: playerSettings.phoneGestureAdjustments && root.fileReady && !root.starting && !root.errored
-        fitEnabled: root.supportsPlayerCapability("videoTransform")
+        fitEnabled: root.videoTransformAvailable
         seekSeconds: root.seekForwardSeconds
         volumeLevel: mpv.volume
         brightnessLevel: PlatformRuntime.playbackBrightness
@@ -5152,7 +5186,7 @@ Item {
         z: 100005
         visible: root.touchOptionsOpen
         adjustmentsEnabled: playerSettings.phoneGestureAdjustments
-        fitAvailable: root.supportsPlayerCapability("videoTransform")
+        fitAvailable: root.videoTransformAvailable
         onCloseRequested: root.touchOptionsOpen = false
         onToggleAdjustments: playerSettings.phoneGestureAdjustments = !playerSettings.phoneGestureAdjustments
         onLockRequested: {
@@ -5706,7 +5740,7 @@ Item {
                             { "label": "Download", "kind": "download", "when": root.barSnug && root.currentCastUrl().length > 0 },
                             { "label": "Audio tracks", "kind": "audio", "when": !root.portraitPlayer && root.barTiny },
                             { "label": "Speed", "kind": "speed", "when": !root.portraitPlayer && root.barTiny },
-                            { "label": "Aspect ratio", "kind": "fill", "when": root.barSnug && root.supportsPlayerCapability("videoTransform") },
+                            { "label": "Aspect ratio", "kind": "fill", "when": root.barSnug && root.videoTransformAvailable },
                             // The two rows Player 2's menu carried and this one never did. Both features
                             // already existed here (WindowMode.enterPip/exitPip, root.shortcutsOpen) --
                             // they were simply never offered anywhere in this menu.

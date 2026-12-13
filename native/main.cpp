@@ -2221,7 +2221,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("Player2Available"), false);
 #endif
 
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
     engine.rootContext()->setContextProperty(QStringLiteral("NativeTheatreVideoAvailable"),
                                              MpvItem::nativeVideoAvailable());
 #endif
