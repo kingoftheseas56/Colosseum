@@ -2901,11 +2901,11 @@ Window {
         property string path: ""
         interval: 2500
         repeat: false
-        onTriggered: {
+        onTriggered: win.openMediaAfterStartup(function() {
             console.log("[abba] auto-playing " + abbaTimer.path)
             win.openLocalVideoSession({ "id": "abba:clip", "title": "ABBA measurement clip",
                                         "path": abbaTimer.path })
-        }
+        })
     }
 
     // The backend is a BOOT fact: COLOSSEUM_PLAYER2 selects the D3D11 RHI in C++, and
@@ -4832,6 +4832,29 @@ Window {
         else if (r.family === "video") win.openLocalVideoSession(win.videoTargetFor(r.path, r.vaultId, r.title))
     }
     readonly property bool localMediaAvailable: typeof LocalLaunch !== "undefined" && LocalLaunch !== null
+    // A player or reader would hide the destination whose readiness dismisses the splash.
+    // Hold the original intent until both reveal and startup account/route selection settle.
+    readonly property bool startupMediaReady: boot?.visible === false
+        && startupRoutesResolved && accountHost?.visible === false
+    property var pendingStartupMedia: []
+    onStartupMediaReadyChanged: {
+        if (startupMediaReady && pendingStartupMedia.length)
+            Qt.callLater(win.flushStartupMedia)
+    }
+    function openMediaAfterStartup(open) {
+        if (!startupMediaReady || pendingStartupMedia.length)
+            pendingStartupMedia.push(open)
+        else
+            open()
+    }
+    function flushStartupMedia() {
+        if (!startupMediaReady)
+            return
+        const requests = pendingStartupMedia
+        pendingStartupMedia = []
+        for (const open of requests)
+            win.openMediaAfterStartup(open)
+    }
     property var dockPickAudiobookReturn: null
 
     // A pick returns through the route it opened. Keep the picker snapshot on that
@@ -4928,7 +4951,10 @@ Window {
     function openLocalMedia(paths) {
         if (!paths || !paths.length) return
         if (!win.localMediaAvailable) return
-        LocalLaunch.openAsync(paths)
+        win.openMediaAfterStartup(function() {
+            if (win.localMediaAvailable)
+                LocalLaunch.openAsync(paths)
+        })
     }
     function openNextToOpen(index) {
         if (typeof LocalLaunch === "undefined") return

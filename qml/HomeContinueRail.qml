@@ -11,13 +11,14 @@ Loader {
     property bool foreground: false
     property bool revealed: false
 
-    readonly property bool hasProjection: !!progressOwner
-        && typeof progressOwner.requestHomeContinue === "function"
+    readonly property bool hasProjection: supportsProjection(progressOwner)
     readonly property bool snapshotPending: hasProjection
-        && progressOwner.homeContinueSnapshotRevision !== progressOwner.revision
+        && appliedSnapshotRevision !== progressOwner.revision
     readonly property bool layoutReady: !snapshotPending || reserveForVisit
-    readonly property var rows: hasProjection ? progressOwner.homeContinueRows : []
+    property var rows: []
 
+    property int appliedSnapshotRevision: -1
+    property bool rowsDirty: true
     property bool reserveForVisit: false
     property bool requested: false
     property bool retained: false
@@ -31,7 +32,9 @@ Loader {
     onLoaded: retained = true
     onForegroundChanged: {
         if (foreground) {
+            // Reserve space before applying a newer snapshot, even if it finished offscreen.
             reserveIfAlreadyRevealed()
+            applySnapshot()
             requestSnapshot()
         } else {
             reserveForVisit = false
@@ -42,11 +45,16 @@ Loader {
         retained = false
         requested = false
         reserveForVisit = false
+        rows = []
+        rowsDirty = true
+        appliedSnapshotRevision = -1
+        applySnapshot()
         reserveIfAlreadyRevealed()
         requestSnapshot()
     }
     onRevealedChanged: reserveIfAlreadyRevealed()
     Component.onCompleted: {
+        applySnapshot()
         reserveIfAlreadyRevealed()
         requestSnapshot()
     }
@@ -57,13 +65,32 @@ Loader {
     }
 
     function requestSnapshot() {
-        if (foreground && hasProjection)
+        if (foreground && supportsProjection(progressOwner))
             progressOwner.requestHomeContinue()
+    }
+
+    function supportsProjection(owner) {
+        return !!owner && typeof owner.requestHomeContinue === "function"
+    }
+
+    function applySnapshot() {
+        if (!foreground || !supportsProjection(progressOwner))
+            return
+        if (rowsDirty) {
+            rowsDirty = false
+            rows = progressOwner.homeContinueRows
+        }
+        appliedSnapshotRevision = progressOwner.homeContinueSnapshotRevision
     }
 
     Connections {
         target: rail.hasProjection ? rail.progressOwner : null
         function onChanged() { rail.requestSnapshot() }
+        function onHomeContinueChanged() {
+            rail.rowsDirty = true
+            rail.applySnapshot()
+        }
+        function onHomeContinueSnapshotRevisionChanged() { rail.applySnapshot() }
     }
 
     Timer {

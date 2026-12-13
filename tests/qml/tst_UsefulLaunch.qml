@@ -69,6 +69,8 @@ Item {
                 property var homeContinueRows: []
                 property int requests: 0
                 signal changed()
+                signal homeContinueChanged()
+                onHomeContinueRowsChanged: homeContinueChanged()
                 function requestHomeContinue() { requests++ }
             }
         }
@@ -275,12 +277,88 @@ Item {
             tryCompare(finishSpy, "count", 1, 500)
         }
 
+        function earlyMediaHarness(splash, account) {
+            const request = new XMLHttpRequest()
+            request.open("GET", Qt.resolvedUrl("../../qml/Main.qml"), false)
+            request.send()
+            const source = request.responseText.replace(/\r\n/g, "\n")
+            const mediaState = source.match(/^    readonly property bool localMediaAvailable:[\s\S]+?(?=^    property var dockPickAudiobookReturn:)/m)
+            const localMedia = source.match(/^    function openDroppedMedia\([\s\S]+?(?=^    function openNextToOpen\()/m)
+            const abba = source.match(/^    Timer \{\n        id: abbaTimer\n[\s\S]+?^    \}/m)
+            verify(mediaState && localMedia && abba, "Read the Main media entry points with QML_XHR_ALLOW_FILE_READ=1")
+
+            // Execute Main's actual startup media wiring with transport and session substitutes.
+            const body = [
+                "import QtQuick",
+                "Item { property Component shellComponent: Component { Item { id: win",
+                "  required property Item boot; required property Item accountHost; property bool startupRoutesResolved: false",
+                "  property var received: []; property bool immersiveOpen: received.length > 0",
+                "  property alias abba: abbaTimer",
+                "  function openLocalVideoSession(request) { received = received.concat(request.path) }",
+                "  QtObject { id: localLaunch",
+                "    function isDir(path) { return false }",
+                "    function openAsync(paths) { win.received = win.received.concat(paths[0]) }",
+                "  }",
+                mediaState[0].replace(/\bLocalLaunch\b/g, "localLaunch"),
+                localMedia[0].replace(/\bLocalLaunch\b/g, "localLaunch"),
+                abba[0],
+                "} } }"
+            ].join("\n")
+            const component = createTemporaryQmlObject(body, root, String(Qt.resolvedUrl("UsefulLaunchMediaExtract.qml")))
+            return createTemporaryObject(component.shellComponent, root, { boot: splash, accountHost: account })
+        }
+
+        function test_earlyMediaWaitsForRevealAndAccount_data() {
+            return [{ tag: "dropOverAccount", entry: "drop", first: "file:///early-drop.mkv" },
+                    { tag: "dropOverHome", entry: "drop", first: "file:///early-drop.mkv", home: true },
+                    { tag: "picker", entry: "picker", first: "file:///early-pick.epub" },
+                    { tag: "abba", entry: "abba", first: "file:///early-abba.mkv" }]
+        }
+
+        function test_earlyMediaWaitsForRevealAndAccount(data) {
+            const splash = newSplash()
+            const account = newCarousel({ width: 0, active: false })
+            const shell = earlyMediaHarness(splash, account)
+            const destination = newDestination(splash, { accountSurface: account, routesResolved: false })
+            shell.startupRoutesResolved = true
+            account.visible = !data.home
+            destination.homeReady = Qt.binding(() => !shell.immersiveOpen)
+            if (data.entry === "drop")
+                verify(shell.openDroppedMedia([data.first]))
+            else if (data.entry === "picker")
+                shell.openLocalMedia([data.first])
+            else {
+                shell.abba.path = data.first
+                shell.abba.interval = 1
+                shell.abba.start()
+                tryCompare(shell.abba, "running", false)
+            }
+            compare(shell.received.length, 0, "An early media request would hide the destination under the splash")
+            if (!data.home) {
+                account.width = 700
+                tryCompare(finishSpy, "count", 1, 500)
+                compare(shell.received.length, 0, "Media waits while the account surface owns startup")
+                shell.startupRoutesResolved = false
+                account.visible = false
+                compare(shell.received.length, 0, "Media waits until the startup route resolves")
+                shell.startupRoutesResolved = true
+            }
+            destination.routesResolved = true
+            tryCompare(finishSpy, "count", 1, 500)
+            tryCompare(shell, "immersiveOpen", true)
+            compare(shell.received, [data.first])
+            compare(finishSpy.count, 1)
+        }
+
         function makeContinueBoard() {
             const fixture = createTemporaryQmlObject(
                 'import QtQuick; import "../../qml" as App; Column {' +
                 '  width: 900; spacing: 32; property alias rail: rail; property alias hall: hall;' +
                 '  Item { width: parent.width; height: 100 }' +
-                '  App.HomeContinueRail { id: rail; width: parent.width; foreground: true; contents: Component { Item {} } }' +
+                '  App.HomeContinueRail { id: rail; width: parent.width; foreground: true;' +
+                '    contents: Component { Item {' +
+                '      Repeater { objectName: "continueDelegates"; model: rail.rows; delegate: Item {} }' +
+                '    } } }' +
                 '  Item { id: hall; width: parent.width; height: 96 }' +
                 '}', root, String(Qt.resolvedUrl("useful-launch-continue-board.qml")))
             verify(fixture !== null)
@@ -384,6 +462,41 @@ Item {
             tryCompare(board.hall, "y", data.refreshed.length ? 356 : 132)
         }
 
+        function test_continueIgnoresResultsUntilHomeReturns_data() {
+            return [{ tag: "replacement", refreshed: [{ id: "new-title" }] },
+                    { tag: "empty", refreshed: [] }]
+        }
+
+        function test_continueIgnoresResultsUntilHomeReturns(data) {
+            const board = makeContinueBoard()
+            const profile = createTemporaryObject(continueProfile, root,
+                { homeContinueSnapshotRevision: 0, homeContinueRows: [{ id: "retained-title" }] })
+            board.rail.progressOwner = profile
+            board.rail.revealed = true
+            tryVerify(() => !!board.rail.item, 900)
+            const retainedRail = board.rail.item
+            const delegates = findChild(retainedRail, "continueDelegates")
+            tryVerify(() => !!delegates.itemAt(0))
+            const retainedDelegate = delegates.itemAt(0)
+            profile.revision++
+            profile.changed()
+
+            board.rail.foreground = false
+            profile.homeContinueRows = data.refreshed
+            profile.homeContinueSnapshotRevision = profile.revision
+            compare(board.rail.item, retainedRail)
+            compare(delegates.itemAt(0), retainedDelegate)
+            compare(board.rail.rows.length, 1)
+            compare(board.rail.rows[0].id, "retained-title")
+
+            board.rail.foreground = true
+            compare(board.rail.rows.length, data.refreshed.length)
+            if (data.refreshed.length)
+                compare(board.rail.rows[0].id, "new-title")
+            board.forceLayout()
+            compare(board.hall.y, 356)
+        }
+
         function test_activeContinueChangesUpdateTheRail() {
             const board = makeContinueBoard()
             const profile = createTemporaryObject(continueProfile, root, { homeContinueSnapshotRevision: 0 })
@@ -405,7 +518,11 @@ Item {
             tryCompare(board.hall, "y", 132)
         }
 
-        function test_continueOwnerChangeClearsThePreviousRail() {
+        function test_continueOwnerChangeClearsThePreviousRail_data() {
+            return [{ tag: "foreground", foreground: true }, { tag: "hidden", foreground: false }]
+        }
+
+        function test_continueOwnerChangeClearsThePreviousRail(data) {
             const board = makeContinueBoard()
             const populated = createTemporaryObject(continueProfile, root,
                 { homeContinueSnapshotRevision: 0, homeContinueRows: [{ id: "previous-profile" }] })
@@ -413,6 +530,7 @@ Item {
             board.rail.progressOwner = populated
             board.rail.revealed = true
             tryVerify(() => !!board.rail.item, 900)
+            board.rail.foreground = data.foreground
             board.rail.progressOwner = empty
             compare(board.rail.rows.length, 0)
             tryCompare(board.rail, "item", null)
