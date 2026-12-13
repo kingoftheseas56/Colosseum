@@ -23,7 +23,8 @@ Loader {
     property bool requested: false
     property bool retained: false
 
-    height: reserveForVisit || rows.length > 0 ? 192 : 0
+    // Reserve while the first snapshot is pending; an empty result collapses the rail.
+    height: rows.length > 0 || (reserveForVisit && snapshotPending) ? 192 : 0
     visible: height > 0
     asynchronous: true
     active: rows.length > 0 && (retained || (foreground && requested))

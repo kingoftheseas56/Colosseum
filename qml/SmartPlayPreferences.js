@@ -3,7 +3,8 @@
 // The existing transport/player.ini keys remain the only persisted owner.
 function read(store) {
     store.sync();
-    var quality = String(store.value("smartPlayQuality", "1080p"));
+    // Smart Pick starts off until the viewer turns it on (Hemanth 2026-12-13).
+    var quality = String(store.value("smartPlayQuality", "off"));
     return quality === "4k" || quality === "off" ? quality : "1080p";
 }
 

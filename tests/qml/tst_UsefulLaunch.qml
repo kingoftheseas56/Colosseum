@@ -454,7 +454,7 @@ Item {
             profile.homeContinueRows = data.refreshed
             profile.homeContinueSnapshotRevision = profile.revision
             board.forceLayout()
-            compare(board.hall.y, 356)
+            compare(board.hall.y, data.refreshed.length ? 356 : 132)   // an empty result collapses at once
             compare(board.rail.rows.length, data.refreshed.length)
 
             board.rail.foreground = false
@@ -494,7 +494,7 @@ Item {
             if (data.refreshed.length)
                 compare(board.rail.rows[0].id, "new-title")
             board.forceLayout()
-            compare(board.hall.y, 356)
+            compare(board.hall.y, data.refreshed.length ? 356 : 132)
         }
 
         function test_activeContinueChangesUpdateTheRail() {
