@@ -51,6 +51,8 @@ public:
     explicit StreamServer(QObject *parent = nullptr);
 #if !defined(Q_OS_ANDROID) && !defined(COLOSSEUM_ANDROID_NUVIO_BACKEND)
     StreamServer(quint16 servicePort, QObject *parent);
+    // Available only while delivering streamReady for this exact video.
+    Q_INVOKABLE QVariantList bundledSubtitles(const QString &videoUrl) const;
 #endif
     ~StreamServer() override;
 
@@ -155,6 +157,7 @@ private:
         QString infoHash;
         int fileIdx;
         bool fetch = false;   // true -> answer with fetchReady (download), not streamReady
+        quint64 playGeneration = 0;
     };
 
 
@@ -165,7 +168,7 @@ private:
     QString findRuntimeDir() const;       // first dir containing this platform's runtime + server.js
     void onStdout();                      // scrape the "EngineFS server started at …:<port>" line
     void flushPending();
-    void registerThenReady(const QString &infoHash, int fileIdx, bool fetch);  // POST /create, then emit URL
+    void registerThenReady(const Pending &pending);  // POST /create, then emit URL
     void recoverDeadServer(int failedPort); // retire the matching unreachable server and retry once
     void pollStats();                     // one stats.json GET; single-flight behind m_statsInflight
     void pushTunedSettings();             // raise the runtime's swarm caps, THEN flush pending streams
@@ -182,6 +185,8 @@ private:
     };
     QHash<QString, ScopedRequest> m_scoped;
     quint64 m_requestGeneration = 0;
+    QPair<QString, QVariantList> m_readySubtitles;
+    quint64 m_playGeneration = 0;
     quint16 m_servicePort = 11470;
 
     QProcess *m_proc = nullptr;

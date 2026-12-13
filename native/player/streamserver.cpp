@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -15,6 +16,8 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScopedValueRollback>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTimer>
@@ -71,6 +74,213 @@ QString prepareRuntimeScript(const QString &runtimeDir, const QString &cacheDir,
         || !patched.commit())
         return {};
     return patchedPath;
+}
+
+constexpr qsizetype maxManifestBytes = 4 * 1024 * 1024;
+constexpr qsizetype maxBundledSubtitles = 16;
+constexpr qint64 maxSubtitleBytes = 2 * 1024 * 1024;
+
+QJsonArray manifestFiles(const QByteArray &bytes, const QString &hash)
+{
+    if (bytes.size() > maxManifestBytes)
+        return {};
+    const auto document = QJsonDocument::fromJson(bytes);
+    const auto object = document.object();
+    const auto identity = object.value(QStringLiteral("infoHash"));
+    const auto files = object.value(QStringLiteral("files")).toArray();
+    if (!document.isObject() || files.size() > 20000
+        || (!identity.isUndefined()
+            && (!identity.isString() || (!identity.toString().isEmpty()
+                && identity.toString().compare(hash, Qt::CaseInsensitive) != 0))))
+        return {};
+    return files;
+}
+
+QString manifestPath(QString path)
+{
+    static const QRegularExpression drivePrefix(QStringLiteral("^[A-Za-z]:"));
+    path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (path.isEmpty() || path.size() > 2048 || QDir::isAbsolutePath(path)
+        || path.contains(QChar::Null) || path.split('/').contains(QStringLiteral(".."))
+        || drivePrefix.match(path).hasMatch())
+        return {};
+    return path;
+}
+
+bool isVideoSuffix(const QString &suffix)
+{
+    static const QSet<QString> suffixes = {
+        QStringLiteral("mkv"), QStringLiteral("mp4"), QStringLiteral("m4v"),
+        QStringLiteral("avi"), QStringLiteral("mov"), QStringLiteral("wmv"),
+        QStringLiteral("webm"), QStringLiteral("ts"), QStringLiteral("m2ts"),
+        QStringLiteral("mpg"), QStringLiteral("mpeg"), QStringLiteral("asf"),
+        QStringLiteral("flv"), QStringLiteral("ogv"), QStringLiteral("vob"),
+        QStringLiteral("3gp"), QStringLiteral("rm"), QStringLiteral("rmvb")
+    };
+    return suffixes.contains(suffix.toLower());
+}
+
+QString subtitleLanguage(QString label)
+{
+    static const QRegularExpression separators(QStringLiteral(R"([.\s_-]+)"));
+    static const QRegularExpression modifiers(
+        QStringLiteral(R"(\b(sdh|hi|hearing impaired|forced|cc)\b)"));
+    static const QRegularExpression regionName(
+        QStringLiteral(R"(^(canadian|latin american|brazilian|european|british|american|traditional|simplified) )"));
+    // Qt provides both ISO language codes and English language names.
+    static const auto languageNames = [] {
+        QHash<QString, QLocale::Language> names;
+        for (int i = QLocale::C + 1; i <= QLocale::LastLanguage; ++i) {
+            const auto language = static_cast<QLocale::Language>(i);
+            names.insert(QLocale::languageToString(language).toLower(), language);
+        }
+        return names;
+    }();
+
+    label = label.toLower();
+    label.replace(separators, QStringLiteral(" "));
+    // 'hi' alone may mean Hindi. In a label such as 'SDH.eng.HI' it is a modifier.
+    if (label.trimmed() != QStringLiteral("hi"))
+        label.remove(modifiers);
+    label = label.simplified();
+    label.remove(regionName);
+    auto language = languageNames.value(label, QLocale::AnyLanguage);
+    if (language == QLocale::AnyLanguage) {
+        constexpr auto codes = QLocale::ISO639Part1 | QLocale::ISO639Part2;
+        language = QLocale::codeToLanguage(label, codes);
+        const auto split = label.indexOf(' ');
+        if (language == QLocale::AnyLanguage && (split == 2 || split == 3)
+            && QLocale::codeToTerritory(QStringView(label).mid(split + 1)) != QLocale::AnyTerritory)
+            language = QLocale::codeToLanguage(QStringView(label).left(split), codes);
+    }
+    if (language == QLocale::C || language == QLocale::AnyLanguage)
+        return {};
+    return QLocale::languageToCode(language, QLocale::ISO639Part2B | QLocale::ISO639Part2T
+                                   | QLocale::ISO639Part1);
+}
+
+bool safeSidecarPath(const QString &path)
+{
+    static const QRegularExpression unsafeName(QStringLiteral(R"([<>:"|?*#%]|[\p{Cc}\p{Cf}])"));
+    if (path.isEmpty() || unsafeName.match(path).hasMatch())
+        return false;
+    for (const auto &part : path.split('/')) {
+        if (part.isEmpty() || part == QStringLiteral(".")
+            || part.endsWith(QLatin1Char('.')) || part != part.trimmed())
+            return false;
+    }
+    return true;
+}
+
+QVariantList findBundledSubtitles(const QByteArray &bytes, const QString &hash, int videoIndex)
+{
+    static const QRegularExpression hashPattern(QStringLiteral("^[0-9a-f]{40}$"));
+    static const QRegularExpression delimiters(QStringLiteral(R"([.\s_-]+)"));
+    static const QRegularExpression modifierOnly(
+        QStringLiteral(R"(^(?:(?:sdh|hi|forced|cc)(?:[.\s_-]+|$))+$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (!hashPattern.match(hash).hasMatch())
+        return {};
+    const auto files = manifestFiles(bytes, hash);
+    if (videoIndex < 0 || videoIndex >= files.size())
+        return {};
+
+    // The engine serves the position in files[], independent of any fields in a row.
+    QStringList paths;
+    paths.reserve(files.size());
+    QHash<QString, int> videoStems;
+    int videoCount = 0;
+    for (const auto &file : files) {
+        const auto row = file.toObject();
+        const auto path = manifestPath(row.value("path").toString(row.value("name").toString()));
+        if (path.isEmpty())
+            return {};
+        paths.append(path);
+        const QFileInfo entry(path);
+        if (isVideoSuffix(entry.suffix())) {
+            ++videoCount;
+            ++videoStems[entry.path().toCaseFolded() + '/' + entry.completeBaseName().toCaseFolded()];
+        }
+    }
+
+    const QFileInfo video(paths.at(videoIndex));
+    const auto videoName = video.completeBaseName();
+    const auto videoStem = videoName.toCaseFolded();
+    const auto videoDir = video.path().toCaseFolded();
+    if (!safeSidecarPath(paths.at(videoIndex)) || !isVideoSuffix(video.suffix()) || videoStem.isEmpty()
+        || files.at(videoIndex).toObject().value(QStringLiteral("length")).toInteger(-1) <= 0
+        || videoStems.value(videoDir + '/' + videoStem) != 1)
+        return {};
+    // QFileInfo reports "." as the parent of root-level torrent files.
+    const auto relativeDir = videoDir == QStringLiteral(".") ? QString() : videoDir + '/';
+    const auto subsDir = relativeDir + QStringLiteral("subs");
+    const auto subtitlesDir = relativeDir + QStringLiteral("subtitles");
+
+    QVariantList named;
+    QVariantList unnamed;
+    for (int index = 0; index < paths.size(); ++index) {
+        const auto &path = paths.at(index);
+        const QFileInfo subtitle(path);
+        if (subtitle.suffix().compare(QStringLiteral("srt"), Qt::CaseInsensitive) != 0
+            || !safeSidecarPath(path))
+            continue;
+        const auto length = files.at(index).toObject().value(QStringLiteral("length")).toInteger(-1);
+        if (length <= 0 || length > maxSubtitleBytes)
+            continue;
+        const auto folder = subtitle.path().toCaseFolded();
+        const bool videoSubtitleFolder = folder == subsDir + '/' + videoStem
+            || folder == subtitlesDir + '/' + videoStem;
+        const bool subtitleFolder = folder == subsDir || folder == subtitlesDir || videoSubtitleFolder;
+        if (folder != videoDir && !subtitleFolder)
+            continue;
+
+        const auto title = subtitle.completeBaseName();
+        const auto stem = title.toCaseFolded();
+        QString label;
+        if (stem.startsWith(videoStem) && stem.size() > videoStem.size()) {
+            // Use a delimiter at the boundary; "Episode1" cannot claim "Episode10.en".
+            const auto boundary = delimiters.match(title, videoName.size(),
+                                                   QRegularExpression::NormalMatch,
+                                                   QRegularExpression::AnchorAtOffsetMatchOption);
+            if (boundary.hasMatch())
+                label = title.mid(boundary.capturedEnd());
+        }
+        auto language = subtitleLanguage(label);
+        if (stem != videoStem && (label.isEmpty()
+                || (language.isEmpty() && !modifierOnly.match(label).hasMatch()))) {
+            if (!videoSubtitleFolder && videoCount != 1)
+                continue;
+            label = title;
+            language = subtitleLanguage(label);
+            if (language.isEmpty() && !modifierOnly.match(label).hasMatch())
+                continue;
+        }
+
+        // A more specific video stem owns the sidecar in a multi-video torrent.
+        if (videoCount > 1 && stem != videoStem) {
+            bool otherVideo = videoStems.contains(folder + '/' + stem)
+                || videoStems.contains(videoDir + '/' + stem);
+            if (!label.isEmpty() && !videoSubtitleFolder) {
+                auto boundaries = delimiters.globalMatch(stem, videoStem.size() + 1);
+                while (!otherVideo && boundaries.hasNext()) {
+                    const auto start = boundaries.next().capturedStart();
+                    otherVideo = videoStems.contains(videoDir + '/' + stem.left(start))
+                        || videoStems.contains(folder + '/' + stem.left(start));
+                }
+            }
+            if (otherVideo)
+                continue;
+        }
+
+        // Prefer an explicit label over an otherwise identical generic movie-stem
+        // file. The loader compares actual bytes to decide whether they duplicate.
+        auto &candidates = label.isEmpty() ? unnamed : named;
+        if (candidates.size() < maxBundledSubtitles)
+            candidates.append(QVariantMap{{"fileIdx", index},
+                {"title", label.isEmpty() ? title : label}, {"language", language}});
+    }
+    named.append(unnamed.mid(0, qMax<qsizetype>(0, maxBundledSubtitles - named.size())));
+    return named;
 }
 
 } // namespace
@@ -245,7 +455,7 @@ void StreamServer::startManifest(const QString &token, quint64 generation)
     auto bytes = std::make_shared<QByteArray>();
     connect(reply, &QNetworkReply::readyRead, this, [reply, bytes] {
         bytes->append(reply->readAll());
-        if (bytes->size() > 4 * 1024 * 1024) reply->abort();
+        if (bytes->size() > maxManifestBytes) reply->abort();
     });
     connect(reply, &QNetworkReply::finished, this, [this, token, generation, reply, bytes, hash, endpoint, requestPort] {
         auto current = m_scoped.find(token);
@@ -269,27 +479,18 @@ void StreamServer::startManifest(const QString &token, quint64 generation)
         if (networkError != QNetworkReply::NoError || reply->url() != endpoint
             || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200
             || reply->attribute(QNetworkRequest::RedirectionTargetAttribute).isValid()
-            || bytes->size() > 4 * 1024 * 1024) {
+            || bytes->size() > maxManifestBytes) {
             failRequest(token, generation, QStringLiteral("Torrent metadata is unavailable.")); return;
         }
-        QJsonParseError error;
-        const auto document = QJsonDocument::fromJson(*bytes, &error);
-        const auto object = document.object();
-        const auto identity = object.value(QStringLiteral("infoHash")).toString();
-        const auto files = object.value(QStringLiteral("files")).toArray();
-        if (error.error != QJsonParseError::NoError || !document.isObject()
-            || (!identity.isEmpty() && identity.toLower() != hash) || files.isEmpty() || files.size() > 20000) {
+        const auto files = manifestFiles(*bytes, hash);
+        if (files.isEmpty()) {
             failRequest(token, generation, QStringLiteral("Torrent file manifest is invalid.")); return;
         }
         QVariantList admitted;
         for (int index = 0; index < files.size(); ++index) {
             auto row = files[index].toObject().toVariantMap();
-            QString path = row.value(QStringLiteral("path"), row.value(QStringLiteral("name"))).toString();
-            path.replace(QLatin1Char('\\'), QLatin1Char('/'));
-            if (path.isEmpty() || path.size() > 2048 || QDir::isAbsolutePath(path)
-                || path.contains(QChar::Null) || path.split('/').contains(QStringLiteral(".."))
-                || QRegularExpression(QStringLiteral("^[A-Za-z]:")).match(path).hasMatch()
-                || row.value(QStringLiteral("length")).toLongLong() <= 0) {
+            const auto path = manifestPath(row.value(QStringLiteral("path"), row.value(QStringLiteral("name"))).toString());
+            if (path.isEmpty() || row.value(QStringLiteral("length")).toLongLong() <= 0) {
                 failRequest(token, generation, QStringLiteral("Torrent file manifest is invalid.")); return;
             }
             row.insert(QStringLiteral("fileIdx"), index);
@@ -492,17 +693,23 @@ QString StreamServer::streamUrl(const QString &infoHash, int fileIdx) const
         .arg(fileIdx);
 }
 
+QVariantList StreamServer::bundledSubtitles(const QString &videoUrl) const
+{
+    return videoUrl == m_readySubtitles.first ? m_readySubtitles.second : QVariantList{};
+}
+
 void StreamServer::play(const QString &infoHash, int fileIdx)
 {
     if (infoHash.isEmpty()) {
         Q_EMIT streamError(QStringLiteral("This source has no torrent hash to play."));
         return;
     }
+    const Pending pending{infoHash, fileIdx, false, ++m_playGeneration};
     if (m_port > 0) {
-        registerThenReady(infoHash, fileIdx, false);
+        registerThenReady(pending);
         return;
     }
-    m_pending.append({infoHash, fileIdx, false});
+    m_pending.append(pending);
     ensureStarted();
 }
 
@@ -513,7 +720,7 @@ void StreamServer::prefetch(const QString &infoHash, int fileIdx)
         return;
     }
     if (m_port > 0) {
-        registerThenReady(infoHash, fileIdx, true);
+        registerThenReady({infoHash, fileIdx, true});
         return;
     }
     m_pending.append({infoHash, fileIdx, true});
@@ -525,15 +732,17 @@ void StreamServer::flushPending()
     const auto pend = m_pending;
     m_pending.clear();
     for (const Pending &p : pend)
-        registerThenReady(p.infoHash, p.fileIdx, p.fetch);
+        registerThenReady(p);
     const auto requests = m_scoped;
     for (auto it = requests.cbegin(); it != requests.cend(); ++it)
         if (!it->started) startManifest(it.key(), it->generation);
 }
 
-void StreamServer::registerThenReady(const QString &infoHash, int fileIdx, bool fetch)
+void StreamServer::registerThenReady(const Pending &pending)
 {
-    const QString hash = infoHash.toLower();
+    if (!pending.fetch && pending.playGeneration != m_playGeneration)
+        return;
+    const QString hash = pending.infoHash.toLower();
     const int requestPort = m_port;
     // Register the torrent with the runtime (it constructs the magnet from the hash).
     // We emit the playable URL regardless of the create result — newer runtimes also
@@ -543,18 +752,37 @@ void StreamServer::registerThenReady(const QString &infoHash, int fileIdx, bool 
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
 
     QNetworkReply *reply = m_nam->post(req, QByteArray("{}"));
+    // Keep bounded metadata only for playback. Discard excess bytes without
+    // aborting registration; the normal ranged video request can still succeed.
+    const auto manifest = pending.fetch ? nullptr : std::make_shared<QByteArray>();
+    const auto readManifest = [reply, manifest] {
+        if (!manifest)
+            return;
+        const auto room = maxManifestBytes + 1 - manifest->size();
+        if (room > 0 && reply->bytesAvailable() > 0)
+            manifest->append(reply->read(room));
+        while (reply->bytesAvailable() > 0 && !reply->read(65536).isEmpty()) {}
+    };
+    if (manifest) {
+        reply->setReadBufferSize(65536);
+        connect(reply, &QNetworkReply::readyRead, this, readManifest);
+    }
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, hash, fileIdx, fetch, requestPort]() {
-        const auto err = reply->error();
+            [this, reply, pending, hash, requestPort, endpoint = req.url(), manifest, readManifest]() {
         reply->deleteLater();
+        if (!pending.fetch && pending.playGeneration != m_playGeneration)
+            return;
+        readManifest();
+        const auto err = reply->error();
+        const int fileIdx = pending.fileIdx;
         // A process handle is not a health signal: the runtime can stay alive after losing
         // its listener. Re-queue this request and retire either an owned or adopted server.
         if (err == QNetworkReply::ConnectionRefusedError) {
             if (m_port > 0 && m_port != requestPort) {
-                registerThenReady(hash, fileIdx, fetch);
+                registerThenReady(pending);
                 return;
             }
-            m_pending.append({hash, fileIdx, fetch});
+            m_pending.append(pending);
             if (m_port == requestPort)
                 recoverDeadServer(requestPort);
             else
@@ -569,10 +797,24 @@ void StreamServer::registerThenReady(const QString &infoHash, int fileIdx, bool 
         const QString url = streamUrl(hash, fileIdx);
         if (url.isEmpty())
             Q_EMIT streamError(QStringLiteral("Stream engine not ready."));
-        else if (fetch)
+        else if (pending.fetch)
             Q_EMIT fetchReady(url, hash, fileIdx);
-        else
+        else {
+            QVariantList subtitles;
+            if (manifest && err == QNetworkReply::NoError && m_port == requestPort
+                && reply->url() == endpoint
+                && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200
+                && !reply->attribute(QNetworkRequest::RedirectionTargetAttribute).isValid())
+                subtitles = findBundledSubtitles(*manifest, hash, fileIdx);
+            for (auto &subtitle : subtitles) {
+                auto row = subtitle.toMap();
+                row.insert(QStringLiteral("url"), streamUrl(hash, row.value(QStringLiteral("fileIdx")).toInt()));
+                subtitle = row;
+            }
+            const QScopedValueRollback<QPair<QString, QVariantList>> delivery(
+                m_readySubtitles, {url, std::move(subtitles)});
             Q_EMIT streamReady(url, hash, fileIdx);
+        }
     });
 }
 

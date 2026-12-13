@@ -1,6 +1,10 @@
 #include "player/streamserver.h"
 #include "player/StreamRuntimeIntegrity.h"
 #include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -34,6 +38,148 @@ private slots:
         const QByteArray oncePatched = patched;
         QVERIFY(StreamRuntimeIntegrity::apply(patched));
         QCOMPARE(patched, oncePatched);
+    }
+
+    void playbackSidecarsUseOnlyCurrentCreateManifest() {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        StreamServer stream(server.serverPort(), nullptr);
+        const QString hash(40, QLatin1Char('a'));
+        const QString otherHash(40, QLatin1Char('b'));
+        int creates = 0;
+        QPointer<QTcpSocket> heldRequest;
+        bool holdNext = false;
+        QByteArray body;
+        const auto respond = [](QTcpSocket *socket, const QByteArray &response) {
+            socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
+                          + QByteArray::number(response.size()) + "\r\n\r\n" + response);
+            socket->disconnectFromHost();
+        };
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (server.hasPendingConnections()) {
+                auto *socket = server.nextPendingConnection();
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                    socket->setProperty("request", socket->property("request").toByteArray() + socket->readAll());
+                    const auto request = socket->property("request").toByteArray();
+                    const auto headerEnd = request.indexOf("\r\n\r\n");
+                    if (headerEnd < 0)
+                        return;
+                    if (request.contains("/create")) {
+                        if (request.size() < headerEnd + 6)
+                            return;
+                        ++creates;
+                        if (holdNext) {
+                            holdNext = false;
+                            heldRequest = socket;
+                            return;
+                        }
+                        respond(socket, body);
+                    } else {
+                        respond(socket, "{}");
+                    }
+                });
+            }
+        });
+        QSignalSpy ready(&stream, &StreamServer::streamReady);
+        QSignalSpy fetch(&stream, &StreamServer::fetchReady);
+        QSignalSpy errors(&stream, &StreamServer::streamError);
+        QVariantList bundled;
+        connect(&stream, &StreamServer::streamReady, &stream, [&](const QString &url) {
+            bundled = stream.bundledSubtitles(url);
+            QVERIFY(stream.bundledSubtitles(url + '0').isEmpty());
+        });
+        const auto file = [](const QString &path, qint64 length = 12345) {
+            return QJsonObject{{"path", path}, {"length", length},
+                {"fileIdx", 9900}, {"url", "http://example.invalid/not-used"}};
+        };
+        const auto manifest = [](const QString &identity, const QJsonArray &files) {
+            return QJsonDocument(QJsonObject{{"infoHash", identity}, {"files", files}})
+                .toJson(QJsonDocument::Compact);
+        };
+        const auto indices = [](const QVariantList &rows) {
+            QList<int> result;
+            for (const auto &row : rows)
+                result.append(row.toMap().value("fileIdx").toInt());
+            return result;
+        };
+        const auto sample = manifest(hash, {
+            file("Film.2026.mp4"), file("Film.2026.srt"), file("poster.jpg"), file("readme.txt"),
+            file("Subs/Canadian.fre.srt"), file("Subs/English.srt"),
+            file("Subs/Latin American.spa.srt"), file("Subs/SDH.eng.HI.srt")
+        });
+        body = sample;
+        stream.play(hash, 0);
+        QTRY_COMPARE(ready.size(), 1);
+        QCOMPARE(creates, 1); // no extra metadata request
+        QCOMPARE(indices(bundled), QList<int>({4, 5, 6, 7, 1}));
+        QCOMPARE(bundled.at(1).toMap().value("title").toString(), QString("English"));
+        for (const auto &candidate : bundled) {
+            const auto row = candidate.toMap();
+            QCOMPARE(row.value("url").toString(), stream.streamUrl(hash, row.value("fileIdx").toInt()));
+        }
+        QVERIFY(!bundled.at(0).toMap().value("language").toString().isEmpty());
+        QVERIFY(!bundled.at(2).toMap().value("language").toString().isEmpty());
+        QCOMPARE(bundled.at(1).toMap().value("language"), bundled.at(3).toMap().value("language"));
+        QVERIFY(stream.bundledSubtitles(stream.streamUrl(hash, 0)).isEmpty());
+
+        stream.prefetch(hash, 0);
+        QTRY_COMPARE(fetch.size(), 1);
+        QCOMPARE(ready.size(), 1);
+        QVERIFY(stream.bundledSubtitles(stream.streamUrl(hash, 0)).isEmpty());
+
+        body = manifest(hash, {
+            file("Season/Episode1.mkv"), file("Season/Episode10.mp4"),
+            file("Season/Episode1.en.mp4"), file("Season/Episode1.srt"),
+            file("Season/Episode10.eng.srt"), file("Season/Episode1.en.forced.srt"),
+            file("Season/Subs/English.srt"), file("Season/Subs/Episode1.fre.srt"),
+            file("Season/Subs/Episode1.spa.srt", 2 * 1024 * 1024 + 1),
+            file("Unrelated/Season/Episode1.eng.srt"),
+            file("Season/Subs/Episode1.#eng.srt")
+        });
+        stream.play(hash, 0);
+        QTRY_COMPARE(ready.size(), 2);
+        QCOMPARE(indices(bundled), QList<int>({7, 3}));
+
+        body = manifest(hash, {file("Film.mp4"), file("English.srt"), file("Film.pt-BR.srt")});
+        stream.play(hash, 0);
+        QTRY_COMPARE(ready.size(), 3);
+        QCOMPARE(indices(bundled), QList<int>({1, 2}));
+        QVERIFY(!bundled.at(1).toMap().value("language").toString().isEmpty());
+
+        const QList<QByteArray> rejected{
+            manifest(otherHash, {file("Film.mp4"), file("Film.srt")}),
+            manifest(hash, {file("Film.mp4"), file("../Film.srt")}),
+            manifest(hash, {file("Film.mp4"), file("C:\\Film.srt")}),
+            QByteArrayLiteral("{\"files\":["),
+            QByteArrayLiteral("{}"),
+            QByteArray(),
+            QByteArray(4 * 1024 * 1024 + 1, 'x')
+        };
+        int expectedReady = 3;
+        for (const auto &invalid : rejected) {
+            body = invalid;
+            stream.play(hash, 0);
+            ++expectedReady;
+            QTRY_COMPARE(ready.size(), expectedReady);
+            QVERIFY(bundled.isEmpty());
+        }
+
+        // A retry of the exact same URL supersedes its earlier create reply.
+        holdNext = true;
+        body = sample;
+        stream.play(hash, 0);
+        QTRY_VERIFY(heldRequest);
+        body = "{}";
+        stream.play(hash, 0);
+        ++expectedReady;
+        QTRY_COMPARE(ready.size(), expectedReady);
+        QVERIFY(bundled.isEmpty());
+        respond(heldRequest, sample);
+        QTRY_VERIFY(!heldRequest);
+        QTest::qWait(20);
+        QCOMPARE(ready.size(), expectedReady);
+        QCOMPARE(errors.size(), 0);
     }
 
     void scopedManifestRetriesAfterListenerRecovery() {

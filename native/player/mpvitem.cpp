@@ -3,6 +3,7 @@
 
 #include <MpvController>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDebug>
 #include <QDesktopServices>
@@ -562,7 +563,53 @@ void MpvItem::loadSourceWithSubtitles(const QString &url, const QVariantMap &hea
     m_serverSubtitleHeaders = subtitles.isEmpty() ? QVariantMap{} : headers;
 }
 
-void MpvItem::clearServerSubtitles()
+void MpvItem::loadTorrentSource(const QString &url, const QVariantList &subtitles)
+{
+    static const QRegularExpression videoPath(QStringLiteral(R"(^/[0-9a-f]{40}/(?:0|[1-9]\d{0,4})$)"));
+    const QUrl video(url, QUrl::StrictMode);
+    QList<PlayerExternalSubtitle> tracks;
+    if (video.isValid() && video.scheme() == QStringLiteral("http")
+        && video.authority() == QStringLiteral("127.0.0.1:%1").arg(video.port())
+        && video.port() > 0 && !video.hasQuery() && !video.hasFragment()
+        && videoPath.match(video.path()).hasMatch()) {
+        const auto prefix = video.path().left(video.path().lastIndexOf('/') + 1);
+        QSet<int> admittedIndices;
+        for (const auto &entry : subtitles) {
+            const auto fields = entry.toMap();
+            const auto field = fields.value(QStringLiteral("fileIdx"));
+            bool validIndex = false;
+            const int index = field.toInt(&validIndex);
+            if (!validIndex || field.toDouble() != index || index < 0 || index >= 20000
+                || (field.typeId() != QMetaType::Int && field.typeId() != QMetaType::Double)
+                || admittedIndices.contains(index))
+                continue;
+
+            auto expected = video;
+            expected.setPath(prefix + QString::number(index));
+            const auto candidate = fields.value(QStringLiteral("url")).toString();
+            if (expected == video || candidate != expected.toString())
+                continue;
+            const auto title = fields.value(QStringLiteral("title")).toString();
+            const auto language = fields.value(QStringLiteral("language")).toString();
+            if (title.isEmpty() || title.size() > 2048 || language.size() > 3)
+                continue;
+            admittedIndices.insert(index);
+            tracks.append({expected, title, language, QStringLiteral("srt")});
+            if (tracks.size() == 16)
+                break;
+        }
+    }
+    loadSourceWithSubtitles(url, {}, tracks);
+    m_loadingBundledSubtitles = !tracks.isEmpty();
+}
+
+void MpvItem::cancelPendingTorrentSubtitles()
+{
+    if (m_loadingBundledSubtitles)
+        cancelServerSubtitleRequests();
+}
+
+void MpvItem::cancelServerSubtitleRequests()
 {
     for (auto *reply : std::exchange(m_serverSubtitleReplies, {})) {
         reply->disconnect(this);
@@ -570,7 +617,15 @@ void MpvItem::clearServerSubtitles()
         reply->deleteLater();
     }
     m_pendingServerSubtitles.clear();
+    for (const auto &unused : std::exchange(m_downloadedBundledSubtitles, {}))
+        QFile::remove(unused.path);
+}
+
+void MpvItem::clearServerSubtitles()
+{
+    cancelServerSubtitleRequests();
     m_downloadedServerSubtitles.clear();
+    m_loadingBundledSubtitles = false;
     m_serverSubtitleHeaders.clear();
     m_serverSubtitleDirectory.reset();
     m_serverSubtitleReady = false;
@@ -593,6 +648,7 @@ void MpvItem::loadServerSubtitles()
         m_serverSubtitleNetwork = new QNetworkAccessManager(this);
     constexpr qint64 maxBytes = 2 * 1024 * 1024;
     const auto generation = m_decodeGeneration;
+    const bool bundled = m_loadingBundledSubtitles;
     for (qsizetype i = 0; i < tracks.size(); ++i) {
         const auto &track = tracks.at(i);
         if ((track.url.scheme() != "http" && track.url.scheme() != "https")
@@ -603,7 +659,8 @@ void MpvItem::loadServerSubtitles()
             || !QRegularExpression("^[a-z0-9]{1,8}$").match(track.format).hasMatch())
             continue;
         QNetworkRequest request(track.url);
-        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, bundled
+            ? QNetworkRequest::ManualRedirectPolicy : QNetworkRequest::SameOriginRedirectPolicy);
         request.setMaximumRedirectsAllowed(3);
         request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
         request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
@@ -622,22 +679,49 @@ void MpvItem::loadServerSubtitles()
                 reply->abort();
         });
         const auto path = m_serverSubtitleDirectory->filePath(QString::number(i) + '.' + track.format);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, generation, track, path] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, generation, track, path, bundled, i] {
             m_serverSubtitleReplies.removeOne(reply);
             reply->deleteLater();
-            if (generation != m_decodeGeneration || reply->error() != QNetworkReply::NoError
-                || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200
-                || reply->bytesAvailable() <= 0 || reply->bytesAvailable() > maxBytes)
+            if (generation != m_decodeGeneration)
                 return;
-            const auto bytes = reply->readAll();
-            QFile file(path);
-            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.flush())
-                return;
-            file.close();
-            m_downloadedServerSubtitles.insert(path, track);
-            if (m_serverSubtitleReady)
-                addSubtitle(QUrl::fromLocalFile(path).toString(), track.title, track.language, false);
+            if (reply->error() == QNetworkReply::NoError
+                && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200
+                && reply->bytesAvailable() > 0 && reply->bytesAvailable() <= maxBytes) {
+                const auto bytes = reply->readAll();
+                QFile file(path);
+                if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.flush()) {
+                    file.close();
+                    if (bundled) {
+                        m_downloadedBundledSubtitles.insert(i,
+                            {path, QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), track});
+                    } else {
+                        m_downloadedServerSubtitles.insert(path, track);
+                        if (m_serverSubtitleReady)
+                            addSubtitle(QUrl::fromLocalFile(path).toString(), track.title, track.language, false);
+                    }
+                }
+            }
+            if (bundled && m_serverSubtitleReplies.isEmpty())
+                publishBundledSubtitles();
         });
+    }
+}
+
+void MpvItem::publishBundledSubtitles()
+{
+    // Request completion order is arbitrary. Candidate order prefers labeled
+    // files, so an unnamed copy cannot replace the same bytes labeled English.
+    QSet<QByteArray> seen;
+    for (const auto &subtitle : std::exchange(m_downloadedBundledSubtitles, {})) {
+        if (seen.contains(subtitle.digest)) {
+            QFile::remove(subtitle.path);
+            continue;
+        }
+        seen.insert(subtitle.digest);
+        m_downloadedServerSubtitles.insert(subtitle.path, subtitle.track);
+        if (m_serverSubtitleReady)
+            addSubtitle(QUrl::fromLocalFile(subtitle.path).toString(),
+                        subtitle.track.title, subtitle.track.language, false);
     }
 }
 

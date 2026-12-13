@@ -163,6 +163,8 @@ public:
     // Backend-neutral PlayerItem contract used by shared QML. Android supplies the
     // same surface without inheriting MpvQt.
     Q_INVOKABLE void loadSource(const QString &url);
+    Q_INVOKABLE void loadTorrentSource(const QString &url, const QVariantList &subtitles);
+    Q_INVOKABLE void cancelPendingTorrentSubtitles();
     Q_INVOKABLE void loadSource(const QString &url, const QVariantMap &headers) override;
     void loadSourceWithSubtitles(const QString &url, const QVariantMap &headers,
                                  const QList<PlayerExternalSubtitle> &subtitles) override;
@@ -257,12 +259,21 @@ private:
     // Shared body of loadFile / loadFileWithHeaders: update currentUrl, emit, issue `loadfile`.
     void issueLoadFile(const QString &file);
     void loadServerSubtitles();
+    void publishBundledSubtitles();
     void clearServerSubtitles();
+    void cancelServerSubtitleRequests();
     QNetworkAccessManager *m_serverSubtitleNetwork = nullptr;
     QList<QNetworkReply *> m_serverSubtitleReplies;
     QList<PlayerExternalSubtitle> m_pendingServerSubtitles;
     QMap<QString, PlayerExternalSubtitle> m_downloadedServerSubtitles;
     QVariantMap m_serverSubtitleHeaders;
+    struct DownloadedBundledSubtitle {
+        QString path;
+        QByteArray digest;
+        PlayerExternalSubtitle track;
+    };
+    QMap<qsizetype, DownloadedBundledSubtitle> m_downloadedBundledSubtitles;
+    bool m_loadingBundledSubtitles = false;
     std::unique_ptr<QTemporaryDir> m_serverSubtitleDirectory;
     bool m_serverSubtitleReady = false;
     void onPropertyChanged(const QString &property, const QVariant &value);

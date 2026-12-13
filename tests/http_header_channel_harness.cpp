@@ -25,6 +25,8 @@
 #include <QHostAddress>
 #include <QList>
 #include <QMap>
+#include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -33,6 +35,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 
 namespace {
 
@@ -66,6 +69,16 @@ public:
     quint16 port() const { return m_server.serverPort(); }
     QByteArray video;
     QByteArray redirectTo;
+    QHash<QString, QByteArray> bodies;
+    QSet<QString> deferredPaths;
+    QHash<QString, QPointer<QTcpSocket>> deferredSockets;
+
+    void finishDeferred(const QString &path)
+    {
+        const auto socket = deferredSockets.take(path);
+        if (socket)
+            respond(socket, QByteArrayLiteral("200 OK"), bodies.value(path));
+    }
 
 Q_SIGNALS:
     void requestCaptured(const QString &path);
@@ -109,19 +122,30 @@ private Q_SLOTS:
         }
         g_requests.append(req);
 
-        QByteArray body = "notmedia";
+        if (deferredPaths.contains(req.path)) {
+            deferredSockets.insert(req.path, sock);
+            Q_EMIT requestCaptured(req.path);
+            return;
+        }
+
+        QByteArray body = bodies.value(req.path, QByteArrayLiteral("notmedia"));
         if (req.path == "/movie.mp4")
             body = video;
         else if (req.path == "/subtitle.srt" || req.path == "/leaked.srt")
             body = "1\n00:00:00,000 --> 00:00:00,950\nFixture subtitle\n";
         const QByteArray status = req.path == "/redirect.srt"
             ? QByteArray("302 Found\r\nLocation: ") + redirectTo : QByteArray("200 OK");
+        respond(sock, status, body);
+        Q_EMIT requestCaptured(req.path);
+    }
+
+    static void respond(QTcpSocket *sock, const QByteArray &status, const QByteArray &body)
+    {
         const QByteArray resp = "HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(body.size())
             + "\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n" + body;
         sock->write(resp);
         sock->flush();
         sock->disconnectFromHost();
-        Q_EMIT requestCaptured(req.path);
     }
 
 private:
@@ -296,6 +320,109 @@ int main(int argc, char **argv)
         fail(QStringLiteral("playback did not replace the server source"));
     if (!firstFor("/subtitle-reset.bin", r) || r.headers.contains("x-plex-token"))
         fail(QStringLiteral("server playback credentials reached the next source"));
+    const QString torrentPath = '/' + QString(40, QLatin1Char('a')) + '/';
+    const auto videoRoute = torrentPath + '0';
+    const auto route = [&](int index) { return torrentPath + QString::number(index); };
+    const auto candidate = [&](int index, const QString &title, const QString &lang) {
+        return QVariantMap{{"fileIdx", index}, {"url", base + route(index)},
+                           {"title", title}, {"language", lang}};
+    };
+    const auto subtitleBytes = [](char letter) {
+        return QByteArrayLiteral("1\n00:00:00,000 --> 00:00:00,950\nFixture subtitle ")
+            + letter + '\n';
+    };
+    server.bodies.insert(videoRoute, server.video);
+    for (int i : {1, 4, 5, 6, 7, 9, 10, 11})
+        server.bodies.insert(route(i), subtitleBytes(i == 1 ? '5' : static_cast<char>('0' + i)));
+    server.deferredPaths.insert(route(5)); // the unlabelled copy completes first
+
+    auto outside = candidate(8, "Invalid path", "eng");
+    outside["url"] = base + "/leaked-torrent.srt";
+    item.loadTorrentSource(base + videoRoute, {
+        candidate(4, "Canadian.fre", "fre"),
+        candidate(5, "English", "eng"),
+        candidate(6, "Latin American.spa", "spa"),
+        candidate(7, "SDH.eng.HI", "eng"),
+        candidate(1, "Film.2026", ""),
+        outside
+    });
+    if (!waitForRequest(&server, route(5), 8000) || !waitForRequest(&server, route(1), 8000))
+        fail(QStringLiteral("torrent sidecars were not requested from the loopback service"));
+    const auto waitFor = [&](const std::function<bool()> &condition, const QString &message) {
+        if (!condition()) {
+            QEventLoop wait;
+            QTimer timer;
+            QTimer deadline;
+            deadline.setSingleShot(true);
+            QObject::connect(&timer, &QTimer::timeout, &wait, [&] {
+                if (condition())
+                    wait.quit();
+            });
+            QObject::connect(&deadline, &QTimer::timeout, &wait, &QEventLoop::quit);
+            timer.start(10);
+            deadline.start(8000);
+            wait.exec();
+        }
+        if (!condition())
+            fail(message);
+    };
+    const auto subtitleTitles = [&] {
+        QSet<QString> titles;
+        for (const auto &track : item.subtitleTracks())
+            titles.insert(track.toMap().value("title").toString());
+        return titles;
+    };
+    const auto selectedTitle = [&] {
+        for (const auto &track : item.subtitleTracks())
+            if (track.toMap().value("selected").toBool())
+                return track.toMap().value("title").toString();
+        return QString();
+    };
+    item.addSubtitle(base + "/subtitle.srt", "Manual fixture", "eng", true);
+    waitFor([&] { return selectedTitle() == "Manual fixture"; },
+            QStringLiteral("could not select the manual subtitle before bundled subtitles arrived"));
+    item.setSubtitleTrack("");
+    waitFor([&] { return selectedTitle().isEmpty(); },
+            QStringLiteral("the player could not set explicit Off during subtitle requests"));
+    server.finishDeferred(route(5));
+
+    const QSet<QString> expected{"Canadian.fre", "English", "Latin American.spa", "SDH.eng.HI", "Manual fixture"};
+    waitFor([&] { return subtitleTitles() == expected; },
+            QStringLiteral("the same-torrent sidecars must yield four unique tracks alongside the manual one"));
+    if (!selectedTitle().isEmpty())
+        fail(QStringLiteral("bundled sidecars changed explicit Off"));
+    if (firstFor("/leaked-torrent.srt", r))
+        fail(QStringLiteral("bundled sidecars fetched an unrelated URL"));
+    for (const auto &track : item.subtitleTracks()) {
+        const auto row = track.toMap();
+        if (row.value("title") == "Canadian.fre") {
+            const auto id = row.value("id").toString();
+            item.setSubtitleTrack(id);
+            waitFor([&] { return item.subtitleTrack() == id; },
+                    QStringLiteral("the player could not select the bundled Canadian track"));
+            break;
+        }
+    }
+
+    server.deferredPaths.insert(route(9));
+    item.loadTorrentSource(base + videoRoute, {candidate(9, "Old attempt", "eng")});
+    if (!waitForRequest(&server, route(9), 8000))
+        fail(QStringLiteral("the first retry's subtitle request never started"));
+    item.cancelPendingTorrentSubtitles();
+    item.loadTorrentSource(base + videoRoute, {candidate(10, "New attempt", "eng")});
+    server.finishDeferred(route(9));
+    waitFor([&] { return subtitleTitles() == QSet<QString>{"New attempt"}; },
+            QStringLiteral("a same-URL retry admitted an older subtitle request"));
+
+    server.deferredPaths.insert(route(11));
+    item.loadTorrentSource(base + videoRoute, {candidate(11, "Stopped attempt", "eng")});
+    if (!waitForRequest(&server, route(11), 8000))
+        fail(QStringLiteral("the stopped attempt's subtitle request never started"));
+    item.stopPlayback();
+    server.finishDeferred(route(11));
+    waitFor([&] { return item.subtitleTracks().isEmpty(); },
+            QStringLiteral("stopping playback did not retire the torrent subtitles"));
+
     std::printf("HTTP_HEADER_CHANNEL_OK\n");
     return 0;
 }

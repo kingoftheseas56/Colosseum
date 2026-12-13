@@ -1847,6 +1847,8 @@ Item {
         root.closeMenus()
         root.wakeChrome()
         root.forceActiveFocus()
+        if (Qt.platform.os !== "android" && typeof mpv.cancelPendingTorrentSubtitles === "function")
+            mpv.cancelPendingTorrentSubtitles()
         // Direct-url streams (debrid / HTTP hosts / live-tv extensions) skip the
         // torrent engine — mpv plays the url natively. They arrive either as an
         // explicit url field or under the "url:" infoHash routing prefix (the
@@ -2048,6 +2050,8 @@ Item {
         root.resetRecoveryWatch()
         streamWatchdog.restart()
         root.wakeChrome()
+        if (Qt.platform.os !== "android" && typeof mpv.cancelPendingTorrentSubtitles === "function")
+            mpv.cancelPendingTorrentSubtitles()
         if (c.homeServer || String(c.infoHash || "").indexOf("home-server:") === 0) {
             root.loadHomeServerCandidate(c, root.homePlaybackTranscoded || root.homeTranscodeTried)
             return
@@ -4920,6 +4924,15 @@ Item {
             if (Qt.platform.os === "android" && (!root.streamDemandActive
                     || String(infoHash || "") !== root.streamRouteHash
                     || Number(fileIdx || 0) !== root.streamRouteFileIdx)) return
+            var bundledPlayback = Qt.platform.os !== "android"
+                    && typeof Stream.bundledSubtitles === "function"
+                    && typeof mpv.loadTorrentSource === "function"
+            if (bundledPlayback) {
+                var candidate = root.streamCandidates[root.currentStreamIndex]
+                if (!root.starting || !candidate
+                        || String(candidate.infoHash || "").toLowerCase() !== String(infoHash).toLowerCase()
+                        || Number(candidate.fileIdx || 0) !== fileIdx) return
+            }
             if (root.streamRouteRestorePending && !root.streamRestoreContextCurrent()) return
             var restoringRetiredRoute = root.streamRouteRestorePending
                     && String(infoHash || "") === root.streamRouteHash
@@ -4941,7 +4954,10 @@ Item {
             root.streamStatsSpeedBps = 0
             root.streamStatsDownloaded = 0
             Stream.watchStats(infoHash, fileIdx)
-            mpv.loadSource(url)
+            if (bundledPlayback)
+                mpv.loadTorrentSource(url, Stream.bundledSubtitles(url))
+            else
+                mpv.loadSource(url)
             if (restoringRetiredRoute && (root.streamRouteRestoreIntent === "paused"
                     || !root.visible || root.windowMinimized))
                 mpv.pause = true
