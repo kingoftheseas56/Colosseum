@@ -22,6 +22,7 @@ Item {
     readonly property bool autoNotes: pageData.autoNotes
     readonly property bool videoShown: pageData.videoShown || directVideoLoading
     readonly property bool videoLoading: directVideoLoading || (pageData.videoBusy === true && !pageData.videoShown)
+    readonly property bool portraitVideo: narrowPortrait && videoShown
     property alias videoSurface: videoFrame
     readonly property bool compactLandscape: titleBarHeight > 0 && width > height && height <= 480
     readonly property bool stackedReaders: width < 720 && !compactLandscape
@@ -89,7 +90,13 @@ Item {
         : stackedReaders ? artworkTop
         : headerBottom + Math.max(0, (stageHeight - cardHeight
             - (artworkBesideMetadata ? 0 : metadataGap + songMetadata.implicitHeight)) / 2)
-    readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - titleBarHeight, width * 9 / 16))
+    // Match the shared TitlePageBar even when immersive video hides it.
+    readonly property real portraitHeaderHeight: 76
+    readonly property real videoTopLimit: portraitVideo
+        ? Math.max(titleBarHeight, (portraitHeaderHeight + backAction.height) / 2)
+        : titleBarHeight
+    readonly property real videoFrameHeight: Math.max(0, Math.min(viewportHeight - videoTopLimit, width * 9 / 16))
+    readonly property real centeredVideoTop: titleBarHeight + (viewportHeight - titleBarHeight - videoFrameHeight) / 2
     readonly property real readingTop: portraitStage ? portraitToolsTop + 52
         : stackedReaders ? room.y + room.height + 46
         : artworkTop + readerToolsTop + 42
@@ -160,8 +167,8 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 140 } }
         id: backAction
         objectName: root.titleBarHeight === 0 ? "vinylSongBack" : ""
-        x: root.videoShown ? 12 : theme.margin
-        y: root.videoShown ? root.titleBarHeight + (root.viewportHeight - root.titleBarHeight - root.videoFrameHeight) / 2 + 12 : 4
+        x: root.videoShown && !root.portraitVideo ? 12 : theme.margin
+        y: root.portraitVideo ? (root.portraitHeaderHeight - height) / 2 : root.videoShown ? root.centeredVideoTop + 12 : 4
         z: root.videoShown ? 20 : 0
         label: root.backLabel
         width: Math.max(92, implicitWidth)
@@ -172,7 +179,7 @@ Item {
         Rectangle {
             objectName: "vinylSongBackScrim"
             anchors.fill: parent
-            visible: root.videoShown
+            visible: root.videoShown && !root.portraitVideo
             z: -1
             radius: 10
             color: "#b3000000"
@@ -236,13 +243,13 @@ Item {
     Item {
         id: room
         width: parent.width
-        visible: !(root.videoFullscreen && root.videoShown)
+        visible: !(root.videoFullscreen && root.videoShown && !root.portraitVideo)
         height: root.videoShown ? root.videoFrameHeight
             : root.portraitStage ? root.viewportHeight
             : root.stackedReaders ? poster.y + poster.height + root.metadataGap + songMetadata.height + 8
             : root.viewportHeight
-        y: root.videoShown ? root.titleBarHeight + (root.viewportHeight - root.titleBarHeight - height) / 2
-            : 0
+        y: root.portraitVideo ? Math.max(root.videoTopLimit, root.centeredVideoTop)
+            : root.videoShown ? root.centeredVideoTop : 0
         Item {
             id: poster
             objectName: "vinylSongPoster"
@@ -464,7 +471,8 @@ Item {
     }
     states: State {
         name: "videoFullscreen"
-        when: root.videoFullscreen && root.videoShown
+        // The runtime enters this mode on phones too, but portrait keeps its fitted picture.
+        when: root.videoFullscreen && root.videoShown && !root.portraitVideo
         ParentChange {
             target: videoFrame
             parent: root

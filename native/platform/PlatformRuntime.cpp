@@ -25,8 +25,16 @@
 namespace Colosseum::Platform {
 struct AndroidRedrawState {
     QMutex mutex;
-    AndroidSurfaceRedrawGate gate;
+    AndroidSurfaceRedrawGate androidGate;
+    AndroidSurfaceRedrawGate rotationGate;
     QSize framePixels;
+
+    // Even tokens (including cancel 0) serve Android's drawingFinished callback.
+    // Odd tokens (including cancel -1) serve the activity's rotation sheet.
+    static bool isRotationToken(qint64 token) { return token % 2 != 0; }
+    AndroidSurfaceRedrawGate &gateFor(qint64 token) {
+        return isRotationToken(token) ? rotationGate : androidGate;
+    }
 };
 }
 
@@ -325,22 +333,34 @@ void Runtime::attachWindow(QWindow *window) {
             state->framePixels = QSize(qRound(quick->width() * dpr), qRound(quick->height() * dpr));
         }, Qt::DirectConnection);
         connect(quick, &QQuickWindow::frameSwapped, this, [this, state] {
-            AndroidSurfaceRedrawGate::Result result;
+            AndroidSurfaceRedrawGate::Result androidResult, rotationResult;
             {
                 QMutexLocker lock(&state->mutex);
-                result = state->gate.presented(state->framePixels.width(), state->framePixels.height());
+                const auto width = state->framePixels.width();
+                const auto height = state->framePixels.height();
+                androidResult = state->androidGate.presented(width, height);
+                rotationResult = state->rotationGate.presented(width, height);
             }
-            if (result.action == AndroidSurfaceRedrawGate::Action::None) return;
-            QMetaObject::invokeMethod(this, [this, state, result] {
+            if (androidResult.action == AndroidSurfaceRedrawGate::Action::None
+                && rotationResult.action == AndroidSurfaceRedrawGate::Action::None) return;
+            QMetaObject::invokeMethod(this, [this, state, androidResult, rotationResult] {
                 if (state != m_androidRedraw) return;
-                {
-                    QMutexLocker lock(&state->mutex);
-                    if (!state->gate.isCurrent(result.token)) return;
+                bool requestFrame = false;
+                const AndroidSurfaceRedrawGate::Result results[] = {androidResult, rotationResult};
+                for (const auto &result : results) {
+                    if (result.action == AndroidSurfaceRedrawGate::Action::None) continue;
+                    {
+                        QMutexLocker lock(&state->mutex);
+                        if (!state->gateFor(result.token).isCurrent(result.token)) continue;
+                    }
+                    if (result.action == AndroidSurfaceRedrawGate::Action::Complete)
+                        acknowledgeSurfaceRedraw(result.token);
+                    else
+                        requestFrame = true;
                 }
-                if (result.action == AndroidSurfaceRedrawGate::Action::Complete)
-                    acknowledgeSurfaceRedraw(result.token);
-                else if (auto *quick = qobject_cast<QQuickWindow *>(m_window.data()))
-                    quick->update();
+                if (requestFrame) {
+                    if (auto *quick = qobject_cast<QQuickWindow *>(m_window.data())) quick->update();
+                }
             }, Qt::QueuedConnection);
         }, Qt::DirectConnection);
     }
@@ -350,12 +370,14 @@ void Runtime::attachWindow(QWindow *window) {
 void Runtime::requestSurfaceRedraw(qint64 token, int width, int height) {
 #if defined(Q_OS_ANDROID)
     if (!m_androidRedraw) {
-        if (token > 0) acknowledgeSurfaceRedraw(token);
+        // Release Android's draw if there is no Quick window, but don't pretend
+        // a rotation frame was presented. The sheet has its own safety timeout.
+        if (token > 0 && !AndroidRedrawState::isRotationToken(token)) acknowledgeSurfaceRedraw(token);
         return;
     }
     {
         QMutexLocker lock(&m_androidRedraw->mutex);
-        m_androidRedraw->gate.begin(token, width, height);
+        m_androidRedraw->gateFor(token).begin(token, width, height);
     }
     if (token > 0) {
         if (auto *quick = qobject_cast<QQuickWindow *>(m_window.data())) quick->update();

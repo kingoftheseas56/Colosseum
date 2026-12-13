@@ -40,6 +40,14 @@ TestCase {
                 contentBottomInset: host.fullscreenVideo ? 0 : host.bottomMargin
                     + (host.portraitSongStage ? 0 : hud.songHeight + (host.compactLandscape ? 8 : 14))
                 videoFullscreen: host.fullscreenVideo
+                App.TitlePageBar {
+                    width: song.width
+                    height: song.titleBarHeight
+                    visible: !host.fullscreenVideo
+                    z: 40
+                    backLabel: "Album"
+                    backObjectName: visible ? "vinylSongBack" : ""
+                }
             }
             Vinyl.VinylPlayerBar {
                 id: hud
@@ -148,6 +156,38 @@ TestCase {
         compare(hud.width, page.width - 2 * page.sideInset);
         host.width += 4;
         tryCompare(hud, "width", page.width - 2 * page.sideInset);
+    }
+
+    function test_videoBackUsesSongHeader_data() {
+        return [{ tag: "412x915", width: 412, height: 915 },
+                { tag: "320x568", width: 320, height: 568 }];
+    }
+
+    function test_videoBackUsesSongHeader(data) {
+        const host = openPreview({ width: data.width, height: data.height });
+        const page = findChild(host, "vinylSongPage");
+        const albumBack = findChild(page, "vinylSongBack");
+        verify(albumBack.visible);
+        // Match the chevron/label centerline, not the video Back's larger hit area.
+        const normalPosition = albumBack.mapToItem(page, 0, albumBack.height / 2);
+        mouseClick(findChild(host, "vinylBarVideo"));
+        tryCompare(page, "videoShown", true);
+        // The live runtime enters its immersive video state even on a portrait phone.
+        host.fullscreenVideo = true;
+        const videoBack = findChild(page, "vinylSongBack");
+        const frame = page.videoSurface;
+        verify(videoBack.visible && frame.visible);
+        const backBottom = videoBack.mapToItem(page, 0, videoBack.height).y;
+        verify(backBottom <= frame.mapToItem(page, 0, 0).y,
+            "Back must be entirely above the video frame");
+        compare(videoBack.mapToItem(page, 0, videoBack.height / 2), normalPosition);
+        compare(videoBack.variant, albumBack.variant);
+        verify(!findChild(videoBack, "vinylSongBackScrim").visible);
+        fuzzyCompare(frame.width / frame.height, 16 / 9, 0.001);
+        let backRequests = 0;
+        page.backRequested.connect(() => backRequests++);
+        mouseClick(videoBack);
+        compare(backRequests, 1);
     }
 
     function test_nonPortraitGeometry_data() {

@@ -287,6 +287,15 @@ Item {
         Behavior on color { ColorAnimation { duration: 140 } }
         Behavior on border.color { ColorAnimation { duration: 140 } }
 
+        // Keep presses and scrolling on the dock, even in the gaps between controls.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            preventStealing: true
+            onWheel: wheel => { wheel.accepted = true }
+        }
+
         // any engagement with the bar holds the auto-pullback clock
         HoverHandler {
             id: dockHover

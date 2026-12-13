@@ -121,6 +121,14 @@ Item {
         tint: 0.10
         scrim: root.trailerControls ? 0.78 : 0.08
     }
+    // The whole glass card (including padding) owns input; controls above get first pick.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        preventStealing: true
+        onWheel: wheel => { wheel.accepted = true }
+    }
     function focusPlayback() {
         if (play.enabled) play.forceActiveFocus(Qt.TabFocusReason);
     }
