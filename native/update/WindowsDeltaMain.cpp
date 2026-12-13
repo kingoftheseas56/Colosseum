@@ -287,7 +287,7 @@ public:
         return safePath(process.program()) && process.startDetached();
     }
 
-    bool preserveFull()
+    int preserveFull()
     {
         const auto fullStage = QDir(m_parent).filePath(QStringLiteral("Colosseum.__update-new"));
         const auto installed = tree(m_live);
@@ -297,13 +297,17 @@ public:
             QDir(m_live).filePath(inventoryPath), kWindowsInventoryLimit));
         const auto target = parseWindowsInventory(readWindowsUpdateFile(
             QDir(fullStage).filePath(inventoryPath), kWindowsInventoryLimit));
-        if (!installed || !staged || !base || !target)
-            return false;
+        if (!installed || !staged || !target)
+            return 1;
         for (auto it = target->files.cbegin(); it != target->files.cend(); ++it) {
             if (staged->files.value(it.key()) != it->path || !matches(QDir(fullStage).filePath(it->path), *it))
-                return false;
+                return 1;
         }
-        return preserveUnmanaged(m_live, fullStage, *installed, *base);
+        // The full payload is complete, but there is no reliable ownership
+        // map for the previous tree. Keep that entire tree after the repair.
+        if (!base)
+            return 3;
+        return preserveUnmanaged(m_live, fullStage, *installed, *base) ? 0 : 1;
     }
 
     int apply(const QStringList& args)
@@ -490,7 +494,7 @@ int main(int argc, char** argv)
     if (args.size() == 1)
         return install.launch() ? 0 : 1;
     if (args.size() == 2 && args.at(1) == QLatin1String("--preserve-full"))
-        return install.preserveFull() ? 0 : 1;
+        return install.preserveFull();
     if (args.size() == 8 && args.at(1) == QLatin1String("--apply"))
         return install.apply(args);
     return 1;

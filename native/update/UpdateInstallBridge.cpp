@@ -13,6 +13,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUuid>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -438,8 +439,18 @@ void UpdateInstallBridge::acknowledgeHealthyBoot(const QStringList& arguments)
     }
 
     if (result == QLatin1String("success")) {
-        if (!backup.isEmpty() && !removeExactSibling(backup, QStringLiteral("Colosseum.__update-old")))
+        if (arguments.contains(QStringLiteral("--update-retain-backup=1"))) {
+            const auto expected = exactSibling(QStringLiteral("Colosseum.__update-old"));
+            const auto saved = exactSibling(QStringLiteral("Colosseum.__full-recovery-")
+                                            + QUuid::createUuid().toString(QUuid::Id128));
+            if (!installedBuildEligible() || !samePath(backup, expected) || !QFileInfo(expected).isDir()
+                || !safeExistingPath(expected) || !QDir().rename(expected, saved))
+                qWarning("[update] could not move the previous install from %s", qUtf8Printable(expected));
+            else
+                qInfo("[update] previous install retained at %s", qUtf8Printable(saved));
+        } else if (!backup.isEmpty() && !removeExactSibling(backup, QStringLiteral("Colosseum.__update-old"))) {
             qWarning("[update] refused unsafe backup cleanup: %s", qUtf8Printable(backup));
+        }
     } else if (result == QLatin1String("rollback")) {
         if (!target.isEmpty() && !removeExactSibling(target, QStringLiteral("Colosseum.__update-new")))
             qWarning("[update] refused unsafe rollback cleanup: %s", qUtf8Printable(target));

@@ -90,6 +90,8 @@ Var UpdateLogHandle
 Var UpdateLaunchHandle
 Var UpdateLauncher
 Var UpdateLauncherDir
+Var UpdateRetainPrevious
+Var UpdateKnownOwner
 
 Function .onInit
   StrCpy $UpdateMode "0"
@@ -214,6 +216,8 @@ Function UpdateFinish
   IfFileExists "$UpdateNew\native\build-msvc\colosseum.exe" 0 update_extract_failed
   Push "VALIDATED $UpdateNew\native\build-msvc\colosseum.exe"
   Call UpdateLogLine
+  StrCpy $UpdateRetainPrevious "0"
+  StrCpy $UpdateKnownOwner "0"
 
 !ifdef DELTA_HELPER_STAGE
   ${If} $INSTDIR == "${COLOSSEUM_INSTALL_ROOT}"
@@ -224,21 +228,25 @@ Function UpdateFinish
       Call UpdateAbort
     ${EndIf}
     ${If} ${FileExists} "$INSTDIR\windows-install-inventory.json"
-      Push "$UpdateLauncherDir"
-      Call UpdateCheckPath
-      Push "$UpdateLauncherDir\colosseum-update.exe"
-      Call UpdateCheckPath
-      nsExec::ExecToStack '"$UpdateLauncherDir\colosseum-update.exe" --preserve-full'
-      Pop $0
-      Pop $1
-      ${If} $0 != 0
-        StrCpy $UpdateError "unmanaged_preservation_failed"
-        Call UpdateAbort
-      ${EndIf}
+    ${OrIf} ${FileExists} "$UpdateLauncherDir\colosseum-update.exe"
+      StrCpy $UpdateKnownOwner "1"
     ${EndIf}
   ${EndIf}
 !endif
   Call InstallUpdateLauncher
+!ifdef DELTA_HELPER_STAGE
+  ${If} $UpdateKnownOwner == "1"
+    nsExec::ExecToStack '"$UpdateLauncherDir\colosseum-update.exe" --preserve-full'
+    Pop $0
+    Pop $1
+    ${If} $0 == 3
+      StrCpy $UpdateRetainPrevious "1"
+    ${ElseIf} $0 != 0
+      StrCpy $UpdateError "unmanaged_preservation_failed"
+      Call UpdateAbort
+    ${EndIf}
+  ${EndIf}
+!endif
 
   Push "$UpdateOld"
   Call UpdateCheckPath
@@ -273,7 +281,7 @@ Function UpdateFinish
     FileWrite $UpdateLaunchHandle "--update-result=success --update-from=$UpdateOld --update-backup=$UpdateOld$\r$\n"
     FileClose $UpdateLaunchHandle
 !else
-    Exec '"$INSTDIR\native\build-msvc\colosseum.exe" --update-result=success --update-from="$UpdateOld" --update-backup="$UpdateOld"'
+    Exec '"$INSTDIR\native\build-msvc\colosseum.exe" --update-result=success --update-from="$UpdateOld" --update-backup="$UpdateOld" --update-retain-backup=$UpdateRetainPrevious'
 !endif
   ${EndIf}
   ${If} $UpdateLogHandle != ""
