@@ -132,6 +132,8 @@ function resolveTheatrePage(source,item,metadataById) {
         sourceVideos:[], animeOrder:{}, episodeOrderMode:'', seasons:[], activeSeason:0, requestedSourceId:'',
         loading:true, errorMsg:'', tmdbId:0, animeDoor:'', _moreLikeCancel:null,
         cancelMoreLike() {}, defaultAnimeOrder:() => ({}), rebuildAnimeOrder() {}, onMetaLoaded() {},
+        sources:{open:false,hide() { this.open = false; }},
+        closeEpisodeContext() {}, closeSeasonMenu() {}, closeEpisodeJump() {},
         revealGuard:{restart() {},stop() {}},
         TheatreApi:{
             loadMeta:(type,id,done) => { metaCalls.push({type,id}); done(metadataById[id] || null); },
